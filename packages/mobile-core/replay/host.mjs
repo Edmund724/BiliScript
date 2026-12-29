@@ -1,37 +1,4 @@
-const tables = new Map();
-const holds = new Map();
-let locks = 0;
 let serial = 0;
-
-function table(scope) {
-  if (!tables.has(scope)) tables.set(scope, new Map());
-  return tables.get(scope);
-}
-
-const storage = {
-  lockCache() { locks++; },
-  unlockCache() { locks--; },
-  acquireClip(key) { holds.set(key, (holds.get(key) ?? 0) + 1); },
-  releaseClip(key) {
-    if (holds.get(key) === 1) holds.delete(key);
-    else holds.set(key, holds.get(key) - 1);
-  },
-  activeClips: () => JSON.stringify([...holds.keys()]),
-  keys: scope => JSON.stringify([...table(scope).keys()]),
-  read: (scope, key) => table(scope).get(key)?.json ?? null,
-  write(scope, rows, evicted) {
-    this.remove(scope, evicted);
-    for (const row of JSON.parse(rows)) table(scope).set(row.key, row);
-    return null;
-  },
-  remove(scope, keys) {
-    for (const key of JSON.parse(keys)) table(scope).delete(key);
-    return null;
-  },
-  metadata: () => JSON.stringify([...table("cache").values()]),
-  totalBytes: () => [...table("cache").values()].reduce((n, row) => n + row.bytes, 0),
-  touch(key, time) { table("cache").get(key).lastUsedAtMs = time; }
-};
 
 function decode(bytes, _fatal, stream) {
   let end = bytes.length;
@@ -60,7 +27,6 @@ function url(input, base) {
 }
 
 Object.assign(globalThis, {
-  __bsStorage: storage,
   __winterEncode: encode,
   __winterDecode: decode,
   __winterUuid: () => "00000000-0000-4000-8000-" + String(++serial).padStart(12, "0")
@@ -68,5 +34,5 @@ Object.assign(globalThis, {
 globalThis.__winterUrl ??= url;
 
 export function checkIdle() {
-  if (locks || holds.size) throw new Error("host-resources");
+  __bsStorage.assertIdle();
 }

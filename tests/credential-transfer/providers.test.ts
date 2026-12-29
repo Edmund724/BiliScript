@@ -5,10 +5,12 @@ import { createStoragePort } from "../../packages/mobile-core/src/core-worker/st
 import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
 import { encryptSelected, listTransferRows } from "../../apps/extension/src/credential-transfer/providers.js";
 import { receiver } from "./receiver.js";
+import { workerTasks } from "../helpers/android-cache-storage";
 
 function android() {
   const values = new Map<string, string>();
   const nativeStorage = {
+    ...workerTasks(),
     totalBytes: () => 0,
     read: (scope: string, key: string) => values.get(scope + ":" + key) ?? null,
     write(scope: string, data: string) {

@@ -46,15 +46,9 @@ internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory): Set
     val removed = generalHistory(buildJsonObject {
         put("id", id)
         put("messages", turns.generalMessages(id))
-        put("limit", chatHistoryLimit)
     }, """
-        const {storage} = biliscriptCore;
-        const config = await storage.get("local", "androidConfig");
-        await storage.set("local", "androidConfig", {
-            ...config, settings: {...config?.settings, chatHistoryMaxCount:input.limit}
-        });
         const prefix = biliscriptCore.conversationPrefix(key);
-        const keys = () => storage.listKeys("user-asset", prefix);
+        const keys = () => biliscriptCore.storage.listKeys("user-asset", prefix);
         const before = input.limit > 0 ? await keys() : [];
         const assistant = input.messages.pop();
         await history.begin({

@@ -100,6 +100,44 @@ class NativeStorageTest {
     }
 
     @Test
+    fun changingAndImportingCacheBudgetProtectsLeasesAndPersistsAcrossReopen() {
+        val before = evaluate(
+            """
+            const settings = biliscriptCore.settings;
+            const write = (key, time, mb) => s.writeCacheEntry(key, key, {
+              family: "analysis", clipKey: key, nowMs: time, bytes: mb * 1024 * 1024
+            });
+            await s.set("user-asset", "draft", "重要草稿");
+            const lease = s.acquireActiveClipLock("active");
+            await write("active", 1, 30);
+            await write("old", 2, 30);
+            await write("new", 3, 20);
+            await settings.saveSettings({videoCacheMaxMb:50});
+            const protectedKeys = await s.listKeys("cache");
+            lease.release();
+            await settings.saveSettings({videoCacheMaxMb:150});
+            await write("extra", 4, 40);
+            const size = await s.getCacheTotalBytes();
+            await settings.importSettings(JSON.stringify({
+              app:"biliscript", schemaVersion:1, includesSecrets:false, settings:{videoCacheMaxMb:50}
+            }));
+            return JSON.stringify([protectedKeys, size / 1024 / 1024, await s.listKeys("cache")]);
+            """
+        )
+        assertEquals("""[["active","new"],90,["extra"]]""", before)
+        val after = evaluate(
+            """
+            await s.writeCacheEntry("latest", "value", {
+              family:"analysis", clipKey:"latest", nowMs:5, bytes:20 * 1024 * 1024
+            });
+            return JSON.stringify([(await biliscriptCore.settings.getSettings()).videoCacheMaxMb,
+              await s.listKeys("cache"), await s.get("user-asset", "draft")]);
+            """
+        )
+        assertEquals("""[50,["latest"],"重要草稿"]""", after)
+    }
+
+    @Test
     fun cacheEvictsOldestInactiveEntryAndOnlyExplicitTouchUpdatesRecency() {
         val result = evaluate(
             """

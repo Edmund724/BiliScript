@@ -1,3 +1,4 @@
+import { workerTasks } from "../helpers/android-cache-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
 import { segmentSubtitles } from "@biliscript/core/subtitle/segmentation";
@@ -19,8 +20,7 @@ function createAndroidEnv(nativeTracks: unknown[], nativeBody: unknown[] = []) {
   >();
   let clock = 1000;
   vi.stubGlobal("__bsStorage", {
-    lockCache() {},
-    unlockCache() {},
+    ...workerTasks(),
     acquireClip() {},
     releaseClip() {},
     touch() {},

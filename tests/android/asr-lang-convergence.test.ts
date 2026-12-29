@@ -1,3 +1,4 @@
+import { workerTasks } from "../helpers/android-cache-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeWavBytes } from "@biliscript/core/asr/wav-encode";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
@@ -20,8 +21,7 @@ function createAndroidWorkerEnv(transcriptText: string) {
   >();
   let clock = 1000;
   vi.stubGlobal("__bsStorage", {
-    lockCache() {},
-    unlockCache() {},
+    ...workerTasks(),
     acquireClip() {},
     releaseClip() {},
     touch() {},

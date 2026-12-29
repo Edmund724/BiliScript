@@ -12,12 +12,9 @@ import {
   normalizeCacheBudgetBytes,
   normalizeClipKey,
   parseBvidFromCacheKey,
-  planCacheEviction,
   queryCacheEntriesReadOnly
 } from "@biliscript/core/settings/cache-lru";
-import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
-import { normalizeVideoCacheMaxMb, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
-import { isBiliStorageId } from "@biliscript/core/shared/brand";
+import { DEFAULT_SETTINGS, VIDEO_CACHE_MAX_MB_OPTIONS } from "@biliscript/core/settings/defaults";
 import { fromLegacyVideoStoragePair, toLegacyVideoStoragePair } from "@biliscript/core/shared/video-ref";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
 import { parseSubtitleCacheKeyRef, SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
@@ -25,28 +22,42 @@ import { parseSubtitleCacheKeyRef, SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript
 export const ANDROID_CONFIG_STORAGE_KEY = "androidConfig";
 const cacheFamilies = [...CACHE_FAMILIES].sort((a, b) => b.length - a.length);
 
+type PendingKind = "chat" | "overview" | "translation" | "transfer";
+
 declare const __bsStorage: {
-  lockCache(): void;
-  unlockCache(): void;
+  pending(kind: PendingKind, key: string): string | null;
+  stage(kind: PendingKind, key: string, data: string): void;
+  finish(kind: PendingKind, key: string): void;
+  configure(defaultMb: number, choices: string): void;
+  evict(maxBytes: number | null): string;
   acquireClip(clipKey: string): void;
   releaseClip(clipKey: string): void;
   activeClips(): string;
   read(scope: StorageScope, key: string): string | null;
-  write(scope: StorageScope, rows: string, evicted: string): string | null;
+  write(scope: StorageScope, rows: string): string | null;
   remove(scope: StorageScope, keys: string): string | null;
   keys(scope: StorageScope): string;
-  metadata(): string;
+  metadata(family: string): string;
   touch(key: string, nowMs: number): void;
   totalBytes(): number;
 };
 
-function withCacheLock<T>(commit: () => T): T {
-  __bsStorage.lockCache();
-  try {
-    return commit();
-  } finally {
-    __bsStorage.unlockCache();
-  }
+export function pendingTask<T>(kind: PendingKind, key: string): T | undefined {
+  const data = __bsStorage.pending(kind, key);
+  return data == null ? undefined : JSON.parse(data);
+}
+
+export function stageTask(kind: PendingKind, key: string, data: unknown): void {
+  __bsStorage.stage(kind, key, serialize(data));
+}
+
+export function finishTask(kind: PendingKind, key: string): void {
+  __bsStorage.finish(kind, key);
+}
+
+export function openWorkerStorage(): StoragePort {
+  __bsStorage.configure(DEFAULT_SETTINGS.videoCacheMaxMb, JSON.stringify(VIDEO_CACHE_MAX_MB_OPTIONS));
+  return createStoragePort();
 }
 
 function getActiveClipKeys(): ReadonlySet<string> {
@@ -64,13 +75,10 @@ function read(scope: StorageScope, key: string): unknown {
   return json == null ? undefined : JSON.parse(json);
 }
 
-function removeRows(scope: StorageScope, keys: readonly string[]) {
-  const error = __bsStorage.remove(scope, serialize(keys));
-  if (error) throw new Error(error);
-}
-
-function metadata(): CacheEntryMetadata[] {
-  return JSON.parse(__bsStorage.metadata());
+function changes(result: string | null): string[] {
+  if (!result) return [];
+  if (!result.startsWith("[")) throw new Error(result);
+  return JSON.parse(result);
 }
 
 function timestamp(nowMs?: number): number {
@@ -92,14 +100,13 @@ function inferClipKey(key: string, family: string): string {
 function cacheEntry(
   key: string,
   value: unknown,
-  previous?: CacheEntryMetadata,
   options?: CacheWriteOptions
 ): CacheEntryMetadata {
-  const family = options?.family.trim() ?? previous?.family ??
+  const family = options?.family.trim() ??
     cacheFamilies.find((prefix) => key.startsWith(prefix)) ?? "default";
   const clipKey = options
     ? normalizeClipKey(options.clipKey)
-    : previous?.clipKey || inferClipKey(key, family);
+    : inferClipKey(key, family);
   const now = timestamp(options?.nowMs);
   const bytes = options?.bytes !== undefined && Number.isFinite(options.bytes)
     ? normalizeCacheBudgetBytes(options.bytes)
@@ -115,73 +122,20 @@ export function createStoragePort(): StoragePort {
     for (const listener of [...listeners]) listener({ scope, changedKeys });
   }
 
-  function configuredCacheMaxBytes(): number {
-    const stored = read("local", ANDROID_CONFIG_STORAGE_KEY);
-    if (!stored || typeof stored !== "object" || !("settings" in stored)) {
-      return videoCacheMaxMbToBytes(DEFAULT_SETTINGS.videoCacheMaxMb);
-    }
-    const rawSettings = stored.settings;
-    const rawMb = rawSettings && typeof rawSettings === "object" && "videoCacheMaxMb" in rawSettings
-      ? rawSettings.videoCacheMaxMb
-      : undefined;
-    return videoCacheMaxMbToBytes(normalizeVideoCacheMaxMb(rawMb));
-  }
-
-  function plan(entries: CacheEntryMetadata[], maxBytes = configuredCacheMaxBytes()) {
-    const protectedClipKeys = getActiveClipKeys();
-    const active = [...protectedClipKeys];
-    const candidates = entries.map((entry) => {
-      if (!active.length || !isBiliStorageId(entry.clipKey)) return entry;
-      const prefix = buildBilingualVideoKey("bilibili", entry.clipKey, "");
-      const clipKey = active.find((key) => key.startsWith(prefix));
-      return clipKey ? { ...entry, clipKey } : entry;
-    });
-    return planCacheEviction(candidates, { maxBytes, protectedClipKeys });
-  }
-
-  function evict(maxBytes?: number): CacheEvictionReport {
-    const report = withCacheLock(() => {
-      const { evictedKeys, freedBytes, remainingBytes, protectedClipKeys } = plan(metadata(), maxBytes);
-      if (evictedKeys.length) removeRows("cache", evictedKeys);
-      return { evictedKeys, freedBytes, remainingBytes, protectedClipKeys };
-    });
-    notify("cache", report.evictedKeys);
-    return report;
-  }
-
-  function trim(): void {
-    const maxBytes = configuredCacheMaxBytes();
-    if (__bsStorage.totalBytes() > maxBytes) evict(maxBytes);
-  }
-
-  function commit(scope: StorageScope, entries: Record<string, unknown>, options?: CacheWriteOptions) {
+  function write(scope: StorageScope, entries: Record<string, unknown>, options?: CacheWriteOptions) {
     const keys = Object.keys(entries);
-    if (!keys.length) return [];
-    const index = new Map(scope === "cache" ? metadata().map((item) => [item.key, item]) : []);
+    if (!keys.length) return;
     const rows = keys.map((key) => {
       const value = entries[key];
       const json = serialize(value);
       if (scope !== "cache") return { key, json };
       if (!key.trim()) throw new TypeError("缓存键不能为空");
-      const entry = cacheEntry(key, value, index.get(key), options);
-      index.set(key, entry);
-      return { ...entry, json };
+      return { ...cacheEntry(key, value, options), json };
     });
-    const evicted = scope === "cache" ? plan([...index.values()]).evictedKeys : [];
-    const discarded = new Set(evicted);
-    const error = __bsStorage.write(scope, serialize(rows.filter(({ key }) => !discarded.has(key))), serialize(evicted));
-    if (error) throw new Error(error);
-    return [...new Set([...keys, ...evicted])];
+    const removed = changes(__bsStorage.write(scope, serialize(rows)));
+    notify(scope, [...new Set([...keys, ...removed])]);
   }
 
-  function write(scope: StorageScope, entries: Record<string, unknown>, options?: CacheWriteOptions): void {
-    const changed = scope === "cache"
-      ? withCacheLock(() => commit(scope, entries, options))
-      : commit(scope, entries);
-    notify(scope, changed);
-  }
-
-  trim();
   return {
     async get(scope, key) {
       return read(scope, key);
@@ -203,9 +157,7 @@ export function createStoragePort(): StoragePort {
     async remove(scope, keys) {
       const list = typeof keys === "string" ? [keys] : keys;
       if (!list.length) return;
-      const remove = () => removeRows(scope, list);
-      if (scope === "cache") withCacheLock(remove);
-      else remove();
+      changes(__bsStorage.remove(scope, serialize(list)));
       notify(scope, list);
     },
     async listKeys(scope, prefix = "") {
@@ -216,10 +168,10 @@ export function createStoragePort(): StoragePort {
       return Promise.resolve().then(() => write("cache", { [key.trim()]: value }, options));
     },
     async touchCacheEntry(key, nowMs) {
-      withCacheLock(() => __bsStorage.touch(key, timestamp(nowMs)));
+      __bsStorage.touch(key, timestamp(nowMs));
     },
     async listCacheEntries(family) {
-      return queryCacheEntriesReadOnly(metadata(), { family: family ?? "" });
+      return queryCacheEntriesReadOnly(JSON.parse(__bsStorage.metadata(family?.trim() || "")), { family: family ?? "" });
     },
     async getCacheTotalBytes() {
       return __bsStorage.totalBytes();
@@ -234,13 +186,16 @@ export function createStoragePort(): StoragePort {
           if (!held) return;
           held = false;
           __bsStorage.releaseClip(clipKey);
-          trim();
         }
       };
     },
     getActiveClipKeys,
     async evictCacheToBudget(maxBytes) {
-      return evict(maxBytes);
+      const report: CacheEvictionReport = JSON.parse(__bsStorage.evict(
+        maxBytes === undefined ? null : normalizeCacheBudgetBytes(maxBytes)
+      ));
+      notify("cache", report.evictedKeys);
+      return report;
     },
     subscribe(listener) {
       listeners.add(listener);

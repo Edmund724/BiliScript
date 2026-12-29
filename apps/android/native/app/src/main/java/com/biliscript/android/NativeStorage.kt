@@ -5,10 +5,12 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDoneException
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.ParcelFileDescriptor
+import com.biliscript.mobile.core.JsFunctions
+import com.biliscript.mobile.reader.CacheMetadata
+import com.biliscript.mobile.reader.LocalRecord
+import com.biliscript.mobile.reader.MobileStorage
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.define
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.Closeable
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -16,9 +18,9 @@ import kotlin.concurrent.withLock
 internal class NativeStorage(
     context: Context,
     databaseName: String = "biliscript.db"
-) : Closeable {
+) : MobileStorage(), Closeable {
     private val cacheLock = ReentrantLock()
-    private val activeClips = mutableMapOf<QuickJs, MutableList<String>>()
+    override fun <T> serialized(action: () -> T): T = cacheLock.withLock(action)
     private val keystore = StorageKeystore(databaseName)
     private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 1) {
         override fun onCreate(db: SQLiteDatabase) {
@@ -62,7 +64,7 @@ internal class NativeStorage(
         db.delete("credentials", "name = ?", arrayOf(key))
     }
 
-    fun getCacheTotalBytes(): Long =
+    override fun getCacheTotalBytes(): Long =
         db.compileStatement("SELECT COALESCE(SUM(bytes), 0) FROM cache").use { it.simpleQueryForLong() }
 
     fun readCacheEntry(key: String): String? = readBlob("cache", key)?.decodeToString()
@@ -99,23 +101,27 @@ internal class NativeStorage(
         }
     }
 
-    private fun write(scope: String, rows: JSONArray, evicted: JSONArray) = transaction {
+    override fun read(scope: String, key: String) = readBlob(table(scope), key)?.let { bytes ->
+        if (scope == "local") keystore.decrypt("local:$key", bytes) else bytes.decodeToString()
+    }
+
+    override fun keys(scope: String) = buildList {
+        db.rawQuery("SELECT name FROM ${table(scope)} ORDER BY name", null).use {
+            while (it.moveToNext()) add(it.getString(0))
+        }
+    }
+
+    override fun commit(scope: String, rows: List<LocalRecord>, evicted: List<String>) = transaction {
         val target = table(scope)
-        for (index in 0 until rows.length()) {
-            val row = rows.getJSONObject(index)
-            val name = row.getString("key")
-            val json = row.getString("json")
+        for ((name, json, cache) in rows) {
             val value = when (scope) {
                 "local" -> keystore.encrypt("local:$name", cleanLocalValue(name, json))
                 else -> json.toByteArray()
             }
-            if (scope == "cache") {
+            if (cache != null) {
                 execSQL(
                     "INSERT OR REPLACE INTO cache VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    arrayOf(
-                        name, value, row.getString("family"), row.getString("clipKey"),
-                        row.getLong("bytes"), row.getLong("updatedAtMs"), row.getLong("lastUsedAtMs")
-                    )
+                    arrayOf(name, value, cache.family, cache.clipKey, cache.bytes, cache.updatedAtMs, cache.lastUsedAtMs)
                 )
             } else {
                 execSQL("INSERT OR REPLACE INTO $target VALUES (?, ?)", arrayOf(name, value))
@@ -124,85 +130,34 @@ internal class NativeStorage(
         deleteKeys("cache", evicted)
     }
 
-    private fun SQLiteDatabase.deleteKeys(table: String, keys: JSONArray) {
-        for (index in 0 until keys.length()) {
-            delete(table, "name = ?", arrayOf(keys.getString(index)))
-        }
+    override fun remove(scope: String, keys: List<String>) = transaction { deleteKeys(table(scope), keys) }
+
+    private fun SQLiteDatabase.deleteKeys(table: String, keys: List<String>) {
+        for (key in keys) delete(table, "name = ?", arrayOf(key))
     }
 
-    // 原生绑定抛异常会中断整次 QuickJS 求值，交给 JS 调用方决定是否允许缓存失败。
-    private inline fun mutationError(commit: () -> Unit): String? = try {
-        commit()
-        null
-    } catch (_: Exception) {
-        "本机存储更新失败，请检查设备存储空间和系统密钥状态。"
-    }
-
-    private fun listMetadata(): JSONArray {
-        val result = JSONArray()
+    override fun metadata() = buildList {
         db.rawQuery("SELECT name, family, clipKey, bytes, updatedAtMs, lastUsedAtMs FROM cache", null)
             .use { cursor ->
                 while (cursor.moveToNext()) {
-                    result.put(
-                        JSONObject().put("key", cursor.getString(0))
-                            .put("family", cursor.getString(1))
-                            .put("clipKey", cursor.getString(2))
-                            .put("bytes", cursor.getLong(3))
-                            .put("updatedAtMs", cursor.getLong(4))
-                            .put("lastUsedAtMs", cursor.getLong(5))
-                    )
+                    add(CacheMetadata(
+                        cursor.getString(0), cursor.getString(1), cursor.getString(2),
+                        cursor.getLong(3), cursor.getLong(4), cursor.getLong(5)
+                    ))
                 }
             }
-        return result
     }
 
-    fun unbind(js: QuickJs) {
-        cacheLock.withLock { activeClips.remove(js) }
+    override fun touch(key: String, nowMs: Long) {
+        db.execSQL(
+            "UPDATE cache SET lastUsedAtMs = MAX(lastUsedAtMs, ?) WHERE name = ?",
+            arrayOf<Any>(nowMs, key)
+        )
     }
 
     fun bind(js: QuickJs) {
         js.define("__bsStorage") {
-            function("lockCache") { cacheLock.lock() }
-            function("unlockCache") { cacheLock.unlock() }
-            function("acquireClip") { args ->
-                cacheLock.withLock { activeClips.getOrPut(js) { mutableListOf() } += args[0] as String }
-            }
-            function("releaseClip") { args ->
-                cacheLock.withLock { activeClips.getValue(js).remove(args[0] as String) }
-            }
-            function("activeClips") {
-                cacheLock.withLock { JSONArray(activeClips.values.flatten()).toString() }
-            }
-            function("read") { args ->
-                val scope = args[0] as String
-                val name = args[1] as String
-                readBlob(table(scope), name)?.let { bytes ->
-                    if (scope == "local") keystore.decrypt("local:$name", bytes) else bytes.decodeToString()
-                }
-            }
-            function("write") { args ->
-                mutationError {
-                    write(args[0] as String, JSONArray(args[1] as String), JSONArray(args[2] as String))
-                }
-            }
-            function("remove") { args ->
-                mutationError { transaction { deleteKeys(table(args[0] as String), JSONArray(args[1] as String)) } }
-            }
-            function("keys") { args ->
-                val result = JSONArray()
-                db.rawQuery("SELECT name FROM ${table(args[0] as String)} ORDER BY name", null).use {
-                    while (it.moveToNext()) result.put(it.getString(0))
-                }
-                result.toString()
-            }
-            function("touch") { args ->
-                db.execSQL(
-                    "UPDATE cache SET lastUsedAtMs = MAX(lastUsedAtMs, ?) WHERE name = ?",
-                    arrayOf<Any>((args[1] as Number).toLong(), args[0] as String)
-                )
-            }
-            function("metadata") { listMetadata().toString() }
-            function("totalBytes") { getCacheTotalBytes().toDouble() }
+            install(js, JsFunctions { name, call -> function(name) { call(it) } })
         }
     }
 

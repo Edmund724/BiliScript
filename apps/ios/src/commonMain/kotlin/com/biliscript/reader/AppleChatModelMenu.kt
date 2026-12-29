@@ -19,7 +19,6 @@ private val menuJson = Json { ignoreUnknownKeys = true }
 
 internal suspend fun CoreReader.chatModelPicker(active: ChatModel): ChatModelPicker {
     val input = buildJsonObject {
-        put("providers", active.menuProviders)
         putJsonObject("selection") {
             put("presetId", active.presetId)
             put("baseUrl", active.baseUrl)
@@ -29,18 +28,11 @@ internal suspend fun CoreReader.chatModelPicker(active: ChatModel): ChatModelPic
     }
     // listProviders 统一裁决模型可用性和显示名。只在当前串行调用中投影目录，保留会话原有配置。
     val encoded = evaluateWorker(input, """
-        const {storage,settings} = biliscriptCore;
-        const before = await storage.get("local", "androidConfig");
-        try {
-            await storage.set("local", "androidConfig", {...before, ai:input.providers});
-            const providers = await settings.listProviders("ai");
-            const thinking = await settings.getThinkingView(input.selection);
-            return JSON.stringify({providers,thinking});
-        } finally {
-            if (before === undefined) await storage.remove("local", "androidConfig");
-            else await storage.set("local", "androidConfig", before);
-        }
-    """)
+        const {settings} = biliscriptCore;
+        const providers = await settings.listProviders("ai");
+        const thinking = await settings.getThinkingView(input.selection);
+        return JSON.stringify({providers,thinking});
+    """, WorkerSettings(buildJsonObject { put("ai", active.menuProviders) }))
     val menu = menuJson.decodeFromString<ModelMenu>(encoded)
     return buildChatModelPicker(
         providers = menu.providers,

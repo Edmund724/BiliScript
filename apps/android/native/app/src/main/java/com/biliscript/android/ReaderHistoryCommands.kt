@@ -1,5 +1,6 @@
 package com.biliscript.android
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -62,14 +63,15 @@ internal fun ReaderHost.registerHistoryCommands(
         }
     }
     register("loadOverview") { args ->
-        history("loadOverview", JSONArray().put(args.getString(0)))
+        withContext(Dispatchers.IO) { storage.history.overview(args.getString(0)) ?: "null" }
     }
     register("saveHighlights") { args ->
         access.withLock {
             val key = args.getString(0)
-            val highlights = JSONArray(args.getJSONArray(1).toString())
-            history("saveHighlights", JSONArray().put(key).put(highlights))
-            current.updateSnapshot(key, "highlights", highlights)
+            val highlights = withContext(Dispatchers.IO) {
+                storage.history.saveHighlights(key, args.getJSONArray(1).toString())
+            }
+            current.updateSnapshot(key, "highlights", JSONArray(highlights))
             "null"
         }
     }
