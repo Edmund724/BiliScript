@@ -33,7 +33,7 @@ function createLaunchEnv(handler: (url: string) => { status?: number; body: stri
 }
 
 function publicVideo() {
-  let mode: "online" | "offline" | "forbidden" | "removed" | "exclusive" = "online";
+  let mode: "online" | "offline" | "forbidden" | "removed" | "exclusive" | "login" = "online";
   const env = createLaunchEnv((url) => {
     const parsed = new URL(url);
     if (parsed.pathname === "/x/web-interface/view") {
@@ -48,6 +48,7 @@ function publicVideo() {
             is_upower_exclusive: mode === "exclusive",
             bvid: VIDEO_ID,
             title: "原生伴读示例",
+            pic: "https://i0.hdslb.com/bfs/archive/cover.jpg?sign=fixture-only#image",
             owner: { name: "作者" },
             pages: [
               { page: 1, cid: 101, part: "上集", duration: 60 },
@@ -61,6 +62,9 @@ function publicVideo() {
       return { body: JSON.stringify({ code: 0, data: [] }) };
     }
     if (parsed.pathname.startsWith("/x/player/")) {
+      if (mode === "login") {
+        return { body: JSON.stringify({ code: 0, data: { need_login_subtitle: true, subtitle: { subtitles: [] } } }) };
+      }
       if (mode === "exclusive") return { body: JSON.stringify({ code: 0, data: { subtitle: { subtitles: [] } } }) };
       return {
         body: JSON.stringify({
@@ -101,10 +105,11 @@ it("打开视频只返回站点快照，不建立第二份历史或读取本地�
   expect(reopened).not.toHaveProperty("overview");
 });
 
-it("重建阅读器离线恢复已读分 P 和字幕，禁止自动转写，不保存字幕签名", async () => {
+it("重建阅读器离线恢复已读分 P 和字幕，禁止自动转写，不保存字幕和封面签名", async () => {
   const env = publicVideo();
   const opened = await env.reader.open(VIDEO_URL);
   expect([...env.readings.values()].join("")).not.toContain("fixture-only");
+  expect(opened.clip.coverUrl).toBe("https://i0.hdslb.com/bfs/archive/cover.jpg");
   expect(opened.clip.subtitleBody).toMatchObject([{ content: "第一句字幕" }]);
   env.setMode("offline");
   const reader = env.reopen();
@@ -140,8 +145,19 @@ it("已读视频变为充电专属后不能恢复原离线快照", async () => {
   expect(env.readings.size).toBe(0);
 });
 
-it("课堂试看不能建立公开稿件的离线快照", async () => {
-  const { reader, readings } = createLaunchEnv(url => {
+it("站点要求登录且匿名字幕请求失败时清除旧快照", async () => {
+  const env = publicVideo();
+  await env.reader.open(VIDEO_URL);
+  expect(env.readings.size).toBe(1);
+  env.setMode("login");
+  expect((await env.reader.open(VIDEO_URL)).clip.noSubtitleReason).toBe("bili-login-required");
+  env.setMode("offline");
+  await expect(env.reopen().open(VIDEO_URL)).rejects.toThrow("测试网络断开");
+  expect(env.readings.size).toBe(0);
+});
+
+function previewCourse() {
+  return createLaunchEnv(url => {
     if (new URL(url).pathname === "/pugv/view/web/season") {
       return { body: JSON.stringify({ code: 0, data: {
         season_id: 9527, title: "试看", user_status: { payed: 0 },
@@ -150,6 +166,10 @@ it("课堂试看不能建立公开稿件的离线快照", async () => {
     }
     return { body: JSON.stringify({ code: 0, data: { subtitle: { subtitles: [] } } }) };
   });
+}
+
+it("课堂试看不能建立公开稿件的离线快照", async () => {
+  const { reader, readings } = previewCourse();
   const preview = await reader.open("https://www.bilibili.com/cheese/play/ep88002");
   expect(preview.clip.noSubtitleReason).toBe("bili-preview-only");
   expect(preview.asrEligible).toBe(false);
