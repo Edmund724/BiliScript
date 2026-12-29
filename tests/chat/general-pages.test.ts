@@ -236,6 +236,23 @@ describe("网页共享", () => {
     pages.dispose();
   });
 
+  it.each([
+    { page: column, redirect: { redirect_url: opusUrl }, excluded: ["column:123", "opus:1123456789012345678"] },
+    { page: article, redirect: { fallback: { type: 2, id: "123" } }, excluded: ["opus:1123456789012345678", "column:123"] }
+  ])("从 $page.title 跳转后正文读取失败，跳过时排除已知落点及其别名", async ({ page, redirect, excluded }) => {
+    const { pages, get, sendMessage } = mount();
+    get.mockResolvedValue({ id: page.tabId, url: page.url });
+    sendMessage.mockImplementationOnce((_, reply) => reply({ ok: true, data: { code: 0, data: redirect } }));
+    sendMessage.mockImplementationOnce((_, reply) => reply({ ok: true, data: { code: -404 } }));
+    pages.setPages([page]);
+    const pending = pages.prepare(false, [column.url, article.url, opusUrl, "https://b23.tv/other"]);
+    await choose("本次跳过");
+    expect(await pending).toEqual({
+      prompt: "", sources: [], links: ["https://b23.tv/other"], excludedBiliArticles: excluded
+    });
+    pages.dispose();
+  });
+
   it("取文途中跳转即使接口成功也不能发送旧图文", async () => {
     const { pages, get } = mount();
     get.mockResolvedValueOnce({ id: 6, url: article.url }).mockResolvedValue({ id: 6, url: article.url + "1" });

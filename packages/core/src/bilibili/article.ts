@@ -59,17 +59,19 @@ function columnRedirect(data: Record<string, unknown>) {
   return id ? parseBiliArticleTarget("https://www.bilibili.com/opus/" + id) : null;
 }
 
-async function readArticle(request: JsonTransport, target: BiliArticleTarget, allowRedirect: boolean) {
+type FollowRedirect = (target: BiliArticleTarget) => Promise<ArticleResponse>;
+
+async function readArticle(request: JsonTransport, target: BiliArticleTarget, follow: FollowRedirect | null): Promise<ArticleResponse> {
   if (target.kind === "column") {
     const data = articleData(await request(API + "article/view?id=" + target.id));
     const body = readColumnBody(data);
-    if (allowRedirect && (data.redirect_url || (!body.text && !body.images.length))) {
+    if (follow && (data.redirect_url || (!body.text && !body.images.length))) {
       const next = columnRedirect(data);
-      if (next) return readOpus(request, next, false);
+      if (next) return follow(next);
     }
     return { target, body, basic: data };
   }
-  return readOpus(request, target, allowRedirect);
+  return readOpus(request, target, follow);
 }
 
 interface ArticleResponse {
@@ -78,14 +80,14 @@ interface ArticleResponse {
   basic: Record<string, unknown>;
 }
 
-async function readOpus(request: JsonTransport, target: BiliArticleTarget, allowRedirect: boolean): Promise<ArticleResponse> {
+async function readOpus(request: JsonTransport, target: BiliArticleTarget, follow: FollowRedirect | null): Promise<ArticleResponse> {
   const payload = await request(DYNAMIC_API + "opus/detail?id=" + target.id + "&features=htmlNewStyle");
   const dynamic = target.url.startsWith("https://t.bilibili.com/");
   const data = dynamic && isRecord(payload) && payload.code === -404 ? {} : articleData(payload);
   const fallback = articleFields(data.fallback);
-  if (allowRedirect && fallback.type === 2) {
+  if (follow && fallback.type === 2) {
     const column = parseBiliArticleTarget("https://www.bilibili.com/read/cv" + decimalId(fallback.id));
-    if (column) return readArticle(request, column, false);
+    if (column) return follow(column);
   }
   let item = articleFields(data.item);
   let body = readOpusBody(item);
@@ -100,7 +102,8 @@ async function readOpus(request: JsonTransport, target: BiliArticleTarget, allow
 export async function fetchBiliArticle(
   transport: BiliJsonTransport,
   target: BiliArticleTarget,
-  options?: JsonRequestOptions
+  options?: JsonRequestOptions,
+  onRedirect?: (target: BiliArticleTarget) => void
 ): Promise<BiliArticle> {
   const source = parseBiliArticleTarget(target.url);
   if (!source || source.id !== target.id || source.kind !== target.kind) {
@@ -111,7 +114,10 @@ export async function fetchBiliArticle(
     options?.signal?.throwIfAborted();
     return fetchJson(url, options);
   };
-  const { target: resolved, body, basic } = await readArticle(request, source, true);
+  const { target: resolved, body, basic } = await readArticle(request, source, next => {
+    onRedirect?.(next);
+    return readArticle(request, next, null);
+  });
   if (!body.text && !body.images.length) throw new Error("未获取到图文正文或配图，请在 B 站检查原文。");
   const article: BiliArticle = { ...resolved, ...body, author: articleString(body.author.name), comments: [] };
   const column = resolved.kind === "column";

@@ -37,9 +37,7 @@ async function sharingMode() {
   return "manual";
 }
 
-type ReadResult = ({ page: GeneralPage; body: PageText; browserUrl?: string } | { error: string }) & {
-  resolvedArticle?: string;
-};
+type ReadResult = { page: GeneralPage; body: PageText; browserUrl?: string; resolvedArticle?: string } | { error: string };
 
 function articleBody(article: BiliArticle): PageText {
   const text = [
@@ -248,7 +246,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     }
   }
 
-  async function read(page: GeneralPage, signal: AbortSignal): Promise<ReadResult> {
+  async function read(page: GeneralPage, signal: AbortSignal, shared: Set<string>): Promise<ReadResult> {
     const reason = paused.get(page.tabId);
     if (reason) return { error: reason };
     const tab = await chrome.tabs.get(page.tabId).catch(() => null);
@@ -261,7 +259,9 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     let body: PageText;
     let resolvedArticle: string | undefined;
     if (target) {
-      const result = await fetchBiliArticle(contentFetchJson, target, { signal }).catch(() => null);
+      const result = await fetchBiliArticle(contentFetchJson, target, { signal }, next => {
+        shared.add(articleKey(next));
+      }).catch(() => null);
       if (!result) return { error: "未能读取 B 站图文，请检查原文是否可访问后重试" };
       body = articleBody(result);
       resolvedArticle = articleKey(result);
@@ -283,7 +283,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     const latest = await chrome.tabs.get(page.tabId).catch(() => null);
     const current = latest && pageFromTab(latest);
     if (signal.aborted || paused.has(page.tabId) || !latest || !current || latest.pendingUrl || latest.url !== tab.url) {
-      return { error: CHANGED, ...(resolvedArticle ? { resolvedArticle } : {}) };
+      return { error: CHANGED };
     }
     update(page.tabId, latest);
     if (resolvedArticle) return { page: current, body, resolvedArticle };
@@ -306,11 +306,8 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
         }
       }
       const selected = [...selection.values()];
-      const results = await Promise.all(selected.map(page => read(page, signal)));
+      const results = await Promise.all(selected.map(page => read(page, signal, shared)));
       if (signal.aborted) return null;
-      for (const result of results) {
-        if (result.resolvedArticle) shared.add(result.resolvedArticle);
-      }
       const failures = results.flatMap((result, i) =>
         "error" in result ? [selected[i]?.title + " · " + result.error] : []);
       if (failures.length) {
