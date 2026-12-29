@@ -338,6 +338,7 @@ function applySiteSettingsGating(
 
   const sidePanelRow = toggleRow(elements.readerSplitLayout);
   setElementGated(sidePanelRow, !sidePanelAvailable);
+  setElementGated(elements.generalChatMode.closest(".biliscript-set-row"), !sidePanelAvailable);
   if (sidePanelAvailable && isFirefoxRuntime() && !elements.readerSplitLayout.hasAttribute("aria-describedby")) {
     const label = sidePanelRow?.querySelector(".biliscript-toggle-text");
     if (label) {

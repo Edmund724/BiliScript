@@ -4,6 +4,7 @@ import {
   GENERAL_INTENT_READY,
   GENERAL_PANEL_PORT,
   GENERAL_PANEL_PATH,
+  GENERAL_TAB_PATH,
   OPEN_GENERAL_CHAT,
   TAKE_GENERAL_INTENT,
   type GeneralPanelIntent
@@ -13,14 +14,20 @@ import type { SidePanelController } from "./side-panel-controller.js";
 
 const QUOTE = "quote-general-chat";
 
-export function installGeneralMenus(): void {
+export function installGeneralMenus(visible: boolean): void {
   chrome.contextMenus?.create({
-    id: OPEN_GENERAL_CHAT, title: "打开通用对话", contexts: ["action"]
+    id: OPEN_GENERAL_CHAT, title: "打开通用对话", contexts: ["action"], visible
   });
   chrome.contextMenus?.create({
-    id: QUOTE, title: "引用到 BiliScript", contexts: ["selection"],
+    id: QUOTE, title: "引用到 BiliScript", contexts: ["selection"], visible,
     documentUrlPatterns: ["http://*/*", "https://*/*", "file:///*"]
   });
+}
+
+export function updateGeneralMenus(visible: boolean): void {
+  for (const id of [OPEN_GENERAL_CHAT, QUOTE]) {
+    void chrome.contextMenus?.update(id, { visible }).catch(() => {});
+  }
 }
 
 export function createGeneralPanel(controller: SidePanelController) {
@@ -139,6 +146,8 @@ export function createGeneralPanel(controller: SidePanelController) {
     if (typeof windowId !== "number" ||
         (sender.url?.split("&")[0] !== chrome.runtime.getURL(GENERAL_PANEL_PATH) && sender.url !== panelUrl)) return false;
     const intent = pending.get(windowId);
+    if (intent && sender.url?.startsWith(chrome.runtime.getURL(GENERAL_TAB_PATH)) &&
+        sender.url !== chrome.runtime.getURL(GENERAL_TAB_PATH + intent.tabId)) return false;
     pending.delete(windowId);
     if (intent?.local) {
       void chrome.extension.isAllowedFileSchemeAccess().then(

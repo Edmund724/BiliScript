@@ -711,6 +711,15 @@
       }
     },
     {
+      "id": "appearance.generalChat",
+      "title": "通用对话",
+      "aliases": ["普通网页", "侧边栏", "当前标签页", "跨标签页", "关闭通用对话"],
+      "path": ["外观与阅读", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance", "capability": "sidePanel" }
+      }
+    },
+    {
       "id": "appearance.headerThemeBtn",
       "title": "主题切换",
       "aliases": ["右上角按钮", "顶部按钮", "切换主题", "主题按钮"],

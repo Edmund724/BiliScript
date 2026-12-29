@@ -7,6 +7,7 @@ import type { GeneralPage } from "./pages.js";
 export async function startGeneralPanel(root: HTMLElement): Promise<void> {
   const win = await chrome.windows.getCurrent();
   const windowId = win.id ?? 0;
+  const boundTabId = Number(new URLSearchParams(location.search).get("tabId"));
   if (!windowId || win.incognito) {
     root.textContent = "通用对话仅支持普通窗口，请切换到普通窗口后重试。";
     return;
@@ -105,6 +106,7 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     root.replaceChildren(frame);
   }
   const activate = (info: {tabId: number; windowId: number}) => {
+    if (boundTabId) return;
     if (info.windowId === windowId && info.tabId !== tabId) void show(info.tabId, undefined, undefined, true).catch(showError);
   };
   const refresh = (changes: Record<string, chrome.storage.StorageChange>, area: chrome.storage.AreaName) => {
@@ -119,7 +121,7 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     void show(tabId, undefined, undefined, true).catch(showError);
   };
   const dispose = listenGeneralPanel(windowId, intent => {
-    void show(intent.tabId, intent.selectionText, intent.conversationId).catch(showError);
+    void show(boundTabId || intent.tabId, intent.selectionText, intent.conversationId).catch(showError);
   });
   chrome.tabs.onActivated.addListener(activate);
   window.addEventListener("focus", trackView);

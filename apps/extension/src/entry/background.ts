@@ -113,8 +113,9 @@ import {
   getBrowserSidePanel,
   createSidePanelController
 } from "../core/side-panel-controller.js";
-import { createGeneralPanel, installGeneralMenus } from "../core/general-panel.js";
-import { GENERAL_PANEL_PATH, OPEN_GENERAL_CHAT } from "../shared/general-panel.js";
+import { createGeneralPanel, installGeneralMenus, updateGeneralMenus } from "../core/general-panel.js";
+import { normalizeGeneralChatMode } from "@biliscript/core/settings/validators";
+import { GENERAL_PANEL_PATH, GENERAL_TAB_PATH, OPEN_GENERAL_CHAT } from "../shared/general-panel.js";
 import { SIDE_PANEL_RECONNECT } from "../shared/side-panel-protocol.js";
 import {
   ensureIndexTranslateSessionRule,
@@ -328,6 +329,17 @@ function handleAgentBridgeHostRequest(
 
 const sidePanelController = createSidePanelController({
   getSidePanel: getBrowserSidePanel,
+  queryGeneralPanelTabs: async () => {
+    if (!chrome.runtime.getContexts) return [];
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ["SIDE_PANEL"] });
+    const prefix = chrome.runtime.getURL(GENERAL_TAB_PATH);
+    return contexts.flatMap(context => {
+      const url = context && typeof context === "object" && Reflect.get(context, "documentUrl");
+      if (typeof url !== "string" || !url.startsWith(prefix)) return [];
+      const id = Number(url.slice(prefix.length));
+      return Number.isInteger(id) && id > 0 ? [id] : [];
+    });
+  },
   readSettings: async () => getSettingsSnapshot(),
   queryAllTabs: async () =>
     typeof chrome.tabs?.query === "function" ? chrome.tabs.query({}) : [],
@@ -885,7 +897,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   const installReason = chrome.runtime.OnInstalledReason?.INSTALL ?? "install";
   const updateReason = chrome.runtime.OnInstalledReason?.UPDATE ?? "update";
   if (details?.reason === installReason || details?.reason === updateReason) {
-    installGeneralMenus();
+    installGeneralMenus(sidePanelController.isGeneralChatEnabled());
     await reinjectOpenSupportedTabs({
       queryTabs: async () =>
         typeof chrome.tabs?.query === "function" ? chrome.tabs.query({}) : [],
@@ -1036,10 +1048,15 @@ watchStorageKeys((changes) => {
   void resetChangedSearchHealth(changes);
 }, { sync: [SEARCH_PROVIDERS_STORAGE], local: [AI_PROVIDER_KEYS_STORAGE, SEARCH_PROVIDER_KEYS_STORAGE] });
 watchStorageKeys(syncVideoCacheQuotaFromSettings, { sync: ["videoCacheMaxMb"] });
+watchStorageKeys(changes => {
+  const mode = normalizeGeneralChatMode(changes.generalChatMode?.newValue);
+  sidePanelController.setGeneralChatMode(mode);
+  updateGeneralMenus(mode !== "off");
+}, { sync: ["generalChatMode"] });
 if (!(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") && chrome.sidePanel) {
   void Promise.resolve(chrome.runtime.sendMessage({ type: SIDE_PANEL_RECONNECT })).catch(() => {});
   chrome.sidePanel.onClosed?.addListener((info) => {
-    if (info.tabId === undefined || info.path === GENERAL_PANEL_PATH) {
+    if (info.tabId === undefined || info.path.startsWith(GENERAL_PANEL_PATH)) {
       void generalPanel.checkClosed(info.windowId, info.tabId).catch(() => {});
       return;
     }

@@ -3,7 +3,8 @@ import { logWarn } from "@biliscript/core/shared/logging";
 import { DEFAULT_SHORTCUTS } from "@biliscript/core/shared/shortcut-defaults";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { safePostMessage } from "../shared/messaging.js";
-import { GENERAL_PANEL_PATH } from "../shared/general-panel.js";
+import { GENERAL_PANEL_PATH, GENERAL_TAB_PATH } from "../shared/general-panel.js";
+import { DEFAULT_SETTINGS, type GeneralChatMode } from "@biliscript/core/settings/defaults";
 import type {
   BackgroundMessage,
   BackgroundResponseOf,
@@ -36,6 +37,7 @@ export interface SidePanelTabRef {
 }
 
 export interface SidePanelSettingsSnapshot {
+  generalChatMode?: GeneralChatMode;
   readerSplitLayout?: boolean;
   shortcuts?: Partial<Record<"toggleReader" | "generateOverview", string>>;
 }
@@ -44,6 +46,7 @@ export interface SidePanelControllerDeps {
   getSidePanel: () => SidePanelApiAdapter | undefined;
   readSettings: () => Promise<SidePanelSettingsSnapshot | null>;
   queryAllTabs: () => Promise<SidePanelTabRef[]>;
+  queryGeneralPanelTabs?: () => Promise<number[]>;
   notifyTabStateChanged: (tabId: number, open: boolean) => Promise<void | SidePanelMigrationSnapshot>;
   persistSidePanelMode?: (enabled: boolean) => Promise<void>;
   restoreOverlayInTab?: (tabId: number, migration?: SidePanelMigrationSnapshot) => Promise<void>;
@@ -83,6 +86,8 @@ export interface SidePanelController {
   ): void;
   handleTabRemoved(tabId: number): void;
   handlePanelClosed(info: { tabId?: number; windowId?: number; path?: string }): void;
+  setGeneralChatMode(mode: GeneralChatMode): void;
+  isGeneralChatEnabled(): boolean;
   openGeneral(tabId: number, windowId: number, fromPage: boolean): Promise<void>;
   handleActionClick(tab: SidePanelTabRef): boolean;
   handleCommand(command: string, commandTab?: SidePanelTabRef): SidePanelCommandResult;
@@ -168,11 +173,12 @@ export function getBrowserSidePanel(): SidePanelApiAdapter | undefined {
     return {
       async setOptions({ tabId, enabled, path }) {
         if (tabId === undefined) {
-          await browser.sidebarAction.setPanel({ panel: `/${path}` });
+          await browser.sidebarAction.setPanel({ panel: enabled ? `/${path}` : `/${SIDE_PANEL_PAGE_PATH}?general=inactive` });
           return;
         }
+        const panel = path === SIDE_PANEL_PAGE_PATH ? `/${path}?tabId=${tabId}` : `/${path}`;
         await browser.sidebarAction.setPanel({
-          tabId, panel: enabled && path !== GENERAL_PANEL_PATH ? `/${path}?tabId=${tabId}` : null
+          tabId, panel: enabled && path !== GENERAL_PANEL_PATH ? panel : null
         });
       },
       open: () => browser.sidebarAction.open(),
@@ -197,6 +203,8 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
   const pendingIntents = new Map<number, PendingPanelRequest>();
   const enabledTabs = new Set<number>();
   const generalTabs = new Set<number>();
+  let generalChatMode = DEFAULT_SETTINGS.generalChatMode;
+  let generalModeRevision = 0;
   const disabledVideoTabs = new Set<number>();
 
   function getApi(): SidePanelApiAdapter | undefined {
@@ -229,22 +237,56 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     }).catch(() => {});
   }
 
+  async function configureGeneralPanel(api: SidePanelApiAdapter): Promise<void> {
+    await api.setOptions({ path: GENERAL_PANEL_PATH, enabled: generalChatMode === "window" }).catch(error => {
+      warn("[BILISCRIPT] sidePanel global setOptions failed", error);
+    });
+    const openTabs = await deps.queryGeneralPanelTabs?.().catch(() => []);
+    for (const tabId of openTabs ?? []) {
+      if (enabledTabs.has(tabId)) continue;
+      if (generalChatMode === "tab") generalTabs.add(tabId);
+      else if (!generalTabs.has(tabId)) await disableGeneralTab(api, tabId);
+    }
+  }
+
+  function disableGeneralTab(api: SidePanelApiAdapter, tabId: number): Promise<void> {
+    disabledVideoTabs.add(tabId);
+    return api.setOptions({ tabId, enabled: false }).catch(error => {
+      warn("[BILISCRIPT] sidePanel disable general chat failed", { tabId, error });
+    });
+  }
+
+  function setGeneralChatMode(mode: GeneralChatMode): void {
+    generalModeRevision += 1;
+    if (generalChatMode === mode) return;
+    generalChatMode = mode;
+    const api = getApi();
+    if (!api) return;
+    for (const tabId of generalTabs) void disableGeneralTab(api, tabId);
+    generalTabs.clear();
+    void configureGeneralPanel(api).then(reconcileAllTabs);
+  }
+
   async function openGeneral(tabId: number, windowId: number, fromPage: boolean): Promise<void> {
+    if (!modeInitialized && modeReadyPromise) await modeReadyPromise;
+    if (generalChatMode === "off") throw new Error("通用对话已关闭，请在「外观与阅读」中开启。");
     const api = getApi();
     if (!api) throw new Error("浏览器不支持原生侧栏，请使用支持侧栏的桌面浏览器。");
     const firefox = typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox";
     if (firefox && fromPage && !(await browser.sidebarAction.isOpen({ windowId }))) {
       throw new Error("Firefox 不允许网页直接打开侧栏，请右键点击 BiliScript 工具栏图标，选择「打开通用对话」。");
     }
-    const hasVideoOverride = enabledTabs.has(tabId) || openPanelPorts.has(tabId) || disabledVideoTabs.has(tabId);
-    generalTabs.add(tabId);
+    const scoped = generalChatMode === "tab";
+    const hasOverride = enabledTabs.has(tabId) || openPanelPorts.has(tabId) || disabledVideoTabs.has(tabId);
+    const path = scoped ? GENERAL_TAB_PATH + tabId : GENERAL_PANEL_PATH;
+    if (scoped || hasOverride || firefox) generalTabs.add(tabId);
     enabledTabs.delete(tabId);
     pendingIntents.delete(tabId);
-    const release = hasVideoOverride || firefox
-      ? api.setOptions({ tabId, enabled: true, path: GENERAL_PANEL_PATH })
+    const release = scoped || hasOverride || firefox
+      ? api.setOptions({ tabId, enabled: true, path })
       : undefined;
     try {
-      const target = hasVideoOverride && !firefox ? { tabId } : { windowId };
+      const target = scoped && !firefox ? { tabId } : { windowId };
       await Promise.all([release, firefox && fromPage ? undefined : api.open(target)]);
       disabledVideoTabs.delete(tabId);
     } catch (error) {
@@ -391,10 +433,14 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
 
   async function initialize(): Promise<void> {
     const api = getApi();
+    const generalRevision = generalModeRevision;
     const seqBeforeRead = modeMutationSeq;
     const readSettingsTask = (async () => {
       try {
         const settings = await deps.readSettings();
+        if (generalModeRevision === generalRevision) {
+          generalChatMode = settings?.generalChatMode ?? DEFAULT_SETTINGS.generalChatMode;
+        }
         if (settings) {
           if (modeMutationSeq === seqBeforeRead) {
             sidePanelModeEnabled = settings.readerSplitLayout === true;
@@ -415,9 +461,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
             Promise.resolve(api.setPanelBehavior?.({ openPanelOnActionClick: false })).catch((error) => {
               warn("[BILISCRIPT] sidePanel setPanelBehavior failed", error);
             }),
-            Promise.resolve(api.setOptions({ path: GENERAL_PANEL_PATH, enabled: true })).catch((error) => {
-              warn("[BILISCRIPT] sidePanel global setOptions failed", error);
-            })
+            readSettingsTask.then(() => configureGeneralPanel(api))
           ])
         : Promise.resolve();
       await Promise.all([setupTask, readSettingsTask]);
@@ -967,6 +1011,8 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     handleTabUpdated,
     handleTabRemoved,
     handlePanelClosed,
+    setGeneralChatMode,
+    isGeneralChatEnabled: () => generalChatMode !== "off",
     openGeneral,
     handleActionClick,
     handleCommand,

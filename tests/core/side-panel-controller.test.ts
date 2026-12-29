@@ -149,7 +149,7 @@ function createHarness(options?: {
 }
 
 describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () => {
-  it("初始化时启用窗口通用对话，按文摘偏好注册视频标签页侧栏", async () => {
+  it("默认不启用窗口通用对话，按文摘偏好注册视频标签页侧栏", async () => {
     const { controller, sidePanel } = createHarness({
       initialSettings: { readerSplitLayout: true },
       tabs: [
@@ -163,7 +163,7 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
     await controller.initialize();
 
     expect(sidePanel.setPanelBehavior).toHaveBeenCalledWith({ openPanelOnActionClick: false });
-    expect(sidePanel.setOptions).toHaveBeenCalledWith({ path: GENERAL_PANEL_PATH, enabled: true });
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({ path: GENERAL_PANEL_PATH, enabled: false });
     expect(sidePanel.setOptions).toHaveBeenCalledWith({
       tabId: 10,
       path: SIDE_PANEL_PAGE_PATH,
@@ -919,10 +919,12 @@ describe("通用对话入口", () => {
   it("文摘模式关闭时右键引用先于侧栏加载，已有侧栏再次唤起只投递新来源", async () => {
     const { panel, controller, sidePanel, query } = setupGeneralPanel();
     await controller.initialize();
+    controller.setGeneralChatMode("window");
     const onIntent = vi.fn();
     panel.onMenu({ menuItemId: "quote-general-chat", selectionText: "引用原文", editable: false },
       { id: 41, windowId: 5, url: BILI_HOME });
     expect(sidePanel.setOptions).not.toHaveBeenCalledWith(expect.objectContaining({ tabId: 41 }));
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({ path: GENERAL_PANEL_PATH, enabled: true });
     expect(sidePanel.open).toHaveBeenCalledWith({ windowId: 5 });
     const dispose = listenGeneralPanel(5, onIntent);
     await vi.waitFor(() => expect(onIntent).toHaveBeenCalledOnce());
@@ -956,7 +958,7 @@ describe("通用对话入口", () => {
       { id: "biliscript", url: chrome.runtime.getURL(SIDE_PANEL_PAGE_PATH) },
       reply
     );
-    expect(sidePanel.open).toHaveBeenCalledWith({ windowId: 5 });
+    expect(sidePanel.open).toHaveBeenCalledWith({ tabId: 41 });
     const dispose = listenGeneralPanel(5, onIntent);
     await vi.waitFor(() => expect(reply).toHaveBeenCalledWith({ ok: true }));
     expect(onIntent).toHaveBeenCalledWith({ tabId: 41, explicit: true, conversationId: "general-8" });
