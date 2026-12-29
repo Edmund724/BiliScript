@@ -125,12 +125,17 @@ internal class HarmonyModelHttp(
     private suspend fun open(id: String, options: JsonObject, body: ByteArray?): String {
         val url = options.getValue("url").jsonPrimitive.content
         val method = options["method"]?.jsonPrimitive?.content?.uppercase() ?: "GET"
-        val timeout = (options["timeoutMs"]?.jsonPrimitive?.int ?: 15000).coerceIn(1000, 60000)
+        // RCP 的传输时限覆盖模型生成过程，流式回答可能在首块到达后继续输出数十秒。
+        val timeout = options["timeoutMs"]?.jsonPrimitive?.int?.coerceIn(1000, 60000)
+            ?: if (method == "POST") 90000 else 15000
         require(isAllowedTarget(url, method)) { "route-denied" }
         val credentialsMode = options["credentials"]?.jsonPrimitive?.content
         val headers = buildOutboundHeaders(options["headers"]?.jsonObject, credentialsMode)
         val call = checkNotNull(calls[id])
-        call.start(scope, resolveTransportUrl(url), method, headers, body, timeout.toUInt())
+        call.start(
+            scope, resolveTransportUrl(url), method, headers, body, timeout.toUInt(),
+            connectTimeout = minOf(15000u, timeout.toUInt())
+        )
         val response = call.head.await()
         // 凭据请求严禁自动跟随跨源重定向。
         require(response.status !in 300..399) { "redirect-denied" }
