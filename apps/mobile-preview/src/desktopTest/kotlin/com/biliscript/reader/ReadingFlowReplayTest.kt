@@ -3,6 +3,8 @@ package com.biliscript.reader
 import com.biliscript.mobile.core.verifyReadingFlowReplay
 import com.biliscript.mobile.reader.ActiveSessionTask
 import com.biliscript.mobile.reader.LibraryItem
+import com.biliscript.mobile.reader.PartSearchRequest
+import com.biliscript.mobile.reader.PartSearchTarget
 import com.biliscript.mobile.reader.ReadingClip
 import com.biliscript.mobile.reader.ReadingFlow
 import com.biliscript.mobile.reader.ReadingFlowHost
@@ -335,12 +337,12 @@ private fun cachedAsrPayload(): String = """{
     ]
 }"""
 
-private fun twoPartViewFixture(url: String): String? {
+internal fun twoPartViewFixture(url: String): String? {
     if ("/x/web-interface/view?" !in url) return null
     val meta = asset("meta.json").asObject()
     val cid = meta.string("sampleCid").toLong()
     return """{"code":0,"data":{
-        "bvid":"${meta.string("sampleBvid")}","aid":${meta.string("sampleAid")},"title":"双语课程",
+        "bvid":"${meta.string("sampleBvid")}","aid":${meta.string("sampleAid")},"title":"双语课程","duration":922,
         "owner":{"name":"BiliScript"},"pages":[
             {"cid":$cid,"page":1,"part":"导论","duration":461},
             {"cid":${cid + 1},"page":2,"part":"实例","duration":461}
@@ -406,6 +408,38 @@ private suspend fun runAutoTranscribePartSwitchScenario(): Int {
 }
 
 class ReadingFlowReplayTest {
+    @Test fun partHitOverridesSavedPositionAndRejectsReorderedDirectory() = runBlocking {
+        val archive = InMemoryVideoArchive()
+        val host = QuickJsFlowHost(archive) { target, permit, shelf ->
+            QuickJsFlowSession(target, permit, shelf, Replay(::asset, fixture = { url, _ -> twoPartViewFixture(url) }) {})
+        }
+        val flow = ReadingFlow(host, this)
+        try {
+            flow.open(sampleClipMetadata().first, VideoOpenMode.READER)?.join()
+            val first = host.createdSessions.single()
+            val page = first.reader.searchParts(PartSearchRequest("AI", "video", "实例")).last()
+            val hit = page.hits.last()
+            val target = PartSearchTarget(page.entry.bvid, checkNotNull(page.entry.cid), 2, hit.from)
+            val rejected = runCatching { flow.openPartHit(target.copy(cid = "999")) }.exceptionOrNull()
+            assertTrue(rejected is ReadingSubtitleUnavailable)
+            assertSame(first, flow.state.value.session)
+            assertFalse(first.closed)
+            assertTrue(flow.openPartHit(target))
+            val position = flow.state.value.selectedCueIndex
+            val track = checkNotNull(flow.state.value.activeClip).tracks.first()
+            assertEquals(track.cueStarts.indexOfLast { it <= hit.from }, position)
+            assertTrue(position > 0)
+            flow.selectCue(0)
+            assertTrue(flow.openPartHit(target))
+            assertEquals(position, flow.state.value.selectedCueIndex)
+            assertEquals(target.clipKey, archive.selectCalls.last().first)
+            assertEquals(0, host.autoTranscribeCount)
+        } finally {
+            flow.close()
+            host.disposeAll()
+        }
+    }
+
     @Test fun sharedReadingFlowReplayMatchesExpectedSummary() = runBlocking {
         val summary = verifyReadingFlowReplay()
         assertEquals(

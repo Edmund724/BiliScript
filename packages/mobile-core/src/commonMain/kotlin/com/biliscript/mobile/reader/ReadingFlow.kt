@@ -597,12 +597,33 @@ internal class ReadingFlow(
         return switched
     }
 
+    suspend fun openPartHit(target: PartSearchTarget): Boolean {
+        val current = _state.value
+        val previous = current.session ?: return false
+        if (!current.reading || current.loading || current.deleting) return false
+        if (current.activeClip?.clipKey != target.clipKey) {
+            replace(previous, target.url, host.currentPermit(target.url), VideoOpenMode.READER, null, target) {
+                val state = _state.value
+                state.reading && !state.loading && !state.deleting
+            }
+            if (_state.value.session === previous) return false
+        }
+        val state = _state.value
+        val clip = state.activeClip?.takeIf { it.clipKey == target.clipKey } ?: return false
+        val tracks = clip.tracks.filter { it.cueStarts.isNotEmpty() }
+        val track = tracks.firstOrNull { it.code == state.activeTrack } ?: tracks.firstOrNull() ?: return false
+        val index = track.cueStarts.indexOfLast { it <= target.seconds }.coerceAtLeast(0)
+        tracker?.select(track.code, track.cueStarts, index)
+        return true
+    }
+
     private suspend fun replace(
         previous: ReadingSession,
         link: String?,
         permit: Any?,
         destination: VideoOpenMode,
         visit: ReadingVisitRequest?,
+        hit: PartSearchTarget? = null,
         current: () -> Boolean
     ) {
         val next = host.createSession(link, permit)
@@ -625,8 +646,13 @@ internal class ReadingFlow(
                 activeTask = { previous.activeTask() },
                 prepare = {
                     try {
-                        next.prepare(::readCachedTranscript)
+                        val clip = next.prepare(::readCachedTranscript)
+                        if (hit != null && (clip.clipKey != hit.clipKey || clip.pageIndex != hit.pageIndex)) {
+                            throw ReadingSubtitleUnavailable("分 P 目录已变化，请重新搜索。")
+                        }
+                        clip
                     } catch (e: ReadingSubtitleUnavailable) {
+                        if (hit != null) throw e
                         val access = e.availability(loggedIn = permit != null)
                         if (host.archive == null || !access.recoverable) throw e
                         retry = e

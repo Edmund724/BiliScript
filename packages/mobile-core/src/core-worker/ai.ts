@@ -30,6 +30,7 @@ import {
 } from "./bili-chat-tools";
 import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { readGenerated } from "./public-reader";
+import { partSearchTools } from "./part-search";
 import { formatDisplayedOverview } from "./video-questions";
 
 declare function __aiEvent(json: string): void;
@@ -349,7 +350,9 @@ export async function generate(
         if (messages.length) sendEvent({ type: "tool-turn", messages });
         return messages.map(message => message.content);
       },
-      extraTools: biliTools,
+      extraTools: isGeneral ? biliTools : [
+        ...biliTools, ...partSearchTools(this.http, this.auth?.signUrl, clip.bvid, signal)
+      ],
       ...(search ? { webSearch: search } : {}),
       port: {
         postMessage(message) {

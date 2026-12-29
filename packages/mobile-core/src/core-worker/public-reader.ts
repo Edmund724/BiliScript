@@ -1,6 +1,7 @@
 import { prepareAsrTrack } from "@biliscript/core/asr/spacing";
 import { createTranslationStore } from "./translation";
 import { createHistory } from "./history";
+import { createReaderPartSearch } from "./part-search";
 import { diagnostic, taskFailure } from "./diagnostics";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { fetchBiliArticle, formatBiliArticleForPrompt, parseBiliArticleTarget } from "@biliscript/core/bilibili/article";
@@ -16,7 +17,7 @@ import { avToBvid, buildCanonicalVideoUrl } from "@biliscript/core/bilibili/vide
 import { isRecord } from "@biliscript/core/shared/record";
 import { isCid } from "@biliscript/core/shared/brand";
 import { hasReliableSubtitleTimestamps } from "@biliscript/core/shared/provenance";
-import { danmakuCache, forgetReading, publicReading, rememberReading, subtitleKeys } from "./storage";
+import { danmakuCache, forgetReading, rememberReading, subtitleKeys } from "./storage";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
 import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";
@@ -40,7 +41,10 @@ import {
 } from "@biliscript/core/subtitle/source-key";
 import type { ReaderLoadedSubtitles, ReaderSubtitles } from "./host-contracts";
 import type { AndroidHttpPort } from "./http";
-import { createSubtitleCacheAdapter, hasBiliSession, inspectSubtitles, loadNativeSubtitles, type NativeSubtitleSource } from "./native-subtitles";
+import {
+  createSubtitleCacheAdapter, inspectSubtitles, loadNativeSubtitles, readingHeader,
+  type NativeSubtitleSource, type SavedReading
+} from "./native-subtitles";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 
 interface ActiveClip extends NativeSubtitleSource {
@@ -253,12 +257,6 @@ export async function resolvePlayback(http: AndroidHttpPort, { mediaId, title, d
   }));
 }
 
-interface SavedReading {
-  clipKey: string;
-  clip: AiContext;
-  pages: { title: string; input: string }[];
-}
-
 async function offlineTrack({ clip, clipKey }: SavedReading, id = clip.selectedSubtitleId): Promise<ReaderSubtitles> {
   if (!id || id === ASR_SUBTITLE_TRACK_ID) {
     const generated = await readAsrCache(clipKey);
@@ -274,18 +272,6 @@ async function offlineTrack({ clip, clipKey }: SavedReading, id = clip.selectedS
     }
   }
   throw new Error("该字幕轨未保存在本机，请联网后重新打开。");
-}
-
-function readingHeader(url: string) {
-  if (hasBiliSession()) return null;
-  const raw = publicReading(url);
-  if (!raw) return null;
-  const saved: SavedReading = JSON.parse(raw);
-  const { clip, clipKey } = saved;
-  if (!clip.bvid || !isCid(clip.cid) || clip.url !== url ||
-    buildCanonicalVideoUrl(clip.bvid, clip.pageIndex, "bilibili") !== url ||
-    clipKey !== buildBilingualVideoKey("bilibili", clip.bvid, clip.cid) || !Array.isArray(saved.pages)) return null;
-  return saved;
 }
 
 async function restorePublicReading(url: string) {
@@ -373,6 +359,7 @@ export function createPublicReader(
       pageIndex,
       pageCount,
       pageTitle: unit.pageTitle,
+      ...(unit.contentKind === "ugc" && meta.seasonId ? { seasonId: meta.seasonId } : {}),
       videoDuration: duration,
       chapters: resolveClipChapters({
         site: "bilibili",
@@ -530,6 +517,7 @@ export function createPublicReader(
 
   return {
     history, resolveReadingInput, open, prepareOpen, finishOpen, readForShare, loadSubtitles, loadOfficialSummary,
+    searchParts: createReaderPartSearch(http, signWbiUrl),
     prepareTranslation, finishTranslation: translations.finish
   };
 }

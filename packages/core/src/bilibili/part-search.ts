@@ -14,8 +14,14 @@ export interface BiliPartSearch {
   directory: BiliPartDirectory;
   keyword: string;
   titleKeyword?: string;
-  readCached: (bvid: string, cid: string, signal?: AbortSignal) => Promise<readonly SubtitleBodyItem[] | null | undefined>;
+  readCached: (
+    bvid: string, cid: string, signal: AbortSignal | undefined, pageIndex: number
+  ) => Promise<readonly SubtitleBodyItem[] | null | undefined>;
   readPublicTrack?: (aid: string, cid: string, trackPath: string) => Promise<unknown>;
+  matcher?: {
+    titles: (titles: string[], keyword: string) => Promise<boolean[]>;
+    subtitles: (body: SubtitleBodyItem[], keyword: string) => Promise<SubtitleHit[]>;
+  };
   signal?: AbortSignal;
 }
 
@@ -51,15 +57,16 @@ function validatedBody(raw: unknown, duration: number) {
 }
 
 async function searchPart(
-  entry: BiliDirectoryPart, keyword: string, get: JsonTransport, { readCached, readPublicTrack, signal }: BiliPartSearch
+  entry: BiliDirectoryPart, keyword: string, get: JsonTransport, { readCached, readPublicTrack, signal, matcher }: BiliPartSearch
 ): Promise<BiliPartSearchResult> {
   signal?.throwIfAborted();
   if (entry.blocked) return { entry, status: "blocked" };
   const { bvid, aid, cid, duration } = entry;
-  const local = await readCached(bvid, cid, signal).catch(() => null);
+  const find = matcher?.subtitles ?? match;
+  const local = await readCached(bvid, cid, signal, entry.pageIndex).catch(() => null);
   signal?.throwIfAborted();
   const cached = validatedBody(local, duration);
-  if (cached) return { entry, status: "covered", source: "cache", hits: match(cached, keyword) };
+  if (cached) return { entry, status: "covered", source: "cache", hits: await find(cached, keyword) };
 
   const { bundle, failed, blocker, empty } = await inspectBiliSubtitles({
     meta: {}, isPreview: false, subtitleBundleParams: { bvid, aid, cid }
@@ -77,7 +84,7 @@ async function searchPart(
     const raw = await fetchSubtitleBodyJson(load, url).catch(() => null);
     signal?.throwIfAborted();
     const body = validatedBody(raw, duration);
-    if (body) return { entry, status: "covered", source: "native", hits: match(body, keyword) };
+    if (body) return { entry, status: "covered", source: "native", hits: await find(body, keyword) };
   }
   return { entry, status: "failed" };
 }
@@ -90,12 +97,14 @@ export async function searchBiliPartSubtitles(
   if (!keyword) throw new Error("请输入跨分 P 检索的字幕关键词。");
   const title = input.titleKeyword?.trim().toLowerCase();
   return withPartTransport(transport, signal, async get => {
+    const candidates = title && input.matcher
+      ? await input.matcher.titles(directory.entries.map(entry => entry.title), title) : null;
     const queue = directory.entries.entries();
     const results: BiliPartSearchResult[][] = [];
     async function worker() {
       for (const [index, entry] of queue) {
         signal?.throwIfAborted();
-        const filtered = title && !entry.title.toLowerCase().includes(title);
+        const filtered = candidates ? !candidates[index] : title && !entry.title.toLowerCase().includes(title);
         if (filtered || entry.blocked) {
           results[index] = [{ entry, status: filtered ? "filtered" : "blocked" }];
           continue;

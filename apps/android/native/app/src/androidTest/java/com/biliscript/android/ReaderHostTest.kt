@@ -76,11 +76,11 @@ internal class PublicVideoServer {
                 check(url.isHttps && header("Cookie") == null && url.query == "private=fixture")
                 json("""{"body":[{"from":0,"to":50,"content":"匿名字幕"}]}""")
             }
-            "/zh" -> {
+            "/bfs/zh" -> {
                 chineseReads.incrementAndGet()
                 if (rejectChinese) reply(503) else json("""{"body":[{"from":0,"to":50,"content":"公开字幕"}]}""")
             }
-            "/lesson" -> json("""
+            "/bfs/lesson" -> json("""
                 {"body":[{"from":0,"to":10,"content":"先看函数。"},{"from":21.5,"to":39,"content":"这里使用 ReLU。"},
                     {"from":41,"to":59,"content":"负数返回零。"}]}
             """)
@@ -159,11 +159,11 @@ internal class PublicVideoServer {
         "/x/player/wbi/v2", "/x/player/v2" -> when (url.queryParameter("cid")) {
             "411", "412" -> json("""
                 {"code":0,"data":{"subtitle":{"subtitles":[
-                    {"id_str":"41","lan":"zh-CN","lan_doc":"中文","subtitle_url":"//aisubtitle.hdslb.com/lesson"}]}}}
+                    {"id_str":"41","lan":"zh-CN","lan_doc":"中文","subtitle_url":"//aisubtitle.hdslb.com/bfs/lesson"}]}}}
             """)
             "101" -> json("""
                 {"code":0,"data":{"login_mid":0,"subtitle":{"subtitles":[
-                  {"id_str":"11","lan":"zh-CN","lan_doc":"中文","subtitle_url":"//aisubtitle.hdslb.com/zh?private=fixture"},
+                  {"id_str":"11","lan":"zh-CN","lan_doc":"中文","subtitle_url":"//aisubtitle.hdslb.com/bfs/zh?private=fixture"},
                   {"id_str":"12","lan":"en","lan_doc":"英语","subtitle_url":"//aisubtitle.hdslb.com/en"}]}}}
             """)
             "102" -> json("""{"code":0,"data":{"need_login_subtitle":true,"subtitle":{"subtitles":[]}}}""")
@@ -647,7 +647,7 @@ class ReaderHostTest {
         assertTrue(server.referrers["/x/web-interface/view"] == "$root/video/av42/")
         assertTrue(server.referrers["/x/tag/archive/tags"] == "$root/video/av42/")
         assertTrue(server.referrers["/x/player/wbi/v2"] == "$root/video/$VIDEO/")
-        assertTrue(server.referrers["/zh"] == "$root/video/$VIDEO/")
+        assertTrue(server.referrers["/bfs/zh"] == "$root/video/$VIDEO/")
         assertTrue(server.referrers["/en"] == "$root/video/$VIDEO/")
         open("cheese:ss3")
         assertTrue(server.referrers["/pugv/view/web/season"] == "$root/cheese/play/ss3")

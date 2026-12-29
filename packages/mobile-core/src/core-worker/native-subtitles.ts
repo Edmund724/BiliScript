@@ -1,3 +1,7 @@
+import type { AiContext } from "@biliscript/core/ai/types";
+import { buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
+import { isCid } from "@biliscript/core/shared/brand";
+import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { inspectBiliSubtitles } from "@biliscript/core/bilibili/subtitle-inspection";
 import {
@@ -11,7 +15,7 @@ import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key"
 import { isRecord } from "@biliscript/core/shared/record";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
-import { artifacts, clipLocks } from "./storage";
+import { artifacts, clipLocks, publicReading } from "./storage";
 import { taskRetry } from "./diagnostics";
 
 export interface NativeSubtitleSource {
@@ -24,6 +28,24 @@ declare const __httpHasBiliSession: (() => boolean) | undefined;
 
 export function hasBiliSession() {
   return typeof __httpHasBiliSession === "function" && __httpHasBiliSession();
+}
+
+export interface SavedReading {
+  clipKey: string;
+  clip: AiContext;
+  pages: { title: string; input: string }[];
+}
+
+export function readingHeader(url: string) {
+  if (hasBiliSession()) return null;
+  const raw = publicReading(url);
+  if (!raw) return null;
+  const saved: SavedReading = JSON.parse(raw);
+  const { clip, clipKey } = saved;
+  if (!clip.bvid || !isCid(clip.cid) || clip.url !== url ||
+    buildCanonicalVideoUrl(clip.bvid, clip.pageIndex, "bilibili") !== url ||
+    clipKey !== buildBilingualVideoKey("bilibili", clip.bvid, clip.cid) || !Array.isArray(saved.pages)) return null;
+  return saved;
 }
 
 export async function inspectSubtitles(

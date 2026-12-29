@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import com.biliscript.mobile.markdown.MarkdownView
+import com.biliscript.mobile.reader.PartSearchTarget
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
 import com.biliscript.mobile.sample.SampleTheme
@@ -44,6 +45,32 @@ class DesktopTest {
         file.parentFile.mkdirs()
         val bitmap = onNodeWithTag("workspace").captureToImage().toAwtImage()
         assertTrue(ImageIO.write(bitmap, "png", file))
+    }
+
+    @Test fun phoneSearchOpensTheSecondPartAtTheOriginalCue() {
+        val replay = Replay(::asset, fixture = { url, _ -> twoPartViewFixture(url) }) {}
+        DesktopSession(replay).use { host ->
+            val video = runBlocking { host.reader.open() }
+            val hits = mutableListOf<PartSearchTarget>()
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                setContent {
+                    ReaderApp(host.reader, prepared = video, copy = {}, onOpenPartHit = { hits.add(it) })
+                }
+                onNodeWithTag("reader_subtitle_search").performTextInput("中文第2段")
+                onNodeWithTag("part_search_video").performClick()
+                waitFor("part_search_hit_2_2_0")
+                onNodeWithTag("part_search_hit_1_1_0").assertIsDisplayed()
+                val second = onNodeWithTag("part_search_hit_2_2_0")
+                second.assertTextContains("中文第3段")
+                captureReader("part-search")
+                second.performClick()
+                waitUntil(timeoutMillis = 15_000) { hits.isNotEmpty() }
+                runOnIdle {
+                    assertEquals(2, hits.single().pageIndex)
+                    assertEquals(2.506, hits.single().seconds, 0.0)
+                }
+            }
+        }
     }
 
     @Test fun bilingualReaderAdaptsToThemeScaleAndWindowWithoutLosingItsPlace() {
