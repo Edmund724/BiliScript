@@ -30,20 +30,20 @@ async function attach(ctx, url) {
   return cdp;
 }
 
-function respond(cdp, requestId, type, body) {
+function respond(cdp, requestId, type, body, sessionId) {
   return cdp.send("Fetch.fulfillRequest", {
     requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: type + "; charset=utf-8" }],
     body: Buffer.from(body).toString("base64")
-  });
+  }, sessionId);
 }
 
-async function serve(offscreen) {
-  offscreen.on("Fetch.requestPaused", ({ requestId, request }) => {
+async function serve(cdp, sessionId) {
+  cdp.on("Fetch.requestPaused", ({ requestId, request }) => {
     const url = new URL(request.url);
     if (url.hostname === "api.openai.com") {
       requests.push(request.postData || "");
       const data = { choices: [{ index: 0, delta: { content: "已核对勘误" }, finish_reason: "stop" }] };
-      return respond(offscreen, requestId, "text/event-stream", "data: " + JSON.stringify(data) + "\n\ndata: [DONE]\n\n");
+      return respond(cdp, requestId, "text/event-stream", "data: " + JSON.stringify(data) + "\n\ndata: [DONE]\n\n", sessionId);
     }
     calls.push(url.pathname);
     const latest = url.searchParams.get("mode") === "2";
@@ -51,11 +51,11 @@ async function serve(offscreen) {
       ? { id: 123, title: "新版教程", type: 0, author: { name: "作者" },
           content: `<p>原始操作说明</p><img data-src="${imageUrl}">` }
       : { replies: latest ? [{ rpid: 6, ctime: 1700000000, content: { message: "新版已改用第二种方法" } }] : [] };
-    return respond(offscreen, requestId, "application/json", JSON.stringify({ code: 0, data }));
+    return respond(cdp, requestId, "application/json", JSON.stringify({ code: 0, data }), sessionId);
   });
-  await offscreen.send("Fetch.enable", { patterns: [
+  await cdp.send("Fetch.enable", { patterns: [
     { urlPattern: "https://api.openai.com/*" }, { urlPattern: "https://api.bilibili.com/*" }
-  ] });
+  ] }, sessionId);
 }
 
 const inside = expression => `(() => {
@@ -82,7 +82,9 @@ async function click(panel, selector, label = "") {
 try {
   await withBrowser({ muted: true }, async ctx => {
     const { cdp } = await attachPage(ctx.browser);
-    const worker = createWorkerSession({ pageCdp: cdp, browser: ctx.browser });
+    const worker = createWorkerSession({
+      pageCdp: cdp, browser: ctx.browser, onReconnect: handle => serve(handle.cdp, handle.sessionId)
+    });
     await worker.ensureAlive();
     ctx.cdps = [cdp, worker.handle.cdp];
     const contexts = [];
@@ -120,6 +122,7 @@ try {
       await waitFor("图文回答", () => panel.evaluate(inside('d.body.innerText.includes("已核对勘误")')));
       check("模型收到原文、配图和最新修正", requests.length === 1 && requests[0].includes("原始操作说明") &&
         requests[0].includes(imageUrl) && requests[0].includes("新版已改用第二种方法") && !requests[0].includes("PAGE_PLACEHOLDER"));
+      check("模型未收到本机保存的来源链接", !requests[0].includes(pageUrl));
       check("没有读取视频和字幕", calls.every(p => p === "/x/article/view" || p === "/x/v2/reply/main"));
       check("无脚本异常", errors.length === 0);
       await waitFor("图文读取提示退出", () => panel.evaluate(inside('!d.body.innerText.includes("正在读取 B 站图文")')));
