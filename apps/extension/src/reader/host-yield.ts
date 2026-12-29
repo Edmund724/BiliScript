@@ -6,8 +6,13 @@ const POPUPS = ".bew-popover, .pinned-panel, #pinned-channels-panel, #search-dro
 const DRAWERS = ".bew-drawer, .notifications-drawer, dialog[open], [role=dialog]";
 const TOOLBAR = ".video-toolbar-right, .bpx-player-control-bottom-right";
 const NOTES = ".video-note-sidebar-panel, .video-note-sidebar-content, .note-pc";
+const LIGHTBOX = ".pswp";
 const VISIBILITY = ["class", "style", "hidden", "aria-expanded", "open"];
 const YIELD_ATTR = "data-biliscript-host-yield";
+
+function withoutHideClass(value: string | null): string {
+  return (value ?? "").split(/\s+/).filter(name => name && name !== "hide").join(" ");
+}
 
 function isFocusVisible(active: Element): boolean {
   try {
@@ -42,7 +47,7 @@ export function bindHostYieldController(
   let bindings: DisposableContext;
   let targets: (Node | null)[] = [];
   let queued = false;
-  let resolve: () => "topbar" | "toolbar" | "note" | null;
+  let resolve: () => "topbar" | "toolbar" | "note" | "lightbox" | null;
 
   function schedule(): void {
     if (queued || scope.disposed) return;
@@ -67,10 +72,11 @@ export function bindHostYieldController(
     const tools = Array.from(document.querySelectorAll<HTMLElement>(TOOLBAR));
     const more = document.querySelector<HTMLElement>(".video-tool-more-popover");
     const notes = Array.from(document.querySelectorAll<HTMLElement>(NOTES));
+    const lightboxes = Array.from(document.querySelectorAll<HTMLElement>(LIGHTBOX));
     const parent = bar?.parentElement ?? null;
     const drawers = root ? Array.from(root.querySelectorAll(`${DRAWERS}, dialog`)) : [];
     const containers = host && !host.shadowRoot && !bar ? Array.from(host.children) : [];
-    const next = [host, root, bar, bewlyHeader, parent, header, more, ...tools, ...notes, ...containers, ...drawers];
+    const next = [host, root, bar, bewlyHeader, parent, header, more, ...tools, ...notes, ...lightboxes, ...containers, ...drawers];
     if (next.length === targets.length && next.every((node, i) => node === targets[i])) {
       schedule();
       return;
@@ -83,8 +89,7 @@ export function bindHostYieldController(
     const syncHeaderHeight = () => {
       if (!onBewlyHeaderHeight) return;
       if (!bewlyHeader) return onBewlyHeaderHeight(null);
-      const hidden = bewlyHeader.classList.contains("hide") || !visible(bewlyHeader);
-      onBewlyHeaderHeight(hidden ? 0 : bewlyHeader.offsetHeight);
+      onBewlyHeaderHeight(visible(bewlyHeader) ? bewlyHeader.offsetHeight : 0);
     };
     syncHeaderHeight();
     if (bewlyHeader && onBewlyHeaderHeight && typeof ResizeObserver !== "undefined") {
@@ -100,7 +105,15 @@ export function bindHostYieldController(
         recheckHostYield();
         return;
       }
-      if (records.some(({ target, attributeName }) => target === bewlyHeader && attributeName === "class")) {
+      if (bewlyHeader && records.every(({ type, target, attributeName, oldValue }) =>
+        type === "attributes" && target === bewlyHeader && attributeName === "class" &&
+        withoutHideClass(oldValue) === withoutHideClass(bewlyHeader.className)
+      )) {
+        return;
+      }
+      if (records.some(({ target, attributeName }) =>
+        target === bewlyHeader && (attributeName === "class" || attributeName === "style" || attributeName === "hidden")
+      )) {
         syncHeaderHeight();
       }
       schedule();
@@ -113,7 +126,7 @@ export function bindHostYieldController(
 
     if (host) changes.observe(host, { attributes: true, attributeFilter: ["class"] });
     if (bar && bar !== body && bar !== document.documentElement) {
-      changes.observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: VISIBILITY });
+      changes.observe(bar, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: VISIBILITY });
     }
     if (root && root !== body && root !== document.documentElement) {
       mount.observe(root, { childList: true, subtree: !bar && !!host?.shadowRoot });
@@ -165,6 +178,9 @@ export function bindHostYieldController(
         attributes: true, attributeFilter: [...VISIBILITY, "aria-hidden"]
       });
     }
+    for (const node of lightboxes) {
+      changes.observe(node, { attributes: true, attributeFilter: ["class"] });
+    }
 
     resolve = () => {
       if (notes.some(noteOpen)) return "note";
@@ -174,6 +190,9 @@ export function bindHostYieldController(
            (active && tools.some(tool => tool.contains(active)) && isFocusVisible(active)) ||
            more?.getAttribute("aria-hidden") === "false")) {
         return "toolbar";
+      }
+      if (lightboxes.some(node => node.isConnected && node.classList.contains("pswp--open"))) {
+        return "lightbox";
       }
       if (hovered?.isConnected || (header?.contains(active) && active?.closest(".v-popover-wrap, .center-search__bar"))) {
         return "topbar";
@@ -189,7 +208,7 @@ export function bindHostYieldController(
 
   const mounts = new MutationObserver(records => {
     if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node =>
-      isElementNode(node) && node.matches(`#bewly, .note-pc, .video-note-sidebar-panel, .video-tool-more-popover, ${TOOLBAR}`)
+      isElementNode(node) && node.matches(`#bewly, .note-pc, .video-note-sidebar-panel, .video-tool-more-popover, ${LIGHTBOX}, ${TOOLBAR}`)
     ))) recheckHostYield();
   });
   mounts.observe(body, { childList: true, subtree: false });

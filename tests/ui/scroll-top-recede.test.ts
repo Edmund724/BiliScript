@@ -197,7 +197,7 @@ describe("scroll-top-recede：顶边 36px 缩窄退隐门控、思考流行块�
     expect(liveCss).toContain('.live-overlay-messages[data-scroll-top="1"] > .live-overlay-bubble');
     expect(liveCss).toContain("--bs-live-exit-band: var(--biliscript-scroll-exit-band");
     expect(liveCss).toContain(".biliscript-fullscreen-live-overlay.is-dragging");
-    expect(liveCss).toContain("data-biliscript-script-resizing");
+    expect(liveCss).toContain("data-biliscript-panel-resizing");
     expect(liveCss).toContain(
       "animation-range: exit-crossing max(0%, calc(100% - var(--bs-live-exit-band, 36px))) exit-crossing 100%;"
     );

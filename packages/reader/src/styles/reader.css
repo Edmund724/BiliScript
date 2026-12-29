@@ -6086,8 +6086,7 @@ dialog.biliscript-md-svg-dialog .biliscript-md-svg-dialog-stage svg {
   text-wrap: pretty;
 }
 
-body:has(ytd-watch-flexy[fullscreen]) #biliscript-reading-view:not([data-biliscript-detached="1"]),
-body:has(#movie_player.ytp-fullscreen) #biliscript-reading-view:not([data-biliscript-detached="1"]) {
+body[data-biliscript-host-fullscreen="1"] #biliscript-reading-view:not([data-biliscript-detached="1"]) {
   display: none !important;
   pointer-events: none !important;
 }

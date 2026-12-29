@@ -231,11 +231,51 @@ it("原生顶栏悬停与焦点、工具栏及笔记按优先级切换，宽屏�
   expect(await currentYield()).toBe("note");
 });
 
-it("reader-gate.css 的宿主根级 :has() 不引入 [hidden] 或 [style] 高频全页失效集", () => {
-  const css = readFileSync(resolve(process.cwd(), "packages/reader/src/styles/reader-gate.css"), "utf8");
-  const rootHas = css.match(/(?:html|body)[^,{;]*:has\([^)]*\)/g) ?? [];
-  expect(rootHas.length).toBeGreaterThan(0);
-  for (const selector of rootHas) {
-    expect(selector).not.toMatch(/\[hidden\b|\[style\b/);
+it("灯箱 .pswp--open 按优先级让位，隐藏与移除后恢复", async () => {
+  bindHostYieldController(scope);
+  expect(await currentYield()).toBeUndefined();
+  const pswp = document.createElement("div");
+  pswp.className = "pswp";
+  document.body.append(pswp);
+  expect(await currentYield()).toBeUndefined();
+  pswp.classList.add("pswp--open");
+  expect(await currentYield()).toBe("lightbox");
+  pswp.classList.remove("pswp--open");
+  expect(await currentYield()).toBeUndefined();
+  pswp.classList.add("pswp--open");
+  expect(await currentYield()).toBe("lightbox");
+  pswp.remove();
+  expect(await currentYield()).toBeUndefined();
+});
+
+it("BewlyCat 顶栏切换 .hide 时保持高度稳定不重复回调，彻底隐藏或移除时归零", async () => {
+  const { bar } = mountBewly();
+  Object.defineProperty(bar, "offsetHeight", { value: 64, configurable: true });
+  const onHeight = vi.fn();
+  bindHostYieldController(scope, onHeight);
+  expect(onHeight).toHaveBeenCalledTimes(1);
+  expect(onHeight).toHaveBeenLastCalledWith(64);
+  bar.classList.add("hide");
+  await currentYield();
+  bar.classList.remove("hide");
+  await currentYield();
+  expect(onHeight).toHaveBeenCalledTimes(1);
+  bar.style.display = "none";
+  await currentYield();
+  expect(onHeight).toHaveBeenLastCalledWith(0);
+  bar.style.display = "";
+  await currentYield();
+  expect(onHeight).toHaveBeenLastCalledWith(64);
+});
+
+it("扩展样式表不在宿主 html 或 body 根元素挂载 :has()，避免放大全页样式失效", () => {
+  for (const rel of [
+    "packages/reader/src/styles/reader-gate.css",
+    "packages/reader/src/styles/reader.css",
+    "apps/extension/src/entry/styles/player-ai.css"
+  ]) {
+    const css = readFileSync(resolve(process.cwd(), rel), "utf8");
+    const rootHas = css.match(/(?:html|body)[^,{;]*:has\([^)]*\)/g) ?? [];
+    expect(rootHas, rel).toEqual([]);
   }
 });

@@ -100,6 +100,7 @@ const SCRIPT_VARS = ["left", "top", "width", "height"] as const;
 export const SCRIPT_DOCK_ATTR = "data-biliscript-script-dock";
 export const BILI_WIDE_DOCK_ROOT_ATTR = "data-biliscript-bili-wide-dock";
 export const BILI_WIDE_AREA_WIDTH_VAR = "--biliscript-bili-wide-area-width";
+export const HOST_FULLSCREEN_ATTR = "data-biliscript-host-fullscreen";
 const YOUTUBE_SURFACE_ATTR = "data-biliscript-youtube-surface";
 const SCROLLING_ATTR = "data-biliscript-script-scrolling";
 
@@ -126,11 +127,14 @@ let pinnedAnchor: { left: number; width: number; rightBound: number; custom: num
 let recheckHostYield: (() => void) | null = null;
 let bewlyHeaderHeight: number | null = null;
 let observedYoutubePlayer: Element | null = null;
+let youtubePlayerObserver: MutationObserver | null = null;
 let observedYoutubeFlexy: Element | null = null;
 let youtubeFlexyObserver: MutationObserver | null = null;
 let observedBiliPlayer: Element | null = null;
 let biliPlayerObserver: MutationObserver | null = null;
+let bodyClassObserver: MutationObserver | null = null;
 let lastBiliWideState = false;
+let lastHostFullscreenState = false;
 let miniPlayerShift: { panelLeft: number; offset: number; translate: string } | null = null;
 let layoutRafId = 0;
 let scrollIdleTimer = 0;
@@ -144,6 +148,87 @@ function getBiliPlayerElement(): Element | null {
     return observedBiliPlayer;
   }
   return document.getElementsByClassName("bpx-player-container")[0] ?? null;
+}
+
+function isBiliPlayerElementFullscreen(player: Element | null): boolean {
+  if (!player) {
+    return false;
+  }
+  const screen = player.getAttribute("data-screen");
+  return (
+    screen === "web" ||
+    screen === "full" ||
+    screen === "fullscreen" ||
+    player.classList.contains("bpx-state-web-fullscreen") ||
+    player.classList.contains("bpx-state-fullscreen")
+  );
+}
+
+function hasDocumentFullscreenElement(): boolean {
+  if (typeof document === "undefined") {
+    return false;
+  }
+  if (document.fullscreenElement) {
+    return true;
+  }
+  return "webkitFullscreenElement" in document && Boolean(document.webkitFullscreenElement);
+}
+
+function isBiliHostFullscreen(): boolean {
+  if (hasDocumentFullscreenElement()) {
+    return true;
+  }
+  if (
+    document.body?.classList.contains("player-mode-webfullscreen") ||
+    document.body?.classList.contains("player-full-win")
+  ) {
+    return true;
+  }
+  return isBiliPlayerElementFullscreen(getBiliPlayerElement());
+}
+
+function isYoutubeHostFullscreen(): boolean {
+  if (hasDocumentFullscreenElement()) {
+    return true;
+  }
+  const flexy = observedYoutubeFlexy?.isConnected ? observedYoutubeFlexy : getYoutubeWatchFlexy(document);
+  if (flexy) {
+    const fs = flexy.getAttribute("fullscreen");
+    if (fs !== null && fs !== "false" && fs !== "0") {
+      return true;
+    }
+  }
+  const moviePlayer = document.getElementById("movie_player");
+  if (moviePlayer?.classList.contains("ytp-fullscreen")) {
+    return true;
+  }
+  if (observedYoutubePlayer?.isConnected && observedYoutubePlayer.classList.contains("ytp-fullscreen")) {
+    return true;
+  }
+  return Boolean(document.querySelector(".html5-video-player.ytp-fullscreen"));
+}
+
+function syncHostFullscreenState(youtubeSite: boolean): boolean {
+  const active = youtubeSite ? isYoutubeHostFullscreen() : isBiliHostFullscreen();
+  lastHostFullscreenState = active;
+  const body = document.body;
+  if (body) {
+    if (active) {
+      if (body.getAttribute(HOST_FULLSCREEN_ATTR) !== "1") {
+        body.setAttribute(HOST_FULLSCREEN_ATTR, "1");
+      }
+    } else if (body.hasAttribute(HOST_FULLSCREEN_ATTR)) {
+      body.removeAttribute(HOST_FULLSCREEN_ATTR);
+    }
+  }
+  return active;
+}
+
+function clearHostFullscreenState(
+  doc: Document | undefined = typeof document !== "undefined" ? document : undefined
+): void {
+  lastHostFullscreenState = false;
+  doc?.body?.removeAttribute(HOST_FULLSCREEN_ATTR);
 }
 
 function isBiliPlayerElementWide(player: Element | null): boolean {
@@ -361,9 +446,13 @@ export function closeScriptHost(): void {
   recheckHostYield = null;
   bewlyHeaderHeight = null;
   observedYoutubePlayer = null;
+  youtubePlayerObserver = null;
   observedYoutubeFlexy = null;
   youtubeFlexyObserver = null;
+  bodyClassObserver = null;
   disconnectBiliPlayerObserver();
+  clearHostFullscreenState(typeof document !== "undefined" ? document : undefined);
+  clearHostFullscreenState(getOpenerDocument());
   layoutRafId = 0;
   scrollIdleTimer = 0;
   endScriptScroll();
@@ -395,6 +484,7 @@ function bindYoutubeWatchFlexyObserver(scope: DisposableContext): void {
   }
   if (!youtubeFlexyObserver) {
     youtubeFlexyObserver = new MutationObserver(() => {
+      syncHostFullscreenState(true);
       scheduleScriptLayout();
     });
     scope.track(youtubeFlexyObserver);
@@ -405,6 +495,47 @@ function bindYoutubeWatchFlexyObserver(scope: DisposableContext): void {
   youtubeFlexyObserver.observe(flexy, {
     attributes: true,
     attributeFilter: YOUTUBE_FLEXY_OBSERVED_ATTRS
+  });
+}
+
+function bindYoutubePlayerClassObserver(scope: DisposableContext, player: Element | null): void {
+  if (typeof MutationObserver === "undefined") {
+    return;
+  }
+  if (!youtubePlayerObserver) {
+    youtubePlayerObserver = new MutationObserver(() => {
+      syncHostFullscreenState(true);
+    });
+    scope.track(youtubePlayerObserver);
+  } else {
+    youtubePlayerObserver.disconnect();
+  }
+  const target = document.getElementById("movie_player") ?? player;
+  if (target) {
+    youtubePlayerObserver.observe(target, {
+      attributes: true,
+      attributeFilter: ["class"]
+    });
+  }
+}
+
+function bindBodyClassObserver(scope: DisposableContext): void {
+  if (typeof MutationObserver === "undefined" || !document.body || bodyClassObserver) {
+    return;
+  }
+  const observer = new MutationObserver(() => {
+    const prevFs = lastHostFullscreenState;
+    const nextFs = syncHostFullscreenState(false);
+    const nextWide = isBiliWidescreenMode();
+    if (nextFs !== prevFs || nextWide !== document.documentElement.hasAttribute(BILI_WIDE_DOCK_ROOT_ATTR)) {
+      applyScriptRect();
+    }
+  });
+  bodyClassObserver = observer;
+  scope.track(observer);
+  observer.observe(document.body, {
+    attributes: true,
+    attributeFilter: ["class"]
   });
 }
 
@@ -430,8 +561,10 @@ function bindBiliPlayerObserver(scope: DisposableContext): void {
   lastBiliWideState = isBiliPlayerElementWide(player);
   if (!biliPlayerObserver) {
     biliPlayerObserver = new MutationObserver((records) => {
+      const prevFs = lastHostFullscreenState;
+      const nextFs = syncHostFullscreenState(false);
       const nextWide = isBiliPlayerElementWide(observedBiliPlayer);
-      if (nextWide !== lastBiliWideState) {
+      if (nextFs !== prevFs || nextWide !== lastBiliWideState) {
         lastBiliWideState = nextWide;
         applyScriptRect();
       } else if (records.some((record) => record.attributeName === "data-screen")) {
@@ -498,8 +631,10 @@ function bindScriptHostListeners(scope: DisposableContext): void {
   }
   if (youtubeSite) {
     bindYoutubeWatchFlexyObserver(scope);
+    bindYoutubePlayerClassObserver(scope, observedYoutubePlayer);
   } else {
     bindBiliPlayerObserver(scope);
+    bindBodyClassObserver(scope);
     recheckHostYield = bindHostYieldController(scope, height => {
       if (height === bewlyHeaderHeight) return;
       bewlyHeaderHeight = height;
@@ -605,11 +740,14 @@ function checkReanchor(): void {
   }
   if (isYoutubeSite()) {
     bindYoutubeWatchFlexyObserver(hostScope);
+    bindYoutubePlayerClassObserver(hostScope, observedYoutubePlayer);
+    syncHostFullscreenState(true);
   } else {
     recheckHostYield?.();
     const previous = observedBiliPlayer;
     bindBiliPlayerObserver(hostScope);
-    if (previous === observedBiliPlayer && (stablePinnedAnchor() ||
+    const hostFullscreen = syncHostFullscreenState(false);
+    if (previous === observedBiliPlayer && !hostFullscreen && (stablePinnedAnchor() ||
         (isBiliWidescreenMode() && document.documentElement.hasAttribute(BILI_WIDE_DOCK_ROOT_ATTR)))) return;
   }
   scheduleScriptLayout();
@@ -684,6 +822,9 @@ function syncYoutubePlayerObservation(player: Element | null): void {
   if (resizeObserver && player) {
     resizeObserver.observe(player);
   }
+  if (hostScope && !hostScope.isDisposed()) {
+    bindYoutubePlayerClassObserver(hostScope, player);
+  }
 }
 
 function observeScriptAnchor(anchor: Element | null): void {
@@ -728,7 +869,9 @@ function applyScriptRect(): void {
     bindBiliPlayerObserver(hostScope);
   }
 
-  if (!youtubeSite && isBiliWidescreenMode()) {
+  const hostFullscreen = syncHostFullscreenState(youtubeSite);
+
+  if (!youtubeSite && !hostFullscreen && isBiliWidescreenMode()) {
     if (observedAnchor) {
       observeScriptAnchor(null);
     }

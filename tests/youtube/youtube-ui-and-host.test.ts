@@ -503,7 +503,7 @@ describe("YouTube 设置抽屉 4 项站点门控与进入阻断", () => {
       /#biliscript-reading-view\s+\.markdown-body\s*\{[^}]*--base-size-16:\s*var\(--biliscript-primitive-space-16\)/s
     );
     expect(readerCss).toMatch(
-      /body:has\(ytd-watch-flexy\[fullscreen\]\)\s+#biliscript-reading-view:not\(\[data-biliscript-detached="1"\]\)/
+      /body\[data-biliscript-host-fullscreen="1"\]\s+#biliscript-reading-view:not\(\[data-biliscript-detached="1"\]\)/
     );
   });
 

@@ -258,9 +258,9 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
     });
 
     it("padding 与 margin 使用 4px 栅格令牌，仅保留细线、几何和宿主补偿", () => {
-      const wideDock = 'html[data-biliscript-bili-wide-dock="1"]:not( :fullscreen, :has(:fullscreen), ' +
-        ':has(.bpx-player-container:is([data-screen="web"], [data-screen="full"], [data-screen="fullscreen"], .bpx-state-web-fullscreen, .bpx-state-fullscreen)), ' +
-        ':has(body.player-mode-webfullscreen), :has(body.player-full-win) ) :is(.video-container-v1, .playlist-container):has( ' +
+      const wideDock = 'html[data-biliscript-bili-wide-dock="1"]:not(:fullscreen) body:not( ' +
+        '[data-biliscript-host-fullscreen="1"], .bewly-widescreen-active, .player-mode-webfullscreen, .player-full-win ' +
+        ') :is(.video-container-v1, .playlist-container):has( ' +
         '.bpx-player-container:is([data-screen="wide"], [data-screen="mini"]), .bpx-player-container.bpx-state-wide )';
       const liveAction = ':not([data-control-collapsed="true"], [hidden], .bpx-state-hide, [style*="display: none"], [style*="display:none"]) + .biliscript-player-live-quick-action-wrap';
       const fullscreen = '.bpx-player-container:is([data-screen="full"], [data-screen="web"], .bpx-state-fullscreen, .bpx-state-web-fullscreen)';

@@ -43,7 +43,7 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view dialog[open] {
   pointer-events: auto;
 }
 
-body:has(.bpx-player-container:is([data-screen="web"], [data-screen="full"], [data-screen="fullscreen"], .bpx-state-web-fullscreen, .bpx-state-fullscreen)) #biliscript-reading-view:not([data-biliscript-detached="1"]),
+body[data-biliscript-host-fullscreen="1"] #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body.player-mode-webfullscreen #biliscript-reading-view:not([data-biliscript-detached="1"]),
 body.player-full-win #biliscript-reading-view:not([data-biliscript-detached="1"]) {
   display: none !important;
@@ -54,7 +54,7 @@ body[data-biliscript-reader-mode="1"][data-biliscript-host-yield="topbar"] #bili
   z-index: var(--biliscript-z-host-yield);
 }
 
-body[data-biliscript-reader-mode="1"]:has(.pswp.pswp--open) #biliscript-reading-view {
+body[data-biliscript-reader-mode="1"][data-biliscript-host-yield="lightbox"] #biliscript-reading-view {
   z-index: var(--biliscript-z-host-yield-high);
 }
 
@@ -1972,12 +1972,11 @@ html[data-biliscript-bili-wide-dock="1"] #bewly-widescreen-root {
   max-width: var(--biliscript-bili-wide-area-width);
 }
 
-html[data-biliscript-bili-wide-dock="1"]:not(
-  :fullscreen,
-  :has(:fullscreen),
-  :has(.bpx-player-container:is([data-screen="web"], [data-screen="full"], [data-screen="fullscreen"], .bpx-state-web-fullscreen, .bpx-state-fullscreen)),
-  :has(body.player-mode-webfullscreen),
-  :has(body.player-full-win)
+html[data-biliscript-bili-wide-dock="1"]:not(:fullscreen) body:not(
+  [data-biliscript-host-fullscreen="1"],
+  .bewly-widescreen-active,
+  .player-mode-webfullscreen,
+  .player-full-win
 ) :is(.video-container-v1, .playlist-container):has(
   .bpx-player-container:is([data-screen="wide"], [data-screen="mini"]),
   .bpx-player-container.bpx-state-wide
@@ -2100,13 +2099,6 @@ body[data-biliscript-reader-mode="1"] #biliscript-reading-view#biliscript-readin
   box-shadow: none;
   opacity: 1;
   transition: none;
-}
-
-body:has(ytd-watch-flexy[fullscreen]:not([fullscreen="false"]):not([fullscreen="0"])) #biliscript-reading-view:not([data-biliscript-detached="1"]),
-body:has(#movie_player.ytp-fullscreen) #biliscript-reading-view:not([data-biliscript-detached="1"]),
-body:has(.html5-video-player.ytp-fullscreen) #biliscript-reading-view:not([data-biliscript-detached="1"]) {
-  display: none !important;
-  pointer-events: none !important;
 }
 
 :is(#biliscript-reading-view[data-biliscript-script-resizing="1"], html[data-biliscript-panel-resizing="1"] #biliscript-reading-view) {

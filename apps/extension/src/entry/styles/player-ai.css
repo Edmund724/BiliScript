@@ -2488,7 +2488,6 @@ video[data-biliscript-pip-track]::cue {
 }
 
 html[data-biliscript-panel-resizing="1"] .biliscript-fullscreen-live-overlay,
-html:has(#biliscript-reading-view[data-biliscript-script-resizing="1"]) .biliscript-fullscreen-live-overlay,
 .biliscript-fullscreen-live-overlay.is-dragging {
   --bs-live-anim: none;
 }

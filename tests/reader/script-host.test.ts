@@ -1486,4 +1486,119 @@ describe("script-host B 站宽屏模式适配与吸顶顶栏避让", () => {
     expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe(null);
     expect(document.documentElement.style.getPropertyValue(scriptHost.BILI_WIDE_AREA_WIDTH_VAR)).toBe("");
   });
+
+  it("B 站网页全屏与全屏即时同步 HOST_FULLSCREEN_ATTR 并撤除宽屏根属性，退出后恢复", async () => {
+    await loadModules();
+    runRafSynchronously();
+    window.innerWidth = 1536;
+    window.innerHeight = 864;
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1521);
+    mountAnchor(".bili-header__bar", makeRect(0, 0, 1521, 64));
+    mountAnchor(".right-container-inner", makeRect(1032, 64, 350, 2000));
+    const { host } = mountPlayerChain(makeRect(139, 168, 1243, 742));
+    host.setAttribute("data-screen", "wide");
+
+    scriptHost.openScriptHost();
+    expect(document.body.getAttribute(scriptHost.HOST_FULLSCREEN_ATTR)).toBe(null);
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe("1");
+
+    host.setAttribute("data-screen", "web");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.body.getAttribute(scriptHost.HOST_FULLSCREEN_ATTR)).toBe("1");
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe(null);
+
+    host.setAttribute("data-screen", "wide");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.body.getAttribute(scriptHost.HOST_FULLSCREEN_ATTR)).toBe(null);
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe("1");
+
+    document.body.classList.add("player-mode-webfullscreen");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.body.getAttribute(scriptHost.HOST_FULLSCREEN_ATTR)).toBe("1");
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe(null);
+
+    document.body.classList.remove("player-mode-webfullscreen");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.body.getAttribute(scriptHost.HOST_FULLSCREEN_ATTR)).toBe(null);
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe("1");
+
+    scriptHost.closeScriptHost();
+    expect(document.body.getAttribute(scriptHost.HOST_FULLSCREEN_ATTR)).toBe(null);
+  });
+
+  it("BewlyCat 宽屏切换即时响应 body.bewly-widescreen-active 且顶栏 .hide 切换不伸缩面板高度", async () => {
+    await loadModules();
+    runRafSynchronously();
+    window.innerWidth = 1536;
+    window.innerHeight = 864;
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1521);
+    const bewly = document.createElement("div");
+    bewly.id = "bewly";
+    const shadow = bewly.attachShadow({ mode: "open" });
+    shadow.innerHTML = '<div class="top-bar-layer"><header class="top-bar"></header></div>';
+    const topBar = shadow.querySelector<HTMLElement>(".top-bar")!;
+    Object.defineProperty(topBar, "offsetHeight", { value: 64, configurable: true });
+    document.body.append(bewly);
+    mountAnchor(".right-container-inner", makeRect(1032, 64, 350, 2000));
+    mountPlayerChain(makeRect(139, 168, 860, 500));
+
+    scriptHost.openScriptHost();
+    expect(vars(readingView())).toMatchObject({ top: "64px", height: "800px" });
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe(null);
+
+    topBar.classList.add("hide");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(vars(readingView())).toMatchObject({ top: "64px", height: "800px" });
+
+    document.body.classList.add("bewly-widescreen-active");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe("1");
+    expect(vars(readingView())).toMatchObject({ top: "64px", height: "800px" });
+
+    document.body.classList.remove("bewly-widescreen-active");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.documentElement.getAttribute(scriptHost.BILI_WIDE_DOCK_ROOT_ATTR)).toBe(null);
+  });
+
+  it("YouTube ytd-watch-flexy[fullscreen] 与 #movie_player.ytp-fullscreen 同步 HOST_FULLSCREEN_ATTR", async () => {
+    await loadModules();
+    runRafSynchronously();
+    coreState.clipState.setSite("youtube");
+    window.innerWidth = 1536;
+    window.innerHeight = 864;
+    const flexy = document.createElement("ytd-watch-flexy");
+    const player = document.createElement("div");
+    player.id = "movie_player";
+    player.className = "html5-video-player";
+    flexy.append(player);
+    document.body.append(flexy);
+
+    scriptHost.openScriptHost();
+    expect(document.body.getAttribute(scriptHost.HOST_FULLSCREEN_ATTR)).toBe(null);
+
+    flexy.setAttribute("fullscreen", "");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.body.getAttribute(scriptHost.HOST_FULLSCREEN_ATTR)).toBe("1");
+
+    flexy.removeAttribute("fullscreen");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.body.getAttribute(scriptHost.HOST_FULLSCREEN_ATTR)).toBe(null);
+
+    player.classList.add("ytp-fullscreen");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.body.getAttribute(scriptHost.HOST_FULLSCREEN_ATTR)).toBe("1");
+
+    scriptHost.closeScriptHost();
+    expect(document.body.getAttribute(scriptHost.HOST_FULLSCREEN_ATTR)).toBe(null);
+  });
 });

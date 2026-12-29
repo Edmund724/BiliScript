@@ -259,7 +259,7 @@ await withBrowser({ loadExtension: false, muted: true }, async (ctx) => {
   })()`);
   const down = await scrollPage(720);
   const up = await scrollPage(180);
-  const aligned = down.scrollY === 720 && down.barBottom <= 0 && down.panelTop === 0 && down.panelBottom === down.height &&
+  const aligned = down.scrollY === 720 && down.barBottom <= 0 && down.panelTop === up.barBottom && down.panelBottom === down.height &&
     up.scrollY === 180 && up.barBottom > 0 && up.panelTop === up.barBottom && up.panelBottom === up.height && up.hit;
   checks.push({ name: "scroll-reveal", ok: aligned, down, up });
   log(`${aligned ? "PASS" : "FAIL"} scroll-reveal ${JSON.stringify({ down, up })}`);
