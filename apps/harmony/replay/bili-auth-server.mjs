@@ -15,7 +15,8 @@ const MID_B = "20099";
 let qrIssueIndex = 0;
 const pollCount = new Map();
 let faultMode = "normal";
-let heldLateRes = null;
+let lateArrival = Promise.withResolvers();
+let releaseLate = null;
 
 const stats = {
   qrGenerated: 0,
@@ -33,6 +34,8 @@ const stats = {
   riskReplayed: 0,
   lateHeld: 0,
   lateReleased: 0,
+  loginHeld: 0,
+  loginReleased: 0,
   anonymousHadCookie: 0,
   cdnHadCookie: 0,
   unexpectedCount: 0
@@ -71,33 +74,14 @@ const server = createServer((req, res) => {
     faultMode = parsed.searchParams.get("value") || "normal";
     return jsonReply(res, 200, { ok: true, mode: faultMode });
   }
-  if (path === "/_ctrl/has-late") {
-    return jsonReply(res, 200, { held: Boolean(heldLateRes && !heldLateRes.writableEnded) });
+  if (path === "/_ctrl/await-late") {
+    return lateArrival.promise.then(() => jsonReply(res, 200, { held: true }));
   }
   if (path === "/_ctrl/release-late") {
-    if (!heldLateRes || heldLateRes.writableEnded) {
-      return jsonReply(res, 200, { released: false });
-    }
-    const target = heldLateRes;
-    heldLateRes = null;
-    stats.lateReleased++;
-    jsonReply(target, 200, {
-      code: 0,
-      data: {
-        has_more: false,
-        info: { media_count: 1 },
-        medias: [
-          {
-            id: 9001,
-            bvid: "BV1staleLate01",
-            title: "迟到旧账号视频",
-            duration: 120,
-            upper: { name: "旧账号UP" },
-            cover: ""
-          }
-        ]
-      }
-    });
+    if (!releaseLate) return jsonReply(res, 409, { released: false });
+    releaseLate();
+    releaseLate = null;
+    lateArrival = Promise.withResolvers();
     return jsonReply(res, 200, { released: true });
   }
 
@@ -184,10 +168,19 @@ const server = createServer((req, res) => {
     }
     if (acc === "A") {
       stats.navOkA++;
-      return jsonReply(res, 200, {
+      const profile = {
         code: 0,
         data: { isLogin: true, mid: Number(MID_A), uname: "测试账号A", face: "", wbi_img: wbiImg() }
-      });
+      };
+      if (faultMode === "hold_login") {
+        stats.loginHeld++;
+        releaseLate = () => {
+          stats.loginReleased++;
+          jsonReply(res, 200, profile);
+        };
+        return lateArrival.resolve();
+      }
+      return jsonReply(res, 200, profile);
     }
     if (acc === "B") {
       stats.navOkB++;
@@ -234,8 +227,27 @@ const server = createServer((req, res) => {
     const acc = detectAccount(req);
     if (acc === "A" && faultMode === "hold_late") {
       stats.lateHeld++;
-      heldLateRes = res;
-      return;
+      releaseLate = () => {
+        stats.lateReleased++;
+        jsonReply(res, 200, {
+          code: 0,
+          data: {
+            has_more: false,
+            info: { media_count: 1 },
+            medias: [
+              {
+                id: 9001,
+                bvid: "BV1staleLate01",
+                title: "迟到旧账号视频",
+                duration: 120,
+                upper: { name: "旧账号UP" },
+                cover: ""
+              }
+            ]
+          }
+        });
+      };
+      return lateArrival.resolve();
     }
     if (acc !== "A" && acc !== "B") return jsonReply(res, 200, { code: -101 });
     stats.favItemsOk++;
@@ -443,7 +455,9 @@ process.stdin.once("data", () => {
     stats.expiredReplayed >= 1 &&
     stats.riskReplayed >= 1 &&
     stats.lateHeld >= 1 &&
-    stats.lateReleased >= 1;
+    stats.lateReleased >= 1 &&
+    stats.loginHeld === 1 &&
+    stats.loginReleased === 1;
   console.log(JSON.stringify({ ok, ...stats }));
   process.exitCode = ok ? 0 : 1;
   process.stdin.destroy();
