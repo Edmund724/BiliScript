@@ -35,11 +35,13 @@ val prepareReplay = tasks.register<Exec>("prepareReplay") {
     inputs.files("prepare-replay.mjs", "../../pnpm-lock.yaml", "../../packages/core/package.json")
     inputs.files("../../packages/mobile-core/scripts/build-core-worker.mjs", "../../packages/mobile-core/scripts/prepare-replay.mjs")
     inputs.dir("replay")
+    inputs.dir("../../packages/mobile-core/replay")
     inputs.dir("../../packages/core/src")
     inputs.dir("../../packages/mobile-core/src/core-worker")
     inputs.dir("../../tests/fixtures/bilibili/bilingual-walkthrough")
     inputs.file("../../tests/fixtures/mobile-replay/stream.json")
-    outputs.file("arkui/entry/src/main/resources/rawfile/replay.js")
+    val raw = "arkui/entry/src/main/resources/rawfile"
+    outputs.files("$raw/replay.js", "$raw/biliscript-core.js")
     commandLine("node", "prepare-replay.mjs")
 }
 
@@ -70,6 +72,7 @@ kotlin {
         val ohosMain = create("ohosMain") {
             dependsOn(commonMain.get())
             kotlin.srcDir("../../packages/mobile-core/src/protocolTest/kotlin")
+            kotlin.srcDir("../../packages/mobile-core/src/replayMain/kotlin")
             kotlin.srcDir(prepareBilingualSample)
             dependencies {
                 api(libs.export)

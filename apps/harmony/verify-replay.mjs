@@ -12,12 +12,21 @@ if (!hap || !log || !device) {
 function replayBatch() {
   using temp = mkdtempDisposableSync(join(tmpdir(), "biliscript-replay-"));
   const raw = "resources/rawfile/replay.js";
-  execFileSync("jar", ["xf", resolve(hap), raw], { cwd: temp.path });
+  const worker = "resources/rawfile/biliscript-core.js";
+  execFileSync("jar", ["xf", resolve(hap), raw, worker], { cwd: temp.path });
   const source = readFileSync(join(temp.path, raw));
-  return createHash("sha256").update(source.subarray(source.indexOf(10) + 1)).digest("hex").slice(0, 16);
+  return createHash("sha256").update(readFileSync(join(temp.path, worker)))
+    .update(source.subarray(source.indexOf(10) + 1)).digest("hex").slice(0, 16);
 }
 
 const batch = replayBatch();
+const { expected, response } = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../tests/fixtures/mobile-replay/stream.json"), "utf8"));
+function trace(changed) {
+  const retry = expected.retry.slice();
+  if (changed) retry[1] = "delta:" + response.alternateDelta;
+  return " late=1 retry=1 inflight=0 events=" + expected.cancelled.join(",") + "|" + retry.join(",") +
+    " timers=0 errors=replay-error,host-error";
+}
 const messages = readFileSync(log, "utf8").split(/\r?\n/)
   .filter(line => line.includes("BiliScript") && line.includes("JSVM "))
   .map(line => line.slice(line.indexOf("JSVM ")).trim());
@@ -37,13 +46,12 @@ if (!end || +end[1] !== rounds || +end[2] !== 2 * rounds || run.length !== round
 const samples = run.map((line, index) => {
   const n = index + 1;
   const row = /^JSVM round=(\d+) elapsed_us=(\d+) rss_kib=(\d+) live=0 late_dropped=2 video=\[(.+)\] general=\[(.+)\]$/.exec(line);
-  const idle = " late=1 retry=1 inflight=0 timers=0";
   if (!row || +row[1] !== n || !+row[2] || !+row[3] ||
-      row[4] !== "ok id=video-" + n + " batch=" + batch + " zh=69 en=51 ai=20 changed=" + Number(n === 2) + idle ||
-      row[5] !== "ok id=general-" + n + " batch=" + batch + " changed=0" + idle) {
+      row[4] !== "ok id=video-" + n + " batch=" + batch + " zh=69 en=51 ai=20 changed=" + Number(n === 2) + trace(n === 2) ||
+      row[5] !== "ok id=general-" + n + " batch=" + batch + " changed=0" + trace(false)) {
     throw new Error("第 " + n + " 轮校验失败，请核对安装包、会话标识、回放内容和资源计数。");
   }
-  return { round: n, elapsedUs: +row[2], rssKiB: +row[3] };
+  return { round: n, elapsedUs: +row[2], rssKiB: +row[3], sessions: line.slice(line.indexOf("late_dropped=")) };
 });
 const sha256 = createHash("sha256").update(readFileSync(hap)).digest("hex");
 console.log(JSON.stringify({ device, api: +match[2], abi: end[3], sha256, batch, protocols, rounds, samples }, null, 2));

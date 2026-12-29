@@ -59,37 +59,14 @@ function url(input, base) {
   return JSON.stringify({ protocol, hostname, port, pathname: path || "/", search, hash, username: "", password: "" });
 }
 
-let due = -1;
-let now = 0;
-let wake;
-let token = 0;
-
 Object.assign(globalThis, {
   __bsStorage: storage,
   __winterEncode: encode,
   __winterDecode: decode,
-  __winterUrl: url,
-  __winterUuid: () => "00000000-0000-4000-8000-" + String(++serial).padStart(12, "0"),
-  __winterNow: () => now,
-  __winterSchedule(delay) {
-    wake?.(false);
-    wake = undefined;
-    due = delay;
-    return ++token;
-  },
-  __winterWait: id => new Promise(resolve => {
-    if (id === token) wake = resolve;
-    else resolve(false);
-  })
+  __winterUuid: () => "00000000-0000-4000-8000-" + String(++serial).padStart(12, "0")
 });
-
-export function advanceClock() {
-  if (due < 0) return;
-  now += due;
-  if (wake) wake(true);
-  else globalThis.__winterTick();
-}
+globalThis.__winterUrl ??= url;
 
 export function checkIdle() {
-  if (locks || holds.size || due >= 0 || wake) throw new Error("host-resources");
+  if (locks || holds.size) throw new Error("host-resources");
 }

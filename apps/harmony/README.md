@@ -16,16 +16,18 @@ pnpm install --frozen-lockfile
 
 `prepareBilingualSample` 用[双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/)和 `@biliscript/core` 生成静态 Kotlin 输入，检查中文 69 段、英文 51 段、AI 命中 20 段和英文第二段的时间与内容。两个编译任务先运行[排版检查](../../packages/mobile-ui/check-typography.gradle)，再用 CPF 的协程和序列化库编译共享协议与界面。`prepareHarmonyDebug` 链接原生库、同步头文件和启动图标，并运行 `prepareReplay` 与 `prepareAssets`。
 
-`prepareAssets` 汇总两个目标解析的编译依赖，向 `rawfile` 写入离线关于页、设置索引与许可声明。样本没有设置入口，索引的 `items` 为空。打包时逐字节核对这三份文件与回放脚本。
+`prepareAssets` 汇总两个目标解析的编译依赖，向 `rawfile` 写入离线关于页、设置索引与许可声明。样本没有设置入口，索引的 `items` 为空。打包时逐字节核对这三份文件、worker 与回放脚本。
 
-快速检查可以单独运行 `node apps/harmony/prepare-replay.mjs`。它复用[桌面回放](../mobile-preview/README.md)的 worker 和鸿蒙离线宿主，在 Node 的独立上下文中验证视频、普通对话和变更应答。API 26 模拟器的 JSVM 编译 `\p{L}` 等 Unicode 属性转义时会返回 `CompileScript status=9`。鸿蒙打包时[按构建机 Node 的 Unicode 数据展开字符范围](replay/unicode-regex.mjs)，再计算指纹并写入 `rawfile/replay.js`。系统 ICU、JSVM、N-API 和设备内存另行验收。
+单独运行 `node apps/harmony/prepare-replay.mjs` 可生成资产并检查语法。`rawfile/biliscript-core.js` 与[桌面回放](../mobile-preview/README.md)使用相同的 worker 入口。API 26 模拟器的 JSVM 编译 `\p{L}` 等 Unicode 属性转义时会返回 `CompileScript status=9`，鸿蒙打包时[按构建机 Node 的 Unicode 数据展开字符范围](replay/unicode-regex.mjs)。`rawfile/replay.js` 包含[共用的离线场景](../../packages/mobile-core/replay/scenario.mjs)，首行记录 worker 与场景正文拼接后的 SHA-256 前 16 位。
+
+[JSVM 适配器](src/ohosMain/kotlin/com/biliscript/harmony/JsvmRuntime.kt)通过 CPF 系统绑定实现 `JsRuntimePort`。N-API 在后台线程创建虚拟机，提供 ICU 分词和内存采样。Kotlin 在同一线程为每个会话建立独立环境，跨堆复制字节视图，异步回调恢复后重新打开句柄作用域并完成 Promise。
 
 | 目标 | 原生库 | C 头文件 |
 | --- | --- | --- |
 | 真机 `ohosArm64` | `arkui/entry/libs/arm64-v8a/libkn.so` | `arkui/entry/src/main/cpp/include/arm64-v8a/libkn_api.h` |
 | 模拟器 `ohosX64` | `arkui/entry/libs/x86_64/libkn.so` | `arkui/entry/src/main/cpp/include/x86_64/libkn_api.h` |
 
-两份库应分别为 AArch64 和 x86-64 ELF，均导出 `MainArkUIViewController`、`ReplayMobileProtocols` 和 `androidx_compose_ui_arkui_init`。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
+两份库应分别为 AArch64 和 x86-64 ELF，均导出 `MainArkUIViewController`、`ReplayMobileProtocols`、`ReplayWorkerRound` 和 `androidx_compose_ui_arkui_init`。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
 
 ## 构建与运行 HAP
 
@@ -50,6 +52,13 @@ pnpm test:harmony
 每组回放前停止应用，分别冷启动默认 2 轮、10 轮、50 轮。每次冷启动在后台线程先执行[共享 Kotlin 协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，再进入 JSVM 轮次。按设备时间、新进程号和日志标签提取本次记录，调用 [verify-replay.mjs](verify-replay.mjs) 检查协议结果、HAP 指纹、会话与资源计数。报告的 `protocols` 字段可与 JVM 的 `MobileProtocolTest` 对照。最后核对应用窗口中可见的「69 段」「字幕」「摘录」「英文」并截图。验收失败返回非零退出码。
 
 每次运行在 `apps/harmony/build/reports/emulator/` 下新建独立目录，保留构建记录、各组 HiLog 和 JSON、阅读器截图，全部通过后写出 `summary.json`。对外同步仅摘录脱敏数据。本地 x86_64 与 ARM64 真机分开记录。
+
+在同一份源码上执行以下命令，把 `$summary` 设为本次模拟器输出的 `summary.json` 路径。对照脚本保留会话类型，按轮次调整编号和各端打包指纹，逐轮核对字幕、事件顺序、错误、迟到回调和资源计数。第二轮仅视频会话使用替换应答。
+
+```powershell
+.\apps\ios\gradlew.bat -p apps/mobile-preview desktopTest --tests '*WorkerReplayTest'
+node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-replay.txt $summary
+```
 
 ### 首次配置
 

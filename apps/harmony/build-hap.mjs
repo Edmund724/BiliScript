@@ -43,7 +43,7 @@ function assemble() {
 }
 
 function check(hap) {
-  const raw = ["replay.js", "about.json", "settings-search-index.json", "third-party-notices.txt"]
+  const raw = ["biliscript-core.js", "replay.js", "about.json", "settings-search-index.json", "third-party-notices.txt"]
     .map(name => "resources/rawfile/" + name);
   const abis = { "arm64-v8a": "ohos_arm64", x86_64: "ohos_x64" };
   const names = ["libentry.so", "libkn.so", "libskikobridge.so", "libc++_shared.so"];

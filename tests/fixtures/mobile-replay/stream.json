@@ -6,6 +6,7 @@
     "model": "fixture-model"
   },
   "response": {
+    "alternateDelta": "再核对。",
     "sse": "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"📚资料\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"已核实。\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
     "cuts": [
       50,

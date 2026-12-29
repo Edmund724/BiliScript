@@ -1,4 +1,6 @@
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { build } from "esbuild";
 import { resolve } from "node:path";
 import { buildCoreWorker } from "./build-core-worker.mjs";
 
@@ -13,6 +15,16 @@ export async function buildReplayWorker() {
         encodeWavBytes(new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4), rate);
     `
   })).outputFiles[0];
+}
+
+export async function buildReplayScenario(worker) {
+  const { outputFiles } = await build({
+    absWorkingDir: root, entryPoints: ["packages/mobile-core/replay/scenario.mjs"],
+    platform: "neutral", target: "es2022", format: "iife", bundle: true, write: false
+  });
+  const script = outputFiles[0].text;
+  const batch = createHash("sha256").update(worker).update(script).digest("hex").slice(0, 16);
+  return `globalThis.__replayBatch = "${batch}";\n` + script;
 }
 
 export async function prepareReplay(data) {

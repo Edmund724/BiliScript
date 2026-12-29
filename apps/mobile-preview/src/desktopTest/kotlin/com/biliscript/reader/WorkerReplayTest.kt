@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.core.replayWorkerRound
 import java.io.File
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -15,6 +16,24 @@ private fun failFirstLoad(): (String) -> String {
 }
 
 class WorkerReplayTest {
+    @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+    @Test fun sharedRuntimeReopensIndependentVideoAndGeneralSessions() = runBlocking {
+        val worker = asset("biliscript-core.js")
+        val scenario = File("build/replay.js").readText()
+        newSingleThreadContext("BiliScript-Engines").use { thread ->
+            withContext(thread) {
+                fun create() = createJsRuntime(thread).also(::installPlatform)
+                val first = replayWorkerRound(worker, scenario, 1, ::create)
+                val second = replayWorkerRound(worker, scenario, 2, ::create)
+                val report = File("build/reports/engine-replay.txt")
+                report.parentFile.mkdirs()
+                report.writeText("$first\n$second\n")
+                println(first)
+                println(second)
+            }
+        }
+    }
+
     @Test fun firstDeltaThenCancelDiscardsLateChunkAndRetryCompletesOnce() = runBlocking {
         verifyStreamReplay(streamFixture(), ::asset, ::installPlatform)
     }

@@ -13,7 +13,7 @@
 - [`packages/mobile-ui`](../../packages/mobile-ui/) 保存共享 Compose 源码。每个宿主从自己的 Gradle 工程引入 `commonMain`，按目标添加 `materialMain`、`richMediaMain` 或 `sampleMain`。插件、编译器和原生依赖在各宿主内解析。
 - [`apps/ios`](../../apps/ios/) 用 SwiftUI 和 UIKit 承载 `ComposeUIViewController`。主应用和分享扩展使用共享组件，通过 QuickJS 调用与 Android 同源的 TypeScript worker。Windows 的 JVM 回归与 Apple 目标共用离线测试数据和流式回放。
 - [`apps/mobile-preview`](../../apps/mobile-preview/) 提供独立的 JVM 预览和回放测试。它与 iOS 的桌面目标共用 Compose 界面、QuickJS、阅读器协调器和离线数据，单独解析当前桌面平台的依赖。
-- [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载离线阅读器。界面展示构建时生成的双语样本。独立的 JSVM 验收在后台线程为视频和普通对话各建一个环境，运行随包分发的 worker，以内存存储与离线响应验证流式处理、取消、重试和释放。两条路径分开验收。CPF 编译器与依赖仅在鸿蒙工程解析。
+- [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载离线阅读器。界面展示构建时生成的双语样本。[JSVM 适配器](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/JsvmRuntime.kt)实现 `JsRuntimePort`，在后台线程为视频和普通对话各建一个环境。它与 JVM QuickJS 共用[会话回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/EngineReplay.kt)、worker 入口和离线应答。界面与引擎分开验收。CPF 编译器与依赖仅在鸿蒙工程解析。
 - **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core` 与 `@biliscript/reader`，原生依赖统一由 Gradle 管理。
 
 ## 阅读器源码分工

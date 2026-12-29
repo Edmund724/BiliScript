@@ -21,6 +21,8 @@ pnpm install --frozen-lockfile
 
 ## 结果与对照
 
+`WorkerReplayTest` 在两个独立的 QuickJS 环境执行[跨引擎回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/EngineReplay.kt)。`build/reports/engine-replay.txt` 保存视频和普通对话的两轮执行结果，供[鸿蒙设备回放](../harmony/README.md#本地模拟器)逐轮对照。
+
 `build/reports/replay.json` 列出平台、基线、执行过的用例及结果和未覆盖的平台。错误详情见 `build/reports/tests/desktopTest/index.html`。对照 `build/reports/` 下的 `home-screenshots`、`reader-screenshots`、`settings-screenshots`、`chat-screenshots` 和 `markdown-screenshots`。先比对同一系统、架构和字体的同名图，再检查其他系统的换行、选区、焦点和窄屏布局。
 
 Windows x64 基线取自 `4438e6db1` 的 [iOS desktopTest](../ios/README.md#在-windows-上构建和复测)，共 382 例通过、0 例跳过。Linux 与 macOS 须分别执行。Apple 框架、主应用、分享扩展及真机按 [Apple 验收](../ios/README.md#在-apple-silicon-mac-上验收)留证。鸿蒙的 JSVM、系统接口和 HAP 运行结果按 [鸿蒙验收](../harmony/README.md)单独记录。

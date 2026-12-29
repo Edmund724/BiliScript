@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -36,27 +37,6 @@ struct Scope {
         Check(status, operation);
     }
 };
-
-JSVM_Value Echo(JSVM_Env env, JSVM_CallbackInfo info) {
-    JSVM_Value input, buffer, copy;
-    JSVM_TypedarrayType type;
-    size_t count = 1, size;
-    void *data, *output;
-    if (OH_JSVM_GetCbInfo(env, info, &count, &input, nullptr, nullptr) != JSVM_OK || count != 1 ||
-        OH_JSVM_GetTypedarrayInfo(env, input, &type, &size, &data, nullptr, nullptr) != JSVM_OK ||
-        type != JSVM_UINT8_ARRAY) {
-        OH_JSVM_ThrowTypeError(env, nullptr, "__nativeEcho 需要 Uint8Array");
-        return nullptr;
-    }
-    if (OH_JSVM_CreateArraybuffer(env, size, &output, &buffer) != JSVM_OK ||
-        OH_JSVM_CreateTypedarray(env, type, size, buffer, 0, &copy) != JSVM_OK) {
-        OH_JSVM_ThrowError(env, nullptr, "无法创建回放字节副本");
-        return nullptr;
-    }
-    // GetTypedarrayInfo 已将 data 移至视图首字节。
-    if (size) std::memcpy(output, data, size);
-    return copy;
-}
 
 std::string ReadString(JSVM_Env env, JSVM_Value value) {
     size_t count;
@@ -106,127 +86,36 @@ JSVM_Value Segments(JSVM_Env env, JSVM_CallbackInfo info) {
     }
 }
 
-void CheckScript(JSVM_Env env, JSVM_Status status, const char* operation, const char* phase) {
-    if (status == JSVM_OK) return;
-    std::string message = std::string(operation) + " status=" + std::to_string(status) + " phase=" + phase;
-    bool pending;
-    JSVM_Value exception, text;
-    char detail[257];
-    if (OH_JSVM_IsExceptionPending(env, &pending) == JSVM_OK && pending &&
-        OH_JSVM_GetAndClearLastException(env, &exception) == JSVM_OK && exception &&
-        OH_JSVM_CoerceToString(env, exception, &text) == JSVM_OK &&
-        OH_JSVM_GetValueStringUtf8(env, text, detail, sizeof(detail), nullptr) == JSVM_OK) {
-        message += " ";
-        message.append(detail, std::strcspn(detail, "\r\n"));
-    }
-    throw std::runtime_error(message);
-}
-
-JSVM_Value Evaluate(JSVM_Env env, const std::string& code, const char* phase) {
-    JSVM_Value source, result;
-    JSVM_Script script;
-    Check(OH_JSVM_CreateStringUtf8(env, code.data(), code.size(), &source), "CreateStringUtf8");
-    const auto status = OH_JSVM_CompileScript(env, source, nullptr, 0, false, nullptr, &script);
-    CheckScript(env, status, "CompileScript", phase);
-    CheckScript(env, OH_JSVM_RunScript(env, script, &result), "RunScript", phase);
-    return result;
-}
-
-struct Session {
-    JSVM_VM vm;
-    JSVM_Env env;
-    int& live;
-    Session(JSVM_VM vm, int& live) : vm(vm), live(live) {
-        static JSVM_CallbackStruct echo{Echo, nullptr};
-        static JSVM_CallbackStruct segments{Segments, nullptr};
-        const JSVM_PropertyDescriptor methods[] = {
-            {"__nativeEcho", nullptr, &echo, nullptr, nullptr, nullptr, JSVM_NO_RECEIVER_CHECK},
-            {"__winterSegments", nullptr, &segments, nullptr, nullptr, nullptr, JSVM_NO_RECEIVER_CHECK}
-        };
-        Check(OH_JSVM_CreateEnv(vm, sizeof(methods) / sizeof(methods[0]), methods, &env), "CreateEnv");
-        ++live;
-    }
-    ~Session() {
-        if (OH_JSVM_DestroyEnv(env) == JSVM_OK) --live;
-    }
-
-    void Enter(const std::function<void(JSVM_Env)>& task) {
-        JSVM_EnvScope context;
-        JSVM_HandleScope handles;
-        Check(OH_JSVM_OpenEnvScope(env, &context), "OpenEnvScope");
-        Scope exit{[&] { return OH_JSVM_CloseEnvScope(env, context); }};
-        Check(OH_JSVM_OpenHandleScope(env, &handles), "OpenHandleScope");
-        Scope release{[&] { return OH_JSVM_CloseHandleScope(env, handles); }};
-        task(env);
-        release.Finish("CloseHandleScope");
-        exit.Finish("CloseEnvScope");
-    }
+struct Replay {
+    napi_async_work work = nullptr;
+    napi_deferred promise;
+    std::string worker;
+    std::string scenario;
+    int rounds;
+    std::string result;
+    bool passed = false;
 };
 
-// 同一投递路径在会话存活时读回 JS 状态，队列里迟到的回调只持有弱引用。
-auto StatusCallback(const std::shared_ptr<Session>& session, const std::string& id) {
-    return [target = std::weak_ptr<Session>(session), id](std::string& state) {
-        auto current = target.lock();
-        if (!current) return false;
-        current->Enter([&](JSVM_Env env) {
-            bool pumped;
-            Check(OH_JSVM_PumpMessageLoop(current->vm, &pumped), "PumpMessageLoop");
-            Check(OH_JSVM_PerformMicrotaskCheckpoint(current->vm), "PerformMicrotaskCheckpoint");
-            JSVM_Value result = Evaluate(env, "replayStatus()", "replayStatus");
-            state = ReadString(env, result);
-            if (state.size() > 512) throw std::length_error("回放摘要超过 512 字节");
-            if (state != "pending" && state.rfind("ok id=" + id + " ", 0) != 0) {
-                throw std::runtime_error(id + " replayStatus: " + state);
-            }
-        });
-        return true;
-    };
-}
-
-int RunRound(JSVM_VM vm, const std::string& source, int round, int& live) {
+int RunRound(JSVM_VM vm, const Replay& job, int round, int& live) {
+    static JSVM_CallbackStruct segments{Segments, nullptr};
     const auto start = std::chrono::steady_clock::now();
-    auto video = std::make_shared<Session>(vm, live);
-    auto general = std::make_shared<Session>(vm, live);
-    video->Enter([&](JSVM_Env env) { Evaluate(env, source, "worker-video"); });
-    general->Enter([&](JSVM_Env env) { Evaluate(env, source, "worker-general"); });
-    const auto suffix = "," + std::to_string(round) + ")";
-    video->Enter([&](JSVM_Env env) { Evaluate(env, "startReplay('video'" + suffix, "video"); });
-    general->Enter([&](JSVM_Env env) { Evaluate(env, "startReplay('general'" + suffix, "general"); });
-
-    auto readVideo = StatusCallback(video, "video-" + std::to_string(round));
-    auto readGeneral = StatusCallback(general, "general-" + std::to_string(round));
-    std::string first = "pending", second = "pending";
-    for (int tick = 0; first == "pending" || second == "pending"; ++tick) {
-        if (tick == 256) throw std::runtime_error("回放未完成，请检查异步回调和计时器");
-        if (first == "pending") readVideo(first);
-        if (second == "pending") readGeneral(second);
+    const std::unique_ptr<const char, void (*)(const char*)> result(
+        ReplayWorkerRound(vm, &segments, job.worker.c_str(), job.scenario.c_str(), round),
+        libkn_symbols()->DisposeString);
+    int dropped;
+    if (!result || std::sscanf(result.get(), "ok live=%d late_dropped=%d", &live, &dropped) != 2) {
+        throw std::runtime_error(result ? result.get() : "Kotlin 未返回会话结果");
     }
-    video.reset();
-    int dropped = !readVideo(first);
-    general.reset();
-    dropped += !readGeneral(second);
-    if (live || dropped != 2) throw std::runtime_error("会话未释放或销毁后仍交付了回调");
-
     const auto elapsed = std::chrono::steady_clock::now() - start;
     const long long micros = std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
     HiDebug_NativeMemInfo memory{};
     OH_HiDebug_GetAppNativeMemInfo(&memory);
     if (!memory.rss) throw std::runtime_error("HiDebug 未返回进程 RSS");
     OH_LOG_Print(LOG_APP, LOG_INFO, 0, "BiliScript",
-        "JSVM round=%{public}d elapsed_us=%{public}lld rss_kib=%{public}u live=%{public}d "
-        "late_dropped=%{public}d video=[%{public}s] general=[%{public}s]",
-        round, micros, memory.rss, live, dropped, first.c_str(), second.c_str());
+        "JSVM round=%{public}d elapsed_us=%{public}lld rss_kib=%{public}u %{public}s",
+        round, micros, memory.rss, result.get() + 3);
     return dropped;
 }
-
-struct Replay {
-    napi_async_work work = nullptr;
-    napi_deferred promise;
-    std::string source;
-    int rounds;
-    std::string result;
-    bool passed = false;
-};
 
 void Execute(napi_env, void* data) {
     auto& job = *static_cast<Replay*>(data);
@@ -248,7 +137,7 @@ void Execute(napi_env, void* data) {
         Check(OH_JSVM_OpenVMScope(vm, &scope), "OpenVMScope");
         Scope exit{[&] { return OH_JSVM_CloseVMScope(vm, scope); }};
         int live = 0, dropped = 0;
-        while (round < job.rounds) dropped += RunRound(vm, job.source, ++round, live);
+        while (round < job.rounds) dropped += RunRound(vm, job, ++round, live);
         exit.Finish("CloseVMScope");
         destroy.Finish("DestroyVM");
         job.result = "ok rounds=" + std::to_string(round) + " live=" + std::to_string(live) +
@@ -280,21 +169,26 @@ void Complete(napi_env env, napi_status status, void* data) {
 } // namespace
 
 napi_value RunReplay(napi_env env, napi_callback_info info) {
-    napi_value args[2], promise, name;
-    size_t count = 2, size;
-    napi_typedarray_type type;
-    void* bytes;
+    napi_value args[3], promise, name;
+    size_t count = 3;
     double rounds;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 2 ||
-        napi_get_typedarray_info(env, args[0], &type, &size, &bytes, nullptr, nullptr) != napi_ok ||
-        type != napi_uint8_array || !bytes || !size ||
-        napi_get_value_double(env, args[1], &rounds) != napi_ok ||
+    auto job = std::make_unique<Replay>();
+    auto read = [env](napi_value input, std::string& source) {
+        napi_typedarray_type type;
+        size_t size;
+        void* bytes;
+        if (napi_get_typedarray_info(env, input, &type, &size, &bytes, nullptr, nullptr) != napi_ok ||
+            type != napi_uint8_array || !bytes || !size || std::memchr(bytes, 0, size)) return false;
+        source.assign(static_cast<const char*>(bytes), size);
+        return true;
+    };
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+        !read(args[0], job->worker) || !read(args[1], job->scenario) ||
+        napi_get_value_double(env, args[2], &rounds) != napi_ok ||
         !(rounds >= 1 && rounds <= 50) || rounds != std::trunc(rounds)) {
-        napi_throw_type_error(env, nullptr, "runReplay 需要非空 Uint8Array 脚本和 1 至 50 的整数轮次");
+        napi_throw_type_error(env, nullptr, "runReplay 需要 worker 和回放脚本的 UTF-8 字节及 1 至 50 的整数轮次");
         return nullptr;
     }
-    auto job = std::make_unique<Replay>();
-    job->source.assign(static_cast<const char*>(bytes), size);
     job->rounds = static_cast<int>(rounds);
     if (napi_create_string_utf8(env, "BiliScriptReplay", NAPI_AUTO_LENGTH, &name) != napi_ok ||
         napi_create_async_work(env, nullptr, name, Execute, Complete, job.get(), &job->work) != napi_ok ||
