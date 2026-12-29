@@ -1,6 +1,6 @@
 # 移动端桌面预览
 
-在 Windows、Linux 或 macOS 上用 JDK 21、Node.js 26 和 pnpm 12 运行。Gradle 使用仓库的 9.8.2 Wrapper。Windows 需要 x64 JDK，Linux 和 macOS 可用 x64 或 ARM64。按 JDK 的架构加载 Compose Desktop 和 QuickJS，安装中文字体后再对照截图。
+共享界面的桌面验收在 Windows x64 上执行，使用 JDK 21、Node.js 26、pnpm 12 和仓库的 Gradle 9.8.2 Wrapper。安装中文字体后再对照截图。[桌面构建](desktop.gradle)按 JDK 所在系统和架构选择 Compose Desktop，QuickJS 使用对应的本机库。Linux 和 macOS 支持 x64 或 ARM64，可按需运行预览。
 
 在仓库根执行以下命令。Linux 和 macOS 将 `.\apps\ios\gradlew.bat` 替换为 `sh apps/ios/gradlew`。
 
@@ -23,6 +23,14 @@ pnpm install --frozen-lockfile
 
 `WorkerReplayTest` 在两个独立的 QuickJS 环境执行[跨引擎回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/EngineReplay.kt)。`build/reports/engine-replay.txt` 保存视频和普通对话的两轮执行结果，供[鸿蒙设备回放](../harmony/README.md#本地模拟器)逐轮对照。
 
-`build/reports/replay.json` 列出平台、基线、执行过的用例及结果和未覆盖的平台。错误详情见 `build/reports/tests/desktopTest/index.html`。对照 `build/reports/` 下的 `home-screenshots`、`reader-screenshots`、`settings-screenshots`、`chat-screenshots` 和 `markdown-screenshots`。先比对同一系统、架构和字体的同名图，再检查其他系统的换行、选区、焦点和窄屏布局。
+Windows x64 的迁移基线取自 `4438e6db1` 的 [iOS desktopTest](../ios/README.md#在-windows-上构建和复测)，共 382 例通过、0 例跳过。在同一提交、JDK 和字体环境下跑完独立预览后，执行 `.\apps\ios\gradlew.bat -p apps/ios desktopTest`。分别保存两个工程的 `build/reports/`，按 `replay.json` 的 `cases` 对照共享用例，iOS 专属用例单独统计。`untested` 只列本次 JVM 运行未覆盖的平台。失败详情见 `tests/desktopTest/index.html`。使用 `--tests` 时，清单只包含选中的用例，截图目录可能保留上次运行的文件。
 
-Windows x64 基线取自 `4438e6db1` 的 [iOS desktopTest](../ios/README.md#在-windows-上构建和复测)，共 382 例通过、0 例跳过。Linux 与 macOS 须分别执行。Apple 框架、主应用、分享扩展及真机按 [Apple 验收](../ios/README.md#在-apple-silicon-mac-上验收)留证。鸿蒙的 JSVM、系统接口和 HAP 运行结果按 [鸿蒙验收](../harmony/README.md)单独记录。
+| 共享场景 | 相对 `build/reports/` 的截图 | 对照内容 |
+| --- | --- | --- |
+| 首页 | `home-screenshots/grouped-390-flyme-light.png` | 链接输入、最近与收藏、分组条目 |
+| 双栏 | `reader-screenshots/split-search.png` | 600 dp 时保留第 2 处命中、0:24 选段和草稿 |
+| 设置 | `settings-screenshots/settings-600-flyme-light.png` | 左侧分区与右侧 130% 字号控件 |
+| 普通对话 | `chat-screenshots/general-320-editorial-light.png` | 320 dp 输入栏、模型名和发送按钮 |
+| Markdown | `markdown-screenshots/streamed-reply.png` | 时间链接、表格、代码块和任务列表 |
+
+按 [Apple 验收](../ios/README.md#在-apple-silicon-mac-上验收)分别记录 KLIB 编译、Apple 框架链接、主应用与分享扩展打包、Kotlin/Native 测试、iPhone 和 iPad 模拟器及真机结果。模拟器的测试摘要、附件和日志与 JVM 报告分开保存。鸿蒙的 JSVM、系统接口和 HAP 运行结果按 [鸿蒙验收](../harmony/README.md)单独记录。
