@@ -37,7 +37,9 @@ async function sharingMode() {
   return "manual";
 }
 
-type ReadResult = { page: GeneralPage; body: PageText; browserUrl?: string; resolvedArticle?: string } | { error: string };
+type ReadResult = ({ page: GeneralPage; body: PageText; browserUrl?: string } | { error: string }) & {
+  resolvedArticle?: string;
+};
 
 function articleBody(article: BiliArticle): PageText {
   const text = [
@@ -281,7 +283,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     const latest = await chrome.tabs.get(page.tabId).catch(() => null);
     const current = latest && pageFromTab(latest);
     if (signal.aborted || paused.has(page.tabId) || !latest || !current || latest.pendingUrl || latest.url !== tab.url) {
-      return { error: CHANGED };
+      return { error: CHANGED, ...(resolvedArticle ? { resolvedArticle } : {}) };
     }
     update(page.tabId, latest);
     if (resolvedArticle) return { page: current, body, resolvedArticle };
@@ -290,18 +292,25 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
 
   async function prepare(browser = false, links: readonly string[] = []) {
     const { signal } = view;
+    const shared = new Set<string>();
     while (!signal.aborted) {
-      const shared = new Set<string>();
-      const selected = pages.filter(page => {
+      const selection = new Map<number | string, GeneralPage>();
+      for (const page of pages) {
         const target = parseBiliArticleTarget(page.url);
-        if (!target || paused.has(page.tabId)) return true;
-        const key = articleKey(target);
-        if (shared.has(key)) return false;
-        shared.add(key);
-        return true;
-      });
+        const article = target && articleKey(target);
+        if (article) shared.add(article);
+        const key = article && !paused.has(page.tabId) ? article : page.tabId;
+        const previous = selection.get(key);
+        if (!previous || (previous.origin !== page.origin && target?.url.startsWith("https://t.bilibili.com/"))) {
+          selection.set(key, page);
+        }
+      }
+      const selected = [...selection.values()];
       const results = await Promise.all(selected.map(page => read(page, signal)));
       if (signal.aborted) return null;
+      for (const result of results) {
+        if (result.resolvedArticle) shared.add(result.resolvedArticle);
+      }
       const failures = results.flatMap((result, i) =>
         "error" in result ? [selected[i]?.title + " · " + result.error] : []);
       if (failures.length) {
@@ -313,17 +322,11 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
         if (answer === "retry") continue;
       }
       const resolved = new Set<string>();
-      const materials = results.flatMap((result, index) => {
-        if ("error" in result) {
-          const failed = selected[index];
-          const target = failed && parseBiliArticleTarget(failed.url);
-          if (target) shared.add(articleKey(target));
-          return [];
-        }
+      const materials = results.flatMap(result => {
+        if ("error" in result) return [];
         if (result.resolvedArticle) {
           if (resolved.has(result.resolvedArticle)) return [];
           resolved.add(result.resolvedArticle);
-          shared.add(result.resolvedArticle);
         }
         return [result];
       });
