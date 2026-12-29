@@ -54,12 +54,17 @@ function Test-ChatWindow($endpoint) {
     $compact = Save-ChatStream 'chat-window-599'
     Set-ReaderWindow '--pi readerWidth 0'
     Set-ReaderWindow '--ps orientation portrait'
-    $null = Invoke-DeviceShell 'uitest uiInput keyEvent Home'
     try {
-        $null = Wait-Ready '等待对话进入后台' 15 { @(Read-ReaderNodes $path).Count -eq 0 }
+        $null = Wait-Ready '等待对话窗口竖屏' 15 {
+            $surface = Read-ReaderNodes $path | Where-Object type -eq 'XComponent' | Select-Object -First 1
+            $surface.bounds -match '^\[0,0\]\[(\d+),(\d+)\]$' -and [int]$Matches[1] -lt [int]$Matches[2]
+        }
     } finally {
         $null = Invoke-DeviceShell "rm -f $path.json"
     }
+    $background = @{ appPid = $window.appPid; since = [long](Invoke-DeviceShell 'date +%s%3N') }
+    $null = Invoke-DeviceShell 'uitest uiInput keyEvent Home'
+    Wait-SampleLog $background 'ChatBackground' "$reports\chat-background.log" 15
     Set-ReaderWindow '--ps reader chat'
     $stop = Resolve-ChatAction 'chat-window-foreground' @('停止生成')
     $foreground = Save-Reader 'chat-window-foreground' @('窗口首块', '窗口草稿', $stop)

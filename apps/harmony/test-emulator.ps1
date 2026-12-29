@@ -699,14 +699,14 @@ function Invoke-Acceptance {
         Write-Host "[harmony] $version API $api $arch，安装 $bundle。"
         $install = Invoke-Hdc @('-t', $target, 'install', '-r', $build.hap) 120
         if ($install -notmatch 'install bundle successfully') { throw "安装失败。$install" }
+        $transcription = Invoke-Check '转写' { Invoke-ReaderScenario 'Transcription' @('seed', 'verify') 19284 }
+        . "$PSScriptRoot\replay\chat-ui.ps1"
+        $chat = Invoke-Check '对话' { Invoke-Chat }
         $analysis = Invoke-Check '概览' { Invoke-ReaderScenario 'Analysis' @('verify') 19281 }
         $preferences = Invoke-Check '设置' { Invoke-ReaderScenario 'Settings' @('seed', 'verify') }
         $share = Invoke-Check '分享' { Invoke-Share }
         $auth = Invoke-Check '账号' { Invoke-Auth }
         $asr = Invoke-Check '语音配置' { Invoke-Asr }
-        . "$PSScriptRoot\replay\chat-ui.ps1"
-        $chat = Invoke-Check '对话' { Invoke-Chat }
-        $transcription = Invoke-Check '转写' { Invoke-ReaderScenario 'Transcription' @('seed', 'verify') 19284 }
         $results = foreach ($count in 2, 10, 50) { Invoke-Replay $count }
         $reader = Save-Reader 'reader' @('69 段', '字幕', '摘录', '英文')
         $reading = Invoke-Check '阅读' { Invoke-Reading }

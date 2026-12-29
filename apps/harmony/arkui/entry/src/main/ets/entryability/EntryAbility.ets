@@ -100,6 +100,12 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  onBackground(): void {
+    if (AppStorage.get<string>('readerMode') === 'chat') {
+      hilog.info(0, 'BiliScript', 'ChatBackground end ok')
+    }
+  }
+
   async onNewWant(want: Want): Promise<void> {
     this.ensureHostBridge()
     const mode = AppStorage.get<string>('readerMode')

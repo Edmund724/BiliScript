@@ -64,9 +64,9 @@ private class TranscriptionReplayHost(
         try {
             checkNotNull(flow.open("$LINK?p=2", VideoOpenMode.READER)).join()
             checkNotNull(flow.startHarmonyTranscription(asr, models) {}).join()
-            check(active.suspension == HarmonyBiliSuspension.EXPIRED)
-            check(flow.state.value.error == HarmonyBiliSuspension.EXPIRED.message)
-            check(!flow.state.value.reading && archive.readChunks(CLIP).isEmpty())
+            if (active.suspension != HarmonyBiliSuspension.EXPIRED) throw AudioReplayFailure("expired permit")
+            if (flow.state.value.error != HarmonyBiliSuspension.EXPIRED.message) throw AudioReplayFailure("expired notice")
+            if (flow.state.value.reading || archive.readChunks(CLIP).isNotEmpty()) throw AudioReplayFailure("expired data")
         } finally {
             flow.close()
             permit = null
@@ -86,7 +86,7 @@ private class TranscriptionReplayHost(
                 check(!flow.canTranscribe)
                 return 0
             }
-            check(flow.canTranscribe && flow.state.value.session?.clipKey == key) { "$name: no ASR action" }
+            if (!flow.canTranscribe || flow.state.value.session?.clipKey != key) throw AudioReplayFailure("$name no ASR action")
             var previewSeen = false
             var reused = false
             var completed = 0
@@ -99,15 +99,15 @@ private class TranscriptionReplayHost(
                     if (stopAfterPreview) flow.cancel()
                 }
             }
-            checkNotNull(job).join()
-            check(previewSeen) { "$name: missing preview " + flow.state.value.error.orEmpty() }
+            (job ?: throw AudioReplayFailure("$name start")).join()
+            if (!previewSeen) throw AudioReplayFailure("$name missing preview")
             if (stopAfterPreview) {
                 check(flow.canTranscribe && !flow.state.value.reading && archive.readTranscription(key) == null)
-                check(completed == 1 && !reused) { "$name: unexpected reuse" }
+                if (completed != 1 || reused) throw AudioReplayFailure("$name stopped completed=$completed reused=$reused")
             } else {
-                check(flow.state.value.reading && flow.state.value.activeTrack == "asr") { "$name: no transcript" }
+                if (!flow.state.value.reading || flow.state.value.activeTrack != "asr") throw AudioReplayFailure("$name no transcript")
                 check(archive.readTranscription(key) != null && archive.readChunks(key).isEmpty())
-                check(reused == (name == "resume")) { "$name: reuse mismatch" }
+                if (reused != (name == "resume")) throw AudioReplayFailure("$name reuse mismatch")
             }
             return completed
         } finally {

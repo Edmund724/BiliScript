@@ -69,7 +69,9 @@ private suspend fun measureAudio(name: String, seconds: Int): String {
                     }
                     previous = value
                 }
-                verifyAudio(peak.toDouble() == decoder.peak && peak in 0.32f..0.51f) {
+                // AAC 末帧可能在样本时长之后留下不足一秒的补齐数据。
+                val inSignal = samples < ASR_SAMPLE_RATE * seconds
+                verifyAudio(peak.toDouble() == decoder.peak && (!inSignal || peak in 0.32f..0.51f)) {
                     "$name peak=$peak expected=" + decoder.peak + " block=" + decoder.blocks
                 }
             }
