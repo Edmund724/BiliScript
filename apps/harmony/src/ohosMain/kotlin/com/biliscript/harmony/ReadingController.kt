@@ -20,7 +20,8 @@ internal data class LibraryState(
     val page: ReaderPage? = null,
     val loading: Boolean = false,
     val error: String? = null,
-    val notice: String? = null
+    val notice: String? = null,
+    val needsAsrSetup: Boolean = false
 )
 
 internal class ReadingController(
@@ -28,7 +29,9 @@ internal class ReadingController(
     private val segments: COpaquePointer,
     private val fixture: Boolean,
     private val scope: CoroutineScope,
-    private val settingsStore: HarmonyModelStore? = null
+    private val settingsStore: HarmonyModelStore? = null,
+    private val asrStore: HarmonyAsrStore? = null,
+    private val biliAccount: HarmonyBiliAccount? = null
 ) : ReadingFlowHost, AutoCloseable {
     private val vm = lazy { ReaderVm() }
     private val flow = ReadingFlow(this, scope)
@@ -41,11 +44,18 @@ internal class ReadingController(
     )
 
     override fun normalizeLink(input: String) = input.trim().takeIf(String::isNotEmpty)
-    override fun currentPermit(link: String?) = null
+    override fun currentPermit(link: String?) = if (fixture) null else biliAccount?.videoSession()
     override fun defaultOpenMode() = settingsStore?.readVideoOpenMode() ?: VideoOpenMode.READER
-    override fun hasRecognitionService() = false
+    override fun hasRecognitionService() = asrStore?.readSnapshot()?.canAutoTranscribe == true
     override fun createSession(link: String?, permit: Any?) =
-        PublicReadingSession(checkNotNull(link), vm.value, segments, fixture, scope)
+        PublicReadingSession(
+            link = checkNotNull(link),
+            vm = vm.value,
+            segments = segments,
+            fixture = fixture,
+            scope = scope,
+            biliSession = permit as? HarmonyBiliRequestSession
+        )
 
     override fun copySummary(text: String) {
         scope.launch {
@@ -130,12 +140,18 @@ internal class ReadingController(
         scope.launch {
             if (action != null) return@launch
             action = coroutineContext.job
-            state.value = state.value.copy(loading = true, error = null)
+            state.value = state.value.copy(loading = true, error = null, needsAsrSetup = false)
             try {
                 begin()
                 val current = flow.state.value
                 if (!current.reading) {
-                    state.value = state.value.copy(page = null, error = current.error)
+                    val hasAsr = asrStore?.readSnapshot()?.hasUsableService == true
+                    val noSubtitle = current.error?.contains("暂无可用字幕") == true
+                    state.value = state.value.copy(
+                        page = null,
+                        error = current.error,
+                        needsAsrSetup = noSubtitle && !hasAsr
+                    )
                     return@launch
                 }
                 val session = current.session as PublicReadingSession
@@ -157,7 +173,9 @@ internal class ReadingController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ReadingSubtitleUnavailable) {
-                state.value = state.value.copy(error = e.message)
+                val hasAsr = asrStore?.readSnapshot()?.hasUsableService == true
+                val noSubtitle = e.fetchState != "error" && e.reason != "bili-login-required"
+                state.value = state.value.copy(error = e.message, needsAsrSetup = noSubtitle && !hasAsr)
             } catch (_: Exception) {
                 state.value = state.value.copy(error = "无法读取视频，请检查链接、网络和设备存储后重试。")
             } finally {

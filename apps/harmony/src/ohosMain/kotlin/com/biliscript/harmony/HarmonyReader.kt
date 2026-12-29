@@ -60,6 +60,8 @@ internal fun HarmonyReader(directory: String, bundle: String, segments: COpaqueP
     val fixture = mode == "fixture" || mode == "restore"
     var controller by remember { mutableStateOf<ReadingController?>(null) }
     var settingsStore by remember { mutableStateOf<HarmonyModelStore?>(null) }
+    var asrStore by remember { mutableStateOf<HarmonyAsrStore?>(null) }
+    var biliAccount by remember { mutableStateOf<HarmonyBiliAccount?>(null) }
     var unavailable by remember { mutableStateOf(false) }
     var offline by rememberSaveable { mutableStateOf(false) }
     var workerSource by remember { mutableStateOf<String?>(null) }
@@ -80,16 +82,42 @@ internal fun HarmonyReader(directory: String, bundle: String, segments: COpaqueP
                                 settingsDb,
                                 assetPrefix = if (fixture) "fixture.ai" else "harmony.ai"
                             )
+                            val speechStore = HarmonyAsrStore(
+                                db = settingsDb,
+                                settingsStore = store,
+                                assetPrefix = if (fixture) "fixture.asr" else "harmony.asr"
+                            )
                             settingsStore = store
+                            asrStore = speechStore
                             val archive = ArkVideoArchive(db)
                             if (mode == "fixture") archive.videos.forEach { archive.deleteVideo(it.clip) }
                             try {
                                 coroutineScope {
-                                    controller = ReadingController(archive, segments, fixture, this, store)
+                                    val account = if (fixture) null else HarmonyBiliAccount(
+                                        vault = HarmonyBiliVault(store),
+                                        scope = this,
+                                        workerSourceProvider = { workerSource }
+                                    )
+                                    biliAccount = account
+                                    controller = ReadingController(
+                                        archive = archive,
+                                        segments = segments,
+                                        fixture = fixture,
+                                        scope = this,
+                                        settingsStore = store,
+                                        asrStore = speechStore,
+                                        biliAccount = account
+                                    )
+                                    if (account != null) {
+                                        launch { account.restoreSync() }
+                                    }
                                     awaitCancellation()
                                 }
                             } finally {
+                                biliAccount?.close()
+                                biliAccount = null
                                 controller?.close()
+                                asrStore = null
                                 settingsStore = null
                             }
                         }
@@ -105,16 +133,22 @@ internal fun HarmonyReader(directory: String, bundle: String, segments: COpaqueP
 
     val reader = controller
     val store = settingsStore
+    val recognitionStore = asrStore
+    val account = biliAccount
     val screens = rememberSaveableStateHolder()
     SampleTheme {
         when {
-            offline -> SampleContent(store = store, workerSource = workerSource) { offline = false }
+            offline -> SampleContent(
+                store = store,
+                asrStore = recognitionStore,
+                workerSource = workerSource
+            ) { offline = false }
             unavailable -> Column(Modifier.padding(BiliScriptTheme.pageGutter)) {
                 BiliStatusDot("书架打开失败，请检查设备存储后重启。", tone = BiliStatusTone.WARN)
                 BiliSecondaryButton("打开离线双语样本", { offline = true })
             }
             reader != null -> screens.SaveableStateProvider("library") {
-                ReadingHome(reader, store, workerSource, mode) { offline = true }
+                ReadingHome(reader, store, recognitionStore, account, workerSource, mode) { offline = true }
             }
         }
     }
@@ -124,6 +158,8 @@ internal fun HarmonyReader(directory: String, bundle: String, segments: COpaqueP
 private fun ReadingHome(
     reader: ReadingController,
     store: HarmonyModelStore?,
+    asrStore: HarmonyAsrStore?,
+    biliAccount: HarmonyBiliAccount?,
     workerSource: String?,
     mode: String,
     sample: () -> Unit
@@ -148,6 +184,9 @@ private fun ReadingHome(
     var modelSnapshot by remember(store) {
         mutableStateOf(store?.readSnapshot() ?: HarmonyModelSnapshot(emptyList(), "", false))
     }
+    var asrSnapshot by remember(asrStore, modelSnapshot) {
+        mutableStateOf(asrStore?.readSnapshot(modelSnapshot) ?: HarmonyAsrSnapshot(emptyList(), "", "auto", false))
+    }
     var subtitlePrefs by remember(store) {
         mutableStateOf(store?.readSubtitlePrefs() ?: HarmonySubtitlePrefs())
     }
@@ -159,7 +198,9 @@ private fun ReadingHome(
 
     fun refreshStore() {
         val active = store ?: return
-        modelSnapshot = active.readSnapshot()
+        val nextModels = active.readSnapshot()
+        modelSnapshot = nextModels
+        asrStore?.let { asrSnapshot = it.readSnapshot(nextModels) }
         subtitlePrefs = active.readSubtitlePrefs()
         openMode = active.readVideoOpenMode()
     }
@@ -222,40 +263,51 @@ private fun ReadingHome(
         holder.SaveableStateProvider("home") {
             MobileTabShell(selected, { selected = it }) { tab ->
                 when (tab) {
-                    MainTab.COMPANION -> CompanionTabContent(
-                        videoInput = input, onVideoInputChange = { input = it },
-                        openingSource = if (state.loading) OpeningSource.INPUT else null, errorMessage = state.error,
-                        onSubmitInput = reader::open, onPasteClipboard = null, onCancel = reader::back,
-                        history = state.items, historyKeyword = keyword, onHistoryKeywordChange = { keyword = it },
-                        onOpenHistoryItem = { item, _ -> reader.open(item.input) },
-                        isBookshelfView = grid, onToggleBookshelfView = { grid = it },
-                        libraryActions = actions, onOpenSample = sample,
-                        recentEmptyText = "暂无伴读记录",
-                        group = group, availableGroups = ShelfGroup.entries, onGroupChange = { group = it },
-                        bottomPadding = LocalBottomOverlayPadding.current,
-                        backHandler = { enabled, action -> BackHandler(enabled, action) }
-                    )
-                    MainTab.ME -> Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(BiliScriptTheme.pageGutter),
-                        verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-                    ) {
-                        BiliSeamlessTopBar(title = "我的书架")
-                        ShelfGroup.entries.forEach { target ->
-                            val count = state.items.shelfEntries(target, "", emptySet()).size
-                            BiliSecondaryButton(target.label + " · " + count, {
-                                keyword = ""
-                                group = target
-                                selected = MainTab.COMPANION
-                            }, Modifier.fillMaxWidth())
+                    MainTab.COMPANION -> Column(Modifier.fillMaxSize()) {
+                        if (state.needsAsrSetup && asrStore != null && mode != "fixture" && mode != "restore") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail),
+                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "未配置语音识别服务，无法按需转写无字幕视频。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = BiliScriptTheme.colors.textSecondary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                BiliSecondaryButton(
+                                    text = "去设置",
+                                    onClick = { settingsSection = SettingsSection.SUBTITLE_RECOGNITION },
+                                    modifier = Modifier.testTag("companion_setup_asr")
+                                )
+                            }
                         }
-                        if (store != null) {
-                            BiliPrimaryButton(
-                                text = "模型与导出设置",
-                                onClick = { settingsSection = SettingsSection.AI_PROVIDERS },
-                                modifier = Modifier.fillMaxWidth().testTag("me_open_settings")
-                            )
-                        }
+                        CompanionTabContent(
+                            videoInput = input, onVideoInputChange = { input = it },
+                            openingSource = if (state.loading) OpeningSource.INPUT else null, errorMessage = state.error,
+                            onSubmitInput = reader::open, onPasteClipboard = null, onCancel = reader::back,
+                            history = state.items, historyKeyword = keyword, onHistoryKeywordChange = { keyword = it },
+                            onOpenHistoryItem = { item, _ -> reader.open(item.input) },
+                            isBookshelfView = grid, onToggleBookshelfView = { grid = it },
+                            libraryActions = actions, onOpenSample = sample,
+                            recentEmptyText = "暂无伴读记录",
+                            group = group, availableGroups = ShelfGroup.entries, onGroupChange = { group = it },
+                            bottomPadding = LocalBottomOverlayPadding.current,
+                            backHandler = { enabled, action -> BackHandler(enabled, action) }
+                        )
                     }
+                    MainTab.ME -> HarmonyMeProfile(
+                        account = biliAccount,
+                        onOpenVideo = { videoUrl ->
+                            selected = MainTab.COMPANION
+                            reader.open(videoUrl)
+                        },
+                        onOpenModels = { settingsSection = SettingsSection.AI_PROVIDERS },
+                        onOpenSettings = { settingsSection = SettingsSection.SUBTITLE_RECOGNITION }
+                    )
                     MainTab.CHAT -> Column(
                         Modifier.fillMaxSize().padding(BiliScriptTheme.pageGutter),
                         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
@@ -269,6 +321,12 @@ private fun ReadingHome(
                             onRefreshStore = ::refreshStore,
                             onOpenSettings = { settingsSection = SettingsSection.AI_PROVIDERS }
                         )
+                        HarmonyRecognitionGuideRow(
+                            snapshot = asrSnapshot,
+                            onOpenAsrSettings = if (asrStore != null) {
+                                { settingsSection = SettingsSection.SUBTITLE_RECOGNITION }
+                            } else null
+                        )
                     }
                 }
             }
@@ -280,6 +338,8 @@ private fun ReadingHome(
         HarmonySettingsDialog(
             store = store,
             snapshot = modelSnapshot,
+            asrStore = asrStore,
+            asrSnapshot = asrSnapshot,
             subtitlePrefs = subtitlePrefs,
             openMode = openMode,
             workerSource = workerSource,
@@ -307,14 +367,22 @@ private fun ReadingHome(
 private val sampleTracks = listOf(VideoTrack("zh", "中文", chinese), VideoTrack("en", "英文", english))
 
 @Composable
-internal fun OfflineReader() = SampleTheme { SampleContent(store = null, workerSource = null, back = null) }
+internal fun OfflineReader() = SampleTheme { SampleContent(store = null, asrStore = null, workerSource = null, back = null) }
 
 @Composable
-private fun SampleContent(store: HarmonyModelStore?, workerSource: String?, back: (() -> Unit)?) {
+private fun SampleContent(
+    store: HarmonyModelStore?,
+    asrStore: HarmonyAsrStore?,
+    workerSource: String?,
+    back: (() -> Unit)?
+) {
     var language by rememberSaveable { mutableStateOf("zh") }
     val marks = remember { mutableStateMapOf<String, Set<Int>>() }
     var modelSnapshot by remember(store) {
         mutableStateOf(store?.readSnapshot() ?: HarmonyModelSnapshot(emptyList(), "", false))
+    }
+    var asrSnapshot by remember(asrStore, modelSnapshot) {
+        mutableStateOf(asrStore?.readSnapshot(modelSnapshot) ?: HarmonyAsrSnapshot(emptyList(), "", "auto", false))
     }
     var subtitlePrefs by remember(store) {
         mutableStateOf(store?.readSubtitlePrefs() ?: HarmonySubtitlePrefs())
@@ -326,7 +394,9 @@ private fun SampleContent(store: HarmonyModelStore?, workerSource: String?, back
 
     fun refreshStore() {
         val active = store ?: return
-        modelSnapshot = active.readSnapshot()
+        val nextModels = active.readSnapshot()
+        modelSnapshot = nextModels
+        asrStore?.let { asrSnapshot = it.readSnapshot(nextModels) }
         subtitlePrefs = active.readSubtitlePrefs()
         openMode = active.readVideoOpenMode()
     }
@@ -364,6 +434,8 @@ private fun SampleContent(store: HarmonyModelStore?, workerSource: String?, back
         HarmonySettingsDialog(
             store = store,
             snapshot = modelSnapshot,
+            asrStore = asrStore,
+            asrSnapshot = asrSnapshot,
             subtitlePrefs = subtitlePrefs,
             openMode = openMode,
             workerSource = workerSource,
@@ -373,6 +445,37 @@ private fun SampleContent(store: HarmonyModelStore?, workerSource: String?, back
             onOpenModeChange = { openMode = it },
             onClose = { settingsSection = null }
         )
+    }
+}
+
+@Composable
+private fun HarmonyRecognitionGuideRow(
+    snapshot: HarmonyAsrSnapshot,
+    onOpenAsrSettings: (() -> Unit)?
+) {
+    val config = remember(snapshot) { snapshot.sharedRecognitionConfig() }
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag("harmony_asr_status_row"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+    ) {
+        Text(
+            text = if (config.hasUsableService) {
+                "转写与听写共用：${config.providerName}（${config.receiverHost} · ${config.language}）"
+            } else {
+                "未配置语音识别服务（转写与听写共用设置）"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = BiliScriptTheme.colors.textSecondary,
+            modifier = Modifier.weight(1f)
+        )
+        if (onOpenAsrSettings != null) {
+            BiliSecondaryButton(
+                text = if (config.hasUsableService) "识别设置" else "配置识别",
+                onClick = onOpenAsrSettings,
+                modifier = Modifier.testTag("harmony_open_asr_settings")
+            )
+        }
     }
 }
 
@@ -505,6 +608,14 @@ private fun ReaderContent(
                     onClick = {
                         dismiss()
                         onOpenSettings(SettingsSection.AI_PROVIDERS)
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("语音识别设置") },
+                    modifier = Modifier.testTag("harmony_open_asr_menu"),
+                    onClick = {
+                        dismiss()
+                        onOpenSettings(SettingsSection.SUBTITLE_RECOGNITION)
                     }
                 )
             }

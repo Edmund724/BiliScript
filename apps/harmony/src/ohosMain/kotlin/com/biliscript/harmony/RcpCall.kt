@@ -13,7 +13,12 @@ import platform.posix.dlclose
 import platform.posix.dlopen
 import platform.posix.dlsym
 
-internal data class ResponseHead(val status: Int, val type: String?, val location: String?)
+internal data class ResponseHead(
+    val status: Int,
+    val type: String?,
+    val location: String?,
+    val setCookies: List<String> = emptyList()
+)
 
 // 状态码回调从 API 21 提供，旧系统仍可启动离线阅读器。
 private typealias SetStatusCallback = CFunction<(CPointer<Rcp_Request>, CValue<Rcp_OnStatusCodeReceiveCallback>) -> UInt>
@@ -22,10 +27,34 @@ private fun CPointer<Rcp_Headers>?.header(name: String): String? =
     HMS_Rcp_GetHeaderValue(this, name)?.pointed?.value?.toKString()
         ?: HMS_Rcp_GetHeaderValue(this, name.lowercase())?.pointed?.value?.toKString()
 
+private fun CPointer<Rcp_Headers>?.headerValues(name: String): List<String> {
+    if (this == null) return emptyList()
+    val values = mutableListOf<String>()
+    fun collect(first: CPointer<Rcp_HeaderValue>?) {
+        var current = first
+        while (current != null) {
+            val text = current.pointed.value?.toKString()
+            if (!text.isNullOrEmpty()) values.add(text)
+            current = current.pointed.next
+        }
+    }
+    collect(HMS_Rcp_GetHeaderValue(this, name))
+    if (values.isEmpty()) {
+        collect(HMS_Rcp_GetHeaderValue(this, name.lowercase()))
+    }
+    return values
+}
+
+private data class ParsedResponseHeaders(
+    val contentType: String?,
+    val location: String?,
+    val setCookies: List<String>
+)
+
 internal class RcpCall {
     val head = CompletableDeferred<ResponseHead>()
     private val status = CompletableDeferred<Int>()
-    private val headers = CompletableDeferred<Pair<String?, String?>>()
+    private val headers = CompletableDeferred<ParsedResponseHeaders>()
     private val chunks = Channel<ByteArray>(capacity = 64)
     private val finished = CompletableDeferred<UInt>()
     private var job: Job? = null
@@ -70,7 +99,13 @@ internal class RcpCall {
     fun receive(bytes: ByteArray): Boolean = chunks.trySend(bytes).isSuccess
 
     private fun onHeaders(raw: CPointer<Rcp_Headers>?) {
-        headers.complete(raw.header("Content-Type") to raw.header("Location"))
+        headers.complete(
+            ParsedResponseHeaders(
+                contentType = raw.header("Content-Type"),
+                location = raw.header("Location"),
+                setCookies = raw.headerValues("Set-Cookie")
+            )
+        )
     }
 
     private fun complete(response: CPointer<Rcp_Response>?, code: UInt) {
@@ -164,8 +199,8 @@ internal class RcpCall {
         val submitted = HMS_Rcp_Fetch(session.value, request, completion.ptr)
         check(submitted == 0u) { "RCP submit $submitted" }
         try {
-            val (type, location) = headers.await()
-            head.complete(ResponseHead(status.await(), type, location))
+            val parsed = headers.await()
+            head.complete(ResponseHead(status.await(), parsed.contentType, parsed.location, parsed.setCookies))
             val error = finished.await()
             check(error == 0u) { "RCP $error" }
         } finally {

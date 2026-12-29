@@ -152,7 +152,9 @@ internal class PublicReadingSession(
     private val vm: ReaderVm,
     private val segments: COpaquePointer,
     fixture: Boolean,
-    scope: CoroutineScope
+    scope: CoroutineScope,
+    private val biliSession: HarmonyBiliRequestSession? = null,
+    private val loopbackRoutes: Map<String, String> = emptyMap()
 ) : ReadingSession {
     override var video: PublicVideo? = null
         private set
@@ -161,14 +163,21 @@ internal class PublicReadingSession(
     override val clipKey get() = video?.clipKey.orEmpty()
     override val sample = false
     override val transcriptionData: String? = null
-    override fun matches(target: String?, permit: Any?) = link == target
+    override fun matches(target: String?, permit: Any?) = link == target && biliSession === permit
     override fun activeTask(): ActiveSessionTask? = null
     override fun reloadServices() = Unit
     override fun stopIfRecognitionChanged() = Unit
     override fun stop() = Unit
 
     private val storage = MemoryStorage()
-    private val http = HarmonyHttp(scope, null, if (fixture) readingResponses else null)
+    private val http = HarmonyHttp(
+        scope = scope,
+        asset = null,
+        responses = if (fixture) readingResponses else null,
+        biliSession = biliSession,
+        allowedPaths = readingPaths,
+        loopbackRoutes = loopbackRoutes
+    )
     private var js: JsvmRuntime? = null
     private var input = ""
     private var output: String? = null
@@ -222,6 +231,7 @@ internal class PublicReadingSession(
     }
 
     override suspend fun prepare(readCachedTranscript: suspend (String) -> String?): PublicVideo {
+        biliSession?.checkActive()
         video?.let { return it }
         val result = run(link, """
             const {clipKey, clip, pages} = await reader.open(input);
@@ -232,10 +242,12 @@ internal class PublicReadingSession(
                 body:clip.subtitleBody, state:clip.subtitleFetchState, reason:clip.noSubtitleReason
             });
         """)
+        biliSession?.checkActive()
         return result.jsonObject.video().also { video = it }
     }
 
     suspend fun loadTrack(id: String): VideoTrack {
+        biliSession?.checkActive()
         val clip = checkNotNull(video)
         val track = clip.track(id)
         if (track.cues.isNotEmpty()) return track
@@ -244,6 +256,7 @@ internal class PublicReadingSession(
             const [clipKey, id] = JSON.parse(input);
             return JSON.stringify((await reader.loadSubtitles(clipKey, id)).body);
         """).cues()
+        biliSession?.checkActive()
         check(loaded.isNotEmpty())
         return track.copy(cues = loaded).also(clip::store)
     }

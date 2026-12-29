@@ -1,5 +1,6 @@
 package com.biliscript.harmony
 
+import com.biliscript.mobile.core.BILI_LIBRARY_READ_PATHS
 import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.core.isBiliAllowedReadUrl
 import com.biliscript.mobile.core.parseBiliEncodedQueryParams
@@ -9,18 +10,24 @@ import kotlinx.serialization.json.*
 internal const val sampleOrigin = "http://127.0.0.1:19271"
 internal const val sampleService = "$sampleOrigin/v1"
 private const val redirected = "http://127.0.0.1:19272/target"
+private const val MAX_SESSION_RESPONSE_BYTES = 4 * 1024 * 1024
 private val publicPaths = setOf("/anonymous", "/advance", "/timeout", "/destroy")
 
-private val readingPaths = setOf(
+internal val readingPaths = setOf(
     "/x/web-interface/view", "/x/tag/archive/tags", "/x/player/wbi/v2", "/x/player/v2",
     "/x/v2/dm/view", "/pgc/view/web/season", "/pugv/view/web/season"
 )
 
-// 公开阅读与模型回放使用不同的网络能力。两者均不转发 worker 提供的 Cookie 或认证头。
+internal val biliReadAndLibraryPaths = readingPaths + BILI_LIBRARY_READ_PATHS
+
+// 公开阅读、登录态个人库与模型回放使用隔离的网络策略；绝不转发 worker 提供的 Cookie 或认证头。
 internal class HarmonyHttp(
     private val scope: CoroutineScope,
     private val asset: ServiceAsset?,
-    private val responses: Map<String, String>?
+    private val responses: Map<String, String>?,
+    private val biliSession: HarmonyBiliRequestSession? = null,
+    private val allowedPaths: Set<String> = readingPaths,
+    private val loopbackRoutes: Map<String, String> = emptyMap()
 ) {
     private var serial = 0
     private val calls = mutableMapOf<String, RcpCall>()
@@ -35,13 +42,46 @@ internal class HarmonyHttp(
         }
         js.asyncFunction("__httpRead") {
             val id = it.single() as String
-            if (responses == null) calls[id]?.read() else replies.remove(id)
+            if (replies.containsKey(id)) {
+                replies.remove(id)
+            } else if (responses == null && biliSession == null) {
+                calls[id]?.read()
+            } else {
+                null
+            }
         }
         js.function("__httpCancel") {
             val id = it.single() as String
             replies.remove(id)
             calls.remove(id)?.cancel()
         }
+    }
+
+    private fun resolveTransportUrl(url: String): String {
+        for ((logicalPrefix, transportPrefix) in loopbackRoutes) {
+            if (url.startsWith(logicalPrefix)) {
+                return transportPrefix + url.removePrefix(logicalPrefix)
+            }
+        }
+        return url
+    }
+
+    private suspend fun readBounded(call: RcpCall): ByteArray {
+        val parts = mutableListOf<ByteArray>()
+        var total = 0
+        while (true) {
+            val chunk = call.read() ?: break
+            total += chunk.size
+            check(total <= MAX_SESSION_RESPONSE_BYTES) { "响应体积超出限制" }
+            parts.add(chunk)
+        }
+        val out = ByteArray(total)
+        var offset = 0
+        for (part in parts) {
+            part.copyInto(out, offset)
+            offset += part.size
+        }
+        return out
     }
 
     private suspend fun open(id: String, options: JsonObject, body: ByteArray?): String {
@@ -56,16 +96,40 @@ internal class HarmonyHttp(
             if (short) {
                 require(url.startsWith("https://b23.tv/") || url.startsWith("https://bili2233.cn/"))
             } else {
-                require(isBiliAllowedReadUrl(url, method, readingPaths) || url.startsWith("https://aisubtitle.hdslb.com/bfs/"))
+                require(isBiliAllowedReadUrl(url, method, allowedPaths) || url.startsWith("https://aisubtitle.hdslb.com/bfs/"))
             }
+            val activeSession = if (short) null else biliSession
+            val cookie = activeSession?.cookieFor(url, method)
             val response = if (responses != null) {
                 val path = "/" + url.substringAfter("https://").substringAfter('/').substringBefore('?')
                 val key = if (path.startsWith("/x/player/")) "player/" + parseBiliEncodedQueryParams(url)["cid"] else path
-                replies[id] = responses.getValue(key).encodeToByteArray()
+                val payload = responses.getValue(key).encodeToByteArray()
+                activeSession?.inspect(200, payload)
+                replies[id] = payload
                 ResponseHead(200, "application/json", null)
             } else {
-                call.start(scope, url, null, null, timeout.toUInt())
-                call.head.await()
+                val requestHeaders = if (cookie != null) {
+                    mapOf("Cookie" to cookie, "Referer" to "https://www.bilibili.com/")
+                } else {
+                    mapOf("Referer" to "https://www.bilibili.com/")
+                }
+                call.start(scope, resolveTransportUrl(url), "GET", requestHeaders, null, timeout.toUInt())
+                val head = call.head.await()
+                if (cookie != null) {
+                    // 携带账号 Cookie 的请求严禁重定向。
+                    require(head.status !in 300..399) { "redirect-denied" }
+                }
+                if (activeSession != null) {
+                    val bytes = try {
+                        readBounded(call)
+                    } finally {
+                        call.cancel()
+                    }
+                    // 响应返回后再次核对过期、风控与账号退出状态，迟到结果一律丢弃。
+                    activeSession.inspect(head.status, bytes)
+                    replies[id] = bytes
+                }
+                head
             }
             // 短链目标交给核心重新解析，RCP 不自动跟随重定向。
             return buildJsonObject {
@@ -73,6 +137,7 @@ internal class HarmonyHttp(
                 put("status", response.status)
                 putJsonObject("headers") {
                     if (short) response.location?.let { put("location", it) }
+                    response.type?.let { put("content-type", it) }
                 }
             }.toString()
         }
@@ -112,6 +177,7 @@ internal class HarmonyHttp(
     fun pending(): RcpCall = calls.values.single()
 
     fun close() {
+        replies.clear()
         calls.values.forEach { it.cancel() }
         calls.clear()
     }

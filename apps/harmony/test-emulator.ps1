@@ -473,6 +473,105 @@ function Invoke-Share {
     return $verify
 }
 
+function Invoke-Auth {
+    $info = [Diagnostics.ProcessStartInfo]::new((Get-Command node.exe).Source)
+    $info.ArgumentList.Add("$PSScriptRoot\replay\bili-auth-server.mjs")
+    $info.CreateNoWindow = $true
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $info.RedirectStandardOutput = $true
+    $endpoint = [Diagnostics.Process]::Start($info)
+    $routes = @()
+    try {
+        $ready = $endpoint.StandardOutput.ReadLineAsync()
+        if (!$ready.Wait(10000) -or !$ready.Result) { throw '账号测试端点启动失败。' }
+        $ports = $ready.Result | ConvertFrom-Json
+        $remote = 'tcp:19271'
+        $local = "tcp:$($ports.port)"
+        $reply = Invoke-Hdc @('-t', $target, 'rport', $remote, $local)
+        if ($reply -notmatch 'OK') { throw "建立 $remote 反向转发失败。$reply" }
+        $routes += ,@($remote, $local)
+
+        $seed = Start-Sample '--ps auth seed'
+        Wait-SampleLog $seed 'Auth' "$reports\auth-seed.log"
+        if (!(Select-String -Quiet -LiteralPath "$reports\auth-seed.log" -Pattern 'Auth end ok seed ')) {
+            throw '账号 seed 失败，请检查 auth-seed.log。'
+        }
+        $verify = Start-Sample '--ps auth verify'
+        if ($verify.appPid -eq $seed.appPid) { throw '账号回放未获取新进程。' }
+        $log = "$reports\auth-verify.log"
+        Wait-SampleLog $verify 'Auth' $log
+        $endpoint.StandardInput.WriteLine('verify')
+        if (!$endpoint.WaitForExit(10000)) { throw '账号测试端点未正常结束。' }
+        $json = $endpoint.StandardOutput.ReadToEnd()
+        $json | Set-Content -LiteralPath "$reports\auth.json"
+        $auth = $json | ConvertFrom-Json
+        $success = 'Auth end ok verify restored=1 qr_rendered=1 library=1 video_part=1 expired=1 risk=1 late_dropped=1 switched=1 logout_cleared=1 anonymous_isolated=1$'
+        if ($endpoint.ExitCode -or !$auth.ok -or !(Select-String -Quiet -LiteralPath $log -Pattern $success)) {
+            throw '账号与个人库 L2 回放失败，请检查 auth-verify.log 与 auth.json。'
+        }
+        Write-Host '[harmony] 已核对扫码轮询、二维码渲染、个人库、分 P 打开、过期、风控、换号/退出迟到丢弃与匿名请求隔离。'
+        return @{ seed = $seed; verify = $verify; endpoint = $auth }
+    } finally {
+        if (!$endpoint.HasExited) { $endpoint.Kill(); $endpoint.WaitForExit() }
+        $endpoint.Dispose()
+        $failures = foreach ($route in $routes) {
+            try { $null = Invoke-Hdc (@('-t', $target, 'fport', 'rm') + $route) }
+            catch { $_.Exception.Message }
+        }
+        if ($failures) { throw ($failures -join '，') }
+    }
+}
+
+function Invoke-Asr {
+    $info = [Diagnostics.ProcessStartInfo]::new((Get-Command node.exe).Source)
+    $info.ArgumentList.Add("$PSScriptRoot\replay\asr-guard-server.mjs")
+    $info.CreateNoWindow = $true
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $info.RedirectStandardOutput = $true
+    $endpoint = [Diagnostics.Process]::Start($info)
+    $routes = @()
+    try {
+        $ready = $endpoint.StandardOutput.ReadLineAsync()
+        if (!$ready.Wait(10000) -or !$ready.Result) { throw '语音识别守卫端点启动失败。' }
+        $ports = $ready.Result | ConvertFrom-Json
+        $remote = 'tcp:19271'
+        $local = "tcp:$($ports.port)"
+        $reply = Invoke-Hdc @('-t', $target, 'rport', $remote, $local)
+        if ($reply -notmatch 'OK') { throw "建立 $remote 反向转发失败。$reply" }
+        $routes += ,@($remote, $local)
+
+        $seed = Start-Sample '--ps asr seed'
+        Wait-SampleLog $seed 'Asr' "$reports\asr-seed.log"
+        if (!(Select-String -Quiet -LiteralPath "$reports\asr-seed.log" -Pattern 'Asr end ok seed ')) {
+            throw '语音识别配置 seed 失败，请检查 asr-seed.log。'
+        }
+        $verify = Start-Sample '--ps asr verify'
+        if ($verify.appPid -eq $seed.appPid) { throw '语音识别配置回放未获取新进程。' }
+        $log = "$reports\asr-verify.log"
+        Wait-SampleLog $verify 'Asr' $log
+        $endpoint.StandardInput.WriteLine('verify')
+        if (!$endpoint.WaitForExit(10000)) { throw '语音识别守卫端点未正常结束。' }
+        $json = $endpoint.StandardOutput.ReadToEnd()
+        $json | Set-Content -LiteralPath "$reports\asr.json"
+        $asr = $json | ConvertFrom-Json
+        $success = 'Asr end ok verify restored=1 billing_guard=1 shared_config=1 fallback=1 deleted=1 zero_upload=1$'
+        if ($endpoint.ExitCode -or !$asr.ok -or $asr.audioTrackRequests -ne 0 -or $asr.recognitionRequests -ne 0 -or
+            !(Select-String -Quiet -LiteralPath $log -Pattern $success)) {
+            throw '语音识别配置 L2 回放失败，请检查 asr-verify.log 与 asr.json。'
+        }
+        Write-Host '[harmony] 已核对语音识别配置、硅基流动计费限制、转写听写共用、自动选择回落、删除重启一致及零音轨/零识别上传。'
+        return @{ seed = $seed; verify = $verify; endpoint = $asr }
+    } finally {
+        if (!$endpoint.HasExited) { $endpoint.Kill(); $endpoint.WaitForExit() }
+        $endpoint.Dispose()
+        $failures = foreach ($route in $routes) {
+            try { $null = Invoke-Hdc (@('-t', $target, 'fport', 'rm') + $route) }
+            catch { $_.Exception.Message }
+        }
+        if ($failures) { throw ($failures -join '，') }
+    }
+}
+
 function Invoke-Acceptance {
     $null = New-Item -ItemType Directory -Path $reports
     Write-Host "[harmony] 报告目录 $reports"
@@ -532,6 +631,8 @@ function Invoke-Acceptance {
         $network = Invoke-Network
         $model = Invoke-Model
         $share = Invoke-Share
+        $auth = Invoke-Auth
+        $asr = Invoke-Asr
         $formula = foreach ($mode in 'light', 'dark') {
             $instance = Start-Sample "--ps formula $mode"
             $label = if ($mode -eq 'light') { '浅色' } else { '深色' }
@@ -565,6 +666,8 @@ function Invoke-Acceptance {
         network = $network
         model = $model
         share = $share
+        auth = $auth
+        asr = $asr
         formula = $formula
         replay = $results
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$reports\summary.json"
