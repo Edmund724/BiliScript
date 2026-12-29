@@ -45,6 +45,10 @@ function assemble() {
 function check(hap) {
   const raw = ["biliscript-core.js", "replay.js", "about.json", "settings-search-index.json", "third-party-notices.txt"]
     .map(name => "resources/rawfile/" + name);
+  const fontDir = "resources/rawfile/composeResources/com.hrm.latex.fonts.katex.resources/font/";
+  const fonts = readdirSync(join(entry, "src/main", fontDir)).filter(name => name.endsWith(".ttf"));
+  if (fonts.length !== 20) throw new Error("请运行 prepareLatexFonts，检查 20 款离线 KaTeX 字体。");
+  raw.push(...fonts.map(name => fontDir + name));
   const abis = { "arm64-v8a": "ohos_arm64", x86_64: "ohos_x64" };
   const names = ["libentry.so", "libkn.so", "libskikobridge.so", "libc++_shared.so"];
   const entries = execFileSync("jar", ["tf", hap], { encoding: "utf8" }).split(/\r?\n/);

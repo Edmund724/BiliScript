@@ -12,7 +12,7 @@ struct Index {
       return
     }
     try {
-      this.controller = nativeApi.MainArkUIViewController()
+      this.controller = nativeApi.MainArkUIViewController(AppStorage.get<string>('formulaMode') ?? '')
     } catch (error) {
       hilog.error(0, 'BiliScript', '阅读器初始化失败，请检查 libentry、libkn 和 libskikobridge 的加载日志。')
     }
