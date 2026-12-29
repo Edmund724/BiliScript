@@ -216,7 +216,9 @@ function resolveShellMetrics(shell: HTMLElement, table: HTMLTableElement): { wid
   if (view && card && dialog?.clientWidth) {
     const style = view.getComputedStyle(dialog);
     const available = dialog.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const limit = parseFloat(view.getComputedStyle(card).maxWidth);
+    const rawLimit = view.getComputedStyle(card).maxWidth;
+    const parsedLimit = rawLimit.endsWith("px") ? Number.parseFloat(rawLimit) : Number.NaN;
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : available;
     const width = Math.min(available, limit) - (card.offsetWidth - shell.clientWidth);
     return { width, fontSizePx, paddingX };
   }

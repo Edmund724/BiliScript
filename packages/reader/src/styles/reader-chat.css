@@ -7276,7 +7276,8 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 
 .biliscript-md-table-mode-btn,
 .biliscript-md-table-expand,
-.biliscript-md-table-dialog-close {
+.biliscript-md-table-dialog-close,
+.biliscript-md-table-dialog-header .biliscript-md-graphic-copy {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7308,16 +7309,23 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 }
 
 .biliscript-md-table-expand,
-.biliscript-md-table-dialog-close {
+.biliscript-md-table-dialog-close,
+.biliscript-md-table-dialog-header .biliscript-md-graphic-copy {
   width: var(--table-button-size);
   padding: 0;
   flex: 0 0 auto;
 }
 
 .biliscript-md-table-expand:hover,
-.biliscript-md-table-dialog-close:hover {
+.biliscript-md-table-dialog-close:hover,
+.biliscript-md-table-dialog-header .biliscript-md-graphic-copy:hover {
   color: var(--biliscript-reader-text);
   background: var(--biliscript-reader-fill-hover, var(--biliscript-reader-surface-2));
+}
+
+.biliscript-md-table-dialog-header .biliscript-md-graphic-copy.is-copied,
+.biliscript-md-table-dialog-header .biliscript-md-graphic-copy[data-copied="1"] {
+  color: var(--biliscript-reader-accent);
 }
 
 .biliscript-md-table-mode-group:not([data-seg-dragging]) .biliscript-md-table-mode-btn[aria-checked="true"],
@@ -7328,7 +7336,8 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 
 .biliscript-md-table-mode-btn:focus-visible,
 .biliscript-md-table-expand:focus-visible,
-.biliscript-md-table-dialog-close:focus-visible {
+.biliscript-md-table-dialog-close:focus-visible,
+.biliscript-md-table-dialog-header .biliscript-md-graphic-copy:focus-visible {
   outline: 2px solid var(--biliscript-reader-accent);
   outline-offset: 2px;
 }
@@ -7338,7 +7347,8 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
 }
 
 .biliscript-md-table-expand svg,
-.biliscript-md-table-dialog-close svg {
+.biliscript-md-table-dialog-close svg,
+.biliscript-md-table-dialog-header .biliscript-md-graphic-copy svg {
   width: 16px;
   height: 16px;
   display: block;
@@ -7397,7 +7407,7 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
   flex: 0 1 auto;
   flex-direction: column;
   width: fit-content;
-  max-width: 1280px;
+  max-width: 100%;
   max-height: 100%;
   min-width: 0;
   min-height: 0;

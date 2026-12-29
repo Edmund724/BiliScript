@@ -1,10 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resetActiveReaderHost, setActiveReaderHost } from "@biliscript/reader/shared/active-host";
 import { createMarkdownCommitCursor, renderMarkdown } from "@biliscript/reader/ui/markdown";
 import {
   enhanceMarkdownTables,
   refreshMarkdownTableLayouts,
   setMarkdownTableWindowOpener
 } from "@biliscript/reader/ui/markdown-table";
+import {
+  selectSidePanelTableViewerPlan,
+  shouldOpenDetachedTableInOpener
+} from "@biliscript/reader/ui/table-viewer-opener";
+import {
+  destroyShadowTableDialogForDocument,
+  openShadowTableDialog,
+  rewriteCssForShadowTableViewer
+} from "@biliscript/reader/ui/table-viewer-shadow";
+import { openSidePanelTableViewerWithDeps } from "../../apps/extension/src/reader/table-viewer-window";
 
 function tableMarkdown(rows: string[]): string {
   return ["| 名称 | 说明 |", "| --- | --- |", ...rows].join("\n");
@@ -33,6 +44,8 @@ afterEach(() => {
     Object.defineProperty(HTMLElement.prototype, "clientWidth", originalClientWidth);
   }
   HTMLElement.prototype.animate = originalAnimate;
+  resetActiveReaderHost();
+  destroyShadowTableDialogForDocument(document);
   setMarkdownTableWindowOpener(null);
   delete document.documentElement.dataset.biliscriptSidePanel;
   document.body.innerHTML = "";
@@ -394,5 +407,256 @@ describe("Markdown 表格展开视图", () => {
     root.querySelector<HTMLButtonElement>(".biliscript-md-table-expand")!.click();
     await vi.waitFor(() => expect(showModal).toHaveBeenCalledOnce());
     expect(view.querySelector(".biliscript-md-table-dialog")).not.toBeNull();
+  });
+
+  it("弹窗卡片 max-width 为 100% 时按 dialog 可用宽度平铺而非退化为卡片", () => {
+    HTMLDialogElement.prototype.showModal = vi.fn();
+    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
+      this.dispatchEvent(new Event("close"));
+    });
+    const view = document.createElement("div");
+    view.id = "biliscript-reading-view";
+    const root = document.createElement("div");
+    view.appendChild(root);
+    document.body.appendChild(view);
+    const md = [
+      "| 列1 | 列2 | 列3 | 列4 |",
+      "| --- | --- | --- | --- |",
+      "| 内容一较长说明 | 内容二较长说明 | 内容三较长说明 | 内容四较长说明 |"
+    ].join("\n");
+    root.innerHTML = renderMarkdown(md);
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get() {
+        if (this.classList.contains("biliscript-md-table-dialog")) return 1400;
+        if (this.classList.contains("biliscript-md-table")) return 320;
+        return originalClientWidth?.get?.call(this) ?? 0;
+      }
+    });
+    enhanceMarkdownTables(root);
+    expect(root.querySelector<HTMLElement>(".biliscript-md-table")!.dataset.tableLayout).toBe("cards");
+
+    root.querySelector<HTMLButtonElement>(".biliscript-md-table-expand")!.click();
+    const dialog = view.querySelector<HTMLDialogElement>(".biliscript-md-table-dialog")!;
+    const card = dialog.querySelector<HTMLElement>(".biliscript-md-table-dialog-card")!;
+    dialog.style.paddingLeft = "24px";
+    dialog.style.paddingRight = "24px";
+    card.style.maxWidth = "100%";
+    refreshMarkdownTableLayouts(dialog);
+    expect(dialog.querySelector<HTMLElement>(".biliscript-md-table")!.dataset.tableLayout).toBe("wrap");
+  });
+});
+
+describe("表格放大选边与跨宿主页 Shadow 查看器", () => {
+  it("原生侧边栏选边裁决按宽度、720px 门槛与网页可挂载性生成优先级链路", () => {
+    expect(selectSidePanelTableViewerPlan({ panelWidth: 420, page: { width: 1200, canMount: true } }))
+      .toEqual(["page", "window", "inline"]);
+    expect(selectSidePanelTableViewerPlan({ panelWidth: 960, page: { width: 640, canMount: true } }))
+      .toEqual(["inline"]);
+    expect(selectSidePanelTableViewerPlan({ panelWidth: 420, page: { width: 680, canMount: true } }))
+      .toEqual(["window", "page", "inline"]);
+    expect(selectSidePanelTableViewerPlan({ panelWidth: 680, page: { width: 420, canMount: true } }))
+      .toEqual(["window", "inline"]);
+    expect(selectSidePanelTableViewerPlan({ panelWidth: 420, page: null }))
+      .toEqual(["window", "inline"]);
+    expect(selectSidePanelTableViewerPlan({ panelWidth: 900, page: { width: 1200, canMount: false } }))
+      .toEqual(["window", "inline"]);
+  });
+
+  it("独立窗口选边仅在原视频页可见且更宽时转向原视频页", () => {
+    expect(shouldOpenDetachedTableInOpener({ detachedWidth: 460, openerWidth: 1280, openerVisible: true })).toBe(true);
+    expect(shouldOpenDetachedTableInOpener({ detachedWidth: 1280, openerWidth: 1280, openerVisible: true })).toBe(false);
+    expect(shouldOpenDetachedTableInOpener({ detachedWidth: 960, openerWidth: 640, openerVisible: true })).toBe(false);
+    expect(shouldOpenDetachedTableInOpener({ detachedWidth: 460, openerWidth: 1280, openerVisible: false })).toBe(false);
+  });
+
+  it("Shadow 查看器改写 :root 规则、同步主题与模式回调、复用宿主并在关闭后彻底移除", () => {
+    HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    });
+    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+      this.dispatchEvent(new Event("close"));
+    });
+
+    expect(rewriteCssForShadowTableViewer(':root[data-theme="dark"] { color: #fff; }'))
+      .toBe('.biliscript-table-viewer-shadow-root[data-theme="dark"] { color: #fff; }');
+
+    const onModeChange = vi.fn();
+    const onClose = vi.fn();
+    const tableHtml = "<table><thead><tr><th>列A</th><th>列B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>";
+    const handle = openShadowTableDialog({
+      doc: document,
+      tableHtml,
+      mode: "wrap",
+      appearance: { theme: "dark", palette: "editorial", fontSizeScale: 115, reduceTransparency: true },
+      cssTexts: [":root { --test-token: 1; }"],
+      onModeChange,
+      onClose
+    })!;
+
+    expect(handle).not.toBeNull();
+    expect(document.documentElement.querySelectorAll("[data-biliscript-table-viewer-host]")).toHaveLength(1);
+    const shadowRoot = handle.host.shadowRoot!;
+    const rootEl = shadowRoot.querySelector<HTMLElement>(".biliscript-table-viewer-shadow-root")!;
+    expect(rootEl.getAttribute("data-theme")).toBe("dark");
+    expect(rootEl.getAttribute("data-palette")).toBe("editorial");
+    expect(rootEl.getAttribute("data-biliscript-reduce-transparency")).toBe("1");
+    expect(rootEl.style.getPropertyValue("--biliscript-reader-font-scale")).toBe("1.15");
+
+    shadowRoot.querySelector<HTMLButtonElement>('[data-table-display-mode="scroll"]')!.click();
+    expect(onModeChange).toHaveBeenCalledWith("scroll");
+
+    const updated = openShadowTableDialog({
+      doc: document,
+      tableHtml: "<table><thead><tr><th>新列</th></tr></thead><tbody><tr><td>新值</td></tr></tbody></table>",
+      mode: "auto",
+      appearance: { theme: "light", palette: "flyme", fontSizeScale: 100, reduceTransparency: false },
+      cssTexts: [],
+      onModeChange,
+      onClose
+    });
+    expect(updated).toBe(handle);
+    expect(document.documentElement.querySelectorAll("[data-biliscript-table-viewer-host]")).toHaveLength(1);
+    expect(rootEl.getAttribute("data-theme")).toBe("light");
+    expect(rootEl.textContent).toContain("新值");
+
+    shadowRoot.querySelector<HTMLButtonElement>(".biliscript-md-table-dialog-close")!.click();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(document.documentElement.querySelector("[data-biliscript-table-viewer-host]")).toBeNull();
+  });
+
+  it("独立窗口模式下原视频页更宽时在原视频页展开并回写模式，归位后自动清理", () => {
+    const showModal = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    });
+    const close = vi.fn(function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+      this.dispatchEvent(new Event("close"));
+    });
+    HTMLDialogElement.prototype.showModal = showModal;
+    HTMLDialogElement.prototype.close = close;
+
+    const detachedDoc = document.implementation.createHTMLDocument("detached");
+    const detachedWin = { closed: false, innerWidth: 460, focus: vi.fn(), getComputedStyle: window.getComputedStyle.bind(window) } as unknown as Window;
+    Object.defineProperty(detachedDoc, "defaultView", { configurable: true, value: detachedWin });
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+
+    setActiveReaderHost(detachedDoc, detachedWin);
+
+    const view = detachedDoc.createElement("div");
+    view.id = "biliscript-reading-view";
+    view.setAttribute("data-theme", "dark");
+    const root = detachedDoc.createElement("div");
+    view.appendChild(root);
+    detachedDoc.body.appendChild(view);
+    root.innerHTML = renderMarkdown(tableMarkdown(["| A | B |"]));
+    enhanceMarkdownTables(root);
+
+    root.querySelector<HTMLButtonElement>(".biliscript-md-table-expand")!.click();
+
+    const hostInOpener = document.documentElement.querySelector<HTMLElement>("[data-biliscript-table-viewer-host]")!;
+    expect(hostInOpener).not.toBeNull();
+    expect(detachedDoc.querySelector(".biliscript-md-table-dialog")).toBeNull();
+
+    hostInOpener.shadowRoot!.querySelector<HTMLButtonElement>('[data-table-display-mode="scroll"]')!.click();
+    expect(root.querySelector<HTMLElement>(".biliscript-md-table")!.dataset.tableLayout).toBe("scroll");
+
+    resetActiveReaderHost();
+    expect(document.documentElement.querySelector("[data-biliscript-table-viewer-host]")).toBeNull();
+  });
+
+  it("独立窗口更宽时留在独立窗口内打开表格弹窗", () => {
+    const showModal = vi.fn();
+    HTMLDialogElement.prototype.showModal = showModal;
+
+    const detachedDoc = document.implementation.createHTMLDocument("detached-wide");
+    const detachedWin = { closed: false, innerWidth: 1200, focus: vi.fn(), getComputedStyle: window.getComputedStyle.bind(window) } as unknown as Window;
+    Object.defineProperty(detachedDoc, "defaultView", { configurable: true, value: detachedWin });
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 900 });
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+
+    setActiveReaderHost(detachedDoc, detachedWin);
+
+    const view = detachedDoc.createElement("div");
+    view.id = "biliscript-reading-view";
+    const root = detachedDoc.createElement("div");
+    view.appendChild(root);
+    detachedDoc.body.appendChild(view);
+    root.innerHTML = renderMarkdown(tableMarkdown(["| A | B |"]));
+    enhanceMarkdownTables(root);
+
+    root.querySelector<HTMLButtonElement>(".biliscript-md-table-expand")!.click();
+
+    expect(document.documentElement.querySelector("[data-biliscript-table-viewer-host]")).toBeNull();
+    expect(detachedDoc.querySelector(".biliscript-md-table-dialog")).not.toBeNull();
+    expect(showModal).toHaveBeenCalledOnce();
+  });
+
+  it("原生侧边栏调度器按选边顺序执行并在网页失败时降级独立窗口、侧边栏更宽时回落内联", async () => {
+    const req = { tableHtml: "<table><tr><td>x</td></tr></table>", mode: "auto" as const };
+    const cb = vi.fn();
+
+    const openInPageOk = vi.fn(async () => true);
+    const openWindowUnused = vi.fn(async () => true);
+    expect(
+      await openSidePanelTableViewerWithDeps(req, cb, {
+        getPanelWidth: () => 420,
+        probeTargetPage: async () => ({ tabId: 7, width: 1360, canMount: true, installed: false }),
+        openInPage: openInPageOk,
+        openStandaloneWindow: openWindowUnused
+      })
+    ).toBe(true);
+    expect(openInPageOk).toHaveBeenCalledOnce();
+    expect(openWindowUnused).not.toHaveBeenCalled();
+
+    const openInPageFail = vi.fn(async () => false);
+    const openWindowFallback = vi.fn(async () => true);
+    expect(
+      await openSidePanelTableViewerWithDeps(req, cb, {
+        getPanelWidth: () => 420,
+        probeTargetPage: async () => ({ tabId: 7, width: 1360, canMount: true, installed: false }),
+        openInPage: openInPageFail,
+        openStandaloneWindow: openWindowFallback
+      })
+    ).toBe(true);
+    expect(openInPageFail).toHaveBeenCalledOnce();
+    expect(openWindowFallback).toHaveBeenCalledOnce();
+
+    const openInPageSkipped = vi.fn(async () => true);
+    const openWindowSkipped = vi.fn(async () => true);
+    expect(
+      await openSidePanelTableViewerWithDeps(req, cb, {
+        getPanelWidth: () => 960,
+        probeTargetPage: async () => ({ tabId: 7, width: 640, canMount: true, installed: false }),
+        openInPage: openInPageSkipped,
+        openStandaloneWindow: openWindowSkipped
+      })
+    ).toBe(false);
+    expect(openInPageSkipped).not.toHaveBeenCalled();
+    expect(openWindowSkipped).not.toHaveBeenCalled();
+
+    const openWindowNarrow = vi.fn(async () => true);
+    expect(
+      await openSidePanelTableViewerWithDeps(req, cb, {
+        getPanelWidth: () => 420,
+        probeTargetPage: async () => ({ tabId: 7, width: 580, canMount: true, installed: false }),
+        openInPage: vi.fn(async () => true),
+        openStandaloneWindow: openWindowNarrow
+      })
+    ).toBe(true);
+    expect(openWindowNarrow).toHaveBeenCalledOnce();
+
+    const openWindowBlocked = vi.fn(async () => true);
+    expect(
+      await openSidePanelTableViewerWithDeps(req, cb, {
+        getPanelWidth: () => 420,
+        probeTargetPage: async () => null,
+        openInPage: vi.fn(async () => true),
+        openStandaloneWindow: openWindowBlocked
+      })
+    ).toBe(true);
+    expect(openWindowBlocked).toHaveBeenCalledOnce();
   });
 });

@@ -1,4 +1,9 @@
-import { onActiveHostChange } from "../shared/active-host.js";
+import {
+  getOpenerDocument,
+  getOpenerWindow,
+  isReaderDetached,
+  onActiveHostChange
+} from "../shared/active-host.js";
 import { isHtmlElement, isTagElement } from "../shared/cross-doc.js";
 import { renderUiIcon } from "./icon-registry.js";
 import { createCopyButton, createMarkdownToolbarTitle } from "./graphic-card-shell.js";
@@ -17,7 +22,15 @@ import {
   readMarkdownTableSource,
   setMarkdownTableOverride
 } from "./markdown-table-layout.js";
-import { getMarkdownTableWindowOpener } from "./table-viewer-opener.js";
+import {
+  getMarkdownTableWindowOpener,
+  shouldOpenDetachedTableInOpener,
+  type TableViewerAppearanceSnapshot
+} from "./table-viewer-opener.js";
+import {
+  openShadowTableDialog,
+  type ShadowTableDialogHandle
+} from "./table-viewer-shadow.js";
 
 export {
   TABLE_SHELL_CLASS,
@@ -39,9 +52,25 @@ const CLOSE_ICON = renderUiIcon("close");
 
 let activeDialog: HTMLDialogElement | null = null;
 let activeDialogHandle: { destroy(): void } | null = null;
+let activeDialogHostUnsub: (() => void) | null = null;
+let activeShadowDialog: ShadowTableDialogHandle | null = null;
+let activeShadowHostUnsub: (() => void) | null = null;
+
+function disposeShadowDialogNow(): void {
+  activeShadowHostUnsub?.();
+  activeShadowHostUnsub = null;
+  if (!activeShadowDialog) {
+    return;
+  }
+  const handle = activeShadowDialog;
+  activeShadowDialog = null;
+  handle.destroy();
+}
 
 function disposeDialogNow(dialog: HTMLDialogElement): void {
   if (activeDialog === dialog) {
+    activeDialogHostUnsub?.();
+    activeDialogHostUnsub = null;
     activeDialogHandle?.destroy();
     activeDialog = null;
     activeDialogHandle = null;
@@ -55,12 +84,6 @@ function disposeDialogNow(dialog: HTMLDialogElement): void {
   }
   dialog.remove();
 }
-
-onActiveHostChange(() => {
-  if (activeDialog) {
-    disposeDialogNow(activeDialog);
-  }
-});
 
 function createTableCopyButton(doc: Document, table: HTMLTableElement): HTMLButtonElement {
   return createCopyButton(doc, {
@@ -121,6 +144,8 @@ function closeTableDialog(dialog: HTMLDialogElement, trigger?: HTMLElement, rest
   const isCurrent = activeDialog === dialog;
   const viewerHandle = isCurrent ? activeDialogHandle : null;
   if (isCurrent) {
+    activeDialogHostUnsub?.();
+    activeDialogHostUnsub = null;
     activeDialog = null;
     activeDialogHandle = null;
   }
@@ -194,6 +219,8 @@ function openInlineTableDialog(table: HTMLTableElement, trigger?: HTMLElement): 
   dialog.addEventListener("close", () => {
     const isCurrent = activeDialog === dialog;
     if (isCurrent) {
+      activeDialogHostUnsub?.();
+      activeDialogHostUnsub = null;
       activeDialog = null;
       activeDialogHandle?.destroy();
       activeDialogHandle = null;
@@ -205,6 +232,12 @@ function openInlineTableDialog(table: HTMLTableElement, trigger?: HTMLElement): 
   });
 
   activeDialog = dialog;
+  activeDialogHostUnsub?.();
+  activeDialogHostUnsub = onActiveHostChange(() => {
+    if (activeDialog === dialog) {
+      disposeDialogNow(dialog);
+    }
+  });
   const host = table.closest("#biliscript-reading-view") || doc.body;
   host.appendChild(dialog);
   activeDialogHandle = mountMarkdownTableViewer(body, table, {
@@ -234,14 +267,154 @@ function isNativeSidePanelDocument(doc: Document): boolean {
   return doc.documentElement.dataset.biliscriptSidePanel === "1";
 }
 
+function readTableViewerAppearance(table: HTMLTableElement): TableViewerAppearanceSnapshot {
+  const doc = table.ownerDocument;
+  const view = doc.defaultView;
+  const scope = table.closest<HTMLElement>("#biliscript-reading-view") ?? doc.documentElement;
+  const root = doc.documentElement;
+  const rawTheme = scope?.getAttribute("data-theme") ?? root?.getAttribute("data-theme");
+  const theme: "light" | "dark" =
+    rawTheme === "dark" || rawTheme === "light"
+      ? rawTheme
+      : view?.matchMedia?.("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
+  const rawPalette = scope?.getAttribute("data-palette") ?? root?.getAttribute("data-palette");
+  const palette: "flyme" | "editorial" = rawPalette === "editorial" ? "editorial" : "flyme";
+  const rawScale =
+    (scope && view ? view.getComputedStyle(scope).getPropertyValue("--biliscript-reader-font-scale").trim() : "") ||
+    (root && view ? view.getComputedStyle(root).getPropertyValue("--biliscript-reader-font-scale").trim() : "");
+  const parsedScale = Number.parseFloat(rawScale);
+  const fontSizeScale = Number.isFinite(parsedScale) && parsedScale > 0
+    ? Math.round(parsedScale * 100)
+    : 100;
+  const reduceTransparency =
+    scope?.getAttribute("data-biliscript-reduce-transparency") === "1" ||
+    root?.getAttribute("data-biliscript-reduce-transparency") === "1";
+  return { theme, palette, fontSizeScale, reduceTransparency };
+}
+
+function collectReaderStylesFromDocument(doc: Document): string[] {
+  const results: string[] = [];
+  const seen = new Set<CSSStyleSheet>();
+  const readSheet = (sheet: CSSStyleSheet): void => {
+    if (seen.has(sheet)) {
+      return;
+    }
+    seen.add(sheet);
+    try {
+      const rules = sheet.cssRules;
+      if (!rules || rules.length === 0) {
+        return;
+      }
+      const text = Array.from(rules, (rule) => rule.cssText).join("\n");
+      if (text.includes("biliscript") || text.includes("markdown-body")) {
+        results.push(text);
+      }
+    } catch {
+    }
+  };
+  if (Array.isArray(doc.adoptedStyleSheets)) {
+    for (const sheet of doc.adoptedStyleSheets) {
+      readSheet(sheet);
+    }
+  }
+  for (const sheet of Array.from(doc.styleSheets ?? [])) {
+    readSheet(sheet);
+  }
+  return results;
+}
+
+function tryOpenDetachedTableInOpener(
+  table: HTMLTableElement,
+  trigger: HTMLElement,
+  appearance: TableViewerAppearanceSnapshot
+): boolean {
+  if (!isReaderDetached()) {
+    return false;
+  }
+  const activeDoc = table.ownerDocument;
+  const activeWin = activeDoc.defaultView;
+  const openerDoc = getOpenerDocument();
+  const openerWin = getOpenerWindow();
+  if (!activeWin || !openerDoc || !openerWin || openerDoc === activeDoc || openerWin === activeWin) {
+    return false;
+  }
+  let openerClosed = false;
+  try {
+    openerClosed = openerWin.closed === true;
+  } catch {
+    openerClosed = true;
+  }
+  if (openerClosed) {
+    return false;
+  }
+  const openerVisible = openerDoc.visibilityState !== "hidden";
+  if (
+    !shouldOpenDetachedTableInOpener({
+      detachedWidth: activeWin.innerWidth,
+      openerWidth: openerWin.innerWidth,
+      openerVisible
+    })
+  ) {
+    return false;
+  }
+  if (activeDialog) {
+    disposeDialogNow(activeDialog);
+  }
+  const cssTexts = collectReaderStylesFromDocument(activeDoc);
+  const tableHtml = cloneTableForViewer(table).outerHTML;
+  const handle = openShadowTableDialog({
+    doc: openerDoc,
+    tableHtml,
+    mode: getEffectiveTableMode(table),
+    appearance,
+    cssTexts,
+    onModeChange: (mode) => {
+      setMarkdownTableOverride(table, mode);
+    },
+    onClose: () => {
+      if (activeShadowDialog === handle) {
+        activeShadowHostUnsub?.();
+        activeShadowHostUnsub = null;
+        activeShadowDialog = null;
+      }
+      try {
+        activeWin.focus?.();
+      } catch {
+      }
+      if (trigger.isConnected) {
+        trigger.focus({ preventScroll: true });
+      }
+    }
+  });
+  if (!handle) {
+    return false;
+  }
+  activeShadowDialog = handle;
+  activeShadowHostUnsub?.();
+  activeShadowHostUnsub = onActiveHostChange(() => {
+    disposeShadowDialogNow();
+  });
+  try {
+    openerWin.focus?.();
+  } catch {
+  }
+  return true;
+}
+
 async function openTableViewerFromSource(table: HTMLTableElement, trigger: HTMLElement): Promise<void> {
+  const appearance = readTableViewerAppearance(table);
   const opener = getMarkdownTableWindowOpener();
   if (isNativeSidePanelDocument(table.ownerDocument) && opener) {
     try {
       const tableHtml = cloneTableForViewer(table).outerHTML;
-      const opened = await opener({ tableHtml, mode: getEffectiveTableMode(table) }, (mode) => {
-        setMarkdownTableOverride(table, mode);
-      });
+      const opened = await opener(
+        { tableHtml, mode: getEffectiveTableMode(table), appearance },
+        (mode) => {
+          setMarkdownTableOverride(table, mode);
+        }
+      );
       if (opened) {
         return;
       }
@@ -251,6 +424,10 @@ async function openTableViewerFromSource(table: HTMLTableElement, trigger: HTMLE
   if (!table.isConnected) {
     return;
   }
+  if (tryOpenDetachedTableInOpener(table, trigger, appearance)) {
+    return;
+  }
+  disposeShadowDialogNow();
   openInlineTableDialog(table, trigger);
 }
 

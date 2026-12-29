@@ -6,6 +6,26 @@ function normalizeMode(value: string): ReaderTableDisplay {
 
 export const TABLE_VIEWER_CHANNEL_NAME = "biliscript-table-viewer-v1";
 export const TABLE_VIEWER_HTML_PATH = "table-viewer.html";
+export const PAGE_TABLE_VIEWER_SCRIPT_PATH = "general/page-table-viewer.js";
+export const PAGE_TABLE_VIEWER_GLOBAL_KEY = "__BILISCRIPT_PAGE_TABLE_VIEWER__";
+export const PAGE_TABLE_VIEWER_MODE_MESSAGE_TYPE = "biliscript-page-table-viewer-mode" as const;
+
+export interface PageTableViewerOpenPayload {
+  readonly owner: string;
+  readonly html: string;
+  readonly mode: ReaderTableDisplay;
+  readonly theme: "light" | "dark";
+  readonly palette: "flyme" | "editorial";
+  readonly fontSizeScale: number;
+  readonly reduceTransparency: boolean;
+  readonly cssTexts: readonly string[];
+}
+
+export interface PageTableViewerModeMessage {
+  readonly type: typeof PAGE_TABLE_VIEWER_MODE_MESSAGE_TYPE;
+  readonly owner: string;
+  readonly mode: ReaderTableDisplay;
+}
 
 export type TableViewerChannelMessage =
   | {
@@ -25,6 +45,28 @@ export type TableViewerChannelMessage =
       readonly owner: string;
       readonly mode: ReaderTableDisplay;
     };
+
+export function parsePageTableViewerModeMessage(value: unknown): PageTableViewerModeMessage | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  const type: unknown = Reflect.get(value, "type");
+  const owner: unknown = Reflect.get(value, "owner");
+  const modeRaw: unknown = Reflect.get(value, "mode");
+  if (
+    type !== PAGE_TABLE_VIEWER_MODE_MESSAGE_TYPE ||
+    typeof owner !== "string" ||
+    !owner ||
+    typeof modeRaw !== "string"
+  ) {
+    return null;
+  }
+  return {
+    type,
+    owner,
+    mode: normalizeMode(modeRaw)
+  };
+}
 
 export function parseTableViewerMessage(value: unknown): TableViewerChannelMessage | null {
   if (typeof value !== "object" || value === null) {

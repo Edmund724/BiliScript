@@ -622,6 +622,168 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
 });
 
 if (!process.exitCode) {
+  const pageViewerScript = readFileSync(path.join(DEFAULT_DIST, "general", "page-table-viewer.js"), "utf8");
+  const pageViewerCssTexts = [
+    "tokens-primitive",
+    "reader-gate",
+    "github-markdown",
+    "github-markdown-theme",
+    "reader-chat"
+  ].map((name) => readFileSync(path.join(DEFAULT_DIST, "entry", "styles", `${name}.css`), "utf8"));
+
+  await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
+    const { cdp } = await attachPage(ctx.browser);
+    ctx.cdps = [cdp];
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+    await cdp.evaluate(`(() => {
+      document.documentElement.lang = "zh-CN";
+      document.head.innerHTML = "<style>body{margin:0;background:#fafafa;color:#111;font-size:28px;} table{display:block !important;color:rgb(255,0,0) !important;} dialog{background:rgb(0,255,0) !important;}</style>";
+      document.body.innerHTML = "<main><h1>Host Page</h1><p>Content behind modal</p></main>";
+      window.__sentMessages = [];
+      window.chrome = {
+        runtime: {
+          sendMessage(msg, cb) {
+            window.__sentMessages.push(msg);
+            if (typeof cb === "function") cb({ ok: true });
+          }
+        }
+      };
+    })()`);
+    await cdp.evaluate(pageViewerScript);
+
+    const wideTableHtml = `<table><thead><tr><th>阶段</th><th>核心指标与方案说明</th><th>跨端策略与实现细节</th><th>交互一致性要求</th><th>风险与边界约束</th></tr></thead><tbody><tr><td>1</td><td>对比网页视口宽度与原生侧边栏宽度，选更宽一侧展开避免窄卡片化</td><td>视频文摘、通用对话、独立窗口统一复用同一套裁决与隔离宿主</td><td>自动/换行/横滚三态切换实时回写原表，复制源码一致</td><td>受限页或双侧过窄自动降级全屏独立窗口，不局限于窄侧栏</td></tr><tr><td>2</td><td>使用隔离 Shadow DOM 宿主承载全视口表格查看器，零宿主样式污染</td><td>按需加载轻量脚本与已构样式文本，免重复打包 CSS 体积</td><td>居中自适应高度、覆盖滚动条与遮罩点击防拖选误关</td><td>关闭即移除宿主节点，不搬移不修改任何宿主页面 DOM</td></tr></tbody></table>`;
+
+    const opened = await cdp.evaluate(`(() => {
+      return window.__BILISCRIPT_PAGE_TABLE_VIEWER__.open({
+        owner: "harness-owner",
+        html: ${JSON.stringify(wideTableHtml)},
+        mode: "auto",
+        theme: "dark",
+        palette: "flyme",
+        fontSizeScale: 100,
+        reduceTransparency: false,
+        cssTexts: ${JSON.stringify(pageViewerCssTexts)}
+      });
+    })()`);
+    await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+
+    const metrics = await cdp.evaluate(`(() => {
+      const host = document.documentElement.querySelector("[data-biliscript-table-viewer-host]");
+      const sr = host?.shadowRoot;
+      const root = sr?.querySelector(".biliscript-table-viewer-shadow-root");
+      const dialog = sr?.querySelector("dialog.biliscript-md-table-dialog");
+      const card = sr?.querySelector(".biliscript-md-table-dialog-card");
+      const table = sr?.querySelector("table");
+      const shell = sr?.querySelector(".biliscript-md-table");
+      const scrollBtn = sr?.querySelector('[data-table-display-mode="scroll"]');
+      const copyBtn = sr?.querySelector(".biliscript-md-graphic-copy");
+      const closeBtn = sr?.querySelector(".biliscript-md-table-dialog-close");
+      if (!host || !sr || !root || !dialog || !card || !table || !shell || !scrollBtn || !copyBtn || !closeBtn) return { missing: true };
+      const cardRect = card.getBoundingClientRect();
+      const scrollRect = scrollBtn.getBoundingClientRect();
+      const copyRect = copyBtn.getBoundingClientRect();
+      const closeRect = closeBtn.getBoundingClientRect();
+      return {
+        opened: dialog.open,
+        theme: root.getAttribute("data-theme"),
+        layout: shell.dataset.tableLayout,
+        tableDisplay: getComputedStyle(table).display,
+        tableColor: getComputedStyle(table).color,
+        dialogBg: getComputedStyle(dialog).backgroundColor,
+        copyWidth: copyRect.width,
+        copyHeight: copyRect.height,
+        copyBg: getComputedStyle(copyBtn).backgroundColor,
+        cardWidth: cardRect.width,
+        centeredX: Math.abs(cardRect.left + cardRect.right - window.innerWidth) <= 2,
+        centeredY: Math.abs(cardRect.top + cardRect.bottom - window.innerHeight) <= 2,
+        scrollCenter: { x: scrollRect.left + scrollRect.width / 2, y: scrollRect.top + scrollRect.height / 2 },
+        closeCenter: { x: closeRect.left + closeRect.width / 2, y: closeRect.top + closeRect.height / 2 }
+      };
+    })()`);
+
+    await screenshot(cdp, path.join(out, "page-shadow-viewer-dark.png"));
+
+    await dispatchRealClick(cdp, metrics.scrollCenter.x, metrics.scrollCenter.y);
+    await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    const afterMode = await cdp.evaluate(`(() => {
+      const host = document.documentElement.querySelector("[data-biliscript-table-viewer-host]");
+      return {
+        layout: host?.shadowRoot?.querySelector(".biliscript-md-table")?.dataset.tableLayout ?? null,
+        messages: window.__sentMessages
+      };
+    })()`);
+
+    const reused = await cdp.evaluate(`(() => {
+      const ok = window.__BILISCRIPT_PAGE_TABLE_VIEWER__.open({
+        owner: "harness-owner",
+        html: "<table><thead><tr><th>复用</th></tr></thead><tbody><tr><td>无重复CSS</td></tr></tbody></table>",
+        mode: "wrap",
+        theme: "light",
+        palette: "editorial",
+        fontSizeScale: 100,
+        reduceTransparency: false,
+        cssTexts: []
+      });
+      const hosts = document.documentElement.querySelectorAll("[data-biliscript-table-viewer-host]").length;
+      const root = document.documentElement.querySelector("[data-biliscript-table-viewer-host]")?.shadowRoot?.querySelector(".biliscript-table-viewer-shadow-root");
+      const closeRect = root?.querySelector(".biliscript-md-table-dialog-close")?.getBoundingClientRect();
+      return {
+        ok,
+        hosts,
+        theme: root?.getAttribute("data-theme"),
+        palette: root?.getAttribute("data-palette"),
+        closeCenter: closeRect ? { x: closeRect.left + closeRect.width / 2, y: closeRect.top + closeRect.height / 2 } : null
+      };
+    })()`);
+
+    await dispatchRealClick(cdp, reused.closeCenter.x, reused.closeCenter.y);
+    await cdp.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    const removedAfterClose = await cdp.evaluate(`!document.documentElement.querySelector("[data-biliscript-table-viewer-host]")`);
+
+    const colorText = metrics.tableColor || "";
+    const oklchMatch = colorText.match(/oklch\(\s*([\d.]+)/i);
+    const rgbNums = colorText.match(/^rgba?\(/i) ? (colorText.match(/\d+/g)?.map(Number) ?? []) : [];
+    const tableTextBright =
+      (oklchMatch ? Number(oklchMatch[1]) > 0.75 : false) ||
+      (rgbNums.length >= 3 && rgbNums[0] > 180 && rgbNums[1] > 180 && rgbNums[2] > 180);
+    const pageViewerOk =
+      opened === true &&
+      metrics.opened === true &&
+      metrics.theme === "dark" &&
+      metrics.layout === "wrap" &&
+      metrics.tableDisplay === "table" &&
+      tableTextBright &&
+      metrics.dialogBg === "rgba(0, 0, 0, 0)" &&
+      Math.abs(metrics.copyWidth - 32) <= 1 &&
+      Math.abs(metrics.copyHeight - 32) <= 1 &&
+      metrics.copyBg === "rgba(0, 0, 0, 0)" &&
+      metrics.cardWidth > 950 &&
+      metrics.centeredX === true &&
+      metrics.centeredY === true &&
+      afterMode.layout === "scroll" &&
+      afterMode.messages.some((m) => m.type === "biliscript-page-table-viewer-mode" && m.owner === "harness-owner" && m.mode === "scroll") &&
+      reused.ok === true &&
+      reused.hosts === 1 &&
+      reused.theme === "light" &&
+      reused.palette === "editorial" &&
+      removedAfterClose === true;
+
+    record({
+      name: "网页侧 Shadow DOM 表格查看器：强样式隔离/宽表平铺/模式回写/缓存复用/关闭零残留",
+      ok: pageViewerOk,
+      detail: `cardW=${Math.round(metrics.cardWidth)} layout=${metrics.layout}->${afterMode.layout} hosts=${reused.hosts} removed=${removedAfterClose}`,
+      metrics,
+      afterMode,
+      reused,
+      removedAfterClose
+    });
+    await writeEvidence(out, { part: "page-shadow-viewer", checks });
+    if (!pageViewerOk) process.exitCode = 1;
+  });
+}
+
+if (!process.exitCode) {
   const viewerBundle = await build({
     stdin: {
       resolveDir: REPO_ROOT,

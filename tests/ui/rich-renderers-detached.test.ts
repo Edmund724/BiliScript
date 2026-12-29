@@ -86,6 +86,16 @@ describe("ui 富文本渲染器（Markdown / Table / Mermaid / Math）的跨 Rea
 
     const expandBtn = root.querySelector<HTMLButtonElement>(".biliscript-md-table-expand")!;
     expandBtn.click();
+    const openerHost = document.documentElement.querySelector("[data-biliscript-table-viewer-host]");
+    expect(openerHost).not.toBeNull();
+    expect(realm.doc.querySelector(".biliscript-md-table-dialog")).toBeNull();
+
+    activeHost.resetActiveReaderHost();
+    expect(document.documentElement.querySelector("[data-biliscript-table-viewer-host]")).toBeNull();
+
+    Object.defineProperty(realm.win, "innerWidth", { value: 1280, writable: true, configurable: true });
+    activeHost.setActiveReaderHost(realm.doc, realm.win);
+    expandBtn.click();
     const dialog = realm.doc.querySelector<HTMLDialogElement>(".biliscript-md-table-dialog");
     expect(dialog).not.toBeNull();
 
