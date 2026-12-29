@@ -35,7 +35,7 @@
 ## Android 运行时边界
 
 - **原生 UI 与状态协调**：Kotlin + Jetpack Compose 直接消费 `ReaderStore` 与 `ReaderHost` 状态流。`ReaderHost` 独立于 Activity 生命周期，按 [移动端核心契约](../../packages/mobile-core/src/core-worker/host-contracts.ts) 交换可序列化的命令参数、结果和事件；`MainActivity` 与 `ShareActivity` 共享同一宿主门面，切换视频或重建界面时重新订阅 `clipKey`。
-- **QuickJS 核心线程**：Kotlin 在专用线程上串行访问 QuickJS，上下文内运行 `@biliscript/core`。宿主提供 `wintercg-minimal` 原语，以 Keystore 和 SQLite 实现 `StoragePort`，以 OkHttp 实现 `HttpStreamPort`。UI 层不持有 JS 上下文或原生资源句柄。
+- **QuickJS 核心线程**：Kotlin 在专用线程上串行访问 QuickJS，上下文内运行 `@biliscript/core`。宿主提供 `wintercg-minimal` 原语，通过 `NativeStorage` 将共享 Kotlin 存储接入 Keystore 和 SQLite，以 OkHttp 实现 `HttpStreamPort`。UI 层不持有 JS 上下文或原生资源句柄。
 - **Android 数学公式**由 Compose LaTeX 直接绘制。行内公式使用 Compose 文本占位符，块级公式按容器宽度排版，解析失败保留源码。扩展继续使用 KaTeX MathML。
 - `RichMediaBlockCard` 在卡片和全屏视口绘制同一份图表。图表只使用原生画布，登录和个人库网页保持独立的宿主会话。
 - **资产构建与版本派生**：在仓库根运行 `pnpm --dir apps/android build` 可独立执行类型检查、打包 QuickJS worker 并检查依赖。Gradle 的 `preBuild` 通过 `bundleAndroidAssets` 同步生成 `apps/android/native/app/src/main/assets/biliscript-core.js`。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
@@ -99,4 +99,4 @@
 
 - `@biliscript/core` 严禁引入 DOM、浏览器扩展 API、全局网络对象或顶层 `"."` 导出。
 - `apps/android/`、`apps/ios/`、`apps/harmony/`、`apps/mobile-preview/`、`packages/mobile-core/`、`packages/mobile-ui/`、`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 严禁进入扩展构建依赖图或 AMO 源码归档。
-- 仅当核心业务逻辑改由非 TypeScript 跨端语言重写（如 Rust/Kotlin 共享内核），或移动端持久化模型出现无法通过 `StoragePort` 统一抽象的语义冲突时，重开评估本架构。
+- 仅当核心业务逻辑改由非 TypeScript 跨端语言重写（如 Rust/Kotlin 共享内核），或移动端持久化模型出现无法通过共享 Kotlin 契约及原生适配器表达的语义冲突时，重开评估本架构。
