@@ -8,7 +8,10 @@ import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.chatQuestion
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.GenerationStream
+import com.biliscript.mobile.chat.ConversationDraft
+import com.biliscript.mobile.chat.ConversationQueue
 import com.biliscript.mobile.reader.ActiveTaskItem
+import com.biliscript.mobile.reader.ConversationSession
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -17,10 +20,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.serialization.json.JsonObject
 
 internal val LocalReaderNotice = staticCompositionLocalOf<(String) -> Unit> { {} }
-
-internal data class ConversationDraft(
-    val input: ChatComposerDraft, val index: Int, val offset: Int, val queue: ConversationQueue
-)
 
 internal abstract class ConversationState(
     val reader: Reader,
@@ -54,43 +53,34 @@ internal abstract class ConversationState(
     var compacting by mutableStateOf(false)
         private set
     open val generating get() = busy || compacting
-    var reply: Job? = null
-        private set
-    private var stopping = false
-    var queue = ConversationQueue()
-        private set
-    val acceptsFollowUp get() = busy && !stopping && !selectingAttachments && scope.isActive
-    fun followUps(seconds: Double = 0.0) = queue.actions(this, seconds)
+    val queue = ConversationQueue()
+    val session = ConversationSession(scope, reader::stop, queue::pause)
+    val reply get() = session.reply
+    private val stopping get() = session.stopping
+    val acceptsFollowUp get() = busy && !stopping && !selectingAttachments && session.available
 
-    fun captureDraft() = ConversationDraft(
-        input, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset, queue.also { it.pause() }
+    fun captureDraft() = queue.capture(
+        input, scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset
     )
 
     fun restoreDraft(previous: ConversationDraft) {
         input = previous.input
-        queue = previous.queue
+        queue.restore(previous)
         scroll.requestScrollToItem(previous.index, previous.offset)
     }
 
     fun stop() {
-        if (busy || compacting) stopping = true
-        queue.pause()
-        reader.stop()
+        if (busy || compacting) session.stop() else if (generating) reader.stop()
     }
 
-    suspend fun awaitReply() {
-        do {
-            val current = reply
-            current?.join()
-        } while (current !== reply)
-    }
+    suspend fun awaitReply() = session.awaitReply()
 
     private fun snapshot() = TurnHistory(rows.toList(), turns.context)
 
     fun compaction(notify: (String) -> Unit) = ChatCompactionActions(
         compacting = compacting,
         available = {
-            if (generating || turns.isEmpty() || !reader.configured) false
+            if (generating || turns.isEmpty() || !reader.configured || !session.available) false
             else try {
                 reader.canCompact(ordinaryId, snapshot())
             } catch (cancelled: CancellationException) {
@@ -103,13 +93,12 @@ internal abstract class ConversationState(
     )
 
     private fun compact(notify: (String) -> Unit) {
-        if (generating || selectingAttachments || !reader.configured || !scope.isActive) return
+        if (generating || selectingAttachments || !reader.configured || !session.available) return
         val lease = reader.taskHost?.beginTask(::stop)
         if (lease?.expired == true) return
         compacting = true
-        stopping = false
         error = null
-        reply = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        session.launchReply {
             try {
                 val anchor = reader.compact(ordinaryId, snapshot())
                 if (anchor != null) {
@@ -144,7 +133,13 @@ internal abstract class ConversationState(
         )
     }
 
-    fun sendQueued(draft: ChatComposerDraft, seconds: Double, additions: List<String>) {
+    fun drainQueue(explicit: Boolean) {
+        if (generating || selectingAttachments || !session.available) return
+        if (reader.taskHost?.canStart == false) return queue.pause()
+        queue.drain(explicit, reader::followUpTarget, ::sendQueued)
+    }
+
+    private fun sendQueued(draft: ChatComposerDraft, seconds: Double, additions: List<String>) {
         val first = checkNotNull(makeTurn(draft, seconds))
         retry(first.copy(followUpQuestions = additions), turns.size)
     }
@@ -182,7 +177,7 @@ internal abstract class ConversationState(
             takeSteers: TakeSteers, emit: (ChatFrame) -> Unit
         ) -> Boolean
     ) {
-        if (generating || selectingAttachments || !reader.configured) return
+        if (generating || selectingAttachments || !reader.configured || !session.available) return
         val lease = reader.taskHost?.beginTask(::stop)
         if (lease?.expired == true) {
             error = "请回到应用后再发送。"
@@ -196,11 +191,10 @@ internal abstract class ConversationState(
         val additions = turn.followUpQuestions.map { followUpMessage(it) }
         rows.add(StoredTurn(turn, additions))
         busy = true
-        stopping = false
         error = null
         attachmentError = null
         if (clearDraft) input = input.cleared()
-        reply = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        session.launchReply {
             val tools = additions.toMutableList()
             val steers: TakeSteers = {
                 // QuickJS 主动拉取追加提问时回到持有队列和消息列表的协程上下文。
@@ -208,7 +202,7 @@ internal abstract class ConversationState(
                     if (target == null || !acceptsFollowUp || target.activation !== reader.activeChatModel?.activation) {
                         return@withContext emptyList()
                     }
-                    queue.takeSteers(target).also { taken ->
+                    queue.pending.takeSteers(target).map { followUpMessage(it.draft.text.trim(), it.id) }.also { taken ->
                         if (taken.isNotEmpty()) {
                             val last = turns[row]
                             rows[row] = StoredTurn(last.copy(
@@ -259,9 +253,9 @@ internal abstract class ConversationState(
                     try {
                         if (completed) turns.context = previous.context
                         save(snapshot())
-                        if (completed && !stopping && !result.stopped && result.answer.isNotBlank()) {
+                        if (completed && !stopping && session.available && result.answer.isNotBlank()) {
                             completedReplies.tryEmit(row to result)
-                            advance = scope.isActive
+                            advance = true
                         }
                     } catch (_: Exception) {
                         error = "对话保存失败，请检查本机存储空间。"
@@ -274,7 +268,7 @@ internal abstract class ConversationState(
                             else -> TaskOutcome.CANCELLED
                         }
                         lease?.finish(outcome, replyTarget)
-                        if (advance) queue.drain(this@ConversationState) else queue.pause()
+                        if (advance) drainQueue(explicit = false) else queue.pause()
                     }
                 }
             }

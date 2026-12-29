@@ -88,11 +88,8 @@ internal suspend fun VideoConversation.deleteFrom(
 ): Boolean {
     val shown = page?.takeIf { it.video.clipKey == clip }
     val chat = shown?.chats?.get(track)
-    if (chat?.generating == true) {
-        chat.stop()
-        chat.awaitReply()
-    }
-    if (!withContext(Dispatchers.Default) { archive.deleteVideoConversation(clip, track) }) return false
+    suspend fun remove() = withContext(Dispatchers.Default) { archive.deleteVideoConversation(clip, track) }
+    if (!(chat?.session?.delete(::remove) ?: remove())) return false
     shown?.chats?.remove(track)
     shown?.reading?.forgetConversation(track)
     drafts.forgetConversation(clip, track)

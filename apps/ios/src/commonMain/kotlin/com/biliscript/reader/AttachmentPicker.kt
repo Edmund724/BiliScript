@@ -45,7 +45,7 @@ internal fun ConversationState.attachmentActions(): ChatAttachmentActions? {
         fun pick(load: suspend () -> Unit) {
             scope.launch {
                 if (selectingAttachments || generating && !acceptsFollowUp) return@launch
-                val pending = queue.takeIf { busy }
+                val pending = busy
                 selectingAttachments = true
                 attachmentError = null
                 try {
@@ -57,7 +57,9 @@ internal fun ConversationState.attachmentActions(): ChatAttachmentActions? {
                 } finally {
                     selectingAttachments = false
                     // 选择器未关闭时回复可能已结束，离页取消则保留待用户确认的队列。
-                    if (isActive) pending?.drain(this@attachmentActions) else pending?.pause()
+                    if (pending) {
+                        if (isActive) drainQueue(explicit = false) else queue.pause()
+                    }
                 }
             }
         }
