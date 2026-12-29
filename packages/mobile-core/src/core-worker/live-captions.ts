@@ -5,7 +5,6 @@ import {
   type StreamingProtocolDriver
 } from "@biliscript/core/asr/streaming";
 import { decodeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
-import type { StoragePort } from "@biliscript/core/ports/storage";
 import { liveCaptionConfig } from "./settings";
 import { describeProvider } from "./diagnostics";
 
@@ -14,8 +13,8 @@ declare function __captionSend(data: string | Uint8Array): boolean;
 
 let driver: StreamingProtocolDriver;
 
-export async function openLiveCaption(storage: StoragePort, id: string, mode: "stream" | "probe") {
-  const { provider, apiKey } = await liveCaptionConfig(storage, id, mode);
+export async function openLiveCaption(id: string, mode: "stream" | "probe") {
+  const { provider, apiKey } = await liveCaptionConfig(id, mode);
   const { type, streamingUrl, streamingProtocol, streamingModel, streamingLanguage } = provider;
   describeProvider({ presetId: provider.presetId, baseUrl: streamingUrl, model: streamingModel });
   const credentials = type === "tencent-asr" ? decodeTencentCredentials(apiKey) : undefined;

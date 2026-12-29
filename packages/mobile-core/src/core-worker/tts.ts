@@ -2,14 +2,12 @@ import {
   TTS_PRESETS, buildTtsRequest, decodeTtsAudio, isLoopbackTtsUrl, normalizeTtsSettings, resolveTtsCredential,
   splitTtsText, ttsError, validateTtsProvider, type TtsCredentialSources, type TtsProvider, type TtsSettings
 } from "@biliscript/core/shared/tts";
-import type { StoragePort } from "@biliscript/core/ports/storage";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import { concatByteArrays } from "@biliscript/core/shared/bytes";
-import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
+import { saveSpeech, settingsSnapshot, speechSnapshot } from "./mobile-settings";
 import type { Providers } from "./providers";
 import { describeProvider, diagnosticHttp } from "./diagnostics";
 
-const STORAGE = "androidSpeech";
 const MAX_BYTES = 16 * 1024 * 1024;
 const MOBILE_TTS_PRESETS = TTS_PRESETS.filter(preset => !preset.desktopOnly);
 const DESKTOP_ONLY_ERROR = "此配置仅桌面扩展可用";
@@ -33,13 +31,14 @@ type Edit = {
   voice?: string;
 };
 
-async function load(storage: StoragePort): Promise<Saved> {
-  const data = await storage.get("local", STORAGE) as Saved | undefined;
-  return { ...normalizeTtsSettings(data), volume: data?.volume ?? 1, keys: data?.keys ?? {} };
+function load() {
+  const { revision, value } = speechSnapshot<Saved>();
+  const saved = { ...normalizeTtsSettings(value), volume: value?.volume ?? 1, keys: value?.keys ?? {} };
+  return { revision, saved };
 }
 
-async function credentialSources(storage: StoragePort): Promise<TtsCredentialSources> {
-  const config = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as Providers | undefined;
+function credentialSources(): TtsCredentialSources {
+  const { value: config } = settingsSnapshot<Providers>();
   return {
     ai: (config?.ai ?? []).map(row => ({
       presetId: row.presetId, baseUrl: row.baseUrl, protocol: row.protocol,
@@ -62,8 +61,9 @@ function mobileOpenAiUrlError(baseUrl: string): string | null {
   return null;
 }
 
-export async function speechSettings(storage: StoragePort, edit: Edit) {
-  const [saved, sources] = await Promise.all([load(storage), credentialSources(storage)]);
+export async function speechSettings(edit: Edit) {
+  const { revision, saved } = load();
+  const sources = credentialSources();
   if (edit.provider) {
     const p = edit.provider;
     const old = saved.providers.find(row => row.id === p.id);
@@ -101,7 +101,7 @@ export async function speechSettings(storage: StoragePort, edit: Edit) {
   if (edit.voice !== undefined) saved.voice = edit.voice;
   if (edit.volume !== undefined) saved.volume = Math.max(0, Math.min(1, edit.volume));
   const settings = normalizeTtsSettings(saved);
-  if (Object.keys(edit).length) await storage.set("local", STORAGE, { ...settings, volume: saved.volume, keys: saved.keys });
+  if (Object.keys(edit).length) saveSpeech(revision, { ...settings, volume: saved.volume, keys: saved.keys });
   const active = settings.providers.find(row => row.id === settings.activeId);
   return {
     ...settings,
@@ -116,8 +116,8 @@ export async function speechSettings(storage: StoragePort, edit: Edit) {
   };
 }
 
-export async function prepareSpeech(storage: StoragePort, text: string) {
-  const saved = await load(storage);
+export async function prepareSpeech(text: string) {
+  const { saved } = load();
   const p = saved.providers.find(row => row.id === saved.activeId);
   if (!p || isDesktopOnlyProvider(p)) {
     return { id: "", rate: saved.rate, volume: saved.volume, voice: saved.voice, chunks: [] };
@@ -168,24 +168,22 @@ async function synthesize(
 }
 
 export async function synthesizeSpeech(
-  storage: StoragePort,
   http: HttpStreamPort,
   id: string,
   text: string,
   rate?: number
 ) {
-  const saved = await load(storage);
+  const { saved } = load();
   const provider = saved.providers.find(p => p.id === id);
   if (!provider) return "朗读平台已变更，请重新朗读。";
   if (isDesktopOnlyProvider(provider)) return DESKTOP_ONLY_ERROR;
   if (saved.activeId !== id) return "朗读平台已变更，请重新朗读。";
-  const key = credential(provider, saved, await credentialSources(storage));
+  const key = credential(provider, saved, credentialSources());
   if (!key && provider.kind !== "openai") return "请在语音合成设置中填写 API Key。";
   return synthesize(http, provider, key, text, rate ?? saved.rate);
 }
 
 export async function previewSpeechDraft(
-  storage: StoragePort,
   http: HttpStreamPort,
   draft: TtsDraft,
   text: string,
@@ -213,7 +211,8 @@ export async function previewSpeechDraft(
     const urlError = mobileOpenAiUrlError(provider.baseUrl);
     if (urlError) return urlError;
   }
-  const [saved, sources] = await Promise.all([load(storage), credentialSources(storage)]);
+  const { saved } = load();
+  const sources = credentialSources();
   const old = saved.providers.find(row => row.id === provider.id);
   const savedKey = old && old.kind === provider.kind && old.baseUrl === provider.baseUrl
     ? saved.keys[provider.id] ?? ""

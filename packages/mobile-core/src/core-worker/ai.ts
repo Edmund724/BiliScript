@@ -9,19 +9,18 @@ import { formatDanmakuCoverageNotice } from "@biliscript/core/shared/community-n
 import type { AiContext, DanmakuDigest, ResolvedAiProvider } from "@biliscript/core/ai/types";
 import { formatBiliChatPrompt } from "@biliscript/core/bilibili/chat-input";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
-import type { StoragePort } from "@biliscript/core/ports/storage";
 import { resolveOverviewDeepThinkingLevel } from "@biliscript/core/ai/overview-thinking";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
 import { OVERVIEW_THINKING_LEVEL, normalizeThinkingLevel } from "@biliscript/core/settings/thinking-levels";
 import {
   compactDanmakuDigest,
-  isReusableDanmakuDigest,
-  createDanmakuDigestCache
+  isReusableDanmakuDigest
 } from "@biliscript/core/shared/danmaku-digest";
 import { resolveOverviewConfigFromSettings } from "@biliscript/core/shared/overview-sections";
 import { isRecord } from "@biliscript/core/shared/record";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import type { ReaderStreamChatEvent, ReaderTask, ReaderTaskEvent } from "./host-contracts";
+import { clipLocks, danmakuCache } from "./storage";
 import { createAiCache } from "./ai-cache";
 import { communityTools, webSearch, type SearchConfig } from "./ai-tools";
 import {
@@ -55,12 +54,12 @@ export function abortGeneration() {
 type ChatTask = Extract<ReaderTask, { kind: "chat" }>;
 
 export async function compactConversation(
-  this: { http: HttpStreamPort; storage: StoragePort },
+  this: { http: HttpStreamPort },
   task: Pick<ChatTask, "clipKey" | "conversationId" | "budgetState">,
   config: GenerationConfig,
   mode: "manual" | "background"
 ) {
-  const row = await createHistory(this.storage).loadConversation(task.clipKey, task.conversationId);
+  const row = await createHistory().loadConversation(task.clipKey, task.conversationId);
   if (!row) return null;
   return runConversationCompaction({
     provider: config.provider,
@@ -127,7 +126,6 @@ function chatEvent(message: ChatPortMessage): ReaderStreamChatEvent | undefined 
 export async function generate(
   this: {
     http: HttpStreamPort & Pick<BiliChatToolsHttpPort, "resolveShortLink">;
-    storage: StoragePort;
     auth?: BiliChatToolsAuthPort;
   },
   task: GenerationTask,
@@ -147,9 +145,8 @@ export async function generate(
   const deepOverview =
     task.kind === "overview" &&
     (task.deep === true || settings.overviewSummaryMode === "deep");
-  const cache = createAiCache(this.storage, clipKey, overview, deepOverview ? "_deep" : "");
-  const lease = this.storage.acquireActiveClipLock(clipKey);
-  const danmakuCache = createDanmakuDigestCache(this.storage);
+  const cache = createAiCache(clipKey, overview, deepOverview ? "_deep" : "");
+  const lease = clipLocks.acquireActiveClipLock(clipKey);
   active = new AbortController();
   const { signal } = active;
   const tools = communityTools(this.http, clip, signal);
@@ -263,7 +260,6 @@ export async function generate(
       emit({ clipKey, requestId, type: "chat", conversationId, event });
     const { tools: biliTools, readUserLinks } = createBiliChatTools({
       http: this.http,
-      storage: this.storage,
       ...(this.auth ? { auth: this.auth } : {}),
       transcript: async (video, mode) => {
         const { unit, url, clipKey } = video;
@@ -284,7 +280,7 @@ export async function generate(
           const error = await __aiTranscribe(JSON.stringify({ clipKey, clip }));
           if (error) throw new Error(error);
         }
-        return readGenerated(this.storage, video);
+        return readGenerated(video);
       },
       signal
     });
@@ -311,7 +307,7 @@ export async function generate(
         };
     const history = messages.slice(0, -1);
     const previous = history.length
-      ? await createHistory(this.storage).loadConversation(clipKey, conversationId)
+      ? await createHistory().loadConversation(clipKey, conversationId)
       : null;
     await runLadderChat({
       msg: {

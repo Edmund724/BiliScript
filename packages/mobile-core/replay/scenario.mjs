@@ -139,7 +139,7 @@ async function openArticle() {
   const { article } = result;
   check(result.kind === "article" && article.author === "作者甲" && article.images.length === 1, "article-content");
   check(article.prompt.includes("近期勘误") && article.prompt.includes("untrusted_external_content"), "article-prompt");
-  check(opened === 0 && !(await biliscriptCore.storage.listKeys("cache")).length, "article-no-video");
+  check(opened === 0 && __bsStorage.cacheEmpty(), "article-no-video");
   const content = article.prompt;
   return [{ name: "动态.txt", mime: "text/plain", content, byteLength: new TextEncoder().encode(content).length }];
 }
@@ -149,6 +149,10 @@ async function run(kind, round) {
   const copy = __replay.echo(bytes.subarray(1, 4));
   bytes.fill(0);
   check(copy.join(",") === "0,255,127", "binary-ownership");
+  const before = JSON.parse(__bsStorage.settingsSnapshot());
+  await biliscriptCore.settings.saveSettings({ enableCostGuard: true });
+  const stale = __bsStorage.saveSettings(before.revision, "{}");
+  check(typeof stale === "string" && (await biliscriptCore.settings.getSettings()).enableCostGuard === true, "stale-settings");
   const video = kind === "video";
   changeReply = video && round === 2;
   const { clipKey, clip } = video ? await openVideo() : {

@@ -1,7 +1,6 @@
 import { sleepWithAbort } from "@biliscript/core/ai/index-translate";
 import type { AiContext } from "@biliscript/core/ai/types";
 import {
-  TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE,
   VAD_MAX_QUEUED_CHUNKS,
   createCloudAsrTranscriber,
   createHeadlessAsrPreviewSessionController,
@@ -21,7 +20,6 @@ import {
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import { formatDictation } from "@biliscript/core/asr/dictation-format";
 import { describeDictation, dictationArgs, dictationFailure, dictationText } from "@biliscript/core/asr/dictation";
-import type { StoragePort } from "@biliscript/core/ports/storage";
 import { formatAsrFailureNoticeMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { normalizeAsrLanguage } from "@biliscript/core/settings/presets";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
@@ -36,6 +34,7 @@ import { getMediaUrls } from "./media-source";
 import { androidAudioDecode, androidEncodeWav } from "./audio-decode";
 import { describeProvider, diagnostic, taskFailure, taskRetry } from "./diagnostics";
 import { LocalNetworkFailure } from "./http";
+import { artifacts, confirmConsent, consentKey, markQuotaMonth, quotaMonth } from "./storage";
 import { asrConfig, dictationProvider } from "./settings";
 
 declare function __subtitleProgress(json: string): void;
@@ -53,8 +52,8 @@ interface AsrTask {
   language?: string;
 }
 
-async function readConfig(storage: StoragePort, task: AsrTask) {
-  const { provider: selected, settings, apiKey } = await asrConfig(storage, task.providerId);
+async function readConfig(task: AsrTask) {
+  const { provider: selected, settings, apiKey } = await asrConfig(task.providerId);
   if (!selected?.enabled || selected.type === "builtin-offline" || !/^https:\/\//i.test(selected.baseUrl)) {
     throw new AsrNotice("未配置可用的云端语音识别平台，请选择已启用的 HTTPS 平台。");
   }
@@ -77,7 +76,7 @@ function formatMinutes(seconds: number): string {
 }
 
 function createPreview(
-  task: AsrTask, storage: StoragePort, signal: AbortSignal, language: string, duration: number, strategy: unknown,
+  task: AsrTask, signal: AbortSignal, language: string, duration: number, strategy: unknown,
   recovery: { reused: number }
 ) {
   let nextSaveMs = 0;
@@ -122,9 +121,7 @@ function createPreview(
         return;
       }
       nextSaveMs = now + 10_000;
-      void storage.writeCacheEntry(task.previewKey, { ...progress, requestId: task.requestId }, {
-        family: "asr-preview", clipKey: task.clipKey
-      }).then(
+      void artifacts("asr-preview", task.clipKey).save(task.previewKey, { ...progress, requestId: task.requestId }).then(
         () => __subtitleProgress(JSON.stringify({ ...progress, persisted: true })),
         () => __subtitleProgress(JSON.stringify(progress))
       );
@@ -132,7 +129,7 @@ function createPreview(
   });
 }
 
-function cloudTranscriber(http: HttpStreamPort, storage: StoragePort): ReturnType<typeof createCloudAsrTranscriber> {
+function cloudTranscriber(http: HttpStreamPort): ReturnType<typeof createCloudAsrTranscriber> {
   return args => {
     let local: LocalNetworkFailure | undefined;
     const upload = createCloudAsrTranscriber({
@@ -146,9 +143,9 @@ function cloudTranscriber(http: HttpStreamPort, storage: StoragePort): ReturnTyp
       tencent: {
         flashQuotaStore: {
           async getExhaustedMonth() {
-            return normalizeTencentFlashExhaustedMonth(await storage.get("local", TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE));
+            return normalizeTencentFlashExhaustedMonth(quotaMonth());
           },
-          markExhaustedMonth: month => storage.set("local", TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE, month)
+          markExhaustedMonth: markQuotaMonth
         }
       }
     });
@@ -160,14 +157,15 @@ async function digest(data: BufferSource) {
   return bytesToBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
 }
 
-function videoTranscriber(task: AsrTask, http: HttpStreamPort, storage: StoragePort) {
-  const upload = cloudTranscriber(http, storage);
+function videoTranscriber(task: AsrTask, http: HttpStreamPort) {
+  const upload = cloudTranscriber(http);
+  const cache = artifacts(ASR_CHUNK_FAMILY, task.clipKey);
   const keys: string[] = [];
   let reused = 0;
   let config: string | undefined;
   return {
     get reused() { return reused; },
-    discardEmptyResults: () => storage.remove("cache", keys),
+    discardEmptyResults: () => cache.discard(keys),
     async transcribe(args: AsrTranscribeArgs) {
       if (!task.previewKey) return upload(args);
       const { provider, startSec, durationSec, wavBlob, signal } = args;
@@ -179,7 +177,7 @@ function videoTranscriber(task: AsrTask, http: HttpStreamPort, storage: StorageP
       const audio = await digest(await wavBlob.arrayBuffer());
       const key = `${ASR_CHUNK_FAMILY}:${task.clipKey}:${config}:${startSec}:${durationSec}:${audio}`;
       keys.push(key);
-      const cached = await storage.get("cache", key).catch(() => null);
+      const cached = await cache.load(key).catch(() => null);
       signal?.throwIfAborted();
       const saved = isRecord(cached) && typeof cached.text === "string" ? parseAsrChunkResult(cached) : null;
       if (saved?.text !== undefined) {
@@ -188,44 +186,35 @@ function videoTranscriber(task: AsrTask, http: HttpStreamPort, storage: StorageP
       }
       const result = await upload(args);
       const { text, segments, words } = result;
-      await storage.writeCacheEntry(key, { text, segments, words }, {
-        family: ASR_CHUNK_FAMILY, clipKey: task.clipKey
-      }).catch(() => {});
+      await cache.save(key, { text, segments, words }).catch(() => {});
       return result;
     }
   };
 }
 
-export async function clearAsrChunks(storage: StoragePort, clipKey: string) {
-  const entries = await storage.listCacheEntries(ASR_CHUNK_FAMILY);
-  await storage.remove("cache", entries.filter(entry => entry.clipKey === clipKey).map(entry => entry.key));
-}
-
-const DICTATION_CONSENT = "dictationConsent";
-
-export async function prepareDictation(storage: StoragePort) {
-  const target = describeDictation(await dictationProvider(storage));
-  const confirmed = await storage.get("local", DICTATION_CONSENT) === target.key;
+export async function prepareDictation() {
+  const target = describeDictation(await dictationProvider());
+  const confirmed = consentKey() === target.key;
   return { ...target, confirmed };
 }
 
-export async function confirmDictation(storage: StoragePort, key: string) {
-  const target = await prepareDictation(storage);
+export async function confirmDictation(key: string) {
+  const target = await prepareDictation();
   if (key !== target.key) return { error: "语音识别服务已变更，请重新确认后录音。" };
-  await storage.set("local", DICTATION_CONSENT, key);
+  confirmConsent(key);
   return true;
 }
 
 export async function transcribeDictation(
-  storage: StoragePort, http: HttpStreamPort, key: string, pcm: Uint8Array, before: string, after: string
+  http: HttpStreamPort, key: string, pcm: Uint8Array, before: string, after: string
 ) {
-  if (await storage.get("local", DICTATION_CONSENT) !== key) {
+  if (consentKey() !== key) {
     return { error: "请先确认语音输入使用的识别服务。" };
   }
   const controller = new AbortController();
   try {
-    const args = dictationArgs(await dictationProvider(storage), key, pcm, controller.signal);
-    const text = dictationText(await cloudTranscriber(http, storage)(args));
+    const args = dictationArgs(await dictationProvider(), key, pcm, controller.signal);
+    const text = dictationText(await cloudTranscriber(http)(args));
     return formatDictation(text, before, after);
   } catch (error) {
     return { error: error instanceof LocalNetworkFailure ? error.notice("语音识别服务") : dictationFailure(error) };
@@ -238,14 +227,13 @@ export async function runAndroidAsr(
   task: AsrTask,
   clip: AiContext,
   http: HttpStreamPort,
-  storage: StoragePort,
   callerSignal?: AbortSignal
 ) {
   const controller = new AbortController();
   const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
   try {
     signal.throwIfAborted();
-    const { provider, segmentation } = await readConfig(storage, task);
+    const { provider, segmentation } = await readConfig(task);
     describeProvider(provider);
     signal.throwIfAborted();
     const { id: providerId, model, language } = provider;
@@ -254,8 +242,8 @@ export async function runAndroidAsr(
     diagnostic("stage", "audio");
     const urls = await getMediaUrls(clip, http, signal);
     signal.throwIfAborted();
-    const recovery = videoTranscriber(task, http, storage);
-    const preview = createPreview(task, storage, signal, language, clip.videoDuration ?? 0, segmentation, recovery);
+    const recovery = videoTranscriber(task, http);
+    const preview = createPreview(task, signal, language, clip.videoDuration ?? 0, segmentation, recovery);
     const vadMode =
       !provider.supportsTimestamps ||
       isKnownTimestamplessAsrModel(provider) ||

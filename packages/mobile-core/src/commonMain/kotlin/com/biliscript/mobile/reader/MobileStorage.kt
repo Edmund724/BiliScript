@@ -15,6 +15,7 @@ internal data class LocalRecord(val key: String, val json: String, val cache: Ca
 internal val byRecency = compareBy<CacheMetadata>({ it.lastUsedAtMs }, { it.updatedAtMs }, { it.key })
 
 internal abstract class MobileStorage {
+    internal val settings = MobileSettings()
     val history = ReadingHistory(this)
     private val leases = mutableMapOf<Any, MutableList<String>>()
     private data class Task(val kind: String, val key: String) {
@@ -23,6 +24,8 @@ internal abstract class MobileStorage {
     private val tasks = mutableMapOf<Any, MutableMap<Task, String>>()
     private var allowedBudgets = emptyList<Int>()
     private var historyLimits = emptyList<Int>()
+    internal var artifactFamilies = emptySet<String>()
+        private set
     private var defaultBudget = 0
     protected var budget: Long? = null
 
@@ -32,6 +35,7 @@ internal abstract class MobileStorage {
     internal abstract fun keys(scope: String): List<String>
     internal abstract fun remove(scope: String, keys: List<String>)
     internal abstract fun commit(scope: String, rows: List<LocalRecord>, evicted: List<String>)
+    internal open fun invalidateReading(key: String) = remove("cache", listOf(key))
     internal abstract fun metadata(): List<CacheMetadata>
     internal abstract fun touch(key: String, nowMs: Long)
     abstract fun getCacheTotalBytes(): Long
@@ -50,7 +54,7 @@ internal abstract class MobileStorage {
         return (mb * 1024L * 1024L).also { budget = it }
     }
 
-    private fun active() = buildSet {
+    internal fun active() = buildSet {
         leases.values.forEach { addAll(it) }
         tasks.values.forEach { rows -> rows.keys.forEach { if (it.protectsClip) add(it.key) } }
     }
@@ -70,7 +74,7 @@ internal abstract class MobileStorage {
         return evicted
     }
 
-    private fun evict(limit: Long): JsonObject {
+    internal fun evict(limit: Long): JsonObject {
         val before = getCacheTotalBytes()
         val removed = if (before > limit) eviction(metadata(), limit) else emptyList()
         if (removed.isNotEmpty()) remove("cache", removed)
@@ -102,16 +106,25 @@ internal abstract class MobileStorage {
         return removed
     }
 
-    private fun parseRows(scope: String, json: String): List<LocalRecord> =
-        Json.parseToJsonElement(json).jsonArray.map {
-            val row = it.jsonObject
-            val key = row.getValue("key").jsonPrimitive.content
-            val entry = if (scope == "cache") Json.decodeFromJsonElement<CacheMetadata>(JsonObject(row - "json")) else null
-            LocalRecord(key, row.getValue("json").jsonPrimitive.content, entry)
+    internal fun configure(defaultMb: Int, choices: List<Int>, limits: List<Int>) = serialized {
+        defaultBudget = defaultMb
+        allowedBudgets = choices
+        historyLimits = limits
+        trim()
+    }
+
+    internal fun historyLimit(): Int = setting("chatHistoryMaxCount")?.takeIf { it in historyLimits } ?: 0
+
+    internal fun chatTask(owner: Any, clip: String) = tasks[owner]?.get(Task("chat", clip))
+
+    internal fun updateChatTasks(edit: (String) -> String) {
+        for (rows in tasks.values) {
+            for ((task, data) in rows) if (task.kind == "chat") rows[task] = edit(data)
         }
+    }
 
     // 绑定抛错会中断整个 QuickJS 求值，写失败交给领域调用方决定是否允许继续。
-    private fun mutation(action: () -> List<String>): String = try {
+    internal fun mutation(action: () -> List<String>): String = try {
         Json.encodeToString(serialized(action))
     } catch (_: Exception) {
         "本机存储更新失败，请检查设备存储空间和系统密钥状态。"
@@ -137,24 +150,20 @@ internal abstract class MobileStorage {
     }
 
     protected fun install(owner: Any, host: JsFunctions) = with(host) {
+        installSettings(host)
+        installArtifacts(host)
+        history.installConversations(owner, host)
         function("configure") { args ->
-            serialized {
-                defaultBudget = (args[0] as Number).toInt()
-                allowedBudgets = Json.decodeFromString<List<Int>>(args[1] as String)
-                historyLimits = Json.decodeFromString<List<Int>>(args[2] as String)
-                trim()
-            }
+            serialized { artifactFamilies = Json.decodeFromString<Set<String>>(args[3] as String) }
+            configure(
+                (args[0] as Number).toInt(),
+                Json.decodeFromString(args[1] as String),
+                Json.decodeFromString(args[2] as String)
+            )
         }
         function("assertIdle") { assertIdle() }
         function("acquireClip") { args -> acquire(owner, args[0] as String) }
         function("releaseClip") { args -> release(owner, args[0] as String) }
-        function("saveConversation") { args ->
-            mutation {
-                val limit = setting("chatHistoryMaxCount")?.takeIf { it in historyLimits } ?: 0
-                history.saveConversation(args[0] as String, args[1] as String, limit)
-            }
-        }
-        function("activeClips") { serialized { Json.encodeToString(active()) } }
         function("pending") { args ->
             serialized { tasks[owner]?.get(Task(args[0] as String, args[1] as String)) }
         }
@@ -170,35 +179,6 @@ internal abstract class MobileStorage {
                 if (task.protectsClip) trim()
             }
         }
-        function("read") { args -> serialized { read(args[0] as String, args[1] as String) } }
-        function("keys") { args -> serialized { Json.encodeToString(keys(args[0] as String)) } }
-        function("write") { args ->
-            mutation {
-                val scope = args[0] as String
-                persist(scope, parseRows(scope, args[1] as String))
-            }
-        }
-        function("remove") { args ->
-            mutation {
-                val scope = args[0] as String
-                val names = Json.decodeFromString<List<String>>(args[1] as String)
-                remove(scope, names)
-                if (scope == "local" && CONFIG in names) {
-                    budget = null
-                    trim()
-                }
-                emptyList()
-            }
-        }
-        function("evict") { args -> serialized { evict((args[0] as? Number)?.toLong() ?: cacheBudget()).toString() } }
-        function("metadata") { args ->
-            val family = args[0] as String
-            serialized {
-                Json.encodeToString(metadata().filter { family.isEmpty() || it.family == family }.sortedWith(byRecency.reversed()))
-            }
-        }
-        function("touch") { args -> serialized { touch(args[0] as String, (args[1] as Number).toLong()) } }
-        function("totalBytes") { getCacheTotalBytes().toDouble() }
     }
 
     companion object {

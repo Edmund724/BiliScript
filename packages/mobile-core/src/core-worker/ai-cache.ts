@@ -5,33 +5,28 @@ import {
   L1_INDEX_CACHE_PREFIX,
   parseL1VideoIndexCacheRecord
 } from "@biliscript/core/ai/l1-chapter-index";
-import type { StoragePort } from "@biliscript/core/ports/storage";
+import { artifacts } from "./storage";
 import { overviewCommunityCacheSuffix, type OverviewGenerationConfig } from "@biliscript/core/shared/overview-sections";
 
 export function createAiCache(
-  storage: StoragePort,
   clipKey: string,
   config: OverviewGenerationConfig,
   variantSuffix = ""
 ): OverviewArtifactCachePort {
   const suffix = overviewCommunityCacheSuffix(config) + variantSuffix;
-  async function load(key: string) {
-    const value = await storage.get("cache", key);
-    if (value !== undefined) await storage.touchCacheEntry(key);
-    return value;
-  }
-  async function loadAnalysis(key: string) {
-    const value = await load(key + suffix);
+  const final = artifacts(ANALYSIS_FINAL_PREFIX, clipKey);
+  const segment = artifacts(ANALYSIS_SEGMENT_PREFIX, clipKey);
+  const index = artifacts(L1_INDEX_CACHE_PREFIX, clipKey);
+  async function loadAnalysis(cache: typeof final, key: string) {
+    const value = await cache.load(key + suffix);
     return isOverviewShape(value) ? value : null;
   }
   return {
-    loadFinal: loadAnalysis,
-    loadSegment: loadAnalysis,
-    saveFinal: (key, value) =>
-      storage.writeCacheEntry(key + suffix, value, { family: ANALYSIS_FINAL_PREFIX, clipKey }),
-    saveSegment: (key, value) =>
-      storage.writeCacheEntry(key + suffix, value, { family: ANALYSIS_SEGMENT_PREFIX, clipKey }),
-    loadL1: async key => parseL1VideoIndexCacheRecord(await load(key)),
-    saveL1: (key, value) => storage.writeCacheEntry(key, value, { family: L1_INDEX_CACHE_PREFIX, clipKey })
+    loadFinal: key => loadAnalysis(final, key),
+    loadSegment: key => loadAnalysis(segment, key),
+    saveFinal: (key, value) => final.save(key + suffix, value),
+    saveSegment: (key, value) => segment.save(key + suffix, value),
+    loadL1: async key => parseL1VideoIndexCacheRecord(await index.load(key)),
+    saveL1: index.save
   };
 }
