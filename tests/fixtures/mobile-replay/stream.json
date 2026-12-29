@@ -1,0 +1,27 @@
+{
+  "request": {
+    "question": "AI",
+    "track": "zh",
+    "endpoint": "https://service.test/v1/chat/completions",
+    "model": "fixture-model"
+  },
+  "response": {
+    "sse": "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"📚资料\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"已核实。\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+    "cuts": [
+      50,
+      87,
+      176
+    ]
+  },
+  "expected": {
+    "cancelled": [
+      "delta:📚资料",
+      "cancelled"
+    ],
+    "retry": [
+      "delta:📚资料",
+      "delta:已核实。",
+      "done"
+    ]
+  }
+}

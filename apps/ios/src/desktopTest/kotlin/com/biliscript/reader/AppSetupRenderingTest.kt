@@ -63,6 +63,7 @@ class AppSetupRenderingTest {
             onNodeWithText("已配置").assertIsDisplayed()
             onNodeWithText("登录 B 站").performClick()
             onNodeWithText("已登录", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithText("B 站账号").assertHasNoClickAction()
             onNodeWithText("登录 B 站").assertDoesNotExist()
             runOnIdle { assertFalse(started) }
             onNodeWithText("在应用内开始").performClick()
