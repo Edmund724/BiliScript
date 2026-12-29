@@ -392,6 +392,37 @@ describe("B 站公开读取的网络策略", () => {
     expect(attempts).toEqual(["api.bilibili.com"]);
   });
 
+  it("显式系统代理通过 CONNECT 返回公开页面且不向站点发送代理凭据", async () => {
+    const server = http.createServer((_request, response) => response.end());
+    const requests: string[] = [];
+    server.on("connect", (req: http.IncomingMessage, socket: {
+      once(event: string, listener: (data: Uint8Array) => void): void;
+      write(text: string): void;
+      end(text: string): void;
+    }) => {
+      requests.push(String(req.url));
+      socket.once("data", data => {
+        requests.push(new TextDecoder().decode(data));
+        socket.end("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
+      });
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    vi.stubEnv("BILISCRIPT_BILI_PROXY", "system");
+    vi.stubEnv("http_proxy", "http://user:privateValue@127.0.0.1:" + port);
+    vi.stubEnv("no_proxy", "localhost");
+    try {
+      const page = await fetchExternalWebPage({ url: "http://www.bilibili.com/read/cv123" }, { dnsLookup: PUBLIC_DNS });
+      expect(page.text).toBe("hello");
+      expect(requests[0]).toBe("93.184.216.34:80");
+      expect(requests[1]).toMatch(/host: www\.bilibili\.com/i);
+      expect(requests[1]).not.toMatch(/proxy-authorization/i);
+    } finally {
+      await new Promise<void>(resolve => server.close(resolve));
+    }
+  });
+
   it("指定代理在 CONNECT 中使用已验证的地址，拒绝后给出脱敏提示", async () => {
     const proxy = http.createServer((_request, response) => response.end());
     const connects: string[] = [];

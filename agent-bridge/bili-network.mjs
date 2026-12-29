@@ -19,7 +19,10 @@ function parseProxy(raw) {
   try {
     const proxy = new URL(raw);
     if (["http:", "https:"].includes(proxy.protocol) && proxy.pathname === "/" && !proxy.search && !proxy.hash) {
-      return proxy;
+      const auth = proxy.username || proxy.password
+        ? decodeURIComponent(proxy.username) + ":" + decodeURIComponent(proxy.password)
+        : "";
+      return { proxy, auth };
     }
   } catch {
   }
@@ -33,14 +36,14 @@ export async function requestBili(resolved, options, request) {
   const bypass = mode === "direct" || (isSystem && skipsProxy(resolved, env));
   const configured = resolved.parsed.protocol === "https:" ? env.https_proxy || env.HTTPS_PROXY : undefined;
   const endpoint = isSystem ? configured || env.http_proxy || env.HTTP_PROXY : mode;
-  const fallback = !bypass && mode === "auto" && endpoint;
+  const fallback = !bypass && mode === "auto" && !!endpoint;
   const started = Date.now();
   if (bypass || mode === "auto") {
     try {
       return await request(resolved, {
         ...options,
         direct: true,
-        timeoutMs: fallback ? Math.ceil(options.timeoutMs * 0.65) : options.timeoutMs
+        timeoutMs: fallback ? Math.ceil(options.timeoutMs / 2) : options.timeoutMs
       });
     } catch (error) {
       if (options.signal?.aborted || !CONNECTION_ERRORS.has(error.code)) throw error;
@@ -50,11 +53,12 @@ export async function requestBili(resolved, options, request) {
     }
   }
   if (!endpoint) throw new Error("未找到系统代理，请设置 HTTPS_PROXY 或 BILISCRIPT_BILI_PROXY。");
-  const proxy = parseProxy(endpoint);
+  const { proxy, auth } = parseProxy(endpoint);
   try {
     return await request(resolved, {
       ...options,
       proxy,
+      proxyAuth: auth,
       timeoutMs: Math.max(1, options.timeoutMs - (Date.now() - started))
     });
   } catch (error) {
@@ -64,7 +68,7 @@ export async function requestBili(resolved, options, request) {
   }
 }
 
-export function proxyAgent(resolved, proxy, signal) {
+export function proxyAgent(resolved, proxy, auth, signal) {
   const secure = resolved.parsed.protocol === "https:";
   const client = secure ? https : http;
   const agent = new client.Agent();
@@ -72,8 +76,7 @@ export function proxyAgent(resolved, proxy, signal) {
   const target = address + ":" + (resolved.parsed.port || (secure ? "443" : "80"));
   const connector = proxy.protocol === "https:" ? https : http;
   const headers = { host: target };
-  if (proxy.username || proxy.password) {
-    const auth = decodeURIComponent(proxy.username) + ":" + decodeURIComponent(proxy.password);
+  if (auth) {
     headers["proxy-authorization"] = "Basic " + Buffer.from(auth).toString("base64");
   }
   agent.createConnection = (_options, done) => {

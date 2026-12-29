@@ -1,3 +1,4 @@
+import { publicDmUrl } from "@biliscript/core/bilibili/bridge-public";
 import { hasHostPermission } from "../core/host-permissions.js";
 import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
@@ -745,7 +746,13 @@ export function createAgentBridge({
         );
         commands = createAgentBridgeCommandRouter({
           transport,
-          videoService: createAgentBridgeVideoService({ transport })
+          videoService: createAgentBridgeVideoService({
+            transport,
+            readPublicTrack: (aid, cid, trackPath) => created.sendHostRequest("bili.publicJson", {
+              url: publicDmUrl(aid, cid),
+              trackPath
+            })
+          })
         });
       },
       onRequest: (request, reply) => {
