@@ -55,10 +55,10 @@ internal fun ReaderHost.registerMobileCommands(
     register("pasteVideo") {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val text = clipboard?.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
-        val link = Regex("""https://(?:(?:www\.|m\.)?bilibili\.com|b23\.tv|bili2233\.cn)/[^\s，。】]+""",
-            RegexOption.IGNORE_CASE).find(text)?.value
-        val input = link ?: text.takeIf { it.matches(Regex("""(?i)BV[a-z0-9]+|av\d+|(?:bangumi|pgc|cheese|pugv):(?:ep|ss)\d+""")) }
-        require(!input.isNullOrEmpty()) { "剪贴板中未找到 B 站视频，请复制视频链接或编号后重试。" }
+        val input = sharedReadingTarget(text) ?: text.takeIf {
+            it.matches(Regex("""(?i)BV[a-z0-9]+|av\d+|(?:bangumi|pgc|cheese|pugv):(?:ep|ss)\d+"""))
+        }
+        require(!input.isNullOrEmpty()) { "剪贴板中未找到 B 站内容，请复制图文链接、视频链接或视频编号后重试。" }
         JSONObject.quote(input)
     }
     register("listHistory") { args ->

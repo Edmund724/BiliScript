@@ -21,6 +21,7 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.toJson
+import com.biliscript.mobile.core.ReadingInput
 import com.biliscript.mobile.core.decodeOfficialSummary
 import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.mobile.reader.OfficialSummary
@@ -220,6 +221,8 @@ internal class ReaderStore(
         bootstrapPrefs.writeVideoOpening(value)
         _videoOpening.value = value
     }
+
+    suspend fun resolveReadingInput(input: String): Result<ReadingInput> = safeCall { host.resolveReadingInput(input) }
 
     suspend fun readForShare(input: String): Result<VideoClip> = safeCall { host.readForShare(input) }
 

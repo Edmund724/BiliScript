@@ -13,14 +13,14 @@ import org.json.JSONObject
 import kotlin.math.roundToLong
 
 private val sharedLink = Regex(
-    """(?<![A-Za-z0-9./@:_-])(?:https?://)?((?:(?:www\.|m\.)?bilibili\.com|b23\.tv|bili2233\.cn)/[A-Za-z0-9_~%+/?=&.-]+)""",
+    """(?<![A-Za-z0-9./@:_-])(?:https?://)?((?:(?:www\.|m\.|t\.)?bilibili\.com|b23\.tv|bili2233\.cn)/[A-Za-z0-9_~%+/?=&.-]+)""",
     RegexOption.IGNORE_CASE
 )
 private val sharedId = Regex(
     """(?<![A-Za-z0-9./@=_-])(BV[A-Za-z0-9]{10}|[aA][vV][1-9]\d*)(?![A-Za-z0-9])(?:\?p=([1-9]\d*))?"""
 )
 
-private val videoShareInput = IntentSanitizer.Builder()
+private val shareInput = IntentSanitizer.Builder()
     .allowComponent(ComponentName("com.biliscript.android", ShareActivity::class.java.name))
     .allowAction(Intent.ACTION_SEND)
     .allowAction(Intent.ACTION_PROCESS_TEXT)
@@ -29,7 +29,7 @@ private val videoShareInput = IntentSanitizer.Builder()
     .allowExtra(Intent.EXTRA_PROCESS_TEXT, String::class.java)
     .build()
 
-internal fun sharedVideo(intent: Intent): String? {
+internal fun sharedReadingInput(intent: Intent): String? {
     if (intent.type != "text/plain") return null
     val extra = when (intent.action) {
         Intent.ACTION_SEND -> Intent.EXTRA_TEXT
@@ -40,15 +40,15 @@ internal fun sharedVideo(intent: Intent): String? {
         // AndroidX Core 1.16 的 IntentSanitizer 无法复制划词传入的 SpannableString。
         val plainText = intent.getCharSequenceExtra(extra)?.toString() ?: return null
         val input = intent.cloneFilter().putExtra(extra, plainText)
-        videoShareInput.sanitizeByFiltering(input).getStringExtra(extra)
+        shareInput.sanitizeByFiltering(input).getStringExtra(extra)
     } catch (_: RuntimeException) {
         Log.w("VideoShare", "Rejected malformed shared text")
         null
     } ?: return null
-    return sharedVideoTarget(text)
+    return sharedReadingTarget(text)
 }
 
-internal fun sharedVideoTarget(text: String): String? {
+internal fun sharedReadingTarget(text: String): String? {
     sharedLink.find(text)?.let { return "https://" + it.groupValues[1].trimEnd('.') }
     val match = sharedId.find(text) ?: return null
     val (id, page) = match.destructured
