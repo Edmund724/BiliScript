@@ -3,7 +3,37 @@ package com.biliscript.mobile.reader
 import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.serialization.json.*
 
-internal class MemoryStorage(private val chat: GeneralChatArchive? = null) : MobileStorage() {
+internal class MemoryStorage(
+    private val chat: GeneralChatArchive? = null,
+    private val cache: DerivedCacheArchive? = chat as? DerivedCacheArchive,
+    private var deferCacheWrites: Boolean = false
+) : MobileStorage() {
+    private val removed = mutableSetOf<String>()
+    private val CacheMetadata.derived get() = family != "asr-chunk" && family != "asr-preview"
+
+    private fun updateCache(rows: List<LocalRecord>, deleted: List<String>) {
+        if (cache == null || rows.isEmpty() && deleted.isEmpty()) return
+        val values = buildJsonArray {
+            for (row in rows) add(JsonObject(Json.encodeToJsonElement(checkNotNull(row.cache)).jsonObject +
+                ("json" to JsonPrimitive(row.json))))
+        }
+        check(cache.updateDerived(values.toString(), Json.encodeToString(deleted)))
+    }
+
+    // 打开视频期间先读取旧缓存，书架确认接纳本次阅读后才能写入。
+    fun flushDerived() {
+        if (!deferCacheWrites || cache == null) return
+        val values = table("cache")
+        val rows = entries.values.filter { it.derived }.map { LocalRecord(it.key, values.getValue(it.key), it) }
+        updateCache(rows, removed.toList())
+        for (row in rows) {
+            values.remove(row.key)
+            entries.remove(row.key)
+        }
+        removed.clear()
+        deferCacheWrites = false
+    }
+
     private var chunks: TranscriptionChunks? = null
     private val scopes = mutableMapOf<String, MutableMap<String, String>>()
     private val entries = mutableMapOf<String, CacheMetadata>()
@@ -41,18 +71,34 @@ internal class MemoryStorage(private val chat: GeneralChatArchive? = null) : Mob
         return original
     }
 
-    override fun read(scope: String, key: String) =
-        if (scope == "user-asset" && chat != null) chat.readChatAsset(key) else table(scope)[key]
+    override fun read(scope: String, key: String): String? = when {
+        scope == "user-asset" && chat != null -> chat.readChatAsset(key)
+        scope == "cache" && cache != null && key !in removed -> table(scope)[key] ?: cache.readDerived(key)
+        else -> table(scope)[key]
+    }
 
-    override fun keys(scope: String): List<String> =
-        if (scope == "user-asset" && chat != null) Json.decodeFromString(checkNotNull(chat.chatAssetKeys()))
-        else table(scope).keys.sorted()
+    override fun keys(scope: String): List<String> = when {
+        scope == "user-asset" && chat != null -> Json.decodeFromString(checkNotNull(chat.chatAssetKeys()))
+        scope == "cache" && cache != null -> metadata().map { it.key }.sorted()
+        else -> table(scope).keys.sorted()
+    }
 
     override fun remove(scope: String, keys: List<String>) {
         if (scope == "user-asset" && chat != null) {
             check(chat.removeChatAssets(Json.encodeToString(keys)))
             return
         }
+        if (scope == "cache") deleteDerived(keys)
+        removeLocal(scope, keys)
+    }
+
+    private fun deleteDerived(keys: List<String>) {
+        if (cache == null) return
+        val deleted = keys.filter { entries[it]?.derived != false }
+        if (deferCacheWrites) removed.addAll(deleted) else updateCache(emptyList(), deleted)
+    }
+
+    private fun removeLocal(scope: String, keys: List<String>) {
         for (key in keys) {
             table(scope).remove(key)
             if (scope == "cache" && entries.remove(key)?.family == "asr-chunk") chunks?.removeChunk(key)
@@ -67,7 +113,17 @@ internal class MemoryStorage(private val chat: GeneralChatArchive? = null) : Mob
             check(chat.writeChatAssets(data.toString()))
             return
         }
+        val durable = scope == "cache" && cache != null
+        if (durable) {
+            if (deferCacheWrites) {
+                deleteDerived(evicted)
+                rows.forEach { removed.remove(it.key) }
+            } else {
+                updateCache(rows.filter { it.cache?.derived == true }, evicted.filter { entries[it]?.derived != false })
+            }
+        }
         for (row in rows) {
+            if (durable && !deferCacheWrites && row.cache?.derived == true) continue
             table(scope)[row.key] = row.json
             val entry = row.cache ?: continue
             entries[row.key] = entry
@@ -76,14 +132,23 @@ internal class MemoryStorage(private val chat: GeneralChatArchive? = null) : Mob
                 chunks?.saveChunk(entry.clipKey, row.key, JsonObject(data).toString())
             }
         }
-        remove("cache", evicted)
+        removeLocal("cache", evicted)
     }
 
-    override fun metadata() = entries.values.toList()
-    override fun getCacheTotalBytes() = entries.values.sumOf { it.bytes }
+    override fun metadata(): List<CacheMetadata> {
+        if (cache == null) return entries.values.toList()
+        val saved = Json.decodeFromString<List<CacheMetadata>>(checkNotNull(cache.derivedMetadata()))
+        return saved.filter { it.key !in entries && it.key !in removed } + entries.values
+    }
+
+    override fun getCacheTotalBytes() = metadata().sumOf { it.bytes }
 
     override fun touch(key: String, nowMs: Long) {
-        val row = entries[key] ?: return
+        val row = entries[key]
+        if (row == null) {
+            if (!deferCacheWrites && key !in removed) cache?.touchDerived(key, nowMs)
+            return
+        }
         entries[key] = row.copy(lastUsedAtMs = maxOf(nowMs, row.lastUsedAtMs))
     }
 
