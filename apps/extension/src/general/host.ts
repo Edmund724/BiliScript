@@ -68,6 +68,7 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
         pages = session.pages;
         view?.setPages(pages);
       }
+      view?.refreshArticle(target);
       flush();
       return;
     }

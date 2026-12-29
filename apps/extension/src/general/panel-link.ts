@@ -2,6 +2,7 @@ import type { GeneralPage } from "./pages.js";
 
 export interface GeneralChatView {
   setPages(pages: GeneralPage[]): void;
+  refreshArticle(tabId: number): void;
   quote(text: string): void;
 }
 
