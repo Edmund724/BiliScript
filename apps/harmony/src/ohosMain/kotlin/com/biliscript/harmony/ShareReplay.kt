@@ -7,13 +7,15 @@ import androidx.compose.ui.graphics.Paint
 import com.biliscript.mobile.reader.*
 import com.biliscript.mobile.settings.VideoOpenMode
 import com.biliscript.mobile.theme.ReaderPalette
-import kotlinx.cinterop.COpaquePointer
-import kotlinx.coroutines.runBlocking
+import kotlinx.cinterop.*
+import kotlinx.coroutines.*
+import platform.posix.fclose
+import platform.posix.fopen
+import platform.posix.fread
 
-private const val SHARE_REPLAY_DB = "share-replay.db"
-private const val SHARE_TEMP_SUBDIR = "share-replay-temp"
+private const val SHARE_REPLAY_DB = "share-export-replay.db"
 
-// 离线 L2 金句卡几何布局验证（不依赖 UI 窗口字体服务，直接跑通 shared renderQuoteCard + Skia PNG 编码）。
+// 后台线程没有窗口字体服务，文字排版由阅读页预览验收。
 private class OffscreenQuoteText : QuoteCardText {
     override fun paragraph(
         text: String, face: QuoteCardFace, width: Int, lineSpacing: Float, maxLines: Int
@@ -39,8 +41,7 @@ private class OffscreenQuoteText : QuoteCardText {
     }
 }
 
-private fun verifyShareLinks() {
-    // 1. 合法分享载荷与分 P 参数保留
+private fun verifyShareLinks(): Int {
     val p2 = checkNotNull(extractSharedBiliLink("【AI 与幻觉】-哔哩哔哩 https://www.bilibili.com/video/BV1xx411c7mD?p=2&spm_id_from=333")) {
         "分享 标准分 P 提取失败"
     }
@@ -74,7 +75,6 @@ private fun verifyShareLinks() {
         "分享 短链结果异常"
     }
 
-    // 2. 非法输入全部拒绝
     val invalidInputs = listOf(
         "",
         "   ",
@@ -90,72 +90,113 @@ private fun verifyShareLinks() {
         "https://user@www.bilibili.com/video/BV1xx411c7mD",
         "https://www.bilibili.com/list/watchlater"
     )
-    for (bad in invalidInputs) {
-        check(extractSharedBiliLink(bad) == null) { "分享 未拒绝非法输入 $bad" }
+    check(invalidInputs.none { extractSharedBiliLink(it) != null }) { "分享 接受了非法输入" }
+    return invalidInputs.size
+}
+
+private fun checkExportBytes(path: String, expected: ByteArray) {
+    val file = checkNotNull(fopen(path, "rb")) { "无法读取分享中的临时文件" }
+    try {
+        val content = ByteArray(expected.size + 1)
+        val n = content.usePinned { fread(it.addressOf(0), 1u, content.size.toULong(), file) }
+        check(n == expected.size.toULong() && content.copyOf(expected.size).contentEquals(expected)) {
+            "系统分享收到的临时文件内容不完整"
+        }
+    } finally {
+        fclose(file)
     }
 }
 
+private suspend fun verifyShareCancellation(cacheDir: String, name: String, png: ByteArray) = coroutineScope {
+    val files = HarmonyExportTempFiles(cacheDir)
+    check(files.listFiles().isEmpty()) { "启动后仍有导出文件残留" }
+    // 分享面板等待系统回调时，读取实际交付给 ShareKit 的文件。
+    val share = async(start = CoroutineStart.UNDISPATCHED) {
+        HarmonyHostBridge.shareBytesAsTempFile(name, png, "image/png", "字幕金句卡")
+    }
+    check(files.listFiles() == listOf(name)) { "系统分享未保留金句卡文件" }
+    checkExportBytes("${files.rootDir}/$name", png)
+    val result = withTimeout(60_000) { share.await() }
+    check(result.ok && result.cancelled) { "系统分享未返回取消结果" }
+    check(files.listFiles().isEmpty()) { "系统取消后仍有导出文件残留" }
+}
+
 private suspend fun verifyExportsAndCleanup(
-    worker: String,
-    cacheDir: String,
-    store: HarmonyModelStore
-) {
-    // 1. 核对零聊天模型配置下复制/分享/导出全部可用，且应用内阅读不触发上传
+    worker: String, cacheDir: String, segments: COpaquePointer, db: ArkDatabase
+): String = coroutineScope {
+    val store = HarmonyModelStore(db, assetPrefix = "replay.share")
     store.clearAllProviders()
     check(store.readSnapshot().items.isEmpty()) { "分享 预期无聊天模型" }
 
-    var uploads = 0
-    val shared = checkNotNull(extractSharedBiliLink("https://www.bilibili.com/video/BV1xx411c7mD?p=2"))
-    val meta = HarmonyVideoMeta(
-        clipKey = "BV1xx411c7mD:2",
-        bvid = "BV1xx411c7mD",
-        title = "AI 与幻觉的讨论",
-        author = "BiliScript 样本",
-        url = shared.url,
-        uploadDate = "2026-01-01",
-        pageIndex = shared.pageIndex ?: 1
-    )
+    val bvid = sampleClip.split('|')[1]
+    val shared = checkNotNull(extractSharedBiliLink("https://www.bilibili.com/video/$bvid?p=2"))
     store.setVideoOpenMode(VideoOpenMode.READER)
-    check(store.readVideoOpenMode() == VideoOpenMode.READER && uploads == 0) { "分享 应用内打开触发了上传" }
+    check(store.readVideoOpenMode() == VideoOpenMode.READER) { "分享 打开方式 READER 持久失败" }
+    var reads = 0
+    var uploads = 0
+    val video = ReaderVm().use { vm ->
+        val session = PublicReadingSession(
+            link = shared.url, vm = vm, segments = segments, fixture = true, scope = this,
+            archive = ArkVideoArchive(db), workerSource = worker,
+            observeRequest = { method, hasBody ->
+                if (method == "GET" && !hasBody) reads++ else uploads++
+            }
+        )
+        try {
+            val opened = session.prepare { null }
+            check(opened.pageIndex == 2 && opened.bvid == bvid && !opened.offline) { "分享 打开分 P 异常" }
+            check(opened.choices.first().language == "ai-zh") { "分享 中文首选字幕异常" }
+            session.loadTrack(opened.choices.single { it.language == "ai-en" }.id)
+            opened
+        } finally {
+            session.close()
+        }
+    }
+    check(reads > 0 && uploads == 0) { "分享 应用内打开或切轨请求异常 reads=$reads uploads=$uploads" }
+    val zh = video.choices.first()
+    val en = video.track(video.choices.single { it.language == "ai-en" }.id)
+    val meta = video.toMeta().copy(uploadDate = "2026-01-01")
+    val zhText = chinese.map { it.content.trim() }
+    val enText = english.map { it.content.trim() }
 
-    // 2. 复制与分享完整字幕提示词（不依赖聊天模型，包含分 P 与当前轨道全部字幕）
     store.setVideoOpenMode(VideoOpenMode.COPY)
     check(store.readVideoOpenMode() == VideoOpenMode.COPY) { "分享 打开方式 COPY 持久失败" }
-    val zhSummary = buildHarmonySummaryText(meta, chinese)
-    check("分 P：P2" in zhSummary && "BV1xx411c7mD?p=2" in zhSummary) { "分享 摘要缺少分 P" }
-    check(chinese.all { it.content.trim() in zhSummary }) { "分享 中文摘要非完整字幕" }
+    val zhSummary = buildHarmonySummaryText(meta, zh.cues)
+    check("分 P：P2" in zhSummary && "视频链接：${meta.url}" in zhSummary && "?p=2" in meta.url) { "分享 摘要缺少分 P" }
+    check(zhText.all { it in zhSummary }) { "分享 中文摘要非完整字幕" }
 
     store.setVideoOpenMode(VideoOpenMode.SHARE)
     check(store.readVideoOpenMode() == VideoOpenMode.SHARE) { "分享 打开方式 SHARE 持久失败" }
-    val enSummary = buildHarmonySummaryText(meta, english)
-    check(english.all { it.content.trim() in enSummary }) { "分享 英文摘要非完整字幕" }
+    val enSummary = buildHarmonySummaryText(meta, en.cues)
+    check(enText.all { it in enSummary }) { "分享 英文摘要非完整字幕" }
 
-    // 3. 当前轨道完整字幕导出：SRT / VTT / TXT + 文件名日期开关 + TXT 时间戳开关
     val withDateAndTs = HarmonySubtitlePrefs("srt", includeDateInFilename = true, includeTimestampInBody = true)
     val noDateNoTs = HarmonySubtitlePrefs("txt", includeDateInFilename = false, includeTimestampInBody = false)
 
-    val zhSrt = exportHarmonySubtitleTrack(worker, meta, "zh", chinese, "srt", withDateAndTs)
-    check(zhSrt.name.startsWith("2026-01-01-") && zhSrt.name.endsWith(".zh.srt")) { "分享 SRT 含日期文件名异常 ${zhSrt.name}" }
-    check("1\n00:00:" in zhSrt.text && "\n69\n" in zhSrt.text && "-->" in zhSrt.text) { "分享 SRT 非完整 69 段" }
-
-    val enVtt = exportHarmonySubtitleTrack(worker, meta, "en", english, "vtt", noDateNoTs)
-    check(!enVtt.name.startsWith("2026-01-01-") && enVtt.name.endsWith(".en.vtt")) { "分享 VTT 去日期文件名异常 ${enVtt.name}" }
-    check(enVtt.text.startsWith("WEBVTT") && english.first().content.trim() in enVtt.text && english.last().content.trim() in enVtt.text) {
-        "分享 VTT 非完整 51 段"
+    val zhSrt = exportHarmonySubtitleTrack(worker, meta, zh.language, zh.cues, "srt", withDateAndTs)
+    check(zhSrt.name == "2026-01-01-${meta.title}.ai-zh.srt") { "分享 SRT 含日期文件名异常 ${zhSrt.name}" }
+    val srt = zhSrt.bytes.decodeToString().split("\n\n")
+    check(srt.map { it.substringAfterLast('\n') } == zhText && srt[1].startsWith("2\n00:00:09,486 --> ")) {
+        "分享 SRT 轨道、时间戳或完整内容错误"
     }
 
-    val zhTxtWithTs = exportHarmonySubtitleTrack(worker, meta, "zh", chinese, "txt", withDateAndTs)
-    val zhTxtNoTs = exportHarmonySubtitleTrack(worker, meta, "zh", chinese, "txt", noDateNoTs)
-    val linesWithTs = zhTxtWithTs.text.lines().filter { it.isNotBlank() }
-    val linesNoTs = zhTxtNoTs.text.lines().filter { it.isNotBlank() }
-    check(linesWithTs.size == chinese.size && linesNoTs.size == chinese.size) { "分享 TXT 行数与轨道不符" }
-    check(Regex("""^\d{1,2}:\d{2}\s+""").containsMatchIn(linesWithTs.first())) { "分享 TXT 开启时间戳缺失" }
-    check(!Regex("""^\d{1,2}:\d{2}\s+""").containsMatchIn(linesNoTs.first())) { "分享 TXT 关闭时间戳仍有前缀" }
-    check(linesWithTs.first() != linesNoTs.first() && linesWithTs.first().endsWith(linesNoTs.first())) {
-        "分享 TXT 时间戳开关未生效"
+    val enVtt = exportHarmonySubtitleTrack(worker, meta, en.language, en.cues, "vtt", noDateNoTs)
+    check(enVtt.name == "${meta.title}.ai-en.vtt") { "分享 VTT 去日期文件名异常 ${enVtt.name}" }
+    val vtt = enVtt.bytes.decodeToString().split("\n\n")
+    check(vtt.first() == "WEBVTT" && vtt.drop(1).map { it.substringAfterLast('\n') } == enText &&
+        vtt[2].startsWith("00:00:09.486 --> ")) {
+        "分享 VTT 轨道、时间戳或完整内容错误"
     }
 
-    // 4. 金句卡生成（含/不含日期文件名 + PNG 编码）
+    val zhTxtWithTs = exportHarmonySubtitleTrack(worker, meta, zh.language, zh.cues, "txt", withDateAndTs)
+    val zhTxtNoTs = exportHarmonySubtitleTrack(worker, meta, zh.language, zh.cues, "txt", noDateNoTs)
+    check(zhTxtWithTs.bytes.decodeToString().lines() == chinese.map { "${formatTimestampSeconds(it.from)} ${it.content.trim()}" }) {
+        "分享 TXT 含时间戳的完整内容错误"
+    }
+    check(zhTxtNoTs.bytes.decodeToString().lines() == zhText && zhTxtNoTs.name == "${meta.title}.ai-zh.txt") {
+        "分享 TXT 无时间戳的完整内容或文件名错误"
+    }
+
     val quoteCard = checkNotNull(
         buildQuoteCard(
             videoTitle = meta.title,
@@ -163,7 +204,7 @@ private suspend fun verifyExportsAndCleanup(
             palette = ReaderPalette.FLYME,
             isDark = false,
             selectedIndices = listOf(0, 1),
-            cues = english,
+            cues = en.cues,
             endTime = { it.endTime() }
         )
     ) { "分享 金句卡构造失败" }
@@ -177,25 +218,8 @@ private suspend fun verifyExportsAndCleanup(
     val pngMagic = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
     check(pngBytes.size > 512 && pngBytes.copyOfRange(0, 8).contentEquals(pngMagic)) { "分享 金句卡 PNG 编码无效" }
 
-    // 5. 系统取消与临时文件清理
-    val temp = HarmonyExportTempFiles(cacheDir, SHARE_TEMP_SUBDIR)
-    temp.cleanupAll()
-    val srtPath = temp.writeTempFile(zhSrt.name, zhSrt.bytes)
-    val vttPath = temp.writeTempFile(enVtt.name, enVtt.bytes)
-    val txtPath = temp.writeTempFile(zhTxtNoTs.name, zhTxtNoTs.bytes)
-    val pngPath = temp.writeTempFile(cardNameWithDate, pngBytes)
-    check(temp.listFiles().size == 4) { "分享 临时文件写出数量异常" }
-    // 模拟单次系统分享取消后立即清理
-    try {
-        // 模拟 cancelled = true
-    } finally {
-        check(temp.deleteFile(pngPath)) { "分享 取消清理 PNG 失败" }
-    }
-    check(temp.listFiles().size == 3) { "分享 取消后残留 PNG" }
-    // 模拟剩余导出文件完成后/启动时清扫
-    check(temp.deleteFile(srtPath) && temp.deleteFile(vttPath) && temp.deleteFile(txtPath)) { "分享 清理字幕临时文件失败" }
-    temp.cleanupAll()
-    check(temp.listFiles().isEmpty()) { "分享 临时目录未清空" }
+    verifyShareCancellation(cacheDir, cardNameWithDate, pngBytes)
+    "reads=$reads uploads=$uploads cancelled=1"
 }
 
 @CName("ReplayShare")
@@ -208,18 +232,12 @@ fun replayShare(
 ): String {
     harmonyRegisterSegments(segments)
     return try {
-        verifyShareLinks()
-        ArkDatabase(directory, bundle, SHARE_REPLAY_DB).use { db ->
-            val store = HarmonyModelStore(db, assetPrefix = "replay.share")
-            try {
-                runBlocking {
-                    verifyExportsAndCleanup(worker, cacheDir, store)
-                }
-            } finally {
-                runCatching { HarmonyExportTempFiles(cacheDir, SHARE_TEMP_SUBDIR).cleanupAll() }
-            }
+        val rejected = verifyShareLinks()
+        val evidence = ArkDatabase(directory, bundle, SHARE_REPLAY_DB).use { db ->
+            runBlocking { verifyExportsAndCleanup(worker, cacheDir, segments, db) }
         }
-        "ok verify links=1 invalid_rejected=13 no_model_required=1 formats=srt,vtt,txt date_toggle=1 ts_toggle=1 quote_png=1 temp_cleaned=1"
+        "ok verify links=1 invalid_rejected=$rejected no_model_required=1 formats=srt,vtt,txt " +
+            "date_toggle=1 ts_toggle=1 quote_png=1 temp_cleaned=1 $evidence"
     } catch (failure: Throwable) {
         val reason = failure.message?.takeIf { it.isNotBlank() }?.take(160)
         "failed ${reason ?: failure::class.simpleName}"

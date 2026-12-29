@@ -1,8 +1,8 @@
 # HarmonyOS NEXT 阅读器
 
-普通启动进入伴读首页。粘贴 B 站 HTTPS 视频链接、短链或 BV 号，打开后可检索字幕、切换语言和分 P、选段高亮和引用。摘录与对话页可输入草稿，当前不发送模型请求。最近和收藏支持检索、移除最近和删除视频。重新打开时按分 P 和字幕轨恢复阅读位置与高亮。匿名阅读已缓存的公开投稿时，若视频元数据请求因网络故障失败，可离线阅读已保存的字幕轨。界面会提示正在使用本地字幕。
+普通启动进入伴读首页。粘贴 B 站 HTTPS 视频链接、短链或 BV 号，打开后可检索字幕、切换语言和分 P、选段高亮和引用。配置模型后可翻译字幕、生成章节概览，在视频内提问或从首页进入普通对话。最近和收藏支持检索、移除最近和删除视频。重新打开时按分 P 和字幕轨恢复阅读位置与高亮。匿名阅读已缓存的公开投稿时，若视频元数据请求因网络故障失败，可离线阅读已保存的字幕轨。界面会提示正在使用本地字幕。
 
-ArkUI 承载[共享界面](../../packages/mobile-ui/)并转交窗口、页面可见性和系统返回。JSVM 在阅读线程调用移动端 worker，RCP 按会话授权发送 GET 请求。短链重定向交回核心重新校验。公开字幕、登录限制、试看、无字幕和请求失败按核心结果显示，打开视频和切换分 P 都不启动语音转写。正式书架使用 `library.db`。首页的离线双语样本直接读取包内字幕，不访问站点，不写入书架。
+ArkUI 承载[共享界面](../../packages/mobile-ui/)并转交窗口、页面可见性和系统返回。JSVM 调用移动端 worker，RCP 分别校验站点、模型和语音服务的请求。短链重定向交回核心重新校验。打开视频、切换分 P 和自动生成概览都不会启动转写。正式书架使用 `library.db`。首页的离线双语样本直接读取包内字幕，不访问站点，不写入书架。
 
 ## 编译和链接
 
@@ -18,7 +18,7 @@ pnpm install --frozen-lockfile
 
 `prepareBilingualSample` 用[双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/)和 `@biliscript/core` 生成静态 Kotlin 输入，检查中文 69 段、英文 51 段、AI 命中 20 段和英文第二段的时间与内容。两个编译任务先运行[排版检查](../../packages/mobile-ui/check-typography.gradle)，再用 CPF 的协程和序列化库编译共享协议与界面。`prepareHarmonyDebug` 链接原生库、同步头文件和启动图标，并运行 `prepareReplay` 与 `prepareAssets`。
 
-`prepareAssets` 汇总两个目标解析的编译依赖，向 `rawfile` 写入离线关于页、设置索引与许可声明。样本没有设置入口，索引的 `items` 为空。打包时逐字节核对这三份文件、worker、离线和网络回放脚本及公式字体。
+`prepareAssets` 汇总两个目标解析的编译依赖，向 `rawfile` 写入离线关于页、设置索引、阅读字体清单与许可声明。[索引生成器](prepare-assets.mjs)仅选择鸿蒙已接入的共享设置项，核对分区和定位锚点。打包时逐字节核对这些文件、worker、离线和网络回放脚本及公式字体。
 
 单独运行 `node apps/harmony/prepare-replay.mjs` 可生成资产并检查语法。`rawfile/biliscript-core.js` 与[桌面回放](../mobile-preview/README.md)使用相同的 worker 入口。API 26 模拟器的 JSVM 编译 `\p{L}` 等 Unicode 属性转义时会返回 `CompileScript status=9`，鸿蒙打包时[按构建机 Node 的 Unicode 数据展开字符范围](replay/unicode-regex.mjs)。`rawfile/replay.js` 包含[共用的离线场景](../../packages/mobile-core/replay/scenario.mjs)，首行记录 worker 与场景正文拼接后的 SHA-256 前 16 位。
 
@@ -29,7 +29,7 @@ pnpm install --frozen-lockfile
 | 真机 `ohosArm64` | `arkui/entry/libs/arm64-v8a/libkn.so` | `arkui/entry/src/main/cpp/include/arm64-v8a/libkn_api.h` |
 | 模拟器 `ohosX64` | `arkui/entry/libs/x86_64/libkn.so` | `arkui/entry/src/main/cpp/include/x86_64/libkn_api.h` |
 
-两份库应分别为 AArch64 和 x86-64 ELF，均导出 `MainArkUIViewController`、`ReplayMobileProtocols`、`ReplayReadingFlow`、`ReplayWorkerRound`、`ReplayArchive`、`ReplayNetwork`、`ReplayModel`、`ReplayShare`、`ReplayAuth`、`ReplayAsr`、`HarmonyRegisterSegments`、`HarmonyInitHost`、`HarmonyCompleteHostAction`、`HarmonyDeliverSharedPayload` 和 `androidx_compose_ui_arkui_init`。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
+两份库应分别为 AArch64 和 x86-64 ELF。[原生库检查](verify-native.mjs)核对入口、`ReplayReader` 等回放函数、宿主桥接符号与系统依赖。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
 
 ## 构建与运行 HAP
 
@@ -95,11 +95,20 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 
 `pnpm test:harmony` 使用独立的 `model-replay.db` 与 [双受控端点](replay/model-server.mjs) 连续执行两次冷启动（`--ps model seed` 与 `--ps model verify`），验证添加、拉取模型列表、测试连接、重启恢复、进行中 SSE 对话期间并发探测隔离、切换平台与模型、改地址后旧凭据不得发往新目标、禁用与删除清理。
 
+### 翻译、章节概览和对话
+
+在字幕栏切换原文和译文，在字幕菜单选择目标语言或「视频概览」。[译文与概览](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyAnalysis.kt)按分 P、字幕轨和字幕内容核对缓存，译文还核对目标语言、模型和服务地址。刷新中断时保留旧概览。点击章节定位字幕，点击推荐问题填入当前对话草稿。自动概览默认关闭，从系统分享打开、离线恢复或没有字幕时跳过。
+
+[视频和普通对话](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyChat.kt)随阅读控制器保留。切页、返回首页和调整窗口时保留在途请求和草稿。重启时从 ArkData 恢复保存的消息，草稿仅保存在内存中。
+
+- `--ps analysis verify` 通过 [19281 回环端点](replay/analysis-server.mjs)验证费用确认、翻译缓存、停止和重试、章节定位、切轨及字幕修订。回放拦截无字幕、离线与分享打开期间的外发请求。
+- `--ps chat seed` 和 `--ps chat verify` 通过 [19282 回环端点](replay/chat-server.mjs)核对请求标识、完成次数、删除和重启恢复。`--ps reader chat` 在独立书架预填问题和草稿，[窗口回放](replay/chat-ui.ps1)从首块开始检查切页、旋转、599 与 601 vp 窗口、前后台、停止和重试。
+
 ### 系统分享、字幕导出与金句卡
 
 `module.json5` 声明 `ohos.want.action.sendData`，[HostBridge](arkui/entry/src/main/ets/entryability/HostBridge.ets) 接入 `ShareKit`、`pasteboard` 与 `DocumentViewPicker`。 [HarmonyShareLink](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyShareLink.kt) 提取 B 站链接并保留分 P 参数，拒绝伪造域名与非法分 P；按打开方式进入应用内阅读（零上传）、复制或系统分享，有字幕时无需配置聊天模型。字幕导出始终使用当前轨道完整字幕，支持 SRT、VTT、TXT、文件名日期开关、纯文本时间戳开关及 Skia 渲染的 PNG 金句卡，系统分享/保存完成或取消后自动清理沙箱临时文件。
 
-`pnpm test:harmony` 执行 `--ps share verify` 对固定分享载荷、非法输入、零聊天模型导出与取消清理完成 L2 回归；外部应用系统分享至接收端的端到端行为归真机 L3 验收。
+`--ps share verify` 用固定响应打开第二集并切轨，核对读取请求、完整字幕及导出文件。在系统分享面板按返回键，检查取消与临时目录清理。[分享入口回放](replay/share-ui.ps1)用 `sendData` Want 打开独立书架，检查金句卡预览和非法分 P。外部应用实际发送与接收单独在真机验收。
 
 ### B 站扫码登录与个人库
 
@@ -112,6 +121,18 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 [HarmonyAsrStore](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyAsrStore.kt) 在 `harmony-settings.db` 中使用独立 `asr_providers` 表与独立 AssetStoreKit 命名空间保存语音识别平台、默认平台选择、识别语种与特定平台计费确认状态。设置页展示使用场景、当前接收服务域名与费用说明，语音转写与听写共用同一份服务配置；无有效服务时提供直达设置的引导入口。默认平台的自动选择与视频转写触发时机分开处理，沿用硅基流动 XingChenAGI 按量计费限制，不新增逐次上传确认。
 
 `pnpm test:harmony` 使用独立的 `asr-replay.db` 与 [零上传守卫端点](replay/asr-guard-server.mjs) 执行两次冷启动（`--ps asr seed` 与 `--ps asr verify`），在配置、编辑、切换、禁用、删除和重启全过程中核验音轨请求与识别请求均为零，并校验计费限制、自动回落、无有效服务引导与费用说明。
+
+### 音轨解码与主动转写
+
+无字幕且站点允许转写时，点击「转写当前分 P」开始处理。未配置识别服务或需要确认按量计费时先进入设置。音轨由 [AVSource](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyAudioSource.kt) 按需读取，单次 Range 最多 128 KiB。系统解码器输出经混音、重采样后按块交给 worker，格式为 16 kHz 单声道 Float32。启动时清理超过七天的临时分片，成稿单独保留。
+
+`--ps transcription seed` 和 `--ps transcription verify` 通过 [19284 回环端点](replay/transcription-server.mjs)提供合成 AAC 和固定应答。在 `transcription-seed.log` 对照 8 秒与 240 秒的采样数、块数、在途数及逐块采样的进程 RSS 最大值（KiB）。`transcription.json` 分开统计播放地址、音轨分段和识别上传。停止后重启，核对切换服务、更换音轨、复用原分片和重开成稿。
+
+### 设置、阅读字体和迁移
+
+从「我的」打开设置，搜索阅读外观、语音识别、导出或迁移。MiSans 按清单下载压缩包中的指定分段，核对响应范围、解压长度和摘要后启用。可在设置中停用或删除字体。备份通过共享导出协议生成，排除密钥、Cookie 和凭据引用。迁移时使用系统扫码，确认目标平台与地址后保存。
+
+`--ps settings seed` 和 `--ps settings verify` 使用独立配置库，覆盖搜索、配色与字号、字体分段和摘要错误、脱敏导出、测试二维码损坏、取消、确认和冷启动恢复。相机实扫与真实字体源下载另行记录。
 
 ### 首次配置
 

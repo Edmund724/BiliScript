@@ -1,5 +1,8 @@
 package com.biliscript.harmony
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.biliscript.mobile.core.isValidHttpsBaseUrl
 import com.biliscript.mobile.settings.ProviderForm
 import com.biliscript.mobile.settings.ProviderItem
@@ -8,6 +11,7 @@ import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 internal const val HARMONY_SETTINGS_DB = "harmony-settings.db"
 private const val TABLE_PROVIDERS = "ai_providers"
@@ -16,6 +20,7 @@ private const val TABLE_SETTINGS = "app_settings"
 private const val KEY_SELECTED_PROVIDER = "selected_provider_id"
 private const val KEY_COST_GUARD = "enable_cost_guard"
 private const val KEY_VIDEO_OPEN_MODE = "video_open_mode"
+private const val KEY_APPEARANCE = "appearance"
 private const val KEY_EXPORT_FORMAT = "default_subtitle_export_format"
 private const val KEY_INCLUDE_DATE = "include_date_in_filename"
 private const val KEY_INCLUDE_TIMESTAMP = "include_timestamp_in_body"
@@ -162,6 +167,18 @@ internal class HarmonyModelStore(
             )
             """.trimIndent()
         )
+    }
+
+    var appearance by mutableStateOf(
+        readSetting(KEY_APPEARANCE)?.let { value ->
+            runCatching { HarmonyAppearance.read(Json.parseToJsonElement(value).jsonObject) }.getOrNull()
+        } ?: HarmonyAppearance()
+    )
+        private set
+
+    fun setAppearance(next: HarmonyAppearance) {
+        writeSetting(KEY_APPEARANCE, next.json().toString())
+        appearance = next
     }
 
     internal fun assetFor(providerId: String): ServiceAsset = ServiceAsset("$assetPrefix:$providerId", hashed = true)
@@ -495,6 +512,8 @@ internal class HarmonyModelStore(
     }
 
     internal fun readRawSetting(key: String): String? = readSetting(key)
+
+    fun importBatch(block: () -> Unit) = db.importBatch(block)
 
     internal fun writeRawSetting(key: String, value: String) = writeSetting(key, value)
 

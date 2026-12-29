@@ -1,0 +1,62 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+
+const plan = [
+  ["video-request", "视频首块"],
+  ["ordinary-request", "普通完成", true],
+  ["video-request", "视频完成", true],
+  ["follow-request", "追问完成", true],
+  ["delete-request", "删除首块"],
+  ["reopen-request", "重开首块"],
+  ["窗口提问", "窗口首块"],
+  ["窗口提问", "窗口完成", true]
+];
+const events = [];
+const server = createServer(async (req, res) => {
+  const index = events.length;
+  const [question, answer, complete = false] = plan[index] ?? [];
+  const event = { index, valid: false, closed: false };
+  events.push(event);
+  res.once("close", () => { event.closed = true; });
+  try {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const { messages, model, stream } = JSON.parse(Buffer.concat(chunks).toString());
+    const prompt = JSON.stringify(messages.at(-1));
+    const context = JSON.stringify(messages);
+    const expectedModel = index >= 2 && index <= 5 ? "fixture-second" : "fixture-model";
+    const hasVideo = context.includes("中文第");
+    const expectedVideo = [0, 2, 3, 5].includes(index);
+    const hasHistory = context.includes("视频完成");
+    const valid =
+      req.method === "POST" && req.url === "/v1/chat/completions" && !req.headers.cookie &&
+      !req.headers.authorization && model === expectedModel && stream === true && question &&
+      prompt.includes(question) && !prompt.includes("草稿") && hasVideo === expectedVideo &&
+      hasHistory === (index === 3 || index === 5) &&
+      (index !== 0 && index !== 2 || prompt.includes("0:00"));
+    if (!valid) {
+      Object.assign(event, { hasVideo, hasHistory, model: model === expectedModel, prompt: !!question && prompt.includes(question) });
+      res.writeHead(400).end();
+      return;
+    }
+    Object.assign(event, { valid: true, complete });
+    res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
+    res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta: { content: answer }, finish_reason: null }] }) + "\n\n");
+    if (complete) {
+      res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    }
+  } catch {
+    res.destroy();
+  }
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+console.log(JSON.stringify({ source: server.address().port }));
+process.stdin.once("data", () => {
+  const ok = events.length === plan.length && events.every(event => event.valid && event.closed);
+  console.log(JSON.stringify({ ok, events }));
+  process.exitCode = ok ? 0 : 1;
+  process.stdin.destroy();
+  server.close();
+  server.closeAllConnections();
+});

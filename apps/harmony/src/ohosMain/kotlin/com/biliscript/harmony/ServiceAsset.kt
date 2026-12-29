@@ -15,8 +15,16 @@ internal class ServiceAsset(slot: String, hashed: Boolean = false) {
         "com.biliscript.sample.http.$slot"
     }
 
-    fun save(endpoint: String, secret: String): String = memScoped {
-        val reference = Uuid.random().toString()
+    fun save(endpoint: String, secret: String): String = write(endpoint, secret, Uuid.random().toString())
+
+    fun prepareRollback(endpoint: String?): () -> Unit {
+        val saved = endpoint?.let { reference(it) }
+        if (saved == null) return { remove() }
+        val secret = checkNotNull(resolve(endpoint, saved))
+        return { write(endpoint, secret, saved) }
+    }
+
+    private fun write(endpoint: String, secret: String, reference: String): String = memScoped {
         val attrs = attributes(8)
         blob(attrs[2], ASSET_TAG_SECRET, secret)
         blob(attrs[3], ASSET_TAG_DATA_LABEL_CRITICAL_1, endpoint)

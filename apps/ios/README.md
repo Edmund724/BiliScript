@@ -95,6 +95,8 @@ bash apps/ios/verify-ios.sh
 
 脚本链接 `iosArm64` 调试框架，再依次新建专用 iPhone 和 iPad 模拟器。在 iPhone 上用共享 scheme `BiliScript` 跑 `ReaderTests`，并在同一模拟器执行 `iosSimulatorArm64Test`。iPad 复跑横竖屏、前后台和停止重试用例。脚本只清理本轮创建的设备。
 
+对照 [Windows 共享预览](../mobile-preview/README.md#结果与对照)时，在两台构建机上使用同一提交，保留仓库根目录的 `tsconfig.json`。esbuild 会读取其中的严格模式配置。核对预览、主应用与 `PlugIns/BiliScriptShare.appex` 各自的 `sample/biliscript-core.js` 的 SHA-256，再分别检查两个目标的设置入口。用系统分享面板打开扩展，在主应用搜索 `API Key` 应能进入凭据迁移，分享扩展不提供该入口。两端搜索 `MITNC` 都应能打开许可页。
+
 `apps/ios/build/reports/ios.*/` 下的 `Reader.xcresult`、`summary.json`、`xcodebuild.log`、`screenshots/` 分别记录测试结果、摘要、日志和截图。iPad 的同名结果位于 `ipad/`，Kotlin/Native 日志和 JUnit XML 位于报告根目录。脚本检查两个目标的设备族、KaTeX 字体、worker、设置索引、样本、阅读字体预览与许可。验收内容包括以下场景。
 
 - 用合成数据在 Kotlin/Native 验证 MiSans 分段边界、重定向拒绝、取消、解压和摘要校验。用离线图片验证封面请求限制、解码和取消。把四字节字符分到两个传输块，核对 QuickJS 文本桥接和系统字素偏移。

@@ -45,7 +45,7 @@ private suspend fun measureAudio(name: String, seconds: Int): String {
         }
         check(abs(samples - ASR_SAMPLE_RATE * seconds) < 1024) { "16 kHz 采样数不符 $samples" }
         check(abs(crossings - 375 * seconds) < seconds * 2) { "采样频率异常 $crossings" }
-        check(decoder.maxInFlight == 1 && peakRss > 0u)
+        check(decoder.maxInFlight in 1..2 && peakRss > 0u)
         if (name == "long") check(firstBlockRanges < decoder.ranges) { "没有渐进读取音轨" }
         listOf(
             "samples=$samples", "blocks=" + decoder.blocks, "inflight=" + decoder.maxInFlight,

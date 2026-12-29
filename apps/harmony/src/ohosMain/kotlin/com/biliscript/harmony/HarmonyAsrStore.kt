@@ -26,7 +26,7 @@ private val SILICONFLOW_PAID_MODELS = setOf(
     "xingchenagi/xingchenasr-diarize-v3.0"
 )
 
-private val ALLOWED_ASR_LANGUAGES = setOf("auto", "zh", "en", "ja", "ko")
+private val ALLOWED_ASR_LANGUAGES = setOf("auto", "zh", "en")
 
 private val asrJson = Json { ignoreUnknownKeys = true }
 
@@ -188,8 +188,8 @@ internal data class HarmonyAsrSnapshot(
     fun disclosure(): HarmonyAsrDisclosure {
         val current = effectiveProvider
         val usageScene =
-            "使用场景：无可用字幕时，主动提问、请求总结、发送视频链接、复制或分享字幕将按需上传音频转写，不新增逐次上传确认；" +
-                "对话听写共用此处的识别服务配置（听写需单独授权）。仅进入应用内阅读或字幕获取失败不会上传音频。"
+            "点击转写后，音频会上传到所选识别服务。对话听写共用此配置，需单独授权。" +
+                "修改配置、切换平台、打开阅读页或字幕获取失败时不会上传音频。"
         val receiverSummary = if (current == null) {
             "接收服务：当前未配置可用的语音识别服务，尚未指向任何外部上传地址。"
         } else {
@@ -200,8 +200,10 @@ internal data class HarmonyAsrSnapshot(
         val billingSummary = when {
             current == null ->
                 "费用说明：云端语音识别可能由所选服务商按量计费。硅基流动 $SILICONFLOW_SENSEVOICE_MODEL_ID 免费，XingChenAGI 系列按 ¥0.000168/秒计费。"
-            current.isSiliconFlowPaidTarget && requiresBillingConfirm ->
-                "费用说明：当前选中的硅基流动 ${current.model} 已按量计费（¥0.000168/秒），沿用计费限制，未确认前暂停自动转写；可改选免费的 $SILICONFLOW_SENSEVOICE_MODEL_ID。"
+            current.isSiliconFlowPaidTarget && requiresBillingConfirm -> {
+                val action = if (current.id == activeProviderId) "请确认按量计费" else "请先指定该平台，再确认按量计费"
+                "硅基流动 ${current.model} 按 ¥0.000168/秒计费。$action，或改选免费的 $SILICONFLOW_SENSEVOICE_MODEL_ID。"
+            }
             current.isSiliconFlowPaidTarget ->
                 "费用说明：当前选中的硅基流动 ${current.model} 按量计费（¥0.000168/秒），已确认按量计费。"
             current.type == "bcut-asr" ->
@@ -532,6 +534,11 @@ internal class HarmonyAsrStore(
     }
 
     fun setSiliconFlowPaidConfirmed(confirmed: Boolean) {
+        if (confirmed) {
+            val snapshot = readSnapshot()
+            val selected = snapshot.effectiveProvider ?: return
+            if (snapshot.activeProviderId != selected.id || !selected.isSiliconFlowPaidTarget) return
+        }
         settingsStore.writeRawSetting(KEY_SILICONFLOW_PAID_CONFIRMED, if (confirmed) "1" else "0")
     }
 

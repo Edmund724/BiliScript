@@ -53,7 +53,6 @@ async function upload(req, res, name) {
   uploads[name]++;
   if (name === "resume" && signature === first.get("seed")) hitsReuploaded++;
   if (interrupted.has(name) && uploads[name] > 1) {
-    // 只放行首片。其他请求由停止信号关闭，不会提前生成可复用结果。
     return;
   }
   if (!first.has(name)) {

@@ -125,11 +125,11 @@ function Start-Sample([string]$parameters) {
     return @{ since = $since; appPid = $appPid }
 }
 
-function Wait-SampleLog($instance, [string]$prefix, [string]$log) {
+function Wait-SampleLog($instance, [string]$prefix, [string]$log, [int]$timeout = 120) {
     $appPid = $instance.appPid
     # HiLog 的旧行会被覆盖。按完整日志行去重，保留本次进程先前已采集的记录。
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $null = Wait-Ready "等待 $prefix 回放" 120 {
+    $null = Wait-Ready "等待 $prefix 回放" $timeout {
         $raw = Invoke-DeviceShell "hilog -x -P $appPid -T BiliScript -v epoch"
         $lines = @($raw -split '\r*\n' | Where-Object {
             $_ -match "^(\d+)\.(\d{3})\s+$appPid\s+\d+ . A00000/BiliScript: $prefix " -and
@@ -293,7 +293,11 @@ function Invoke-Reading {
     $part = Save-Reader 'part' @('P2/4', '搜索 69 条字幕')
     Press-Reader 'P2/4'
     Press-Reader '无字幕'
-    $empty = Save-Reader 'empty' @('当前视频暂无可用字幕')
+    $empty = Save-Reader 'empty' @('当前视频暂无可用字幕', '配置语音识别')
+    Press-Reader '配置语音识别'
+    $setup = Save-Reader 'asr-setup' @('按需上传与费用说明')
+    $null = Invoke-DeviceShell 'uitest uiInput keyEvent Back'
+    Press-Reader 'AI 与幻觉的讨论 · P2'
     Press-Reader 'P2/4'
     Press-Reader '请求失败'
     $failed = Save-Reader 'failed' @('字幕获取失败，请检查网络后重试。')
@@ -305,7 +309,7 @@ function Invoke-Reading {
         window = @($wide, $narrow, $boundary, $expanded, $portrait)
         widths = @($compactWidth, $boundaryWidth, $expandedWidth)
         english = $english; highlight = $highlighted; quote = $quote; resume = $resumed; marks = $marks
-        part = $part; empty = $empty; failed = $failed; draft = $draft; restoredQuote = $restoredQuote
+        part = $part; empty = $empty; setup = $setup; failed = $failed; draft = $draft; restoredQuote = $restoredQuote
         preview = $preview
     }
 }
@@ -462,15 +466,18 @@ function Invoke-Model {
 }
 
 function Invoke-Share {
+    . "$PSScriptRoot\replay\share-ui.ps1"
     $verify = Start-Sample '--ps share verify'
     $log = "$reports\share-verify.log"
+    $cancel = Stop-SharePanel $verify
     Wait-SampleLog $verify 'Share' $log
-    $success = 'Share end ok verify links=1 invalid_rejected=13 no_model_required=1 formats=srt,vtt,txt date_toggle=1 ts_toggle=1 quote_png=1 temp_cleaned=1$'
+    $success = 'Share end ok verify links=1 invalid_rejected=13 no_model_required=1 formats=srt,vtt,txt date_toggle=1 ts_toggle=1 quote_png=1 temp_cleaned=1 reads=[1-9]\d* uploads=0 cancelled=1$'
     if (!(Select-String -Quiet -LiteralPath $log -Pattern $success)) {
         throw '分享与导出 L2 回放失败，请检查 share-verify.log。'
     }
     Write-Host '[harmony] 已核对分 P 解析、非法链接拒绝、无模型复制分享、全轨 SRT/VTT/TXT 导出、日期时间戳开关、金句卡 PNG 与临时文件清理。'
-    return $verify
+    $incoming = Test-ShareWant
+    return $verify + @{ cancelled = $cancel; incoming = $incoming }
 }
 
 function Invoke-Auth {
@@ -572,6 +579,56 @@ function Invoke-Asr {
     }
 }
 
+function Invoke-ReaderScenario([string]$scenario, [string[]]$phases, [int]$portNumber = 0) {
+    $id = $scenario.ToLowerInvariant()
+    $endpoint = $route = $null
+    $result = [ordered]@{}
+    try {
+        if ($portNumber) {
+            $info = [Diagnostics.ProcessStartInfo]::new((Get-Command node.exe).Source)
+            $info.ArgumentList.Add("$PSScriptRoot\replay\$id-server.mjs")
+            $info.CreateNoWindow = $true
+            $info.UseShellExecute = $false
+            $info.RedirectStandardInput = $info.RedirectStandardOutput = $true
+            $endpoint = [Diagnostics.Process]::Start($info)
+            $ready = $endpoint.StandardOutput.ReadLineAsync()
+            if (!$ready.Wait(15000) -or !$ready.Result) { throw "$scenario 测试端点启动失败。" }
+            $local = ($ready.Result | ConvertFrom-Json).port
+            $pair = @("tcp:$portNumber", "tcp:$local")
+            $reply = Invoke-Hdc (@('-t', $target, 'rport') + $pair)
+            if ($reply -notmatch 'OK') { throw "建立 $scenario 反向转发失败。$reply" }
+            $route = $pair
+        }
+        foreach ($phase in $phases) {
+            $process = Start-Sample "--ps $id $phase"
+            if ($process.appPid -eq $result.seed.appPid) { throw "$scenario 回放没有重启。" }
+            $log = "$reports\$id-$phase.log"
+            Wait-SampleLog $process $scenario $log 240
+            $expected = if ($scenario -eq 'Analysis') { 'ok ' } else { "ok $phase " }
+            if (!(Select-String -LiteralPath $log -SimpleMatch "$scenario end $expected" -Quiet)) {
+                throw "$scenario 回放未通过，请检查 $log。"
+            }
+            $result[$phase] = $process
+        }
+        if ($endpoint) {
+            $json = $endpoint.StandardOutput.ReadToEndAsync()
+            $endpoint.StandardInput.WriteLine('verify')
+            if (!$endpoint.WaitForExit(15000)) { throw "$scenario 测试端点未正常结束。" }
+            $json.Result | Set-Content -LiteralPath "$reports\$id.json"
+            $result.endpoint = $json.Result | ConvertFrom-Json
+            if ($endpoint.ExitCode -or $result.endpoint.ok -ne $true) { throw "$scenario 请求校验失败，请检查 $id.json。" }
+        }
+        Write-Host "[harmony] $scenario 回放通过。"
+        return $result
+    } finally {
+        if ($endpoint) {
+            if (!$endpoint.HasExited) { $endpoint.Kill(); $endpoint.WaitForExit() }
+            $endpoint.Dispose()
+        }
+        if ($route) { $null = Invoke-Hdc (@('-t', $target, 'fport', 'rm') + $route) }
+    }
+}
+
 function Invoke-Acceptance {
     $null = New-Item -ItemType Directory -Path $reports
     Write-Host "[harmony] 报告目录 $reports"
@@ -633,6 +690,11 @@ function Invoke-Acceptance {
         $share = Invoke-Share
         $auth = Invoke-Auth
         $asr = Invoke-Asr
+        $analysis = Invoke-ReaderScenario 'Analysis' @('verify') 19281
+        $preferences = Invoke-ReaderScenario 'Settings' @('seed', 'verify')
+        . "$PSScriptRoot\replay\chat-ui.ps1"
+        $chat = Invoke-Chat
+        $transcription = Invoke-ReaderScenario 'Transcription' @('seed', 'verify') 19284
         $formula = foreach ($mode in 'light', 'dark') {
             $instance = Start-Sample "--ps formula $mode"
             $label = if ($mode -eq 'light') { '浅色' } else { '深色' }
@@ -668,6 +730,10 @@ function Invoke-Acceptance {
         share = $share
         auth = $auth
         asr = $asr
+        analysis = $analysis
+        settings = $preferences
+        chat = $chat
+        transcription = $transcription
         formula = $formula
         replay = $results
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$reports\summary.json"

@@ -117,16 +117,15 @@ napi_value CompleteHostAction(napi_env env, napi_callback_info info) {
 }
 
 napi_value DeliverSharedPayload(napi_env env, napi_callback_info info) {
-    napi_value args[2];
-    size_t count = 2;
-    std::string rawText, openMode;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 2 ||
-        !ReadStringAllowEmpty(env, args[0], rawText) ||
-        !ReadStringAllowEmpty(env, args[1], openMode)) {
-        napi_throw_type_error(env, nullptr, "deliverSharedPayload 需要分享文本与打开方式");
+    napi_value args[1];
+    size_t count = 1;
+    std::string rawText;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 1 ||
+        !ReadStringAllowEmpty(env, args[0], rawText)) {
+        napi_throw_type_error(env, nullptr, "deliverSharedPayload 需要分享文本");
         return nullptr;
     }
-    HarmonyDeliverSharedPayload(rawText.c_str(), openMode.c_str());
+    HarmonyDeliverSharedPayload(rawText.c_str());
     napi_value undefined;
     napi_get_undefined(env, &undefined);
     return undefined;
@@ -158,6 +157,7 @@ static napi_value Init(napi_env env, napi_value exports) {
         {"runReplay", nullptr, RunReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runArchiveReplay", nullptr, RunArchiveReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runModelReplay", nullptr, RunModelReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"runReaderReplay", nullptr, RunReaderReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runShareReplay", nullptr, RunShareReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runAuthReplay", nullptr, RunAuthReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runAsrReplay", nullptr, RunAsrReplay, nullptr, nullptr, nullptr, napi_default, nullptr}
