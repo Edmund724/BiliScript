@@ -11,6 +11,7 @@ import com.biliscript.mobile.richmedia.TAG_RICH_MEDIA_SKELETON
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.ReaderThemeMode
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalTestApi::class)
@@ -39,6 +40,7 @@ class ChatDiagramTest {
             messages.performScrollToIndex(turns.lastIndex * 2)
             onNodeWithTag(TAG_RICH_MEDIA_SKELETON, useUnmergedTree = true).assertDoesNotExist()
             val initial = image.assertIsDisplayed().pixels()
+            assertTrue(0xffaa3366.toInt() in initial)
             messages.performScrollToIndex(0)
             image.assertDoesNotExist()
             messages.performScrollToIndex(turns.lastIndex * 2)
