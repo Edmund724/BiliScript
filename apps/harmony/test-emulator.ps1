@@ -216,7 +216,7 @@ function Measure-ReaderWidth($instance, [int]$width) {
 
 function Invoke-Reading {
     $seed = Start-Sample '--ps reader fixture'
-    $homePage = Save-Reader 'home' @('打开伴读', '最近', '收藏', '打开离线双语样本')
+    $homePage = Save-Reader 'home' @('打开伴读', '最近', '收藏', '暂无伴读记录', '打开离线双语样本')
     Press-Reader '打开伴读'
     $first = Save-Reader 'search-first' @('20/69 条匹配', '1/20')
     Press-Reader '下一条匹配字幕'

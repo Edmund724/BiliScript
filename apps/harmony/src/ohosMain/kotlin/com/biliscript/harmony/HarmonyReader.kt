@@ -131,6 +131,7 @@ private fun ReadingHome(reader: ReadingController, mode: String, sample: () -> U
                     onOpenHistoryItem = { item, _ -> reader.open(item.input) },
                     isBookshelfView = grid, onToggleBookshelfView = { grid = it },
                     libraryActions = actions, onOpenSample = sample,
+                    recentEmptyText = "暂无伴读记录",
                     group = group, availableGroups = ShelfGroup.entries, onGroupChange = { group = it },
                     bottomPadding = LocalBottomOverlayPadding.current,
                     backHandler = { enabled, action -> BackHandler(enabled, action) }
