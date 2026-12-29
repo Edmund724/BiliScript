@@ -33,7 +33,7 @@ function createLaunchEnv(handler: (url: string) => { status?: number; body: stri
 }
 
 function publicVideo() {
-  let mode: "online" | "offline" | "forbidden" | "removed" | "exclusive" | "login" = "online";
+  let mode: "online" | "offline" | "forbidden" | "removed" | "exclusive" | "login" | "member" = "online";
   const env = createLaunchEnv((url) => {
     const parsed = new URL(url);
     if (parsed.pathname === "/x/web-interface/view") {
@@ -70,6 +70,7 @@ function publicVideo() {
         body: JSON.stringify({
           code: 0,
           data: {
+            login_mid: mode === "member" ? 233 : 0,
             subtitle: {
               subtitles: [
                 { id_str: "11", lan: "zh-CN", lan_doc: "中文", subtitle_url: "//aisubtitle.hdslb.com/zh?sign=fixture-only" }
@@ -154,6 +155,23 @@ it("站点要求登录且匿名字幕请求失败时清除旧快照", async () =
   env.setMode("offline");
   await expect(env.reopen().open(VIDEO_URL)).rejects.toThrow("测试网络断开");
   expect(env.readings.size).toBe(0);
+});
+
+it("登录获得的字幕不会在退出后恢复为匿名离线内容", async () => {
+  const env = publicVideo();
+  env.setMode("member");
+  expect((await env.reader.open(VIDEO_URL)).clip.subtitleBody).toMatchObject([{ content: "第一句字幕" }]);
+  env.setMode("offline");
+  await expect(env.reopen().open(VIDEO_URL)).rejects.toThrow("测试网络断开");
+  expect(env.readings.size).toBe(0);
+});
+
+it("存在登录会话时不从匿名离线目录打开视频", async () => {
+  const env = publicVideo();
+  await env.reader.open(VIDEO_URL);
+  env.setMode("offline");
+  vi.stubGlobal("__httpHasBiliSession", () => true);
+  await expect(env.reopen().open(VIDEO_URL)).rejects.toThrow("测试网络断开");
 });
 
 function previewCourse() {
