@@ -7,7 +7,7 @@ import type {
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { EvidenceProvenance, EvidenceSubtitleSource } from "@biliscript/core/shared/provenance";
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
-import type { HotCommentsStatus, VideoTagsStatus } from "@biliscript/core/shared/video-dto";
+import type { HotComment, HotCommentsStatus, VideoTagsStatus } from "@biliscript/core/shared/video-dto";
 import type {
   VideoFrameDetail,
   VideoFrameProvenance,
@@ -281,14 +281,7 @@ export interface AgentBridgeSubtitlesResult {
   provenance: EvidenceProvenance;
 }
 
-export interface AgentBridgeComment {
-  uname: string;
-  like: number;
-  message: string;
-  subMessages?: string[];
-  pinned?: boolean;
-  highSignal?: boolean;
-}
+export type AgentBridgeComment = HotComment;
 
 export interface AgentBridgeCommentsResult {
   video: AgentBridgeVideo;
