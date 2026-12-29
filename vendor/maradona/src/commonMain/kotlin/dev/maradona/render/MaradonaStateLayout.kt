@@ -1053,4 +1053,3 @@ internal fun measureStateLayoutForExport(
         textMeasurer = textMeasurer,
     ).naturalLayout
 }
-

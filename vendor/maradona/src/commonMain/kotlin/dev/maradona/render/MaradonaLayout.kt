@@ -653,4 +653,3 @@ internal fun measureFlowchartLayoutForExport(
     textMeasurer = textMeasurer,
     resolvedImageUrls = resolvedImageUrls,
 ).naturalLayout
-
