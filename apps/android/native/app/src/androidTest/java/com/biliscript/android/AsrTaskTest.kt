@@ -228,7 +228,7 @@ class AsrTaskTest {
     private suspend fun ReaderHost.cancel(clipKey: String, requestId: String) = dispatch("cancelTask",
         JSONArray().put(JSONObject().put("clipKey", clipKey).put("requestId", requestId)))
 
-    // 仪器进程结束会同时终止宿主。用显式指定的独立数据库跨两次启动验证未执行 finally 的路径。
+    // 仪器进程结束会同时终止宿主。跨进程复用同一独立数据库，验证未执行 finally 的路径。
     @Test
     fun processRestartProbe() = runBlocking {
         val args = InstrumentationRegistry.getArguments()

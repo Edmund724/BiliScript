@@ -27,6 +27,15 @@ pnpm --dir apps/android test:instrument -- --install --classes 'AsrTaskTest#proc
 pnpm --dir apps/android test:instrument -- --install --classes 'AsrTaskTest,NativeAudioTest,NativeStorageTest,SettingsCenterAndBackupTest#settingsWriteFailureRestoresToggleAndAllowsRetry' --arg 'asrProcess=resume' --arg "probeId=$probe"
 ```
 
+连续中断两次时，另生成一个编号，在同一设备依次运行以下三个阶段。前两次各完成一片。第三次启动从 SQLite 读取两条已完成分片，核对已保存时长与新上传时长之和为 601.6 秒，首句起于 0.25 秒，末句止于 601.6 秒。预览进度限频写入，可能落后于分片记录。
+
+```powershell
+$probe = [Guid]::NewGuid().ToString()
+pnpm --dir apps/android test:instrument -- --install --classes 'AsrTaskTest#processRestartProbe' --arg 'asrProcess=interrupt' --arg "probeId=$probe"
+pnpm --dir apps/android test:instrument -- --install --classes 'AsrTaskTest#processRestartProbe' --arg 'asrProcess=interruptAgain' --arg "probeId=$probe"
+pnpm --dir apps/android test:instrument -- --install --classes 'AsrTaskTest#processRestartProbe' --arg 'asrProcess=resumeAgain' --arg "probeId=$probe"
+```
+
 锁屏专项要求 Android 14 及以上、亮屏解锁、无安全锁的专用测试设备。若设备禁用了锁屏，用例临时启用滑动锁屏，结束后唤醒并核对设置已恢复。保留有密码设备的安全设置，改用手工验证。检查测试摘要中的跳过数。
 
 ```powershell
