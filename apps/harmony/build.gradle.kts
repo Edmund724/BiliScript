@@ -8,13 +8,14 @@ plugins {
 }
 
 apply(from = "../../packages/mobile-ui/check-typography.gradle")
+apply(from = "gradle/latex.gradle")
 
 val checkTypography = tasks.named("checkTypography") {
     inputs.files(
         fileTree("src") { include("**/*.kt") },
         fileTree("../../packages/mobile-core/src/commonMain/kotlin") { include("**/*.kt") },
         fileTree("../../packages/mobile-ui/src") {
-            include("commonMain/kotlin/**/*.kt", "sampleMain/kotlin/**/*.kt")
+            include("commonMain/kotlin/**/*.kt", "sampleMain/kotlin/**/*.kt", "richMediaMain/kotlin/**/*.kt")
             exclude("commonMain/kotlin/com/biliscript/mobile/theme/BiliScriptTypography.kt")
         }
     )
@@ -60,6 +61,8 @@ kotlin {
             kotlin.srcDir("../../packages/mobile-core/src/commonMain/kotlin")
             kotlin.srcDir("../../packages/mobile-ui/src/commonMain/kotlin")
             kotlin.srcDir("../../packages/mobile-ui/src/sampleMain/kotlin")
+            kotlin.srcDir("../../packages/mobile-ui/src/richMediaMain/kotlin")
+            kotlin.srcDir(tasks.named("prepareLatexCommon"))
             dependencies {
                 implementation(libs.compose.runtime)
                 implementation(libs.compose.foundation)
@@ -74,6 +77,7 @@ kotlin {
             kotlin.srcDir("../../packages/mobile-core/src/protocolTest/kotlin")
             kotlin.srcDir("../../packages/mobile-core/src/replayMain/kotlin")
             kotlin.srcDir(prepareBilingualSample)
+            kotlin.srcDir(tasks.named("prepareLatexSkia"))
             dependencies {
                 api(libs.export)
             }
@@ -97,7 +101,8 @@ val prepareAssets = tasks.register<Exec>("prepareAssets") {
         "prepare-assets.mjs", "../../packages/mobile-core/scripts/prepare-assets.mjs",
         "../../scripts/build-notices.mjs", "../../packages/core/package.json",
         "../../vendor/material-symbols.LICENSE.txt", "../../pnpm-lock.yaml",
-        "../../apps/android/native/app/src/main/resources/META-INF/provider_icons_license.txt"
+        "../../apps/android/native/app/src/main/resources/META-INF/provider_icons_license.txt",
+        "../../apps/android/native/app/src/main/resources/META-INF/compose_latex_license.txt"
     )
     inputs.dir("../../packages/core/src")
     inputs.dir("../../vendor/notices")
@@ -109,7 +114,7 @@ val prepareAssets = tasks.register<Exec>("prepareAssets") {
 
 tasks.register("prepareHarmonyDebug") {
     group = "build"
-    dependsOn(prepareReplay, prepareAssets)
+    dependsOn(prepareReplay, prepareAssets, "prepareLatexFonts")
     val artifacts = mapOf(
         file("../../assets/store/logo-300.png") to file("arkui/AppScope/resources/base/media/biliscript.png")
     ).toMutableMap()

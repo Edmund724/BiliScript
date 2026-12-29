@@ -2,8 +2,16 @@
 #include "libkn_api.h"
 #include "replay.h"
 
-static napi_value CreateController(napi_env env, napi_callback_info) {
-    return reinterpret_cast<napi_value>(MainArkUIViewController(env));
+static napi_value CreateController(napi_env env, napi_callback_info info) {
+    napi_value argument;
+    size_t count = 1;
+    char mode[8];
+    if (napi_get_cb_info(env, info, &count, &argument, nullptr, nullptr) != napi_ok || count != 1 ||
+        napi_get_value_string_utf8(env, argument, mode, sizeof(mode), nullptr) != napi_ok) {
+        napi_throw_type_error(env, nullptr, "请传入公式样本的配色，普通阅读器传空字符串");
+        return nullptr;
+    }
+    return reinterpret_cast<napi_value>(MainArkUIViewController(env, mode));
 }
 
 static napi_value Init(napi_env env, napi_value exports) {

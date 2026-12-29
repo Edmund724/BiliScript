@@ -1,0 +1,71 @@
+import java.security.MessageDigest
+
+// Maven 没有 OHOS 变体。只取共用源码、Skia 实现与字体，编译和链接均使用 CPF。
+def archive = { String name, String classifier, String hash ->
+    def coordinates = "io.github.huarangmeng:latex-${name}:1.9.1:${classifier}"
+    def artifact = configurations.detachedConfiguration(dependencies.create(coordinates))
+    artifact.transitive = false
+    zipTree(artifact.elements.map { files ->
+        def input = files.first().asFile
+        if (MessageDigest.getInstance('SHA-256').digest(input.bytes).encodeHex().toString() != hash) {
+            throw new GradleException("请核对 ${coordinates} 的发布内容和许可，SHA-256 与锁定值不符。")
+        }
+        input
+    })
+}
+def base = archive('base', 'sources@jar', '551bab06202f18402858eb64f8f1a3a0497de82518b0c91e07ba00e21d4ce925')
+def parser = archive('parser', 'sources@jar', '469fcbe61b68c40d4b1048dd0b61e68e2859bb2434d26abbd427c204496530ad')
+def renderer = archive('renderer', 'sources@jar', '654743c7a7a0a47be052b03094d48a0085e3ff89c417eb7423d3d7a835b19696')
+def fonts = archive('fonts-katex-iosarm64', 'kotlin_resources@kotlin_resources.zip',
+    '4c44693ce8d2514754afa8da239ded48ccbf807f4acb3929a166ca1a094f07c9')
+
+tasks.register('prepareLatexCommon', Sync) {
+    inputs.file('gradle/latex.gradle')
+    into layout.buildDirectory.dir('generated/latex/common')
+    from base, parser, renderer
+    include 'commonMain/com/**/*.kt'
+    exclude '**/renderer/export/**', '**/renderer/utils/Platform.kt'
+    filteringCharset = 'UTF-8'
+    filesMatching('**/KatexFontResources.kt') {
+        filter { String line ->
+            if (line.startsWith('@file:OptIn(')) return null
+            line.replace('org.jetbrains.compose.resources.readResourceBytes', 'com.biliscript.harmony.readResourceBytes')
+        }
+    }
+}
+
+tasks.register('prepareLatexSkia', Sync) {
+    inputs.file('gradle/latex.gradle')
+    into layout.buildDirectory.dir('generated/latex/skia')
+    from renderer
+    include 'appleMain/**/LayoutIdentity.apple.kt', 'appleMain/**/GlyphBoundsProvider.apple.kt'
+    filteringCharset = 'UTF-8'
+    filesMatching('**/GlyphBoundsProvider.apple.kt') {
+        // 同一缓存的创建、测量及淘汰必须串行。用 CPF 的跨平台锁替代 Foundation。
+        filter { String line ->
+            switch (line.trim()) {
+                case 'import platform.Foundation.NSLock':
+                    return 'import androidx.compose.runtime.platformLockObject\nimport androidx.compose.runtime.synchronized'
+                case 'private val glyphTypefaceLock = NSLock()':
+                    return 'private val glyphTypefaceLock = platformLockObject()'
+                case 'glyphTypefaceLock.lock()':
+                case '} finally {':
+                case 'glyphTypefaceLock.unlock()':
+                    return null
+                case 'try {':
+                    return '        synchronized(glyphTypefaceLock) {'
+                default:
+                    return line
+            }
+        }
+    }
+}
+
+tasks.register('prepareLatexFonts', Sync) {
+    inputs.file('gradle/latex.gradle')
+    from fonts
+    include '**/*.ttf'
+    eachFile { path = path.substring('composeResources/'.length()) }
+    includeEmptyDirs = false
+    into 'arkui/entry/src/main/resources/rawfile/composeResources'
+}

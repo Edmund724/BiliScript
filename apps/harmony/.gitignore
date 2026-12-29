@@ -18,6 +18,7 @@
 /arkui/entry/src/main/resources/rawfile/about.json
 /arkui/entry/src/main/resources/rawfile/settings-search-index.json
 /arkui/entry/src/main/resources/rawfile/third-party-notices.txt
+/arkui/entry/src/main/resources/rawfile/composeResources/
 /arkui/AppScope/resources/base/media/biliscript.png
 *.p12
 *.cer
