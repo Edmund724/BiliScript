@@ -1,31 +1,17 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { asrConfig, createSettings, generationConfig, translationConfig } from "../../packages/mobile-core/src/core-worker/settings";
-import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { installWorkerStorage } from "../helpers/android-cache-storage";
 import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
 import { encryptSelected, listTransferRows } from "../../apps/extension/src/credential-transfer/providers.js";
 import { receiver } from "./receiver.js";
-import { workerTasks } from "../helpers/android-cache-storage";
 
 function android() {
-  const values = new Map<string, string>();
-  const nativeStorage = {
-    ...workerTasks(),
-    totalBytes: () => 0,
-    read: (scope: string, key: string) => values.get(scope + ":" + key) ?? null,
-    write(scope: string, data: string) {
-      const rows: { key: string; json: string }[] = JSON.parse(data);
-      rows.forEach(row => values.set(scope + ":" + row.key, row.json));
-    }
-  };
+  installWorkerStorage();
   const reserve = vi.fn();
-  Object.assign(globalThis, { __bsStorage: nativeStorage, __httpReserve: reserve });
-  onTestFinished(() => {
-    Reflect.deleteProperty(globalThis, "__bsStorage");
-    Reflect.deleteProperty(globalThis, "__httpReserve");
-  });
-  const storage = createStoragePort();
-  return { settings: createSettings(storage, createHttpPort()), storage, reserve };
+  vi.stubGlobal("__httpReserve", reserve);
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  return { settings: createSettings(createHttpPort()), reserve };
 }
 
 const ai = {
@@ -99,7 +85,7 @@ describe("桌面迁移平台选择与密文", () => {
     const { code, fingerprint, open } = await receiver();
     const selected = (await listTransferRows()).filter(row => !row.reason);
     const text = await open(await encryptSelected(selected, code, fingerprint));
-    const { settings, storage, reserve } = android();
+    const { settings, reserve } = android();
     const preview = await settings.previewTransfer("batch", text, Date.now() + 60_000);
     expect(preview).toMatchObject([
       { kind: "ai", name: "ModelScope", baseUrl: "https://api-inference.modelscope.cn", status: "add" },
@@ -110,18 +96,18 @@ describe("桌面迁移平台选择与密文", () => {
     expect(JSON.stringify(preview)).not.toContain("test-");
     await settings.confirmTransfer("batch", preview.map(row => row.index), []);
     const task = { kind: "overview" as const, requestId: "request", clipKey: "clip" };
-    const generated = await generationConfig.call({ storage }, task);
+    const generated = await generationConfig(task);
     expect(generated).toMatchObject({
       provider: { id: "shared", presetId: "modelscope", protocol: "anthropic", models: ["one", "two"], apiKey: "test-ai" }
     });
     expect(generated.searchProviders).toContainEqual(expect.objectContaining({
       id: "shared", type: "exa", apiKey: "test-search"
     }));
-    expect(await asrConfig(storage)).toMatchObject({
+    expect(await asrConfig()).toMatchObject({
       provider: { id: "shared", baseUrl, supportsTimestamps: false }, apiKey: "test-asr"
     });
     await settings.saveSettings({ subtitleTranslateProviderId: "siliconflow-translate" });
-    expect(await translationConfig(storage)).toMatchObject({ provider: { baseUrl, apiKey: "test-translation" } });
+    expect(await translationConfig()).toMatchObject({ provider: { baseUrl, apiKey: "test-translation" } });
     expect(reserve).not.toHaveBeenCalled();
   });
 

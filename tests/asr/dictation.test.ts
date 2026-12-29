@@ -2,7 +2,7 @@ import { afterEach, assert, expect, it, vi } from "vitest";
 import { confirmDictation, prepareDictation, transcribeDictation } from "../../packages/mobile-core/src/core-worker/asr.js";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http.js";
 import { createSettings } from "../../packages/mobile-core/src/core-worker/settings.js";
-import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage.js";
+import { installWorkerStorage } from "../helpers/android-cache-storage";
 
 const deepSeek = {
   id: "chat", presetId: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1",
@@ -15,15 +15,7 @@ const selected = {
 const pcm = new Uint8Array([0, 128, 255, 127, 0, 0]);
 
 function device() {
-  const store = new Map<string, string>();
-  vi.stubGlobal("__bsStorage", {
-    read: (scope: string, key: string) => store.get(scope + key),
-    write(scope: string, data: string) {
-      const rows: { key: string; json: string }[] = JSON.parse(data);
-      rows.forEach(row => store.set(scope + row.key, row.json));
-    },
-    totalBytes: () => 0
-  });
+  installWorkerStorage();
   const uploads: Request[] = [];
   const replies: Uint8Array[] = [];
   vi.stubGlobal("__httpReserve", () => String(uploads.length));
@@ -34,14 +26,13 @@ function device() {
   });
   vi.stubGlobal("__httpRead", async () => replies.shift() ?? null);
   vi.stubGlobal("__httpCancel", () => {});
-  const storage = createStoragePort();
   const http = createHttpPort();
   return {
-    settings: createSettings(storage, http), uploads,
-    prepare: () => prepareDictation(storage),
-    confirm: (key: string) => confirmDictation(storage, key),
+    settings: createSettings(http), uploads,
+    prepare: () => prepareDictation(),
+    confirm: (key: string) => confirmDictation(key),
     submit: (key: string, bytes: Uint8Array, before = "", after = "") =>
-      transcribeDictation(storage, http, key, bytes, before, after),
+      transcribeDictation(http, key, bytes, before, after),
     reply: (text: string) => replies.push(new TextEncoder().encode(JSON.stringify({ text })))
   };
 }

@@ -1,10 +1,9 @@
-import { workerTasks } from "../helpers/android-cache-storage";
 import { afterEach, expect, it, vi } from "vitest";
 import { createIndexTranslateResolution } from "@biliscript/core/ai/subtitle-translate-config";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { createPublicReader } from "../../packages/mobile-core/src/core-worker/public-reader";
 import { createSettings } from "../../packages/mobile-core/src/core-worker/settings";
-import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { installWorkerStorage } from "../helpers/android-cache-storage";
 import { translate } from "../../packages/mobile-core/src/core-worker/translation";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -14,16 +13,7 @@ const body = [{ from: 0, to: 5, content: "公开字幕" }];
 const japanese = { language: "ja", body: [{ from: 0, to: 5, content: "公開字幕" }] };
 
 function nativeBindings() {
-  const values = new Map<string, string>();
-  vi.stubGlobal("__bsStorage", {
-    ...workerTasks(), acquireClip() {}, releaseClip() {}, touch() {},
-    activeClips: () => "[]", keys: () => "[]", metadata: () => "[]", totalBytes: () => 0,
-    read: (scope: string, key: string) => values.get(scope + key),
-    write(scope: string, data: string) {
-      const rows: { key: string; json: string }[] = JSON.parse(data);
-      rows.forEach(row => values.set(scope + row.key, row.json));
-    }
-  });
+  installWorkerStorage();
   const replies = new Map<string, unknown>([
     ["/x/web-interface/view", { code: 0, data: { aid: 42, bvid: video, pages: [{ page: 1, cid: 101, duration: 6 }] } }],
     ["/x/tag/archive/tags", { code: 0, data: [] }],
@@ -45,8 +35,7 @@ function nativeBindings() {
   vi.stubGlobal("__httpRead", async (id: string) => chunks.get(id)?.shift() ?? null);
   vi.stubGlobal("__httpCancel", (id: string) => chunks.delete(id));
   const http = createHttpPort();
-  const storage = createStoragePort();
-  return { settings: createSettings(storage, http), reader: () => createPublicReader(http, createStoragePort()) };
+  return { settings: createSettings(http), reader: () => createPublicReader(http) };
 }
 
 it("重新打开视频按已保存的翻译目标和平台恢复同一轨道的译文", async () => {

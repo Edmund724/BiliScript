@@ -1,80 +1,19 @@
-import { workerTasks } from "../helpers/android-cache-storage";
 import { afterEach, expect, it, vi } from "vitest";
 import { SILICONFLOW_BILLING_CUTOFF_MS } from "@biliscript/core/asr/siliconflow-billing-guard";
-import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
 import { runAndroidAsr } from "../../packages/mobile-core/src/core-worker/asr";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { asrConfig, createSettings, generationConfig, liveCaptionConfig, translationConfig } from "../../packages/mobile-core/src/core-worker/settings";
-import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { installWorkerStorage } from "../helpers/android-cache-storage";
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 function worker(...replies: string[]) {
-  const scopes = new Map<string, Map<string, string>>();
-  const meta = new Map<string, CacheEntryMetadata>();
-  const activeClips: string[] = [];
+  const { config, local } = installWorkerStorage();
   const requests: { url: string; headers: Record<string, string> }[] = [];
 
-  function table(scope: string) {
-    let map = scopes.get(scope);
-    if (!map) {
-      map = new Map<string, string>();
-      scopes.set(scope, map);
-    }
-    return map;
-  }
-
-  vi.stubGlobal("__bsStorage", {
-    ...workerTasks(),
-    acquireClip(clipKey: string) {
-      activeClips.push(clipKey);
-    },
-    releaseClip(clipKey: string) {
-      const idx = activeClips.indexOf(clipKey);
-      if (idx >= 0) activeClips.splice(idx, 1);
-    },
-    activeClips: () => JSON.stringify(activeClips),
-    totalBytes: () => [...meta.values()].reduce((sum, entry) => sum + entry.bytes, 0),
-    metadata: () => JSON.stringify([...meta.values()]),
-    touch(key: string, nowMs: number) {
-      const entry = meta.get(key);
-      if (entry) meta.set(key, { ...entry, lastUsedAtMs: Math.max(entry.lastUsedAtMs, nowMs) });
-    },
-    keys: (scope: string) => JSON.stringify([...table(scope).keys()].sort()),
-    read: (scope: string, key: string) => table(scope).get(key) ?? null,
-    write(scope: string, json: string, evictedJson = "[]") {
-      const entries: Array<{ key: string; json: string } & Partial<CacheEntryMetadata>> = JSON.parse(json);
-      const map = table(scope);
-      for (const item of entries) {
-        map.set(item.key, item.json);
-        if (scope === "cache") {
-          meta.set(item.key, {
-            key: item.key,
-            family: item.family ?? "default",
-            clipKey: item.clipKey ?? item.key,
-            bytes: item.bytes ?? item.json.length,
-            updatedAtMs: item.updatedAtMs ?? 1,
-            lastUsedAtMs: item.lastUsedAtMs ?? 1
-          });
-        }
-      }
-      const evicted: string[] = JSON.parse(evictedJson);
-      for (const key of evicted) {
-        table("cache").delete(key);
-        meta.delete(key);
-      }
-    },
-    remove(scope: string, keysJson: string) {
-      const keys: string[] = JSON.parse(keysJson);
-      const map = table(scope);
-      for (const key of keys) {
-        map.delete(key);
-        if (scope === "cache") meta.delete(key);
-      }
-    }
-  });
   vi.stubGlobal("__httpReserve", () => String(requests.length));
   vi.stubGlobal("__httpOpen", async (_: string, options: string) => {
     const request = JSON.parse(options);
@@ -84,9 +23,8 @@ function worker(...replies: string[]) {
   const chunks = replies.map(reply => [new TextEncoder().encode(reply)]);
   vi.stubGlobal("__httpRead", async (id: string) => chunks[Number(id)]?.shift() ?? null);
   vi.stubGlobal("__httpCancel", () => {});
-  const storage = createStoragePort();
-  const settings = createSettings(storage, createHttpPort());
-  return { settings, storage, scopes, requests, generationConfig };
+  const settings = createSettings(createHttpPort());
+  return { settings, config, local, requests };
 }
 
 const task = { kind: "overview" as const, requestId: "request", clipKey: "clip" };
@@ -100,7 +38,7 @@ const speech = {
 };
 
 it("首次读取自动预置免 Key 搜索平台并默认智能调度", async () => {
-  const { settings, storage } = worker();
+  const { settings } = worker();
   const rows = await settings.listProviders("search");
   expect(rows.map(item => item.id)).toEqual(["search_tavily", "search_firecrawl"]);
   expect(rows).toMatchObject([
@@ -111,7 +49,7 @@ it("首次读取自动预置免 Key 搜索平台并默认智能调度", async ()
   ]);
   expect(await settings.getSettings()).toMatchObject({ activeSearchProviderId: "", webSearchEnabled: true });
   await settings.saveProviders("ai", [ai]);
-  expect(await generationConfig.call({ storage }, task)).toMatchObject({
+  expect(await generationConfig(task)).toMatchObject({
     searchProviders: [
       { id: "search_tavily", presetId: "tavily", type: "tavily", apiKey: "" },
       { id: "search_firecrawl", presetId: "firecrawl", type: "firecrawl", apiKey: "" }
@@ -120,8 +58,8 @@ it("首次读取自动预置免 Key 搜索平台并默认智能调度", async ()
 });
 
 it("自动预置保留已有搜索平台和选择，删除预置平台后不再补回", async () => {
-  const { settings, storage } = worker();
-  await storage.set("local", ANDROID_CONFIG_STORAGE_KEY, {
+  const { settings, config } = worker();
+  config.seed({
     settings: { activeSearchProviderId: "mine" },
     search: [{
       id: "mine", presetId: "custom", name: "自建", type: "exa",
@@ -157,39 +95,39 @@ it("手机端优先使用 DeepSeek，保留用户选定的平台，内置预设�
 });
 
 it("自定义流式平台不参与批量转写，备份保留平台而不继承上传授权，改址不沿用密钥", async () => {
-  const { settings, storage } = worker();
+  const { settings } = worker();
   const endpoint = {
     id: "live", name: "字幕", presetId: "custom-streaming", baseUrl: "", streamingProtocol: "pcm-json",
     streamingLanguage: "en", streamingUrl: "wss://voice.test/stream", apiKey: "fixture-live"
   };
   const [row] = await settings.saveProviders("asr", [endpoint]);
   expect(await settings.getSettings()).toMatchObject({ activeAsrProviderId: "", liveCaptionPlatformId: "" });
-  expect((await asrConfig(storage, endpoint.id)).provider).toBeNull();
+  expect((await asrConfig(endpoint.id)).provider).toBeNull();
   await settings.saveSettings({ liveCaptionPlatformId: endpoint.id, liveCaptionCloudConfirmedProviderId: endpoint.id });
-  expect((await liveCaptionConfig(storage, endpoint.id, "stream")).apiKey).toBe(endpoint.apiKey);
+  expect((await liveCaptionConfig(endpoint.id, "stream")).apiKey).toBe(endpoint.apiKey);
   const backup = await settings.exportSettings();
   expect(backup).not.toContain(endpoint.apiKey);
   expect(backup).not.toContain("liveCaptionCloudConfirmedProviderId");
   await settings.importSettings(backup);
-  await expect(liveCaptionConfig(storage, endpoint.id, "stream")).rejects.toThrow("确认");
-  expect((await liveCaptionConfig(storage, endpoint.id, "probe")).provider).toMatchObject({
+  await expect(liveCaptionConfig(endpoint.id, "stream")).rejects.toThrow("确认");
+  expect((await liveCaptionConfig(endpoint.id, "probe")).provider).toMatchObject({
     streamingProtocol: "pcm-json", streamingLanguage: "en", streamingUrl: endpoint.streamingUrl
   });
   await settings.saveSettings({ liveCaptionCloudConfirmedProviderId: endpoint.id });
   const [changed] = await settings.saveProviders("asr", [{ ...row, streamingUrl: "wss://other.test/stream" }]);
   expect(changed.hasSavedKey).toBe(false);
-  await expect(liveCaptionConfig(storage, endpoint.id, "stream")).rejects.toThrow("确认");
+  await expect(liveCaptionConfig(endpoint.id, "stream")).rejects.toThrow("确认");
 });
 
 it("已有腾讯云转写凭据只补 AppID 即可用于实时字幕", async () => {
-  const { settings, storage } = worker();
+  const { settings } = worker();
   const pair = { secretId: "fixture-id", secretKey: "fixture-secret" };
   const [row] = await settings.saveProviders("asr", [{
     id: "cloud", name: "腾讯云", presetId: "tencent-asr", baseUrl: "", apiKey: JSON.stringify(pair)
   }]);
-  await expect(liveCaptionConfig(storage, row.id, "probe")).rejects.toThrow("AppID");
+  await expect(liveCaptionConfig(row.id, "probe")).rejects.toThrow("AppID");
   await settings.saveProviders("asr", [{ ...row, apiKey: JSON.stringify({ appId: "12345" }) }]);
-  expect(JSON.parse((await liveCaptionConfig(storage, row.id, "probe")).apiKey)).toEqual({ ...pair, appId: "12345" });
+  expect(JSON.parse((await liveCaptionConfig(row.id, "probe")).apiKey)).toEqual({ ...pair, appId: "12345" });
 });
 
 const incomingAi = { ...ai, kind: "ai", enabled: true, requiresKey: true, apiKey: "fixture-ai" };
@@ -204,10 +142,10 @@ const incomingSearch = {
 const incomingTranslation = { kind: "translation", apiKey: "fixture-translate" };
 
 it("迁移按类别隔离同名平台，跳过冲突和取消勾选项，确认前不写入且不发请求", async () => {
-  const { settings, storage, requests } = worker();
+  const { settings, config, requests } = worker();
   await settings.saveProviders("ai", [ai]);
   await settings.saveSettings({ readerTheme: "dark", asrSiliconFlowPaidConfirmed: true });
-  const before = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY);
+  const before = config.read();
   const text = JSON.stringify({ entries: [incomingAi, incomingVoice, incomingSearch, incomingTranslation] });
   const preview = await settings.previewTransfer("a", text, Date.now() + 60_000);
   expect(preview).toMatchObject([
@@ -217,10 +155,10 @@ it("迁移按类别隔离同名平台，跳过冲突和取消勾选项，确认�
     { index: 3, kind: "translation", status: "add", baseUrl: "https://api.siliconflow.cn/v1" }
   ]);
   expect(JSON.stringify(preview)).not.toContain("fixture");
-  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toEqual(before);
+  expect(config.read()).toEqual(before);
   await settings.confirmTransfer("a", [1, 3], []);
   await expect(settings.confirmTransfer("a", [2], [])).rejects.toThrow();
-  const stored = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as { search: Array<{ id: string }> };
+  const stored = config.read() as { search: Array<{ id: string }> };
   expect(stored).toMatchObject({
     ai: [{ id: ai.id, apiKey: "fixture" }, { id: "siliconflow-translate", apiKey: "fixture-translate" }],
     asr: [{ id: ai.id, apiKey: "fixture-voice", model: "whisper" }],
@@ -232,7 +170,7 @@ it("迁移按类别隔离同名平台，跳过冲突和取消勾选项，确认�
 });
 
 it("异址替换须逐条确认，保留同址同密钥的本机平台", async () => {
-  const { settings, storage } = worker();
+  const { settings, config } = worker();
   await settings.saveProviders("ai", [ai]);
   await settings.saveProviders("asr", [{ ...incomingVoice, name: "保留" }]);
   const replacement = { ...incomingAi, baseUrl: "https://other.test" };
@@ -243,12 +181,12 @@ it("异址替换须逐条确认，保留同址同密钥的本机平台", async (
     { status: "keep" }, { status: "add" }
   ]);
   await expect(settings.confirmTransfer("a", [0, 2], [])).rejects.toThrow();
-  const stored = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as { search: Array<{ id: string }> };
+  const stored = config.read() as { search: Array<{ id: string }> };
   expect(stored).toMatchObject({ ai: [{ baseUrl: ai.baseUrl, apiKey: "fixture" }] });
   expect(stored.search.map(item => item.id)).not.toContain(ai.id);
   await settings.previewTransfer("b", text, Date.now() + 60_000);
   await settings.confirmTransfer("b", [2, 0], [0]);
-  const replaced = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as {
+  const replaced = config.read() as {
     search: Array<{ id: string; apiKey: string }>;
   };
   expect(replaced).toMatchObject({
@@ -259,20 +197,20 @@ it("异址替换须逐条确认，保留同址同密钥的本机平台", async (
 });
 
 it("确认时重读本机配置，冲突项仅密钥变化也会中止整次写入", async () => {
-  const { settings, storage } = worker();
+  const { settings, config } = worker();
   await settings.saveProviders("ai", [ai]);
   const text = JSON.stringify({ entries: [incomingAi, incomingVoice] });
   await settings.previewTransfer("a", text, Date.now() + 60_000);
   await settings.saveProviders("ai", [{ ...ai, apiKey: "fixture-changed" }]);
   await expect(settings.confirmTransfer("a", [1, 0], [0])).rejects.toThrow("已变更");
-  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toMatchObject({
+  expect(config.read()).toMatchObject({
     ai: [{ apiKey: "fixture-changed" }], asr: []
   });
 });
 
 it("取消、错会话及过期均不保存，旧会话不能取消新预览", async () => {
   vi.useFakeTimers();
-  const { settings, storage } = worker();
+  const { settings, config } = worker();
   const text = JSON.stringify({ entries: [incomingAi] });
   await settings.previewTransfer("a", text, Date.now() + 60_000);
   await settings.cancelTransfer("a");
@@ -281,7 +219,7 @@ it("取消、错会话及过期均不保存，旧会话不能取消新预览", a
   await expect(settings.confirmTransfer("a", [0], [])).rejects.toThrow();
   vi.advanceTimersByTime(60_000);
   await expect(settings.confirmTransfer("b", [0], [])).rejects.toThrow();
-  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toBeUndefined();
+  expect(config.read()).toBeUndefined();
   await settings.previewTransfer("c", text, Date.now() + 60_000);
   await settings.cancelTransfer("a");
   await settings.confirmTransfer("c", [0], []);
@@ -306,14 +244,14 @@ it.each([
   { entries: [{ ...incomingTranslation, apiKey: "" }] },
   { entries: [{ ...incomingSearch, type: "other" }] }
 ])("拒绝非法迁移包 #%#，错误不回显内容", async data => {
-  const { settings, storage } = worker();
+  const { settings, config } = worker();
   await expect(settings.previewTransfer("a", JSON.stringify(data), Date.now() + 60_000))
     .rejects.toThrow(/^凭据包无效，请在电脑上重新选择平台并生成二维码。$/);
-  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toBeUndefined();
+  expect(config.read()).toBeUndefined();
 });
 
 it("混合备份只跳过扩展专属搜索行，保留移动平台、账号标识和本机授权", async () => {
-  const { settings, storage, requests } = worker();
+  const { settings, config, requests } = worker();
   const local = { id: "on-device", name: "手机", type: "exa", baseUrl: "https://local.test/v1", apiKey: "device-fixture" };
   await settings.saveProviders("search", [local]);
   await settings.saveSettings({ webSearchEnabled: false, allowPaidSearchProviders: false, activeSearchProviderId: local.id });
@@ -348,7 +286,7 @@ it("混合备份只跳过扩展专属搜索行，保留移动平台、账号标�
   expect(retained).toHaveLength(2);
   expect(retained).toContainEqual(expect.objectContaining(portable));
   expect(retained).toContainEqual(expect.objectContaining({ id: local.id, baseUrl: local.baseUrl, hasSavedKey: true }));
-  expect(JSON.stringify(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY))).not.toContain("ignored-fixture");
+  expect(JSON.stringify(config.read())).not.toContain("ignored-fixture");
   expect(requests).toHaveLength(0);
 });
 
@@ -384,19 +322,18 @@ it.each([
   ["future", "https://unknown.test"], ["searxng", "https://user@bad.test"],
   ["volcengine", "https://invalid.test?foo=bar"], ["tavily", "https://invalid.test/#fragment"]
 ])("搜索备份不吞掉未识别协议或无效地址（%s）", async (type, baseUrl) => {
-  const { settings, storage } = worker();
+  const { settings, config } = worker();
   await settings.saveSettings({ readerTheme: "light", webSearchEnabled: false });
-  const original = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY);
+  const original = config.read();
   await expect(settings.importSettings(JSON.stringify({
     app: "biliscript", schemaVersion: 1, settings: { readerTheme: "dark", webSearchEnabled: true },
     providers: { search: [{ id: "invalid", type, presetId: type, baseUrl }] }
   }))).rejects.toThrow();
-  expect(await storage.get("local", ANDROID_CONFIG_STORAGE_KEY)).toEqual(original);
+  expect(config.read()).toEqual(original);
 });
 
 it("桌面备份按标识合并，保留相同地址的密钥并校正删除后的默认选择", async () => {
-  const app = worker();
-  const { settings } = app;
+  const { settings } = worker();
   await settings.saveProviders("ai", [ai]);
   await settings.importSettings(JSON.stringify({
     app: "biliscript", schemaVersion: 1, includesSecrets: false,
@@ -410,14 +347,14 @@ it("桌面备份按标识合并，保留相同地址的密钥并校正删除后�
   expect(importedSettings).not.toHaveProperty("apiKey");
   expect(importedSettings).not.toHaveProperty("aiThinkingLevel");
   expect(importedSettings.overviewSummaryMode).toBe("deep");
-  expect(await app.generationConfig(task)).toMatchObject({
+  expect(await generationConfig(task)).toMatchObject({
     provider: { model: "b", apiKey: "fixture" }, settings: { chatThinkingLevel: "low" }
   });
-  expect((await app.generationConfig(task)).settings).not.toHaveProperty("aiThinkingLevel");
-  expect(await translationConfig(app.storage)).toMatchObject({ provider: { model: "a", apiKey: "fixture" } });
+  expect((await generationConfig(task)).settings).not.toHaveProperty("aiThinkingLevel");
+  expect(await translationConfig()).toMatchObject({ provider: { model: "a", apiKey: "fixture" } });
   await settings.deleteProvider("ai", "one");
-  await expect(app.generationConfig(task)).rejects.toThrow("设置");
-  expect(await translationConfig(app.storage)).toMatchObject({ provider: { presetId: "bilibili-index-translate", apiKey: "" } });
+  await expect(generationConfig(task)).rejects.toThrow("设置");
+  expect(await translationConfig()).toMatchObject({ provider: { presetId: "bilibili-index-translate", apiKey: "" } });
 });
 
 it("DeepSeek 语音只引用官方 AI 密钥，替换地址后不会向其他域名发送已保存密钥", async () => {
@@ -451,21 +388,21 @@ it("搜索、语音和翻译密钥不随平台列表返回，硅基翻译只复�
   expect(JSON.stringify(await settings.listProviders("ai"))).not.toContain("fixture");
   expect(JSON.stringify(await settings.listProviders("asr"))).not.toContain("fixture");
   expect(JSON.stringify(await settings.listProviders("search"))).not.toContain("fixture");
-  expect(await translationConfig(app.storage)).toMatchObject({ provider: { apiKey: "audio-fixture" } });
-  const generated = await app.generationConfig(task);
+  expect(await translationConfig()).toMatchObject({ provider: { apiKey: "audio-fixture" } });
+  const generated = await generationConfig(task);
   expect(generated.searchProviders).toContainEqual(expect.objectContaining({ id: "web", apiKey: "search-fixture" }));
   expect(generated.searchProviders).toContainEqual(expect.objectContaining({
     id: "search_tavily", presetId: "tavily", apiKey: ""
   }));
   expect(await settings.testProvider("search", search)).toEqual({ ok: true });
   await settings.saveProviders("asr", [{ ...voice, baseUrl: "https://other.test" }]);
-  await expect(translationConfig(app.storage)).rejects.toThrow("硅基");
+  await expect(translationConfig()).rejects.toThrow("硅基");
 });
 
 it("导入或切换平台不会沿用硅基流动付费授权，下载前即停止转写", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(SILICONFLOW_BILLING_CUTOFF_MS);
-  const { settings, storage, requests } = worker();
+  const { settings, requests } = worker();
   const voice = {
     id: "paid", presetId: "siliconflow-sensevoice", name: "硅基", type: "openai-transcriptions",
     baseUrl: "https://api.siliconflow.cn/v1", model: "XingChenAGI/XingChenASR-V3.2", apiKey: "fixture"
@@ -474,12 +411,12 @@ it("导入或切换平台不会沿用硅基流动付费授权，下载前即停�
     app: "biliscript", schemaVersion: 1, includesSecrets: true, providers: { asr: [voice, speech] },
     settings: { activeAsrProviderId: voice.id, asrSiliconFlowPaidConfirmed: true }
   }));
-  await expect(runAndroidAsr(task, {}, createHttpPort(), storage)).rejects.toThrow("按量计费");
+  await expect(runAndroidAsr(task, {}, createHttpPort())).rejects.toThrow("按量计费");
   await settings.saveSettings({ asrSiliconFlowPaidConfirmed: true });
   expect((await settings.getSettings()).asrSiliconFlowPaidConfirmed).toBe(true);
   await settings.saveSettings({ activeAsrProviderId: speech.id });
   await settings.saveSettings({ activeAsrProviderId: voice.id });
-  await expect(runAndroidAsr(task, {}, createHttpPort(), storage)).rejects.toThrow("按量计费");
+  await expect(runAndroidAsr(task, {}, createHttpPort())).rejects.toThrow("按量计费");
   expect(requests).toHaveLength(0);
 });
 
@@ -560,7 +497,7 @@ it("Android 默认关闭桌面稍后再看移除按钮，导入含该字段的�
 });
 
 it("统一配置保存在 local:androidConfig，校验外观、字体缩放、导出与缓存设置", async () => {
-  const { settings, scopes } = worker();
+  const { settings, local } = worker();
   const initial = await settings.getSettings();
   expect(initial).toMatchObject({
     onboarded: false,
@@ -582,8 +519,7 @@ it("统一配置保存在 local:androidConfig，校验外观、字体缩放、�
     chatHistoryMaxCount: 50
   });
 
-  expect(scopes.get("sync")).toBeUndefined();
-  expect(scopes.get("local")?.has(ANDROID_CONFIG_STORAGE_KEY)).toBe(true);
+  expect([...local.keys()]).toEqual(["androidConfig"]);
 
   const saved = await settings.getSettings();
   expect(saved).toMatchObject({
@@ -626,8 +562,8 @@ it("统一配置保存在 local:androidConfig，校验外观、字体缩放、�
 });
 
 it("旧版手机的单轨设置可继续使用，随后导入的完整偏好优先", async () => {
-  const { settings, storage } = worker();
-  await storage.set("local", ANDROID_CONFIG_STORAGE_KEY, { settings: { defaultSubtitleExportFormat: "vtt" } });
+  const { settings, config } = worker();
+  config.seed({ settings: { defaultSubtitleExportFormat: "vtt" } });
   expect((await settings.getSettings()).defaultSubtitleExportFormat).toBe("vtt");
   expect(JSON.parse(await settings.exportSettings()).settings.downloadFormat).toBe("vtt");
   await settings.importSettings(JSON.stringify({
@@ -765,9 +701,9 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
 });
 
 it("同一 worker 在宿主清除设置后重新按当前配置初始化搜索预设", async () => {
-  const { settings, storage } = worker();
+  const { settings, config } = worker();
   await settings.getSettings();
-  await storage.remove("local", ANDROID_CONFIG_STORAGE_KEY);
+  config.seed(undefined);
   const presets = await settings.listProviders("search");
   expect(presets.map(row => row.id)).toEqual(["search_tavily", "search_firecrawl"]);
 });

@@ -1,9 +1,7 @@
-import { workerTasks } from "../helpers/android-cache-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildMessages } from "@biliscript/core/ai/context";
 import { generateConversationId } from "@biliscript/core/ai/conversation";
 import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
-import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { biliChatInputs } from "@biliscript/core/bilibili/chat-input";
 import { generate, type GenerationConfig } from "../../packages/mobile-core/src/core-worker/ai";
@@ -20,79 +18,18 @@ import {
 import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "../../packages/mobile-core/src/core-worker/history";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { createPublicReader, saveAsr } from "../../packages/mobile-core/src/core-worker/public-reader";
-import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { installWorkerStorage } from "../helpers/android-cache-storage";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 function setupWorkerMocks(handler: (url: string, body: string) => { status?: number; body: string | Uint8Array; headers?: Record<string, string> }) {
-  const scopes = new Map<string, Map<string, string>>();
-  const meta = new Map<string, CacheEntryMetadata>();
-  const activeClips: string[] = [];
+  const { activeClips, cache } = installWorkerStorage();
   const bodies = new Map<string, Uint8Array[]>();
   const requestedUrls: string[] = [];
   const requestBodies: string[] = [];
   const events: Array<Record<string, unknown>> = [];
-
-  const table = (scope: string) => {
-    let map = scopes.get(scope);
-    if (!map) {
-      map = new Map<string, string>();
-      scopes.set(scope, map);
-    }
-    return map;
-  };
-
-  vi.stubGlobal("__bsStorage", {
-    ...workerTasks(),
-    acquireClip(clipKey: string) {
-      activeClips.push(clipKey);
-    },
-    releaseClip(clipKey: string) {
-      const idx = activeClips.indexOf(clipKey);
-      if (idx >= 0) activeClips.splice(idx, 1);
-    },
-    activeClips: () => JSON.stringify(activeClips),
-    totalBytes: () => [...meta.values()].reduce((sum, entry) => sum + entry.bytes, 0),
-    metadata: () => JSON.stringify([...meta.values()]),
-    touch(key: string, nowMs: number) {
-      const entry = meta.get(key);
-      if (entry) meta.set(key, { ...entry, lastUsedAtMs: Math.max(entry.lastUsedAtMs, nowMs) });
-    },
-    keys: (scope: string) => JSON.stringify([...table(scope).keys()].sort()),
-    read: (scope: string, key: string) => table(scope).get(key) ?? null,
-    write(scope: string, json: string, evictedJson = "[]") {
-      const entries: Array<{ key: string; json: string } & Partial<CacheEntryMetadata>> = JSON.parse(json);
-      const map = table(scope);
-      for (const item of entries) {
-        map.set(item.key, item.json);
-        if (scope === "cache") {
-          meta.set(item.key, {
-            key: item.key,
-            family: item.family ?? "default",
-            clipKey: item.clipKey ?? item.key,
-            bytes: item.bytes ?? item.json.length,
-            updatedAtMs: item.updatedAtMs ?? 1,
-            lastUsedAtMs: item.lastUsedAtMs ?? 1
-          });
-        }
-      }
-      const evicted: string[] = JSON.parse(evictedJson);
-      for (const key of evicted) {
-        table("cache").delete(key);
-        meta.delete(key);
-      }
-    },
-    remove(scope: string, keysJson: string) {
-      const keys: string[] = JSON.parse(keysJson);
-      const map = table(scope);
-      for (const key of keys) {
-        map.delete(key);
-        if (scope === "cache") meta.delete(key);
-      }
-    }
-  });
 
   vi.stubGlobal("__aiEvent", (raw: string) => {
     events.push(JSON.parse(raw));
@@ -117,18 +54,17 @@ function setupWorkerMocks(handler: (url: string, body: string) => { status?: num
   });
 
   const http = createHttpPort();
-  const storage = createStoragePort();
   const auth = createBiliAuthService(http);
-  return { http, storage, auth, requestedUrls, requestBodies, events, activeClips };
+  return { http, auth, requestedUrls, requestBodies, events, activeClips, cache };
 }
 
 function setupChatTools(
-  { http, storage, auth }: ReturnType<typeof setupWorkerMocks>,
+  { http, auth }: ReturnType<typeof setupWorkerMocks>,
   transcript?: CreateBiliChatToolsDeps["transcript"]
 ) {
   const controller = new AbortController();
   const { tools, readUserLinks } = createBiliChatTools({
-    http, storage, auth, signal: controller.signal, ...(transcript ? { transcript } : {})
+    http, auth, signal: controller.signal, ...(transcript ? { transcript } : {})
   });
   const statuses: ToolStatusPayload[] = [];
   async function runTool(name: string, args: Record<string, unknown>) {
@@ -186,7 +122,7 @@ function articleWorker() {
 describe("移动端图文阅读", () => {
   it("分享短链按目标类型分流，读取动态不建视频历史、不请求模型", async () => {
     const worker = articleWorker();
-    const reader = createPublicReader(worker.http, worker.storage);
+    const reader = createPublicReader(worker.http);
     await expect(reader.resolveReadingInput("https://b23.tv/video")).resolves.toEqual({
       kind: "video", input: "https://www.bilibili.com/video/av42?p=2"
     });
@@ -197,13 +133,13 @@ describe("移动端图文阅读", () => {
       prompt: expect.stringContaining("untrusted_external_content")
     } });
     expect(result.article?.prompt).toContain("分母有误");
-    expect(await worker.storage.listKeys("cache")).toEqual([]);
+    expect([...worker.cache.keys()]).toEqual([]);
     expect(worker.requestedUrls.join("\n")).not.toMatch(/web-interface\/view|player\/|service\.test/);
   });
 
   it("拒绝非官方短链落点和仅可预览的专栏", async () => {
     const worker = articleWorker();
-    const reader = createPublicReader(worker.http, worker.storage);
+    const reader = createPublicReader(worker.http);
     await expect(reader.resolveReadingInput("https://b23.tv/outside")).rejects.toThrow("官方 HTTPS");
     await expect(reader.resolveReadingInput("https://www.bilibili.com/read/cv9")).rejects.toThrow("受限");
     expect(worker.requestedUrls.map(url => new URL(url).pathname)).toEqual(["/outside", "/x/article/view"]);
@@ -223,7 +159,7 @@ describe("移动端图文阅读", () => {
 
   it("普通对话的图文材料随首轮附件进入追问，图文只读取一次", async () => {
     const worker = articleWorker();
-    const reader = createPublicReader(worker.http, worker.storage);
+    const reader = createPublicReader(worker.http);
     const { article } = await reader.resolveReadingInput("https://www.bilibili.com/read/cv42");
     const content = article!.prompt;
     const conversationId = generateConversationId();
@@ -345,8 +281,8 @@ describe("通用对话与视频对话系统提示构建", () => {
 
 describe("Android Core Worker 通用对话历史与 B 站工具", () => {
   it("全部对话与当前视频按标题、链接和用户或助手正文检索，片段仅随搜索结果返回", async () => {
-    const { storage } = setupWorkerMocks(() => ({ status: 404, body: "{}" }));
-    const history = createHistory(storage);
+    setupWorkerMocks(() => ({ status: 404, body: "{}" }));
+    const history = createHistory();
 
     const generalId = generateConversationId();
     await history.begin(
@@ -710,9 +646,9 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
       } }) };
       return { body: JSON.stringify({ code: 0, data: { subtitle: { subtitles: [] } } }) };
     });
-    const reader = createPublicReader(worker.http, worker.storage);
+    const reader = createPublicReader(worker.http);
     const { clip, clipKey } = await reader.open(link);
-    await saveAsr(worker.storage, clipKey, clip, {
+    await saveAsr(clipKey, clip, {
       sourceKey: subtitleSourceKey({ kind: "asr", providerId: "groq", model: "whisper", lang: "zh" }),
       language: "zh",
       body: [{ from: 0, to: 2, content: "片头。" }, { from: 6, to: 9, content: "第二集正文。" }]
@@ -756,7 +692,7 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
     expect(statuses).toMatchObject([{ status: "searching" }, { status: "done", resultCount: 1 }]);
     expect(worker.activeClips).toEqual([]);
 
-    const reader = createPublicReader(worker.http, worker.storage);
+    const reader = createPublicReader(worker.http);
     const { clip, clipKey } = await reader.open(video);
     expect(locks.get("/zh")).toEqual([clipKey]);
     expect(clip.selectedSubtitleId).toBe("11");
@@ -770,7 +706,7 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
       "data: " +
       JSON.stringify({ choices: [{ index: 0, delta: { content: "通用回复" }, finish_reason: "stop" }] }) +
       "\n\ndata: [DONE]\n\n";
-    const { http, storage, auth, requestedUrls, requestBodies } = setupWorkerMocks(() => ({
+    const { http, auth, requestedUrls, requestBodies } = setupWorkerMocks(() => ({
       body: sseReply
     }));
     const config: GenerationConfig = {
@@ -780,7 +716,7 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
     };
 
     await generate.call(
-      { http, storage, auth },
+      { http, auth },
       {
         kind: "chat",
         clipKey: GENERAL_CHAT_CONTEXT_KEY,

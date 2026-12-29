@@ -1,9 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { createPublicReader, saveAsr } from "../../packages/mobile-core/src/core-worker/public-reader";
-import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { installWorkerStorage } from "../helpers/android-cache-storage";
 
 const VIDEO_ID = "BV1abcdefghj";
 const VIDEO_URL = `https://www.bilibili.com/video/${VIDEO_ID}/`;
@@ -13,71 +12,9 @@ afterEach(() => {
 });
 
 function createLaunchEnv(handler: (url: string) => { status?: number; body: string }) {
-  const scopes = new Map<string, Map<string, string>>();
-  const meta = new Map<string, CacheEntryMetadata>();
-  const activeClips: string[] = [];
+  const { assets, cache } = installWorkerStorage();
   const replies = new Map<string, Uint8Array[]>();
   let nextId = 1;
-
-  function table(scope: string) {
-    let map = scopes.get(scope);
-    if (!map) {
-      map = new Map<string, string>();
-      scopes.set(scope, map);
-    }
-    return map;
-  }
-
-  vi.stubGlobal("__bsStorage", {
-    lockCache() {},
-    unlockCache() {},
-    acquireClip(clipKey: string) {
-      activeClips.push(clipKey);
-    },
-    releaseClip(clipKey: string) {
-      const idx = activeClips.indexOf(clipKey);
-      if (idx >= 0) activeClips.splice(idx, 1);
-    },
-    activeClips: () => JSON.stringify(activeClips),
-    totalBytes: () => [...meta.values()].reduce((sum, entry) => sum + entry.bytes, 0),
-    metadata: () => JSON.stringify([...meta.values()]),
-    touch(key: string, nowMs: number) {
-      const entry = meta.get(key);
-      if (entry) meta.set(key, { ...entry, lastUsedAtMs: Math.max(entry.lastUsedAtMs, nowMs) });
-    },
-    keys: (scope: string) => JSON.stringify([...table(scope).keys()].sort()),
-    read: (scope: string, key: string) => table(scope).get(key) ?? null,
-    write(scope: string, json: string, evictedJson = "[]") {
-      const entries: Array<{ key: string; json: string } & Partial<CacheEntryMetadata>> = JSON.parse(json);
-      const map = table(scope);
-      for (const item of entries) {
-        map.set(item.key, item.json);
-        if (scope === "cache") {
-          meta.set(item.key, {
-            key: item.key,
-            family: item.family ?? "default",
-            clipKey: item.clipKey ?? item.key,
-            bytes: item.bytes ?? item.json.length,
-            updatedAtMs: item.updatedAtMs ?? 1,
-            lastUsedAtMs: item.lastUsedAtMs ?? 1
-          });
-        }
-      }
-      const evicted: string[] = JSON.parse(evictedJson);
-      for (const key of evicted) {
-        table("cache").delete(key);
-        meta.delete(key);
-      }
-    },
-    remove(scope: string, keysJson: string) {
-      const keys: string[] = JSON.parse(keysJson);
-      const map = table(scope);
-      for (const key of keys) {
-        map.delete(key);
-        if (scope === "cache") meta.delete(key);
-      }
-    }
-  });
 
   vi.stubGlobal("__httpReserve", () => String(nextId++));
   vi.stubGlobal("__httpOpen", async (id: string, options: string) => {
@@ -91,13 +28,12 @@ function createLaunchEnv(handler: (url: string) => { status?: number; body: stri
     replies.delete(id);
   });
 
-  const storage = createStoragePort();
-  const reader = createPublicReader(createHttpPort(), storage);
-  return { storage, reader };
+  const reader = createPublicReader(createHttpPort());
+  return { assets, cache, reader };
 }
 
 it("打开视频只返回站点快照，不建立第二份历史或读取本地书架标记", async () => {
-  const { reader, storage } = createLaunchEnv((url) => {
+  const { reader, assets, cache } = createLaunchEnv((url) => {
     const parsed = new URL(url);
     if (parsed.pathname === "/x/web-interface/view") {
       return {
@@ -140,21 +76,21 @@ it("打开视频只返回站点快照，不建立第二份历史或读取本地�
   expect(opened.clipKey).toBe(`bilibili|${VIDEO_ID}|101`);
   expect(opened.clip.title).toBe("原生伴读示例");
   expect(opened).not.toHaveProperty("highlights");
-  await storage.set("user-asset", `androidHighlights:${opened.clipKey}`, [{ id: "h1", text: "第一句字幕" }]);
+  assets.set(`androidHighlights:${opened.clipKey}`, JSON.stringify([{ id: "h1", text: "第一句字幕" }]));
   const legacyKey = `androidDraft:${opened.clipKey}`;
-  await storage.set("user-asset", legacyKey, "复盘草稿");
+  assets.set(legacyKey, JSON.stringify("复盘草稿"));
 
   const reopened = await reader.open(VIDEO_URL);
   expect(reopened).not.toHaveProperty("noteDraft");
-  expect(await storage.listKeys("cache", "androidHistory:")).toEqual([]);
-  expect(await storage.get("user-asset", legacyKey)).toBe("复盘草稿");
+  expect([...cache.keys()].filter(key => key.startsWith("androidHistory:"))).toEqual([]);
+  expect(JSON.parse(assets.get(legacyKey)!)).toBe("复盘草稿");
   expect(reopened).not.toHaveProperty("highlights");
   expect(reopened).not.toHaveProperty("overview");
 });
 
 it("字幕受访问限制或请求失败时分别标记状态并禁止误触发语音转写", async () => {
   let mode: "login" | "error" | "empty" = "login";
-  const { reader, storage } = createLaunchEnv((url) => {
+  const { reader } = createLaunchEnv((url) => {
     const parsed = new URL(url);
     if (parsed.pathname === "/x/web-interface/view") {
       return {
@@ -202,7 +138,7 @@ it("字幕受访问限制或请求失败时分别标记状态并禁止误触发�
   expect(empty.clip.subtitleFetchState).toBe("empty");
   expect(empty.asrEligible).toBe(true);
 
-  await saveAsr(storage, empty.clipKey, empty.clip, {
+  await saveAsr(empty.clipKey, empty.clip, {
     sourceKey: subtitleSourceKey({ kind: "asr", providerId: "groq", model: "whisper", lang: "zh" }),
     language: "zh",
     body: [{ from: 0, to: 3, content: "转写成稿" }]

@@ -1,12 +1,11 @@
-import { afterEach, expect, it, onTestFinished, vi } from "vitest";
-import { workerTasks } from "../helpers/android-cache-storage";
+import { afterEach, expect, it, vi } from "vitest";
 import type { ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import { createHistory } from "../../packages/mobile-core/src/core-worker/history";
 import { generateConversationId } from "@biliscript/core/ai/conversation";
 import { abortGeneration, generate, type GenerationConfig } from "../../packages/mobile-core/src/core-worker/ai";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { createSettings, generationConfig } from "../../packages/mobile-core/src/core-worker/settings";
-import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { installWorkerStorage } from "../helpers/android-cache-storage";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -35,38 +34,12 @@ function chat() {
 }
 
 function nativeBindings(...replies: (string | Uint8Array | null)[]) {
-  const rows = new Map<string, string>();
+  const { local, activeClips } = installWorkerStorage();
   const events: { type: string }[] = [];
   const requests: string[] = [];
   const requestUrls: string[] = [];
   const requestHeaders: Record<string, string>[] = [];
   const calls = new Map<string, Uint8Array[]>();
-  const clips: string[] = [];
-  onTestFinished(() => {
-    expect(clips).toEqual([]);
-  });
-  vi.stubGlobal("__bsStorage", {
-    ...workerTasks(),
-    acquireClip(key: string) { clips.push(key); },
-    releaseClip(key: string) {
-      const index = clips.indexOf(key);
-      expect(index).toBeGreaterThanOrEqual(0);
-      clips.splice(index, 1);
-    },
-    activeClips: () => JSON.stringify(clips),
-    totalBytes: () => 0,
-    read: (_scope: string, key: string) => rows.get(key) ?? null,
-    metadata: () => "[]",
-    touch: () => {},
-    write(_scope: string, json: string) {
-      const values: { key: string; json: string }[] = JSON.parse(json);
-      values.forEach(row => rows.set(row.key, row.json));
-    },
-    remove(_scope: string, json: string) {
-      const keys: string[] = JSON.parse(json);
-      keys.forEach(key => rows.delete(key));
-    }
-  });
   vi.stubGlobal("__aiEvent", (event: string) => events.push(JSON.parse(event)));
   vi.stubGlobal("__aiTakeSteers", async () => "[]");
   vi.stubGlobal("__httpLocalNotice", (service: string) => service + "连接失败，请检查局域网。");
@@ -84,8 +57,8 @@ function nativeBindings(...replies: (string | Uint8Array | null)[]) {
   });
   vi.stubGlobal("__httpRead", async (id: string) => calls.get(id)?.shift() ?? null);
   vi.stubGlobal("__httpCancel", (id: string) => calls.delete(id));
-  const worker = { http: createHttpPort(), storage: createStoragePort(), generate };
-  return { worker, requests, requestUrls, requestHeaders, events, calls, rows };
+  const worker = { http: createHttpPort(), generate };
+  return { worker, requests, requestUrls, requestHeaders, events, calls, local, activeClips };
 }
 
 function chunk(delta: unknown, reason: string | null) {
@@ -103,8 +76,8 @@ function searchCall() {
 
 it("旧搜索预设改用另一免密协议后，试连和对话使用同一地址与凭据", async () => {
   const results = JSON.stringify({ data: { web: [{ title: "来源", url: "https://result.test/", description: "页面摘要" }] } });
-  const { worker, requests, requestUrls, requestHeaders, rows } = nativeBindings(results, searchCall(), results, answer("回答"));
-  const settings = createSettings(worker.storage, worker.http);
+  const { worker, requests, requestUrls, requestHeaders, local } = nativeBindings(results, searchCall(), results, answer("回答"));
+  const settings = createSettings(worker.http);
   const legacy = {
     id: "legacy", name: "自选搜索", presetId: "tavily", type: "firecrawl",
     baseUrl: "https://search.test/tenant", apiKey: "search-fixture", enabled: true
@@ -113,9 +86,9 @@ it("旧搜索预设改用另一免密协议后，试连和对话使用同一地�
   await settings.saveProviders("search", [legacy]);
   await settings.saveSettings({ webSearchEnabled: true, activeSearchProviderId: legacy.id, allowPaidSearchProviders: false });
   expect(await settings.testProvider("search", legacy)).toMatchObject({ ok: true });
-  const snapshot = rows.get(ANDROID_CONFIG_STORAGE_KEY);
+  const snapshot = local.get("androidConfig");
   const turn = chat();
-  const saved = await generationConfig.call(worker, turn);
+  const saved = await generationConfig(turn);
   await worker.generate(turn, clip, saved);
   const model = "https://service.test/v1/chat/completions";
   const endpoint = "https://search.test/tenant/v2/search";
@@ -123,7 +96,7 @@ it("旧搜索预设改用另一免密协议后，试连和对话使用同一地�
   expect(requestHeaders[2]?.Authorization === "Bearer search-fixture").toBe(true);
   expect(JSON.parse(requests[2]!).query).toBe("关键词");
   expect(requests[3]).toContain("页面摘要");
-  expect(rows.get(ANDROID_CONFIG_STORAGE_KEY) === snapshot).toBe(true);
+  expect(local.get("androidConfig") === snapshot).toBe(true);
 });
 
 it.each(["tavily", "custom"])("旧 %s 记录切换 Exa 协议时只使用原有地址和专属密钥", async presetId => {
@@ -232,7 +205,7 @@ it("按当前视频梗概和段号追问，跨流片段的推荐只出现在终�
   const response = chunk({ content: "见第二段。<bs-que" }, null) +
     chunk({ content: "stions>" + JSON.stringify(questions) }, "stop") + "data: [DONE]\n\n";
   const { worker, events, requests } = nativeBindings(response);
-  const history = createHistory(worker.storage);
+  const history = createHistory();
   const displayedOverview = {
     summary: "测试续航",
     chapters: [
@@ -253,7 +226,7 @@ it("按当前视频梗概和段号追问，跨流片段的推荐只出现在终�
     { event: { type: "done", questions } }
   ]);
   await history.finish(task.clipKey, "chat", { role: "assistant", content: "见第二段。", questions });
-  const saved = await createHistory(createStoragePort()).loadConversation(task.clipKey, turn.conversationId);
+  const saved = await createHistory().loadConversation(task.clipKey, turn.conversationId);
   expect(saved?.messages.at(-1)).toMatchObject({ content: "见第二段。", questions });
   expect(saved?.messages.at(-2)?.content).toBe("新问题");
 });
@@ -502,7 +475,7 @@ it("概览输出截断后新流的首个摘要增量替换旧预览", async () =
 });
 
 it("阻塞读取时停止生成立即取消原生请求并停止派发事件", async () => {
-  const { worker, events } = nativeBindings();
+  const { worker, events, activeClips } = nativeBindings();
   let release: () => void;
   const reading = new Promise<void>(resolve => { release = resolve; });
   let finish: (value: null) => void;
@@ -512,7 +485,7 @@ it("阻塞读取时停止生成立即取消原生请求并停止派发事件", a
   vi.stubGlobal("__httpCancel", cancel);
   const job = worker.generate(chat(), clip, config);
   await reading;
-  expect(worker.storage.getActiveClipKeys()).toEqual(new Set([task.clipKey]));
+  expect(new Set(activeClips)).toEqual(new Set([task.clipKey]));
   abortGeneration();
   expect(cancel).toHaveBeenCalledWith("0");
   await expect(job).rejects.toMatchObject({ name: "AbortError" });
@@ -531,13 +504,13 @@ const longClip = {
 it("按时间提问后，重开会话追问仍保留首轮的目录前缀", async () => {
   const { worker, requests } = nativeBindings(answer("第一轮"), answer("第二轮"));
   const initial = { ...chat(), messages: [{ role: "user" as const, content: "00:10 讲了什么？" }] };
-  const history = createHistory(worker.storage);
+  const history = createHistory();
   await history.begin(initial, longClip);
   let mode: ChatTranscriptMode | undefined;
   await worker.generate(initial, longClip, config, value => { mode = value; });
   const reply = { role: "assistant" as const, content: "第一轮" };
   await history.finish(task.clipKey, "chat", reply, mode);
-  const reopened = createHistory(createStoragePort());
+  const reopened = createHistory();
   const followup = { ...initial, messages: [...initial.messages, reply, { role: "user" as const, content: "谢谢" }] };
   const transcriptMode = await reopened.begin(followup, longClip);
   await worker.generate({ ...followup, ...(transcriptMode ? { transcriptMode } : {}) }, longClip, config);
@@ -603,16 +576,16 @@ it("隔离运行上下文生成首轮含弹幕对话时，经宿主内存回调�
     { progressMs: 12_000, content: "高赞弹幕勘误：单位是秒", likes: 10 },
     { progressMs: 12_500, content: "高赞弹幕勘误：单位是秒", likes: 9 }
   ]);
-  const { requestUrls, rows } = nativeBindings(dmBytes, answer("首轮总结见 00:12"));
+  const { requestUrls, local } = nativeBindings(dmBytes, answer("首轮总结见 00:12"));
   const initial = { ...chat(), messages: [{ role: "user" as const, content: "总结视频" }] };
-  const sharedHistory = createHistory(createStoragePort());
+  const sharedHistory = createHistory();
   await sharedHistory.begin(initial, clip);
 
   let capturedDanmaku: unknown;
   vi.resetModules();
   const isolatedAi = await import("../../packages/mobile-core/src/core-worker/ai");
   await isolatedAi.generate.call(
-    { http: createHttpPort(), storage: createStoragePort() },
+    { http: createHttpPort() },
     initial,
     clip,
     { ...config, settings: { summaryIncludeDanmaku: true } },
@@ -622,7 +595,7 @@ it("隔离运行上下文生成首轮含弹幕对话时，经宿主内存回调�
     }
   );
 
-  expect([...rows.keys()].filter((key) => key.startsWith("androidPendingChatDanmaku:"))).toEqual([]);
+  expect([...local.keys()].filter((key) => key.startsWith("androidPendingChatDanmaku:"))).toEqual([]);
   await sharedHistory.finish(
     task.clipKey,
     "chat",
@@ -635,6 +608,6 @@ it("隔离运行上下文生成首轮含弹幕对话时，经宿主内存回调�
   expect(saved?.danmakuDigest?.featuredItems).toEqual([
     { timeSec: 12, content: "高赞弹幕勘误：单位是秒", count: 2, likes: 19, isUp: false }
   ]);
-  expect([...rows.keys()].filter((key) => key.startsWith("androidPendingChatDanmaku:"))).toEqual([]);
+  expect([...local.keys()].filter((key) => key.startsWith("androidPendingChatDanmaku:"))).toEqual([]);
   expect(requestUrls.filter((u) => u.includes("dm/web/seg.so"))).toHaveLength(1);
 });
