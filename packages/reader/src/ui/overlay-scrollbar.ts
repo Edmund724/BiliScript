@@ -402,10 +402,15 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
     }
     const targets = [...scrolled];
     scrolled.clear();
+    const resized: Array<() => void> = [];
     const moves: Array<[Rail, number]> = [];
     const translations: Array<[Rail, string]> = [];
     for (const target of targets) {
       const area = areas.get(target);
+      if (area?.y && area.y.range !== target.scrollHeight - target.clientHeight) {
+        resized.push(measureArea(target, area, horizontal));
+        continue;
+      }
       if (area?.x) moves.push([area.x, offset(area.x)]);
       if (area?.y) moves.push([area.y, offset(area.y)]);
     }
@@ -414,6 +419,7 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
         translations.push([rail, horizontalTranslation(rail.owner)]);
       }
     }
+    for (const update of resized) update();
     for (const [rail, position] of moves) moveThumb(rail, position);
     for (const [rail, translate] of translations) setPinTranslate(rail, translate);
   }

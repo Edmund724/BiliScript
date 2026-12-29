@@ -15,6 +15,7 @@ const { outputFiles } = await build({
     resolveDir: REPO_ROOT,
     contents: `
       export { bindReaderScrollbars } from "@biliscript/reader/views/scroll-areas";
+      export { buildReadingSubtitleItemHtml, calibrateReadingSubtitleItemEstimate } from "@biliscript/reader/views/batched-render";
       export { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
       export { linkifyAssistantTimestamps, findSubtitlePreviewAtTime } from "@biliscript/reader/ui/timestamp-nav";
       export { createScrollFollowController } from "./apps/extension/src/reader/chat/scroll-follow.ts";
@@ -424,6 +425,31 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await until("确认框关闭", "!dialog.isConnected");
     const exit = await run("cancelAnimationFrame(frame); exitFrames");
     check("取消确认时滚动条不滞留", exit.length > 0 && exit.every(sample => sample.railWidth === 0), exit);
+    await run(`
+      const list = document.createElement("div");
+      list.className = "biliscript-reading-subtitle";
+      list.style.cssText = "width:360px;height:400px;flex:none";
+      list.innerHTML = Array.from({ length: 200 }, (_, index) => ScrollUI.buildReadingSubtitleItemHtml({
+        index, from: index, to: index + 1, content: "第" + index + "条字幕"
+      }, false)).join("");
+      root.querySelector(".biliscript-reading-script-panel").replaceChildren(list);
+      ScrollUI.calibrateReadingSubtitleItemEstimate(list);
+      const bottomGaps = () => {
+        const rail = list.nextElementSibling;
+        const thumb = getComputedStyle(rail, "::before");
+        return {
+          content: list.scrollHeight - list.clientHeight - list.scrollTop,
+          thumb: rail.clientHeight - parseFloat(thumb.height) - parseFloat(thumb.translate.split(" ")[1])
+        };
+      };
+    `);
+    await until("字幕滚动条就绪", "bar(list)?.track > 0");
+    await run("nextPaint()");
+    await run("list.scrollTo({ top: list.scrollHeight / 2, behavior: 'instant' }); nextPaint()");
+    await run("list.scrollTo({ top: list.scrollHeight, behavior: 'instant' }); nextPaint()");
+    await run("nextPaint()");
+    const gaps = await run("bottomGaps()");
+    check("滚到字幕末尾时滑块同步到底", Math.abs(gaps.content) <= 1 && Math.abs(gaps.thumb) <= 1, gaps);
     await run("dispose(); follow.destroy()");
     check("卸载恢复原生滚动", await run("!root.querySelector('.chat-turns, [data-biliscript-scrollarea], [data-biliscript-rail]')"));
   } finally {
