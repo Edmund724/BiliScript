@@ -172,7 +172,7 @@ class VideoSwitchTest {
         onNodeWithText("停止并切换").assertDoesNotExist()
     }
 
-    @Test fun generatingWithoutAssignedOperationDoesNotOpenConfirmationDialog() {
+    @Test fun generatingWithoutAssignedOperationAbortsSwitchWithoutDialog() {
         DesktopSession { yield() }.use { host ->
             val clip = runBlocking { host.reader.open() }
             val target = clip.copy(clipKey = "other")
@@ -181,6 +181,7 @@ class VideoSwitchTest {
                 lateinit var page: ReaderSessionState
                 lateinit var chat: ChatState
                 var opened: Video? = null
+                var switchReturned = false
                 var checkedDuringStart = false
                 setContent {
                     val scope = rememberCoroutineScope()
@@ -190,9 +191,11 @@ class VideoSwitchTest {
                                 track: Transcript, forceRefresh: Boolean, deep: Boolean, emit: (OverviewFrame) -> Unit
                             ): Overview? {
                                 assertTrue(chat.generating)
-                                assertNull(page.activeSessionTask())
+                                val active = page.activeSessionTask()
+                                assertTrue(active != null && active.identity == null)
                                 checkedDuringStart = true
                                 switch.open(page, VideoOpenMode.READER, { true }, { target }) { opened = it }
+                                switchReturned = true
                                 return null
                             }
                         }
@@ -208,7 +211,8 @@ class VideoSwitchTest {
                     SampleTheme { switch.Dialog() }
                 }
                 runOnIdle { chat.summarize() }
-                waitUntil(timeoutMillis = 15_000) { checkedDuringStart && opened === target && !chat.generating }
+                waitUntil(timeoutMillis = 15_000) { checkedDuringStart && switchReturned && !chat.generating }
+                assertNull(opened)
                 assertFalse(switch.confirming)
                 onNodeWithText("停止并切换").assertDoesNotExist()
             }

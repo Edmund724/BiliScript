@@ -134,7 +134,7 @@ internal class TrackPositionTracker(
 }
 
 internal interface ActiveSessionTask {
-    val identity: Any
+    val identity: Any?
     fun stop()
     suspend fun join()
 }
@@ -197,6 +197,7 @@ internal class SessionSwitchCoordinator(
         current: () -> Boolean,
         unavailable: Boolean
     ): Boolean {
+        if (initial.identity == null) return false
         val message = if (unavailable) "目标视频暂无可用字幕。切换会停止当前视频的任务。"
         else "当前视频的任务还在进行。切换会停止此任务。"
         val prompt = SwitchConfirmationPrompt(message)
