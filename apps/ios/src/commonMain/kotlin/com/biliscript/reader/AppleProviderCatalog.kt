@@ -136,10 +136,8 @@ internal suspend fun CoreReader.checkProvider(
             put("recognition", RecognitionSnapshot(model, references).workerConfig())
         }, """
             $INSTALL_RECOGNITION
-            try {
-                return JSON.stringify((await biliscriptCore.settings.listProviders("asr"))[0]);
-            } finally { await restoreRecognition(); }
-        """)
+            return JSON.stringify((await biliscriptCore.settings.listProviders("asr"))[0]);
+        """, WorkerSettings())
         val row = catalogJson.decodeFromString<ProviderItem>(result)
         require(row.id == model.providerId && row.baseUrl == model.baseUrl && row.type == model.recognitionType &&
             row.model == model.name && row.enabled == model.enabled && (row.hasSavedKey || row.type == "bcut-asr" || cleared))

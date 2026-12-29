@@ -47,25 +47,13 @@ internal class RecognitionSnapshot(
     }
 }
 
-// 一个 worker 内同时存在阅读配置和临时上传任务。调用方在 finally 中恢复先前的完整配置。
 internal const val INSTALL_RECOGNITION = """
     const recognition = input.recognition;
     const providerId = recognition.service?.id;
-    const previousConfig = await biliscriptCore.storage.get("local", "androidConfig");
-    async function restoreRecognition() {
-        if (previousConfig === undefined) await biliscriptCore.storage.remove("local", "androidConfig");
-        else await biliscriptCore.storage.set("local", "androidConfig", previousConfig);
-    }
-    try {
-        await biliscriptCore.storage.set("local", "androidConfig", { ...previousConfig, ai: [], asr: [] });
-        await biliscriptCore.settings.saveProviders("ai", recognition.ai);
-        await biliscriptCore.settings.saveProviders("asr", recognition.service ? [recognition.service] : []);
-        await biliscriptCore.settings.saveSettings({
-            activeAsrProviderId: providerId || "", asrLanguage: recognition.language,
-            asrSiliconFlowPaidConfirmed: recognition.paidConfirmed === true
-        });
-    } catch (error) {
-        await restoreRecognition();
-        throw error;
-    }
+    await biliscriptCore.settings.saveProviders("ai", recognition.ai);
+    await biliscriptCore.settings.saveProviders("asr", recognition.service ? [recognition.service] : []);
+    await biliscriptCore.settings.saveSettings({
+        activeAsrProviderId: providerId || "", asrLanguage: recognition.language,
+        asrSiliconFlowPaidConfirmed: recognition.paidConfirmed === true
+    });
 """

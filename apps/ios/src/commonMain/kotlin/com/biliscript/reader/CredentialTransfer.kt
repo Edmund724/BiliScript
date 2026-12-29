@@ -24,9 +24,10 @@ private fun ConfigurationSnapshot.baseline(rows: List<JsonObject>) = buildJsonOb
         putJsonArray(family.wireValue) {
             rows.filter { it.string("kind") == family.wireValue }.forEach item@ { row ->
                 val local = models(family).items.find { it.providerId == row.string("id") } ?: return@item
-                val incoming = row.getValue("apiKey")
+                val incoming = row["apiKey"]
                 val safe = local.configurationRow(family)
-                add(if (incoming.jsonPrimitive.content == local.apiKey) JsonObject(safe + ("apiKey" to incoming)) else safe)
+                val keep = row["baseUrl"] == safe["baseUrl"] && incoming?.jsonPrimitive?.content == local.apiKey
+                add(if (keep) JsonObject(safe + ("apiKey" to checkNotNull(incoming))) else safe)
             }
         }
     }
@@ -37,25 +38,21 @@ internal suspend fun CoreReader.previewCredentials(
 ): CredentialPreview {
     val rows = text.asObject().getValue("entries").jsonArray.map { it.jsonObject }
     val token = Uuid.random().toString()
+    val eligible = eligibleChatIds(rows.filter { it.string("kind") == "ai" })
+    val baseline = saved.baseline(rows)
     val result = evaluateWorker(buildJsonObject {
         put("text", text)
         put("token", token)
         put("expires", expiresAtMillis)
-        put("baseline", saved.baseline(rows))
     }, """
-        const {settings, storage} = biliscriptCore;
-        $ELIGIBLE_CHAT_ROWS
-        const incoming = JSON.parse(input.text).entries;
-        const ids = await chatIds(incoming.filter(row => row.kind === "ai"));
-        await storage.set("local", "androidConfig", input.baseline);
-        const preview = await settings.previewTransfer(input.token, input.text, input.expires);
-        return JSON.stringify(preview.filter(row => row.kind !== "ai" || ids.has(incoming[row.index].id)));
-    """)
+        return JSON.stringify(await biliscriptCore.settings.previewTransfer(input.token, input.text, input.expires));
+    """, WorkerSettings(baseline))
     val targets = Json.parseToJsonElement(result).jsonArray.mapNotNull { item ->
         val row = item.jsonObject
         val index = row.getValue("index").jsonPrimitive.int
         val incoming = rows[index]
         val kind = row.string("kind")
+        if (kind == "ai" && incoming.string("id") !in eligible) return@mapNotNull null
         val family = ProviderFamily.entries.singleOrNull { it.wireValue == kind } ?: return@mapNotNull null
         val protocol = incoming.string(if (family == ProviderFamily.AI) "protocol" else "type")
         val endpoint = row.string("baseUrl")
@@ -77,29 +74,24 @@ internal suspend fun CoreReader.confirmCredentials(
     saved: ConfigurationSnapshot, preview: CredentialPreview, selection: TransferStep.Review.Confirmation
 ): ConfigurationUpdate {
     val selected = selection.selected.map { preview.targets.getValue(it) }
-    val result = evaluateWorker(buildJsonObject {
+    val snapshot = WorkerSettings(saved.baseline(selected.map { target ->
+        buildJsonObject {
+            put("kind", target.family.wireValue)
+            put("id", target.id)
+        }
+    }))
+    evaluateWorker(buildJsonObject {
         put("token", preview.token)
         putJsonArray("selected") { selection.selected.forEach { add(it) } }
         putJsonArray("replacements") { selection.replacements.forEach { add(it) } }
-        putJsonArray("targets") {
-            selected.forEach { row ->
-                addJsonObject {
-                    put("kind", row.family.wireValue)
-                    put("id", row.id)
-                }
-            }
-        }
     }, """
-        const {settings, storage} = biliscriptCore;
-        await settings.confirmTransfer(input.token, input.selected, input.replacements);
-        const config = await storage.get("local", "androidConfig");
-        return JSON.stringify(input.targets.map(({kind,id}) => config[kind].find(item => item.id === id)));
-    """)
-    val rows = Json.parseToJsonElement(result).jsonArray
-    check(rows.size == selected.size)
-    val inputs = rows.mapIndexed { index, item ->
-        val target = selected[index]
-        val input = checkNotNull(item.jsonObject.toModelInput(saved.models(target.family), target.family, null, null))
+        await biliscriptCore.settings.confirmTransfer(input.token, input.selected, input.replacements);
+        return "";
+    """, snapshot)
+    val inputs = selected.map { target ->
+        val rows = snapshot.config.getValue(target.family.wireValue).jsonArray
+        val item = rows.single { it.jsonObject.string("id") == target.id }.jsonObject
+        val input = checkNotNull(item.toModelInput(saved.models(target.family), target.family, null, null))
         check(input.providerId == target.id && input.endpoint == target.entry.baseUrl && input.replacementKey.isNotEmpty())
         target.family to input
     }.groupBy({ it.first }, { it.second })

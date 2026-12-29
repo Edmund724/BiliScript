@@ -17,7 +17,7 @@ import {
   projectBridgeSubtitleEnvelope,
   writeFrameFiles
 } from "./formatting.mjs";
-import { validateBridgeVideoArg } from "./target-input.mjs";
+import { parseBiliBridgeTarget, validateBridgeVideoArg } from "./target-input.mjs";
 
 export class McpParamError extends Error {
   constructor(message) {
@@ -182,7 +182,48 @@ function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "
   };
 }
 
-function buildParamSchema(paramName, { surface, maxFrames }) {
+const partKeys = ["video", "scope", "mid", "listId", "page"];
+
+function parsePartArgs(args, search) {
+  const { scope = "video", mid, listId, video, page, keyword, titleKeyword } = args;
+  const options = { scope };
+  if (video !== undefined) {
+    const parsed = typeof video === "string" && parseBiliBridgeTarget(video);
+    if (!parsed?.ok || parsed.kind !== "ugc" || !["video", "season"].includes(scope) ||
+        mid !== undefined || listId !== undefined) {
+      throw new McpParamError("video 只接受 BV 号或 BV 视频链接，可选 scope 为 video 或 season，不能同时传 mid、listId");
+    }
+    options.bvid = parsed.bvid;
+  } else {
+    if (!["season", "series"].includes(scope) || typeof mid !== "string" || typeof listId !== "string" ||
+        !/^[1-9]\d*$/.test(mid) || !/^[1-9]\d*$/.test(listId)) {
+      throw new McpParamError("请传入 video，或使用 scope season/series 并提供正整数文本 mid 和 listId");
+    }
+    Object.assign(options, { mid, listId });
+  }
+  if (page !== undefined) {
+    if (!Number.isSafeInteger(page) || page < 1) throw new McpParamError("page 必须是正整数");
+    options.page = page;
+  }
+  if (search) {
+    if (typeof keyword !== "string" || !keyword.trim() || keyword.trim().length > 120) {
+      throw new McpParamError("keyword 必须是 1 到 120 字的字符串");
+    }
+    options.keyword = keyword.trim();
+    if (titleKeyword !== undefined) {
+      if (typeof titleKeyword !== "string") throw new McpParamError("titleKeyword 必须是字符串");
+      if (titleKeyword.trim()) options.titleKeyword = titleKeyword.trim();
+    }
+  }
+  return { options, daemonOptions: options };
+}
+
+function buildParamSchema(paramName, { surface, maxFrames, parts }) {
+  if (parts) {
+    if (paramName === "scope") return { type: "string", enum: ["video", "season", "series"] };
+    if (paramName === "page") return { type: "integer", minimum: 1 };
+    return { type: "string" };
+  }
   switch (paramName) {
     case "wait":
       return {
@@ -192,7 +233,7 @@ function buildParamSchema(paramName, { surface, maxFrames }) {
     case "video":
       return {
         type: "string",
-        description: "B 站 BV 号、av 号、番剧/课堂（完整链接或 bangumi:ep|ss<id>、cheese:ep|ss<id>）、含单集 bvid/oid 的 medialist 链接、YouTube 11 位 ID 或视频链接（裸 ep/ss 需带前缀消歧；不可与 tabId 同时传入；省略则取当前活动视频标签页）。"
+        description: "视频链接、BV、av、bangumi:ep|ss<id>、cheese:ep|ss<id>、带 bvid/oid 的 medialist 或 YouTube ID。与 tabId 互斥，默认当前页。"
       };
     case "tabId":
       return {
@@ -323,10 +364,11 @@ function projectDshSchemaNode(node) {
   return projected;
 }
 
-function buildObjectSchema(paramKeys, { surface, maxFrames, required }) {
+function buildObjectSchema({ command, paramKeys, required }, { surface, maxFrames }) {
   const properties = {};
+  const parts = command === "parts" || command === "search-parts";
   for (const paramName of paramKeys) {
-    properties[paramName] = buildParamSchema(paramName, { surface, maxFrames });
+    properties[paramName] = buildParamSchema(paramName, { surface, maxFrames, parts });
   }
   const schema = {
     type: "object",
@@ -603,6 +645,25 @@ const BRIDGE_TOOL_CATALOG = [
       }
       return { options, daemonOptions: options };
     }
+  },
+  {
+    name: "biliscript_parts",
+    command: "parts",
+    paramKeys: partKeys,
+    annotations: COLLECTIONS_MCP_ANNOTATIONS,
+    errorFallback: "获取全集目录失败",
+    description: "查 B 站目录和总时长。video 传 BV 或链接，默认全部分 P，scope=season 查合集。也可传 mid、listId 和 season 或 series 查合集或系列。",
+    parseArgs: args => parsePartArgs(args, false)
+  },
+  {
+    name: "biliscript_search_parts",
+    command: "search-parts",
+    paramKeys: [...partKeys, "keyword", "titleKeyword"],
+    required: ["keyword"],
+    annotations: COLLECTIONS_MCP_ANNOTATIONS,
+    errorFallback: "搜索全集字幕失败",
+    description: "按 keyword 搜 B 站全集字幕，返回原句和跳播链接。范围同 biliscript_parts，可用 titleKeyword 筛标题，按 nextPage 续读。",
+    parseArgs: args => parsePartArgs(args, true)
   }
 ].map((entry) => ({
   ...entry,
@@ -619,11 +680,7 @@ export function resolveBridgeToolName(command) {
 export const MCP_TOOLS = BRIDGE_TOOL_CATALOG.map((entry) => ({
   name: entry.name,
   description: resolveDescription(entry.description, { surface: "mcp", maxFrames: MAX_MCP_FRAMES }),
-  inputSchema: buildObjectSchema(entry.paramKeys, {
-    surface: "mcp",
-    maxFrames: MAX_MCP_FRAMES,
-    required: entry.required
-  }),
+  inputSchema: buildObjectSchema(entry, { surface: "mcp", maxFrames: MAX_MCP_FRAMES }),
   annotations: entry.annotations
 }));
 
@@ -631,11 +688,7 @@ export function buildDshToolSpecs({ maxFrames = MAX_MCP_FRAMES } = {}) {
   return BRIDGE_TOOL_CATALOG.map((entry) => ({
     name: entry.name,
     description: resolveDescription(entry.description, { surface: "dsh", maxFrames }),
-    parameters: buildObjectSchema(entry.paramKeys, {
-      surface: "dsh",
-      maxFrames,
-      required: entry.required
-    })
+    parameters: buildObjectSchema(entry, { surface: "dsh", maxFrames })
   }));
 }
 

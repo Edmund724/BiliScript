@@ -13,7 +13,6 @@ import {
   type AgentBridgePairingChallengeStep
 } from "./auth.js";
 import { createPublicBiliTransport } from "./public-transport.js";
-import { createAgentBridgeVideoService } from "./video-service.js";
 import { createAgentBridgeCommandRouter, type AgentBridgeCommandRouter } from "./command-router.js";
 import type {
   AgentBridgeHostCallOptions,
@@ -746,12 +745,9 @@ export function createAgentBridge({
         );
         commands = createAgentBridgeCommandRouter({
           transport,
-          videoService: createAgentBridgeVideoService({
-            transport,
-            readPublicTrack: (aid, cid, trackPath) => created.sendHostRequest("bili.publicJson", {
-              url: publicDmUrl(aid, cid),
-              trackPath
-            })
+          readPublicTrack: (aid, cid, trackPath) => created.sendHostRequest("bili.publicJson", {
+            url: publicDmUrl(aid, cid),
+            trackPath
           })
         });
       },

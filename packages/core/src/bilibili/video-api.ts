@@ -331,6 +331,7 @@ function buildUgcVideoMeta(
   const coverUrl = normalizeBiliCoverUrl(data.pic);
   const pubdate = Number(data.pubdate || 0);
   const pages = Array.isArray(data.pages) ? data.pages : [];
+  const seasonId = normalizePositiveId(asRecord(data.ugc_season)?.id) || normalizePositiveId(data.season_id);
   const upowerBlocked = isUpowerBlockedPayload(data);
   const resolvedBvid =
     parseBvid(data.bvid) ??
@@ -341,6 +342,7 @@ function buildUgcVideoMeta(
     aid: String(data.aid || ""),
     ...(resolvedBvid ? { bvid: resolvedBvid, storageBvid: resolvedBvid } : {}),
     contentKind: "ugc",
+    ...(seasonId ? { seasonId } : {}),
     title: String(data.title || ""),
     author: String(owner?.name || ""),
     ...(authorMid ? { authorMid } : {}),

@@ -76,12 +76,10 @@ class AppleRecognitionTest {
             try {
                 val result = reader.evaluateWorker(payload, """
                     $INSTALL_RECOGNITION
-                    try {
-                        const info = await biliscriptCore.prepareDictation();
-                        if (JSON.parse(info.key)[1] !== providerId) throw new Error("听写平台不符");
-                        return JSON.stringify(await biliscriptCore.settings.testProvider("asr", recognition.service));
-                    } finally { await restoreRecognition(); }
-                """).asObject()
+                    const info = await biliscriptCore.prepareDictation();
+                    if (JSON.parse(info.key)[1] !== providerId) throw new Error("听写平台不符");
+                    return JSON.stringify(await biliscriptCore.settings.testProvider("asr", recognition.service));
+                """, WorkerSettings()).asObject()
                 assertTrue(result.toString(), result.getValue("ok").jsonPrimitive.boolean)
                 assertTrue(network.idle)
                 assertTrue(network.responses.isEmpty())
@@ -224,22 +222,23 @@ class AppleRecognitionTest {
         val snapshot = RecognitionSnapshot(speech, language = "en", paidConfirmed = true)
         DesktopSession { yield() }.use { host ->
             val payload = buildJsonObject { put("recognition", snapshot.workerConfig()) }
-            val checks = host.reader.evaluateWorker(payload, """
+            host.reader.evaluateWorker(buildJsonObject {}, """
                 const original = {settings:{activeAsrProviderId:"prior"}, ai:[{id:"saved"}]};
                 await biliscriptCore.storage.set("local","androidConfig", original);
+                return "";
+            """)
+            val checks = host.reader.evaluateWorker(payload, """
                 $INSTALL_RECOGNITION
-                try {
-                    return JSON.stringify(await biliscriptCore.settings.getSettings());
-                } finally { await restoreRecognition(); }
-            """).asObject()
+                return JSON.stringify(await biliscriptCore.settings.getSettings());
+            """, WorkerSettings()).asObject()
             assertEquals("selected", checks.string("activeAsrProviderId"))
             assertTrue(checks.getValue("asrSiliconFlowPaidConfirmed").jsonPrimitive.boolean)
             assertEquals("en", checks.string("asrLanguage"))
             assertTrue(runCatching {
                 host.reader.evaluateWorker(payload, """
                     $INSTALL_RECOGNITION
-                    try { throw new Error("已取消"); } finally { await restoreRecognition(); }
-                """)
+                    throw new Error("已取消");
+                """, WorkerSettings())
             }.isFailure)
             val original = host.reader.evaluateWorker(buildJsonObject {}, """
                 return JSON.stringify(await biliscriptCore.storage.get("local", "androidConfig"));

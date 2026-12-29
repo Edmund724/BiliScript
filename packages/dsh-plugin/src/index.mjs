@@ -187,6 +187,10 @@ function buildCallTitle(toolName, args) {
     }
     case "biliscript_open":
       return `打开视频（${target}）`;
+    case "biliscript_parts":
+      return `读取全集目录（${args?.listId || target}）`;
+    case "biliscript_search_parts":
+      return `搜索全集字幕（${args?.keyword}）`;
     default:
       return toolName;
   }

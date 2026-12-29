@@ -101,10 +101,12 @@ class SpeechServiceTest {
         val task = SpeechService(SpeechSnapshot(saved), edit, key)
         return Network().run(task) { reader ->
             val result = task.settings(reader)
-            val memory = reader.evaluateWorker(empty, """
-                return JSON.stringify(await biliscriptCore.storage.get("local", "androidSpeech"));
+            val cleared = reader.evaluateWorker(empty, """
+                const { storage } = biliscriptCore;
+                return String((await storage.get("local", "androidSpeech")) === undefined &&
+                    (await storage.get("local", "androidConfig")) === undefined);
             """)
-            assertFalse(memory.contains("device-secret"))
+            assertEquals("true", cleared)
             assertFalse(result.view.toString().contains("device-secret"))
             result
         }
