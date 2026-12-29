@@ -306,7 +306,6 @@ internal fun HarmonySettingsDialog(
                 }
                 if (asrStore != null) {
                     put(SettingsSection.SUBTITLE_RECOGNITION) {
-                        val disclosure = remember(asrSnapshot) { asrSnapshot.disclosure() }
                         val asrLanguages = remember(currentCatalog) {
                             currentCatalog?.options?.asrLanguages?.takeIf { it.isNotEmpty() } ?: fallbackAsrLanguages
                         }
@@ -330,7 +329,7 @@ internal fun HarmonySettingsDialog(
                                     asrPresets = currentCatalog.editableAsrPresets,
                                     providerActions = providerActions,
                                     selectedProviderId = asrSnapshot.activeProviderId,
-                                    uploadNotice = "无可用字幕时，提问、请求总结、发送视频链接、复制或分享字幕会自动上传音频至所选服务，不新增逐次上传确认；转写与听写共用此配置。仅修改配置或切换平台不会上传音频。",
+                                    uploadNotice = "无字幕时按需上传音频到所选平台，转写与听写共用，可能产生费用。",
                                     onProviderChange = { nextId ->
                                         if (asrStore.setActiveProvider(nextId, snapshot)) {
                                             settingsError = null
@@ -345,14 +344,15 @@ internal fun HarmonySettingsDialog(
                                     }
                                 )
                             }
-                            HarmonyAsrDisclosureCard(
-                                snapshot = asrSnapshot,
-                                disclosure = disclosure,
-                                onConfirmSiliconFlowPaid = {
-                                    asrStore.setSiliconFlowPaidConfirmed(true)
-                                    onRefresh()
-                                }
-                            )
+                            if (asrSnapshot.requiresBillingConfirm) {
+                                HarmonyAsrBillingConfirmCard(
+                                    model = asrSnapshot.effectiveProvider?.model.orEmpty(),
+                                    onConfirmSiliconFlowPaid = {
+                                        asrStore.setSiliconFlowPaidConfirmed(true)
+                                        onRefresh()
+                                    }
+                                )
+                            }
                             settingsError?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = BiliScriptTheme.colors.danger)
                             }
@@ -392,61 +392,31 @@ internal fun HarmonySettingsDialog(
 }
 
 @Composable
-private fun HarmonyAsrDisclosureCard(
-    snapshot: HarmonyAsrSnapshot,
-    disclosure: HarmonyAsrDisclosure,
+private fun HarmonyAsrBillingConfirmCard(
+    model: String,
     onConfirmSiliconFlowPaid: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    SettingsGroupCard(title = "按需上传与费用说明") {
+    SettingsGroupCard(title = "按量计费确认") {
         Column(
-            modifier = Modifier.fillMaxWidth().testTag("settings_asr_disclosure"),
+            modifier = Modifier.fillMaxWidth().testTag("settings_asr_billing_confirm"),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             BiliStatusDot(
-                label = when {
-                    !snapshot.hasUsableService -> "未配置可用的语音识别服务"
-                    snapshot.requiresBillingConfirm -> "硅基流动付费模型已触发计费限制，等待确认"
-                    else -> "语音转写与听写已共用 ${snapshot.effectiveProvider?.name ?: ""}"
-                },
-                tone = when {
-                    !snapshot.hasUsableService -> BiliStatusTone.WARN
-                    snapshot.requiresBillingConfirm -> BiliStatusTone.WARN
-                    else -> BiliStatusTone.SUCCESS
-                }
+                label = "当前模型已按量计费，确认后允许自动转写",
+                tone = BiliStatusTone.WARN
             )
             Text(
-                text = disclosure.usageScene,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
-            )
-            Text(
-                text = disclosure.receiverSummary,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textPrimary,
-                modifier = Modifier.testTag("settings_asr_receiver")
-            )
-            Text(
-                text = disclosure.billingSummary,
+                text = "硅基流动 $model 按量计费（¥0.000168/秒），也可改选免费的 $SILICONFLOW_SENSEVOICE_MODEL_ID。",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary,
                 modifier = Modifier.testTag("settings_asr_billing")
             )
-            disclosure.setupGuidance?.let { guide ->
-                Text(
-                    text = guide,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.warn,
-                    modifier = Modifier.testTag("settings_asr_setup_guide")
-                )
-            }
-            if (snapshot.requiresBillingConfirm) {
-                BiliSecondaryButton(
-                    text = "确认使用硅基流动按量计费",
-                    onClick = onConfirmSiliconFlowPaid,
-                    modifier = Modifier.fillMaxWidth().testTag("settings_asr_confirm_siliconflow_paid")
-                )
-            }
+            BiliSecondaryButton(
+                text = "确认使用硅基流动按量计费",
+                onClick = onConfirmSiliconFlowPaid,
+                modifier = Modifier.fillMaxWidth().testTag("settings_asr_confirm_siliconflow_paid")
+            )
         }
     }
 }
@@ -711,7 +681,7 @@ private fun HarmonyAsrEditorDialog(
                     }
                 },
                 extraFields = {
-                    SettingsGroupCard(title = "识别语种与按需上传") {
+                    SettingsGroupCard(title = "识别语种") {
                         SettingsSegmentedField(
                             title = "语音识别语种",
                             selected = language,
@@ -719,12 +689,6 @@ private fun HarmonyAsrEditorDialog(
                             options = filteredOptions.asrLanguages.map { BiliSegmentOption(it.value, it.label) },
                             enabled = !saving,
                             testTag = "editor_asr_language_segment"
-                        )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
-                        Text(
-                            text = "保存或切换配置不会上传音频；仅在无字幕且执行提问、总结、复制或分享字幕，以及使用听写时按需上传至所选服务。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = BiliScriptTheme.colors.textSecondary
                         )
                     }
                     if (existing != null) {

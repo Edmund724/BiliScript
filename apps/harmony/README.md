@@ -109,7 +109,7 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 
 ### 语音识别服务配置
 
-[HarmonyAsrStore](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyAsrStore.kt) 在 `harmony-settings.db` 中使用独立 `asr_providers` 表与独立 AssetStoreKit 命名空间保存语音识别平台、默认平台选择、识别语种与特定平台计费确认状态。设置页展示使用场景、当前接收服务域名与费用说明，语音转写与听写共用同一份服务配置；无有效服务时提供直达设置的引导入口。默认平台的自动选择与视频转写触发时机分开处理，沿用硅基流动 XingChenAGI 按量计费限制，不新增逐次上传确认。
+[HarmonyAsrStore](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyAsrStore.kt) 在 `harmony-settings.db` 中使用独立 `asr_providers` 表与独立 AssetStoreKit 命名空间保存语音识别平台、默认平台选择、识别语种与特定平台计费确认状态。设置页保留单句按需上传说明，仅在选中硅基流动 XingChenAGI 付费模型且未确认时展示计费确认卡片；语音转写与听写共用同一份服务配置。默认平台的自动选择与视频转写触发时机分开处理，不新增逐次上传确认。
 
 `pnpm test:harmony` 使用独立的 `asr-replay.db` 与 [零上传守卫端点](replay/asr-guard-server.mjs) 执行两次冷启动（`--ps asr seed` 与 `--ps asr verify`），在配置、编辑、切换、禁用、删除和重启全过程中核验音轨请求与识别请求均为零，并校验计费限制、自动回落、无有效服务引导与费用说明。
 
