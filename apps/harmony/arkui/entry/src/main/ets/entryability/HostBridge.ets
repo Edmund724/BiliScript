@@ -1,6 +1,6 @@
 import { common, Want } from '@kit.AbilityKit'
 import { uniformTypeDescriptor as utd } from '@kit.ArkData'
-import { BusinessError, pasteboard } from '@kit.BasicServicesKit'
+import { BusinessError, deviceInfo, pasteboard } from '@kit.BasicServicesKit'
 import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
 import { systemShare } from '@kit.ShareKit'
@@ -52,37 +52,39 @@ async function showSystemShare(
   previewMode: systemShare.SharePreviewMode
 ): Promise<HostActionResponse> {
   const controller = new systemShare.ShareController(data)
-  return await new Promise<HostActionResponse>((resolve) => {
-    let settled = false
-    const onDismiss = (): void => {
-      finish({ ok: true, cancelled: true })
+  let onDismiss: () => void = (): void => {}
+  const dismissed = new Promise<void>((resolve) => {
+    onDismiss = (): void => resolve()
+  })
+  let completed = false
+  const onCompleted = (): void => {
+    completed = true
+  }
+  try {
+    controller.on('dismiss', onDismiss)
+    if (deviceInfo.sdkApiVersion >= 18) {
+      controller.on('shareCompleted', onCompleted)
     }
-    const finish = (response: HostActionResponse): void => {
-      if (settled) {
-        return
-      }
-      settled = true
-      try {
-        controller.off('dismiss', onDismiss)
-      } catch {
-        // 忽略重复解绑
-      }
-      resolve(response)
-    }
-    try {
-      controller.on('dismiss', onDismiss)
-    } catch {
-      // 某些系统版本可能不支持 dismiss 监听，交由 show 结束兜底
-    }
-    controller.show(context, {
+    await controller.show(context, {
       selectionMode: systemShare.SelectionMode.SINGLE,
       previewMode
-    }).then(() => {
-      // 面板已拉起；等待 dismiss 回调确保临时文件在分享结束后再清理。
-    }).catch((err: BusinessError) => {
-      finish({ ok: false, error: `系统分享不可用 (${err.code})` })
     })
-  })
+    hilog.info(0, 'BiliScript', 'Share panel shown')
+    await dismissed
+    // API 17 只能获知面板已关闭。
+    return { ok: true, cancelled: deviceInfo.sdkApiVersion >= 18 && !completed }
+  } catch (error) {
+    return { ok: false, error: `系统分享不可用 (${(error as BusinessError).code})` }
+  } finally {
+    try {
+      controller.off('dismiss', onDismiss)
+      if (deviceInfo.sdkApiVersion >= 18) {
+        controller.off('shareCompleted', onCompleted)
+      }
+    } catch {
+      hilog.warn(0, 'BiliScript', '解除系统分享监听失败')
+    }
+  }
 }
 
 async function shareText(context: common.UIAbilityContext, text: string, title: string): Promise<HostActionResponse> {
