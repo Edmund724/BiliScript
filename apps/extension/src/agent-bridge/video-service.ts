@@ -149,6 +149,7 @@ function isLocalhostBaseUrl(baseUrl: unknown): boolean {
 
 export interface AgentBridgeVideoServiceDeps {
   transport?: JsonTransport;
+  readPublicTrack?: (aid: string, cid: string, trackPath: string) => Promise<unknown>;
   getAsrRuntime?: () => Promise<AsrRuntime>;
   transcribe?: (
     bvid: string,
@@ -425,6 +426,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     const { bvid, cid, site } = resolved.ref;
     const { duration } = resolved.video;
     const bundle = await fetchSubtitleBundle(transport, resolved.subtitleBundleParams);
+    const readPublicTrack = deps.readPublicTrack;
     const loaded = await loadPreferredNativeSubtitle({
       site,
       tracks: bundle.tracks,
@@ -432,7 +434,9 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       cid,
       videoDuration: duration,
       isPreview: resolved.isPreview,
-      transport
+      transport: readPublicTrack && bundle.tracks[0]?.source === "dm-view"
+        ? url => readPublicTrack(resolved.video.aid, cid, new URL(url).pathname)
+        : transport
     });
     if (!loaded) {
       const accessBlocker = resolveBiliSubtitleAccessBlocker(resolved.meta, bundle);
