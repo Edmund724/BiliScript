@@ -17,7 +17,9 @@ internal data class ResponseHead(
     val status: Int,
     val type: String?,
     val location: String?,
-    val setCookies: List<String> = emptyList()
+    val setCookies: List<String> = emptyList(),
+    val contentRange: String? = null,
+    val contentLength: Long? = null
 )
 
 // 状态码回调从 API 21 提供，旧系统仍可启动离线阅读器。
@@ -48,8 +50,12 @@ private fun CPointer<Rcp_Headers>?.headerValues(name: String): List<String> {
 private data class ParsedResponseHeaders(
     val contentType: String?,
     val location: String?,
-    val setCookies: List<String>
+    val setCookies: List<String>,
+    val contentRange: String?,
+    val contentLength: Long?
 )
+
+internal val replayRequestGuard = kotlinx.coroutines.flow.MutableStateFlow<((String) -> Unit)?>(null)
 
 internal class RcpCall {
     val head = CompletableDeferred<ResponseHead>()
@@ -73,6 +79,7 @@ internal class RcpCall {
         body: ByteArray?,
         timeout: UInt
     ) {
+        replayRequestGuard.value?.invoke(url)
         job = scope.launch {
             try {
                 transfer(url, method, headers, body, timeout)
@@ -103,7 +110,9 @@ internal class RcpCall {
             ParsedResponseHeaders(
                 contentType = raw.header("Content-Type"),
                 location = raw.header("Location"),
-                setCookies = raw.headerValues("Set-Cookie")
+                setCookies = raw.headerValues("Set-Cookie"),
+                contentRange = raw.header("Content-Range"),
+                contentLength = raw.header("Content-Length")?.toLongOrNull()
             )
         )
     }
@@ -200,7 +209,9 @@ internal class RcpCall {
         check(submitted == 0u) { "RCP submit $submitted" }
         try {
             val parsed = headers.await()
-            head.complete(ResponseHead(status.await(), parsed.contentType, parsed.location, parsed.setCookies))
+            head.complete(ResponseHead(
+                status.await(), parsed.contentType, parsed.location, parsed.setCookies, parsed.contentRange, parsed.contentLength
+            ))
             val error = finished.await()
             check(error == 0u) { "RCP $error" }
         } finally {
