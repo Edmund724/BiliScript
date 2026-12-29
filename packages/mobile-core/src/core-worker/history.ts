@@ -10,38 +10,52 @@ import {
   type OrdinaryConversation,
   toConversationSummaryItem
 } from "@biliscript/core/ai/conversation-types";
-import type { StoragePort } from "@biliscript/core/ports/storage";
 import { isConversationId, type ConversationId } from "@biliscript/core/shared/brand";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { isRecord } from "@biliscript/core/shared/record";
 import type { ReaderTask } from "./host-contracts";
-import { finishTask, pendingTask, persistConversation, stageTask } from "./storage";
+import { finishTask, pendingTask, stageTask } from "./storage";
 
 export const GENERAL_CHAT_CONTEXT_KEY = "general";
-const conversationFamily = "androidConversation:";
-export const conversationPrefix = (clipKey: string) => `${conversationFamily}${clipKey}:`;
 
-export function createHistory(storage: StoragePort) {
+declare const __bsStorage: {
+  readConversation(clip: string, id: ConversationId, summaryOnly: boolean): string | null;
+  listConversations(clip: string | null, search: boolean): string;
+  patchConversationSummary(clip: string, id: ConversationId, patch: string): string;
+  saveConversation(clip: string, data: string, taskClip: string | null): string;
+  deleteConversation(clip: string, id: ConversationId): string;
+};
+
+function validateId(id: ConversationId) {
+  if (!isConversationId(id)) throw new Error("请选择有效的对话。");
+}
+
+function rows<T>(json: string): T[] {
+  if (!json.startsWith("[")) throw new Error(json);
+  return JSON.parse(json);
+}
+
+function savedConversation(clipKey: string, id: ConversationId, summaryOnly = false): OrdinaryConversation | undefined {
+  validateId(id);
+  const data = __bsStorage.readConversation(clipKey, id, summaryOnly);
+  if (data == null) return;
+  if (!data.startsWith("{")) throw new Error(data);
+  return JSON.parse(data);
+}
+
+export function createHistory() {
   type Generation = { conversation?: OrdinaryConversation };
-
-  function conversationKey(clipKey: string, id: ConversationId) {
-    if (!isConversationId(id)) throw new Error("请选择有效的对话。");
-    return conversationPrefix(clipKey) + id;
-  }
 
   async function loadConversation(clipKey: string, id: ConversationId) {
     const inflight = pendingTask<Generation>("chat", clipKey)?.conversation;
     if (inflight?.id === id) return inflight;
-    const value = await storage.get("user-asset", conversationKey(clipKey, id));
-    return (value as OrdinaryConversation | undefined) ?? null;
+    return savedConversation(clipKey, id) ?? null;
   }
 
   async function conversationSummaries(clipKey: string | null, keyword: string) {
-    const keys = await storage.listKeys("user-asset", clipKey === null ? conversationFamily : conversationPrefix(clipKey));
     const query = keyword.trim();
     const summaries: (ChatConversationSummaryItem & { excerpt?: string })[] = [];
-    for (const key of keys) {
-      const record = await storage.get("user-asset", key);
+    for (const record of rows<unknown>(__bsStorage.listConversations(clipKey, !!query))) {
       if (!isRecord(record)) continue;
       const summary = toConversationSummaryItem(record);
       if (summary?.kind !== "chat" || (clipKey !== null && summary.contextKey !== clipKey)) continue;
@@ -66,41 +80,38 @@ export function createHistory(storage: StoragePort) {
   }
 
   async function patchSummaryAnchor(clipKey: string, id: ConversationId, anchor: ConversationSummaryAnchor) {
-    const key = conversationKey(clipKey, id);
-    const current = pendingTask<Generation>("chat", clipKey)?.conversation;
-    if (current?.id === id && isSummaryAnchorValidForMessages(current.messages, anchor) &&
-        (!isSummaryAnchorValidForMessages(current.messages, current.summaryAnchor) ||
-          current.summaryAnchor.coveredMessageCount < anchor.coveredMessageCount)) {
-      current.summaryAnchor = anchor;
-      stageTask("chat", clipKey, { conversation: current });
+    function target(row: OrdinaryConversation | undefined) {
+      if (row?.id !== id || !isSummaryAnchorValidForMessages(row.messages, anchor)) return;
+      if (isSummaryAnchorValidForMessages(row.messages, row.summaryAnchor) &&
+          row.summaryAnchor.coveredMessageCount >= anchor.coveredMessageCount) return;
+      return { updatedAt: row.updatedAt, count: row.messages.length, summaryAnchor: row.summaryAnchor };
     }
-    const row = await storage.get("user-asset", key) as OrdinaryConversation | undefined;
-    if (!row || !isSummaryAnchorValidForMessages(row.messages, anchor)) return false;
-    if (isSummaryAnchorValidForMessages(row.messages, row.summaryAnchor) &&
-        row.summaryAnchor.coveredMessageCount >= anchor.coveredMessageCount) return false;
-    await storage.set("user-asset", key, { ...row, summaryAnchor: anchor });
-    return true;
+    const saved = target(savedConversation(clipKey, id));
+    const active = target(pendingTask<Generation>("chat", clipKey)?.conversation);
+    if (!saved && !active) return false;
+    const patch = JSON.stringify({ anchor, saved, active });
+    return rows<boolean>(__bsStorage.patchConversationSummary(clipKey, id, patch))[0];
   }
 
-  async function saveConversation(clipKey: string, value: OrdinaryConversation) {
+  async function saveConversation(clipKey: string, value: OrdinaryConversation, taskClip: string | null = null) {
     if (value.kind !== "chat" || value.contextKey !== clipKey || !Array.isArray(value.messages)) {
       throw new Error("对话与当前视频不匹配，请重新打开视频。");
     }
     const danmakuDigest = compactDanmakuDigest(value.danmakuDigest);
     const { danmakuDigest: _dropped, summaryAnchor, ...base } = value;
-    const key = conversationKey(clipKey, value.id);
-    const previous = await storage.get("user-asset", key) as OrdinaryConversation | undefined;
+    const previous = savedConversation(clipKey, value.id, true);
     const validAnchor = summaryForWrite(value.messages, summaryAnchor, previous);
-    return persistConversation(key, {
+    const data = JSON.stringify({
       ...base,
       ...(validAnchor ? { summaryAnchor: validAnchor } : {}),
       ...(danmakuDigest ? { danmakuDigest } : {})
     });
+    return rows<string>(__bsStorage.saveConversation(clipKey, data, taskClip));
   }
 
   async function deleteConversation(clipKey: string, id: ConversationId) {
-    await storage.remove("user-asset", conversationKey(clipKey, id));
-    if (pendingTask<Generation>("chat", clipKey)?.conversation?.id === id) stageTask("chat", clipKey, {});
+    validateId(id);
+    rows(__bsStorage.deleteConversation(clipKey, id));
   }
 
   async function begin(task: Extract<ReaderTask, { kind: "chat" }>, clip: AiContext) {
@@ -155,17 +166,18 @@ export function createHistory(storage: StoragePort) {
     result: ChatSessionMessage | ChatSessionMessage[] | null,
     transcriptMode?: ChatTranscriptMode,
     danmakuDigest?: unknown,
-    onPruned?: (keys: string[]) => void
+    onPruned?: (ids: string[]) => void
   ) {
     const job = pendingTask<Generation>(kind, clipKey);
     if (!job && result === null) return false;
     if (!job) throw new Error("生成任务已失效，请重试。");
     try {
+      if (!job.conversation) return null;
       if (!result) return false;
       const appendedMessages = Array.isArray(result)
         ? result.filter((item): item is ChatSessionMessage => Boolean(item && typeof item === "object" && "role" in item))
         : ("role" in result ? [result] : null);
-      if (job.conversation && appendedMessages && appendedMessages.length > 0) {
+      if (appendedMessages && appendedMessages.length > 0) {
         const conversation = job.conversation;
         const turnDanmaku = conversation.isVideoContext ? compactDanmakuDigest(danmakuDigest) : null;
         const nextDanmaku = conversation.isVideoContext
@@ -178,7 +190,7 @@ export function createHistory(storage: StoragePort) {
           ...(nextDanmaku ? { danmakuDigest: nextDanmaku } : {}),
           messages,
           updatedAt: Date.now()
-        });
+        }, clipKey);
         onPruned?.(removed);
         return canCompactHistory(messages, conversation.summaryAnchor);
       }
