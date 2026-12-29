@@ -38,7 +38,7 @@ internal fun MobileStorage.installArtifacts(host: JsFunctions) = with(host) {
         val key = args[2] as String
         serialized {
             if (family !in artifactFamilies || !key.startsWith(family) ||
-                metadata().none { it.key == key && it.family == family && it.clipKey == args[1] }) null
+                !matchesArtifact(key, family, args[1] as String)) null
             else cached(key)
         }
     }

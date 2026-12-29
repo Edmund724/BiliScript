@@ -44,7 +44,10 @@ internal abstract class MobileStorage {
         val video = key.substringBefore('?')
         return all().filter { it.substringBefore('?') == video }
     }
+
     internal abstract fun metadata(): List<CacheMetadata>
+    internal open fun matchesArtifact(key: String, family: String, clip: String) =
+        metadata().any { it.key == key && it.family == family && it.clipKey == clip }
     internal abstract fun touch(key: String, nowMs: Long)
     abstract fun getCacheTotalBytes(): Long
 
