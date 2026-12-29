@@ -19,7 +19,8 @@ internal data class ResponseHead(
     val location: String?,
     val setCookies: List<String> = emptyList(),
     val contentRange: String? = null,
-    val contentLength: Long? = null
+    val contentLength: Long? = null,
+    val etag: String? = null
 )
 
 // 状态码回调从 API 21 提供，旧系统仍可启动离线阅读器。
@@ -52,7 +53,8 @@ private data class ParsedResponseHeaders(
     val location: String?,
     val setCookies: List<String>,
     val contentRange: String?,
-    val contentLength: Long?
+    val contentLength: Long?,
+    val etag: String?
 )
 
 internal val replayRequestGuard = kotlinx.coroutines.flow.MutableStateFlow<((String) -> Unit)?>(null)
@@ -112,7 +114,8 @@ internal class RcpCall {
                 location = raw.header("Location"),
                 setCookies = raw.headerValues("Set-Cookie"),
                 contentRange = raw.header("Content-Range"),
-                contentLength = raw.header("Content-Length")?.toLongOrNull()
+                contentLength = raw.header("Content-Length")?.toLongOrNull(),
+                etag = raw.header("ETag")
             )
         )
     }
@@ -210,7 +213,8 @@ internal class RcpCall {
         try {
             val parsed = headers.await()
             head.complete(ResponseHead(
-                status.await(), parsed.contentType, parsed.location, parsed.setCookies, parsed.contentRange, parsed.contentLength
+                status.await(), parsed.contentType, parsed.location, parsed.setCookies, parsed.contentRange, parsed.contentLength,
+                parsed.etag
             ))
             val error = finished.await()
             check(error == 0u) { "RCP $error" }
