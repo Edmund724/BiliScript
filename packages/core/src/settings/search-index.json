@@ -1012,7 +1012,25 @@
     {
       "id": "shortcuts.generateOverview",
       "title": "展开并生成视频概览",
-      "aliases": ["快捷键", "生成概览", "视频概览"],
+      "aliases": ["快捷键", "生成概览", "视频概览", "浏览器快捷键"],
+      "path": ["快捷键", "全局入口"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.togglePlayerSubtitles",
+      "title": "开启或关闭播放器字幕",
+      "aliases": ["快捷键", "开字幕", "关字幕", "字幕开关", "双语字幕", "YouTube字幕", "浏览器快捷键"],
+      "path": ["快捷键", "全局入口"],
+      "platforms": {
+        "extension": { "view": "shortcuts" }
+      }
+    },
+    {
+      "id": "shortcuts.openGeneralChat",
+      "title": "打开通用对话",
+      "aliases": ["快捷键", "通用对话", "全站对话", "浏览器快捷键"],
       "path": ["快捷键", "全局入口"],
       "platforms": {
         "extension": { "view": "shortcuts" }

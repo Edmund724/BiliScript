@@ -14,7 +14,12 @@ import { installSidePanelChunkLoader } from "../../apps/extension/src/side-panel
 import { mountSidePanelHost } from "../../apps/extension/src/side-panel/host-bootstrap.js";
 import { createGeneralPanel } from "../../apps/extension/src/core/general-panel.js";
 import { listenGeneralPanel } from "../../apps/extension/src/shared/general-panel-client.js";
-import { GENERAL_PANEL_PATH, GENERAL_INTENT_READY } from "../../apps/extension/src/shared/general-panel.js";
+import {
+  GENERAL_PANEL_CLOSE,
+  GENERAL_PANEL_PATH,
+  GENERAL_PANEL_PORT,
+  GENERAL_INTENT_READY
+} from "../../apps/extension/src/shared/general-panel.js";
 
 const BILI_VIDEO_A = "https://www.bilibili.com/video/BV1xx411c7mD/";
 const BILI_VIDEO_B = "https://www.bilibili.com/video/BV1yy411c7mD/?p=2";
@@ -934,6 +939,32 @@ describe("通用对话入口", () => {
     await vi.waitFor(() => expect(onIntent).toHaveBeenCalledTimes(2));
     expect(onIntent).toHaveBeenLastCalledWith({ tabId: 42, explicit: true });
     dispose();
+  });
+
+  it("非视频页下全局快捷键可直接关闭已打开的通用对话侧边栏或残留视频侧边栏", async () => {
+    const { panel, controller } = setupGeneralPanel();
+    await controller.initialize();
+
+    const generalPort = createFakePort(GENERAL_PANEL_PORT);
+    generalPort.port.sender = {
+      id: "biliscript",
+      url: "chrome-extension://biliscript/side-panel.html?general=1"
+    };
+    expect(panel.attach(generalPort.port)).toBe(true);
+    generalPort.emitMessage({ windowId: 5, tabId: 41 });
+
+    expect(panel.closeOpenSync(9)).toBe(false);
+    expect(panel.closeOpenSync(5)).toBe(true);
+    expect(generalPort.posted).toContainEqual({ type: GENERAL_PANEL_CLOSE });
+
+    generalPort.emitDisconnect();
+    expect(panel.closeOpenSync(5)).toBe(false);
+
+    const openPort = createFakePort();
+    controller.attachPort(openPort.port);
+    openPort.emitMessage({ type: "side-panel-hello", tabId: 77 });
+    expect(controller.handleCommand("toggle-reader", { id: 77, url: BILI_HOME })).toBe("handled");
+    expect(openPort.posted).toContainEqual({ type: "side-panel-close", reason: "toggle" });
   });
 
   it("浏览器直接打开时读取当前标签，不接收其他窗口的引用", async () => {

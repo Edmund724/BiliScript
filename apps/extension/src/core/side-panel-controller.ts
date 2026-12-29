@@ -1,6 +1,5 @@
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { DEFAULT_SHORTCUTS } from "@biliscript/core/shared/shortcut-defaults";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
 import { safePostMessage } from "../shared/messaging.js";
 import { GENERAL_PANEL_PATH, GENERAL_TAB_PATH } from "../shared/general-panel.js";
@@ -39,7 +38,6 @@ export interface SidePanelTabRef {
 export interface SidePanelSettingsSnapshot {
   generalChatMode?: GeneralChatMode;
   readerSplitLayout?: boolean;
-  shortcuts?: Partial<Record<"toggleReader" | "generateOverview", string>>;
 }
 
 export interface SidePanelControllerDeps {
@@ -75,9 +73,6 @@ export interface SidePanelController {
   isModeEnabled(): boolean;
   isPanelOpen(tabId: number): boolean;
   setModeEnabled(enabled: boolean): void;
-  updateShortcutOverrides(
-    shortcuts: Partial<Record<"toggleReader" | "generateOverview", string>> | undefined
-  ): void;
   reconcileAllTabs(): Promise<void>;
   handleTabUpdated(
     tabId: number,
@@ -89,6 +84,7 @@ export interface SidePanelController {
   setGeneralChatMode(mode: GeneralChatMode): void;
   isGeneralChatEnabled(): boolean;
   openGeneral(tabId: number, windowId: number, fromPage: boolean): Promise<void>;
+  closeOnGesture(): boolean;
   handleActionClick(tab: SidePanelTabRef): boolean;
   handleCommand(command: string, commandTab?: SidePanelTabRef): SidePanelCommandResult;
   handleOpenRequest(
@@ -120,10 +116,10 @@ export interface SidePanelController {
 }
 
 const COMMAND_ACTION_MAP: Readonly<
-  Record<string, { commandKind: "toggle" | "overview"; actionKey: "toggleReader" | "generateOverview" }>
+  Record<string, { commandKind: "toggle" | "overview" }>
 > = {
-  "toggle-reader": { commandKind: "toggle", actionKey: "toggleReader" },
-  "generate-overview": { commandKind: "overview", actionKey: "generateOverview" }
+  "toggle-reader": { commandKind: "toggle" },
+  "generate-overview": { commandKind: "overview" }
 };
 
 function isPositiveTabId(value: unknown): value is number {
@@ -196,7 +192,6 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
   let modeMutationSeq = 0;
   let modeReadyPromise: Promise<void> | null = null;
   let initPromise: Promise<void> | null = null;
-  let shortcutOverrides: Partial<Record<"toggleReader" | "generateOverview", string>> = {};
 
   const openPanelPorts = new Map<number, chrome.runtime.Port>();
   const openPanelWindowIds = new Map<number, number>();
@@ -445,7 +440,6 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
           if (modeMutationSeq === seqBeforeRead) {
             sidePanelModeEnabled = settings.readerSplitLayout === true;
           }
-          shortcutOverrides = settings.shortcuts ? { ...settings.shortcuts } : {};
         }
       } catch (error) {
         warn("[BILISCRIPT] sidePanel readSettings failed", error);
@@ -496,12 +490,6 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     if (changed) {
       void reconcileAllTabs();
     }
-  }
-
-  function updateShortcutOverrides(
-    shortcuts: Partial<Record<"toggleReader" | "generateOverview", string>> | undefined
-  ): void {
-    shortcutOverrides = shortcuts ? { ...shortcuts } : {};
   }
 
   function handleTabUpdated(
@@ -574,6 +562,15 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     sendTabStateNotification(tabId, false);
   }
 
+  function closeOnGesture(): boolean {
+    const api = getApi();
+    if (!api?.closeOnGesture) {
+      return false;
+    }
+    void api.closeOnGesture().catch((error) => warn("[BILISCRIPT] sidebarAction.close failed", error));
+    return true;
+  }
+
   function closeFromBrowserAction(api: SidePanelApiAdapter, port: chrome.runtime.Port): void {
     if (api.closeOnGesture) {
       void api.closeOnGesture().catch((error) => warn("[BILISCRIPT] sidebarAction.close failed", error));
@@ -631,18 +628,11 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
 
   function evaluateAndExecuteCommand(
     api: SidePanelApiAdapter,
-    spec: { commandKind: "toggle" | "overview"; actionKey: "toggleReader" | "generateOverview" },
+    spec: { commandKind: "toggle" | "overview" },
     tabId: number,
     tabUrl: string | undefined
   ): SidePanelCommandResult {
     if (!sidePanelModeEnabled) {
-      return "fallback";
-    }
-    const configured = shortcutOverrides[spec.actionKey];
-    if (configured === "") {
-      return "ignored";
-    }
-    if (configured && configured !== DEFAULT_SHORTCUTS[spec.actionKey]) {
       return "fallback";
     }
 
@@ -675,7 +665,17 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       return "fallback";
     }
     const tabId = commandTab?.id;
-    if (!commandTab || !isPositiveTabId(tabId) || !isSupportedPage(commandTab.url)) {
+    if (!commandTab || !isPositiveTabId(tabId)) {
+      return "fallback";
+    }
+    if (!isSupportedPage(commandTab.url)) {
+      if (spec.commandKind === "toggle") {
+        const openPort = openPanelPorts.get(tabId);
+        if (openPort) {
+          closeFromBrowserAction(api, openPort);
+          return "handled";
+        }
+      }
       return "fallback";
     }
     const pendingMode = !modeInitialized ? (modeReadyPromise ?? initPromise) : null;
@@ -1006,7 +1006,6 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     isModeEnabled: () => sidePanelModeEnabled,
     isPanelOpen: (tabId: number) => openPanelPorts.has(tabId),
     setModeEnabled,
-    updateShortcutOverrides,
     reconcileAllTabs,
     handleTabUpdated,
     handleTabRemoved,
@@ -1014,6 +1013,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     setGeneralChatMode,
     isGeneralChatEnabled: () => generalChatMode !== "off",
     openGeneral,
+    closeOnGesture,
     handleActionClick,
     handleCommand,
     handleOpenRequest,

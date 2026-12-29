@@ -1,5 +1,5 @@
 import { listenGeneralPanel } from "../shared/general-panel-client.js";
-import { GENERAL_PANEL_PORT } from "../shared/general-panel.js";
+import { GENERAL_PANEL_CLOSE, GENERAL_PANEL_PORT } from "../shared/general-panel.js";
 import { GENERAL_SESSIONS, resolveGeneralSession, setGeneralPages } from "./registry.js";
 import type { GeneralChatView } from "./panel-link.js";
 import type { GeneralPage } from "./pages.js";
@@ -26,6 +26,11 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     if (!tabId || !chrome.runtime.id) return;
     if (!connection) {
       connection = chrome.runtime.connect({ name: GENERAL_PANEL_PORT });
+      connection.onMessage.addListener((message: unknown) => {
+        if (message && typeof message === "object" && Reflect.get(message, "type") === GENERAL_PANEL_CLOSE) {
+          window.close();
+        }
+      });
       connection.onDisconnect.addListener(() => {
         void chrome.runtime.lastError;
         connection = undefined;
@@ -123,11 +128,24 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
   const dispose = listenGeneralPanel(windowId, intent => {
     void show(boundTabId || intent.tabId, intent.selectionText, intent.conversationId).catch(showError);
   });
+  const onRuntimeCloseMessage = (
+    message: unknown,
+    sender: chrome.runtime.MessageSender
+  ): void => {
+    if (sender.id && chrome.runtime.id && sender.id !== chrome.runtime.id) return;
+    if (!message || typeof message !== "object") return;
+    if (Reflect.get(message, "type") !== GENERAL_PANEL_CLOSE) return;
+    const targetWindowId = Reflect.get(message, "windowId");
+    if (typeof targetWindowId === "number" && targetWindowId !== windowId) return;
+    window.close();
+  };
+  chrome.runtime.onMessage.addListener(onRuntimeCloseMessage);
   chrome.tabs.onActivated.addListener(activate);
   window.addEventListener("focus", trackView);
   chrome.storage.onChanged.addListener(refresh);
   window.addEventListener("pagehide", () => {
     dispose();
+    chrome.runtime.onMessage.removeListener(onRuntimeCloseMessage);
     window.removeEventListener("focus", trackView);
     chrome.tabs.onActivated.removeListener(activate);
     chrome.storage.onChanged.removeListener(refresh);

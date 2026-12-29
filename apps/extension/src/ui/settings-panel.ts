@@ -267,6 +267,8 @@ const navigator = createSettingsNavigator({
       });
       if (ctx.settings) ctx.shortcuts.sync(ctx.settings);
       syncSummaries(ctx);
+    } else if (view === "shortcuts" && ctx.shortcuts) {
+      void ctx.shortcuts.refreshBrowserCommands();
     }
     if (view === "ai-prompt" && !ctx.slashSkills) {
       ctx.slashSkills = bindSlashSkillsSettings(elements, {

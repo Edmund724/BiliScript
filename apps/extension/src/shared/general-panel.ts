@@ -6,6 +6,7 @@ export const OPEN_GENERAL_CHAT = "open-general-chat";
 export const TAKE_GENERAL_INTENT = "take-general-intent";
 export const GENERAL_INTENT_READY = "general-intent-ready";
 export const GENERAL_PANEL_PORT = "general-panel";
+export const GENERAL_PANEL_CLOSE = "general-panel-close";
 
 export interface GeneralPanelIntent {
   tabId: number;

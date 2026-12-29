@@ -178,8 +178,6 @@ const {
   sendMessageToTab,
   canInject: (tabId: number) => Boolean(chrome.scripting) && Boolean(tabId),
   expectedVersion: EXPECTED_CONTENT_SCRIPT_VERSION,
-  getCommandSettings: getSettingsSnapshot,
-  getCommands: async () => (await chrome.commands?.getAll?.()) ?? [],
   queryActiveTab: async () => (await chrome.tabs.query({ active: true, currentWindow: true }))?.[0],
   entryFeedback: {
     clearUnsupportedPageFeedback,
@@ -211,6 +209,53 @@ function handleGetSettings(_message: Msg<"get-settings">, _sender: MessageSender
     (async () => ({ ok: true, settings: await getSettingsSnapshot() }))(),
     sendResponse
   );
+}
+
+function handleGetBrowserCommands(
+  _message: Msg<"get-browser-commands">,
+  _sender: MessageSender,
+  sendResponse: Reply<"get-browser-commands">
+): void {
+  withOkResponse(
+    (async () => {
+      const raw = (await chrome.commands?.getAll?.()) ?? [];
+      const commands = raw
+        .filter((item): item is chrome.commands.Command & { name: string } => typeof item?.name === "string" && item.name.length > 0)
+        .map((item) => ({
+          name: item.name,
+          shortcut: typeof item.shortcut === "string" ? item.shortcut : "",
+          ...(typeof item.description === "string" ? { description: item.description } : {})
+        }));
+      return { ok: true as const, commands };
+    })(),
+    sendResponse
+  );
+}
+
+function handleOpenBrowserShortcuts(
+  _message: Msg<"open-browser-shortcuts">,
+  _sender: MessageSender,
+  sendResponse: Reply<"open-browser-shortcuts">
+): void {
+  const isFirefox = typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox";
+  if (isFirefox) {
+    sendResponse({
+      ok: false,
+      manualGuide: "请在 Firefox 地址栏输入 about:addons，点击右上角齿轮选择「管理扩展快捷键」。"
+    });
+    return;
+  }
+  void (async () => {
+    try {
+      await chrome.tabs.create({ url: "chrome://extensions/shortcuts" });
+      sendResponse({ ok: true });
+    } catch {
+      sendResponse({
+        ok: false,
+        manualGuide: "无法直接打开浏览器快捷键页，请前往浏览器的「扩展程序 → 键盘快捷键」中修改。"
+      });
+    }
+  })();
 }
 
 const bridgeRouter = createAgentBridgeCommandRouter();
@@ -379,10 +424,6 @@ const handleSaveSettings = createSaveSettingsHandler({
     if (payload && typeof payload === "object" && !Array.isArray(payload)) {
       if (Object.hasOwn(payload, "readerSplitLayout")) {
         sidePanelController.setModeEnabled(Reflect.get(payload, "readerSplitLayout") === true);
-      }
-      if (Object.hasOwn(payload, "shortcuts")) {
-        const settings = await getSettingsSnapshot();
-        sidePanelController.updateShortcutOverrides(settings.shortcuts);
       }
       if (Object.hasOwn(payload, "videoCacheMaxMb")) {
         const settings = await getSettingsSnapshot();
@@ -774,6 +815,8 @@ const readingFontProgressPorts = new Set<chrome.runtime.Port>();
 const messageHandlerTable = {
   "get-settings": handleGetSettings,
   "save-settings": handleSaveSettings,
+  "get-browser-commands": handleGetBrowserCommands,
+  "open-browser-shortcuts": handleOpenBrowserShortcuts,
   "reading-font": createReadingFontHandler(hostPermissionHandlers, percent => {
     for (const port of readingFontProgressPorts) safePostMessage(port, percent);
   }),
@@ -951,11 +994,32 @@ chrome.action.onClicked.addListener((tab) => {
 
 chrome.commands.onCommand.addListener((command, commandTab) => {
   if (command === OPEN_GENERAL_CHAT) {
+    if (generalPanel.closeOpenSync(commandTab?.windowId)) {
+      return;
+    }
     void generalPanel.open(commandTab);
+    return;
+  }
+  if (command === "toggle-player-subtitles") {
+    void handleCommand(command, commandTab);
     return;
   }
   if (sidePanelController.handleCommand(command, commandTab) !== "fallback") {
     return;
+  }
+  if (command === "toggle-reader") {
+    if (generalPanel.closeOpenSync(commandTab?.windowId)) {
+      return;
+    }
+    if (!isSupportedPage(commandTab?.url)) {
+      void (async () => {
+        if (await generalPanel.closeOpenAsync(commandTab)) {
+          return;
+        }
+        await handleCommand(command, commandTab);
+      })();
+      return;
+    }
   }
   void handleCommand(command, commandTab);
 });
@@ -1068,13 +1132,8 @@ watchStorageKeys(
     if ("readerSplitLayout" in changes) {
       sidePanelController.setModeEnabled(changes.readerSplitLayout?.newValue === true);
     }
-    if ("shortcuts" in changes) {
-      void getSettingsSnapshot()
-        .then((settings) => sidePanelController.updateShortcutOverrides(settings.shortcuts))
-        .catch(() => {});
-    }
   },
-  { sync: ["readerSplitLayout", "shortcuts"] }
+  { sync: ["readerSplitLayout"] }
 );
 attachLiveRoomPermissionListeners(() => {
   void agentBridge.sync();

@@ -2,6 +2,7 @@ import { pageFromTab } from "../general/page-source.js";
 import { closeGeneralWindow, removeGeneralTab } from "../general/registry.js";
 import {
   GENERAL_INTENT_READY,
+  GENERAL_PANEL_CLOSE,
   GENERAL_PANEL_PORT,
   GENERAL_PANEL_PATH,
   GENERAL_TAB_PATH,
@@ -160,5 +161,59 @@ export function createGeneralPanel(controller: SidePanelController) {
     return false;
   }
 
-  return { open, attach, onMenu, onTabRemoved, handleMessage, close, checkClosed };
+  function closeOpenSync(windowId?: number): boolean {
+    const matchedPorts: chrome.runtime.Port[] = [];
+    for (const [port, view] of views.entries()) {
+      if (windowId === undefined || view.windowId === windowId) {
+        matchedPorts.push(port);
+      }
+    }
+    if (matchedPorts.length === 0) {
+      return false;
+    }
+    if (controller.closeOnGesture?.()) {
+      return true;
+    }
+    for (const port of matchedPorts) {
+      try {
+        port.postMessage({ type: GENERAL_PANEL_CLOSE });
+      } catch {}
+    }
+    return true;
+  }
+
+  async function closeOpenAsync(tab?: chrome.tabs.Tab): Promise<boolean> {
+    let targetWindowId = tab?.windowId;
+    if (targetWindowId === undefined) {
+      const [active] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+      targetWindowId = active?.windowId;
+    }
+    if (closeOpenSync(targetWindowId)) {
+      return true;
+    }
+    if (targetWindowId === undefined) {
+      return false;
+    }
+    if (typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") {
+      try {
+        if (await browser.sidebarAction.isOpen({ windowId: targetWindowId })) {
+          return Boolean(controller.closeOnGesture?.());
+        }
+      } catch {}
+      return false;
+    }
+    try {
+      const contexts = await chrome.runtime.getContexts?.({
+        contextTypes: ["SIDE_PANEL"],
+        windowIds: [targetWindowId]
+      });
+      if (Array.isArray(contexts) && contexts.length > 0) {
+        await chrome.runtime.sendMessage({ type: GENERAL_PANEL_CLOSE, windowId: targetWindowId }).catch(() => {});
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  return { open, attach, onMenu, onTabRemoved, handleMessage, close, checkClosed, closeOpenSync, closeOpenAsync };
 }
