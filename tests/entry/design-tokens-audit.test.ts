@@ -60,6 +60,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
   describe("2. 全量业务样式表静态审计：零散落硬编码数值", () => {
     const AUDITED_STYLES = [
       "reader-gate.css",
+      "bili-video-layout.css",
       "reader.css",
       "reader-chat.css",
       "screenshot-overlay.css",
@@ -258,17 +259,22 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
     });
 
     it("padding 与 margin 使用 4px 栅格令牌，仅保留细线、几何和宿主补偿", () => {
-      const wideDock = 'html[data-biliscript-bili-wide-dock="1"]:not(:fullscreen) body:not( ' +
+      const normalSidePanel = 'html[data-biliscript-bili-side-layout="normal"]:not(:fullscreen) body:not( ' +
+        '.bewly-widescreen-active, .player-mode-webfullscreen, .player-full-win ' +
+        ') :is(.video-container-v1, .playlist-container):has(.bpx-player-container:is([data-screen="normal"], [data-screen="mini"]))';
+      const wideDock = 'html:is([data-biliscript-bili-wide-dock="1"], [data-biliscript-bili-side-layout="wide"]):not(:fullscreen) body:not( ' +
         '[data-biliscript-host-fullscreen="1"], .bewly-widescreen-active, .player-mode-webfullscreen, .player-full-win ' +
         ') :is(.video-container-v1, .playlist-container):has( ' +
         '.bpx-player-container:is([data-screen="wide"], [data-screen="mini"]), .bpx-player-container.bpx-state-wide )';
       const liveAction = ':not([data-control-collapsed="true"], [hidden], .bpx-state-hide, [style*="display: none"], [style*="display:none"]) + .biliscript-player-live-quick-action-wrap';
       const fullscreen = '.bpx-player-container:is([data-screen="full"], [data-screen="web"], .bpx-state-fullscreen, .bpx-state-web-fullscreen)';
-      const wideDockSidebar = wideDock + " & > :is(.right-container, .playlist-container--right)";
+      const sidebar = " & > :is(.right-container, .playlist-container--right)";
       const geometry = new Set([
-        `reader-gate.css ${wideDock} padding-inline: 10px`,
-        `reader-gate.css ${wideDockSidebar} margin-left: clamp(14px, 2%, 30px)`,
-        `reader-gate.css ${wideDockSidebar} & #danmukuBox margin-top: calc(var(--biliscript-bili-wide-video-height) + 74px)`,
+        `bili-video-layout.css ${normalSidePanel} padding-inline: 10px`,
+        `bili-video-layout.css ${normalSidePanel}${sidebar} margin-left: clamp(14px, 2%, 30px)`,
+        `bili-video-layout.css ${wideDock} padding-inline: 10px`,
+        `bili-video-layout.css ${wideDock}${sidebar} margin-left: clamp(14px, 2%, 30px)`,
+        `bili-video-layout.css ${wideDock}${sidebar} & #danmukuBox margin-top: calc(var(--biliscript-bili-wide-video-height) + 74px)`,
         "reader-chat.css .biliscript-reading-chat .chat-thinking-thumb margin-left: -14px",
         "reader-chat.css .chat-source-badge + .chat-source-badge margin-left: -5px",
         `player-ai.css .bpx-player-ctrl-flac${liveAction} margin: 0 13px 0 -13px`,

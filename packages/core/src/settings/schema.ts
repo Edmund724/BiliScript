@@ -197,6 +197,7 @@ const SETTINGS_SCHEMA_SPECS = {
   customPanelWidthEnabled: [normalizeCustomPanelWidthEnabled, true],
   customPanelWidth: [normalizeCustomPanelWidth, true],
   readerSplitLayout: [normalizeReaderSplitLayout, true],
+  biliSidePanelReduceMargins: [booleanField(true), true],
   generalChatMode: [normalizeGeneralChatMode, true],
   showReaderThemeButton: [booleanField(true), true],
   showReaderDetachButton: [booleanField(true), true],

@@ -145,6 +145,7 @@ export const SETTINGS_PANEL_DOM_IDS = {
   chatInputGlow: "chatInputGlow",
   reduceTransparency: "reduceTransparency",
   readerSplitLayout: "readerSplitLayout",
+  biliSidePanelReduceMargins: "biliSidePanelReduceMargins",
   generalChatMode: "generalChatMode",
   sidePanelOverlayOnlyHint: "sidePanelOverlayOnlyHint",
   showReaderThemeButton: "showReaderThemeButton",

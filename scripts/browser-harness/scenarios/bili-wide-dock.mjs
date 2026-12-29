@@ -1,5 +1,5 @@
 import path from "node:path";
-import { artifactDir, attachPage, createWorkerSession, log, screenshot, waitFor, withBrowser, writeEvidence } from "../harness.mjs";
+import { CDP, artifactDir, attachPage, createWorkerSession, log, screenshot, waitFor, withBrowser, writeEvidence } from "../harness.mjs";
 
 const out = artifactDir(path.join("scenarios", "bili-wide-dock"));
 const checks = [];
@@ -20,7 +20,7 @@ async function click(cdp, selector) {
 }
 
 await withBrowser({}, async (ctx) => {
-  const { cdp } = await attachPage(ctx.browser);
+  const { cdp, viewport } = await attachPage(ctx.browser);
   ctx.cdps = [cdp];
   const worker = createWorkerSession({ pageCdp: cdp, browser: ctx.browser });
   await worker.connect();
@@ -42,6 +42,8 @@ await withBrowser({}, async (ctx) => {
         return {
           mode: document.querySelector(".bpx-player-container").dataset.screen,
           left: left.x, width: left.width, right: right.right, viewport: document.documentElement.clientWidth,
+          rightX: right.x, videoHeight: rect(".bpx-player-video-area")?.height,
+          sideLayout: document.documentElement.dataset.biliscriptBiliSideLayout,
           playerX: player.x, playerY: player.y, playerWidth: player.width, playerHeight: player.height,
           panelLeft: panel?.left, panelRight: panel?.right, panelBottom: panel?.bottom,
           infoRight: Math.max(0, ...info.map(r => r.right)),
@@ -147,6 +149,65 @@ await withBrowser({}, async (ctx) => {
     await prefs({ customPanelWidth: 480 });
     await capture("non-overlapping-mini", g => besidePanel(g) && g.panelLeft === g.viewport - 480 &&
       g.playerX + g.playerWidth === g.viewport - 700);
+
+    await click(cdp, "#biliscript-reading-close-btn");
+    await scroll(0);
+    await capture("before-side-panel", g => !g.panel && g.mode === "normal" && originalLayout(g));
+    await prefs({ readerSplitLayout: true });
+    await click(cdp, "#biliscript-script-button");
+    const panelUrl = await worker.evaluate('chrome.runtime.getURL("side-panel.html")');
+    const target = await waitFor("文摘侧边栏", async () => {
+      const targets = await (await fetch(`http://127.0.0.1:${ctx.browser.port}/json/list`)).json();
+      return targets.find(t => t.url === panelUrl);
+    });
+    const side = await CDP.connect(target.webSocketDebuggerUrl);
+    ctx.cdps.push(side);
+    const fitted = g => !g.panel && !g.docked && g.left === 10 && g.right === g.viewport - 10 &&
+      g.playerX === g.left && g.placeholder === g.playerHeight;
+    const fittedNormal = g => fitted(g) && g.mode === "normal" && g.playerWidth === g.width &&
+      g.playerX + g.playerWidth < g.rightX && Math.abs(g.playerWidth * 9 / 16 - g.videoHeight) < 1;
+    const fittedWide = g => fitted(g) && g.mode === "wide" && g.playerX + g.playerWidth === g.right;
+    await capture("side-normal", g => fittedNormal(g) && g.playerWidth > normal.playerWidth);
+    await cdp.send("Emulation.setDeviceMetricsOverride", { ...viewport, width: 970 });
+    await capture("side-narrow", g => fittedNormal(g) && g.viewport < 970 && g.playerWidth >= 600 &&
+      g.right - g.rightX >= 300 && g.infoRight > 0 && g.infoRight <= g.viewport);
+    await cdp.send("Emulation.setDeviceMetricsOverride", { ...viewport, width: 1130 });
+    const resizedNormal = await capture("side-resized", g => fittedNormal(g) && g.viewport > 970 && g.viewport < 1130);
+    await scroll(1300);
+    await capture("side-normal-mini", g => mini(g) && g.placeholder === resizedNormal.placeholder);
+    await scroll(0);
+    await capture("side-normal-back", fittedNormal);
+    const reader = 'body[data-biliscript-reader-mode="1"] ';
+    await click(side, reader + "#biliscript-reading-settings-btn");
+    await click(side, reader + "#openAppearanceBtn");
+    const toggle = reader + '[data-setting-key="appearance.biliSidePanelReduceMargins"] .biliscript-toggle-switch';
+    await waitFor("外观设置已展开，默认减少留白", () => side.evaluate(`(() => {
+      const input = document.querySelector("#biliSidePanelReduceMargins");
+      return input?.checked && !input.disabled && !input.closest(".biliscript-settings-view").getAnimations().length;
+    })()`));
+    await side.evaluate(`document.querySelector('${toggle}').scrollIntoView({block:"center",behavior:"instant"})`);
+    await screenshot(side, path.join(out, "side-settings.png"));
+    await click(side, toggle);
+    await capture("side-disabled", g => !g.sideLayout && g.mode === "normal" && g.playerWidth < resizedNormal.playerWidth);
+    await cdp.send("Page.bringToFront");
+    await hover();
+    await click(cdp, ".bpx-player-ctrl-wide");
+    const nativeWide = await capture("side-disabled-wide", g => g.mode === "wide" && g.playerX > 10);
+    await click(side, toggle);
+    const expanded = await capture("side-wide", g => fittedWide(g) && g.playerWidth > nativeWide.playerWidth);
+    await scroll(1300);
+    await capture("side-wide-mini", g => mini(g) && g.placeholder === expanded.placeholder);
+    await scroll(0);
+    await capture("side-wide-back", fittedWide);
+    await hover();
+    await click(cdp, ".bpx-player-ctrl-web");
+    await capture("side-web", g => !g.sideLayout && g.mode === "web" && g.playerX === 0 && g.playerWidth === g.viewport);
+    await hover();
+    await click(cdp, ".bpx-player-ctrl-web");
+    await capture("side-web-back", fittedWide);
+    await worker.evaluate("chrome.tabs.query({active:true,currentWindow:true}).then(([tab]) => chrome.sidePanel.close({tabId:tab.id}))");
+    await capture("side-closed", g => !g.sideLayout && g.mode === "wide" && g.playerX === nativeWide.playerX &&
+      g.playerWidth === nativeWide.playerWidth && g.placeholder === nativeWide.placeholder);
   } finally {
     await writeEvidence(out, { sample, checks });
   }

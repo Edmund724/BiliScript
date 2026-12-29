@@ -29,6 +29,7 @@ const TOGGLE_IDS = [
   "chatInputGlow",
   "reduceTransparency",
   "readerSplitLayout",
+  "biliSidePanelReduceMargins",
   "liveShareVideoAudio",
   "liveVoicePriority",
   "liveLowBandwidth",

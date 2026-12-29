@@ -711,6 +711,15 @@
       }
     },
     {
+      "id": "appearance.biliSidePanelReduceMargins",
+      "title": "B 站减少两侧留白",
+      "aliases": ["哔哩哔哩", "侧边栏", "宽屏", "普通播放", "视频宽度", "左右边距"],
+      "path": ["外观与阅读", "外观与排版"],
+      "platforms": {
+        "extension": { "view": "appearance", "capability": "sidePanel" }
+      }
+    },
+    {
       "id": "appearance.generalChat",
       "title": "通用对话",
       "aliases": ["普通网页", "侧边栏", "当前标签页", "跨标签页", "关闭通用对话"],

@@ -126,6 +126,7 @@ export interface KnownSettings {
   customPanelWidthEnabled: boolean;
   customPanelWidth: number;
   readerSplitLayout: boolean;
+  biliSidePanelReduceMargins: boolean;
   generalChatMode: GeneralChatMode;
   showReaderThemeButton: boolean;
   showReaderDetachButton: boolean;
@@ -238,6 +239,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customPanelWidthEnabled: false,
   customPanelWidth: 540,
   readerSplitLayout: false,
+  biliSidePanelReduceMargins: true,
   generalChatMode: "tab",
   showReaderThemeButton: true,
   showReaderDetachButton: true,
