@@ -20,6 +20,8 @@ private val rangePattern = Regex("""bytes (\d+)-(\d+)/(\d+)""")
 private val mediaUrl = Regex("""https://([a-zA-Z0-9.-]+)/[^\s\\#]*""")
 private typealias CreateSource = CFunction<(CPointer<OH_AVDataSourceExt>, COpaquePointer) -> CPointer<OH_AVSource>?>
 
+internal class HarmonyAudioFailure(reason: String) : IllegalStateException(reason)
+
 private fun allowedMedia(url: String): Boolean {
     val host = mediaUrl.matchEntire(url)?.groupValues?.get(1)?.lowercase() ?: return false
     if (url.any(Char::isISOControl) || host == "mcdn.bilivideo.cn" || host.endsWith(".mcdn.bilivideo.cn")) return false
@@ -45,21 +47,26 @@ internal class HarmonyAudioSource private constructor(private val url: String, p
         call.start(this, url, "GET", headers, null, 20_000u)
         try {
             val head = call.head.await()
-            check(head.status == 206) { "音轨分段请求失败，状态码为 " + head.status }
-            val fields = checkNotNull(rangePattern.matchEntire(head.contentRange.orEmpty())).groupValues
+            if (head.status != 206) throw HarmonyAudioFailure("音轨分段请求失败，状态码为 " + head.status)
+            val fields = rangePattern.matchEntire(head.contentRange.orEmpty())?.groupValues
+                ?: throw HarmonyAudioFailure("音轨分段响应缺少有效范围。")
             val total = fields[3].toLong()
-            check(total in 1..MAX_TRACK_BYTES && (size == 0L || size == total))
+            if (total !in 1..MAX_TRACK_BYTES || (size != 0L && size != total)) {
+                throw HarmonyAudioFailure("音轨大小异常或已变化，原值 $size，当前 $total。")
+            }
             val last = minOf(end, total - 1)
-            check(fields[1].toLong() == position && fields[2].toLong() == last && last >= position)
+            if (fields[1].toLong() != position || fields[2].toLong() != last || last < position) {
+                throw HarmonyAudioFailure("音轨分段响应范围与请求不符。")
+            }
             val bytes = ByteArray((last - position + 1).toInt())
             var written = 0
             while (true) {
                 val chunk = call.read() ?: break
-                check(chunk.size <= bytes.size - written)
+                if (chunk.size > bytes.size - written) throw HarmonyAudioFailure("音轨分段响应超出范围。")
                 chunk.copyInto(bytes, written)
                 written += chunk.size
             }
-            check(written == bytes.size) { "音轨分段不完整，请重试。" }
+            if (written != bytes.size) throw HarmonyAudioFailure("音轨分段不完整，已读取 $written 字节。")
             size = total
             start = position
             data = bytes
@@ -72,11 +79,11 @@ internal class HarmonyAudioSource private constructor(private val url: String, p
         runBlocking(job) {
             lock.withLock {
                 ensureActive()
-                check(length > 0 && position >= 0)
+                if (length <= 0 || position < 0) throw HarmonyAudioFailure("音轨读取位置 $position，长度 $length。")
                 if (position >= size) return@withLock -1
                 val count = minOf(length, OH_AVBuffer_GetCapacity(buffer), (size - position).toInt())
-                check(count > 0)
-                val addr = checkNotNull(OH_AVBuffer_GetAddr(buffer))
+                if (count <= 0) throw HarmonyAudioFailure("音轨输入缓冲区容量不足。")
+                val addr = OH_AVBuffer_GetAddr(buffer) ?: throw HarmonyAudioFailure("无法访问音轨输入缓冲区。")
                 var copied = 0
                 while (copied < count) {
                     val cursor = position + copied
@@ -95,12 +102,12 @@ internal class HarmonyAudioSource private constructor(private val url: String, p
     }
 
     suspend fun useSource(block: suspend (CPointer<OH_AVSource>) -> Unit) = memScoped {
-        val library = checkNotNull(dlopen("libnative_media_avsource.so", RTLD_NOW))
+        val library = dlopen("libnative_media_avsource.so", RTLD_NOW)
+            ?: throw HarmonyAudioFailure("无法加载系统解封装库。")
         defer { dlclose(library) }
         // API 20 才能传入独立的用户上下文，旧系统须能加载阅读器。
-        val create = checkNotNull(dlsym(library, "OH_AVSource_CreateWithDataSourceExt")) {
-            "音轨解码需要 HarmonyOS API 20 或更高版本。"
-        }.reinterpret<CreateSource>()
+        val create = dlsym(library, "OH_AVSource_CreateWithDataSourceExt")?.reinterpret<CreateSource>()
+            ?: throw HarmonyAudioFailure("音轨解码需要 HarmonyOS API 20 或更高版本。")
         val ref = StableRef.create(this@HarmonyAudioSource)
         defer { ref.dispose() }
         val input = alloc<OH_AVDataSourceExt> {
@@ -109,13 +116,15 @@ internal class HarmonyAudioSource private constructor(private val url: String, p
                 user!!.asStableRef<HarmonyAudioSource>().get().read(buffer, length, position)
             }
         }
-        val source = checkNotNull(create(input.ptr, ref.asCPointer())) { "无法解析音轨，请重新打开视频。" }
+        val source = create(input.ptr, ref.asCPointer())
+            ?: throw (failure ?: HarmonyAudioFailure("无法解析音轨，请重新打开视频。"))
         defer { OH_AVSource_Destroy(source) }
         block(source)
     }
 
     companion object {
         suspend fun open(urls: List<String>, routes: Map<String, String>): HarmonyAudioSource {
+            var failure: Exception? = null
             for (url in urls.distinct().filter(::allowedMedia)) {
                 val transport = if (routes.isEmpty()) url else {
                     val route = routes.entries.firstOrNull { url.startsWith(it.key + "/") } ?: continue
@@ -129,11 +138,12 @@ internal class HarmonyAudioSource private constructor(private val url: String, p
                     return source
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (error: Exception) {
                     context.ensureActive()
+                    failure = error
                 }
             }
-            error("无法分段读取音轨，请检查网络并重新打开视频。")
+            throw IllegalStateException("无法分段读取音轨，请检查网络并重新打开视频。", failure)
         }
     }
 }

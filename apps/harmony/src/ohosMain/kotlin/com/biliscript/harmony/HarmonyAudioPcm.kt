@@ -12,7 +12,9 @@ private tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
 
 internal class HarmonyAudioPcm(private val rate: Int, private val channels: Int) {
     init {
-        require(rate in 8000..192000 && channels in 1..8) { "音轨采样率或声道数不受支持。" }
+        if (rate !in 8000..192000 || channels !in 1..8) {
+            throw HarmonyAudioFailure("音轨采样率 $rate 或声道数 $channels 不受支持。")
+        }
     }
 
     // 与 Android 统一使用 64 抽头 Blackman 窗。时钟跨帧累积，避免 44.1 kHz 各块单独舍入造成时间漂移。
@@ -36,7 +38,7 @@ internal class HarmonyAudioPcm(private val rate: Int, private val channels: Int)
 
     suspend fun convert(input: CPointer<ShortVar>?, bytes: Int, emit: suspend (ByteArray, Double) -> Unit) {
         val limit = if (input == null) frames * ASR_SAMPLE_RATE else Long.MAX_VALUE
-        check(bytes % (channels * 2) == 0)
+        if (bytes % (channels * 2) != 0) throw HarmonyAudioFailure("解码输出长度 $bytes 与声道数 $channels 不符。")
         var index = 0
         while (time + (rate + 1) / 2 <= limit) {
             val last = time / ASR_SAMPLE_RATE + RADIUS

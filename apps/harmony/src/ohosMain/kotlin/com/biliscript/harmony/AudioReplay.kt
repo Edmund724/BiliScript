@@ -3,9 +3,31 @@
 package com.biliscript.harmony
 
 import kotlinx.cinterop.*
+import kotlinx.coroutines.CancellationException
 import platform.PerformanceAnalysisKit.HiDebug.HiDebug_NativeMemInfo
 import platform.PerformanceAnalysisKit.HiDebug.OH_HiDebug_GetAppNativeMemInfo
 import kotlin.math.abs
+
+internal class AudioReplayFailure(reason: String) : IllegalStateException(reason)
+
+private suspend fun <T> HarmonyAudioDecoder.measureStep(name: String, operation: suspend () -> T): T = try {
+    operation()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (error: Throwable) {
+    // 仅暴露本地解码阶段和系统错误码。网络层异常消息可能含请求参数。
+    val cause = error.cause ?: error
+    val detail = when {
+        cause is HarmonyAudioFailure -> cause.message
+        cause.message.orEmpty().matches(Regex("RCP [0-9]+")) -> cause.message
+        else -> cause::class.simpleName
+    }
+    throw AudioReplayFailure("$name ranges=$ranges blocks=$blocks $detail")
+}
+
+private inline fun verifyAudio(valid: Boolean, detail: () -> String) {
+    if (!valid) throw AudioReplayFailure(detail())
+}
 
 private fun audioRssKb(): UInt = memScoped {
     val info = alloc<HiDebug_NativeMemInfo>()
@@ -18,35 +40,39 @@ private suspend fun measureAudio(name: String, seconds: Int): String {
     val routes = mapOf(origin to "http://127.0.0.1:19284")
     return HarmonyAudioDecoder(routes).use { decoder ->
         var peakRss = audioRssKb()
-        decoder.open(listOf("$origin/$name.m4a"))
+        decoder.measureStep("$name open") { decoder.open(listOf("$origin/$name.m4a")) }
         var samples = 0
         var crossings = 0
         var previous = 0f
         var firstBlockRanges = 0
         while (true) {
-            val bytes = decoder.read()
+            val bytes = decoder.measureStep("$name read") { decoder.read() }
             if (bytes.isEmpty()) break
             if (samples == 0) firstBlockRanges = decoder.ranges
             peakRss = maxOf(peakRss, audioRssKb())
-            check(bytes.size % 4 == 0 && bytes.size <= ASR_SAMPLE_RATE * 4)
+            verifyAudio(bytes.size % 4 == 0 && bytes.size <= ASR_SAMPLE_RATE * 4) { "$name PCM bytes=" + bytes.size }
             bytes.usePinned {
                 val values = it.addressOf(0).reinterpret<FloatVar>()
                 var peak = 0f
                 repeat(bytes.size / 4) { index ->
                     val value = values[index]
-                    check(value in -1f..1f)
+                    verifyAudio(value in -1f..1f) { "$name PCM sample=$value" }
                     peak = maxOf(peak, abs(value))
                     if (previous <= 0f && value > 0f) crossings++
                     previous = value
                 }
-                check(peak.toDouble() == decoder.peak && peak in 0.32f..0.51f) { "声道混合异常 $peak" }
+                verifyAudio(peak.toDouble() == decoder.peak && peak in 0.32f..0.51f) {
+                    "$name peak=$peak expected=" + decoder.peak + " block=" + decoder.blocks
+                }
             }
             samples += bytes.size / 4
         }
-        check(abs(samples - ASR_SAMPLE_RATE * seconds) < 1024) { "16 kHz 采样数不符 $samples" }
-        check(abs(crossings - 375 * seconds) < seconds * 2) { "采样频率异常 $crossings" }
-        check(decoder.maxInFlight in 1..2 && peakRss > 0u)
-        if (name == "long") check(firstBlockRanges < decoder.ranges) { "没有渐进读取音轨" }
+        verifyAudio(abs(samples - ASR_SAMPLE_RATE * seconds) < 1024) { "$name samples=$samples" }
+        verifyAudio(abs(crossings - 375 * seconds) < seconds * 2) { "$name crossings=$crossings" }
+        verifyAudio(decoder.maxInFlight in 1..2 && peakRss > 0u) { "$name rss=$peakRss inflight=" + decoder.maxInFlight }
+        verifyAudio(name != "long" || firstBlockRanges < decoder.ranges) {
+            "$name first_ranges=$firstBlockRanges ranges=" + decoder.ranges
+        }
         listOf(
             "samples=$samples", "blocks=" + decoder.blocks, "inflight=" + decoder.maxInFlight,
             "peak_kb=$peakRss", "ranges=" + decoder.ranges, "first_ranges=$firstBlockRanges"
