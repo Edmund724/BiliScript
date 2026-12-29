@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.reader.DerivedCacheArchive
 import com.biliscript.mobile.reader.MemoryStorage
 import java.util.concurrent.Executors
@@ -63,6 +64,28 @@ class AppleReaderStorageTest {
             assertTrue(english.cues[1].content.contains("EN-5"))
         }
         withAppleReaderStorage(MemoryStorage(), object : ReaderSource by offline {}) { reader ->
+            assertTrue(runCatching { reader.open() }.isFailure)
+        }
+    }
+
+    @Test fun accountSessionCanRevokeButCannotReplaceAnonymousOfflineReading() = runBlocking {
+        val archive = Archive()
+        val live = Replay(::asset) { yield() }
+        val anonymous = object : ReaderSource by live {}
+        withAppleReaderStorage(MemoryStorage(cache = archive), anonymous) { reader ->
+            assertEquals(69, reader.open().tracks.first().cues.size)
+        }
+        val loggedIn = object : ReaderSource by live {
+            override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
+                live.bind(js, generationModel)
+                js.function("__httpHasBiliSession") { true }
+            }
+        }
+        withAppleReaderStorage(MemoryStorage(invalidation = archive), loggedIn) { reader ->
+            assertEquals(69, reader.open().tracks.first().cues.size)
+        }
+        val offline = Replay(::asset, fixture = { _, _ -> error("网络不可用") }) { yield() }
+        withAppleReaderStorage(MemoryStorage(cache = archive), object : ReaderSource by offline {}) { reader ->
             assertTrue(runCatching { reader.open() }.isFailure)
         }
     }
