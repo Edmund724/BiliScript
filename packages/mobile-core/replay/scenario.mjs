@@ -20,7 +20,19 @@ function check(pass, message) {
   if (!pass) throw new Error(message);
 }
 
-function videoResponse({ pathname: path, searchParams }) {
+function biliResponse({ pathname: path, searchParams }) {
+  if (path === "/x/polymer/web-dynamic/v1/opus/detail" && searchParams.get("id") === "112233445566778899") {
+    return { code: 0, data: { item: {
+      basic: { comment_type: 17, comment_id_str: "112233445566778899" },
+      modules: [
+        { module_author: { name: "作者甲", mid: 42 } },
+        { module_content: { paragraphs: [
+          { text: { nodes: [{ word: { words: "图文回放样本" } }] } },
+          { pic: { pics: [{ url: "https://i0.hdslb.com/bfs/new_dyn/a.jpg" }] } }
+        ] } }
+      ]
+    } } };
+  }
   if (path === "/x/web-interface/view") {
     return { code: 0, data: {
       aid, bvid, title: "AI 与幻觉的讨论", owner: { name: "BiliScript", mid: 42 },
@@ -58,6 +70,8 @@ function videoResponse({ pathname: path, searchParams }) {
 function stream(body, attempt) {
   const payload = JSON.parse(new TextDecoder().decode(body));
   check(payload.model === request.model && payload.stream && JSON.stringify(payload.messages.at(-1)).includes(request.question), "model-input");
+  const input = JSON.stringify(payload.messages);
+  check(input.includes("图文回放样本") === current.article, "article-isolation");
   const original = expected.retry[1].slice("delta:".length);
   const sse = changeReply && attempt === 2 ? response.sse.replace(original, replacement) : response.sse;
   const bytes = new TextEncoder().encode(sse);
@@ -71,7 +85,7 @@ Object.assign(globalThis, {
     const { url } = JSON.parse(raw);
     const model = url === request.endpoint;
     if (model) opened++;
-    const chunks = model ? stream(body, opened) : [new TextEncoder().encode(JSON.stringify(videoResponse(new URL(url))))];
+    const chunks = model ? stream(body, opened) : [new TextEncoder().encode(JSON.stringify(biliResponse(new URL(url))))];
     calls.set(id, { chunks, index: 0, cancel: model && opened === 1 });
     return JSON.stringify({ url, status: 200, headers: { "content-type": model ? "text/event-stream" : "application/json" } });
   },
@@ -120,6 +134,16 @@ async function openVideo() {
   return session;
 }
 
+async function openArticle() {
+  const result = await biliscriptCore.reader.resolveReadingInput("https://t.bilibili.com/112233445566778899");
+  const { article } = result;
+  check(result.kind === "article" && article.author === "作者甲" && article.images.length === 1, "article-content");
+  check(article.prompt.includes("近期勘误") && article.prompt.includes("untrusted_external_content"), "article-prompt");
+  check(opened === 0 && !(await biliscriptCore.reader.history.list("")).length, "article-no-video");
+  const content = article.prompt;
+  return [{ name: "动态.txt", mime: "text/plain", content, byteLength: new TextEncoder().encode(content).length }];
+}
+
 async function run(kind, round) {
   const bytes = new Uint8Array([1, 0, 255, 127, 2]);
   const copy = __replay.echo(bytes.subarray(1, 4));
@@ -130,6 +154,7 @@ async function run(kind, round) {
   const { clipKey, clip } = video ? await openVideo() : {
     clipKey: biliscriptCore.GENERAL_CHAT_CONTEXT_KEY, clip: { isVideoContext: false }
   };
+  const attachments = video ? undefined : await openArticle();
   const id = kind + "-" + round;
   check(__replay.id() === id, "session-id");
   const conversation = __winterUuid();
@@ -138,11 +163,11 @@ async function run(kind, round) {
     settings: { enableCostGuard: false, autoGenerateQuestions: false, webSearchEnabled: false }, searchProviders: []
   };
   async function generate(attempt) {
-    current = { id: id + "-" + attempt, conversation, events: [] };
+    current = { id: id + "-" + attempt, conversation, events: [], article: !video };
     try {
       await biliscriptCore.generate({
         kind: "chat", clipKey, requestId: current.id, conversationId: conversation,
-        messages: [{ role: "user", content: request.question }]
+        messages: [{ role: "user", content: request.question, attachments }]
       }, clip, config);
     } catch (error) {
       if (error.name !== "AbortError") throw error;
