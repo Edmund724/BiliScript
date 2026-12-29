@@ -63,14 +63,13 @@ private final class ModelStore: NSObject, SearchVault {
         guard let loaded, ModelProfiles.load(account) == loaded else { return nil }
         let index = Int(input.position)
         guard index == -1 || loaded.items.indices.contains(index) else { return nil }
-        var original = index >= 0 ? loaded.items[index] : nil
+        let original = index >= 0 ? loaded.items[index] : nil
         let identifier = input.providerId
         guard !loaded.items.indices.contains(where: { $0 != index && loaded.items[$0].providerId == identifier })
         else { return nil }
         if input.clearSavedKey {
             guard let current = original?.model,
                   input.canClearKey(current: current, transcription: account == .transcription) else { return nil }
-            original?.key = ""
         }
         return ModelProfile.draft(input, original: original, account: account)
     }

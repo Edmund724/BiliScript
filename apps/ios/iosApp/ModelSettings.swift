@@ -34,9 +34,9 @@ struct ModelProfile: Codable, Equatable {
         let oldProtocol = original?.wireProtocol ?? legacyProtocol
         let sameProtocol = oldProtocol == input.wireProtocol ||
             (account == .transcription && oldProtocol == "openai" && input.wireProtocol == legacyProtocol)
-        let reuseKey = input.replacementKey.isEmpty && original?.endpoint == input.endpoint && sameProtocol &&
+        let reuseKey = !input.clearSavedKey && input.replacementKey.isEmpty && original?.endpoint == input.endpoint && sameProtocol &&
             (original?.presetId ?? "custom") == input.presetId
-        let retainGrant = reuseKey && !input.clearSavedKey && original?.available == input.enabled &&
+        let retainGrant = reuseKey && original?.available == input.enabled &&
             (original?.requiresKey ?? true) == input.requiresKey
         return ModelProfile(endpoint: input.endpoint, name: input.name,
                             key: reuseKey ? original?.key ?? "" : input.replacementKey,
