@@ -14,6 +14,7 @@ const accepted = counts();
 const first = new Map();
 const credentials = new Map();
 let hitsReuploaded = 0;
+let authenticatedProbes = 0;
 const failures = [];
 
 function json(res, data, status = 200) {
@@ -75,7 +76,9 @@ const server = createServer((req, res) => {
   const name = url.pathname.split("/")[1];
   if (!attempts.includes(name)) return invalid(res, "route");
   const path = url.pathname.slice(name.length + 1);
-  const authenticated = name === "expired" && ["/x/player/v2", "/x/player/wbi/v2", "/x/player/playurl"].includes(path);
+  const authenticated = name === "expired" && [
+    "/x/web-interface/nav", "/x/player/v2", "/x/player/wbi/v2", "/x/player/playurl"
+  ].includes(path);
   if (Boolean(req.headers.cookie) !== authenticated) {
     return invalid(res, authenticated ? "missing cookie" : "unexpected cookie", name);
   }
@@ -102,7 +105,8 @@ const server = createServer((req, res) => {
         ]
       } });
     case "/x/web-interface/nav":
-      return json(res, { code: 0, data: {} });
+      if (authenticated) authenticatedProbes++;
+      return json(res, { code: 0, data: authenticated ? { isLogin: true, mid: 10001 } : { isLogin: false } });
     case "/x/tag/archive/tags":
       return json(res, { code: 0, data: [] });
     case "/x/v2/dm/view":
@@ -134,13 +138,14 @@ process.stdin.once("data", () => {
     first.get("audio") !== first.get("seed");
   const restored = credentials.get("resume") === credentials.get("seed") &&
     playRequests.restore === 0 && uploads.restore === 0;
-  const expired = playRequests.expired === 1 && rangeRequests.expired === 0 && uploads.expired === 0;
+  const expired = authenticatedProbes > 0 && playRequests.expired === 1 && rangeRequests.expired === 0 && uploads.expired === 0;
   const rejected = failures.length;
   const ok = rejected === 0 && hitsReuploaded === 0 && changedService && changedAudio && restored && expired &&
     accepted.short === 1 && accepted.resume > 0 && [...interrupted].every(name => accepted[name] === 1) &&
     ["short", "seed", "service", "audio", "resume"].every(name => playRequests[name] === 1 && rangeRequests[name] > 0);
   console.log(JSON.stringify({
-    ok, decoding, playRequests, rangeRequests, uploads, accepted, hitsReuploaded, changedService, changedAudio, restored, rejected, failures
+    ok, decoding, playRequests, rangeRequests, uploads, accepted, hitsReuploaded, authenticatedProbes,
+    changedService, changedAudio, restored, rejected, failures
   }));
   process.exitCode = ok ? 0 : 1;
   process.stdin.destroy();
