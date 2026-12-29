@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "com.biliscript.harmony.sample",
+    "bundleName": "com.biliscript.sample",
     "vendor": "BiliScript",
     "versionCode": 1,
     "versionName": "0.1.0",

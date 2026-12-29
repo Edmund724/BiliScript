@@ -6,6 +6,10 @@ import { delimiter, join, resolve } from "node:path";
 
 const arkui = resolve(import.meta.dirname, "arkui");
 const entry = join(arkui, "entry");
+const { bundleName } = JSON.parse(readFileSync(join(arkui, "AppScope/app.json5"), "utf8")).app;
+const reserved = new Set(["oh", "ohos", "harmony", "harmonyos", "openharmony", "system"]);
+const invalid = bundleName.split(".").find(part => reserved.has(part.toLowerCase()));
+if (invalid) throw new Error(`包名 ${bundleName} 包含华为保留段 ${invalid}，请修改 AppScope/app.json5 后重新申请 APP ID。`);
 const windows = process.platform === "win32";
 const platform = { win32: "mingw", darwin: "macos", linux: "linux" }[process.platform];
 const konan = process.env.KONAN_DATA_DIR || join(homedir(), ".konan");
@@ -50,7 +54,7 @@ function check(hap) {
   using temp = mkdtempDisposableSync(join(tmpdir(), "biliscript-hap-"));
   execFileSync("jar", ["xf", hap, ...files], { cwd: temp.path });
   const { app } = JSON.parse(readFileSync(join(temp.path, "module.json"), "utf8"));
-  if (app.bundleName !== "com.biliscript.harmony.sample" || app.compileSdkType !== "HarmonyOS" ||
+  if (app.bundleName !== bundleName || app.compileSdkType !== "HarmonyOS" ||
       !app.debug || app.minAPIVersion !== 50005017) {
     throw new Error("请核对离线样本的包名、HarmonyOS debug 模式和最低兼容版本 5.0.5(17)。");
   }
@@ -63,7 +67,7 @@ function check(hap) {
     ], { env, stdio: "inherit" });
   }
   const sha256 = createHash("sha256").update(readFileSync(hap)).digest("hex");
-  console.log(JSON.stringify({ hap, sha256, minAPIVersion: app.minAPIVersion, targetAPIVersion: app.targetAPIVersion,
+  console.log(JSON.stringify({ hap, bundleName, sha256, minAPIVersion: app.minAPIVersion, targetAPIVersion: app.targetAPIVersion,
     compileSdk: app.compileSdkVersion, cpf: version }));
 }
 
