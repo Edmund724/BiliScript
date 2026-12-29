@@ -305,15 +305,24 @@ export function mergeHotCommentsFromPayload(
   const hot = rankHotComments([], normalizeHotComments(replies.map((item) => toRawComment(item, "hot")), safeLimit));
   if (!enriched) return [...rankHotComments(top, []), ...hot];
   const popular = hot.slice(0, limitCount - recent.length);
-  const candidates = [...rankHotComments(top, []), ...popular.slice(0, 1), ...recent.slice(0, 1), ...popular.slice(1, 3), ...recent.slice(1), ...popular.slice(3)];
+  const leading = [...rankHotComments(top, []), ...popular.slice(0, 1), ...recent.slice(0, 1)];
+  const candidates = [...leading, ...popular.slice(1, 3), ...recent.slice(1), ...popular.slice(3)];
+  const commentChars = (comment: HotComment) =>
+    comment.message.length + comment.uname.length +
+    (comment.subReplies ?? []).reduce((sum, reply) => sum + reply.message.length + reply.uname.length, 0);
   const result: HotComment[] = [];
-  let remaining = 16000;
-  for (const comment of candidates) {
-    remaining -= comment.message.length + comment.uname.length;
-    for (const reply of comment.subReplies ?? []) remaining -= reply.message.length + reply.uname.length;
-    for (const text of comment.subMessages ?? []) remaining -= text.length;
+  let remaining = 16000 - leading.reduce((sum, comment) => sum + commentChars(comment), 0);
+  for (const [index, comment] of candidates.entries()) {
+    if (index >= leading.length) remaining -= commentChars(comment);
     if (remaining < 0) break;
-    result.push(comment);
+    const { subMessages, ...content } = comment;
+    const kept: string[] = [];
+    for (const text of subMessages ?? []) {
+      if (text.length > remaining) break;
+      remaining -= text.length;
+      kept.push(text);
+    }
+    result.push(kept.length ? { ...content, subMessages: kept } : content);
   }
   return result;
 }
