@@ -1,5 +1,6 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { createInterface } from "node:readline";
 
 const plan = [
   ["video-request", "视频首块"],
@@ -12,12 +13,17 @@ const plan = [
   ["窗口提问", "窗口完成", true]
 ];
 const events = [];
+let retryAllowed = false;
 const server = createServer(async (req, res) => {
   const index = events.length;
   const [question, answer, complete = false] = plan[index] ?? [];
+  const start = performance.now();
   const event = { index, valid: false, closed: false };
   events.push(event);
-  res.once("close", () => { event.closed = true; });
+  res.once("close", () => {
+    event.closed = true;
+    event.elapsedMs = Math.round(performance.now() - start);
+  });
   try {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -31,6 +37,7 @@ const server = createServer(async (req, res) => {
     const valid =
       req.method === "POST" && req.url === "/v1/chat/completions" && !req.headers.cookie &&
       !req.headers.authorization && model === expectedModel && stream === true && question &&
+      (index !== 7 || retryAllowed) &&
       prompt.includes(question) && !prompt.includes("草稿") && hasVideo === expectedVideo &&
       hasHistory === (index === 3 || index === 5) &&
       (index !== 0 && index !== 2 || prompt.includes("0:00"));
@@ -44,6 +51,13 @@ const server = createServer(async (req, res) => {
     res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta: { content: answer }, finish_reason: null }] }) + "\n\n");
     if (complete) {
       res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    } else if (index === 6) {
+      event.heartbeats = 0;
+      const heartbeat = setInterval(() => {
+        res.write(": keep-alive\n\n");
+        event.heartbeats++;
+      }, 1000);
+      res.once("close", () => clearInterval(heartbeat));
     }
   } catch {
     res.destroy();
@@ -52,10 +66,19 @@ const server = createServer(async (req, res) => {
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 console.log(JSON.stringify({ source: server.address().port }));
-process.stdin.once("data", () => {
-  const ok = events.length === plan.length && events.every(event => event.valid && event.closed);
-  console.log(JSON.stringify({ ok, events }));
+const commands = createInterface({ input: process.stdin });
+commands.on("line", command => {
+  if (command === "retry") {
+    // 只有界面确认停止、在途连接关闭后才接收重试，避免传输超时自动重发碰巧命中下一段应答。
+    retryAllowed = events.length === 7 && events[6].closed;
+    console.log(JSON.stringify({ retryAllowed }));
+    return;
+  }
+  const ok = command === "verify" && retryAllowed && events.length === plan.length &&
+    events.every(event => event.valid && event.closed);
+  console.log(JSON.stringify({ ok, retryAllowed, events }));
   process.exitCode = ok ? 0 : 1;
+  commands.close();
   process.stdin.destroy();
   server.close();
   server.closeAllConnections();

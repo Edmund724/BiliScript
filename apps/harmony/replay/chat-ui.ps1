@@ -1,14 +1,43 @@
-function Test-ChatWindow {
+function Resolve-ChatAction([string]$page, [string[]]$labels) {
+    $path = "/data/local/tmp/biliscript-chat-$run-$PID"
+    $trace = [Collections.Generic.HashSet[string]]::new()
+    try {
+        Wait-Ready "定位 $page 的 $($labels -join ' 或 ')" 15 {
+            $nodes = @(Read-ReaderNodes $path)
+            $visible = @($nodes | ForEach-Object { $_.text; $_.description } | Where-Object { $_ } | Sort-Object -Unique)
+            $line = ConvertTo-Json -Compress -InputObject $visible
+            if ($trace.Add($line)) { Add-Content -LiteralPath "$reports\$page-labels.jsonl" -Value $line }
+            foreach ($label in $labels) {
+                if ($label -in $visible) { return $label }
+                foreach ($item in $visible) {
+                    # ArkUI 可把图标、文字和状态合并到一个辅助功能描述中。
+                    $parts = @($item -split '[,，]\s*' | Sort-Object -Unique)
+                    if ($label -in $parts -and !($parts | Where-Object { $_ -notin @($label, '处理中') })) {
+                        return $item
+                    }
+                }
+            }
+        }
+    } finally {
+        $null = Invoke-DeviceShell "rm -f $path.json"
+    }
+}
+
+function Save-ChatStream([string]$page) {
+    $stop = Resolve-ChatAction $page @('停止生成')
+    Save-Reader $page @('窗口首块', '窗口草稿', $stop)
+}
+
+function Test-ChatWindow($endpoint) {
     $window = Start-Sample '--ps reader chat'
     Press-Reader '对话'
     $ready = Save-Reader 'chat-window-ready' @('窗口提问', '发送提问')
     Press-Reader '发送提问'
-    $stream = @('窗口首块', '窗口草稿', '停止生成')
-    $first = Save-Reader 'chat-window-first' $stream
+    $first = Save-ChatStream 'chat-window-first'
     Press-Reader '伴读'
     $homePage = Save-Reader 'chat-window-home' @('打开伴读', '最近')
     Press-Reader '对话'
-    $resumed = Save-Reader 'chat-window-resume' $stream
+    $resumed = Save-ChatStream 'chat-window-resume'
     Set-ReaderWindow '--ps orientation landscape'
     $path = "/data/local/tmp/biliscript-chat-$run-$PID"
     try {
@@ -20,9 +49,9 @@ function Test-ChatWindow {
         $null = Invoke-DeviceShell "rm -f $path.json"
     }
     $wide = Measure-ReaderWidth $window 601
-    $expanded = Save-Reader 'chat-window-601' $stream
+    $expanded = Save-ChatStream 'chat-window-601'
     $narrow = Measure-ReaderWidth $window 599
-    $compact = Save-Reader 'chat-window-599' $stream
+    $compact = Save-ChatStream 'chat-window-599'
     Set-ReaderWindow '--pi readerWidth 0'
     Set-ReaderWindow '--ps orientation portrait'
     $null = Invoke-DeviceShell 'uitest uiInput keyEvent Home'
@@ -32,11 +61,18 @@ function Test-ChatWindow {
         $null = Invoke-DeviceShell "rm -f $path.json"
     }
     Set-ReaderWindow '--ps reader chat'
-    $foreground = Save-Reader 'chat-window-foreground' $stream
+    $stop = Resolve-ChatAction 'chat-window-foreground' @('停止生成')
+    $foreground = Save-Reader 'chat-window-foreground' @('窗口首块', '窗口草稿', $stop)
     if ((Invoke-DeviceShell "pidof $bundle") -ne $window.appPid) { throw '对话前后台切换期间进程发生改变。' }
-    Press-Reader '停止生成'
-    $stopped = Save-Reader 'chat-window-stopped' @('窗口首块', '窗口草稿', '已停止生成', '重试')
-    Press-Reader '重试'
+    Press-Reader $stop
+    $retry = Resolve-ChatAction 'chat-window-stopped' @('重试', '重新生成')
+    $stopped = Save-Reader 'chat-window-stopped' @('窗口首块', '窗口草稿', '已停止生成', $retry)
+    $endpoint.StandardInput.WriteLine('retry')
+    $ack = $endpoint.StandardOutput.ReadLineAsync()
+    if (!$ack.Wait(5000) -or !($ack.Result | ConvertFrom-Json).retryAllowed) {
+        throw '手动重试前请求未关闭或已自行重发，请检查 chat.json。'
+    }
+    Press-Reader $retry
     $retried = Save-Reader 'chat-window-retry' @('窗口完成', '窗口草稿', '发送提问')
     return @{
         instance = $window; ready = $ready; first = $first; home = $homePage; resumed = $resumed
@@ -75,7 +111,7 @@ function Invoke-Chat {
         if (!(Select-String -Quiet -LiteralPath $log -Pattern 'Chat end ok verify video_messages=4 general_messages=2 isolated=1 deleted=1$')) {
             throw '对话恢复或删除校验失败，请检查 chat-verify.log。'
         }
-        $window = Test-ChatWindow
+        $window = Test-ChatWindow $endpoint
         $endpoint.StandardInput.WriteLine('verify')
         if (!$endpoint.WaitForExit(10000)) { throw '对话测试端点未正常结束。' }
         $raw = $endpoint.StandardOutput.ReadToEnd()
