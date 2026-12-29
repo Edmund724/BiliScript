@@ -316,7 +316,7 @@ internal class CoreReader(
             const en = loadedTracks.get("en");
             return JSON.stringify({
                 $VIDEO_METADATA,
-                clipKey:s.clipKey, body:clip.subtitleBody, timestampsReliable:clip.timestampsReliable,
+                clipKey:s.clipKey, body:clip.subtitleBody, timestampsReliable:clip.timestampsReliable, offline:s.offline,
                 en:en && {body:en.body, timestampsReliable:en.timestampsReliable},
                 options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
                 state:clip.subtitleFetchState, reason:clip.noSubtitleReason, eligible:s.asrEligible
@@ -366,6 +366,7 @@ internal class CoreReader(
             tracks = tracks,
             duration = getValue("duration").jsonPrimitive.double,
             coverUrl = string("cover").substringBefore('?').substringBefore('#'),
+            offline = this["offline"] == JsonPrimitive(true),
             pageIndex = current,
             uploadDate = string("uploadDate"),
             initialQuestions = getValue("questions").jsonArray.map { it.jsonPrimitive.content },

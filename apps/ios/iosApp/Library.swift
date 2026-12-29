@@ -194,10 +194,13 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
         }
 
         func touchDerived(key: String, nowMs: Int64) {
+            let owner = video?.clip ?? "general"
             try? library.execute("""
                 UPDATE derived_cache SET metadata=json_set(metadata, '$.lastUsedAtMs', CAST(?1 AS INTEGER))
                 WHERE id=?2 AND json_extract(metadata,'$.lastUsedAtMs') < CAST(?1 AS INTEGER)
-                """, [String(nowMs), key])
+                  AND json_extract(metadata,'$.clipKey')=?3
+                  AND (clip IS NULL OR EXISTS (SELECT 1 FROM videos WHERE id=?3 AND generation=?4))
+                """, [String(nowMs), key, owner, video?.generation ?? ""])
         }
     }
 

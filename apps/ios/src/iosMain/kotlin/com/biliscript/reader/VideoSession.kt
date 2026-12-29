@@ -52,8 +52,15 @@ internal class VideoSession(
         }
     )
     private val thread = newSingleThreadContext("BiliScript-QuickJS")
+    // 带账号请求可能返回仅此账号可见的字幕，不能进入匿名离线缓存。
     private val sessionCache = if (link != null) cache?.sessionCache() else null
-    private val storage = MemoryStorage(cache = sessionCache, deferCacheWrites = sessionCache != null)
+    private val storage = MemoryStorage(
+        cache = sessionCache.takeIf { authorization == null },
+        deferCacheWrites = true,
+        invalidation = sessionCache
+    )
+    var cacheFailure: String? = null
+        private set
     val reader = CoreReader(thread, source, ::installAppleBindings, storage = storage)
     var video: Video? = null
         private set
@@ -131,7 +138,11 @@ internal class VideoSession(
         }
         if (reading != null) {
             sessionCache?.enterVideo(clip.clipKey)
-            storage.flushDerived()
+            try {
+                storage.flushDerived()
+            } catch (_: IllegalStateException) {
+                cacheFailure = "离线字幕未能保存。请检查设备存储空间后重新打开视频。"
+            }
             reader.translations = TranslationStore(checkNotNull(archive), clip.clipKey, ::saveAppleTranslationLanguage)
         }
         page = ReaderSessionState(clip, reading, scope, if (reading != null) drafts else null, visit)
@@ -281,7 +292,7 @@ internal class VideoFlow(
     val opening: VideoOpenMode get() = state.opening
     val reading: Boolean get() = state.reading
     val loading: Boolean get() = state.loading
-    val error: String? get() = state.error
+    val error: String? get() = state.error ?: session?.cacheFailure
     val deleting: Boolean get() = state.deleting
     val progress: String? get() = state.progress
     val transcriptionDestination: VideoOpenMode? get() = state.transcriptionDestination

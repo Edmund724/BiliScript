@@ -294,6 +294,7 @@ internal class PublicVideo(
     override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
         js.installAudio { checkNotNull(transcription) }
         js.bindRecognitionHmac { recognition?.tencent }
+        js.function("__httpHasBiliSession") { biliSession != null }
         js.function("__httpReserve") {
             val id = (++serial).toString()
             calls[id] = Call()
