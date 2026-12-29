@@ -10,6 +10,10 @@ const publicParams = new Map([
   ["/x/polymer/web-dynamic/v1/opus/detail", ["id", "features"]]
 ]);
 
+export function publicDmUrl(aid: string, cid: string): string {
+  return "https://api.bilibili.com/x/v2/dm/view?aid=" + aid + "&oid=" + cid + "&type=1";
+}
+
 export function isBridgePublicBiliUrl(raw: string): boolean {
   let url: URL;
   try {

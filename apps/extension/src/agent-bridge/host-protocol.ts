@@ -303,7 +303,7 @@ export interface AgentBridgeHostCommandMap {
   "mcp.tools.list": { request: McpToolsListInput | undefined; response: McpToolsListResult };
   "mcp.tools.call": { request: McpToolCallInput; response: McpToolCallResult };
   "web.fetch": { request: HostWebFetchInput; response: HostWebFetchResult };
-  "bili.publicJson": { request: { url: string; timeoutMs?: number }; response: unknown };
+  "bili.publicJson": { request: { url: string; timeoutMs?: number; trackPath?: string }; response: unknown };
   "video.publicSubtitles": { request: HostPublicSubtitlesInput; response: HostPublicSubtitlesResult };
 }
 

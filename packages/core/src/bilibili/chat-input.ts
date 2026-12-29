@@ -19,8 +19,6 @@ export function biliChatInputs(text: string): string[] {
   return [...inputs];
 }
 
-export const biliChatVideoInputs = biliChatInputs;
-
 export function formatBiliChatPrompt(prompt: string, sections: readonly string[]): string {
   const question = prompt.replace(SHARE_TITLE, "").trim();
   if (!sections.length) return question;

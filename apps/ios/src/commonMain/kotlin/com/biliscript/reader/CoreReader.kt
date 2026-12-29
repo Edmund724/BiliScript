@@ -4,7 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.biliscript.mobile.reader.OverviewChapter
+import com.biliscript.mobile.core.decodeOfficialSummary
+import com.biliscript.mobile.core.decodeOverviewChapter
+import com.biliscript.mobile.reader.OfficialSummary
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.ChatTextAttachment
@@ -349,19 +351,20 @@ internal class CoreReader(
             pageIndex = current,
             uploadDate = string("uploadDate"),
             initialQuestions = getValue("questions").jsonArray.map { it.jsonPrimitive.content },
-            sourceChapters = getValue("chapters").jsonArray.map { value ->
-                val chapter = value.jsonObject
-                val start = chapter.getValue("from").jsonPrimitive.double
-                OverviewChapter(
-                    title = chapter.string("title"), timeSec = start,
-                    toSec = chapter["to"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > start }
-                )
-            },
+            sourceChapters = getValue("chapters").jsonArray.map { decodeOverviewChapter(it.jsonObject) },
             pages = getValue("pages").jsonArray.mapIndexed { index, value ->
                 val item = value.jsonObject
                 VideoPageItem(item.string("title"), item.string("input"), pageIndex = index + 1)
             }
         )
+    }
+
+    override suspend fun loadOfficialSummary(): OfficialSummary? = onWorker {
+        withContext(NonCancellable) {
+            decodeOfficialSummary(evaluate(buildJsonObject { put("clipKey", clipKey) }, """
+                return JSON.stringify(await biliscriptCore.reader.loadOfficialSummary(input.clipKey));
+            """))
+        }
     }
 
     suspend fun transcribe(

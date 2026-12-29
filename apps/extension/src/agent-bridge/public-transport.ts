@@ -19,7 +19,14 @@ export function createPublicBiliTransport(
   return async (url, options) => {
     if (!isBridgePublicBiliUrl(url)) return bgFetchJson(url, options);
     const payload = await request(url, options);
-    if (needsBrowserSession(url, payload)) return bgFetchJson(url, options);
-    return payload;
+    if (!needsBrowserSession(url, payload)) return payload;
+    try {
+      return await bgFetchJson(url, options);
+    } catch (error) {
+      const data = isRecord(payload) && payload.code === 0 ? payload.data : null;
+      if (!options?.signal?.aborted && isRecord(data) && !data.is_upower_exclusive &&
+        (data.login_mid === 0 || data.login_mid === "0" || data.need_login_subtitle)) return payload;
+      throw error;
+    }
   };
 }

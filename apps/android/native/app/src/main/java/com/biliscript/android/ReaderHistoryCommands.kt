@@ -1,9 +1,11 @@
 package com.biliscript.android
 
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -43,8 +45,21 @@ internal fun ReaderHost.registerHistoryCommands(
         val clip = selected(args.getString(0)).getJSONObject("clip")
         evaluate(
             "biliscriptCore.loadCommunity(JSON.parse(__winterInput())).then(JSON.stringify)",
-            "无法加载热评和弹幕，请检查网络连接后重试。", clip.toString()
+            "无法加载评论和弹幕，请检查网络连接后重试。", clip.toString()
         )
+    }
+    register("loadOfficialSummary") { args ->
+        access.withLock {
+            val key = args.getString(0)
+            selected(key)
+            // 中断 QuickJS 求值会销毁同一引擎中的字幕会话。
+            withContext(NonCancellable) {
+                evaluate(
+                    "biliscriptCore.reader.loadOfficialSummary(__winterInput()).then(JSON.stringify)",
+                    "未获取到 B 站 AI 总结。", key
+                )
+            }
+        }
     }
     register("loadOverview") { args ->
         history("loadOverview", JSONArray().put(args.getString(0)))

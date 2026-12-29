@@ -10,6 +10,7 @@ import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.VideoChatContext
 import com.biliscript.mobile.reader.OverviewChapter
+import com.biliscript.mobile.reader.rememberOfficialSummary
 import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
 import com.biliscript.mobile.theme.BiliEmptyStateText
 import kotlinx.coroutines.*
@@ -131,7 +132,10 @@ internal fun ChatState.Chat(
     val currentCue = if (reader.sample) null else remember(reader.clipKey, display, selected) {
         buildSubtitleQuoteDraft(reader.clipKey, listOf(selected), display.cues) { it.end }
     }
-    val showOverview = reader.configured || overview != null || sourceChapters.isNotEmpty()
+    val officialSummary = rememberOfficialSummary(reader.clipKey.takeIf {
+        !reader.sample && overview == null && !busy
+    }, reader::loadOfficialSummary)
+    val showOverview = reader.configured || overview != null || sourceChapters.isNotEmpty() || officialSummary != null
     val setup: (@Composable () -> Unit)? = if (reader.configured) null else {
         {
             if (onModels == null) BiliEmptyStateText("可在字幕页将原文发给 AI。")
@@ -168,7 +172,7 @@ internal fun ChatState.Chat(
             overview = if (showOverview) {
                 {
                     ChatOverview(
-                        duration, sourceChapters, onModels, jumpToTime, overviewRequest,
+                        duration, sourceChapters, officialSummary, onModels, jumpToTime, overviewRequest,
                         jumpToChapter = if (reader.sample || openVideo == null) {
                             { chapter -> jump(track.chapterIndex(chapter)) }
                         } else null

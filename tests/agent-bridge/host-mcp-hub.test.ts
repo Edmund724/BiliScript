@@ -496,6 +496,37 @@ afterEach(async () => {
 });
 
 describe("宿主机 Agent Bridge 外部 mcpServers 聚合与双模客户端端到端验证", () => {
+  it("匿名字幕只暴露公开路径，读取时使用当前列表中的签名并拒绝不匹配的轨道", async () => {
+    const port = randomPort();
+    const url = "https://api.bilibili.com/x/v2/dm/view?aid=1234&oid=5678&type=1";
+    const trackPath = "/bfs/ai_subtitle/prod/12345678" + "a".repeat(32);
+    const cdn = "https://aisubtitle.hdslb.com" + trackPath;
+    const requested: string[] = [];
+    const daemon = await createDaemon({
+      port,
+      agentToken: TEST_AGENT_TOKEN,
+      exitOnIdle: false,
+      hostDnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      hostRawRequest: async ({ parsed }) => {
+        requested.push(parsed.href);
+        const body = parsed.hostname === "api.bilibili.com"
+          ? { code: 0, data: { subtitle: { subtitles: [{ subtitle_url: cdn + "?auth_key=current" }] } } }
+          : { body: [{ from: 1, to: 2, content: "可用字幕" }] };
+        return { status: 200, headers: {}, body: JSON.stringify(body) };
+      }
+    });
+    cleanups.push(() => daemon.close());
+    const ext = await connectAuthenticatedExtension(port);
+    cleanups.push(() => ext.peer.close());
+    const list = await ext.hostRpc("bili.publicJson", { url }).response;
+    expect(list.result).toMatchObject({ data: { subtitle: { subtitles: [{ subtitle_url: cdn }] } } });
+    expect(await ext.hostRpc("bili.publicJson", { url, trackPath }).response).toMatchObject({
+      ok: true, result: { body: [{ content: "可用字幕" }] }
+    });
+    expect(await ext.hostRpc("bili.publicJson", { url, trackPath: "/mismatch" }).response).toMatchObject({ ok: false });
+    expect(requested).toEqual([url, url, cdn + "?auth_key=current", url]);
+  });
+
   it("仅允许已鉴权的 B 站公开 GET，拦截签名、账户和跨接口重定向", async () => {
     const port = randomPort();
     const fetched: string[] = [];

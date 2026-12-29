@@ -1,4 +1,4 @@
-import { isBridgePublicBiliUrl } from "@biliscript/core/bilibili/bridge-public";
+import { isBridgePublicBiliUrl, publicDmUrl } from "@biliscript/core/bilibili/bridge-public";
 import { proxyAgent, requestBili } from "./bili-network.mjs";
 import { createAbortError } from "./shared.mjs";
 import { lookup as dnsLookupCallback } from "node:dns";
@@ -245,7 +245,7 @@ function createPinnedLookup(pinnedAddress, pinnedFamily) {
   };
 }
 
-function defaultRawHttpRequest(resolved, { direct, proxy, headers, timeoutMs, maxRawBytes, maxDecompressedBytes, signal, requireTextContentType }) {
+function defaultRawHttpRequest(resolved, { direct, proxy, proxyAuth, headers, timeoutMs, maxRawBytes, maxDecompressedBytes, signal, requireTextContentType }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(createAbortError(signal));
@@ -289,7 +289,7 @@ function defaultRawHttpRequest(resolved, { direct, proxy, headers, timeoutMs, ma
 
     const requestOptions = {
       ...(direct ? { agent: new client.Agent() } : {}),
-      ...(proxy ? { agent: proxyAgent(resolved, proxy, tunnel.signal) } : {}),
+      ...(proxy ? { agent: proxyAgent(resolved, proxy, proxyAuth, tunnel.signal) } : {}),
       protocol: resolved.parsed.protocol,
       hostname: resolved.hostname,
       port: resolved.parsed.port || undefined,
@@ -968,8 +968,57 @@ async function readBiliJson(url, { timeoutMs, signal, dnsLookup, rawRequest }, r
   return payload;
 }
 
-export function fetchBridgeBiliJson({ url, timeoutMs }, deps) {
-  return readBiliJson(url, { ...deps, timeoutMs: clampFetchTimeoutMs(timeoutMs) }, "https://www.bilibili.com/", isBridgePublicBiliUrl);
+function anonymousTracks(payload, aid, cid) {
+  const tracks = payload?.data?.subtitle?.subtitles;
+  if (payload?.code !== 0 || !Array.isArray(tracks)) return [];
+  return tracks.flatMap(track => {
+    const raw = String(track?.subtitle_url || "").replace(/^http:/, "https:");
+    const parsed = URL.parse(raw, "https://www.bilibili.com/");
+    if (!parsed || parsed.username || parsed.password) return [];
+    const clean = parsed.origin + parsed.pathname;
+    if (!isBridgePublicBiliUrl(clean) || parsed.hostname !== "aisubtitle.hdslb.com") return [];
+    const ai = /\/prod\/(.+)$/i.exec(parsed.pathname)?.[1];
+    if (ai && ai.length !== 32 && ai.slice(0, -32) !== aid + cid) return [];
+    return [{ track, clean, signed: parsed.href }];
+  });
+}
+
+export async function fetchBridgeBiliJson({ url, timeoutMs, trackPath }, deps) {
+  const options = { ...deps, timeoutMs: clampFetchTimeoutMs(timeoutMs) };
+  const referer = "https://www.bilibili.com/";
+  const payload = await readBiliJson(url, options, referer, isBridgePublicBiliUrl);
+  const target = new URL(url);
+  if (target.pathname !== "/x/v2/dm/view" || payload?.code !== 0) return payload;
+  const tracks = anonymousTracks(payload, target.searchParams.get("aid"), target.searchParams.get("oid"));
+  if (trackPath !== undefined) {
+    const selected = tracks.find(item => new URL(item.clean).pathname === trackPath);
+    if (!selected) throw new Error("公开字幕列表已变化，请重新读取字幕。");
+    return readBiliJson(selected.signed, options, referer, location => location === selected.signed);
+  }
+  if (payload.data?.subtitle) {
+    payload.data.subtitle.subtitles = tracks.map(({ track, clean }) => ({ ...track, subtitle_url: clean }));
+  }
+  return payload;
+}
+
+export async function resolveBiliShareLink(input, { dnsLookup, rawRequest = defaultRawHttpRequest } = {}) {
+  if (typeof input !== "string" || !/^https?:\/\/(?:b23\.tv|bili2233\.cn)\/[a-zA-Z0-9_-]+\/?(?:[?#].*)?$/i.test(input)) return input;
+  const source = new URL(input);
+  source.protocol = "https:";
+  const resolved = await validateAndResolvePublicUrl(source.href, { dnsLookup });
+  const { redirectLocation } = await requestBili(resolved, {
+    timeoutMs: DEFAULT_WEB_FETCH_TIMEOUT_MS,
+    maxRawBytes: MAX_WEB_FETCH_RAW_BYTES,
+    maxDecompressedBytes: MAX_WEB_FETCH_DECOMPRESSED_BYTES,
+    requireTextContentType: true
+  }, rawRequest);
+  const target = redirectLocation && URL.parse(redirectLocation, source);
+  if (!target || target.username || target.password || target.port ||
+    !/^https?:$/.test(target.protocol) || !/^(?:(?:www|m|t)\.)?bilibili\.com$/.test(target.hostname)) {
+    throw new Error("无法展开 B 站短链，请提供完整的动态、专栏或视频链接。");
+  }
+  target.protocol = "https:";
+  return target.href;
 }
 
 async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
@@ -1020,7 +1069,18 @@ async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
       options,
       referer
     );
-    if (Array.isArray(playerJson?.data?.subtitle?.subtitles)) rawSubtitles = playerJson.data.subtitle.subtitles;
+    const player = playerJson?.data;
+    if (Array.isArray(player?.subtitle?.subtitles)) rawSubtitles = player.subtitle.subtitles;
+    if (!rawSubtitles.length && playerJson?.code === 0 && (player?.need_login_subtitle || Number(player?.login_mid) === 0)
+      && !data.is_upower_exclusive && !player?.is_upower_exclusive && /^\d+$/.test(video.aid) && /^\d+$/.test(video.cid)) {
+      const dm = await readBiliJson(
+        publicDmUrl(video.aid, video.cid),
+        options,
+        referer,
+        isBridgePublicBiliUrl
+      );
+      rawSubtitles = anonymousTracks(dm, video.aid, video.cid).map(({ track, signed }) => ({ ...track, subtitle_url: signed }));
+    }
   }
 
   const availableTracks = rawSubtitles.map((track, idx) => ({
