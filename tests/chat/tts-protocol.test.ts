@@ -10,6 +10,9 @@ import {
 function provider(kind: TtsKind): TtsProvider {
   const preset = TTS_PRESETS.find(p => p.kind === kind);
   if (!preset) throw Error(kind);
+  if (kind === "openai") {
+    return { ...preset, id: "sample", baseUrl: "https://voice.example.com/v1/audio/speech", model: "custom-tts" };
+  }
   return { ...preset, id: "sample" };
 }
 

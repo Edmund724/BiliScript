@@ -184,7 +184,10 @@ describe("Android 朗读凭据来源", () => {
   it("openai 透传 speed 并上报 speedApplied=true，非 openai 上报 false 且不带 speed", async () => {
     const mp3 = new Uint8Array([73, 68, 51, 3, 0, 0, 0, 0, 0, 0, 0, 0]);
     const openaiApp = worker(mp3);
-    const openai = { ...TTS_PRESETS.find(p => p.kind === "openai")!, id: "", baseUrl: "https://voice.example.com/v1/audio/speech" };
+    const openai = {
+      ...TTS_PRESETS.find(p => p.kind === "openai")!, id: "",
+      baseUrl: "https://voice.example.com/v1/audio/speech", model: "custom-tts"
+    };
     const row = await addSpeech(openaiApp.storage, openai);
     await speechSettings(openaiApp.storage, { rate: 1.4 });
 
@@ -213,6 +216,7 @@ describe("Android 朗读凭据来源", () => {
     const state = speechState(await speechSettings(app.storage, {}));
     expect(state.presets.some(p => p.desktopOnly)).toBe(false);
     expect(state.presets.some(p => p.name.includes("OmniVoice"))).toBe(false);
+    expect(state.presets.find(p => p.kind === "openai")).toMatchObject({ baseUrl: "", model: "", voice: "" });
 
     const omni = TTS_PRESETS.find(p => p.id === "openai-omnivoice")!;
     const draft: TtsProvider = { ...omni, id: "" };
@@ -274,6 +278,7 @@ describe("Android 朗读凭据来源", () => {
       ...TTS_PRESETS.find(p => p.kind === "openai")!,
       id: "",
       baseUrl: "https://voice.example.com/v1/audio/speech",
+      model: "custom-tts",
       voice: ""
     };
 
@@ -309,7 +314,7 @@ describe("Android 朗读凭据来源", () => {
         id: "legacy-1",
         kind: "openai",
         name: "Legacy",
-        baseUrl: "https://voice.example.com/v1/audio/speech",
+        baseUrl: "https://api.openai.com/v1/audio/speech",
         model: "tts-1",
         voice: "alloy"
       }],
@@ -320,10 +325,12 @@ describe("Android 朗读凭据来源", () => {
     });
     const legacy = speechState(await speechSettings(app.storage, {}));
     expect(legacy.providers[0]).not.toHaveProperty("instructions");
-    expect(legacy.providers[0]?.voice).toBe("alloy");
+    expect(legacy.providers[0]).toMatchObject({
+      baseUrl: "https://api.openai.com/v1/audio/speech", model: "tts-1", voice: "alloy"
+    });
     expect(await synthesizeSpeech(app.storage, app.http, "legacy-1", "旧配置朗读")).toBe("");
     const legacyBody = JSON.parse(app.requests[3]!.body!) as Record<string, unknown>;
-    expect(legacyBody.voice).toBe("alloy");
+    expect(legacyBody).toMatchObject({ model: "tts-1", voice: "alloy" });
     expect(legacyBody).not.toHaveProperty("instructions");
 
     const gemini = { ...TTS_PRESETS.find(p => p.kind === "gemini")!, id: "" };

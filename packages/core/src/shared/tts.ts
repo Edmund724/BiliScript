@@ -79,8 +79,8 @@ export const TTS_PRESETS: readonly TtsPreset[] = [
     quota: "F0 免费层每月 50 万字符，付费资源按量计费", keyUrl: "https://portal.azure.com/"
   },
   {
-    kind: "openai", name: "自定义（OpenAI 兼容）", baseUrl: "https://api.openai.com/v1/audio/speech",
-    model: "tts-1", voice: "alloy", voices: [],
+    kind: "openai", name: "自定义（OpenAI 兼容）", baseUrl: "",
+    model: "", voice: "", voices: [],
     quota: "费用和文本处理方式由所填平台决定", keyUrl: ""
   },
   {

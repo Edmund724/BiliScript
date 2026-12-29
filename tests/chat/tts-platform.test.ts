@@ -10,7 +10,7 @@ import { installChromeHost } from "../helpers/chrome-host.js";
 
 const provider: TtsProvider = {
   ...TTS_PRESETS.find(p => p.kind === "openai")!,
-  baseUrl: "https://voice.example.com/v1/audio/speech", id: "voice"
+  baseUrl: "https://voice.example.com/v1/audio/speech", model: "custom-tts", id: "voice"
 };
 const save = {
   action: "save", draft: { provider, apiKey: "tts-example" }

@@ -133,6 +133,7 @@ class SpeechDraftBoundaryTest {
     @Test fun savingAfterMovingToADifferentPathNeverBindsThePreviousInput() {
         editor(custom) { audio ->
             address(first)
+            onNodeWithTag("tts_model").performScrollTo().performTextReplacement("custom-tts")
             typeKey()
             address(first + "/other")
             save()
@@ -146,6 +147,7 @@ class SpeechDraftBoundaryTest {
     @Test fun returningToTheSavedEndpointKeepsOnlyItsOriginalKey() {
         editor(custom) { audio ->
             address(first)
+            onNodeWithTag("tts_model").performScrollTo().performTextReplacement("custom-tts")
             typeKey()
             save()
             val original = runOnIdle { audio.saved }
@@ -165,8 +167,8 @@ class SpeechDraftBoundaryTest {
             typeKey()
             address(" $first ")
             onNodeWithTag("tts_name").performScrollTo().performTextReplacement("测试语音")
-            onNodeWithText("tts-1").performScrollTo().performTextReplacement("model")
-            onNodeWithText("alloy").performScrollTo().performTextReplacement("voice")
+            onNodeWithTag("tts_model").performScrollTo().performTextReplacement("model")
+            onNodeWithTag("tts_custom_voice").performScrollTo().performTextReplacement("voice")
             preview()
             runOnIdle {
                 assertTrue(audio.previewKey == "local-draft")

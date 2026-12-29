@@ -82,6 +82,7 @@ class SpeechSettingsTest {
                 onNodeWithText("自定义（OpenAI 兼容）").performScrollTo().performClick()
                 onNodeWithTag("tts_name").performTextReplacement("测试语音")
                 onNodeWithTag("tts_url").performTextReplacement("https://speech.test/v1/audio/speech")
+                onNodeWithTag("tts_model").performScrollTo().performTextReplacement("custom-tts")
                 onNodeWithTag("tts_key").performScrollTo().performTextInput("sample-key")
                 onNodeWithTag("tts_editor_preview").performScrollTo().performClick()
                 awaitTag("tts_upload_confirm")

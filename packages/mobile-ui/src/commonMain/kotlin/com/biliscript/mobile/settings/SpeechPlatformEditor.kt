@@ -153,12 +153,13 @@ internal fun SpeechPlatformEditor(
                     )
                 }
                 if (kind == "openai") {
-                    SettingsTextField("模型", form.model, { draft.form = draft.form.copy(model = it) })
+                    SettingsTextField("模型", form.model, { draft.form = draft.form.copy(model = it) }, fieldTestTag = "tts_model")
                     SettingsTextField(
                         label = "音色",
                         value = form.voice,
                         onValueChange = { draft.form = draft.form.copy(voice = it) },
-                        placeholder = "留空使用自动音色"
+                        placeholder = "留空使用自动音色",
+                        fieldTestTag = "tts_custom_voice"
                     )
                     SettingsTextField(
                         label = "音色描述（可选）",
