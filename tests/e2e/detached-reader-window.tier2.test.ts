@@ -848,7 +848,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       await h.flushTimersAndMicrotasks(40);
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-      await h.flushTimersAndMicrotasks(40);
+      await vi.dynamicImportSettled();
       expect(h.video.currentTime).toBe(90);
       expect(h.openerFocusSpy).not.toHaveBeenCalled();
     });
