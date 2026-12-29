@@ -57,7 +57,6 @@ function render(cues) {
   }).join(",\n");
 }
 
-// 固定回放的第一集先返回登录提示，再从匿名字幕接口取得符合站点路径约束的两条字幕轨。
 const pages = ["双语样本", "第二集", "无字幕", "请求失败"].map((part, index) => ({
   cid: sampleCid + index, page: index + 1, part, duration: sampleDuration
 }));
