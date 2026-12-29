@@ -1,6 +1,6 @@
-# HarmonyOS NEXT 离线阅读器
+# HarmonyOS NEXT 阅读器样本
 
-ArkUI 承载[共享阅读器](../../packages/mobile-ui/)，展示双语字幕、检索、选段和摘录。窗口、页面可见性和系统返回由 ArkUI 处理。离线样本不申请系统权限。冷启动同时验证静态阅读界面和系统 JSVM 中的业务 worker。回放从内存读写测试数据，不访问外站或正式书架。
+ArkUI 承载[共享阅读器](../../packages/mobile-ui/)，展示双语字幕、检索、选段和摘录。窗口、页面可见性和系统返回由 ArkUI 处理。普通启动离线验证阅读界面和系统 JSVM 中的业务 worker。[公式样本](formula.md)从包内加载字体。网络验收单独启动，使用 `ohos.permission.INTERNET` 连接固定回环端点。所有场景均使用测试数据，不访问外站或正式书架。
 
 ## 编译和链接
 
@@ -16,7 +16,7 @@ pnpm install --frozen-lockfile
 
 `prepareBilingualSample` 用[双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/)和 `@biliscript/core` 生成静态 Kotlin 输入，检查中文 69 段、英文 51 段、AI 命中 20 段和英文第二段的时间与内容。两个编译任务先运行[排版检查](../../packages/mobile-ui/check-typography.gradle)，再用 CPF 的协程和序列化库编译共享协议与界面。`prepareHarmonyDebug` 链接原生库、同步头文件和启动图标，并运行 `prepareReplay` 与 `prepareAssets`。
 
-`prepareAssets` 汇总两个目标解析的编译依赖，向 `rawfile` 写入离线关于页、设置索引与许可声明。样本没有设置入口，索引的 `items` 为空。打包时逐字节核对这三份文件、worker 与回放脚本。
+`prepareAssets` 汇总两个目标解析的编译依赖，向 `rawfile` 写入离线关于页、设置索引与许可声明。样本没有设置入口，索引的 `items` 为空。打包时逐字节核对这三份文件、worker、离线和网络回放脚本及公式字体。
 
 单独运行 `node apps/harmony/prepare-replay.mjs` 可生成资产并检查语法。`rawfile/biliscript-core.js` 与[桌面回放](../mobile-preview/README.md)使用相同的 worker 入口。API 26 模拟器的 JSVM 编译 `\p{L}` 等 Unicode 属性转义时会返回 `CompileScript status=9`，鸿蒙打包时[按构建机 Node 的 Unicode 数据展开字符范围](replay/unicode-regex.mjs)。`rawfile/replay.js` 包含[共用的离线场景](../../packages/mobile-core/replay/scenario.mjs)，首行记录 worker 与场景正文拼接后的 SHA-256 前 16 位。
 
@@ -27,7 +27,7 @@ pnpm install --frozen-lockfile
 | 真机 `ohosArm64` | `arkui/entry/libs/arm64-v8a/libkn.so` | `arkui/entry/src/main/cpp/include/arm64-v8a/libkn_api.h` |
 | 模拟器 `ohosX64` | `arkui/entry/libs/x86_64/libkn.so` | `arkui/entry/src/main/cpp/include/x86_64/libkn_api.h` |
 
-两份库应分别为 AArch64 和 x86-64 ELF，均导出 `MainArkUIViewController`、`ReplayMobileProtocols`、`ReplayWorkerRound` 和 `androidx_compose_ui_arkui_init`。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
+两份库应分别为 AArch64 和 x86-64 ELF，均导出 `MainArkUIViewController`、`ReplayMobileProtocols`、`ReplayWorkerRound`、`ReplayNetwork` 和 `androidx_compose_ui_arkui_init`。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
 
 ## 构建与运行 HAP
 
@@ -51,7 +51,7 @@ pnpm test:harmony
 
 每组回放前停止应用，分别冷启动默认 2 轮、10 轮、50 轮。每次冷启动在后台线程先执行[共享 Kotlin 协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，再进入 JSVM 轮次。按设备时间、新进程号和日志标签提取本次记录，调用 [verify-replay.mjs](verify-replay.mjs) 检查协议结果、HAP 指纹、会话与资源计数。报告的 `protocols` 字段可与 JVM 的 `MobileProtocolTest` 对照。最后核对应用窗口中可见的「69 段」「字幕」「摘录」「英文」并截图。验收失败返回非零退出码。
 
-每次运行在 `apps/harmony/build/reports/emulator/` 下新建独立目录，保留构建记录、各组 HiLog 和 JSON、阅读器截图，全部通过后写出 `summary.json`。对外同步仅摘录脱敏数据。本地 x86_64 与 ARM64 真机分开记录。
+随后分别冷启动浅色和深色公式页，检查字体、基线、换行和源码回退，再执行网络回放。每次运行在 `apps/harmony/build/reports/emulator/` 下新建独立目录，保留构建记录、各组 HiLog 和 JSON、阅读器与两种配色的公式截图，全部通过后写出 `summary.json`。对外同步仅摘录脱敏数据。本地 x86_64 与 ARM64 真机分开记录。
 
 在同一份源码上执行以下命令，把 `$summary` 设为本次模拟器输出的 `summary.json` 路径。对照脚本保留会话类型，按轮次调整编号和各端打包指纹，逐轮核对字幕、事件顺序、错误、迟到回调和资源计数。第二轮仅视频会话使用替换应答。
 
@@ -59,6 +59,15 @@ pnpm test:harmony
 .\apps\ios\gradlew.bat -p apps/mobile-preview desktopTest --tests '*WorkerReplayTest'
 node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-replay.txt $summary
 ```
+
+### 网络与凭据
+
+`pnpm test:harmony` 在本机回环地址启动[两个隔离端点](replay/server.mjs)。HDC 将设备的 19271、19272 端口反向转发到本次分配的两个端口。测试结束后移除本次转发并停止端点。网络样本使用 [RCP](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/remote-communication-overview/) 的二进制数据回调，流式读取需要 API 21 起提供的状态码回调。普通阅读不使用这些回调。
+
+1. `--ps network seed` 在 [Asset](src/ohosMain/kotlin/com/biliscript/harmony/ServiceAsset.kt) 存入随机测试凭据和服务地址。结束应用进程，再用 `--ps network verify` 冷启动。宿主按地址恢复引用，worker 只收到引用。
+2. [宿主](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyHttp.kt)按方法和完整地址校验样本请求，只允许模型列表和对话请求用匹配的引用换取认证头。禁用自动跳转，跨端口跳转只允许固定的 GET 目标，使用全新匿名请求。检查 `network.json` 中各请求的 Authorization 和 Cookie 有无，日志不保存头值。
+3. [业务 worker](replay/network.mjs)解析[同一份 SSE](../../tests/fixtures/mobile-replay/stream.json)。端点在四字节字符和汉字内部切块，等 worker 确认读取后继续发送。首个事件后取消，重试核对完整事件序列。超时场景在首块后停止发送。改地址、删除并重建后检查旧引用失效。
+4. [网络回放](src/ohosMain/kotlin/com/biliscript/harmony/NetworkReplay.kt)分别在取消后和会话销毁后把下一块主动投递给原请求的数据接收函数，核对两次均拒收。核对 `network-seed.log` 和 `network-verify.log` 的结束标记及 `summary.json` 中的两个不同进程号。
 
 ### 首次配置
 

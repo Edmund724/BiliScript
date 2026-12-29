@@ -41,7 +41,7 @@ val prepareReplay = tasks.register<Exec>("prepareReplay") {
     inputs.dir("../../tests/fixtures/bilibili/bilingual-walkthrough")
     inputs.file("../../tests/fixtures/mobile-replay/stream.json")
     val raw = "arkui/entry/src/main/resources/rawfile"
-    outputs.files("$raw/replay.js", "$raw/biliscript-core.js")
+    outputs.files("$raw/replay.js", "$raw/biliscript-core.js", "$raw/network.js")
     commandLine("node", "prepare-replay.mjs")
 }
 

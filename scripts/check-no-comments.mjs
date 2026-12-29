@@ -31,6 +31,7 @@ export const EXCLUDED_PREFIXES = [
 
 export const EXCLUDED_FILES = new Set([
   "apps/harmony/arkui/entry/src/main/resources/rawfile/replay.js",
+  "apps/harmony/arkui/entry/src/main/resources/rawfile/network.js",
   "apps/harmony/arkui/entry/src/main/resources/rawfile/biliscript-core.js",
   "eval/run.mjs",
   "eval/sweep.mjs"

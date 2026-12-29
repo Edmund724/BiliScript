@@ -84,7 +84,8 @@ function harmonyNotices() {
     mit: [],
     other: [
       "鸿蒙双目标编译依赖（含版本管理元数据）\n" + modules,
-      skiko("鸿蒙离线阅读器"),
+      text(`${androidResources}/compose_latex_license.txt`),
+      skiko("鸿蒙阅读器样本"),
       ...materialSymbols()
     ]
   };
@@ -152,7 +153,7 @@ export async function buildNotices(platform, outputPath) {
   const hosts = {
     android: ["Android", androidNotices],
     ios: ["iOS", iosNotices],
-    harmony: ["鸿蒙离线样本", harmonyNotices],
+    harmony: ["鸿蒙阅读器样本", harmonyNotices],
     extension: ["浏览器扩展", extensionNotices]
   };
   if (!Object.hasOwn(hosts, platform)) {
