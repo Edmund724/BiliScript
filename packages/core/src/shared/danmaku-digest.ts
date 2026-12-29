@@ -317,7 +317,7 @@ export function buildDanmakuDigestCacheKey(clipKey: string): string {
   return clean ? `${DANMAKU_DIGEST_CACHE_PREFIX}${clean}` : "";
 }
 
-export function createDanmakuDigestCache(storage: StoragePort): DanmakuDigestCachePort {
+export function createDanmakuDigestCache(storage: Pick<StoragePort, "get" | "writeCacheEntry" | "remove">): DanmakuDigestCachePort {
   return {
     async load(clipKey: string): Promise<DanmakuDigest | null> {
       const key = buildDanmakuDigestCacheKey(clipKey);

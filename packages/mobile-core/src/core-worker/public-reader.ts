@@ -13,10 +13,9 @@ import {
   type SubtitleTrack
 } from "@biliscript/core/bilibili/video-api";
 import { avToBvid, buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
-import type { StoragePort } from "@biliscript/core/ports/storage";
 import { isCid } from "@biliscript/core/shared/brand";
 import { hasReliableSubtitleTimestamps } from "@biliscript/core/shared/provenance";
-import { createDanmakuDigestCache } from "@biliscript/core/shared/danmaku-digest";
+import { danmakuCache, subtitleKeys } from "./storage";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
 import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";
@@ -154,46 +153,59 @@ function segmentForReading(
 }
 
 export async function saveAsr(
-  storage: StoragePort, clipKey: string, clip: AiContext,
+  clipKey: string, clip: AiContext,
   result: { sourceKey: string; body: SubtitleBodyItem[]; language: string }
 ) {
   const body = prepareAsrTrack(normalizeSubtitleItems(result.body));
   if (!body.length) throw new Error("未识别到有效字幕，请检查音轨和转写语言。");
   const key = `${SUBTITLE_CACHE_KEY_PREFIX}${clip.bvid}_${clip.cid}_${result.sourceKey}`;
-  await createSubtitleCacheAdapter(storage, clipKey).save(key, body);
+  await createSubtitleCacheAdapter(clipKey).save(key, body);
   return asrFields(asrReadingTrack(body, result.language));
 }
 
-export async function readGenerated(storage: StoragePort, { clipKey, unit }: NativeSubtitleSource) {
+export async function readGenerated({ clipKey, unit }: NativeSubtitleSource) {
   if (unit.isPreview) return null;
-  return readAsrCache(storage, clipKey);
+  return readAsrCache(clipKey);
 }
 
-export async function restoreChatTranscription(storage: StoragePort, clipKey: string) {
-  const cached = await readAsrCache(storage, clipKey);
+export async function restoreChatTranscription(clipKey: string) {
+  const cached = await readAsrCache(clipKey);
   return cached && asrFields(cached);
 }
 
-async function readAsrCache(storage: StoragePort, clipKey: string) {
-  const entries = await storage.listCacheEntries(SUBTITLE_CACHE_KEY_PREFIX);
-  const latest = entries.filter(item => item.clipKey === clipKey)
-    .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
-  for (const { key } of latest) {
+async function readAsrCache(clipKey: string) {
+  for (const key of subtitleKeys(clipKey)) {
     const parsed = parseSubtitleCacheKey(key);
     if (parsed?.kind !== "raw" || !isAsrVariantSourceKey(parsed.trackKey)) continue;
-    const body = await createSubtitleCacheAdapter(storage, clipKey).load(key);
+    const body = await createSubtitleCacheAdapter(clipKey).load(key);
     if (body?.length) return asrReadingTrack(body, extractAsrLangFromTrackKey(parsed.trackKey));
   }
   return null;
 }
 
-function videoTransport(http: AndroidHttpPort, referrer: string): JsonTransport {
+class UnreachableVideo extends Error {
+  readonly url: string;
+  readonly reason: unknown;
+
+  constructor(url: string, reason: unknown) {
+    super("无法连接视频服务，请检查网络后重试。");
+    this.url = url;
+    this.reason = reason;
+  }
+}
+
+function videoTransport(http: AndroidHttpPort, referrer: string, publicUrl?: string): JsonTransport {
   return async (url, options) => {
     const target = new URL(url);
     if (!/(^|\.)(?:bilibili|hdslb)\.com$/i.test(target.hostname)) {
       throw new Error("字幕地址不属于 B 站，请选择其他字幕。");
     }
-    const response = await http.request({ ...buildBiliJsonRequest(url), ...options, referrer });
+    const response = await http.request({ ...buildBiliJsonRequest(url), ...options, referrer }).catch(error => {
+      if (publicUrl && target.pathname === "/x/web-interface/view" && !options?.signal?.aborted) {
+        throw new UnreachableVideo(publicUrl, error);
+      }
+      throw error;
+    });
     if (response.ok) return response.json();
     await response.cancel();
     throw Object.assign(new Error(`B 站请求失败，HTTP ${response.status}`), { status: response.status });
@@ -231,16 +243,60 @@ export async function resolvePlayback(http: AndroidHttpPort, { mediaId, title, d
   }));
 }
 
+interface SavedReading {
+  clipKey: string;
+  clip: AiContext;
+  pages: { title: string; input: string }[];
+}
+
+declare const __bsStorage: {
+  publicReading(url: string): string | null;
+  rememberReading(url: string, clip: string, data: string): string;
+  forgetReading(url: string): string;
+};
+
+async function offlineTrack({ clip, clipKey }: SavedReading, id = clip.selectedSubtitleId): Promise<ReaderSubtitles> {
+  if (!id || id === ASR_SUBTITLE_TRACK_ID) {
+    const generated = await readAsrCache(clipKey);
+    if (generated) return generated;
+  }
+  const track = clip.subtitleOptions?.find(item => item.id === id);
+  if (track && clip.bvid && clip.cid) {
+    const cache = createSubtitleCacheAdapter(clipKey);
+    const key = cache.getCacheKey({ site: "bilibili", bvid: clip.bvid, cid: clip.cid, identity: { kind: "track", trackId: track.id } });
+    const raw = await cache.load(key);
+    if (raw?.length) {
+      return { body: segmentForReading(raw, { kind: "native", track }), trackId: track.id, language: track.lan };
+    }
+  }
+  throw new Error("该字幕轨未保存在本机，请联网后重新打开。");
+}
+
+async function restorePublicReading(url: string) {
+  const raw = __bsStorage.publicReading(url);
+  if (!raw) return null;
+  const saved: SavedReading = JSON.parse(raw);
+  const { clip, clipKey } = saved;
+  if (!clip.bvid || !isCid(clip.cid) || clip.url !== url ||
+    buildCanonicalVideoUrl(clip.bvid, clip.pageIndex, "bilibili") !== url ||
+    clipKey !== buildBilingualVideoKey("bilibili", clip.bvid, clip.cid) || !Array.isArray(saved.pages)) return null;
+  const track = await offlineTrack(saved);
+  if (track.trackId === ASR_SUBTITLE_TRACK_ID && track.language) {
+    Object.assign(clip, asrFields({ body: track.body, language: track.language, trackId: track.trackId }));
+  } else {
+    clip.subtitleBody = track.body;
+  }
+  return saved;
+}
+
 export function createPublicReader(
   http: AndroidHttpPort,
-  storage: StoragePort,
   signWbiUrl?: (url: string) => Promise<string>
 ) {
-  let active: ActiveClip | undefined;
-  let prepared: ActiveClip | undefined;
-  const translations = createTranslationStore(storage, http);
-  const history = createHistory(storage);
-  const danmakuCache = createDanmakuDigestCache(storage);
+  let active: ActiveClip | SavedReading | undefined;
+  let prepared: ActiveClip | SavedReading | undefined;
+  const translations = createTranslationStore(http);
+  const history = createHistory();
 
   async function readTrack(source: ActiveClip, trackId?: string) {
     const { tracks } = source;
@@ -248,7 +304,7 @@ export function createPublicReader(
     const candidates = trackId === undefined ? tracks : tracks.filter(track => track.id === trackId);
     if (trackId !== undefined && !candidates.length) throw new Error("字幕轨道不存在，请重新选择。");
     diagnostic("stage", "body");
-    return loadNativeSubtitles(storage, source, candidates).catch(error => {
+    return loadNativeSubtitles(source, candidates).catch(error => {
       taskFailure(error);
       throw error;
     });
@@ -270,8 +326,13 @@ export function createPublicReader(
     if (result.kind !== "video" || !result.parsed.ok) throw new Error("无法识别视频，请检查 B 站链接或视频编号。");
     const { target } = result.parsed;
     const options = "pageIndex" in target ? { pageIndex: target.pageIndex } : {};
-    const metadata = videoTransport(http, buildUrlFromBiliTarget(target));
-    const unit = await fetchBiliTargetUnit(metadata, target, options);
+    const bvid = target.kind === "ugc" ? target.bvid : target.kind === "ugc-av" ? avToBvid(target.aid) : undefined;
+    const publicUrl = bvid ? buildCanonicalVideoUrl(bvid, options.pageIndex, "bilibili") : undefined;
+    const metadata = videoTransport(http, buildUrlFromBiliTarget(target), publicUrl);
+    const unit = await fetchBiliTargetUnit(metadata, target, options).catch(error => {
+      if (publicUrl && !(error instanceof UnreachableVideo)) __bsStorage.forgetReading(publicUrl);
+      throw error;
+    });
     const { meta, storageBvid, cid, page, pageCount, pageIndex, duration } = unit;
     const expectedPage = unit.contentKind === "ugc" ? options.pageIndex ?? 1 : pageIndex;
     const invalidPage = page ? page.cid !== cid || page.page !== expectedPage : expectedPage !== 1;
@@ -326,11 +387,12 @@ export function createPublicReader(
         clip.selectedSubtitleId = loaded.track.id;
         clip.selectedSubtitleLang = loaded.track.lan;
       }
-    } else {
-      const cached = await readGenerated(storage, source);
+    } else if (asrEligible) {
+      const cached = await readGenerated(source);
       if (cached) Object.assign(clip, asrFields(cached));
     }
-    return { source, clip, asrEligible: asrEligible && clip.subtitleFetchState === "empty" };
+    return { source, clip, restricted: unit.isPreview || meta.upowerBlocked || (!tracks?.length && !failed && !asrEligible),
+      asrEligible: asrEligible && clip.subtitleFetchState === "empty" };
   }
 
   async function readForShare(input: string) {
@@ -339,7 +401,17 @@ export function createPublicReader(
   }
 
   async function prepareOpen(input: string) {
-    const { source, clip, asrEligible } = await readVideo(input);
+    const result = await readVideo(input).catch(async error => {
+      if (!(error instanceof UnreachableVideo)) throw error;
+      const saved = await restorePublicReading(error.url).catch(() => null);
+      if (!saved) throw error.reason;
+      return saved;
+    });
+    if (!("source" in result)) {
+      prepared = result;
+      return snapshot(result, false, true);
+    }
+    const { source, clip, asrEligible } = result;
     const { unit, clipKey } = source;
     const { meta, storageBvid } = unit;
     const pages = meta.pages.map(({ page, part, epId }) => ({
@@ -348,6 +420,20 @@ export function createPublicReader(
         ? buildCanonicalVideoUrl(storageBvid, page, "bilibili")
         : `${unit.contentKind}:ep${epId}`
     }));
+    if (unit.contentKind === "ugc" && clip.url) {
+      if (result.restricted) {
+        __bsStorage.forgetReading(clip.url);
+      } else if (clip.subtitleFetchState !== "error") {
+        // 字幕正文按轨单独缓存。持久化的目录不包含字幕下载地址或封面签名。
+        const header = { ...clip, subtitleBody: [], coverUrl: clip.coverUrl?.split(/[?#]/, 1)[0] };
+        __bsStorage.rememberReading(clip.url, clipKey, JSON.stringify({ clipKey, clip: header, pages }));
+      }
+    }
+    prepared = source;
+    return snapshot({ clipKey, clip, pages }, asrEligible, false);
+  }
+
+  async function snapshot({ clipKey, clip, pages }: SavedReading, asrEligible: boolean, offline: boolean) {
     const secondary = clip.selectedSubtitleId && clip.subtitleBody?.length
       ? await translations.restore(clipKey, clip.selectedSubtitleId, clip.subtitleBody, clip.selectedSubtitleLang)
       : undefined;
@@ -356,9 +442,7 @@ export function createPublicReader(
       clip.danmakuDigest = cachedDanmaku;
       clip.danmakuStatus = "present";
     }
-    const snapshot = { clipKey, clip, asrEligible, pages, secondary };
-    prepared = source;
-    return snapshot;
+    return { clipKey, clip, asrEligible, pages, secondary, ...(offline ? { offline: true } : {}) };
   }
 
   function finishOpen(clipKey: string | null) {
@@ -377,7 +461,7 @@ export function createPublicReader(
 
   async function loadOfficialSummary(clipKey: string) {
     const source = active;
-    if (!source || source.clipKey !== clipKey) return null;
+    if (!source || source.clipKey !== clipKey || !("unit" in source)) return null;
     const { unit, transport } = source;
     if (unit.contentKind !== "ugc" || unit.isPreview || unit.meta.upowerBlocked) return null;
     source.officialSummary ??= fetchBiliOfficialSummary(transport, {
@@ -390,8 +474,9 @@ export function createPublicReader(
 
   async function loadSubtitleTrack(clipKey: string, trackId?: string): Promise<ReaderSubtitles> {
     if (active?.clipKey !== clipKey) throw new Error("当前视频已切换，请重新打开视频。");
+    if (!("unit" in active)) return offlineTrack(active, trackId);
     if (trackId === ASR_SUBTITLE_TRACK_ID || (trackId === undefined && !active.tracks?.length)) {
-      const cached = await readGenerated(storage, active);
+      const cached = await readGenerated(active);
       if (cached) return cached;
     }
     const loaded = await readTrack(active, trackId);

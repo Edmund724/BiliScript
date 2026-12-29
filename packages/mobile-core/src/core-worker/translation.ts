@@ -1,7 +1,6 @@
 import { translateSubtitleTrack } from "@biliscript/core/ai/subtitle-translate";
 import { INDEX_TRANSLATE_PROVIDER_ID, INDEX_TRANSLATE_USER_AGENT } from "@biliscript/core/ai/subtitle-translate-config";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
-import type { StoragePort } from "@biliscript/core/ports/storage";
 import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
@@ -10,7 +9,7 @@ import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { TRANSLATION_ALGORITHM_VERSION } from "@biliscript/core/subtitle/source-key";
 
 import { createSettings, translationConfig } from "./settings";
-import { finishTask, pendingTask, stageTask } from "./storage";
+import { artifacts, finishTask, pendingTask, stageTask } from "./storage";
 import { describeProvider, diagnostic, diagnosticHttp, taskRetry } from "./diagnostics";
 
 declare function __translationCue(item: string): void;
@@ -33,24 +32,22 @@ function cacheKey(clipKey: string, track: string, items: SubtitleBodyItem[], tar
   return `${SUBTITLE_CACHE_KEY_PREFIX}translation_${clipKey}_${signature}`;
 }
 
-export function createTranslationStore(storage: StoragePort, http: HttpStreamPort) {
-  const settings = createSettings(storage, http);
+export function createTranslationStore(http: HttpStreamPort) {
+  const settings = createSettings(http);
 
   return {
     async restore(clipKey: string, track: string, items: SubtitleBodyItem[], source: string | undefined) {
-      const resolved = await Promise.all([settings.getSettings(), translationConfig(storage)]).catch(() => null);
+      const resolved = await Promise.all([settings.getSettings(), translationConfig()]).catch(() => null);
       if (!resolved) return;
       const [{ readerBilingualTargetLang }, config] = resolved;
       const target = resolveTargetLang(source, readerBilingualTargetLang);
       const key = cacheKey(clipKey, track, items, target, config);
-      const result = await storage.get("cache", key);
-      if (result) await storage.touchCacheEntry(key);
-      return result;
+      return artifacts(SUBTITLE_CACHE_KEY_PREFIX, clipKey).load(key);
     },
     async prepare(clipKey: string, track: string, items: SubtitleBodyItem[], source: string | undefined, language: string) {
       const target = parseInterpretTargetLang(language);
       if (!target) throw new Error("字幕翻译目标语言无效，请在阅读设置中重新选择。");
-      const config = await translationConfig(storage);
+      const config = await translationConfig();
       const key = cacheKey(clipKey, track, items, target, config);
       stageTask("translation", clipKey, key);
       return { items, source, target, track, ...config };
@@ -60,7 +57,7 @@ export function createTranslationStore(storage: StoragePort, http: HttpStreamPor
       if (!key) return;
       try {
         if (subtitles) {
-          await storage.writeCacheEntry(key, subtitles, { family: SUBTITLE_CACHE_KEY_PREFIX, clipKey });
+          await artifacts(SUBTITLE_CACHE_KEY_PREFIX, clipKey).save(key, subtitles);
         }
       } finally {
         finishTask("translation", clipKey);

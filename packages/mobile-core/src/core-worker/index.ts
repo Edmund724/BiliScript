@@ -11,29 +11,29 @@ import { findConversationExcerpt } from "@biliscript/core/ai/conversation-search
 import type { AiContext } from "@biliscript/core/ai/types";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru";
-import { AsrNotice, clearAsrChunks, confirmDictation, prepareDictation, runAndroidAsr, transcribeDictation } from "./asr";
+import { AsrNotice, confirmDictation, prepareDictation, runAndroidAsr, transcribeDictation } from "./asr";
 import { createAboutService } from "./about";
 import { createBiliAuthService } from "./auth";
-import { conversationPrefix, GENERAL_CHAT_CONTEXT_KEY } from "./history";
+import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { createHttpPort } from "./http";
 import { createSettings, generationConfig } from "./settings";
 import { createPublicReader, resolvePlayback, restoreChatTranscription, saveAsr, type PlaybackLookup } from "./public-reader";
 import { MediaNotice } from "./media-source";
-import { openWorkerStorage } from "./storage";
+import { clearAsrChunks, clipLocks, configureWorker } from "./storage";
 
 declare function __winterUnbase64(data: string): Uint8Array;
 declare function __subtitleBeginSave(): boolean;
 
 let http: ReturnType<typeof createHttpPort> | undefined;
-let storage: ReturnType<typeof openWorkerStorage> | undefined;
 let settings: ReturnType<typeof createSettings> | undefined;
 let auth: ReturnType<typeof createBiliAuthService> | undefined;
 let about: ReturnType<typeof createAboutService> | undefined;
 let reader: ReturnType<typeof createPublicReader> | undefined;
 
+configureWorker();
+
 const biliscriptCore = {
   GENERAL_CHAT_CONTEXT_KEY,
-  conversationPrefix,
   findConversationExcerpt,
   parseBiliTargetInput,
   renderSubtitleBatch,
@@ -56,50 +56,40 @@ const biliscriptCore = {
   compactConversation,
   generationConfig,
   get settings() {
-    return settings ??= createSettings(this.storage, this.http);
+    return settings ??= createSettings(this.http);
   },
   abortGeneration,
   loadCommunity,
-  speechSettings(edit: Parameters<typeof speechSettings>[1]) {
-    return speechSettings(this.storage, edit);
-  },
-  prepareSpeech(text: string) {
-    return prepareSpeech(this.storage, text);
-  },
+  speechSettings,
+  prepareSpeech,
   synthesizeSpeech(id: string, text: string, rate?: number) {
-    return synthesizeSpeech(this.storage, this.http, id, text, rate);
+    return synthesizeSpeech(this.http, id, text, rate);
   },
-  previewSpeechDraft(draft: Parameters<typeof previewSpeechDraft>[2], text: string, rate?: number) {
-    return previewSpeechDraft(this.storage, this.http, draft, text, rate);
+  previewSpeechDraft(draft: Parameters<typeof previewSpeechDraft>[1], text: string, rate?: number) {
+    return previewSpeechDraft(this.http, draft, text, rate);
   },
-  openLiveCaption(id: string, mode: "stream" | "probe") {
-    return openLiveCaption(this.storage, id, mode);
-  },
+  openLiveCaption,
   captionClose,
   captionMessage,
   sendCaptionAudio,
-  prepareDictation() {
-    return prepareDictation(this.storage);
-  },
-  confirmDictation(key: string) {
-    return confirmDictation(this.storage, key);
-  },
+  prepareDictation,
+  confirmDictation,
   transcribeDictation(key: string, pcmBase64: string, before: string, after: string) {
-    return transcribeDictation(this.storage, this.http, key, __winterUnbase64(pcmBase64), before, after);
+    return transcribeDictation(this.http, key, __winterUnbase64(pcmBase64), before, after);
   },
   runSubtitleTask(task: Parameters<typeof runAndroidAsr>[0] & { kind: "asr"; reuseTranscript?: boolean }, clip: AiContext, signal?: AbortSignal) {
-    return withActiveClipEvictionLock(this.storage, task.clipKey, async () => {
+    return withActiveClipEvictionLock(clipLocks, task.clipKey, async () => {
       if (task.reuseTranscript) {
-        const cached = await restoreChatTranscription(this.storage, task.clipKey);
+        const cached = await restoreChatTranscription(task.clipKey);
         if (cached) return cached;
       }
-      const result = await runAndroidAsr(task, clip, this.http, this.storage, signal);
+      const result = await runAndroidAsr(task, clip, this.http, signal);
       signal?.throwIfAborted();
       if (!__subtitleBeginSave()) throw new Error("语音转写已取消。");
-      const fields = await saveAsr(this.storage, task.clipKey, clip, result).catch(() => {
+      const fields = await saveAsr(task.clipKey, clip, result).catch(() => {
         throw new AsrNotice("转写字幕保存失败，请检查设备存储空间后重试。");
       });
-      await clearAsrChunks(this.storage, task.clipKey).catch(() => {});
+      await clearAsrChunks(task.clipKey).catch(() => {});
       return fields;
     }).catch((error: unknown) => {
       if (error instanceof AsrNotice || error instanceof MediaNotice) return { error: error.message };
@@ -108,9 +98,6 @@ const biliscriptCore = {
   },
   get http() {
     return http ??= createHttpPort();
-  },
-  get storage() {
-    return storage ??= openWorkerStorage();
   },
   get auth() {
     return auth ??= createBiliAuthService(this.http);
@@ -132,7 +119,7 @@ const biliscriptCore = {
     return resolvePlayback(this.http, input);
   },
   get reader() {
-    return reader ??= createPublicReader(this.http, this.storage, url => this.auth.signUrl(url));
+    return reader ??= createPublicReader(this.http, url => this.auth.signUrl(url));
   }
 };
 

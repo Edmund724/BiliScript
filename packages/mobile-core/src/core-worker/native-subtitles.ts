@@ -4,13 +4,13 @@ import {
   fetchSubtitleBodyJson,
   type ResolvedBiliTargetUnit, type SubtitleTrack
 } from "@biliscript/core/bilibili/video-api";
-import type { StoragePort } from "@biliscript/core/ports/storage";
 import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { loadPreferredNativeSubtitleCore, type SubtitleBodyCacheAdapter } from "@biliscript/core/subtitle/body";
 import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
+import { artifacts, clipLocks } from "./storage";
 import { taskRetry } from "./diagnostics";
 
 export interface NativeSubtitleSource {
@@ -31,29 +31,23 @@ export function inspectSubtitles(
 }
 
 export function createSubtitleCacheAdapter(
-  storage: StoragePort,
   clipKey: string
 ): SubtitleBodyCacheAdapter<SubtitleBodyItem> {
+  const cache = artifacts(SUBTITLE_CACHE_KEY_PREFIX, clipKey);
   return {
     getCacheKey: ({ bvid, cid, identity }) =>
       `${SUBTITLE_CACHE_KEY_PREFIX}${bvid}_${cid}_${subtitleSourceKey(identity)}`,
-    async load(key) {
-      const items = normalizeSubtitleItems(await storage.get("cache", key));
-      if (items.length) await storage.touchCacheEntry(key);
-      return items;
-    },
-    save: (key, body) =>
-      storage.writeCacheEntry(key, body, { family: SUBTITLE_CACHE_KEY_PREFIX, clipKey }),
-    clear: (key) => storage.remove("cache", key)
+    load: async key => normalizeSubtitleItems(await cache.load(key)),
+    save: cache.save,
+    clear: key => cache.discard([key])
   };
 }
 
 export function loadNativeSubtitles(
-  storage: StoragePort,
   { clipKey, unit, transport }: NativeSubtitleSource,
   tracks: SubtitleTrack[]
 ) {
-  return withActiveClipEvictionLock(storage, clipKey, () =>
+  return withActiveClipEvictionLock(clipLocks, clipKey, () =>
     loadPreferredNativeSubtitleCore({
       site: "bilibili",
       bvid: unit.storageBvid,
@@ -62,7 +56,7 @@ export function loadNativeSubtitles(
       isPreview: unit.isPreview,
       tracks,
       onRetry: taskRetry,
-      cache: createSubtitleCacheAdapter(storage, clipKey),
+      cache: createSubtitleCacheAdapter(clipKey),
       fetchBodyForUrl: async url => normalizeSubtitleItems(await fetchSubtitleBodyJson(transport, url))
     })
   );

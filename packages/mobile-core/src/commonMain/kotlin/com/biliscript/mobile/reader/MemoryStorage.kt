@@ -8,6 +8,7 @@ internal class MemoryStorage(
     private val cache: DerivedCacheArchive? = chat as? DerivedCacheArchive,
     private var deferCacheWrites: Boolean = false
 ) : MobileStorage() {
+    private val touched = mutableMapOf<String, Long>()
     private val removed = mutableSetOf<String>()
     private val CacheMetadata.derived get() = family != "asr-chunk" && family != "asr-preview"
 
@@ -30,6 +31,8 @@ internal class MemoryStorage(
             values.remove(row.key)
             entries.remove(row.key)
         }
+        for ((key, now) in touched) if (key !in removed) cache.touchDerived(key, now)
+        touched.clear()
         removed.clear()
         deferCacheWrites = false
     }
@@ -60,13 +63,14 @@ internal class MemoryStorage(
 
     private fun settings(key: String) = table("local")[key]?.let { Json.parseToJsonElement(it).jsonObject }
     fun configuration() = settings(CONFIG) ?: JsonObject(emptyMap())
-    fun speechSettings() = settings("androidSpeech")
+    fun speechSettings() = settings(MobileSettings.SPEECH)
 
     fun replaceSettings(config: JsonObject?, speech: JsonObject?): Pair<JsonObject?, JsonObject?> {
         val original = settings(CONFIG) to speechSettings()
         val local = table("local")
         if (config == null) local.remove(CONFIG) else local[CONFIG] = config.toString()
-        if (speech == null) local.remove("androidSpeech") else local["androidSpeech"] = speech.toString()
+        if (speech == null) local.remove(MobileSettings.SPEECH) else local[MobileSettings.SPEECH] = speech.toString()
+        settings.replaced()
         budget = null
         return original
     }
@@ -90,6 +94,12 @@ internal class MemoryStorage(
         }
         if (scope == "cache") deleteDerived(keys)
         removeLocal(scope, keys)
+    }
+
+    // 访问资格失效时不会进入阅读页，不能等到建档时才移除离线目录。
+    override fun invalidateReading(key: String) {
+        if (deferCacheWrites) updateCache(emptyList(), listOf(key))
+        else super.invalidateReading(key)
     }
 
     private fun deleteDerived(keys: List<String>) {
@@ -138,7 +148,11 @@ internal class MemoryStorage(
     override fun metadata(): List<CacheMetadata> {
         if (cache == null) return entries.values.toList()
         val saved = Json.decodeFromString<List<CacheMetadata>>(checkNotNull(cache.derivedMetadata()))
-        return saved.filter { it.key !in entries && it.key !in removed } + entries.values
+        return saved.mapNotNull { row ->
+            if (row.key in entries || row.key in removed) return@mapNotNull null
+            val now = touched[row.key] ?: return@mapNotNull row
+            row.copy(lastUsedAtMs = maxOf(now, row.lastUsedAtMs))
+        } + entries.values
     }
 
     override fun getCacheTotalBytes() = metadata().sumOf { it.bytes }
@@ -146,7 +160,7 @@ internal class MemoryStorage(
     override fun touch(key: String, nowMs: Long) {
         val row = entries[key]
         if (row == null) {
-            if (!deferCacheWrites && key !in removed) cache?.touchDerived(key, nowMs)
+            if (deferCacheWrites) touched[key] = nowMs else cache?.touchDerived(key, nowMs)
             return
         }
         entries[key] = row.copy(lastUsedAtMs = maxOf(nowMs, row.lastUsedAtMs))
