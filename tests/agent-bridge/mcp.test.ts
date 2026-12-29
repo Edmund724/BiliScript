@@ -62,7 +62,7 @@ interface JsonRpcResponse {
   jsonrpc: string;
   id: number | string | null;
   result?: Record<string, unknown>;
-  error?: { code: number; message: string };
+  error?: { code: number; message: string; data?: unknown };
 }
 
 class McpStdioClient {
@@ -508,8 +508,24 @@ describe("MCP stdio 协议栈端到端", () => {
       arguments: {}
     });
     expect(offlineTabs.result?.isError).toBe(true);
-    expect((offlineTabs.result?.content as Array<{ text: string }>)[0].text).toContain("扩展未连接");
-    expect((offlineTabs.result?.content as Array<{ text: string }>)[0].text).toContain("配对码");
+    const offlineTabsText = (offlineTabs.result?.content as Array<{ text: string }>)[0].text;
+    expect(offlineTabsText).toContain("扩展未连接");
+    expect(offlineTabsText).toContain("配对码");
+    const offlineEnvelope = JSON.parse(offlineTabsText) as Record<string, unknown>;
+    expect(offlineEnvelope).toMatchObject({
+      ok: false,
+      error_code: "AUTH_REQUIRED",
+      retryable: false,
+      extensionOnline: false
+    });
+    expect(String(offlineEnvelope.pairingCode || "")).toMatch(/^\d{4}$/);
+    expect(String(offlineEnvelope.repair_hint || "")).toContain("配对码");
+
+    expect(invalidArgsType.error?.data).toMatchObject({
+      ok: false,
+      error_code: "INVALID_URL",
+      retryable: false
+    });
 
     const pingAfterError = await client.request("ping");
     expect(pingAfterError.result).toEqual({});
@@ -1205,6 +1221,129 @@ describe("MCP stdio 协议栈端到端", () => {
 
     const exitCode = await client.close();
     expect(exitCode).toBe(0);
+  });
+
+  it("MCP tools/call 远端业务与风控错误统一输出紧凑 JSON 错误信封", async () => {
+    const errPort = 31100 + Math.floor(Math.random() * 900);
+    const errClient = new McpStdioClient([], makeEnv(errPort, "mcp-err.token"));
+    const status = await errClient.request("tools/call", { name: "biliscript_status", arguments: {} });
+    spawnedPids.add(Number(parseToolText(status).daemonPid));
+    const peer = await connectTestExtension(errPort);
+    peer.onMessage = (message: { type?: string; id?: string; command?: string; options?: { bvid?: string } }) => {
+      if (message.type !== "request") return;
+      const bvid = String(message.options?.bvid || "");
+      if (bvid === "BV1err4120001") {
+        peer.sendJSON({ type: "response", id: message.id, ok: false, error: "HTTP 412" });
+        return;
+      }
+      if (bvid === "BV1err3520001") {
+        peer.sendJSON({
+          type: "response",
+          id: message.id,
+          ok: false,
+          error: "B 站风控校验失败（-352）",
+          error_code: "BILI_RISK_352",
+          retryable: true,
+          repair_hint: "请在浏览器完成验证后重试"
+        });
+        return;
+      }
+      if (bvid === "BV1nosub00001") {
+        peer.sendJSON({
+          type: "response",
+          id: message.id,
+          ok: false,
+          error: "当前视频无可用字幕。",
+          error_code: "NO_SUBTITLE",
+          retryable: false,
+          repair_hint: "请调用 biliscript_transcribe 按需转写"
+        });
+        return;
+      }
+      if (bvid === "BV1tmout00001") {
+        peer.sendJSON({
+          type: "response",
+          id: message.id,
+          ok: false,
+          error: "等待字幕抓取超时，请稍后重试。",
+          error_code: "TIMEOUT",
+          retryable: true,
+          repair_hint: "请稍后重试"
+        });
+        return;
+      }
+      peer.sendJSON({
+        type: "response",
+        id: message.id,
+        ok: false,
+        error: "未登录 B 站，无法获取视频自带字幕。请在浏览器登录 B 站后重试。"
+      });
+    };
+
+    try {
+      const resp412 = await errClient.request("tools/call", {
+        name: "biliscript_fetch",
+        arguments: { video: "BV1err4120001" }
+      });
+      expect(resp412.result?.isError).toBe(true);
+      expect(parseToolText(resp412)).toMatchObject({
+        ok: false,
+        error_code: "BILI_412",
+        retryable: true,
+        error: "HTTP 412"
+      });
+
+      const resp352 = await errClient.request("tools/call", {
+        name: "biliscript_comments",
+        arguments: { video: "BV1err3520001" }
+      });
+      expect(resp352.result?.isError).toBe(true);
+      expect(parseToolText(resp352)).toEqual({
+        ok: false,
+        error_code: "BILI_RISK_352",
+        retryable: true,
+        error: "B 站风控校验失败（-352）",
+        repair_hint: "请在浏览器完成验证后重试"
+      });
+
+      const respNoSub = await errClient.request("tools/call", {
+        name: "biliscript_subtitles",
+        arguments: { video: "BV1nosub00001" }
+      });
+      expect(respNoSub.result?.isError).toBe(true);
+      expect(parseToolText(respNoSub)).toEqual({
+        ok: false,
+        error_code: "NO_SUBTITLE",
+        retryable: false,
+        error: "当前视频无可用字幕。",
+        repair_hint: "请调用 biliscript_transcribe 按需转写"
+      });
+
+      const respTimeout = await errClient.request("tools/call", {
+        name: "biliscript_subtitles",
+        arguments: { video: "BV1tmout00001" }
+      });
+      expect(respTimeout.result?.isError).toBe(true);
+      expect(parseToolText(respTimeout)).toMatchObject({
+        ok: false,
+        error_code: "TIMEOUT",
+        retryable: true
+      });
+
+      const respAuth = await errClient.request("tools/call", {
+        name: "biliscript_subtitles",
+        arguments: { video: "BV1auth000001" }
+      });
+      expect(respAuth.result?.isError).toBe(true);
+      expect(parseToolText(respAuth)).toMatchObject({
+        ok: false,
+        error_code: "AUTH_REQUIRED",
+        retryable: false
+      });
+    } finally {
+      peer.close();
+      expect(await errClient.close()).toBe(0);
+    }
   });
 
   it("并发截帧逆序完成且首批缺失中间帧时，图片与请求和实际时间仍一一对应", async () => {

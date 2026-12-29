@@ -221,8 +221,8 @@ function unwrap(raw: unknown, label: string): Record<string, unknown> {
   const p = asRec(raw);
   if (!p) throw new Error(`${label}异常`);
   const c = Number(p.code);
-  if (c === -101) throw new Error(BILI_LOGIN_REQUIRED_ERROR);
-  if (c !== 0) throw new Error(String(p.message || `${label}（${c}）`));
+  if (c === -101) throw Object.assign(new Error(BILI_LOGIN_REQUIRED_ERROR), { code: c });
+  if (c !== 0) throw Object.assign(new Error(String(p.message || `${label}（${c}）`)), { code: c });
   return asRec(p.data) ?? {};
 }
 

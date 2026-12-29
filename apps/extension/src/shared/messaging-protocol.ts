@@ -50,6 +50,7 @@ import type { DanmakuDigest, DanmakuStatus, HotComment, HotCommentsStatus } from
 import type {
   AgentBridgeContentCommentsResult,
   AgentBridgeContentSubtitlesResult,
+  AgentBridgeErrorCode,
   AgentBridgeFramesResult,
   AgentBridgePairErrorReason,
   AgentBridgeSubtitlesResult,
@@ -186,22 +187,22 @@ export type LiveSessionTakeoverResponse = { ok: true } | { ok: false };
 export type AgentBridgeSnapshotMessage = { type: "agent-bridge-snapshot" };
 export type AgentBridgeSnapshotResponse =
   | { ok: true; snapshot: Omit<AgentBridgeTabSnapshot, "tabId"> }
-  | { ok: false; error?: string };
+  | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 export type AgentBridgeSubtitlesMessage = { type: "agent-bridge-subtitles" };
 export type AgentBridgeSubtitlesResponse =
   | { ok: true; result: AgentBridgeContentSubtitlesResult }
-  | { ok: false; error?: string };
+  | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 export type AgentBridgeTranscribeMessage = {
   type: "agent-bridge-transcribe";
   force?: boolean;
 };
 export type AgentBridgeTranscribeResponse =
   | { ok: true; result: AgentBridgeContentSubtitlesResult }
-  | { ok: false; error?: string };
+  | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 export type AgentBridgeCommentsMessage = { type: "agent-bridge-comments" };
 export type AgentBridgeCommentsResponse =
   | { ok: true; result: AgentBridgeContentCommentsResult }
-  | { ok: false; error?: string };
+  | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 export type AgentBridgeFrameMessage = {
   type: "agent-bridge-frame";
   bvid: string;
@@ -216,7 +217,7 @@ export type AgentBridgeFrameMessage = {
 };
 export type AgentBridgeFrameResponse =
   | { ok: true; result: AgentBridgeFramesResult }
-  | { ok: false; error?: string };
+  | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 
 export type SidePanelStateChangedMessage = {
   type: "side-panel-state-changed";

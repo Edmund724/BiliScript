@@ -37,6 +37,11 @@ import {
 } from "./constants.mjs";
 import { createDaemon, startDaemon } from "./daemon.mjs";
 import {
+  BRIDGE_ERROR_CODES,
+  buildBridgeErrorEnvelope,
+  classifyBridgeError
+} from "./error-envelope.mjs";
+import {
   DEFAULT_WEB_FETCH_MAX_CHARS,
   DEFAULT_WEB_FETCH_TIMEOUT_MS,
   extractReadableHtml,
@@ -165,7 +170,10 @@ export {
   MCP_TOOLS,
   buildDshToolSpecs,
   executeMcpToolCall,
-  applySubtitleSpillover
+  applySubtitleSpillover,
+  BRIDGE_ERROR_CODES,
+  classifyBridgeError,
+  buildBridgeErrorEnvelope
 };
 
 function commandTimeout(command, options, { initialProbe = false } = {}) {
@@ -282,11 +290,16 @@ export async function startMcpServer({
         error: { code: -32601, message: `Method not found: ${method}` }
       });
     } catch (error) {
-      const code = error instanceof McpParamError ? error.code : -32603;
+      const isParamError = error instanceof McpParamError;
+      const code = isParamError ? error.code : -32603;
+      const envelope = buildBridgeErrorEnvelope(error, {
+        defaultCode: isParamError ? BRIDGE_ERROR_CODES.INVALID_URL : BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+        fallbackMessage: isParamError ? "参数无效" : "Internal error"
+      });
       writeMessage({
         jsonrpc: "2.0",
         id,
-        error: { code, message: String(error?.message || "Internal error") }
+        error: { code, message: envelope.error, data: envelope }
       });
     }
   };
@@ -533,7 +546,9 @@ async function main() {
       process.once("SIGINT", shutdown);
     } catch (error) {
       if (error.code !== "EADDRINUSE") {
-        console.error(JSON.stringify({ ok: false, error: error.message }));
+        console.error(JSON.stringify(buildBridgeErrorEnvelope(error, {
+          fallbackMessage: "本地 Bridge 启动失败"
+        })));
         process.exitCode = 1;
       }
     }
@@ -544,12 +559,17 @@ async function main() {
     try {
       parsedMcp = parseMcpArgs(args);
     } catch (error) {
-      console.error(JSON.stringify({ ok: false, error: error.message }));
+      console.error(JSON.stringify(buildBridgeErrorEnvelope(error, {
+        defaultCode: BRIDGE_ERROR_CODES.INVALID_URL
+      })));
       process.exitCode = 1;
       return;
     }
     if (!parsedMcp || parsedMcp.error) {
-      console.error(JSON.stringify({ ok: false, error: parsedMcp?.error || "用法：node biliscript.mjs mcp [--port <n>]" }));
+      console.error(JSON.stringify(buildBridgeErrorEnvelope(
+        parsedMcp?.error || "用法：node biliscript.mjs mcp [--port <n>]",
+        { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }
+      )));
       process.exitCode = 1;
       return;
     }
@@ -558,11 +578,10 @@ async function main() {
   }
   const parsed = parseCliCommand(args);
   if (!parsed || parsed.error) {
-    console.log(JSON.stringify({
-      ok: false,
-      ...(parsed?.command ? { command: parsed.command } : {}),
-      error: parsed?.error || CLI_USAGE
-    }));
+    console.log(JSON.stringify(buildBridgeErrorEnvelope(parsed?.error || CLI_USAGE, {
+      defaultCode: BRIDGE_ERROR_CODES.INVALID_URL,
+      extra: parsed?.command ? { command: parsed.command } : undefined
+    })));
     process.exitCode = 1;
     return;
   }
@@ -580,13 +599,14 @@ async function main() {
         });
     console.log(JSON.stringify(output));
   } catch (error) {
-    console.log(JSON.stringify({
-      ok: false,
-      command: parsed.command,
-      bridgeOnline: error.remote === true,
-      ...(error.remote === true && error.extensionOnline !== false ? {} : { extensionOnline: false }),
-      error: error.message
-    }));
+    const extensionOnline = error?.remote === true && error?.extensionOnline !== false;
+    console.log(JSON.stringify(buildBridgeErrorEnvelope(error, {
+      extra: {
+        command: parsed.command,
+        bridgeOnline: error?.remote === true,
+        ...(extensionOnline ? {} : { extensionOnline: false })
+      }
+    })));
     process.exitCode = 1;
   }
 }

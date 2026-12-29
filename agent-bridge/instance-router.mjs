@@ -1,10 +1,13 @@
 import { EXTENSION_OFFLINE_ERROR } from "./constants.mjs";
+import { attachBridgeErrorMeta, BRIDGE_ERROR_CODES } from "./error-envelope.mjs";
 import { detectBridgeTargetSite, extractBridgeTargetId } from "./target-input.mjs";
 
 function createOfflineError() {
-  const error = new Error(EXTENSION_OFFLINE_ERROR);
-  error.extensionOnline = false;
-  return error;
+  return attachBridgeErrorMeta(new Error(EXTENSION_OFFLINE_ERROR), {
+    error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
+    retryable: false,
+    extensionOnline: false
+  });
 }
 
 export function extractTargetBvid(value) {
@@ -161,7 +164,7 @@ export function createExtensionRouter({ sendRequest }) {
       .map((entry) => entry.value);
     if (fulfilled.length === 0) {
       const rejected = settled.find((entry) => entry.status === "rejected");
-      throw rejected ? rejected.reason : new Error(EXTENSION_OFFLINE_ERROR);
+      throw rejected ? rejected.reason : createOfflineError();
     }
 
     const entries = [];
@@ -257,7 +260,7 @@ export function createExtensionRouter({ sendRequest }) {
         if (!retryable) throw error;
       }
     }
-    throw lastError || new Error(EXTENSION_OFFLINE_ERROR);
+    throw lastError || createOfflineError();
   };
 
   const executeCommand = async (command, options) => {
@@ -271,7 +274,10 @@ export function createExtensionRouter({ sendRequest }) {
       let route = tabRoutes.get(requestedTabId);
       if (!route) {
         if (disconnectedTabIds.has(requestedTabId)) {
-          throw new Error("目标标签页所在扩展实例已断开连接");
+          throw attachBridgeErrorMeta(new Error("目标标签页所在扩展实例已断开连接"), {
+            error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
+            retryable: false
+          });
         }
         if (sessions.size === 1) {
           const [onlySession] = sessions;
@@ -280,11 +286,17 @@ export function createExtensionRouter({ sendRequest }) {
         await aggregateTabsWithSessions();
         route = tabRoutes.get(requestedTabId);
         if (!route) {
-          throw new Error(`未找到标签页 ${requestedTabId}，请先运行 tabs 查看当前在线标签页`);
+          throw attachBridgeErrorMeta(
+            new Error(`未找到标签页 ${requestedTabId}，请先运行 tabs 查看当前在线标签页`),
+            { error_code: BRIDGE_ERROR_CODES.INVALID_URL, retryable: false }
+          );
         }
       }
       if (!sessions.has(route.session)) {
-        throw new Error("目标标签页所在扩展实例已断开连接");
+        throw attachBridgeErrorMeta(new Error("目标标签页所在扩展实例已断开连接"), {
+          error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
+          retryable: false
+        });
       }
       return sendRequest(route.session, command, { ...options, tabId: route.rawTabId });
     }
@@ -351,7 +363,10 @@ export function createExtensionRouter({ sendRequest }) {
             ? onlineSessions
             : [];
       if (candidates.length === 0) {
-        throw new Error("已连接浏览器扩展，但所有在线浏览器实例均未登录 B 站，请在任一已连接浏览器中登录 B 站后重试。");
+        throw attachBridgeErrorMeta(
+          new Error("已连接浏览器扩展，但所有在线浏览器实例均未登录 B 站，请在任一已连接浏览器中登录 B 站后重试。"),
+          { error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED, retryable: false }
+        );
       }
       return dispatchWithFailover(candidates, command, options);
     }

@@ -209,6 +209,14 @@ pnpm dlx skills add Edmund724/BiliScript --skill biliscript -g -y
 - **无字幕自动与按需转写**：无原生字幕且扩展已开启自动转写时自动触发语音识别；也可随时按需触发转写或强制重转写。
 - **B 站个人片单检索与打开**：支持委托已登录 B 站的扩展实例只读查询稍后再看、收藏夹与合集（`page > 1` 续页仅返回增量条目、分页游标与定位键，不再重复目录列表），筛选后可在浏览器复用已有标签页（同分P无刷新跳播）或新建标准播放页。
 - **紧凑响应与空字段裁剪**：所有 CLI / MCP / DSH 工具统一输出紧凑 JSON 并自动省略 `null`、空字符串与空数组/空对象字段（保留 `false` 与 `0`）。
+- **统一结构化错误信封**：CLI 失败输出、MCP `isError: true` 文本体（以及 JSON-RPC `-32602` 参数错误的 `error.data`）与 DSH 插件异常统一返回脱敏后的紧凑 JSON 错误信封：`{ ok: false, error_code, retryable, error, repair_hint }`（离线时附带 `extensionOnline: false` 与 4 位配对码指引）。标准错误码如下：
+  - `AUTH_REQUIRED`（`retryable: false`）：B 站未登录、大会员/充电/付费受限，或本地扩展未连接/未配对；
+  - `BILI_412`（`retryable: true`）：B 站 HTTP 412 风控拦截；
+  - `BILI_RISK_352`（`retryable: true`）：B 站 `-352` 风控或人机校验拦截；
+  - `NO_SUBTITLE`（`retryable: false`）：视频无可用原生字幕，或扩展 ASR 未开启/未配置/收费阻断（按 `repair_hint` 转调 `biliscript_transcribe` 或完善扩展语音识别配置）；
+  - `INVALID_URL`（`retryable: false`）：视频链接、编号、参数格式或目标标签页无效；
+  - `TIMEOUT`（`retryable: true`）：本地桥接、抓取、截帧或转写超时；
+  - `INTERNAL_ERROR`：其他未分类内部异常（明确瞬态网络波动时标 `retryable: true`）。
 - **多实例与空闲管理**：支持多个浏览器实例同时在线并按标签页与登录态自动路由；外部后台进程空闲 5 分钟后自动退出。
 
 ## 常见问题与排障

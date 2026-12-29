@@ -19,6 +19,12 @@ export {
   AGENT_BRIDGE_ORIGIN_PATTERN,
   AGENT_BRIDGE_TOKEN_STORAGE_KEY
 } from "./auth.js";
+export type {
+  AgentBridgeErrorCode,
+  AgentBridgeErrorFields,
+  AgentBridgeErrorMeta
+} from "./error-meta.js";
+import type { AgentBridgeErrorCode } from "./error-meta.js";
 
 export const AGENT_BRIDGE_URL = DEFAULT_SETTINGS.agentBridgeUrl;
 export const AGENT_BRIDGE_PROTOCOL = "biliscript-extension-v1";
@@ -185,7 +191,7 @@ export interface AgentBridgeOffscreenFrameMessage {
 
 export type AgentBridgeOffscreenFrameResponse =
   | { ok: true; result: AgentBridgeFramesResult }
-  | { ok: false; error?: string };
+  | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 
 export interface AgentBridgeOffscreenAsrMessage {
   type: "agent-bridge-offscreen-asr";
@@ -203,7 +209,7 @@ export interface AgentBridgeOffscreenAsrMessage {
 
 export type AgentBridgeOffscreenAsrResponse =
   | { ok: true; items: AgentBridgeSubtitleItem[] }
-  | { ok: false; error?: string; reason?: string };
+  | { ok: false; error?: string; reason?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 
 export interface AgentBridgeOffscreenCollectionsMessage {
   type: "agent-bridge-offscreen-collections";
@@ -212,7 +218,7 @@ export interface AgentBridgeOffscreenCollectionsMessage {
 
 export type AgentBridgeOffscreenCollectionsResponse =
   | { ok: true; result: AgentBridgeCollectionsResult }
-  | { ok: false; error?: string };
+  | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 
 export interface AgentBridgeSubtitleItem {
   from: number;

@@ -1,6 +1,7 @@
 import { isPlainObject } from "./shared.mjs";
 import { executeFrameRequest } from "./client.mjs";
 import { MAX_FRAME_SPAN_SECONDS, MAX_MCP_FRAMES } from "./constants.mjs";
+import { BRIDGE_ERROR_CODES, buildBridgeErrorEnvelope } from "./error-envelope.mjs";
 import {
   applySubtitleSpillover,
   compactBridgePayload,
@@ -21,6 +22,8 @@ export class McpParamError extends Error {
   constructor(message) {
     super(message);
     this.code = -32602;
+    this.error_code = BRIDGE_ERROR_CODES.INVALID_URL;
+    this.retryable = false;
   }
 }
 
@@ -695,18 +698,30 @@ export async function executeBridgeTool(
   return compactBridgePayload(formatted);
 }
 
-async function buildMcpOfflineErrorText(error, executeDaemon, fallback) {
-  const baseMessage = String(error?.message || fallback);
-  if (error?.extensionOnline !== false) return baseMessage;
-  try {
-    const pair = await executeDaemon("pair", undefined);
-    const code = pair?.formattedCode || pair?.pairingCode;
-    if (typeof code === "string" && code.trim()) {
-      return `${baseMessage}\n首次配对或重新配对：请在浏览器扩展「设置 → 本地 Agent 连接」点击「去连接」，输入配对码 ${code.trim()}（2 分钟内有效）。`;
+async function buildMcpErrorEnvelope(error, executeDaemon, fallback) {
+  let repairHint;
+  let pairingCode;
+  if (error?.extensionOnline === false) {
+    try {
+      const pair = await executeDaemon("pair", undefined);
+      const code = pair?.formattedCode || pair?.pairingCode;
+      if (typeof code === "string" && code.trim()) {
+        pairingCode = typeof pair?.pairingCode === "string" && pair.pairingCode.trim()
+          ? pair.pairingCode.trim()
+          : code.trim();
+        repairHint = `首次配对或重新配对：请在浏览器扩展「设置 → 本地 Agent 连接」点击「去连接」，输入配对码 ${code.trim()}（2 分钟内有效）。`;
+      }
+    } catch {
     }
-  } catch {
   }
-  return baseMessage;
+  return buildBridgeErrorEnvelope(error, {
+    fallbackMessage: fallback,
+    ...(repairHint ? { repairHint } : {}),
+    extra: {
+      ...(error?.extensionOnline === false ? { extensionOnline: false } : {}),
+      ...(pairingCode ? { pairingCode } : {})
+    }
+  });
 }
 
 export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
@@ -755,9 +770,10 @@ export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
     return { content: [{ type: "text", text: JSON.stringify(payload) }] };
   } catch (error) {
     if (error instanceof McpParamError) throw error;
+    const envelope = await buildMcpErrorEnvelope(error, executeDaemon, fallback);
     return {
       isError: true,
-      content: [{ type: "text", text: await buildMcpOfflineErrorText(error, executeDaemon, fallback) }]
+      content: [{ type: "text", text: JSON.stringify(envelope) }]
     };
   }
 }

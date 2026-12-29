@@ -142,8 +142,12 @@ node "<skill-dir>/scripts/biliscript.mjs" open <BV/av/bangumi:ep|ss/cheese:ep|ss
 
 ### 结果与错误处理
 
-- CLI 输出紧凑单行 JSON，并自动省略 `null`、空字符串与空数组/空对象字段（保留 `false` 与 `0`）；`ok: false` 且进程非零退出表示失败，根据 `error` 与字段处理：
-  - `extensionOnline: false` 时，已知 B 站普通投稿的目标且需要字幕，改用「直接读取 B 站公开字幕」。需要扩展的功能再引导用户在扩展「设置 → 本地 Agent」开启连接或点击「去连接」。
-  - ASR 未启用或配置不可用：先执行 `status` 检查扩展返回的脱敏 `asr` 诊断字段（`issue` / `hint`）；提醒用户 **ASR API Key 需配置在浏览器扩展「设置 → 语音识别」（非 AI 模型平台）**，勾选激活并点击「测试」完成域名授权后保存；若仅未开启自动转写开关，可直接改用 `transcribe` 按需转写；若报错为「音频下载失败（...）」，直接依据括号内 CDN/网络原因排障，不要让用户去播放 B 站页面「录页面音轨」。
-  - 已打开标签页截帧失败：请用户刷新视频标签页后重试；未打开的 B 站视频改传 `--bvid <BV/URL> --times <t1,t2,...>`（或 `--time <sec>`）。
+- CLI 输出紧凑单行 JSON，并自动省略 `null`、空字符串与空数组/空对象字段（保留 `false` 与 `0`）。
+- 失败时进程非零退出并输出统一结构化错误信封：`{ ok: false, error_code, retryable, error, repair_hint }`（按需附带 `command`、`bridgeOnline`、`extensionOnline`）。优先依据 `error_code`、`retryable` 与 `repair_hint` 决策：
+  - `AUTH_REQUIRED`（`retryable: false`）：B 站未登录/大会员或付费受限，或扩展未连接/未配对（`extensionOnline: false`）。已知 B 站普通投稿且仅需公开字幕时改用「直接读取 B 站公开字幕」；否则按 `repair_hint` 引导用户在浏览器登录 B 站或在扩展「设置 → 本地 Agent」开启连接并完成配对，勿盲目重试。
+  - `BILI_412` / `BILI_RISK_352`（`retryable: true`）：B 站 HTTP 412 或 `-352` 风控拦截。按 `repair_hint` 稍后重试或请用户在浏览器 B 站页面完成验证后再试。
+  - `NO_SUBTITLE`（`retryable: false`）：视频无原生字幕（含 ASR 未开启/未配置/收费阻断）。**不要**重复调用 `subtitles`；若仅未开启自动转写可直接改用 `transcribe` 按需转写；若配置不可用先执行 `status` 检查脱敏 `asr` 诊断字段（`issue` / `hint`），提醒用户 **ASR API Key 需配置在浏览器扩展「设置 → 语音识别」（非 AI 模型平台）**并点击「测试」完成域名授权。
+  - `INVALID_URL`（`retryable: false`）：参数格式、链接/视频标识或目标标签页无效。按 `repair_hint` 修正目标（如补齐 `bangumi:`/`cheese:` 前缀、先执行 `tabs` 查 `tabId`，或先在浏览器打开 YouTube 视频页），勿原样重试。
+  - `TIMEOUT`（`retryable: true`）：桥接、截帧或抓取超时。按 `repair_hint` 缩减单次截帧数或稍后重试一次。
+  - `INTERNAL_ERROR`：未分类内部异常或瞬态连接波动；仅在 `retryable: true` 时重试，否则结合 `repair_hint` 与 `status` 排障（若报错为「音频下载失败（...）」，按括号内 CDN/网络原因排障，不要让用户去播放 B 站页面「录页面音轨」；已打开标签页截帧失败请刷新视频页，未打开的 B 站视频改传 `--bvid <BV/URL> --times <t1,t2,...>`）。
 - Bridge 仅在 `127.0.0.1` 上连接本机扩展。后续内容由 Agent 的模型分析时，遵循该 Agent 的隐私与数据设置。

@@ -529,9 +529,17 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
       provenance?: Record<string, unknown>;
     };
     expect(highFrameMeta.provenance).toEqual({ detail: "high" });
-    await expect(
-      frameTool.execute({ video: "BV1dsh000001", time: "0:12", detail: "ultra" }, exec)
-    ).rejects.toThrow('detail 必须是 "low" 或 "high"');
+    const invalidDetailError = await frameTool
+      .execute({ video: "BV1dsh000001", time: "0:12", detail: "ultra" }, exec)
+      .then(() => null, (err: Error) => err);
+    expect(invalidDetailError).toBeInstanceOf(Error);
+    expect(JSON.parse(invalidDetailError!.message)).toMatchObject({
+      ok: false,
+      error_code: "INVALID_URL",
+      retryable: false,
+      error: 'detail 必须是 "low" 或 "high"'
+    });
+    expect(String(JSON.parse(invalidDetailError!.message).repair_hint)).toBeTruthy();
 
     const textOnlyHost = createMockHostContext({ credentialsRefValue: secretToken, supportsImage: false });
     const textOnlyPort = port + 1;
@@ -613,7 +621,85 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     expect(serialized).not.toContain(realSecret);
     expect(serialized).not.toContain(wrongSecret);
 
-    await expect(registeredTools.get("biliscript_tabs")!.execute({}, exec)).rejects.toThrow(/4 位配对码/);
+    const offlineTabsError = await registeredTools
+      .get("biliscript_tabs")!
+      .execute({}, exec)
+      .then(() => null, (err: Error) => err);
+    expect(offlineTabsError).toBeInstanceOf(Error);
+    expect(offlineTabsError!.message).not.toContain(realSecret);
+    expect(offlineTabsError!.message).not.toContain(wrongSecret);
+    const offlineTabsEnvelope = JSON.parse(offlineTabsError!.message) as Record<string, unknown>;
+    expect(offlineTabsEnvelope).toMatchObject({
+      ok: false,
+      error_code: "AUTH_REQUIRED",
+      retryable: false,
+      extensionOnline: false
+    });
+    expect(String(offlineTabsEnvelope.pairingCode)).toMatch(/^\d{4}$/);
+    expect(String(offlineTabsEnvelope.repair_hint)).toContain("4 位配对码");
+  });
+
+  it("DSH 远端错误输出统一结构化错误信封并在 error 与 repair_hint 中彻底脱敏密钥", async () => {
+    const port = 29050 + Math.floor(Math.random() * 250);
+    const scratch = makeScratchDir();
+    const tokenFile = join(scratch, "agent-token");
+    const secretToken = "9".repeat(64);
+    const { ctx, registeredTools } = createMockHostContext({
+      credentialsRefValue: secretToken
+    });
+
+    await dshPlugin.apply(ctx, { port, graceMs: 500, agentTokenPath: tokenFile });
+    cleanups.push(() => ctx.disposeAll());
+
+    const peer = await connectMockExtension(port, secretToken, (command) => {
+      if (command === "comments") {
+        throw new Error(`B 站风控校验失败（-352） leak=${secretToken} SESSDATA=secretcookie`);
+      }
+      if (command === "subtitles") {
+        throw new Error("该视频没有可用字幕，且扩展「无字幕自动语音转写」未开启。");
+      }
+      if (command === "fetch") {
+        throw new Error("HTTP 412");
+      }
+      return { tabs: [] };
+    });
+    cleanups.push(() => peer.close());
+
+    const exec = { signal: new AbortController().signal };
+
+    const riskErr = await registeredTools
+      .get("biliscript_comments")!
+      .execute({ video: "BV1dsh000003" }, exec)
+      .then(() => null, (err: Error) => err);
+    expect(riskErr).toBeInstanceOf(Error);
+    expect(riskErr!.message).not.toContain(secretToken);
+    expect(riskErr!.message).not.toContain("secretcookie");
+    expect(JSON.parse(riskErr!.message)).toMatchObject({
+      ok: false,
+      error_code: "BILI_RISK_352",
+      retryable: true
+    });
+
+    const noSubErr = await registeredTools
+      .get("biliscript_subtitles")!
+      .execute({ video: "BV1dsh000003" }, exec)
+      .then(() => null, (err: Error) => err);
+    expect(JSON.parse(noSubErr!.message)).toMatchObject({
+      ok: false,
+      error_code: "NO_SUBTITLE",
+      retryable: false
+    });
+    expect(String(JSON.parse(noSubErr!.message).repair_hint)).toContain("biliscript_transcribe");
+
+    const risk412Err = await registeredTools
+      .get("biliscript_fetch")!
+      .execute({ video: "BV1dsh000003" }, exec)
+      .then(() => null, (err: Error) => err);
+    expect(JSON.parse(risk412Err!.message)).toMatchObject({
+      ok: false,
+      error_code: "BILI_412",
+      retryable: true
+    });
   });
 
   it("在已有与新建 agent.ctx 上注册并随插件卸载清理 biliscript 技能以覆盖用户目录旧技能", async () => {

@@ -61,6 +61,13 @@ import {
   type AgentBridgeVideo
 } from "./protocol.js";
 import {
+  attachBridgeErrorMeta,
+  createBridgeError,
+  createErrorFromBridgeResponse,
+  extractBridgeErrorMeta,
+  type AgentBridgeErrorCode
+} from "./error-meta.js";
+import {
   openOrFocusVideoTab,
   parseOpenVideoInput,
   VIDEO_TAB_URL_PATTERNS
@@ -142,7 +149,7 @@ function parseBridgeCommand(command: unknown): AgentBridgeCommand {
     case "open":
       return command;
     default:
-      throw new Error(ERR_UNSUPPORTED_CMD);
+      throw createBridgeError(ERR_UNSUPPORTED_CMD, "INVALID_URL");
   }
 }
 
@@ -396,35 +403,36 @@ function normalizeHistoricalFrameRequest(
   let times: number[];
   if (target.times !== undefined) {
     if (!Array.isArray(target.times) || target.times.length === 0) {
-      throw new Error(ERR_NON_EMPTY_TIMES);
+      throw createBridgeError(ERR_NON_EMPTY_TIMES, "INVALID_URL");
     }
     times = target.times.map((raw) => {
       const value = Number(raw);
       if (!Number.isFinite(value) || value < 0) {
-        throw new Error(`--times 必须包含${ERR_NON_NEG_SECONDS}`);
+        throw createBridgeError(`--times 必须包含${ERR_NON_NEG_SECONDS}`, "INVALID_URL");
       }
       return value;
     });
   } else {
     const targetTime = Number(target.targetTime);
     if (!Number.isFinite(targetTime) || targetTime < 0) {
-      throw new Error(`--time 必须是${ERR_NON_NEG_SECONDS}`);
+      throw createBridgeError(`--time 必须是${ERR_NON_NEG_SECONDS}`, "INVALID_URL");
     }
     times = [targetTime];
   }
   const spanSeconds = target.spanSeconds === undefined ? 0 : Number(target.spanSeconds);
   if (!Number.isFinite(spanSeconds) || spanSeconds < 0) {
-    throw new Error(`--span 必须是${ERR_NON_NEG_SECONDS}`);
+    throw createBridgeError(`--span 必须是${ERR_NON_NEG_SECONDS}`, "INVALID_URL");
   }
   const totalFrames = expandAndDedupeFrameTargets({ times, spanSeconds }).targets.length;
   if (totalFrames > MAX_BRIDGE_FRAMES_PER_REQUEST) {
-    throw new Error(
-      `单次截帧最多支持 ${MAX_BRIDGE_FRAMES_PER_REQUEST} 帧（当前展开后为 ${totalFrames} 帧），请分批请求或减小 spanSeconds`
+    throw createBridgeError(
+      `单次截帧最多支持 ${MAX_BRIDGE_FRAMES_PER_REQUEST} 帧（当前展开后为 ${totalFrames} 帧），请分批请求或减小 spanSeconds`,
+      "INVALID_URL"
     );
   }
   const firstTime = times[0];
   if (firstTime === undefined) {
-    throw new Error(ERR_NON_EMPTY_TIMES);
+    throw createBridgeError(ERR_NON_EMPTY_TIMES, "INVALID_URL");
   }
   return {
     times,
@@ -480,9 +488,11 @@ function parseOffscreenFrameResponse(raw: unknown): AgentBridgeOffscreenFrameRes
   if (raw.ok) {
     return isAgentBridgeFramesResult(raw.result) ? { ok: true, result: raw.result } : undefined;
   }
+  const meta = extractBridgeErrorMeta(raw);
   return {
     ok: false,
-    ...(typeof raw.error === "string" ? { error: raw.error } : {})
+    ...(typeof raw.error === "string" ? { error: raw.error } : {}),
+    ...(meta ?? {})
   };
 }
 
@@ -502,11 +512,13 @@ async function defaultCaptureOffscreenFrames(
         })
       );
       if (!response?.ok) {
-        throw new Error(response?.error || "Offscreen 文档未完成视频截帧");
+        throw createErrorFromBridgeResponse(response, "Offscreen 文档未完成视频截帧");
       }
       return response.result;
     } catch (error) {
-      throw new Error(getErrorMessage(error));
+      const meta = extractBridgeErrorMeta(error);
+      const wrapped = new Error(getErrorMessage(error));
+      throw meta ? attachBridgeErrorMeta(wrapped, meta) : wrapped;
     }
   });
 }
@@ -540,7 +552,10 @@ async function defaultQueryOffscreenCollections(
     options
   })) as AgentBridgeOffscreenCollectionsResponse | undefined;
   if (!isRecord(raw) || raw.ok !== true) {
-    throw new Error((isRecord(raw) && typeof raw.error === "string" && raw.error) || "Offscreen 文档未完成片单查询");
+    throw createErrorFromBridgeResponse(
+      isRecord(raw) ? raw : undefined,
+      "Offscreen 文档未完成片单查询"
+    );
   }
   return raw.result as AgentBridgeCollectionsResult;
 }
@@ -639,7 +654,7 @@ export function createAgentBridgeCommandRouter(
     const snapshot = await readTabSnapshot(tab);
     const site = snapshot.site || detectSiteFromUrl(tab.url || "");
     if (!snapshot.bvid) {
-      throw new Error(ERR_UNSUPPORTED_TAB);
+      throw createBridgeError(ERR_UNSUPPORTED_TAB, "INVALID_URL");
     }
     switch (site) {
       case "youtube": {
@@ -649,7 +664,7 @@ export function createAgentBridgeCommandRouter(
           cid: snapshot.cid
         });
         if (!ref || ref.site !== "youtube") {
-          throw new Error(ERR_UNSUPPORTED_TAB);
+          throw createBridgeError(ERR_UNSUPPORTED_TAB, "INVALID_URL");
         }
         return {
           site: "youtube",
@@ -662,7 +677,7 @@ export function createAgentBridgeCommandRouter(
         const parsedFromSnapshot = parseBiliTargetInput(snapshot.bvid);
         const parsedFromUrl = !parsedFromSnapshot.ok && tab.url ? parseBiliTargetInput(tab.url) : parsedFromSnapshot;
         if (!parsedFromUrl.ok) {
-          throw new Error(ERR_UNSUPPORTED_TAB);
+          throw createBridgeError(ERR_UNSUPPORTED_TAB, "INVALID_URL");
         }
         const biliTarget = parsedFromUrl.target;
         const cid = parseCid(snapshot.cid);
@@ -691,7 +706,7 @@ export function createAgentBridgeCommandRouter(
     let target: ResolvedTarget;
     if (options.tabId !== undefined) {
       const tabId = Number(options.tabId);
-      if (!Number.isInteger(tabId) || tabId <= 0) throw new Error("--tab 必须是正整数标签页 ID");
+      if (!Number.isInteger(tabId) || tabId <= 0) throw createBridgeError("--tab 必须是正整数标签页 ID", "INVALID_URL");
       target = await snapshotTarget(await host.getTab(tabId));
     } else if (String(options.bvid || "").trim()) {
       const parsed = parseTargetInput(options.bvid);
@@ -703,7 +718,7 @@ export function createAgentBridgeCommandRouter(
             return tabRef !== null && isSameVideoRef(tabRef, parsed.ref);
           });
           if (!match?.id) {
-            throw new Error(ERR_YT_TAB_REQUIRED);
+            throw createBridgeError(ERR_YT_TAB_REQUIRED, "INVALID_URL");
           }
           const tabTarget = await snapshotTarget(match);
           target = tabTarget.site === "youtube" ? { ...parsed, ...tabTarget } : { ...parsed, tabId: match.id };
@@ -726,19 +741,22 @@ export function createAgentBridgeCommandRouter(
       }
     } else {
       const [tab] = await host.queryTabs({ active: true, currentWindow: true, url: VIDEO_TAB_URL_PATTERNS });
-      if (!tab) throw new Error(`当前活动标签页不是支持的视频页（B 站 / YouTube），请使用 --tab 或 --bvid 指定目标`);
+      if (!tab) throw createBridgeError("当前活动标签页不是支持的视频页（B 站 / YouTube），请使用 --tab 或 --bvid 指定目标", "INVALID_URL");
       target = await snapshotTarget(tab);
     }
     return attachRequestOptions(target, options);
   };
 
   const unwrapTabResult = <T>(
-    response: { ok: true; result: T } | { ok: false; error?: string } | undefined,
+    response:
+      | { ok: true; result: T }
+      | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string }
+      | undefined,
     fallbackError: string
   ): T | null => {
     if (!response) return null;
     if (!response.ok) {
-      throw new Error(response.error || fallbackError);
+      throw createErrorFromBridgeResponse(response, fallbackError);
     }
     if (!response.result) {
       throw new Error(fallbackError);

@@ -52,6 +52,14 @@ import { validateSubtitleByDuration } from "@biliscript/core/subtitle/duration-v
 import { shouldAutoTranscribeOnVideoOpen } from "@biliscript/core/settings/validators";
 import { buildAsrSubtitleLabel } from "@biliscript/core/subtitle/labels";
 import type { TrackIdentity } from "@biliscript/core/subtitle/source-key";
+import {
+  attachBridgeErrorMeta,
+  classifyExtensionBridgeError,
+  createBridgeError,
+  createErrorFromBridgeResponse,
+  extractBridgeErrorMeta,
+  type AgentBridgeErrorCode
+} from "./error-meta.js";
 import type {
   AgentBridgeAsrDiagnostics,
   AgentBridgeComment,
@@ -152,6 +160,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function createAccessBlockerError(blocker: BridgeAccessBlocker): Error {
+  const code: AgentBridgeErrorCode = blocker === "bili-region-limited" ? "INTERNAL_ERROR" : "AUTH_REQUIRED";
+  return createBridgeError(ACCESS_BLOCKER_CLI_ERRORS[blocker], code, { reason: blocker });
+}
+
 function parseOffscreenAsrResponse(raw: unknown): AgentBridgeOffscreenAsrResponse | undefined {
   if (!isRecord(raw) || typeof raw.ok !== "boolean") {
     return undefined;
@@ -169,10 +182,12 @@ function parseOffscreenAsrResponse(raw: unknown): AgentBridgeOffscreenAsrRespons
       }));
     return { ok: true, items };
   }
+  const meta = extractBridgeErrorMeta(raw);
   return {
     ok: false,
     ...(typeof raw.error === "string" ? { error: raw.error } : {}),
-    ...(typeof raw.reason === "string" ? { reason: raw.reason } : {})
+    ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
+    ...(meta ?? {})
   };
 }
 
@@ -198,13 +213,7 @@ async function defaultTranscribe(
       })
     );
     if (!response?.ok) {
-      const error: Error & { reason?: string } = new Error(
-        response?.error || "Offscreen 文档未完成语音转写"
-      );
-      if (response?.reason) {
-        error.reason = response.reason;
-      }
-      throw error;
+      throw createErrorFromBridgeResponse(response, "Offscreen 文档未完成语音转写");
     }
     return response.items;
   });
@@ -289,7 +298,7 @@ function parseQueryTarget(query: AgentBridgeSubtitleQuery): {
   }
   const parsed = parseBiliTargetInput(query.bvid);
   if (!parsed.ok) {
-    throw new Error(parsed.message);
+    throw createBridgeError(parsed.message, "INVALID_URL");
   }
   const targetPage =
     (parsed.target.kind === "ugc" || parsed.target.kind === "ugc-av") && parsed.target.pageIndex
@@ -375,9 +384,9 @@ function resolveVideo(
 
 export function validateSubtitleRange(from = 0, to = Number.POSITIVE_INFINITY): void {
   if (!Number.isFinite(from) || from < 0 || (!(to === Number.POSITIVE_INFINITY) && (!Number.isFinite(to) || to < 0))) {
-    throw new Error("--from 与 --to 必须是非负秒数");
+    throw createBridgeError("--from 与 --to 必须是非负秒数", "INVALID_URL");
   }
-  if (to < from) throw new Error("--to 不能小于 --from");
+  if (to < from) throw createBridgeError("--to 不能小于 --from", "INVALID_URL");
 }
 
 export function filterSubtitleRange(
@@ -427,13 +436,13 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     if (!loaded) {
       const accessBlocker = resolveBiliSubtitleAccessBlocker(resolved.meta, bundle);
       if (accessBlocker) {
-        throw new Error(ACCESS_BLOCKER_CLI_ERRORS[accessBlocker]);
+        throw createAccessBlockerError(accessBlocker);
       }
       return null;
     }
     const items = normalizeItems(loaded.body);
     if (!items.length) {
-      throw new Error("字幕文件为空。");
+      throw createBridgeError("字幕文件为空。", "NO_SUBTITLE");
     }
     return { track: loaded.track, chapters: bundle.chapters, items };
   }
@@ -450,13 +459,15 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     const force = options.force === true;
     const runtime = await getAsrRuntime();
     if (!manual && !runtime.enabled) {
-      throw new Error(ASR_DISABLED_CLI_ERROR);
+      throw createBridgeError(ASR_DISABLED_CLI_ERROR, "NO_SUBTITLE", { reason: "asr-disabled" });
     }
     if (!runtime.provider) {
-      throw new Error(
+      throw createBridgeError(
         manual
           ? `未配置可用的语音识别平台。${ASR_SETTINGS_UI}中添加并选中平台（如阿里云百炼、Groq［需国外网络］或腾讯云 ASR），填写凭据并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内${ASR_KEY_SCOPE_SUFFIX}`
-          : `该视频没有可用字幕，且未配置可用的语音识别平台。${ASR_SETTINGS_UI}中配置并选中平台后重试。`
+          : `该视频没有可用字幕，且未配置可用的语音识别平台。${ASR_SETTINGS_UI}中配置并选中平台后重试。`,
+        "NO_SUBTITLE",
+        { reason: "no-asr-config" }
       );
     }
     const isExplicitlyMissingKey =
@@ -466,13 +477,17 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         runtime.provider.apiKey.trim() === "");
     const providerLabel = String(runtime.provider.name || runtime.provider.id || "当前平台").trim();
     if (isExplicitlyMissingKey && runtime.provider.type !== "bcut-asr" && !isLocalhostBaseUrl(runtime.provider.baseUrl)) {
-      throw new Error(
-        `当前激活的语音识别平台「${providerLabel}」缺少 API Key。${ASR_SETTINGS_UI}中填写 API Key 并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内${ASR_KEY_SCOPE_SUFFIX}`
+      throw createBridgeError(
+        `当前激活的语音识别平台「${providerLabel}」缺少 API Key。${ASR_SETTINGS_UI}中填写 API Key 并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内${ASR_KEY_SCOPE_SUFFIX}`,
+        "NO_SUBTITLE",
+        { reason: "no-asr-config" }
       );
     }
     if (runtime.hostPermissionGranted === false) {
-      throw new Error(
-        `当前激活的语音识别平台「${providerLabel}」尚未获得浏览器域名访问权限。${ASR_SETTINGS_UI}中打开该平台并点击「测试」或「保存」完成授权后重试。`
+      throw createBridgeError(
+        `当前激活的语音识别平台「${providerLabel}」尚未获得浏览器域名访问权限。${ASR_SETTINGS_UI}中打开该平台并点击「测试」或「保存」完成授权后重试。`,
+        "NO_SUBTITLE",
+        { reason: "no-asr-config" }
       );
     }
     if (
@@ -480,7 +495,9 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         asrSiliconFlowPaidConfirmed: runtime.siliconFlowPaidConfirmed === true
       })
     ) {
-      throw new Error(ASR_SILICONFLOW_PAID_BLOCKED_CLI_ERROR);
+      throw createBridgeError(ASR_SILICONFLOW_PAID_BLOCKED_CLI_ERROR, "NO_SUBTITLE", {
+        reason: "asr-siliconflow-paid-blocked"
+      });
     }
 
     const supportsTimestamps = runtime.provider.supportsTimestamps !== false;
@@ -524,7 +541,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           })
         );
         const items = prepareAsrTrack(raw);
-        if (!items.length) throw new Error("ASR 转写完成，但未识别到语音内容。");
+        if (!items.length) throw createBridgeError("ASR 转写完成，但未识别到语音内容。", "NO_SUBTITLE");
         await persistAsrSubtitleToCache({
           site,
           bvid,
@@ -544,20 +561,27 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     } catch (error) {
       const restrictedReason = resolveRestrictedReason(error);
       if (restrictedReason) {
-        throw new Error(ACCESS_BLOCKER_CLI_ERRORS[restrictedReason]);
+        throw createAccessBlockerError(restrictedReason);
       }
       const reason =
         typeof error === "object" && error !== null && "reason" in error ? error.reason : undefined;
       if (!manual && reason === "asr-disabled") {
-        throw new Error(ASR_DISABLED_CLI_ERROR);
+        throw createBridgeError(ASR_DISABLED_CLI_ERROR, "NO_SUBTITLE", { reason: "asr-disabled" });
       }
       if (reason === "asr-siliconflow-paid-blocked") {
-        throw new Error(ASR_SILICONFLOW_PAID_BLOCKED_CLI_ERROR);
+        throw createBridgeError(ASR_SILICONFLOW_PAID_BLOCKED_CLI_ERROR, "NO_SUBTITLE", {
+          reason: "asr-siliconflow-paid-blocked"
+        });
       }
       if (reason === "no-asr-config") {
-        throw new Error("语音识别平台不可用。请在扩展设置中检查平台、模型与域名授权后重试。");
+        throw createBridgeError(
+          "语音识别平台不可用。请在扩展设置中检查平台、模型与域名授权后重试。",
+          "NO_SUBTITLE",
+          { reason: "no-asr-config" }
+        );
       }
-      throw new Error(`ASR 转写失败：${getErrorMessage(error)}`);
+      const meta = extractBridgeErrorMeta(error) ?? classifyExtensionBridgeError(error);
+      throw attachBridgeErrorMeta(new Error(`ASR 转写失败：${getErrorMessage(error)}`), meta);
     }
   }
 

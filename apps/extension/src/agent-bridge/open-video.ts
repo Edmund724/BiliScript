@@ -11,6 +11,7 @@ import {
 } from "../bilibili/video-id-shared.js";
 import { parseBvid, parseYoutubeVideoId, type Bvid, type YoutubeVideoId } from "@biliscript/core/shared/brand";
 import { extractYoutubeVideoIdFromTarget, type SiteId } from "@biliscript/reader/shared/site";
+import { createBridgeError } from "./error-meta.js";
 
 export interface OpenVideoInput {
   video: string;
@@ -71,9 +72,9 @@ export function parseOpenVideoTimeSeconds(time?: number | string): number | unde
   if (time === undefined) return undefined;
   if (typeof time === "number") {
     if (Number.isFinite(time) && time >= 0) return time;
-    throw new Error(ERR_TIME);
+    throw createBridgeError(ERR_TIME, "INVALID_URL");
   }
-  if (typeof time !== "string") throw new Error(ERR_TIME);
+  if (typeof time !== "string") throw createBridgeError(ERR_TIME, "INVALID_URL");
   const s = time.trim();
   if (/^\d+(?:\.\d+)?$/.test(s)) {
     const n = Number(s);
@@ -85,7 +86,7 @@ export function parseOpenVideoTimeSeconds(time?: number | string): number | unde
     const min = Number(m[2]);
     if (!m[1] || min < 60) return h * 3600 + min * 60 + Number(m[3]);
   }
-  throw new Error(ERR_TIME);
+  throw createBridgeError(ERR_TIME, "INVALID_URL");
 }
 
 export function parseOpenVideoInput(
@@ -93,12 +94,12 @@ export function parseOpenVideoInput(
   opts?: { allowBvidAlias?: boolean }
 ): ParsedOpenVideoInput {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error("video 必须是非空字符串");
+    throw createBridgeError("video 必须是非空字符串", "INVALID_URL");
   }
   const rec = raw as Record<string, unknown>;
   const videoCandidate = rec.video !== undefined ? rec.video : opts?.allowBvidAlias ? rec.bvid : undefined;
   if (typeof videoCandidate !== "string" || !videoCandidate.trim()) {
-    throw new Error("video 必须是非空字符串");
+    throw createBridgeError("video 必须是非空字符串", "INVALID_URL");
   }
   const parsed: ParsedOpenVideoInput = {
     video: videoCandidate.trim(),
@@ -110,25 +111,25 @@ export function parseOpenVideoInput(
         ? Number(rec.page)
         : Number.NaN;
     if (!Number.isInteger(page) || page < 1) {
-      throw new Error("page 必须是大于等于 1 的整数");
+      throw createBridgeError("page 必须是大于等于 1 的整数", "INVALID_URL");
     }
     parsed.page = page;
   }
   if (rec.time !== undefined) {
     if (typeof rec.time !== "number" && typeof rec.time !== "string") {
-      throw new Error("time 必须是非负秒数或 mm:ss / hh:mm:ss 字符串");
+      throw createBridgeError("time 必须是非负秒数或 mm:ss / hh:mm:ss 字符串", "INVALID_URL");
     }
     const timeSec = parseOpenVideoTimeSeconds(rec.time);
     if (timeSec !== undefined) parsed.timeSec = timeSec;
   } else if (rec.timeSec !== undefined) {
     if (typeof rec.timeSec !== "number" || !Number.isFinite(rec.timeSec) || rec.timeSec < 0) {
-      throw new Error(ERR_TIME);
+      throw createBridgeError(ERR_TIME, "INVALID_URL");
     }
     parsed.timeSec = rec.timeSec;
   }
   if (rec.active !== undefined) {
     if (typeof rec.active !== "boolean") {
-      throw new Error("active 必须是布尔值");
+      throw createBridgeError("active 必须是布尔值", "INVALID_URL");
     }
     parsed.active = rec.active;
   }
@@ -223,14 +224,14 @@ export async function resolveOpenVideoTarget(
   transport: JsonTransport = bgFetchJson
 ): Promise<ResolvedOpenVideoTarget> {
   const raw = typeof rawVideo === "string" ? rawVideo.trim() : "";
-  if (!raw) throw new Error("video 必须是非空字符串");
+  if (!raw) throw createBridgeError("video 必须是非空字符串", "INVALID_URL");
 
   if (/^https?:\/\//i.test(raw)) {
     let u: URL;
     try {
       u = new URL(raw);
     } catch {
-      throw new Error(ERR_DISALLOWED);
+      throw createBridgeError(ERR_DISALLOWED, "INVALID_URL");
     }
     const h = u.hostname.toLowerCase();
     if (h === "www.bilibili.com" || h === "bilibili.com" || h === "m.bilibili.com") {
@@ -249,11 +250,11 @@ export async function resolveOpenVideoTarget(
           medialistUrl: cleaned
         };
       }
-      throw new Error(ERR_DISALLOWED);
+      throw createBridgeError(ERR_DISALLOWED, "INVALID_URL");
     }
     const yt = extractYoutubeVideoIdFromTarget(raw);
     if (yt) return { site: "youtube", videoId: yt };
-    throw new Error(ERR_DISALLOWED);
+    throw createBridgeError(ERR_DISALLOWED, "INVALID_URL");
   }
 
   const parsedBili = parseBiliTargetInput(raw);
@@ -265,16 +266,16 @@ export async function resolveOpenVideoTarget(
     return resolveBiliTargetForOpen(parsedBili.target, transport, urlPage);
   }
   if (parsedBili.code === "ambiguous-episode-id") {
-    throw new Error(parsedBili.message);
+    throw createBridgeError(parsedBili.message, "INVALID_URL");
   }
 
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
-    throw new Error(ERR_DISALLOWED);
+    throw createBridgeError(ERR_DISALLOWED, "INVALID_URL");
   }
 
   const yt = parseYoutubeVideoId(raw);
   if (yt) return { site: "youtube", videoId: yt };
-  throw new Error(ERR_DISALLOWED);
+  throw createBridgeError(ERR_DISALLOWED, "INVALID_URL");
 }
 
 function buildOpenTargetUrl(

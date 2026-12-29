@@ -17,6 +17,7 @@ import {
   probeAgentBridgeConnection,
   testAgentBridgeConnection
 } from "../../apps/extension/src/agent-bridge/background.js";
+import { createBridgeError } from "../../apps/extension/src/agent-bridge/error-meta.js";
 import { AGENT_BRIDGE_ALARM } from "../../apps/extension/src/agent-bridge/protocol.js";
 import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
 
@@ -375,7 +376,12 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
     const execute = vi
       .fn()
       .mockResolvedValueOnce({ tabs: [] })
-      .mockRejectedValueOnce(new Error("命令执行失败"));
+      .mockRejectedValueOnce(new Error("命令执行失败"))
+      .mockRejectedValueOnce(
+        createBridgeError("该视频没有可用字幕", "NO_SUBTITLE", {
+          repair_hint: "调用 biliscript_transcribe 按需转写"
+        })
+      );
 
     const bridge = createAgentBridge({
       getConfig: async () => ({ enabled: true, url: "ws://127.0.0.1:18492" }),
@@ -405,12 +411,30 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
       })
     );
     ws.receive(JSON.stringify({ type: "request", id: "req-2", command: "bad" }));
+    ws.receive(JSON.stringify({ type: "request", id: "req-3", command: "subtitles" }));
 
-    await vi.waitFor(() => expect(ws.sent).toHaveLength(3));
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(4));
     expect(execute).toHaveBeenNthCalledWith(1, "tabs", { tabId: 3 });
     expect(execute).toHaveBeenNthCalledWith(2, "bad", undefined);
+    expect(execute).toHaveBeenNthCalledWith(3, "subtitles", undefined);
     expect(JSON.parse(ws.sent[1])).toEqual({ type: "response", id: "req-1", ok: true, result: { tabs: [] } });
-    expect(JSON.parse(ws.sent[2])).toEqual({ type: "response", id: "req-2", ok: false, error: "命令执行失败" });
+    expect(JSON.parse(ws.sent[2])).toMatchObject({
+      type: "response",
+      id: "req-2",
+      ok: false,
+      error: "命令执行失败",
+      error_code: "INTERNAL_ERROR",
+      retryable: false
+    });
+    expect(JSON.parse(ws.sent[3])).toEqual({
+      type: "response",
+      id: "req-3",
+      ok: false,
+      error: "该视频没有可用字幕",
+      error_code: "NO_SUBTITLE",
+      retryable: false,
+      repair_hint: "调用 biliscript_transcribe 按需转写"
+    });
   });
 
   it("未配对时后台同步不静默轮询；主动连接收到 auth-required 后返回 needsPairing", async () => {

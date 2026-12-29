@@ -12,6 +12,7 @@ import {
   getErrorMessage,
   isStaleRunError
 } from "@biliscript/core/shared/error-helpers";
+import { createBridgeError, serializeBridgeErrorFields } from "../agent-bridge/error-meta.js";
 
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { ensureUiReady } from "../ui/lazy-ui.js";
@@ -172,15 +173,36 @@ function handleReaderShellEnter(
   );
 }
 
-function handleAgentBridgeMessage<K extends ContentScriptMessageType>(
+type AgentBridgeContentMessageType =
+  | "agent-bridge-snapshot"
+  | "agent-bridge-subtitles"
+  | "agent-bridge-transcribe"
+  | "agent-bridge-comments"
+  | "agent-bridge-frame";
+
+function sendAgentBridgeError<K extends AgentBridgeContentMessageType>(
+  sendResponse: ContentScriptReply<K>,
+  error: unknown
+): void {
+  sendResponse({ ok: false, ...serializeBridgeErrorFields(error) } as ResponseOf<Msg<K>>);
+}
+
+function handleAgentBridgeMessage<K extends AgentBridgeContentMessageType>(
   sendResponse: ContentScriptReply<K>,
   run: (mod: typeof import("../agent-bridge/content.js")) => Promise<ResponseOf<Msg<K>>>
 ): boolean {
   if (!getSiteCapabilities(state.clip.site).supportsAgentBridge) {
-    sendResponse({ ok: false, error: "当前站点不支持 Agent 桥接" } as ResponseOf<Msg<K>>);
+    sendAgentBridgeError(sendResponse, createBridgeError("当前站点不支持 Agent 桥接", "INVALID_URL"));
     return false;
   }
-  return runAsyncMessage(sendResponse, async () => run(await import("../agent-bridge/content.js")));
+  void (async () => {
+    try {
+      sendResponse(await run(await import("../agent-bridge/content.js")));
+    } catch (error) {
+      sendAgentBridgeError(sendResponse, error);
+    }
+  })();
+  return true;
 }
 
 function handleSidePanelBridgeMessage<K extends SidePanelBridgeContentMessage["type"]>(

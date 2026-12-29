@@ -30,6 +30,11 @@ import {
   PAIRING_WINDOW_TTL_MS
 } from "./constants.mjs";
 import {
+  attachBridgeErrorMeta,
+  BRIDGE_ERROR_CODES,
+  buildBridgeErrorEnvelope
+} from "./error-envelope.mjs";
+import {
   createHostCommandRouter,
   HOST_BRIDGE_CAPABILITIES
 } from "./host-router.mjs";
@@ -46,11 +51,11 @@ function daemonStatus(command, extensionOnline) {
   };
 }
 
-function createRemoteError(message, { extensionOnline } = {}) {
-  const error = new Error(message);
-  error.remote = true;
-  if (extensionOnline === false) error.extensionOnline = false;
-  return error;
+function createRemoteError(message, meta = {}) {
+  return attachBridgeErrorMeta(new Error(message), {
+    ...meta,
+    remote: true
+  });
 }
 
 export async function createDaemon({
@@ -168,7 +173,10 @@ export async function createDaemon({
 
   const sendExtensionRequest = (session, command, options) => {
     if (!router.hasSession(session)) {
-      const error = new Error("扩展连接已断开");
+      const error = attachBridgeErrorMeta(new Error("扩展连接已断开"), {
+        error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
+        retryable: false
+      });
       error.extensionDisconnected = true;
       return Promise.reject(error);
     }
@@ -177,13 +185,16 @@ export async function createDaemon({
       const timeoutMs = requestTimeoutMs(command);
       const timer = timeoutMs > 0 ? setTimeout(() => {
         session.pending.delete(requestId);
-        reject(new Error(
+        reject(attachBridgeErrorMeta(new Error(
           command === "tabs"
             ? "等待扩展标签页快照超时"
             : command === "frame"
               ? `视频截帧超时（${frameTimeoutMs} 毫秒）`
               : "等待扩展响应超时"
-        ));
+        ), {
+          error_code: BRIDGE_ERROR_CODES.TIMEOUT,
+          retryable: true
+        }));
       }, timeoutMs) : null;
       session.pending.set(requestId, { resolve, reject, timer });
       session.peer.sendJSON({ type: "request", id: requestId, command, ...(options ? { options } : {}) });
@@ -219,11 +230,11 @@ export async function createDaemon({
       .catch((error) => {
         lastActivity = Date.now();
         const extensionOnline = error?.extensionOnline !== false && router.sessionCount() > 0;
-        respond({
-          ok: false,
-          error: String(error?.message || "扩展执行桥接命令失败"),
-          ...(extensionOnline ? {} : { extensionOnline: false })
-        });
+        respond(buildBridgeErrorEnvelope(error, {
+          fallbackMessage: "扩展执行桥接命令失败",
+          extensionOnline: extensionOnline ? undefined : false,
+          extra: extensionOnline ? undefined : { extensionOnline: false }
+        }));
       })
       .finally(() => {
         activeRequests = Math.max(0, activeRequests - 1);
@@ -246,11 +257,17 @@ export async function createDaemon({
     graceTimer = null;
     if (waitingRequests.length === 0) return;
     lastActivity = Date.now();
+    const isOffline = message === EXTENSION_OFFLINE_ERROR;
+    const envelope = buildBridgeErrorEnvelope(message, {
+      defaultCode: isOffline ? BRIDGE_ERROR_CODES.AUTH_REQUIRED : BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+      extensionOnline: isOffline ? false : undefined,
+      extra: { extensionOnline: false }
+    });
     const queued = waitingRequests.splice(0, waitingRequests.length);
     for (const item of queued) {
       if (!item.isAlive()) continue;
       item.onDispatched?.();
-      item.respond({ ok: false, error: message, extensionOnline: false });
+      item.respond(envelope);
     }
   };
 
@@ -273,7 +290,7 @@ export async function createDaemon({
       return null;
     }
     if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
-      respond({ ok: false, error: "未知命令" });
+      respond(buildBridgeErrorEnvelope("未知命令", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));
       return null;
     }
     if (router.sessionCount() === 0) {
@@ -297,7 +314,10 @@ export async function createDaemon({
         };
       }
       graceExpired = true;
-      respond({ ok: false, error: EXTENSION_OFFLINE_ERROR, extensionOnline: false });
+      respond(buildBridgeErrorEnvelope(EXTENSION_OFFLINE_ERROR, {
+        extensionOnline: false,
+        extra: { extensionOnline: false }
+      }));
       return null;
     }
     dispatchWithResponder(respond, command, options);
@@ -322,9 +342,7 @@ export async function createDaemon({
         if (payload.ok) {
           resolve(payload.result);
         } else {
-          reject(createRemoteError(String(payload.error || "桥接命令执行失败"), {
-            extensionOnline: payload.extensionOnline
-          }));
+          reject(createRemoteError(String(payload.error || "桥接命令执行失败"), payload));
         }
       };
       const onAbort = () => {
@@ -654,7 +672,10 @@ export async function createDaemon({
         if (message.ok) {
           pending.resolve(message.result || {});
         } else {
-          pending.reject(new Error(String(message.error || "扩展执行桥接命令失败")));
+          pending.reject(attachBridgeErrorMeta(
+            new Error(String(message.error || "扩展执行桥接命令失败")),
+            message
+          ));
         }
       };
       peer.onClose = () => {
@@ -667,7 +688,10 @@ export async function createDaemon({
         for (const [requestId, pending] of session.pending) {
           if (pending.timer) clearTimeout(pending.timer);
           session.pending.delete(requestId);
-          const error = new Error("扩展连接已断开");
+          const error = attachBridgeErrorMeta(new Error("扩展连接已断开"), {
+            error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
+            retryable: false
+          });
           error.extensionDisconnected = true;
           pending.reject(error);
         }

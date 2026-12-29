@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { configuredGraceMs, configuredPort, ensureToken } from "./auth.mjs";
 import { CLI_PROTOCOL_PREFIX, DEFAULT_FRAME_TIMEOUT_MS } from "./constants.mjs";
 import { createDaemon } from "./daemon.mjs";
+import { attachBridgeErrorMeta, BRIDGE_ERROR_CODES } from "./error-envelope.mjs";
 import { selectClosestFrame, validateFrameData } from "./formatting.mjs";
 import { connectWebSocket } from "./ws.mjs";
 
@@ -35,7 +36,10 @@ export async function requestDaemon(
       settled = true;
       cleanup();
       peer.close();
-      reject(new Error("等待本地 Bridge 响应超时"));
+      reject(attachBridgeErrorMeta(new Error("等待本地 Bridge 响应超时"), {
+        error_code: BRIDGE_ERROR_CODES.TIMEOUT,
+        retryable: true
+      }));
     }, timeoutMs) : null;
     if (signal) {
       if (signal.aborted) {
@@ -53,17 +57,20 @@ export async function requestDaemon(
       if (message.ok) {
         resolve(message.result);
       } else {
-        const error = new Error(String(message.error || "桥接命令执行失败"));
-        error.remote = true;
-        if (message.extensionOnline === false) error.extensionOnline = false;
-        reject(error);
+        reject(attachBridgeErrorMeta(new Error(String(message.error || "桥接命令执行失败")), {
+          ...message,
+          remote: true
+        }));
       }
     };
     peer.onClose = () => {
       if (settled) return;
       settled = true;
       cleanup();
-      reject(new Error("本地 Bridge 连接已断开"));
+      reject(attachBridgeErrorMeta(new Error("本地 Bridge 连接已断开"), {
+        error_code: BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+        retryable: true
+      }));
     };
     peer.sendJSON({ type: "request", id, command, ...(options ? { options } : {}) });
   });

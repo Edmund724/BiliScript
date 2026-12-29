@@ -36,9 +36,12 @@ export function createBiliScriptSkill({ maxFrames }) {
       "- **受控打开与无刷新跳播**：当用户要求打开某支 B 站（含 BV/av、番剧 `bangumi:ep|ss<id>`、课堂 `cheese:ep|ss<id>`、`/medialist/play/*` 播单入口）或 YouTube 视频观看、或跳转到指定分 P / 关键秒数时，调用 `biliscript_open`（必填 `video`，可选 `page`、`time`、`active` 默认 `true` 前台置顶窗口，`false` 后台静默开页）。目标视频已在同分 P 标签页打开且传入 `time` 时优先页内无刷新跳播；严格白名单校验，拒绝裸 `ep`/`ss`、非视频页与第三方外链。",
       "",
       "## 4. 连接与故障处理",
-      "- 工具返回扩展离线或未配对时，调用 `biliscript_status` 获取 4 位一次性配对码并告知用户：在浏览器扩展「设置 → 本地 Agent 连接」点击「去连接」输入该 4 位配对码即可完成连接（2 分钟内有效，严禁要求或回显任何明文令牌）。",
-      "- 无原生字幕且扩展开启了自动转写时 `biliscript_fetch` 会自动转写；若未开启自动转写或 YouTube 需手动触发，可直接调用 `biliscript_transcribe`（仅需扩展已配置可用语音识别平台）。",
-      "- 当用户反馈「无字幕转写失败 / 填了 API Key 仍出不来」时，先调用 `biliscript_status` 查看返回的脱敏 `asr` 诊断字段（`configured` / `hasApiKey` / `hostPermissionGranted` / `autoFallback` / `issue` / `hint`）精准定位原因，并提醒用户：**ASR API Key 必须配置在浏览器扩展的「设置 → 语音识别」中（不是 DSH 凭据，也不是扩展的「AI 模型平台」）**，选中平台、填好 Key 后点击「测试」完成域名权限授权并保存。若报错为「音频下载失败（...）」，按括号内的 CDN 域名与网络/HTTP 原因向用户说明实际故障，**不要**让用户去打开或播放 B 站页面「录页面音轨」（B 站转写不依赖播放）。"
+      "- 所有工具失败统一返回脱敏后的结构化 JSON 错误信封 `{ ok: false, error_code, retryable, error, repair_hint }`（严禁要求或回显任何明文令牌）。优先按 `error_code`、`retryable` 与 `repair_hint` 处理：",
+      "  - `AUTH_REQUIRED`（`retryable: false`）：扩展离线/未配对（`extensionOnline: false`）或 B 站未登录/大会员与付费受限。扩展未配对时直接读取信封中的 4 位 `pairingCode` 与 `repair_hint`（或调用 `biliscript_status` 获取配对码），引导用户在扩展「设置 → 本地 Agent 连接」点击「去连接」输入 4 位配对码（2 分钟内有效）；B 站鉴权受限时请用户登录或切换有权限的账号，勿盲目重试。",
+      "  - `BILI_412` / `BILI_RISK_352`（`retryable: true`）：B 站风控或人机校验拦截，按 `repair_hint` 稍后重试或请用户在浏览器 B 站页面完成验证后重试。",
+      "  - `NO_SUBTITLE`（`retryable: false`）：视频无原生字幕（含未开启自动转写、未配置 ASR 或收费阻断），**不要**盲目重复调用 `biliscript_subtitles`。仅未开启自动转写或 YouTube 需手动触发时改调 `biliscript_transcribe`；配置异常时先调用 `biliscript_status` 查看脱敏 `asr` 诊断字段（`configured` / `hasApiKey` / `hostPermissionGranted` / `autoFallback` / `issue` / `hint`），提醒用户 **ASR API Key 必须配置在浏览器扩展「设置 → 语音识别」（不是 DSH 凭据，也不是扩展的「AI 模型平台」）**并点击「测试」完成域名授权。",
+      "  - `INVALID_URL`（`retryable: false`）：目标链接、编号、参数格式或标签页状态无效，按 `repair_hint` 修正参数或先调用 `biliscript_tabs`，勿原样重试。",
+      "  - `TIMEOUT`（`retryable: true`）与 `INTERNAL_ERROR`：仅在 `retryable: true` 时适度重试；若报错为「音频下载失败（...）」，按括号内的 CDN 域名与网络/HTTP 原因说明故障，**不要**让用户去打开或播放 B 站页面「录页面音轨」（B 站转写不依赖播放）。"
     ].join("\n")
   };
 }

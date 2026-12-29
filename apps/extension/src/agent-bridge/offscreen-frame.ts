@@ -23,6 +23,7 @@ import {
   type AgentBridgeFrame,
   type AgentBridgeFramesResult
 } from "./protocol.js";
+import { createBridgeError } from "./error-meta.js";
 
 export { MAX_BRIDGE_FRAMES_PER_REQUEST } from "./protocol.js";
 
@@ -94,7 +95,7 @@ function resolveHistoricalSpecAndTimeout(
   let rawTimes: number[];
   if (input.times !== undefined) {
     if (!Array.isArray(input.times) || input.times.length === 0) {
-      throw new Error("目标时间点列表不能为空");
+      throw createBridgeError("目标时间点列表不能为空", "INVALID_URL");
     }
     rawTimes = input.times.map((value) => Number(value));
   } else {
@@ -108,8 +109,9 @@ function resolveHistoricalSpecAndTimeout(
   };
   const { targets } = expandAndDedupeFrameTargets(spec);
   if (targets.length > MAX_BRIDGE_FRAMES_PER_REQUEST) {
-    throw new Error(
-      `单次截帧最多支持 ${MAX_BRIDGE_FRAMES_PER_REQUEST} 帧（当前展开后为 ${targets.length} 帧），请分批请求或减小 spanSeconds`
+    throw createBridgeError(
+      `单次截帧最多支持 ${MAX_BRIDGE_FRAMES_PER_REQUEST} 帧（当前展开后为 ${targets.length} 帧），请分批请求或减小 spanSeconds`,
+      "INVALID_URL"
     );
   }
   const ref = parseFrameVideoRef(site, input);
@@ -157,7 +159,7 @@ export function createAgentBridgeFrameCapturer(deps: AgentBridgeFrameCapturerDep
     let frames: AgentBridgeFrame[];
     if (spec === null) {
       if (!deps.captureCurrentFrame) {
-        throw new Error("离屏截帧必须指定 targetTime 或 times");
+        throw createBridgeError("离屏截帧必须指定 targetTime 或 times", "INVALID_URL");
       }
       frames = [await deps.captureCurrentFrame(explicitDetail)];
     } else {
@@ -198,7 +200,7 @@ export function createAgentBridgeFrameCapturer(deps: AgentBridgeFrameCapturerDep
     let timer: ReturnType<typeof setTimeout> | null = null;
     const timedOut = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(new Error(`视频截帧超时（${request.timeoutMs} 毫秒）`));
+        reject(createBridgeError(`视频截帧超时（${request.timeoutMs} 毫秒）`, "TIMEOUT"));
         controller.abort();
       }, request.timeoutMs);
     });

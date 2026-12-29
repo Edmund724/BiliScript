@@ -584,8 +584,14 @@ describe("桌面 Agent CLI 端到端", () => {
 
     const invalidDetail = await runCliFailure("frame", ["--bvid", "BV1test000000", "--time", "10", "--detail", "ultra"]);
     expect(invalidDetail.code).not.toBe(0);
-    expect(invalidDetail.body).toMatchObject({ ok: false, command: "frame" });
+    expect(invalidDetail.body).toMatchObject({
+      ok: false,
+      command: "frame",
+      error_code: "INVALID_URL",
+      retryable: false
+    });
     expect(String(invalidDetail.body.error)).toContain("--detail");
+    expect(String(invalidDetail.body.repair_hint)).toBeTruthy();
 
     const outHigh = join(scratch, "frames-high");
     const highFrame = await runCli("frame", [
@@ -722,18 +728,53 @@ describe("桌面 Agent CLI 端到端", () => {
     }
   });
 
-  it("扩展业务错误不会触发 Daemon 重启或重复执行", async () => {
+  it("扩展业务错误不会触发 Daemon 重启或重复执行，且 CLI 输出统一结构化错误信封", async () => {
     const previous = extension?.onMessage;
     extensionRequests.length = 0;
     if (extension) {
-      extension.onMessage = (message: { type?: string; id?: string; command?: string }) => {
+      extension.onMessage = (message: { type?: string; id?: string; command?: string; options?: { bvid?: string } }) => {
         if (message.type !== "request") return;
         extensionRequests.push(message);
+        const bvid = String(message.options?.bvid || "");
+        if (bvid === "BV1risk352000") {
+          extension?.sendJSON({
+            type: "response",
+            id: message.id,
+            ok: false,
+            error: "B 站风控校验失败（-352） sk-secretLeak1234567890",
+            error_code: "BILI_RISK_352",
+            retryable: true,
+            repair_hint: "请在浏览器完成验证后重试"
+          });
+          return;
+        }
         extension?.sendJSON({ type: "response", id: message.id, ok: false, error: "请配置 ASR" });
       };
     }
-    await expect(runCli("subtitles", ["--bvid", "BV1test000000"])).rejects.toThrow("请配置 ASR");
+    const asrFail = await runCliFailure("subtitles", ["--bvid", "BV1test000000"]);
+    expect(asrFail.code).not.toBe(0);
+    expect(asrFail.body).toMatchObject({
+      ok: false,
+      command: "subtitles",
+      bridgeOnline: true,
+      error_code: "NO_SUBTITLE",
+      retryable: false,
+      error: "请配置 ASR"
+    });
+    expect(String(asrFail.body.repair_hint)).toContain("语音识别");
     expect(extensionRequests).toHaveLength(1);
+
+    const riskFail = await runCliFailure("comments", ["--bvid", "BV1risk352000"]);
+    expect(riskFail.code).not.toBe(0);
+    expect(riskFail.body).toMatchObject({
+      ok: false,
+      command: "comments",
+      bridgeOnline: true,
+      error_code: "BILI_RISK_352",
+      retryable: true,
+      repair_hint: "请在浏览器完成验证后重试"
+    });
+    expect(JSON.stringify(riskFail.body)).not.toContain("sk-secretLeak1234567890");
     if (extension) extension.onMessage = previous;
   });
 

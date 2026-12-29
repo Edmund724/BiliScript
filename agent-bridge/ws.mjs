@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import net from "node:net";
 import { configuredPort, tokensEqual } from "./auth.mjs";
+import { attachBridgeErrorMeta, BRIDGE_ERROR_CODES } from "./error-envelope.mjs";
 import {
   CLI_PROTOCOL_PREFIX,
   EXTENSION_ORIGIN_PATTERN,
@@ -189,7 +190,10 @@ export function connectWebSocket({ port = configuredPort(), protocol, origin, ti
     }
     const timer = setTimeout(() => {
       socket.destroy();
-      finish(new Error("连接本地 Bridge 超时"));
+      finish(attachBridgeErrorMeta(new Error("连接本地 Bridge 超时"), {
+        error_code: BRIDGE_ERROR_CODES.TIMEOUT,
+        retryable: true
+      }));
     }, timeoutMs);
     const finish = (error, peer) => {
       if (settled) return;

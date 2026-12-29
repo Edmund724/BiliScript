@@ -45,6 +45,7 @@ import type {
   AgentBridgeSubtitleItem,
   AgentBridgeVideo
 } from "./protocol.js";
+import { createBridgeError } from "./error-meta.js";
 
 function resolveActiveSite(): SiteId {
   return state.clip.site === "youtube" || detectActiveSite() === "youtube" ? "youtube" : "bilibili";
@@ -317,15 +318,18 @@ function noSubtitleError(): Error {
     resolveActiveSite() === "youtube" &&
     isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)
   ) {
-    return new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
+    return createBridgeError(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE, "INTERNAL_ERROR");
   }
   const notice = getAsrFailureNotice(state.clip.noSubtitleReason);
-  return new Error([
+  const message = [
     "当前视频无可用字幕。",
     notice.cause,
     notice.remedyText,
     state.clip.noSubtitleDetail
-  ].filter(Boolean).join(" "));
+  ].filter(Boolean).join(" ");
+  return createBridgeError(message, "NO_SUBTITLE", {
+    ...(state.clip.noSubtitleReason ? { reason: state.clip.noSubtitleReason } : {})
+  });
 }
 
 export const WAIT_FOR_SUBTITLES_TIMEOUT_MS = 30_000;
@@ -339,7 +343,7 @@ async function waitForSubtitles(timeoutMs = WAIT_FOR_SUBTITLES_TIMEOUT_MS): Prom
       throw noSubtitleError();
     }
     if (Date.now() >= deadline) {
-      throw new Error("等待字幕抓取超时，请稍后重试。");
+      throw createBridgeError("等待字幕抓取超时，请稍后重试。", "TIMEOUT");
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
@@ -427,7 +431,7 @@ export async function getAgentBridgeComments(limit = 20): Promise<AgentBridgeCon
         createYoutubeVideoRef(extractYoutubeVideoId(location.href)) ??
         fromLegacyVideoStoragePair({ site: "youtube", bvid: state.clip.bvid });
       if (!ytRef || ytRef.site !== "youtube") {
-        throw new Error("当前标签页不是有效的 YouTube 视频页");
+        throw createBridgeError("当前标签页不是有效的 YouTube 视频页", "INVALID_URL");
       }
       const videoId = ytRef.videoId;
 

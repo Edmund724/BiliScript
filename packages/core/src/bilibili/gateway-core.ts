@@ -51,7 +51,7 @@ export function createHttpStreamJsonTransport(http: HttpStreamPort): JsonTranspo
     const response = await http.request({ ...buildBiliJsonRequest(url), ...options });
     if (!response.ok) {
       await response.cancel();
-      throw new Error(`HTTP ${response.status}`);
+      throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
     }
     return response.json();
   };

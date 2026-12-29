@@ -12,6 +12,10 @@ import {
   MAX_CLI_FRAMES,
   MAX_MCP_FRAMES
 } from "../../../agent-bridge/constants.mjs";
+import {
+  attachBridgeErrorMeta,
+  buildBridgeErrorEnvelope
+} from "../../../agent-bridge/error-envelope.mjs";
 import { compactBridgePayload } from "../../../agent-bridge/formatting.mjs";
 import { buildDshToolSpecs, executeBridgeTool } from "../../../agent-bridge/tool-schema.mjs";
 import {
@@ -105,11 +109,23 @@ function buildPairingHint(config, diagnostics, pairing) {
 }
 
 function formatSafeError(error, knownSecrets, config, diagnostics, pairing) {
-  const baseMessage = redactSecretText(error?.message || "BiliScript 工具调用失败", knownSecrets);
-  if (error?.extensionOnline === false || baseMessage.includes(EXTENSION_OFFLINE_ERROR)) {
-    return `${baseMessage}\n${buildPairingHint(config, diagnostics, pairing)}`;
-  }
-  return baseMessage;
+  const redact = (text) => redactSecretText(text, knownSecrets);
+  const baseMessage = redact(error?.message || "BiliScript 工具调用失败");
+  const isOffline = error?.extensionOnline === false || baseMessage.includes(EXTENSION_OFFLINE_ERROR);
+  return buildBridgeErrorEnvelope(error, {
+    fallbackMessage: "BiliScript 工具调用失败",
+    ...(isOffline
+      ? {
+          extensionOnline: false,
+          repairHint: buildPairingHint(config, diagnostics, pairing)
+        }
+      : {}),
+    redact,
+    extra: {
+      ...(isOffline ? { extensionOnline: false } : {}),
+      ...(pairing?.pairingCode ? { pairingCode: pairing.pairingCode } : {})
+    }
+  });
 }
 
 async function resolveImageAdmission(ctx, exec) {
@@ -197,14 +213,17 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
         error?.extensionOnline === false ||
         String(error?.message || "").includes(EXTENSION_OFFLINE_ERROR);
       const pairing = needsPairHint ? await tryOpenPairing() : null;
-      const safe = formatSafeError(
+      const envelope = formatSafeError(
         error,
         getKnownSecrets(),
         config,
         bridge.getDiagnostics(),
         pairing
       );
-      throw new Error(safe);
+      const wrapped = new Error(JSON.stringify(envelope));
+      attachBridgeErrorMeta(wrapped, envelope);
+      wrapped.envelope = envelope;
+      throw wrapped;
     }
   };
 

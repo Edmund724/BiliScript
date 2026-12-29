@@ -1,6 +1,7 @@
 import { hasHostPermission } from "../core/host-permissions.js";
 import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { serializeBridgeErrorFields, type AgentBridgeErrorCode } from "./error-meta.js";
 import {
   createAgentBridgeHelloSession,
   createAgentBridgePairingSession,
@@ -67,7 +68,15 @@ export interface WireRequest {
 
 export type WireResponse =
   | { type: "response"; id: string; ok: true; result: unknown }
-  | { type: "response"; id: string; ok: false; error: string };
+  | {
+      type: "response";
+      id: string;
+      ok: false;
+      error: string;
+      error_code?: AgentBridgeErrorCode;
+      retryable?: boolean;
+      repair_hint?: string;
+    };
 
 interface AuthenticatedBridgeSocketOptions {
   url: string;
@@ -731,7 +740,7 @@ export function createAgentBridge({
             }
           } catch (error) {
             if (session === created) {
-              reply({ type: "response", id: request.id, ok: false, error: getErrorMessage(error) });
+              reply({ type: "response", id: request.id, ok: false, ...serializeBridgeErrorFields(error) });
             }
           }
         })();

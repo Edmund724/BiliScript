@@ -1,0 +1,314 @@
+import { EXTENSION_OFFLINE_ERROR } from "./constants.mjs";
+import { compactBridgePayload } from "./formatting.mjs";
+
+export const BRIDGE_ERROR_CODES = Object.freeze({
+  AUTH_REQUIRED: "AUTH_REQUIRED",
+  BILI_412: "BILI_412",
+  BILI_RISK_352: "BILI_RISK_352",
+  NO_SUBTITLE: "NO_SUBTITLE",
+  INVALID_URL: "INVALID_URL",
+  TIMEOUT: "TIMEOUT",
+  INTERNAL_ERROR: "INTERNAL_ERROR"
+});
+
+const VALID_ERROR_CODE_SET = new Set(Object.values(BRIDGE_ERROR_CODES));
+
+const BEARER_SECRET_RE = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi;
+const BILI_COOKIE_SECRET_RE = /\b((?:SESSDATA|bili_jct|DedeUserID__ckMd5|ac_time_value)=)[^;\s&"']+/gi;
+const API_KEY_SECRET_RE = /\bsk-[A-Za-z0-9_-]{16,}\b/g;
+
+export function isValidBridgeErrorCode(value) {
+  return typeof value === "string" && VALID_ERROR_CODE_SET.has(value);
+}
+
+export function sanitizeErrorText(text, redact) {
+  let out = String(text ?? "");
+  if (typeof redact === "function") {
+    out = String(redact(out) ?? "");
+  }
+  out = out
+    .replace(BEARER_SECRET_RE, "$1[redacted]")
+    .replace(BILI_COOKIE_SECRET_RE, "$1[redacted]")
+    .replace(API_KEY_SECRET_RE, "[redacted]");
+  return out.trim();
+}
+
+export function defaultRetryableForCode(errorCode) {
+  return (
+    errorCode === BRIDGE_ERROR_CODES.BILI_412 ||
+    errorCode === BRIDGE_ERROR_CODES.BILI_RISK_352 ||
+    errorCode === BRIDGE_ERROR_CODES.TIMEOUT
+  );
+}
+
+export function defaultRepairHintForCode(errorCode, message = "") {
+  const text = String(message || "");
+  switch (errorCode) {
+    case BRIDGE_ERROR_CODES.AUTH_REQUIRED:
+      if (/大会员|付费购买|充电专属|仅可试看/.test(text)) {
+        return "当前账号无权访问完整内容，请切换已开通大会员、已购买或已充电的 B 站账号后重试。";
+      }
+      if (/未登录|登录 B 站|登录凭据|登录状态|bili_jct/.test(text)) {
+        return "请在已连接 BiliScript 扩展的浏览器中登录 B 站账号后重试。";
+      }
+      if (/扩展实例已断开|扩展连接已断开/.test(text)) {
+        return "浏览器扩展连接已断开，请确认浏览器已打开并在扩展「设置 → 本地 Agent」重新连接后重试。";
+      }
+      return "请在浏览器扩展「设置 → 本地 Agent」开启连接，或通过 4 位配对码完成配对后重试。";
+    case BRIDGE_ERROR_CODES.BILI_412:
+      return "B 站接口触发 HTTP 412 风控拦截，请稍后重试，或刷新已登录的 B 站网页后再试。";
+    case BRIDGE_ERROR_CODES.BILI_RISK_352:
+      return "B 站触发 -352 风控或人机校验拦截，请在浏览器打开 B 站页面完成验证后重试。";
+    case BRIDGE_ERROR_CODES.NO_SUBTITLE:
+      if (/按量计费|静默扣费/.test(text)) {
+        return "请在浏览器扩展内手动触发一次转写以确认按量计费，或在「设置 → 语音识别」切换为免费平台后重试，勿重复读取字幕。";
+      }
+      if (/无字幕自动语音转写/.test(text)) {
+        return "该视频无原生字幕且未开启自动转写，请直接调用 biliscript_transcribe（CLI: transcribe）按需转写，或在扩展「设置 → 语音识别」开启自动转写，勿重复调用字幕读取。";
+      }
+      if (/语音识别平台|API Key|域名访问权限|请配置 ASR|no-asr-config/.test(text)) {
+        return "请在浏览器扩展「设置 → 语音识别」配置并选中可用平台、填写 API Key 并点击「测试」完成域名授权后，再调用 biliscript_transcribe 重试。";
+      }
+      return "该视频无可用原生字幕，请调用 biliscript_transcribe（CLI: transcribe）按需语音转写，或在扩展「设置 → 语音识别」配置转写平台，勿盲目重复调用字幕读取。";
+    case BRIDGE_ERROR_CODES.INVALID_URL:
+      if (/未在浏览器标签页/.test(text)) {
+        return "请先在已连接的浏览器中打开该视频标签页后重试，或先调用 biliscript_tabs（CLI: tabs）查看在线标签页。";
+      }
+      if (/裸\s*(?:ep|ss)|bangumi:|cheese:/i.test(text)) {
+        return "裸 ep/ss 编号存在歧义，请改传完整播放页链接或带 bangumi:/cheese: 前缀的目标标识后重试。";
+      }
+      if (/medialist/i.test(text)) {
+        return "单视频命令需传入具体视频链接或带 bvid/oid 的播单链接；若要检索片单请改用 biliscript_collections（CLI: collections）。";
+      }
+      if (/未找到标签页/.test(text)) {
+        return "请先调用 biliscript_tabs（CLI: tabs）查看当前在线标签页 ID，再使用有效 tabId 重试。";
+      }
+      return "请检查视频链接、BV/av 号或工具参数格式，仅支持 B 站与 YouTube 标准视频目标及合法参数范围。";
+    case BRIDGE_ERROR_CODES.TIMEOUT:
+      return "请求超时，请稍后重试；若为多点截帧或长视频语音转写，请减少单次截帧数或调大客户端工具调用超时（建议 ≥ 180 秒）。";
+    case BRIDGE_ERROR_CODES.INTERNAL_ERROR:
+    default:
+      if (/尚未加载扩展|模块加载失败/.test(text)) {
+        return "请刷新目标视频标签页以重新加载 BiliScript 扩展后重试。";
+      }
+      if (/版权地区限制/.test(text)) {
+        return "该视频受版权地区限制，当前账号或网络地区无法访问完整内容。";
+      }
+      if (/本地 Bridge 连接已断开|ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|fetch failed|HTTP 5\d\d|HTTP 429/i.test(text)) {
+        return "发生瞬态网络或本地桥接连接波动，请稍后重试。";
+      }
+      return "发生内部异常，请先检查 biliscript_status（CLI: status）与扩展运行状态后再决定是否重试。";
+  }
+}
+
+const BILI_RISK_352_RE = /(?:^|[^\d])-352(?:[^\d]|$)|风控[^\n]*352/;
+const BILI_412_RE = /\bHTTP\s*412\b|状态码\s*412|风控[^\n]*412|\b412\s+Precondition\b|(?:^|[^\d])-412(?:[^\d]|$)/i;
+const TIMEOUT_RE = /超时|\btimeout\b|\btimed\s*out\b|\bETIMEDOUT\b/i;
+const AUTH_REQUIRED_RE = /未登录|登录\s*B\s*站|登录凭据|登录状态校验失败|bili_jct|大会员|付费购买|充电专属|仅可试看|扩展未连接|未配对|配对凭据|token-mismatch|扩展实例已断开|扩展连接已断开/i;
+const NO_SUBTITLE_RE = /无可用字幕|没有可用字幕|字幕文件为空|未识别到语音内容|无字幕自动语音转写|语音识别平台|按量计费[^\n]*静默扣费|请配置\s*ASR|asr-disabled|no-asr-config|asr-siliconflow-paid-blocked/i;
+const INVALID_URL_RE = /仅支持\s*B\s*站与\s*YouTube\s*视频页|不是支持的视频页|不是\s*B\s*站视频页|不是有效的\s*YouTube\s*视频页|当前站点不支持\s*Agent\s*桥接|未在浏览器标签页|未知工具|未知命令|不支持的桥接命令|不支持未知参数|不能同时传入|不能重复|只能指定一个|参数必须是|必须是非空|必须是正整数|必须是布尔值|必须是字符串|必须是有限|必须是非负|必须是大于等于|必须是\s*0\s*到|必须是\s*1\s*到|必须是包含|必须是\s*"|不是有效时间|格式无效|不能小于|必须同时提供|截帧上限|单次截帧最多支持|目标时间点列表不能为空|离屏截帧必须指定|未找到标签页|收藏目录编号无效|未找到名称匹配|需提供\s*folder|裸\s*(?:ep|ss)|bangumi:|cheese:|用法：|BILISCRIPT_BRIDGE_(?:PORT|GRACE_MS)\s*无效|视频信息缺少|medialist|不支持该链接|链接无效|URL\s*无效/i;
+const TRANSIENT_INTERNAL_RE = /本地\s*Bridge\s*连接已断开|ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|fetch failed|HTTP\s*5\d\d|HTTP\s*429/i;
+
+function extractRawMessage(error, fallbackMessage) {
+  if (typeof error === "string") {
+    return error.trim() || fallbackMessage;
+  }
+  if (error && typeof error === "object") {
+    const candidate = typeof error.error === "string" && error.error.trim()
+      ? error.error
+      : typeof error.message === "string" && error.message.trim()
+        ? error.message
+        : "";
+    if (candidate) return candidate.trim();
+  }
+  return fallbackMessage;
+}
+
+export function classifyBridgeError(
+  error,
+  {
+    fallbackMessage = "桥接命令执行失败",
+    defaultCode = BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+    extensionOnline = undefined
+  } = {}
+) {
+  const message = extractRawMessage(error, fallbackMessage);
+  const obj = error && typeof error === "object" ? error : null;
+  const explicitOffline =
+    obj?.extensionOnline === false ||
+    extensionOnline === false ||
+    message.includes(EXTENSION_OFFLINE_ERROR);
+
+  if (explicitOffline) {
+    const explicitHint = typeof obj?.repair_hint === "string" && obj.repair_hint.trim()
+      ? obj.repair_hint.trim()
+      : "";
+    return {
+      error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
+      retryable: false,
+      error: message,
+      repair_hint: explicitHint || defaultRepairHintForCode(BRIDGE_ERROR_CODES.AUTH_REQUIRED, message)
+    };
+  }
+
+  if (isValidBridgeErrorCode(obj?.error_code)) {
+    const errorCode = obj.error_code;
+    const retryable = typeof obj.retryable === "boolean"
+      ? obj.retryable
+      : defaultRetryableForCode(errorCode);
+    const repairHint = typeof obj.repair_hint === "string" && obj.repair_hint.trim()
+      ? obj.repair_hint.trim()
+      : defaultRepairHintForCode(errorCode, message);
+    return {
+      error_code: errorCode,
+      retryable,
+      error: message,
+      repair_hint: repairHint
+    };
+  }
+
+  const rawCode = obj?.code;
+  const rawStatus = obj?.status;
+  const rawReason = typeof obj?.reason === "string" ? obj.reason : "";
+
+  let errorCode = null;
+  let retryable = null;
+
+  if (rawCode === -32602 || obj?.name === "McpParamError") {
+    errorCode = BRIDGE_ERROR_CODES.INVALID_URL;
+    retryable = false;
+  } else if (rawCode === -352 || rawCode === "-352") {
+    errorCode = BRIDGE_ERROR_CODES.BILI_RISK_352;
+    retryable = true;
+  } else if (rawStatus === 412 || rawCode === 412 || rawCode === -412 || rawCode === "412") {
+    errorCode = BRIDGE_ERROR_CODES.BILI_412;
+    retryable = true;
+  } else if (rawCode === -101 || rawCode === "-101") {
+    errorCode = BRIDGE_ERROR_CODES.AUTH_REQUIRED;
+    retryable = false;
+  } else if (rawCode === "ETIMEDOUT") {
+    errorCode = BRIDGE_ERROR_CODES.TIMEOUT;
+    retryable = true;
+  } else if (
+    rawReason === "asr-disabled" ||
+    rawReason === "asr-siliconflow-paid-blocked" ||
+    rawReason === "no-asr-config"
+  ) {
+    errorCode = BRIDGE_ERROR_CODES.NO_SUBTITLE;
+    retryable = false;
+  } else if (
+    rawReason === "bili-login-required" ||
+    rawReason === "bili-vip-required" ||
+    rawReason === "upower-exclusive" ||
+    rawReason === "bili-preview-only"
+  ) {
+    errorCode = BRIDGE_ERROR_CODES.AUTH_REQUIRED;
+    retryable = false;
+  }
+
+  if (!errorCode) {
+    if (BILI_RISK_352_RE.test(message)) {
+      errorCode = BRIDGE_ERROR_CODES.BILI_RISK_352;
+      retryable = true;
+    } else if (BILI_412_RE.test(message)) {
+      errorCode = BRIDGE_ERROR_CODES.BILI_412;
+      retryable = true;
+    } else if (TIMEOUT_RE.test(message)) {
+      errorCode = BRIDGE_ERROR_CODES.TIMEOUT;
+      retryable = true;
+    } else if (AUTH_REQUIRED_RE.test(message)) {
+      errorCode = BRIDGE_ERROR_CODES.AUTH_REQUIRED;
+      retryable = false;
+    } else if (NO_SUBTITLE_RE.test(message)) {
+      errorCode = BRIDGE_ERROR_CODES.NO_SUBTITLE;
+      retryable = false;
+    } else if (INVALID_URL_RE.test(message)) {
+      errorCode = BRIDGE_ERROR_CODES.INVALID_URL;
+      retryable = false;
+    } else if (
+      TRANSIENT_INTERNAL_RE.test(message) ||
+      rawCode === "ECONNRESET" ||
+      rawCode === "ECONNREFUSED" ||
+      rawCode === "EPIPE" ||
+      rawCode === "ENOTFOUND" ||
+      rawCode === "EAI_AGAIN"
+    ) {
+      errorCode = BRIDGE_ERROR_CODES.INTERNAL_ERROR;
+      retryable = true;
+    } else {
+      errorCode = isValidBridgeErrorCode(defaultCode) ? defaultCode : BRIDGE_ERROR_CODES.INTERNAL_ERROR;
+      retryable = defaultRetryableForCode(errorCode);
+    }
+  }
+
+  return {
+    error_code: errorCode,
+    retryable: typeof retryable === "boolean" ? retryable : defaultRetryableForCode(errorCode),
+    error: message,
+    repair_hint: defaultRepairHintForCode(errorCode, message)
+  };
+}
+
+export function attachBridgeErrorMeta(error, meta = {}) {
+  if (!error || typeof error !== "object") return error;
+  if (isValidBridgeErrorCode(meta.error_code)) {
+    error.error_code = meta.error_code;
+  }
+  if (typeof meta.retryable === "boolean") {
+    error.retryable = meta.retryable;
+  }
+  if (typeof meta.repair_hint === "string" && meta.repair_hint.trim()) {
+    error.repair_hint = meta.repair_hint.trim();
+  }
+  if (meta.remote === true) {
+    error.remote = true;
+  }
+  if (meta.extensionOnline === false) {
+    error.extensionOnline = false;
+  }
+  return error;
+}
+
+export function buildBridgeErrorEnvelope(
+  error,
+  {
+    fallbackMessage = "桥接命令执行失败",
+    defaultCode = BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+    extensionOnline = undefined,
+    repairHint = undefined,
+    extra = undefined,
+    redact = undefined
+  } = {}
+) {
+  const classified = classifyBridgeError(error, {
+    fallbackMessage,
+    defaultCode,
+    extensionOnline
+  });
+  const sanitizedError = sanitizeErrorText(classified.error, redact) || fallbackMessage;
+  const rawRepairHint = typeof repairHint === "string" && repairHint.trim()
+    ? repairHint.trim()
+    : classified.repair_hint;
+  const sanitizedHint = sanitizeErrorText(rawRepairHint, redact)
+    || defaultRepairHintForCode(classified.error_code, sanitizedError);
+
+  const sanitizedExtra = {};
+  if (extra && typeof extra === "object") {
+    for (const [key, value] of Object.entries(extra)) {
+      if (value === undefined) continue;
+      if (key === "ok" || key === "error_code" || key === "retryable" || key === "error" || key === "repair_hint") {
+        continue;
+      }
+      sanitizedExtra[key] = typeof value === "string" ? sanitizeErrorText(value, redact) : value;
+    }
+  }
+
+  return compactBridgePayload({
+    ok: false,
+    error_code: classified.error_code,
+    retryable: classified.retryable,
+    error: sanitizedError,
+    repair_hint: sanitizedHint,
+    ...sanitizedExtra
+  });
+}

@@ -24,6 +24,7 @@ import {
   isOffscreenOfflineAsrModelMessage
 } from "../asr/offline-model-protocol.js";
 import type { BiliContentKind } from "@biliscript/reader/shared/site";
+import { serializeBridgeErrorFields } from "../agent-bridge/error-meta.js";
 import type {
   AgentBridgeOffscreenAsrMessage,
   AgentBridgeOffscreenCollectionsMessage,
@@ -166,7 +167,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
             })
           });
         } catch (error) {
-          sendResponse({ ok: false, error: getErrorMessage(error) });
+          sendResponse({ ok: false, ...serializeBridgeErrorFields(error) });
         }
       },
       { heavy: true }
@@ -208,7 +209,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
               : undefined;
           sendResponse({
             ok: false,
-            error: getErrorMessage(error),
+            ...serializeBridgeErrorFields(error),
             ...(reason ? { reason } : {})
           });
         }
@@ -230,7 +231,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
           result: await queryBiliCollections(bgFetchJson, message.options)
         });
       } catch (error) {
-        sendResponse({ ok: false, error: getErrorMessage(error) });
+        sendResponse({ ok: false, ...serializeBridgeErrorFields(error) });
       }
     });
     return true;
