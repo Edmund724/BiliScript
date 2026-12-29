@@ -1,4 +1,4 @@
-import { expect, onTestFinished, vi } from "vitest";
+import { expect, onTestFinished } from "vitest";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { createCacheLruStore } from "@biliscript/core/settings/cache-lru";
 
@@ -51,8 +51,7 @@ export function installWorkerStorage() {
   const assets = new Map<string, string>();
   const readings = new Map<string, string>();
   const cache = new Map<string, { family: string; clip: string; json: string }>();
-  onTestFinished(() => { expect(activeClips).toEqual([]); });
-  vi.stubGlobal("__bsStorage", {
+  const bindings = {
     settingsSnapshot: config.snapshot,
     saveSettings: config.save,
     speechSnapshot: speech.snapshot,
@@ -123,6 +122,11 @@ export function installWorkerStorage() {
         .filter(([, row]) => row.family === family && row.clip === clip)
         .map(([key]) => key));
     }
+  };
+  Object.assign(globalThis, { __bsStorage: bindings });
+  onTestFinished(() => {
+    Reflect.deleteProperty(globalThis, "__bsStorage");
+    expect(activeClips).toEqual([]);
   });
   return { local, config, speech, activeClips, assets, cache, readings };
 }

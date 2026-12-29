@@ -9,8 +9,8 @@ import { receiver } from "./receiver.js";
 function android() {
   installWorkerStorage();
   const reserve = vi.fn();
-  vi.stubGlobal("__httpReserve", reserve);
-  onTestFinished(() => { vi.unstubAllGlobals(); });
+  Object.assign(globalThis, { __httpReserve: reserve });
+  onTestFinished(() => { Reflect.deleteProperty(globalThis, "__httpReserve"); });
   return { settings: createSettings(createHttpPort()), reserve };
 }
 
