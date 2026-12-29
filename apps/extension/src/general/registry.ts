@@ -1,4 +1,4 @@
-import { pageFromTab, SHARING_KEY, type GeneralPage } from "./page-source.js";
+import { matchesPage, SHARING_KEY, type GeneralPage } from "./page-source.js";
 
 export const GENERAL_SESSIONS = "generalChatSessions";
 
@@ -69,8 +69,7 @@ export function updateGeneralTab(tab: chrome.tabs.Tab): Promise<void> {
     for (const session of sessions) {
       const page = session.pages.find(p => p.tabId === tab.id && !p.paused);
       if (!page) continue;
-      const next = pageFromTab(tab);
-      if (!next || page.origin !== next.origin || page.origin === "file:") page.paused = "changed";
+      if (!matchesPage(page, tab, undefined)) page.paused = "changed";
     }
   });
 }

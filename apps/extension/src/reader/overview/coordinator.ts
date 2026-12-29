@@ -1,3 +1,5 @@
+import { fetchBiliOfficialSummary, type BiliOfficialSummary } from "@biliscript/core/bilibili/official-summary";
+import { contentFetchJson } from "../../bilibili/content-transport.js";
 import { isReusableDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { OVERVIEW_THINKING_LEVEL } from "@biliscript/core/settings/thinking-levels";
 import { resolveOverviewDeepThinkingLevel } from "@biliscript/core/ai/overview-thinking";
@@ -271,6 +273,7 @@ export function createOverviewCoordinator(
   let previewFrame: MigratingFrameHandle | null = null;
   let pendingManualOverview = false;
   let latestOverviewDeep = false;
+  let official: { bvid: string; cid: string; controller: AbortController; result: BiliOfficialSummary | null } | null = null;
   let onDemandAsrInFlight: Promise<void> | null = null;
   let onDemandAsrAttemptedKey = "";
   let taskEpoch = 0;
@@ -542,8 +545,32 @@ export function createOverviewCoordinator(
     };
   }
 
+  function currentOfficialSummary(clip: OverviewClipSource) {
+    return clip.site === "bilibili" && official?.bvid === clip.bvid && official.cid === clip.cid ? official : null;
+  }
+
+  function ensureOfficialSummary(): void {
+    if (disposed || !deps.isReadingViewOpen() || !deps.isOverviewTabActive?.() ||
+        overview.analysis || overview.phase === "generating" || !hasAnyOverviewAiSection(currentOverviewConfig().sections)) return;
+    const clip = deps.getClip();
+    if (clip.site !== "bilibili" || !clip.bvid || !clip.cid || currentOfficialSummary(clip)) return;
+    official?.controller.abort();
+    const { bvid, cid, authorMid, videoDuration } = clip;
+    const controller = new AbortController();
+    official = { bvid, cid, controller, result: null };
+    void fetchBiliOfficialSummary(contentFetchJson, {
+      bvid, cid, duration: videoDuration, ...(authorMid ? { authorMid } : {})
+    }, { signal: controller.signal }).then((result) => {
+      if (!result || official?.controller !== controller || !currentOfficialSummary(deps.getClip())) return;
+      official.result = result;
+      if (!overview.analysis && overview.phase !== "generating" && deps.isOverviewTabActive?.()) renderIfOpen();
+    });
+  }
+
   function renderReadingOverviewNow(): void {
-    renderReadingOverview(getReaderOverviewSnapshot());
+    const snapshot = getReaderOverviewSnapshot();
+    renderReadingOverview(snapshot);
+    if (snapshot.phase !== "idle") ensureOfficialSummary();
   }
 
   function renderIfOpen(): void {
@@ -931,7 +958,9 @@ export function createOverviewCoordinator(
 
     if (!effectiveManual && !forceRefresh && !config.autoGenerate) {
       renderIfOpen();
-      return hydrateCachedOverviewIfAvailable(clipKey, config.sections).then(() => undefined);
+      return hydrateCachedOverviewIfAvailable(clipKey, config.sections).then((hit) => {
+        if (!hit && currentOverviewKey() === clipKey) ensureOfficialSummary();
+      });
     }
 
     clearPendingShortsDwell();
@@ -1203,6 +1232,8 @@ export function createOverviewCoordinator(
   }
 
   function resetReaderOverviewState(): void {
+    official?.controller.abort();
+    official = null;
     clearPendingShortsDwell();
     taskEpoch += 1;
     stopGeneratingUpdates();
@@ -1221,6 +1252,8 @@ export function createOverviewCoordinator(
 
   function disposeOverviewCoordinator(): void {
     disposed = true;
+    official?.controller.abort();
+    official = null;
     clearPendingShortsDwell();
     if (inflightAbort && !inflightAbort.controller.signal.aborted) {
       inflightAbort.controller.abort();
@@ -1241,7 +1274,9 @@ export function createOverviewCoordinator(
     const clip = deps.getClip();
     const config = currentOverviewConfig();
     const nativeVideo = deps.nativeVideo?.getState();
+    const officialSummary = !overview.analysis && overview.phase !== "generating" ? currentOfficialSummary(clip)?.result : null;
     const base = {
+      ...(officialSummary ? { officialSummary } : {}),
       aiChapters: overview.aiChapters,
       generatedFor: overview.generatedFor,
       autoGenerate: config.autoGenerate,
