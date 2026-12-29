@@ -10,10 +10,16 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.biliscript.mobile.richmedia.RichMediaBlockCard
+import com.biliscript.mobile.richmedia.RichMediaBlockSpec
+import com.biliscript.mobile.richmedia.RichMediaKind
+import com.biliscript.mobile.richmedia.TAG_RICH_MEDIA_FALLBACK
+import com.biliscript.mobile.richmedia.TAG_RICH_MEDIA_IMAGE
 import com.biliscript.mobile.richmedia.rememberMermaidDiagram
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.ReaderThemeMode
@@ -53,6 +59,55 @@ class MermaidRenderingTest {
             onNodeWithText("练习", useUnmergedTree = true).assertIsDisplayed()
             runOnIdle { source = "stateDiagram-v2\n[*] --> 等待\n等待 --> 完成\n完成 --> [*]" }
             onNodeWithText("完成", useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
+    @Test fun unmatchedBlocksShowSourceUntilClosed() {
+        runDesktopComposeUiTest(width = 360, height = 480) {
+            var source by mutableStateOf("stateDiagram-v2\nA --> B\n}")
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT) {
+                    RichMediaBlockCard(RichMediaBlockSpec(RichMediaKind.MERMAID, source, closed = true))
+                }
+            }
+            onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
+            runOnIdle { source = "stateDiagram-v2\nstate A {\n  B --> C" }
+            onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
+            runOnIdle { source += "\n}\nnote left of A\n说明" }
+            onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
+            runOnIdle { source += "\nend note" }
+            onNodeWithTag(TAG_RICH_MEDIA_IMAGE).assertIsDisplayed()
+            runOnIdle { source += "\nend note" }
+            onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
+            runOnIdle { source = "stateDiagram-v2\nA --> B\naccDescr {\n状态说明" }
+            onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
+            runOnIdle { source = "mindmap\n  根节点\naccDescr {\n主题说明" }
+            onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
+            runOnIdle { source += "\n}" }
+            onNodeWithTag(TAG_RICH_MEDIA_IMAGE).assertIsDisplayed()
+        }
+    }
+
+    @Test fun repeatedClassTargetsAreDeduplicatedAndAssignmentsAreBoundedPerDiagram() {
+        runDesktopComposeUiTest(width = 360, height = 480) {
+            val targets = "A,".repeat(999) + "A"
+            val styles = List(1_000) { "c$it" }.joinToString(",")
+            var source by mutableStateOf("graph LR\nA-->B\nclass $targets $styles")
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT) {
+                    RichMediaBlockCard(RichMediaBlockSpec(RichMediaKind.MERMAID, source, closed = true))
+                }
+            }
+            onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
+            runOnIdle { source = "graph LR\nA-->B\nclass $targets " + "hot,".repeat(999) + "hot" }
+            onNodeWithTag(TAG_RICH_MEDIA_IMAGE).assertIsDisplayed()
+            val batch = List(300) { "c$it" }.joinToString(",")
+            runOnIdle { source = "graph LR\nA-->B\nclass A $batch\nclass B $batch" }
+            onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
+            runOnIdle { source = "mindmap\n  A\nclass A $styles" }
+            onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
+            runOnIdle { source = "stateDiagram-v2\nA --> B\nclass A $styles" }
+            onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
         }
     }
 
