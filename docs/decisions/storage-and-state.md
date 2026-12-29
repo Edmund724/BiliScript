@@ -64,9 +64,14 @@
 
 [Android 与 iOS](monorepo-and-mobile-host.md#移动端界面边界)共用展示组件。选中页、列表滚动和检索游标按界面范围保存。平台宿主控制会话寿命和落盘时机。
 
+- [MobileStorage](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MobileStorage.kt) 在 Kotlin 中按引擎管理缓存保护、在途对话、翻译目标和待确认的凭据传输。预算和保留数量的选项来自核心设置定义。缓存按最近触达时间淘汰，活动分 P 与同一视频的公共条目受保护。用户资产不参与缓存淘汰。用户设置对话条数上限后，[ReadingHistory](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ReadingHistory.kt) 在保存时保留当前对话和最近的其他对话。
+- Android 的 [NativeStorage](../../apps/android/native/app/src/main/java/com/biliscript/android/NativeStorage.kt) 通过 SQLite 和 Keystore 提供持久化。最近记录、字幕与概览属于派生缓存。移除某一分 P 的历史会同时清除该分 P 的缓存，保留高亮与对话。重启后本地历史可离线检索，重新打开公开视频仍需请求站点元数据。
+- iOS 和鸿蒙使用 [MemoryStorage](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MemoryStorage.kt) 承载单次引擎会话。只有显式接入的普通对话、转写分片和宿主通过 `VideoArchive` 保存的内容能够跨进程恢复。iOS 临时模型、语音和备份配置由 `WorkerSettings` 在串行调用结束时恢复，分享扩展不接入主应用书架。
+- 鸿蒙的 [ArkVideoArchive](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/ArkVideoArchive.kt) 通过 ArkData 保存视频、分轨位置、标记、概览、译文和转写，并用视频代次拦截删除后的旧写入。JSVM 回放只使用独立会话存储，回放中的服务配置不会写入正式设置。
+- [TypeScript worker](../../packages/mobile-core/src/core-worker/storage.ts) 仍向 `StoragePort` 发起请求。设置和服务记录见 `settings.ts`、`tts.ts`，普通对话读取、摘要更新和删除见 `history.ts`，AI 分段与索引缓存见 `ai-cache.ts`，字幕、翻译和语音识别缓存见 `native-subtitles.ts`、`translation.ts` 和 `asr.ts`。各宿主沿用各自的归档格式，缓存持久化范围随宿主而异。
 - Android 由 `ReaderHost` 持有任务。`ReaderStore` 订阅当前 `clipKey`，草稿与检索词按视频或会话区分。Activity 重建通过保存的页面参数和宿主快照恢复。
 - iOS 在控制器根组合中持有 `VideoFlow` 和独立的普通对话会话。返回首页或调整窗口保留当前视频会话。切换分 P 时先准备目标，取消或请求失败时保留原页。关闭视频会停止在途请求并释放引擎。
-- `ReaderDrafts` 在窗口内按分 P 保存检索词，按分 P 和字幕轨保存草稿与引用。普通对话按会话标识保留草稿。清除记录时同步移除对应草稿。系统终止进程后只恢复已写入的内容，内存草稿、译文缓存和未完成的流式请求不会自动重建。
+- `ReaderDrafts` 在窗口内按分 P 保存检索词，按分 P 和字幕轨保存草稿与引用。普通对话按会话标识保留草稿。清除记录时同步移除对应草稿。系统终止进程后只恢复已写入的内容，内存草稿和未完成的流式请求不会自动重建。已归档的译文按字幕修订值和翻译参数匹配。
 - iOS 主应用的 [Library.swift](../../apps/ios/iosApp/Library.swift) 用 SQLite 保存书架、分轨时间、标记、视频对话和概览。概览还要匹配字幕修订值。从最近移除只隐藏入口，删除视频会一并清理关联内容。普通对话通过独立的 `general_chat_assets` 表存放核心生成的用户资产。
 - 普通对话和视频对话按本轮用户输入解析 B 站视频，优先复用同一分 P 的转写成稿。确认没有字幕且可完整访问时按需转写，模型自行查询的其他视频只读已有内容。
 - iOS 转写按音频与平台配置复用分片。启动时清除超过七天的分片，已保存的完整转写随视频管理。直接转发和分享扩展不建立书架记录。聊天与转写模型各用一组钥匙串记录，主题和阅读偏好由各宿主的 `UserDefaults` 维护。
