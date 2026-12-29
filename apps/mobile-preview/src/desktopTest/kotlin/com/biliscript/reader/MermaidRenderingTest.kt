@@ -79,6 +79,10 @@ class MermaidRenderingTest {
             onNodeWithTag(TAG_RICH_MEDIA_IMAGE).assertIsDisplayed()
             runOnIdle { source += "\nend note" }
             onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
+            runOnIdle { source = "stateDiagram-v2\nA --> B\nnote right of B\n说明\nendnote" }
+            onNodeWithTag(TAG_RICH_MEDIA_IMAGE).assertIsDisplayed()
+            runOnIdle { source += "\nendnote" }
+            onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
             runOnIdle { source = "stateDiagram-v2\nA --> B\naccDescr {\n状态说明" }
             onNodeWithTag(TAG_RICH_MEDIA_FALLBACK).assertTextEquals(source)
             runOnIdle { source = "mindmap\n  根节点\naccDescr {\n主题说明" }

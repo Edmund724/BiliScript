@@ -28,6 +28,7 @@ import dev.maradona.model.StateTransition
  * - `classDef`, `class`, `cssClass`, `style`, and inline `:::className`
  */
 object StateParser {
+    private fun isNoteEnd(lower: String) = lower == "end note" || lower == "endnote"
 
     private data class ScopeFrame(
         val stateId: String,
@@ -224,7 +225,7 @@ object StateParser {
                 continue
             }
             if (inNoteBlock) {
-                if (stripped.lowercase() == "end note" || stripped.lowercase() == "endnote") {
+                if (isNoteEnd(stripped.lowercase())) {
                     val noteId = "note_${++noteCounter}"
                     notes += StateNote(
                         id = noteId,
@@ -263,8 +264,8 @@ object StateParser {
                     states[finished.stateId]?.regionCount = finished.maxRegionIndex + 1
                     continue
                 }
-                if (lower == "end note") {
-                    throw MaradonaParseException(index + 1, "Unexpected 'end note'")
+                if (isNoteEnd(lower)) {
+                    throw MaradonaParseException(index + 1, "Unexpected '$line'")
                 }
 
                 // Concurrent region separator inside a composite state (`--` or `---`)
@@ -647,7 +648,7 @@ object StateParser {
             }
             if (inNoteBlock) {
                 out += clean
-                if (lower == "end note" || lower == "endnote") inNoteBlock = false
+                if (isNoteEnd(lower)) inNoteBlock = false
                 continue
             }
             if (lower.startsWith("accdescr")) {
