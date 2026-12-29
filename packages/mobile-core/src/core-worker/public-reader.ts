@@ -39,11 +39,12 @@ import {
 } from "@biliscript/core/subtitle/source-key";
 import type { ReaderLoadedSubtitles, ReaderSubtitles } from "./host-contracts";
 import type { AndroidHttpPort } from "./http";
-import { createSubtitleCacheAdapter, inspectSubtitles, loadNativeSubtitles, type NativeSubtitleSource } from "./native-subtitles";
+import { createSubtitleCacheAdapter, hasBiliSession, inspectSubtitles, loadNativeSubtitles, type NativeSubtitleSource } from "./native-subtitles";
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 
 interface ActiveClip extends NativeSubtitleSource {
   tracks: SubtitleTrack[] | null;
+  publicTracks: boolean;
   officialSummary?: Promise<BiliOfficialSummary | null>;
 }
 
@@ -304,7 +305,7 @@ export function createPublicReader(
     const candidates = trackId === undefined ? tracks : tracks.filter(track => track.id === trackId);
     if (trackId !== undefined && !candidates.length) throw new Error("字幕轨道不存在，请重新选择。");
     diagnostic("stage", "body");
-    return loadNativeSubtitles(source, candidates).catch(error => {
+    return loadNativeSubtitles(source, candidates, source.publicTracks).catch(error => {
       taskFailure(error);
       throw error;
     });
@@ -344,7 +345,7 @@ export function createPublicReader(
     const transport = videoTransport(http, url);
     const clipKey = buildBilingualVideoKey("bilibili", storageBvid, cid);
     diagnostic("stage", "tracks");
-    const { bundle, failed, blocker, asrEligible } = await inspectSubtitles({ clipKey, unit, transport }, signWbiUrl);
+    const { bundle, failed, blocker, asrEligible, publicTracks } = await inspectSubtitles({ clipKey, unit, transport }, signWbiUrl);
     const tracks = bundle?.tracks ?? null;
     const clip: AiContext = {
       site: "bilibili",
@@ -378,7 +379,7 @@ export function createPublicReader(
       noSubtitleReason: unit.isPreview && !tracks?.length ? "bili-preview-only" :
         tracks?.length === 0 ? blocker : null
     };
-    const source = { clipKey, unit, tracks, transport };
+    const source = { clipKey, unit, tracks, transport, publicTracks };
     if (tracks?.length) {
       const loaded = await readTrack(source).catch(() => null);
       clip.subtitleFetchState = loaded ? "ready" : "error";
@@ -392,7 +393,7 @@ export function createPublicReader(
       const cached = await readGenerated(source);
       if (cached) Object.assign(clip, asrFields(cached));
     }
-    const restricted = unit.isPreview || blocker === "upower-exclusive" ||
+    const restricted = !publicTracks ||
       (!tracks?.length && (blocker === "bili-login-required" || (!failed && !asrEligible)));
     return { source, clip, restricted, asrEligible: asrEligible && clip.subtitleFetchState === "empty" };
   }
@@ -405,6 +406,7 @@ export function createPublicReader(
   async function prepareOpen(input: string) {
     const result = await readVideo(input).catch(async error => {
       if (!(error instanceof UnreachableVideo)) throw error;
+      if (hasBiliSession()) throw error.reason;
       const saved = await restorePublicReading(error.url).catch(() => null);
       if (!saved) throw error.reason;
       return saved;

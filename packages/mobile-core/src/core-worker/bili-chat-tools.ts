@@ -262,7 +262,7 @@ interface ChatTranscript {
 }
 
 type ChatSubtitleSource =
-  | { tracks: SubtitleTrack[] }
+  | { tracks: SubtitleTrack[]; publicTracks: boolean }
   | { generated: ChatTranscript }
   | { notice: string };
 
@@ -277,9 +277,9 @@ async function findChatSubtitles(
     : await readGenerated(resolved));
   deps.signal.throwIfAborted();
   if (cached) return { generated: cached };
-  const { bundle, failed, blocker, asrEligible } = await inspectSubtitles(resolved, deps.auth?.signUrl.bind(deps.auth));
+  const { bundle, failed, blocker, asrEligible, publicTracks } = await inspectSubtitles(resolved, deps.auth?.signUrl.bind(deps.auth));
   deps.signal.throwIfAborted();
-  if (bundle?.tracks.length) return { tracks: bundle.tracks };
+  if (bundle?.tracks.length) return { tracks: bundle.tracks, publicTracks };
   if (!asrEligible) {
     if (unit.isPreview) return { notice: "只能试看，无法转写完整视频。请先取得播放权限。" };
     if (blocker === "upower-exclusive") return { notice: "充电专属视频，请先确认观看权限。" };
@@ -309,7 +309,7 @@ async function readSubtitleWindow(
       ...window, source: "语音转写", body: subtitles.generated.body, trackLabel: subtitles.generated.language
     });
   }
-  const loaded = await loadNativeSubtitles(resolved, subtitles.tracks);
+  const loaded = await loadNativeSubtitles(resolved, subtitles.tracks, subtitles.publicTracks);
   if (!loaded?.body.length) {
     return { content: `视频「${title}」的字幕轨道没有可读取的内容，请重试获取字幕。`, returnedCount: 0 };
   }

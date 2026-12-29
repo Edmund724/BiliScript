@@ -8,6 +8,7 @@ import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru"
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { loadPreferredNativeSubtitleCore, type SubtitleBodyCacheAdapter } from "@biliscript/core/subtitle/body";
 import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
+import { isRecord } from "@biliscript/core/shared/record";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { artifacts, clipLocks } from "./storage";
@@ -19,15 +20,29 @@ export interface NativeSubtitleSource {
   transport: JsonTransport;
 }
 
-export function inspectSubtitles(
+declare const __httpHasBiliSession: (() => boolean) | undefined;
+
+export function hasBiliSession() {
+  return typeof __httpHasBiliSession === "function" && __httpHasBiliSession();
+}
+
+export async function inspectSubtitles(
   { unit, transport }: NativeSubtitleSource,
   signWbiUrl?: (url: string) => Promise<string>
 ) {
-  return inspectBiliSubtitles(unit, async (request, options) => {
+  const signedIn = hasBiliSession();
+  let privateTracks = false;
+  const result = await inspectBiliSubtitles(unit, async (request, options) => {
     const target = signWbiUrl && request.includes("/x/player/wbi/")
       ? await signWbiUrl(request).catch(() => request) : request;
-    return transport(target, options);
+    const payload = await transport(target, options);
+    const data = isRecord(payload) && isRecord(payload.data) ? payload.data : null;
+    privateTracks = Number(data?.login_mid) > 0 || !!data?.need_login_subtitle;
+    return payload;
   }, taskRetry);
+  const publicTracks = !signedIn && !hasBiliSession() && !privateTracks && !unit.isPreview &&
+    result.blocker !== "upower-exclusive";
+  return { ...result, publicTracks };
 }
 
 export function createSubtitleCacheAdapter(
@@ -45,8 +60,10 @@ export function createSubtitleCacheAdapter(
 
 export function loadNativeSubtitles(
   { clipKey, unit, transport }: NativeSubtitleSource,
-  tracks: SubtitleTrack[]
+  tracks: SubtitleTrack[],
+  publicTracks: boolean
 ) {
+  const cache = createSubtitleCacheAdapter(clipKey);
   return withActiveClipEvictionLock(clipLocks, clipKey, () =>
     loadPreferredNativeSubtitleCore({
       site: "bilibili",
@@ -56,7 +73,12 @@ export function loadNativeSubtitles(
       isPreview: unit.isPreview,
       tracks,
       onRetry: taskRetry,
-      cache: createSubtitleCacheAdapter(clipKey),
+      cache: publicTracks ? cache : {
+        getCacheKey: cache.getCacheKey,
+        load: async () => null,
+        save: async () => {},
+        clear: async () => {}
+      },
       fetchBodyForUrl: async url => normalizeSubtitleItems(await fetchSubtitleBodyJson(transport, url))
     })
   );
