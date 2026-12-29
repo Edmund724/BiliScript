@@ -1001,6 +1001,26 @@ export async function fetchBridgeBiliJson({ url, timeoutMs, trackPath }, deps) {
   return payload;
 }
 
+export async function resolveBiliShareLink(input, { dnsLookup, rawRequest = defaultRawHttpRequest } = {}) {
+  if (typeof input !== "string" || !/^https?:\/\/(?:b23\.tv|bili2233\.cn)\/[a-zA-Z0-9_-]+\/?(?:[?#].*)?$/i.test(input)) return input;
+  const source = new URL(input);
+  source.protocol = "https:";
+  const resolved = await validateAndResolvePublicUrl(source.href, { dnsLookup });
+  const { redirectLocation } = await requestBili(resolved, {
+    timeoutMs: DEFAULT_WEB_FETCH_TIMEOUT_MS,
+    maxRawBytes: MAX_WEB_FETCH_RAW_BYTES,
+    maxDecompressedBytes: MAX_WEB_FETCH_DECOMPRESSED_BYTES,
+    requireTextContentType: true
+  }, rawRequest);
+  const target = redirectLocation && URL.parse(redirectLocation, source);
+  if (!target || target.username || target.password || target.port ||
+    !/^https?:$/.test(target.protocol) || !/^(?:(?:www|m|t)\.)?bilibili\.com$/.test(target.hostname)) {
+    throw new Error("无法展开 B 站短链，请提供完整的动态、专栏或视频链接。");
+  }
+  target.protocol = "https:";
+  return target.href;
+}
+
 async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
   const { language = "" } = options;
   const referer = "https://www.bilibili.com/video/" + bvid;
