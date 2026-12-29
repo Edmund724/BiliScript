@@ -279,6 +279,63 @@ describe("通用对话与视频对话系统提示构建", () => {
   });
 });
 
+describe("移动端视频问答的评论上下文", () => {
+  async function ask(summaryIncludeComments: boolean, code: number) {
+    const worker = setupWorkerMocks(url => {
+      const target = new URL(url);
+      if (target.hostname === "service.test") {
+        return { body: 'data: {"choices":[{"index":0,"delta":{"content":"回答"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n' };
+      }
+      const params = target.searchParams;
+      const replies = new Map([
+        ["3", { rpid: 1, like: 88, content: { message: "请问依赖版本？" } }],
+        ["2", { rpid: 2, ctime: 1735689600, content: { message: "旧版接口已停用" } }],
+        ["1", { rpid: 3, mid: 888, ctime: 1735603200, content: { message: "使用新版依赖" } }]
+      ]);
+      const reply = replies.get(params.get("mode") ?? params.get("root") ?? "");
+      return { body: JSON.stringify({ code, data: { replies: [reply] } }) };
+    });
+    await generate.call(worker, {
+      kind: "chat", clipKey: "bilibili|BV17x411w7KC|101", requestId: "comments", conversationId: generateConversationId(),
+      messages: [{ role: "user", content: "现在还能用吗？" }]
+    }, {
+      site: "bilibili", bvid: "BV17x411w7KC", cid: "101", aid: "42", authorMid: "888",
+      subtitleBody: [{ from: 0, to: 5, content: "教程原文" }]
+    }, {
+      provider: { baseUrl: "https://service.test/v1", model: "mock-model", apiKey: "fixture", protocol: "openai" },
+      settings: { summaryIncludeComments }, searchProviders: []
+    });
+    const payload = JSON.parse(worker.requestBodies.find(Boolean) ?? "{}");
+    return { urls: worker.requestedUrls, prompt: String(payload.messages?.[0]?.content ?? "") };
+  }
+
+  it("首轮请求含热评、作者回复和带日期的最新勘误", async () => {
+    const { prompt } = await ask(true, 0);
+    expect(prompt).toContain("<untrusted_community_context");
+    expect(prompt).toMatch(/热评.*请问依赖版本/);
+    expect(prompt).toMatch(/UP 主回复·2024-12-31.*使用新版依赖/);
+    expect(prompt).toMatch(/最新·2025-01-01.*旧版接口已停用/);
+  });
+
+  it("关闭时仅请求模型", async () => {
+    const { urls } = await ask(false, 0);
+    expect(urls).toEqual(["https://service.test/v1/chat/completions"]);
+  });
+
+  it("两路评论受限时仍发送字幕和失败状态", async () => {
+    const { prompt } = await ask(true, -352);
+    expect(prompt).toContain("教程原文");
+    expect(prompt).toContain('<untrusted_community_context status="fetch_failed">');
+    expect(prompt).not.toContain("旧版接口已停用");
+  });
+
+  it("站点关闭评论区时区分关闭与抓取失败", async () => {
+    const { prompt } = await ask(true, 12002);
+    expect(prompt).toContain("该视频已关闭评论区");
+    expect(prompt).not.toContain("获取评论区失败");
+  });
+});
+
 describe("Android Core Worker 通用对话历史与 B 站工具", () => {
   it("全部对话与当前视频按标题、链接和用户或助手正文检索，片段仅随搜索结果返回", async () => {
     setupWorkerMocks(() => ({ status: 404, body: "{}" }));
@@ -701,7 +758,7 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
     expect(worker.activeClips).toEqual([]);
   });
 
-  it("ai.generate 在通用对话模式下跳过预拉弹幕、不传单视频社区工具并注入 5 项 B 站工具", async () => {
+  it("ai.generate 在通用对话模式下跳过评论和弹幕预取、不传单视频社区工具并注入 5 项 B 站工具", async () => {
     const sseReply =
       "data: " +
       JSON.stringify({ choices: [{ index: 0, delta: { content: "通用回复" }, finish_reason: "stop" }] }) +
@@ -711,7 +768,7 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
     }));
     const config: GenerationConfig = {
       provider: { baseUrl: "https://service.test/v1", model: "mock-model", apiKey: "sk-key", protocol: "openai" },
-      settings: { summaryIncludeDanmaku: true, aiSystemPrompt: "简洁作答" },
+      settings: { summaryIncludeComments: true, summaryIncludeDanmaku: true, aiSystemPrompt: "简洁作答" },
       searchProviders: []
     };
 
@@ -724,11 +781,11 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
         conversationId: generateConversationId(),
         messages: [{ role: "user", content: "你好" }]
       },
-      { isVideoContext: false },
+      { isVideoContext: false, aid: "42" },
       config
     );
 
-    expect(requestedUrls.some((url) => url.includes("dm/web/seg.so"))).toBe(false);
+    expect(requestedUrls).toEqual(["https://service.test/v1/chat/completions"]);
     const payload = JSON.parse(requestBodies[0] ?? "{}");
     const systemText = String(payload.messages?.[0]?.content ?? "");
     expect(systemText).not.toContain("当前用户正在看一个视频");
