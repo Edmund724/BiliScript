@@ -1,6 +1,8 @@
 package com.biliscript.reader
 
 import androidx.compose.runtime.*
+import com.biliscript.mobile.chat.ConversationDraft
+import com.biliscript.mobile.reader.ConversationDrafts
 import kotlinx.coroutines.*
 import kotlin.uuid.Uuid
 
@@ -43,7 +45,7 @@ internal class GeneralChatState(
 internal class GeneralConversations(
     val reader: CoreReader, private val scope: CoroutineScope, private val elapsed: () -> Long
 ) {
-    private val drafts = mutableMapOf<String, ConversationDraft>()
+    private val drafts = ConversationDrafts<ConversationDraft>()
     private fun blank() = GeneralChatState(reader, scope, elapsed, Uuid.random().toString(), TurnHistory(), ::forget)
     private var pending: GeneralChatState? = null
     var current by mutableStateOf(blank())
@@ -86,7 +88,7 @@ internal class GeneralConversations(
             pending = chat
             return
         }
-        drafts[chat.id] = chat.captureDraft()
+        drafts[null, chat.id] = chat.captureDraft()
     }
 
     private fun canSwitch(): Boolean {
@@ -101,14 +103,21 @@ internal class GeneralConversations(
 
     fun newConversation() {
         if (!canSwitch() || current.turns.isEmpty()) return
+        current.session.detach()
         if (current.saved) leaveCurrent()
+        returnToDraft()
+    }
+
+    private fun returnToDraft() {
         current = pending ?: blank()
+        current.session.attach()
         pending = null
     }
 
     suspend fun open(id: String) {
         if (id == current.id || !canSwitch()) return
         changing = true
+        current.session.detach()
         try {
             val history = reader.loadGeneral(id)
             if (history == null) {
@@ -117,13 +126,14 @@ internal class GeneralConversations(
             }
             leaveCurrent()
             current = GeneralChatState(reader, scope, elapsed, id, history, ::forget).also { next ->
-                drafts.remove(id)?.let(next::restoreDraft)
+                drafts.take(null, id)?.let(next::restoreDraft)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             error = "无法打开这条普通对话，请稍后重试。"
         } finally {
+            current.session.attach()
             changing = false
         }
     }
@@ -134,7 +144,7 @@ internal class GeneralConversations(
         listing = false
         history = history.filterNot { it.id in ids }
         for (id in ids) {
-            drafts.remove(id)
+            drafts.take(null, id)
             reader.taskHost?.forgetTask(id)
         }
     }
@@ -145,16 +155,13 @@ internal class GeneralConversations(
         error = null
         try {
             if (current.id == id) {
-                current.stop()
-                // 在删除之前等完最后一帧和存档，避免后台收尾重新创建已删记录。
-                current.awaitReply()
-            }
-            reader.deleteGeneral(id)
+                current.session.delete {
+                    reader.deleteGeneral(id)
+                    true
+                }
+            } else reader.deleteGeneral(id)
             forget(setOf(id))
-            if (current.id == id) {
-                current = pending ?: blank()
-                pending = null
-            }
+            if (current.id == id) returnToDraft()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

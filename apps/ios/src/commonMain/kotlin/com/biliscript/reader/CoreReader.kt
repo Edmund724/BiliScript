@@ -189,9 +189,7 @@ internal class CoreReader(
         js.function("__aiComplete") { checkNotNull(active.value).stop.complete(false) }
         js.function("__translationCue") { translationProgress?.invoke() }
         js.function("__aiEvent") { args ->
-            val message = (args.single() as String).asObject()
-            check(message.string("requestId") == "ask-" + request && message.string("clipKey") == clipKey)
-            checkNotNull(receive)(message)
+            receive?.invoke((args.single() as String).asObject())
             Unit
         }
         js.function("__subtitleProgress") { args ->
@@ -729,7 +727,9 @@ internal class CoreReader(
                     track?.let { put("track", it.code) }
                     task(model)
                 }
-                receive = { message ->
+                receive = event@{ message ->
+                    if (generation.stop.isCompleted || message["requestId"] != inputData["requestId"]) return@event
+                    check(message.string("clipKey") == clipKey)
                     if (track == null) check(message.string("conversationId") == inputData.string("conversationId"))
                     onEvent(message)
                 }

@@ -15,6 +15,8 @@ import com.biliscript.mobile.chat.LocalElapsedRealtime
 import com.biliscript.mobile.chat.LocalStreamBoundaries
 import com.biliscript.mobile.chat.StreamBoundaries
 import com.biliscript.mobile.reader.LocalCompactVideoReader
+import com.biliscript.mobile.chat.ConversationDraft
+import com.biliscript.mobile.reader.ConversationDrafts
 import com.biliscript.mobile.reader.MultiPageChip
 import com.biliscript.mobile.reader.MultiPagePickerDialog
 import com.biliscript.mobile.reader.VideoPageItem
@@ -41,7 +43,7 @@ import kotlinx.coroutines.launch
 
 // 切换视频时保留当前窗口的检索词和未发送内容，不延长网络请求和 QuickJS 的寿命。
 internal class ReaderDrafts {
-    private val saved = mutableMapOf<Pair<String, String>, ConversationDraft>()
+    private val saved = ConversationDrafts<ConversationDraft>()
     private val queries = mutableMapOf<String, String>()
     private val attemptedOverviews = mutableSetOf<String>()
 
@@ -55,8 +57,9 @@ internal class ReaderDrafts {
         val query = page.query.value
         if (query.isNotEmpty()) queries[page.video.clipKey] = query
         page.chats.forEach { (track, chat) ->
+            chat.session.detach()
             if (chat.input.hasPayload || chat.draft.isNotEmpty() || chat.queue.hasItems) {
-                saved[page.video.clipKey to track] = chat.captureDraft()
+                saved[page.video.clipKey, track] = chat.captureDraft()
             }
         }
     }
@@ -64,17 +67,17 @@ internal class ReaderDrafts {
     fun takeSearch(clip: String) = queries.remove(clip).orEmpty()
 
     fun restore(clip: String, chat: ChatState) {
-        saved.remove(clip to chat.track.code)?.let(chat::restoreDraft)
+        saved.take(clip, chat.track.code)?.let(chat::restoreDraft)
     }
 
     fun forgetConversation(clip: String, track: String) {
-        saved.remove(clip to track)
+        saved.take(clip, track)
     }
 
     fun forget(clip: String) {
         queries.remove(clip)
         attemptedOverviews.remove(clip)
-        saved.keys.removeAll { it.first == clip }
+        saved.forgetVideo(clip)
     }
 }
 
