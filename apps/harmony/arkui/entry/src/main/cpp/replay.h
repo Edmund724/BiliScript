@@ -10,3 +10,5 @@ napi_value RunReplay(napi_env env, napi_callback_info info);
 napi_value RunArchiveReplay(napi_env env, napi_callback_info info);
 napi_value RunModelReplay(napi_env env, napi_callback_info info);
 napi_value RunShareReplay(napi_env env, napi_callback_info info);
+napi_value RunAuthReplay(napi_env env, napi_callback_info info);
+napi_value RunAsrReplay(napi_env env, napi_callback_info info);

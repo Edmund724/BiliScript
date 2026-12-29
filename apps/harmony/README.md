@@ -2,7 +2,7 @@
 
 普通启动进入伴读首页。粘贴 B 站 HTTPS 视频链接、短链或 BV 号，打开后可检索字幕、切换语言和分 P、选段高亮和引用。摘录与对话页可输入草稿，当前不发送模型请求。最近和收藏支持检索、移除最近和删除视频。重新打开时按分 P 和字幕轨恢复阅读位置与高亮。匿名阅读已缓存的公开投稿时，若视频元数据请求因网络故障失败，可离线阅读已保存的字幕轨。界面会提示正在使用本地字幕。
 
-ArkUI 承载[共享界面](../../packages/mobile-ui/)并转交窗口、页面可见性和系统返回。JSVM 在阅读线程调用移动端 worker，RCP 只发送匿名 GET 请求。短链重定向交回核心重新校验。公开字幕、登录限制、试看、无字幕和请求失败按核心结果显示，打开视频和切换分 P 都不启动语音转写。正式书架使用 `library.db`。首页的离线双语样本直接读取包内字幕，不访问站点，不写入书架。
+ArkUI 承载[共享界面](../../packages/mobile-ui/)并转交窗口、页面可见性和系统返回。JSVM 在阅读线程调用移动端 worker，RCP 按会话授权发送 GET 请求。短链重定向交回核心重新校验。公开字幕、登录限制、试看、无字幕和请求失败按核心结果显示，打开视频和切换分 P 都不启动语音转写。正式书架使用 `library.db`。首页的离线双语样本直接读取包内字幕，不访问站点，不写入书架。
 
 ## 编译和链接
 
@@ -29,7 +29,7 @@ pnpm install --frozen-lockfile
 | 真机 `ohosArm64` | `arkui/entry/libs/arm64-v8a/libkn.so` | `arkui/entry/src/main/cpp/include/arm64-v8a/libkn_api.h` |
 | 模拟器 `ohosX64` | `arkui/entry/libs/x86_64/libkn.so` | `arkui/entry/src/main/cpp/include/x86_64/libkn_api.h` |
 
-两份库应分别为 AArch64 和 x86-64 ELF，均导出 `MainArkUIViewController`、`ReplayMobileProtocols`、`ReplayReadingFlow`、`ReplayWorkerRound`、`ReplayArchive`、`ReplayNetwork`、`ReplayModel`、`ReplayShare`、`HarmonyRegisterSegments`、`HarmonyInitHost`、`HarmonyCompleteHostAction`、`HarmonyDeliverSharedPayload` 和 `androidx_compose_ui_arkui_init`。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
+两份库应分别为 AArch64 和 x86-64 ELF，均导出 `MainArkUIViewController`、`ReplayMobileProtocols`、`ReplayReadingFlow`、`ReplayWorkerRound`、`ReplayArchive`、`ReplayNetwork`、`ReplayModel`、`ReplayShare`、`ReplayAuth`、`ReplayAsr`、`HarmonyRegisterSegments`、`HarmonyInitHost`、`HarmonyCompleteHostAction`、`HarmonyDeliverSharedPayload` 和 `androidx_compose_ui_arkui_init`。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
 
 ## 构建与运行 HAP
 
@@ -72,7 +72,7 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 
 [ArkVideoArchive](src/ohosMain/kotlin/com/biliscript/harmony/ArkVideoArchive.kt) 通过 [ArkData RDB](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/capi-relational-store-h/) 实现共享 `VideoArchive`。每个会话在串行后台线程使用自己的归档实例。`visit` 和 `prepareChatTranscription` 记录本次分 P 的存档标识。写入时在事务内核对该标识，删除后重新打开同一分 P 仍会拒绝旧会话的写入。
 
-共享 Kotlin 管理可淘汰的字幕和分析缓存。阅读会话先读取旧缓存，进入阅读页建档后才向 `derived_cache` 写入。移除最近记录保留缓存，删除视频会在同一事务内清理关联缓存。历史位置、对话、高亮和转写成稿独立存放，不参与缓存淘汰。
+共享 Kotlin 管理可淘汰的字幕和分析缓存。匿名阅读会话先读取旧缓存，进入阅读页建档后才向 `derived_cache` 写入。登录会话不读取或写入匿名字幕，收到明确拒绝访问的响应会撤销原有离线目录。移除最近记录保留缓存，删除视频会在同一事务内清理关联缓存。历史位置、对话、高亮和转写成稿独立存放，不参与缓存淘汰。
 
 `pnpm test:harmony` 用独立的 `archive-replay.db` 连续执行三次冷启动。普通阅读、公式及网络回放不打开该库。三个进程号和开始时间记录在 `summary.json` 的 `archive` 字段，各步保留 `archive-<阶段>.log`。
 
@@ -100,6 +100,18 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 `module.json5` 声明 `ohos.want.action.sendData`，[HostBridge](arkui/entry/src/main/ets/entryability/HostBridge.ets) 接入 `ShareKit`、`pasteboard` 与 `DocumentViewPicker`。 [HarmonyShareLink](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyShareLink.kt) 提取 B 站链接并保留分 P 参数，拒绝伪造域名与非法分 P；按打开方式进入应用内阅读（零上传）、复制或系统分享，有字幕时无需配置聊天模型。字幕导出始终使用当前轨道完整字幕，支持 SRT、VTT、TXT、文件名日期开关、纯文本时间戳开关及 Skia 渲染的 PNG 金句卡，系统分享/保存完成或取消后自动清理沙箱临时文件。
 
 `pnpm test:harmony` 执行 `--ps share verify` 对固定分享载荷、非法输入、零聊天模型导出与取消清理完成 L2 回归；外部应用系统分享至接收端的端到端行为归真机 L3 验收。
+
+### B 站扫码登录与个人库
+
+[HarmonyBiliPolicy](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyBiliPolicy.kt)、[HarmonyBiliQr](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyBiliQr.kt) 与 [HarmonyBiliAccount](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyBiliAccount.kt) 接入 B 站官方二维码生成与轮询、纯 Kotlin/Skia 二维码渲染、独立 AssetStoreKit 凭据存储，以及收藏夹、稍后再看和历史记录浏览。登录态与模型/语音凭据完全隔离，携带 Cookie 的请求仅限官方白名单 GET 路径并禁止重定向；过期或风控时立即撤销当前会话并提示重新操作，退出或更换账号时同步清除旧登录态并丢弃迟到响应，匿名请求保持独立。
+
+`pnpm test:harmony` 使用独立的 `auth-replay.db` 与 [受控 B 站端点](replay/bili-auth-server.mjs) 执行两次冷启动（`--ps auth seed` 与 `--ps auth verify`），验证二维码渲染与轮询状态机、冷启动恢复、个人库浏览、登录后打开目标视频与分 P、过期/风控中止、换号与退出后的迟到请求丢弃及匿名请求隔离。真实 B 站扫码登录与真机退出清理归专用测试账号的 L3 验收。
+
+### 语音识别服务配置
+
+[HarmonyAsrStore](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyAsrStore.kt) 在 `harmony-settings.db` 中使用独立 `asr_providers` 表与独立 AssetStoreKit 命名空间保存语音识别平台、默认平台选择、识别语种与特定平台计费确认状态。设置页展示使用场景、当前接收服务域名与费用说明，语音转写与听写共用同一份服务配置；无有效服务时提供直达设置的引导入口。默认平台的自动选择与视频转写触发时机分开处理，沿用硅基流动 XingChenAGI 按量计费限制，不新增逐次上传确认。
+
+`pnpm test:harmony` 使用独立的 `asr-replay.db` 与 [零上传守卫端点](replay/asr-guard-server.mjs) 执行两次冷启动（`--ps asr seed` 与 `--ps asr verify`），在配置、编辑、切换、禁用、删除和重启全过程中核验音轨请求与识别请求均为零，并校验计费限制、自动回落、无有效服务引导与费用说明。
 
 ### 首次配置
 

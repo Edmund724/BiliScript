@@ -494,6 +494,10 @@ internal class HarmonyModelStore(
         )
     }
 
+    internal fun readRawSetting(key: String): String? = readSetting(key)
+
+    internal fun writeRawSetting(key: String, value: String) = writeSetting(key, value)
+
     private fun readSetting(key: String): String? = db.value(TABLE_SETTINGS, "value", "key" to key)
 
     private fun writeSetting(key: String, value: String) = db.transaction { writeSettingLocked(key, value) }

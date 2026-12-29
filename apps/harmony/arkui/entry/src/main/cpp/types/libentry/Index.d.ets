@@ -13,3 +13,5 @@ export const runReplay: (worker: Uint8Array, scenario: Uint8Array, rounds: numbe
 export const runArchiveReplay: (directory: string, bundle: string, phase: string) => Promise<string>
 export const runModelReplay: (worker: Uint8Array, directory: string, bundle: string, phase: string) => Promise<string>
 export const runShareReplay: (worker: Uint8Array, cacheDir: string, directory: string, bundle: string) => Promise<string>
+export const runAuthReplay: (worker: Uint8Array, directory: string, bundle: string, phase: string) => Promise<string>
+export const runAsrReplay: (directory: string, bundle: string, phase: string) => Promise<string>
