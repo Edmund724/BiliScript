@@ -114,6 +114,7 @@ androidx.webkit:webkit:1.18.0
 androidx.window:window-core-android:1.5.1
 androidx.window:window-core:1.5.1
 androidx.window:window:1.5.1
+com.caverock:androidsvg-aar:1.4
 com.google.auto.value:auto-value-annotations:1.6.3
 com.google.code.findbugs:jsr305:3.0.2
 com.google.dagger:dagger:2.59

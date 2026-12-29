@@ -51,7 +51,7 @@ pnpm test:harmony
 
 每组回放前停止应用，分别冷启动默认 2 轮、10 轮、50 轮。每次冷启动在后台线程先执行[共享 Kotlin 协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，再进入 JSVM 轮次。按设备时间、新进程号和日志标签提取本次记录，调用 [verify-replay.mjs](verify-replay.mjs) 检查协议结果、HAP 指纹、会话与资源计数。报告的 `protocols` 字段可与 JVM 的 `MobileProtocolTest` 对照。最后核对应用窗口中可见的「69 段」「字幕」「摘录」「英文」并截图。验收失败返回非零退出码。
 
-随后分别冷启动浅色和深色公式页，检查字体、基线、换行和源码回退，再执行网络回放。每次运行在 `apps/harmony/build/reports/emulator/` 下新建独立目录，保留构建记录、各组 HiLog 和 JSON、阅读器与两种配色的公式截图，全部通过后写出 `summary.json`。对外同步仅摘录脱敏数据。本地 x86_64 与 ARM64 真机分开记录。
+网络回放后分别冷启动浅色和深色公式页，检查字体、基线、换行、源码回退及原生 Mermaid、SVG 图表。每次运行在 `apps/harmony/build/reports/emulator/` 下新建独立目录，保留构建记录、各组 HiLog 和 JSON、阅读器与两种配色的公式截图，全部通过后写出 `summary.json`。对外同步仅摘录脱敏数据。本地 x86_64 与 ARM64 真机分开记录。
 
 在同一份源码上执行以下命令，把 `$summary` 设为本次模拟器输出的 `summary.json` 路径。对照脚本保留会话类型，按轮次调整编号和各端打包指纹，逐轮核对字幕、事件顺序、错误、迟到回调和资源计数。第二轮仅视频会话使用替换应答。
 

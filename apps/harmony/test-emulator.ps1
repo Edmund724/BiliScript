@@ -158,8 +158,9 @@ function Invoke-Replay([int]$rounds) {
 function Get-ReaderLabels($node, $inside = $false) {
     $attributes = $node.attributes
     if ($attributes.bundleName) { $inside = $attributes.bundleName -eq $bundle }
-    if ($inside -and $attributes.visible -eq 'true' -and $attributes.text -in $expected) {
-        $attributes.text
+    if ($inside -and $attributes.visible -eq 'true') {
+        if ($attributes.text -in $expected) { $attributes.text }
+        if ($attributes.description -in $expected) { $attributes.description }
     }
     foreach ($child in $node.children) { Get-ReaderLabels $child $inside }
 }
@@ -292,7 +293,7 @@ function Invoke-Acceptance {
         $formula = foreach ($mode in 'light', 'dark') {
             $instance = Start-Sample "--ps formula $mode"
             $label = if ($mode -eq 'light') { '浅色' } else { '深色' }
-            $view = Save-Reader "formula-$mode" @('等比数列', "KaTeX · $label", '\unknown{x+1}')
+            $view = Save-Reader "formula-$mode" @('等比数列', "KaTeX · $label", '\unknown{x+1}', '流程图', '矢量图')
             $view + $instance
         }
     } finally {

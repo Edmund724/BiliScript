@@ -15,6 +15,8 @@ kotlin {
         commonTest.kotlin.srcDir('../../packages/mobile-core/src/protocolTest/kotlin')
         commonMain.kotlin.srcDir('../../packages/mobile-core/src/commonMain/kotlin')
         commonMain.kotlin.srcDir('../../packages/mobile-ui/src/commonMain/kotlin')
+        commonMain.kotlin.srcDir('../../packages/mobile-ui/src/skiaMain/kotlin')
+        commonMain.kotlin.srcDir('../../vendor/maradona/src/commonMain/kotlin')
         commonMain.kotlin.srcDir('../../packages/mobile-ui/src/materialMain/kotlin')
         commonMain.kotlin.srcDir('../../packages/mobile-ui/src/sampleMain/kotlin')
         commonMain.dependencies {

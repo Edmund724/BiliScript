@@ -61,6 +61,8 @@ def prepareSample = tasks.register('prepareSample', Exec) {
         file('../../scripts/build-notices.mjs'),
         fileTree('../../vendor/notices'),
         file('../../vendor/material-symbols.LICENSE.txt'),
+        file('../../vendor/maradona/LICENSE'),
+        file('../../vendor/maradona/NOTICE'),
         file('../../apps/android/native/app/src/main/resources/META-INF')
     )
     doFirst { environment('BILISCRIPT_IOS_MODULES', iosModules.get()) }
@@ -79,6 +81,8 @@ def checkTypography = tasks.named('checkTypography') {
         include '**/*.kt'
         exclude 'com/biliscript/mobile/theme/BiliScriptTypography.kt'
     } + fileTree('../../packages/mobile-ui/src/materialMain/kotlin') {
+        include '**/*.kt'
+    } + fileTree('../../packages/mobile-ui/src/skiaMain/kotlin') {
         include '**/*.kt'
     } + fileTree('../../packages/mobile-ui/src/richMediaMain/kotlin') {
         include '**/*.kt'

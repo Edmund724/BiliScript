@@ -42,6 +42,11 @@ it("双端离线清单保留上游 MIT 原文、Mermaid 附加声明与各自分
   expect(extension).toContain("Silero Team");
   expect(extension).not.toContain("QuickJS");
   expect(android).toContain("QuickJS");
+  expect(android).toContain("com.caverock:androidsvg-aar:1.4");
+  expect(android).toContain(text("vendor/maradona/NOTICE"));
+  expect(android).toContain(text("vendor/maradona/LICENSE"));
+  expect(extension).not.toContain("Maradona");
+  expect(extension).not.toContain("AndroidSVG");
   expect(android).toContain("KaTeX font files");
   expect(android).toContain(text("vendor/material-symbols.LICENSE.txt"));
   expect(android).not.toContain("Mediabunny");

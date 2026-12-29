@@ -50,5 +50,6 @@ it("鸿蒙样本收录原生公式与随包字体许可，不暴露设置、字�
   expect(notices).toContain("Google Material Symbols");
   expect(notices).toContain("Compose LaTeX");
   expect(notices).toContain("KaTeX font files");
-  expect(notices).not.toMatch(/QuickJS|MiSans|Mermaid|CameraX/);
+  expect(notices).toContain("Maradona");
+  expect(notices).not.toMatch(/QuickJS|MiSans|@mermaid-js|AndroidSVG|CameraX/);
 });

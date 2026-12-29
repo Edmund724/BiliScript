@@ -15,7 +15,7 @@ val checkTypography = tasks.named("checkTypography") {
         fileTree("src") { include("**/*.kt") },
         fileTree("../../packages/mobile-core/src/commonMain/kotlin") { include("**/*.kt") },
         fileTree("../../packages/mobile-ui/src") {
-            include("commonMain/kotlin/**/*.kt", "sampleMain/kotlin/**/*.kt", "richMediaMain/kotlin/**/*.kt")
+            include("commonMain/kotlin/**/*.kt", "sampleMain/kotlin/**/*.kt", "richMediaMain/kotlin/**/*.kt", "skiaMain/kotlin/**/*.kt")
             exclude("commonMain/kotlin/com/biliscript/mobile/theme/BiliScriptTypography.kt")
         }
     )
@@ -60,6 +60,8 @@ kotlin {
         commonMain {
             kotlin.srcDir("../../packages/mobile-core/src/commonMain/kotlin")
             kotlin.srcDir("../../packages/mobile-ui/src/commonMain/kotlin")
+            kotlin.srcDir("../../packages/mobile-ui/src/skiaMain/kotlin")
+            kotlin.srcDir("../../vendor/maradona/src/commonMain/kotlin")
             kotlin.srcDir("../../packages/mobile-ui/src/sampleMain/kotlin")
             kotlin.srcDir("../../packages/mobile-ui/src/richMediaMain/kotlin")
             kotlin.srcDir(tasks.named("prepareLatexCommon"))
@@ -100,6 +102,7 @@ val prepareAssets = tasks.register<Exec>("prepareAssets") {
     inputs.files(
         "prepare-assets.mjs", "../../packages/mobile-core/scripts/prepare-assets.mjs",
         "../../scripts/build-notices.mjs", "../../packages/core/package.json",
+        "../../vendor/maradona/LICENSE", "../../vendor/maradona/NOTICE",
         "../../vendor/material-symbols.LICENSE.txt", "../../pnpm-lock.yaml",
         "../../apps/android/native/app/src/main/resources/META-INF/provider_icons_license.txt",
         "../../apps/android/native/app/src/main/resources/META-INF/compose_latex_license.txt"

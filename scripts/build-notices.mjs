@@ -98,6 +98,7 @@ function androidNotices() {
       text(`${androidResources}/compose_latex_license.txt`),
       "Android 运行依赖（含版本管理元数据）\n" +
         verifyModuleList(`${notices}/android-modules.txt`, "BILISCRIPT_ANDROID_MODULES", "Android releaseRuntimeClasspath"),
+      "AndroidSVG · Apache-2.0\nhttps://github.com/BigBadaboom/androidsvg",
       "CameraX · libyuv (BSD-3-Clause)\n" + text(`${notices}/libyuv.LICENSE.txt`),
       text(`${notices}/jakarta.inject.NOTICE.md`),
       ...materialSymbols()
@@ -177,6 +178,13 @@ export async function buildNotices(platform, outputPath) {
   const simpleIcons = packageInfo(".", "simple-icons", "CC0-1.0");
   const mit = ["models.dev · 模型能力数据\nhttps://github.com/anomalyco/models.dev\nCopyright (c) 2025 models.dev"];
   const media = [];
+  if (platform !== "extension") {
+    media.push(
+      "Maradona · https://github.com/rock3r/maradona/tree/v0.1.0",
+      text("vendor/maradona/NOTICE"),
+      text("vendor/maradona/LICENSE")
+    );
+  }
   if (platform !== "harmony") {
     const mermaid = mermaidPackages.map((name) => packageInfo("packages/reader", name, "MIT"));
     mit.push("Mermaid\n" + mermaid.map((item) => item.label).join("\n") + `\n${mermaid[0].url}\n` +
