@@ -57,7 +57,8 @@ function Test-ChatWindow($endpoint) {
     try {
         $null = Wait-Ready '等待对话窗口竖屏' 15 {
             $surface = Read-ReaderNodes $path | Where-Object type -eq 'XComponent' | Select-Object -First 1
-            $surface.bounds -match '^\[0,0\]\[(\d+),(\d+)\]$' -and [int]$Matches[1] -lt [int]$Matches[2]
+            $surface.bounds -match '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$' -and
+                ([int]$Matches[3] - [int]$Matches[1]) -lt ([int]$Matches[4] - [int]$Matches[2])
         }
     } finally {
         $null = Invoke-DeviceShell "rm -f $path.json"

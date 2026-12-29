@@ -14,15 +14,15 @@ const accepted = counts();
 const first = new Map();
 const credentials = new Map();
 let hitsReuploaded = 0;
-let rejected = 0;
+const failures = [];
 
 function json(res, data, status = 200) {
   res.writeHead(status, { "content-type": "application/json", connection: "close" });
   res.end(JSON.stringify(data));
 }
 
-function invalid(res) {
-  rejected++;
+function invalid(res, reason, phase) {
+  failures.push({ reason, phase });
   json(res, { error: "invalid replay request" }, 400);
 }
 
@@ -33,22 +33,22 @@ function fingerprint(data) {
 async function upload(req, res, name) {
   const key = req.headers.authorization ?? "";
   if (!key.startsWith("Bearer ") || !req.headers["content-type"]?.startsWith("multipart/form-data;")) {
-    return invalid(res);
+    return invalid(res, "upload headers", name);
   }
   const parts = [];
   let size = 0;
   for await (const block of req) {
     size += block.length;
-    if (size > 4 * 1024 * 1024) return invalid(res);
+    if (size > 4 * 1024 * 1024) return invalid(res, "upload size", name);
     parts.push(block);
   }
   const body = Buffer.concat(parts);
   const start = body.indexOf("RIFF");
   if (start < 0 || start + 44 >= size || !body.includes("whisper-1") ||
       body.readUInt16LE(start + 22) !== 1 || body.readUInt32LE(start + 24) !== 16000 ||
-      body.readUInt16LE(start + 34) !== 16) return invalid(res);
+      body.readUInt16LE(start + 34) !== 16) return invalid(res, "wav format", name);
   const length = 8 + body.readUInt32LE(start + 4);
-  if (start + length > size) return invalid(res);
+  if (start + length > size) return invalid(res, "wav length", name);
   const signature = fingerprint(body.subarray(start, start + length));
   uploads[name]++;
   if (name === "resume" && signature === first.get("seed")) hitsReuploaded++;
@@ -73,22 +73,24 @@ const server = createServer((req, res) => {
   }
   const url = new URL(req.url, "http://127.0.0.1");
   const name = url.pathname.split("/")[1];
-  if (!attempts.includes(name)) return invalid(res);
+  if (!attempts.includes(name)) return invalid(res, "route");
   const path = url.pathname.slice(name.length + 1);
   const authenticated = name === "expired" && ["/x/player/v2", "/x/player/wbi/v2", "/x/player/playurl"].includes(path);
-  if (Boolean(req.headers.cookie) !== authenticated) return invalid(res);
+  if (Boolean(req.headers.cookie) !== authenticated) {
+    return invalid(res, authenticated ? "missing cookie" : "unexpected cookie", name);
+  }
   if (path === "/v1/audio/transcriptions" && req.method === "POST") {
     upload(req, res, name).catch(() => {
-      if (!req.destroyed) invalid(res);
+      if (!req.destroyed) invalid(res, "upload stream", name);
     });
     return;
   }
-  if (req.method !== "GET" || req.headers.authorization) return invalid(res);
+  if (req.method !== "GET" || req.headers.authorization) return invalid(res, "read headers", name);
   if (path.endsWith(".m4a")) {
     req.url = path;
     rangeRequests[name]++;
     if (req.headers.range && serveAudio(req, res)) return;
-    return invalid(res);
+    return invalid(res, "range", name);
   }
   switch (path) {
     case "/x/web-interface/view":
@@ -110,7 +112,7 @@ const server = createServer((req, res) => {
     case "/x/player/playurl": {
       const short = name === "short";
       if (url.searchParams.get("cid") !== (short ? "42393338874" : "42393338875") ||
-          url.searchParams.get("bvid") !== bvid) return invalid(res);
+          url.searchParams.get("bvid") !== bvid) return invalid(res, "playback parameters", name);
       playRequests[name]++;
       if (name === "expired") return json(res, { code: -101 });
       const audio = short ? "short" : name === "audio" ? "other" : "long";
@@ -118,7 +120,7 @@ const server = createServer((req, res) => {
       return json(res, { code: 0, data: { dash: { audio: [{ id: 30216, baseUrl }] } } });
     }
     default:
-      return invalid(res);
+      return invalid(res, "unknown path", name);
   }
 });
 
@@ -133,11 +135,12 @@ process.stdin.once("data", () => {
   const restored = credentials.get("resume") === credentials.get("seed") &&
     playRequests.restore === 0 && uploads.restore === 0;
   const expired = playRequests.expired === 1 && rangeRequests.expired === 0 && uploads.expired === 0;
+  const rejected = failures.length;
   const ok = rejected === 0 && hitsReuploaded === 0 && changedService && changedAudio && restored && expired &&
     accepted.short === 1 && accepted.resume > 0 && [...interrupted].every(name => accepted[name] === 1) &&
     ["short", "seed", "service", "audio", "resume"].every(name => playRequests[name] === 1 && rangeRequests[name] > 0);
   console.log(JSON.stringify({
-    ok, decoding, playRequests, rangeRequests, uploads, accepted, hitsReuploaded, changedService, changedAudio, restored, rejected
+    ok, decoding, playRequests, rangeRequests, uploads, accepted, hitsReuploaded, changedService, changedAudio, restored, rejected, failures
   }));
   process.exitCode = ok ? 0 : 1;
   process.stdin.destroy();
