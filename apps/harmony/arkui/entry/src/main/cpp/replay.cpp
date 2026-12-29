@@ -3,6 +3,7 @@
 #include <ark_runtime/jsvm.h>
 #include <hidebug/hidebug.h>
 #include <hilog/log.h>
+#include <unicode/ubrk.h>
 
 #include <chrono>
 #include <cmath>
@@ -56,6 +57,54 @@ JSVM_Value Echo(JSVM_Env env, JSVM_CallbackInfo info) {
     return copy;
 }
 
+std::string ReadString(JSVM_Env env, JSVM_Value value) {
+    size_t count;
+    Check(OH_JSVM_GetValueStringUtf8(env, value, nullptr, 0, &count), "StringUtf8 length");
+    std::string text(count, '\0');
+    Check(OH_JSVM_GetValueStringUtf8(env, value, text.data(), count + 1, &count), "StringUtf8");
+    return text;
+}
+
+JSVM_Value Segments(JSVM_Env env, JSVM_CallbackInfo info) {
+    try {
+        JSVM_Value args[3], result;
+        size_t count = 3, length;
+        Check(OH_JSVM_GetCbInfo(env, info, &count, args, nullptr, nullptr), "Segments arguments");
+        if (count != 3) throw std::invalid_argument("缺少分词参数");
+        const auto locale = ReadString(env, args[1]);
+        const auto granularity = ReadString(env, args[2]);
+        UBreakIteratorType mode;
+        if (granularity == "word") mode = UBRK_WORD;
+        else if (granularity == "grapheme") mode = UBRK_CHARACTER;
+        else if (granularity == "sentence") mode = UBRK_SENTENCE;
+        else throw std::invalid_argument("分词粒度无效");
+
+        // JS slice 与 ICU 的断点均使用 UTF-16 码元索引。
+        Check(OH_JSVM_GetValueStringUtf16(env, args[0], nullptr, 0, &length), "StringUtf16 length");
+        if (length > INT32_MAX) throw std::length_error("分词文本过长");
+        std::u16string text(length, u'\0');
+        Check(OH_JSVM_GetValueStringUtf16(env, args[0], text.data(), length + 1, &length), "StringUtf16");
+        UErrorCode code = U_ZERO_ERROR;
+        std::unique_ptr<UBreakIterator, decltype(&ubrk_close)> iterator(
+            ubrk_open(mode, locale.c_str(), text.data(), static_cast<int32_t>(length), &code), ubrk_close);
+        if (U_FAILURE(code) || !iterator) throw std::runtime_error("ICU 分词初始化失败");
+
+        std::string boundaries = "[";
+        for (int32_t end = ubrk_next(iterator.get()); end != UBRK_DONE; end = ubrk_next(iterator.get())) {
+            if (boundaries.size() > 1) boundaries += ',';
+            boundaries += std::to_string(end);
+            const bool word = mode == UBRK_WORD && ubrk_getRuleStatus(iterator.get()) >= UBRK_WORD_NONE_LIMIT;
+            boundaries += word ? ",true" : ",false";
+        }
+        boundaries += ']';
+        Check(OH_JSVM_CreateStringUtf8(env, boundaries.data(), boundaries.size(), &result), "Segments result");
+        return result;
+    } catch (const std::exception& error) {
+        OH_JSVM_ThrowError(env, nullptr, error.what());
+        return nullptr;
+    }
+}
+
 JSVM_Value Evaluate(JSVM_Env env, const std::string& code, const char* phase) {
     JSVM_Value source, result;
     JSVM_Script script;
@@ -71,8 +120,12 @@ struct Session {
     int& live;
     Session(JSVM_VM vm, int& live) : vm(vm), live(live) {
         static JSVM_CallbackStruct echo{Echo, nullptr};
-        const JSVM_PropertyDescriptor method{"__nativeEcho", nullptr, &echo, nullptr, nullptr, nullptr, JSVM_NO_RECEIVER_CHECK};
-        Check(OH_JSVM_CreateEnv(vm, 1, &method, &env), "CreateEnv");
+        static JSVM_CallbackStruct segments{Segments, nullptr};
+        const JSVM_PropertyDescriptor methods[] = {
+            {"__nativeEcho", nullptr, &echo, nullptr, nullptr, nullptr, JSVM_NO_RECEIVER_CHECK},
+            {"__winterSegments", nullptr, &segments, nullptr, nullptr, nullptr, JSVM_NO_RECEIVER_CHECK}
+        };
+        Check(OH_JSVM_CreateEnv(vm, sizeof(methods) / sizeof(methods[0]), methods, &env), "CreateEnv");
         ++live;
     }
     ~Session() {
@@ -102,10 +155,8 @@ auto StatusCallback(const std::shared_ptr<Session>& session, const std::string& 
             Check(OH_JSVM_PumpMessageLoop(current->vm, &pumped), "PumpMessageLoop");
             Check(OH_JSVM_PerformMicrotaskCheckpoint(current->vm), "PerformMicrotaskCheckpoint");
             JSVM_Value result = Evaluate(env, "replayStatus()", "replayStatus");
-            char text[513];
-            size_t bytes;
-            Check(OH_JSVM_GetValueStringUtf8(env, result, text, sizeof(text), &bytes), "replayStatus string");
-            state.assign(text, bytes);
+            state = ReadString(env, result);
+            if (state.size() > 512) throw std::length_error("回放摘要超过 512 字节");
             if (state != "pending" && state.rfind("ok id=" + id + " ", 0) != 0) {
                 throw std::runtime_error(id + " replayStatus: " + state);
             }
