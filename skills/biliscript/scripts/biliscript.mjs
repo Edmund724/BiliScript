@@ -1414,9 +1414,15 @@ var publicParams =  new Map([
   ["/x/v2/dm/view", ["aid", "oid", "type"]],
   ["/x/v2/reply/main", ["oid", "type", "mode", "ps", "pn"]],
   ["/x/v2/reply/reply", ["oid", "type", "root", "ps", "pn"]],
-  ["/x/article/view", ["id"]],
-  ["/x/polymer/web-dynamic/v1/opus/detail", ["id", "features"]]
+  ["/x/article/view", ["id"]]
 ]);
+var dynamicFeatures =  new Map([
+  ["/x/polymer/web-dynamic/v1/opus/detail", "htmlNewStyle"],
+  ["/x/polymer/web-dynamic/v1/detail", "onlyfansAssetsV2"]
+]);
+function isBridgePublicSubtitleUrl(raw) {
+  return /^https:\/\/aisubtitle\.hdslb\.com\/bfs\/(?:ai_subtitle\/prod\/\d{0,40}[a-fA-F0-9]{32}|subtitle\/[a-fA-F0-9]{40}\.json)$/.test(raw);
+}
 function publicDmUrl(aid, cid) {
   return "https://api.bilibili.com/x/v2/dm/view?aid=" + aid + "&oid=" + cid + "&type=1";
 }
@@ -1428,17 +1434,18 @@ function isBridgePublicBiliUrl(raw) {
     return false;
   }
   if (url.username || url.password || url.hash || url.protocol !== "https:" || url.port) return false;
-  if (url.hostname === "aisubtitle.hdslb.com") {
-    return !url.search && /^\/bfs\/(?:ai_subtitle\/prod\/[a-f0-9]{32,80}|subtitle\/[a-f0-9]{40}\.json)$/i.test(url.pathname);
+  if (url.hostname === "aisubtitle.hdslb.com") return isBridgePublicSubtitleUrl(raw);
+  if (url.hostname !== "api.bilibili.com") return false;
+  const features = dynamicFeatures.get(url.pathname);
+  if (features) {
+    return url.searchParams.size === 2 && /^[1-9]\d{0,19}$/.test(url.searchParams.get("id") ?? "") && url.searchParams.get("features") === features;
   }
   const allowed = publicParams.get(url.pathname);
-  if (url.hostname !== "api.bilibili.com" || !allowed || !url.searchParams.size) return false;
+  if (!allowed || !url.searchParams.size) return false;
   for (const [key, value] of url.searchParams) {
     if (!allowed.includes(key) || url.searchParams.getAll(key).length !== 1) return false;
     if (key === "bvid") {
       if (!/^BV[\da-zA-Z]{10}$/.test(value)) return false;
-    } else if (key === "features") {
-      if (value !== "htmlNewStyle") return false;
     } else if (!/^\d{1,20}$/.test(value)) {
       return false;
     }
