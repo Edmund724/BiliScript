@@ -26,6 +26,8 @@ const match = /^JSVM begin rounds=(2|10|50) api=(\d+)$/.exec(messages[begin]);
 if (!match || +match[2] < 17) throw new Error("缺少本轮启动日志或设备 API 低于 17，请导出完整 HiLog。");
 const rounds = +match[1];
 const run = messages.slice(begin + 1);
+const failure = run.find(line => /^JSVM (?:round=\d+ failed: |failed )/.test(line));
+if (failure) throw new Error(failure.replace(/^JSVM failed JSVM /, "JSVM "));
 const end = /^JSVM end ok rounds=(\d+) live=0 late_dropped=(\d+) abi=(arm64-v8a|x86_64)$/.exec(run.pop());
 if (!end || +end[1] !== rounds || +end[2] !== 2 * rounds || run.length !== rounds) {
   throw new Error("本轮未正常结束或日志条数不符，请检查 JSVM failed、会话释放和日志截断。");

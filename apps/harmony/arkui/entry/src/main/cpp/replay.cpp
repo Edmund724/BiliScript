@@ -105,12 +105,29 @@ JSVM_Value Segments(JSVM_Env env, JSVM_CallbackInfo info) {
     }
 }
 
+void CheckScript(JSVM_Env env, JSVM_Status status, const char* operation, const char* phase) {
+    if (status == JSVM_OK) return;
+    std::string message = std::string(operation) + " status=" + std::to_string(status) + " phase=" + phase;
+    bool pending;
+    JSVM_Value exception, text;
+    char detail[257];
+    if (OH_JSVM_IsExceptionPending(env, &pending) == JSVM_OK && pending &&
+        OH_JSVM_GetAndClearLastException(env, &exception) == JSVM_OK && exception &&
+        OH_JSVM_CoerceToString(env, exception, &text) == JSVM_OK &&
+        OH_JSVM_GetValueStringUtf8(env, text, detail, sizeof(detail), nullptr) == JSVM_OK) {
+        message += " ";
+        message.append(detail, std::strcspn(detail, "\r\n"));
+    }
+    throw std::runtime_error(message);
+}
+
 JSVM_Value Evaluate(JSVM_Env env, const std::string& code, const char* phase) {
     JSVM_Value source, result;
     JSVM_Script script;
     Check(OH_JSVM_CreateStringUtf8(env, code.data(), code.size(), &source), "CreateStringUtf8");
-    Check(OH_JSVM_CompileScript(env, source, nullptr, 0, false, nullptr, &script), "CompileScript");
-    Check(OH_JSVM_RunScript(env, script, &result), phase);
+    const auto status = OH_JSVM_CompileScript(env, source, nullptr, 0, false, nullptr, &script);
+    CheckScript(env, status, "CompileScript", phase);
+    CheckScript(env, OH_JSVM_RunScript(env, script, &result), "RunScript", phase);
     return result;
 }
 
@@ -169,9 +186,8 @@ int RunRound(JSVM_VM vm, const std::string& source, int round, int& live) {
     const auto start = std::chrono::steady_clock::now();
     auto video = std::make_shared<Session>(vm, live);
     auto general = std::make_shared<Session>(vm, live);
-    for (auto& session : {video, general}) {
-        session->Enter([&](JSVM_Env env) { Evaluate(env, source, "worker"); });
-    }
+    video->Enter([&](JSVM_Env env) { Evaluate(env, source, "worker-video"); });
+    general->Enter([&](JSVM_Env env) { Evaluate(env, source, "worker-general"); });
     const auto suffix = "," + std::to_string(round) + ")";
     video->Enter([&](JSVM_Env env) { Evaluate(env, "startReplay('video'" + suffix, "video"); });
     general->Enter([&](JSVM_Env env) { Evaluate(env, "startReplay('general'" + suffix, "general"); });
