@@ -1610,7 +1610,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         deps.ui.inputNotice.show("通用对话正在连接，请稍后重试", 4000);
         return "blocked";
       }
-      const page = general ? await prepareGeneralTurn(Boolean(browserEnabled)) : undefined;
+      const page = general ? await prepareGeneralTurn(Boolean(browserEnabled), biliVideos) : undefined;
       if (page === null || epoch !== acceptanceEpoch) return "blocked";
       const turnId = general ? await general.reserve() : undefined;
       if (general && !turnId) return "blocked";
@@ -1981,8 +1981,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           ? rawAnchor
           : undefined;
 
-      const links = current.kind === "user" && page?.articleUrls
-        ? [...new Set([...biliVideos, ...page.articleUrls])] : biliVideos;
+      const links = page?.links ?? biliVideos;
       const sessionApprovedTools = getSessionApprovedTools(current.conversationId);
       const mcpSelection = current.kind === "user" ? snapshot.mcpSelection : null;
       const noteExportTarget = deps.getNoteExportTarget?.();
