@@ -38,6 +38,10 @@ class WorkerReplayTest {
         verifyStreamReplay(streamFixture(), ::asset, ::installPlatform)
     }
 
+    @Test fun cancelPartSearchThenRetry() = runBlocking {
+        verifyPartSearchCancellation(::asset, ::installPlatform)
+    }
+
     @Test fun byteViewsTimersAndScriptErrorsSurviveAsyncCallbacks() = runBlocking {
         verifyRuntimeBindings(::asset, ::installPlatform)
     }

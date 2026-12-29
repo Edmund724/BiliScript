@@ -19,6 +19,8 @@ import com.biliscript.mobile.chat.ConversationDraft
 import com.biliscript.mobile.reader.ConversationDrafts
 import com.biliscript.mobile.reader.MultiPageChip
 import com.biliscript.mobile.reader.MultiPagePickerDialog
+import com.biliscript.mobile.reader.PartSearchActions
+import com.biliscript.mobile.reader.PartSearchTarget
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
@@ -81,7 +83,7 @@ internal class ReaderDrafts {
     }
 }
 
-internal class ReaderVisit(val track: String?, val destination: ReaderDestination?)
+internal class ReaderVisit(val track: String?, val destination: ReaderDestination?, val seconds: Double? = null)
 
 internal fun TaskTarget.readerVisit(): ReaderVisit? = when (kind) {
     TaskKind.TRANSCRIPTION -> ReaderVisit(track, ReaderDestination.SUBTITLES)
@@ -102,7 +104,8 @@ internal class ReaderSessionState(
     var active by mutableIntStateOf(0)
     val chats = mutableMapOf<String, ChatState>()
     var pendingVisit by mutableStateOf(
-        reading?.preferred?.let { ReaderVisit(initialVisit?.track ?: it, initialVisit?.destination) } ?: initialVisit
+        reading?.preferred?.let { ReaderVisit(initialVisit?.track ?: it, initialVisit?.destination, initialVisit?.seconds) }
+            ?: initialVisit
     )
     var allowAutoOverview by mutableStateOf(!video.offline && initialVisit == null && reading?.opensConversation == false)
         private set
@@ -132,6 +135,7 @@ internal fun ReaderApp(
     onBack: (() -> Unit)? = null,
     onOpenVideo: ((Double?) -> Unit)? = null,
     onSelectPage: (suspend (VideoPageItem) -> Unit)? = null,
+    onOpenPartHit: (suspend (PartSearchTarget) -> Unit)? = null,
     onModels: (() -> Unit)? = null,
     sendAnki: (suspend (ReaderFile, AnkiAction) -> Unit)? = null,
     export: SubtitleExport? = null,
@@ -176,7 +180,7 @@ internal fun ReaderApp(
             ) {
                 val scope = rememberCoroutineScope()
                 val state = retained ?: remember(clip, reader, reading) { ReaderSessionState(clip, reading, scope) }
-                Workspace(reader, state, onBack, onOpenVideo, onSelectPage, onModels, export, copy, share)
+                Workspace(reader, state, onBack, onOpenVideo, onSelectPage, onOpenPartHit, onModels, export, copy, share)
             }
         }
     }
@@ -189,6 +193,7 @@ private fun Workspace(
     onBack: (() -> Unit)?,
     onOpenVideo: ((Double?) -> Unit)?,
     onSelectPage: (suspend (VideoPageItem) -> Unit)?,
+    onOpenPartHit: (suspend (PartSearchTarget) -> Unit)?,
     onModels: (() -> Unit)?,
     export: SubtitleExport?,
     copy: (String) -> Unit,
@@ -236,6 +241,14 @@ private fun Workspace(
         "P${video.pageIndex}/${video.pages.size}"
     } else null
     var pageError by remember(video) { mutableStateOf<String?>(null) }
+    var pendingHit by remember(state) { mutableStateOf<PartSearchTarget?>(null) }
+    val hit = pendingHit
+    if (hit != null && onOpenPartHit != null) {
+        OpeningPage(hit.pageIndex, { onOpenPartHit(hit) }) { message ->
+            pendingHit = null
+            pageError = message
+        }
+    }
     if (pagesOpen && onSelectPage != null) {
         VideoPages(video, onSelectPage, onDismiss = { message ->
             pagesOpen = false
@@ -282,9 +295,9 @@ private fun Workspace(
         if (state.pendingVisit !== visit) return@LaunchedEffect
         val destination = visit.destination
         if (destination != null && (visit.track == null || tracks[state.active].code == visit.track)) {
-            // 面板跳转保留检索、选段和阅读进度。
             trackError = null
             tab.value = destination.tab
+            visit.seconds?.let { jump = ReaderJump(tracks[state.active].indexAt(it)) }
             overviewRequest = if (destination == ReaderDestination.OVERVIEW) state.nextOverviewRequest() else 0L
         }
         state.pendingVisit = null
@@ -320,6 +333,13 @@ private fun Workspace(
             onSwitch = selectTrack,
             tracks = choices,
             quickSwitch = reader.sample,
+            partSearch = if (onOpenPartHit != null && (video.multiPart || video.inSeason)) {
+                PartSearchActions(video.multiPart, video.inSeason, reader::searchParts) { target ->
+                    pageError = null
+                    if (target.clipKey == video.clipKey) jump = ReaderJump(track.indexAt(target.seconds))
+                    else pendingHit = target
+                }
+            } else null,
             jump = jump,
             initialSelection = reading?.selected(track) ?: -1,
             queryState = state.query,
@@ -397,21 +417,26 @@ private fun VideoPages(
         )
         return
     }
-    LaunchedEffect(page) {
+    OpeningPage(page.pageIndex, { onSelect(page) }, onDismiss)
+}
+
+@Composable
+private fun OpeningPage(pageIndex: Int, open: suspend () -> Unit, onDismiss: (String?) -> Unit) {
+    LaunchedEffect(pageIndex) {
         try {
-            onSelect(page)
+            open()
             onDismiss(null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: SubtitleUnavailable) {
             onDismiss(e.message)
         } catch (_: Exception) {
-            onDismiss("无法打开 P${page.pageIndex}，请检查网络后重试。")
+            onDismiss("无法打开 P$pageIndex，请检查网络后重试。")
         }
     }
     Dialog(onDismissRequest = { onDismiss(null) }) {
         BiliSurfaceCard {
-            BiliStatusDot("正在打开 P${page.pageIndex}…")
+            BiliStatusDot("正在打开 P$pageIndex…")
             BiliSecondaryButton("取消", { onDismiss(null) }, Modifier.testTag("reader_multip_cancel"))
         }
     }

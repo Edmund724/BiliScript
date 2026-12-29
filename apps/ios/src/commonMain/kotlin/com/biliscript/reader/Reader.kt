@@ -12,6 +12,8 @@ import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.reader.OfficialSummary
 import com.biliscript.mobile.reader.OverviewChapter
 import com.biliscript.mobile.reader.OverviewContent
+import com.biliscript.mobile.reader.PartSearchRequest
+import com.biliscript.mobile.reader.PartSearchResult
 import com.biliscript.mobile.reader.ReaderCue
 import com.biliscript.mobile.reader.ReadingSubtitleUnavailable
 import kotlinx.coroutines.CompletableDeferred
@@ -41,7 +43,9 @@ internal data class Video(
     val uploadDate: String = "",
     val initialQuestions: List<String> = emptyList(),
     val sourceChapters: List<OverviewChapter> = emptyList(),
-    val offline: Boolean = false
+    val offline: Boolean = false,
+    val multiPart: Boolean = false,
+    val inSeason: Boolean = false
 )
 internal typealias Turn = MobileChatTurn
 
@@ -144,6 +148,7 @@ internal interface Reader {
     suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
     suspend fun parseWidgetPayload(kind: String, source: String): String
     suspend fun loadOfficialSummary(): OfficialSummary?
+    suspend fun searchParts(request: PartSearchRequest): List<PartSearchResult>
     suspend fun loadTrack(track: Transcript): Transcript
     suspend fun summarize(
         track: Transcript, forceRefresh: Boolean = true, deep: Boolean = false, emit: (OverviewFrame) -> Unit

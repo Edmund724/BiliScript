@@ -3,6 +3,8 @@ package com.biliscript.reader
 import com.biliscript.mobile.reader.ActiveSessionTask
 import com.biliscript.mobile.reader.DerivedCacheArchive
 import com.biliscript.mobile.reader.MemoryStorage
+import com.biliscript.mobile.reader.PartSearchTarget
+import com.biliscript.mobile.reader.ReaderDestination
 import com.biliscript.mobile.reader.ReadingClip
 import com.biliscript.mobile.reader.ReadingFlow
 import com.biliscript.mobile.reader.ReadingFlowHost
@@ -435,6 +437,12 @@ internal class VideoFlow(
 
     suspend fun selectPage(page: VideoPageItem) {
         shared.selectPage(page)
+    }
+
+    suspend fun openPartHit(target: PartSearchTarget) {
+        if (shared.openPartHit(target)) {
+            session?.page?.visit(ReaderVisit(null, ReaderDestination.SUBTITLES, target.seconds))
+        }
     }
 
     fun deleteConversation(record: VideoConversation, onDeleted: () -> Unit) {

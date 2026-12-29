@@ -18,6 +18,10 @@ class AppleWorkerReplayTest {
         verifyStreamReplay(sample, ::asset, ::installAppleBindings)
     }
 
+    @Test fun cancelPartSearchThenRetry() = runBlocking {
+        verifyPartSearchCancellation(::asset, ::installAppleBindings)
+    }
+
     @Test fun byteViewsTimersAndScriptErrorsSurviveAsyncCallbacks() = runBlocking {
         verifyRuntimeBindings(::asset, ::installAppleBindings)
     }
