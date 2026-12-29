@@ -18,6 +18,7 @@
 
 ## 移动端共享界面
 
+- 在仓库根执行 `sh apps/ios/gradlew -p apps/mobile-preview desktopTest`（Windows 使用 `.\apps\ios\gradlew.bat`）。[桌面预览](../../apps/mobile-preview/README.md)用真实 QuickJS worker、固定 HTTP 字节块和共享 Compose 组件回放。保留进程退出码、`apps/mobile-preview/build/reports/replay.json` 及截图，按平台分别记录。JSVM 和系统交互仍需鸿蒙设备证据。
 - 对照[共享组件验收说明](../../packages/mobile-ui/README.md#验收)，用同一份双语样本检查窄屏、599／600／601 dp、平板与可拖动双栏。比较四种配色、字号缩放、焦点、选段、检索和跨页草稿。记录流式输出、停止和重试的实际结果。
 - [Apple 验收](../../apps/ios/README.md#在-apple-silicon-mac-上验收)分别记录源码检查、KLIB 编译、框架链接、iPhone 和 iPad 模拟器、真机。桌面截图用于 Compose 对照。模拟器查看 xcresult、附件、Kotlin/Native 报告和主应用及分享扩展打包结果。
 - [HarmonyOS NEXT](../../apps/harmony/README.md)分别记录双架构编译和动态库依赖、HAP 构建、模拟器和真机运行结果。

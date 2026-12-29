@@ -2,6 +2,9 @@ pluginManagement {
     repositories { mavenCentral() }
 }
 dependencyResolutionManagement {
+    versionCatalogs {
+        libs { from(files('../mobile-preview/gradle/libs.versions.toml')) }
+    }
     repositories {
         mavenCentral()
         google { content { includeGroupByRegex 'androidx[.].*' } }

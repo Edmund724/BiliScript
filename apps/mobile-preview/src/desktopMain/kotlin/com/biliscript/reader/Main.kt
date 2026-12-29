@@ -11,6 +11,7 @@ import com.biliscript.mobile.theme.ReaderFontScale
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode
 import java.awt.Dimension
+import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
@@ -30,7 +31,12 @@ internal fun DesktopContent(
     fontSizeScale: Int = ReaderFontScale.DEFAULT,
     copy: (String) -> Unit = { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(it), null) }
 ) {
-    ReaderApp(reader, mode, palette, fontSizeScale, remember { FontFamily("Microsoft YaHei") },
+    val font = remember {
+        val installed = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(Locale.ENGLISH).toSet()
+        listOf("Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC")
+            .firstOrNull { it in installed }?.let { FontFamily(it) } ?: FontFamily.SansSerif
+    }
+    ReaderApp(reader, mode, palette, fontSizeScale, font,
         copy = copy, boundaries = {
             val graphemes = BreakIterator.getCharacterInstance(Locale.ROOT)
             StreamBoundaries { text, offset ->

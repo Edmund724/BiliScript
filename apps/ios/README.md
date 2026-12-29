@@ -120,5 +120,5 @@ Set-Location apps/ios
 - `src/commonMain` 连接阅读器与实际视频、离线回放和普通对话，协调草稿、分轨历史、流式事件、QuickJS 串行求值和 UTF-8 分块解码。
 - `src/iosMain` 提供 Compose 控制器、URLSession、系统朗读、封面、字体、图表、系统分享和转写接线。
 - `iosApp` 包含 SwiftUI 应用壳、分享扩展、链接提取、SQLite、钥匙串、AVFoundation、启动图标与 XCTest。
-- `src/desktopMain` 与 `src/desktopTest` 用于 Windows 预览和回归。
+- `src/desktopMain` 补齐 JVM 的日期和摘要实现，`src/desktopTest` 验证 iOS 业务。共享的交互窗口、回放和界面测试在 [mobile-preview](../mobile-preview/README.md)。两个工程都提供 `desktopTest` 和 `previewReader`。
 - `prepare.mjs` 通过 [packages/mobile-core](../../packages/mobile-core/) 打包共享 QuickJS worker 与 `@biliscript/core` 的 WAV 编码器、离线图表脚本和页面，保留图标和公式渲染授权声明，并复制 `tests/fixtures/bilibili/bilingual-walkthrough` 下的合成样本和仓库图标。生成的 `sample/` 不提交。

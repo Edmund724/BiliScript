@@ -1,14 +1,13 @@
 plugins {
-    id 'org.jetbrains.kotlin.multiplatform' version '2.5.0'
-    id 'org.jetbrains.kotlin.plugin.compose' version '2.5.0'
-    id 'org.jetbrains.kotlin.plugin.serialization' version '2.5.0'
+    alias(libs.plugins.multiplatform)
+    alias(libs.plugins.compose)
+    alias(libs.plugins.serialization)
 }
+apply from: '../mobile-preview/desktop.gradle'
 def deployment = new Properties()
 def latexVersion = '1.9.1'
 file('iosApp/Deployment.xcconfig').withInputStream { deployment.load(it) }
 kotlin {
-    jvmToolchain(21)
-    jvm('desktop')
     [iosArm64(), iosSimulatorArm64()].each { target ->
         target.binaries.framework {
             baseName = 'BiliScriptKit'
@@ -20,30 +19,13 @@ kotlin {
         }
     }
     sourceSets {
-        commonMain.kotlin.srcDir('../../packages/mobile-core/src/commonMain/kotlin')
-        commonMain.kotlin.srcDir('../../packages/mobile-ui/src/commonMain/kotlin')
-        commonMain.kotlin.srcDir('../../packages/mobile-ui/src/materialMain/kotlin')
-        commonMain.kotlin.srcDir('../../packages/mobile-ui/src/sampleMain/kotlin')
-        commonMain.dependencies {
-            implementation 'org.jetbrains.compose.foundation:foundation:1.13.0'
-            implementation 'org.jetbrains.compose.material3:material3:1.13.0'
-            implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
-            implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0'
-            implementation 'io.github.dokar3:quickjs-kt:1.1.4'
-        }
         iosMain.kotlin.srcDir('../../packages/mobile-ui/src/richMediaMain/kotlin')
         iosMain.dependencies {
             implementation "io.github.huarangmeng:latex-renderer:$latexVersion"
             implementation "io.github.huarangmeng:latex-fonts-katex:$latexVersion"
         }
-        desktopMain.dependencies {
-            implementation 'org.jetbrains.compose.desktop:desktop-jvm-windows-x64:1.13.0'
-            implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0'
-        }
-        desktopTest.dependencies {
-            implementation 'org.jetbrains.compose.ui:ui-test:1.13.0'
-            implementation 'junit:junit:4.13.2'
-        }
+        desktopMain.kotlin.srcDir('../mobile-preview/src/desktopMain/kotlin')
+        desktopTest.kotlin.srcDir('../mobile-preview/src/desktopTest/kotlin')
     }
 }
 
@@ -135,23 +117,4 @@ if (verificationDevice.isPresent()) {
         device.set(verificationDevice)
         standalone.set(false)
     }
-}
-
-tasks.named('desktopTest') {
-    dependsOn prepareSample
-    jvmArgs '-Xss4m', '-Dfile.encoding=UTF-8', '-Djava.awt.headless=true',
-            "-Duser.home=${temporaryDir}", "-Djava.io.tmpdir=${temporaryDir}"
-    testLogging {
-        events 'passed', 'failed'
-        exceptionFormat = 'full'
-        showStandardStreams = true
-    }
-    outputs.upToDateWhen { false }
-}
-
-tasks.register('previewReader', JavaExec) {
-    dependsOn prepareSample, tasks.named('desktopJar')
-    classpath tasks.named('desktopJar'), configurations.desktopRuntimeClasspath
-    mainClass = 'com.biliscript.reader.MainKt'
-    jvmArgs '-Xss4m', '-Dfile.encoding=UTF-8', "-Duser.home=${temporaryDir}", "-Djava.io.tmpdir=${temporaryDir}"
 }

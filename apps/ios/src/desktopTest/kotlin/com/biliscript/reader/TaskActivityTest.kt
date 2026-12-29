@@ -8,56 +8,8 @@ class TaskActivityTest {
     private val video = TaskTarget(TaskKind.VIDEO_CHAT, "bilibili|BV1AbCdEfGhI|1337", "ai-zh")
     private val general = TaskTarget(TaskKind.GENERAL_CHAT, UUID.randomUUID().toString())
 
-    internal class Time(val expire: () -> Unit) : TaskTime {
-        var ends = 0
-        override fun endTime() { ends++ }
-    }
-
-    internal class Device : TaskSystem {
-        override var inBackground = false
-        override var nowSeconds = 1_800_000_000.0
-        override var alertRecords: String? = null
-        val grants = mutableListOf<Time>()
-        val notifications = mutableMapOf<String, Boolean>()
-        val requests = mutableListOf<Boolean>()
-        val authorizations = ArrayDeque<(Boolean) -> Unit>()
-        val posts = ArrayDeque<(Boolean) -> Unit>()
-        val host = TaskHost(this)
-
-        override fun requestTime(expire: () -> Unit) = Time(expire).also { grants.add(it) }
-
-        override fun authorizeAlerts(prompt: Boolean, result: (Boolean) -> Unit) {
-            requests += prompt
-            authorizations.addLast(result)
-        }
-
-        override fun postAlert(token: String, completed: Boolean, result: (Boolean) -> Unit) {
-            posts.addLast { success ->
-                if (success) notifications[token] = completed
-                result(success)
-            }
-        }
-
-        override fun removeAlerts(tokens: List<String>) { notifications.keys.removeAll(tokens.toSet()) }
-
-        fun enable() {
-            host.setAlerts(true) { assertTrue(it) }
-            authorizations.removeFirst()(true)
-        }
-
-        fun deliver(target: TaskTarget, outcome: TaskOutcome = TaskOutcome.DONE): String {
-            inBackground = false
-            val lease = host.beginTask { fail() }
-            inBackground = true
-            lease.finish(outcome, target)
-            authorizations.removeFirst()(true)
-            posts.removeFirst()(true)
-            return notifications.keys.last()
-        }
-    }
-
     @Test fun defaultOffAndDeniedNeverPromptFromAJob() {
-        val device = Device()
+        val device = TaskDevice()
         val host = device.host
         host.readAlerts { assertFalse(it) }
         val first = host.beginTask { fail() }
@@ -77,7 +29,7 @@ class TaskActivityTest {
     }
 
     @Test fun expiredGrantStopsOnlyItsOwnJobAndCannotReportLateSuccess() {
-        val device = Device()
+        val device = TaskDevice()
         device.enable()
         var expired = 0
         lateinit var first: TaskLease
@@ -102,7 +54,7 @@ class TaskActivityTest {
     }
 
     @Test fun foregroundCompletionAndAttemptsToContinueAQueueInBackgroundStaySilent() {
-        val device = Device()
+        val device = TaskDevice()
         device.enable()
         device.host.beginTask { fail() }.finish(TaskOutcome.DONE, video)
         assertEquals(1, device.grants.single().ends)
@@ -118,7 +70,7 @@ class TaskActivityTest {
     }
 
     @Test fun coldTapDeliversOnlyOnceAndPreservesTrackAcrossRestart() {
-        val device = Device()
+        val device = TaskDevice()
         device.enable()
         val token = device.deliver(video)
         assertEquals(token, UUID.fromString(token).toString())
@@ -141,7 +93,7 @@ class TaskActivityTest {
     }
 
     @Test fun deletingOnlyOneVideoChatKeepsTheOverviewAndOtherLanguageAlerts() {
-        val device = Device()
+        val device = TaskDevice()
         device.enable()
         val english = TaskTarget(TaskKind.VIDEO_CHAT, "part", "en")
         val removed = device.deliver(english)
@@ -159,7 +111,7 @@ class TaskActivityTest {
     }
 
     @Test fun deletingVideoRevokesEveryTrackButRetainsAnUnrelatedFailedConversation() {
-        val device = Device()
+        val device = TaskDevice()
         device.enable()
         val original = device.deliver(video)
         val summary = device.deliver(video.copy(kind = TaskKind.OVERVIEW, track = "en"))
@@ -178,7 +130,7 @@ class TaskActivityTest {
     }
 
     @Test fun systemPermissionRevocationDiscardsPendingTapAndStoredTargets() {
-        val device = Device()
+        val device = TaskDevice()
         device.enable()
         val token = device.deliver(general)
         val launched = TaskHost(device)
@@ -192,7 +144,7 @@ class TaskActivityTest {
     }
 
     @Test fun expiredTicketsAreRemovedBeforeRouting() {
-        val device = Device()
+        val device = TaskDevice()
         device.enable()
         val token = device.deliver(video.copy(kind = TaskKind.TRANSCRIPTION, track = null))
         device.nowSeconds += 8 * 24 * 60 * 60
@@ -204,7 +156,7 @@ class TaskActivityTest {
     }
 
     @Test fun disableWinsAgainstBothLateAuthorizationAndLateDelivery() {
-        val device = Device()
+        val device = TaskDevice()
         device.host.setAlerts(true) { assertFalse(it) }
         device.host.setAlerts(false) { assertFalse(it) }
         device.authorizations.removeFirst()(true)
@@ -222,7 +174,7 @@ class TaskActivityTest {
     }
 
     @Test fun expiryWhileSubmittingANoticeWithdrawsItWithoutStoppingAnAlreadyCompletedJob() {
-        val device = Device()
+        val device = TaskDevice()
         device.enable()
         val lease = device.host.beginTask { fail() }
         device.inBackground = true
@@ -235,7 +187,7 @@ class TaskActivityTest {
     }
 
     @Test fun aRejectedPostCannotLeaveATargetForANewLaunch() {
-        val device = Device()
+        val device = TaskDevice()
         device.enable()
         val previous = device.alertRecords
         val lease = device.host.beginTask { fail() }
@@ -249,7 +201,7 @@ class TaskActivityTest {
     }
 
     @Test fun deletionDuringGenerationAndForegroundReturnDuringPermissionCheckStopDelivery() {
-        val device = Device()
+        val device = TaskDevice()
         device.enable()
         val deleted = device.host.beginTask { fail() }
         val other = device.host.beginTask { fail() }
