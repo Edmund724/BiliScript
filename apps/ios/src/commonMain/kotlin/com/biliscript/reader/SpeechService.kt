@@ -56,21 +56,12 @@ internal class SpeechService(
     }
 
     suspend fun settings(reader: CoreReader): SpeechSettingsResult {
-        val result = reader.evaluateWorker(buildJsonObject {
-            put("speech", snapshot.settings)
-            put("config", snapshot.config)
-            put("edit", change)
-        }, """
-            const {storage} = biliscriptCore;
-            await storage.set("local", "androidSpeech", input.speech);
-            await storage.set("local", "androidConfig", input.config);
-            const view = await biliscriptCore.speechSettings(input.edit);
-            const saved = await storage.get("local", "androidSpeech");
-            return JSON.stringify({view, saved});
-        """).asObject()
-        val view = result.getValue("view").jsonObject
+        val config = WorkerSettings(snapshot.config, snapshot.settings)
+        val view = reader.evaluateWorker(change, """
+            return JSON.stringify(await biliscriptCore.speechSettings(input));
+        """, config).asObject()
         view["error"]?.let { throw SpeechFailure(it.jsonPrimitive.content) }
-        val saved = if (change.isEmpty()) null else snapshot.restore(result.getValue("saved").jsonObject, replacement)
+        val saved = if (change.isEmpty()) null else snapshot.restore(checkNotNull(config.speech), replacement)
         return SpeechSettingsResult(view, saved)
     }
 
@@ -82,13 +73,10 @@ internal class SpeechService(
     ) {
         val view = settings(reader).view
         val draft = change["provider"]?.jsonObject
-        val prepared = reader.evaluateWorker(buildJsonObject {
-            put("text", text)
-            put("speech", snapshot.settings)
-        }, """
-            await biliscriptCore.storage.set("local", "androidSpeech", input.speech);
+        val config = WorkerSettings(snapshot.config, snapshot.settings)
+        val prepared = reader.evaluateWorker(buildJsonObject { put("text", text) }, """
             return JSON.stringify(await biliscriptCore.prepareSpeech(input.text));
-        """).asObject()
+        """, config).asObject()
         val id = prepared.string("id")
         val provider = draft ?: view.getValue("providers").jsonArray
             .singleOrNull { it.jsonObject.string("id") == id }?.jsonObject
@@ -117,7 +105,7 @@ internal class SpeechService(
                     return input.draft
                         ? await biliscriptCore.previewSpeechDraft(input.draft, input.text)
                         : await biliscriptCore.synthesizeSpeech(input.id, input.text);
-                """)
+                """, config)
                 if (error.isNotEmpty()) throw SpeechFailure(error)
                 checkNotNull(audio)
             } finally {

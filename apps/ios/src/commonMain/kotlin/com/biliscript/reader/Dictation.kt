@@ -25,10 +25,8 @@ internal class DictationCommands(private val reader: CoreReader, private val sna
             fields()
         }, """
             $INSTALL_RECOGNITION
-            try {
-                $operation
-            } finally { await restoreRecognition(); }
-        """))
+            $operation
+        """, WorkerSettings()))
         if (result is JsonObject) result["error"]?.let { throw DictationNotice(it.jsonPrimitive.content) }
         return result
     }

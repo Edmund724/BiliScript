@@ -343,10 +343,8 @@ internal class ModelProbe(
                         val data = buildJsonObject { put("recognition", recognition.workerConfig()) }
                         val result = reader.evaluateWorker(data, """
                             $INSTALL_RECOGNITION
-                            try {
-                                return JSON.stringify(await biliscriptCore.settings.testProvider("asr", recognition.service));
-                            } finally { await restoreRecognition(); }
-                        """).asObject()
+                            return JSON.stringify(await biliscriptCore.settings.testProvider("asr", recognition.service));
+                        """, WorkerSettings()).asObject()
                         if (result.getValue("ok").jsonPrimitive.boolean) emptyList() else null
                     }
                 } catch (e: CancellationException) {

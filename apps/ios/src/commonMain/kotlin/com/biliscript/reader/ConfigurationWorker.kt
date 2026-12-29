@@ -81,51 +81,57 @@ internal suspend fun CoreReader.exportBackup(
     val data = saved.redacted(appearance, defaults)
     require(data.getValue("ai").jsonArray.isNotEmpty() || data.getValue("asr").jsonArray.isNotEmpty() ||
         data.getValue("search").jsonArray.isNotEmpty() || data.getValue("settings").jsonObject.isNotEmpty())
-    val text = evaluateWorker(data, """
-        const {settings, storage} = biliscriptCore;
-        await storage.set("local", "androidConfig", {
-            ...input, settings: {...input.settings, searchPresetsAutoActivated: true}
-        });
-        const backup = JSON.parse(await settings.exportSettings());
+    val preferences = data.getValue("settings").jsonObject
+    val text = evaluateWorker(preferences, """
+        const backup = JSON.parse(await biliscriptCore.settings.exportSettings());
         backup.settings = Object.fromEntries(Object.entries(backup.settings)
-            .filter(([key, value]) => value === input.settings[key]));
+            .filter(([key, value]) => value === input[key]));
         const {ai, asr, search} = backup.providers;
         backup.providers = search.length ? {ai, asr, search} : {ai, asr};
         delete backup.slashSkills;
         return JSON.stringify(backup, null, 2) + "\n";
-    """)
+    """, backupSettings(data))
     require(text.encodeToByteArray().size <= BACKUP_BYTES)
     val date = text.asObject().string("exportedAt").substringBefore('T')
     return ReaderFile("biliscript-config-$date.json", text)
 }
 
-// 让核心判断 id、预设与模型是否可用于对话。临时列表不含密钥，宿主仍使用原始启停状态。
-internal const val ELIGIBLE_CHAT_ROWS = """
-    async function chatIds(rows) {
-        const catalog = rows.map(({id, presetId, baseUrl, protocol, models}) =>
-            ({id, presetId, baseUrl, protocol, models, apiKey:""}));
-        const choices = await settings.saveProviders("ai", catalog);
-        return new Set(choices.filter(row => row.defaultAvailable).map(row => row.id));
+private fun backupSettings(data: JsonObject): WorkerSettings {
+    val defaults = data["settings"]?.jsonObject.orEmpty() + ("searchPresetsAutoActivated" to JsonPrimitive(true))
+    return WorkerSettings(JsonObject(data + ("settings" to JsonObject(defaults))))
+}
+
+// 临时目录只提供协议、地址和模型，避免将备份中的密钥带进可用性判断。
+internal suspend fun CoreReader.eligibleChatIds(rows: List<JsonObject>): Set<String> {
+    val fields = setOf("id", "presetId", "baseUrl", "protocol", "models")
+    val catalog = buildJsonObject {
+        putJsonArray("rows") { rows.forEach { row -> add(JsonObject(row.filterKeys { it in fields })) } }
     }
-"""
+    val ids = evaluateWorker(catalog, """
+        const choices = await biliscriptCore.settings.saveProviders("ai", input.rows);
+        return JSON.stringify(choices.filter(row => row.defaultAvailable).map(row => row.id));
+    """, WorkerSettings())
+    return Json.decodeFromString(ids)
+}
 
 internal suspend fun CoreReader.previewBackup(saved: ConfigurationSnapshot, text: String): BackupPreview {
     require(text.encodeToByteArray().size <= BACKUP_BYTES)
-    val config = evaluateWorker(buildJsonObject { put("text", text) }, """
-        const {settings, storage} = biliscriptCore;
-        await storage.set("local", "androidConfig", {settings: {searchPresetsAutoActivated: true}});
-        const {skippedSearchProviders} = await settings.importSettings(input.text);
-        const {ai, asr, search, settings: normalized} = await storage.get("local", "androidConfig");
-        const source = JSON.parse(input.text);
-        const explicit = Object.fromEntries(Object.entries(normalized).filter(([key, value]) =>
-            value === source.settings?.[key]));
-        if (!Object.hasOwn(source.settings ?? {}, "downloadFormat") &&
-            normalized.downloadFormat === source.settings?.defaultSubtitleExportFormat && normalized.downloadFormat) {
-            explicit.downloadFormat = normalized.downloadFormat;
-        }
-        $ELIGIBLE_CHAT_ROWS
-        const ids = await chatIds(ai);
-        return JSON.stringify({ai: ai.filter(item => ids.has(item.id)), asr, search, settings: explicit, skippedSearchProviders});
-    """)
-    return saved.preview(config.asObject())
+    val snapshot = backupSettings(JsonObject(emptyMap()))
+    val result = evaluateWorker(buildJsonObject { put("text", text) }, """
+        return JSON.stringify(await biliscriptCore.settings.importSettings(input.text));
+    """, snapshot).asObject()
+    val config = snapshot.config
+    val rows = config.getValue("ai").jsonArray.map { it.jsonObject }
+    val eligible = eligibleChatIds(rows)
+    val source = (text.asObject()["settings"] as? JsonObject).orEmpty()
+    val explicit = config.getValue("settings").jsonObject.filter { (name, value) ->
+        value == source[name] || name == "downloadFormat" && name !in source && value == source["defaultSubtitleExportFormat"]
+    }
+    return saved.preview(buildJsonObject {
+        put("settings", JsonObject(explicit))
+        put("ai", JsonArray(rows.filter { it.string("id") in eligible }))
+        put("asr", config.getValue("asr"))
+        put("search", config.getValue("search"))
+        put("skippedSearchProviders", result.getValue("skippedSearchProviders"))
+    })
 }

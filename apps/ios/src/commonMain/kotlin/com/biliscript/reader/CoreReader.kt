@@ -9,6 +9,7 @@ import com.biliscript.mobile.core.decodeOfficialSummary
 import com.biliscript.mobile.core.decodeOverviewChapter
 import com.biliscript.mobile.core.decodeReadingInput
 import com.biliscript.mobile.reader.GeneralChatArchive
+import com.biliscript.mobile.reader.MemoryStorage
 import com.biliscript.mobile.reader.OfficialSummary
 import com.biliscript.mobile.reader.OverviewChapter
 import com.biliscript.mobile.reader.TranscriptionChunks
@@ -217,6 +218,9 @@ internal class CoreReader(
         js.installText()
         platform(js)
     }
+
+    private suspend fun evaluate(payload: JsonObject, expression: String, settings: WorkerSettings?): String =
+        if (settings == null) evaluate(payload, expression) else settings.run(storage) { evaluate(payload, expression) }
 
     private suspend fun evaluate(payload: JsonObject, expression: String): String {
         val js = runtime ?: createJsRuntime(dispatcher).also { created ->
@@ -444,9 +448,9 @@ internal class CoreReader(
                         if (controller.signal.aborted) return "null";
                         throw e;
                     } finally {
-                        try { await restoreRecognition(); } finally { __aiComplete(); }
+                        __aiComplete();
                     }
-                """)
+                """, WorkerSettings())
                 if (result == "null") return@onWorker null
                 val fields = result.asObject()
                 fields["error"]?.let { throw SubtitleUnavailable(it.jsonPrimitive.content, true) }
@@ -617,17 +621,22 @@ internal class CoreReader(
     }
 
     // 表达式由宿主提供，来自文件、网络和用户的内容只通过 payload 传递。
-    internal suspend fun evaluateWorker(payload: JsonObject, expression: String): String = onWorker {
-        evaluate(payload, expression)
+    internal suspend fun evaluateWorker(
+        payload: JsonObject, expression: String, settings: WorkerSettings? = null
+    ): String = onWorker {
+        evaluate(payload, expression, settings)
     }
 
     internal suspend fun generalHistory(payload: JsonObject, script: String): String {
         check(generalChat)
-        return evaluateWorker(payload, """
+        val config = WorkerSettings(buildJsonObject {
+            putJsonObject("settings") { put("chatHistoryMaxCount", chatHistoryLimit) }
+        })
+        return evaluateWorker(JsonObject(payload + ("limit" to JsonPrimitive(chatHistoryLimit))), """
             const key = biliscriptCore.GENERAL_CHAT_CONTEXT_KEY;
             const history = biliscriptCore.reader.history;
             $script
-        """)
+        """, config)
     }
 
     override suspend fun canCompact(id: String?, history: TurnHistory): Boolean {
