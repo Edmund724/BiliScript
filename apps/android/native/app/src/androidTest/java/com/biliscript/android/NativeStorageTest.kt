@@ -3,7 +3,11 @@ package com.biliscript.android
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.biliscript.mobile.reader.CacheMetadata
+import com.biliscript.mobile.reader.LocalRecord
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +16,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.security.KeyStore
 import java.util.UUID
+
+private const val MIB = 1024L * 1024
+
+internal fun NativeStorage.seedCache(
+    key: String, clip: String, family: String, data: String, time: Long, bytes: Long
+) = serialized {
+    val metadata = CacheMetadata(key, family, clip, bytes, time, time)
+    persist("cache", listOf(LocalRecord(key, data, metadata)))
+}
 
 @RunWith(AndroidJUnit4::class)
 class NativeStorageTest {
@@ -51,11 +64,12 @@ class NativeStorageTest {
         }
     }
 
-    private fun evaluate(script: String) = runBlocking {
+    private fun withStorage(block: suspend NativeStorage.(CoreRuntime) -> Unit) = runBlocking {
         NativeStorage(context, database).use { storage ->
-            val runtime = CoreRuntime(context) { storage.bind(this) }
+            val runtime = CoreRuntime(context, storage)
             try {
-                runtime.evaluate("(async () => { const s = biliscriptCore.storage; $script })()")
+                runtime.evaluate("biliscriptCore.settings.getSettings().then(JSON.stringify)")
+                storage.block(runtime)
             } finally {
                 runtime.close()
             }
@@ -65,214 +79,164 @@ class NativeStorageTest {
     @Test
     fun encryptedLocalRecordsPreserveNestedPreferencesAndSeparateScopes() {
         val marker = UUID.randomUUID().toString()
-        val changes = evaluate(
-            """
-            const updates = [];
-            const stop = s.subscribe(event => updates.push(event.scope));
-            await s.set("sync", "palette", "dark");
-            stop();
-            await s.setMany("local", {
-              palette: null,
-              aiProviderKeys: { primary: "\r$marker\n" },
-              providers: [{ apiKey: "$marker\u0085", label: "a\nb" }]
-            });
-            return updates.join(",");
-            """
-        )
-        assertEquals("sync", changes)
+        NativeStorage(context, database).use {
+            it.persist("sync", listOf(LocalRecord("palette", "\"dark\"")))
+            it.persist("local", listOf(
+                LocalRecord("palette", "null"),
+                LocalRecord("aiProviderKeys", """{"primary":"\r$marker\n"}"""),
+                LocalRecord("providers", """[{"apiKey":"$marker\u0085","label":"a\nb"}]""")
+            ))
+        }
         assertFalse(context.getDatabasePath(database).readBytes().decodeToString().contains(marker))
-        val result = evaluate(
-            """
-            const row = await s.getMany("local", ["palette", "absent", "aiProviderKeys", "providers"]);
-            await s.remove("local", ["palette", "providers"]);
-            return JSON.stringify([
-              row.aiProviderKeys.primary === "$marker",
-              row.providers[0].apiKey === "$marker",
-              row.providers[0].label === "a\nb",
-              row.palette === null,
-              !Object.hasOwn(row, "absent"),
-              await s.get("sync", "palette"),
-              await s.listKeys("local")
-            ]);
-            """
-        )
-        assertEquals("""[true,true,true,true,true,"dark",["aiProviderKeys"]]""", result)
+        NativeStorage(context, database).use {
+            val keys = JSONObject(checkNotNull(it.read("local", "aiProviderKeys")))
+            val provider = JSONArray(checkNotNull(it.read("local", "providers"))).getJSONObject(0)
+            assertTrue(keys.getString("primary") == marker)
+            assertTrue(provider.getString("apiKey") == marker)
+            assertEquals("a\nb", provider.getString("label"))
+            assertEquals("null", it.read("local", "palette"))
+            assertEquals(null, it.read("local", "absent"))
+            it.remove("local", listOf("palette", "providers"))
+            assertEquals("\"dark\"", it.read("sync", "palette"))
+            assertEquals(listOf("aiProviderKeys"), it.keys("local"))
+        }
     }
 
     @Test
     fun conversationLimitKeepsTheCurrentRecordEvenWithAnOlderTimestamp() {
-        val before = evaluate(
-            """
-            const history = biliscriptCore.reader.history;
-            const write = (i, updatedAt) => history.saveConversation("clip", {
-              id: "conv-" + i, kind: "chat", contextKey: "clip", title: "问题 " + i,
-              messages: [{ role: "user", content: "问题 " + i }], createdAt: i, updatedAt
-            });
-            await Promise.all(Array.from({length:22}, (_, i) => write(i + 1, i + 1)));
-            const size = (await history.listConversations("clip")).length;
-            await biliscriptCore.settings.saveSettings({chatHistoryMaxCount:20});
-            await write(23, 0);
-            return String(size);
-            """
-        )
-        assertEquals("22", before)
-        val after = evaluate(
-            """
-            const rows = await biliscriptCore.reader.history.listConversations("clip");
-            return JSON.stringify([rows.length, rows[0].id, rows.at(-2).id, rows.at(-1).id]);
-            """
-        )
-        assertEquals("""[20,"conv-22","conv-4","conv-23"]""", after)
+        withStorage { runtime ->
+            val before = runtime.evaluate("""(async () => {
+                const history = biliscriptCore.reader.history;
+                const write = (i, updatedAt) => history.saveConversation("clip", {
+                  id: "conv-" + i, kind: "chat", contextKey: "clip", title: "问题 " + i,
+                  messages: [{ role: "user", content: "问题 " + i }], createdAt: i, updatedAt
+                });
+                await Promise.all(Array.from({length:22}, (_, i) => write(i + 1, i + 1)));
+                const size = (await history.listConversations("clip")).length;
+                await biliscriptCore.settings.saveSettings({chatHistoryMaxCount:20});
+                await write(23, 0);
+                return String(size);
+            })()""")
+            assertEquals("22", before)
+        }
+        withStorage { runtime ->
+            val after = runtime.evaluate("""(async () => {
+                const rows = await biliscriptCore.reader.history.listConversations("clip");
+                return JSON.stringify([rows.length, rows[0].id, rows.at(-2).id, rows.at(-1).id]);
+            })()""")
+            assertEquals("""[20,"conv-22","conv-4","conv-23"]""", after)
+        }
     }
 
     @Test
     fun changingAndImportingCacheBudgetProtectsLeasesAndPersistsAcrossReopen() {
-        val before = evaluate(
-            """
-            const settings = biliscriptCore.settings;
-            const write = (key, time, mb) => s.writeCacheEntry(key, key, {
-              family: "analysis", clipKey: key, nowMs: time, bytes: mb * 1024 * 1024
-            });
-            await s.set("user-asset", "draft", "重要草稿");
-            const lease = s.acquireActiveClipLock("active");
-            await write("active", 1, 30);
-            await write("old", 2, 30);
-            await write("new", 3, 20);
-            await settings.saveSettings({videoCacheMaxMb:50});
-            const protectedKeys = await s.listKeys("cache");
-            lease.release();
-            await settings.saveSettings({videoCacheMaxMb:150});
-            await write("extra", 4, 40);
-            const size = await s.getCacheTotalBytes();
-            await settings.importSettings(JSON.stringify({
-              app:"biliscript", schemaVersion:1, includesSecrets:false, settings:{videoCacheMaxMb:50}
-            }));
-            return JSON.stringify([protectedKeys, size / 1024 / 1024, await s.listKeys("cache")]);
-            """
-        )
-        assertEquals("""[["active","new"],90,["extra"]]""", before)
-        val after = evaluate(
-            """
-            await s.writeCacheEntry("latest", "value", {
-              family:"analysis", clipKey:"latest", nowMs:5, bytes:20 * 1024 * 1024
-            });
-            return JSON.stringify([(await biliscriptCore.settings.getSettings()).videoCacheMaxMb,
-              await s.listKeys("cache"), await s.get("user-asset", "draft")]);
-            """
-        )
-        assertEquals("""[50,["latest"],"重要草稿"]""", after)
+        withStorage { runtime ->
+            persist("user-asset", listOf(LocalRecord("draft", "\"重要草稿\"")))
+            acquire(this, "active")
+            seedCache("active", "active", "analysis", "1", 1, 30 * MIB)
+            seedCache("old", "old", "analysis", "2", 2, 30 * MIB)
+            seedCache("new", "new", "analysis", "3", 3, 20 * MIB)
+            runtime.evaluate("biliscriptCore.settings.saveSettings({videoCacheMaxMb:50}).then(() => '')")
+            assertEquals(listOf("active", "new"), keys("cache"))
+            release(this, "active")
+            runtime.evaluate("biliscriptCore.settings.saveSettings({videoCacheMaxMb:150}).then(() => '')")
+            seedCache("extra", "extra", "analysis", "4", 4, 40 * MIB)
+            assertEquals(90 * MIB, getCacheTotalBytes())
+            runtime.evaluate("""
+                biliscriptCore.settings.importSettings(JSON.stringify({
+                  app:"biliscript", schemaVersion:1, includesSecrets:false, settings:{videoCacheMaxMb:50}
+                })).then(() => '')
+            """)
+            assertEquals(listOf("extra"), keys("cache"))
+        }
+        withStorage { runtime ->
+            seedCache("latest", "latest", "analysis", "5", 5, 20 * MIB)
+            assertEquals("50", runtime.evaluate("biliscriptCore.settings.getSettings().then(s => String(s.videoCacheMaxMb))"))
+            assertEquals(listOf("latest"), keys("cache"))
+            assertEquals("\"重要草稿\"", read("user-asset", "draft"))
+        }
     }
 
     @Test
-    fun cacheEvictsOldestInactiveEntryAndOnlyExplicitTouchUpdatesRecency() {
-        val result = evaluate(
-            """
-            const first = s.acquireActiveClipLock(" busy ");
-            const second = s.acquireActiveClipLock("busy");
-            first.release();
-            first.release();
-            const budget = 150 * 1024 * 1024;
-            const write = (key, value, nowMs, bytes) => s.writeCacheEntry(key, value,
-              { family: "sub", clipKey: key, nowMs, bytes });
-            await write("busy", "x", 1, budget - 9);
-            await write("old", "字幕", 2);
-            await write("new", "abc", 3);
-            const size = await s.getCacheTotalBytes();
-            const before = await s.listCacheEntries();
-            await s.get("cache", "old");
-            await s.getMany("cache", ["new", "old"]);
-            await s.listKeys("cache", "n");
-            const unchanged = JSON.stringify(before) === JSON.stringify(await s.listCacheEntries("sub"));
-            await s.touchCacheEntry("old", 4);
-            await s.touchCacheEntry("old", 1);
-            await write("next", "文", 5);
-            const keys = await s.listKeys("cache");
-            const [latest, touched] = await s.listCacheEntries();
-            const report = await s.evictCacheToBudget(0);
-            const active = [...s.getActiveClipKeys()];
-            second.release();
-            const final = await s.evictCacheToBudget(0);
-            return JSON.stringify([
-              size === budget, unchanged, keys, latest.lastUsedAtMs, touched.lastUsedAtMs,
-              touched.updatedAtMs, active, report.evictedKeys, report.freedBytes,
-              report.remainingBytes === budget - 9, report.protectedClipKeys, final.remainingBytes
-            ]);
-            """
-        )
-        assertEquals(
-            """[true,true,["busy","next","old"],5,4,2,["busy"],["old","next"],9,true,["busy"],0]""",
-            result
-        )
+    fun cacheEvictsOldestInactiveEntryAndOnlyExplicitTouchUpdatesRecency() = withStorage {
+        val first = Any()
+        acquire(first, "busy")
+        acquire(this, "busy")
+        release(first, "busy")
+        val budget = 150 * MIB
+        seedCache("busy", "busy", "sub", "\"x\"", 1, budget - 9)
+        seedCache("old", "old", "sub", "\"字幕\"", 2, 6)
+        seedCache("new", "new", "sub", "\"abc\"", 3, 3)
+        assertEquals(budget, getCacheTotalBytes())
+        val before = metadata()
+        readCacheEntry("old")
+        readCacheEntry("new")
+        keys("cache")
+        assertEquals(before, metadata())
+        touch("old", 4)
+        touch("old", 1)
+        seedCache("next", "next", "sub", "\"文\"", 5, 3)
+        assertEquals(listOf("busy", "next", "old"), keys("cache"))
+        val touched = metadata().single { it.key == "old" }
+        assertEquals(4L, touched.lastUsedAtMs)
+        assertEquals(2L, touched.updatedAtMs)
+        assertEquals(setOf("busy"), active())
+        val report = JSONObject(evict(0).toString())
+        assertEquals("""["old","next"]""", report.getJSONArray("evictedKeys").toString())
+        assertEquals(9L, report.getLong("freedBytes"))
+        assertEquals(budget - 9, report.getLong("remainingBytes"))
+        assertEquals("""["busy"]""", report.getJSONArray("protectedClipKeys").toString())
+        release(this, "busy")
+        evict(0)
+        assertEquals(0L, getCacheTotalBytes())
     }
 
     @Test
-    fun inferredCacheIdentityProtectsTheActivePartAndSharedArtifacts() {
-        val result = evaluate(
-            """
-            const clip = "bilibili|BV1test|123";
-            const lease = s.acquireActiveClipLock(clip);
-            const subtitle = "biliscript_subtitle_cache_BV1test_123_id_sub-1_translate-zh-CN";
-            const other = "biliscript_subtitle_cache_BV1test_456_id_sub-1";
-            const final = "biliscript_lvs_analysis_final_BV1test_123_id_sub-1_sigA";
-            const shared = "biliscript_lvs_summary_BV1test__id_sub-1_3";
-            await s.set("cache", subtitle, "s");
-            await s.setMany("cache", { [other]: "o", [final]: "f", [shared]: "v" });
-            const [analysis] = await s.listCacheEntries("biliscript_lvs_analysis_final_");
-            await s.writeCacheEntry("pressure", "p", {
-              family: "segment", clipKey: clip, bytes: 150 * 1024 * 1024 - 3
-            });
-            const automatic = await s.listKeys("cache");
-            const report = await s.evictCacheToBudget(0);
-            const kept = await s.getMany("cache", [subtitle, final, shared]);
-            lease.release();
-            const cleared = await s.evictCacheToBudget(0);
-            return JSON.stringify([
-              analysis?.clipKey === clip, automatic.length, automatic.includes(other),
-              kept[subtitle], kept[final], kept[shared], report.protectedClipKeys, cleared.remainingBytes
-            ]);
-            """
-        )
-        assertEquals("""[true,4,false,"s","f","v",["bilibili|BV1test|123"],0]""", result)
+    fun activePartProtectsSharedArtifactsAndAllowsEvictionOfOtherParts() = withStorage {
+        val clip = "bilibili|BV1test|123"
+        acquire(this, clip)
+        seedCache("subtitle", clip, "subtitle", "1", 1, 1)
+        seedCache("other", "bilibili|BV1test|456", "subtitle", "2", 2, 1)
+        seedCache("final", clip, "analysis", "3", 3, 1)
+        seedCache("shared", "BV1test", "summary", "4", 4, 1)
+        seedCache("pressure", clip, "segment", "5", 5, 150 * MIB - 3)
+        assertEquals(listOf("final", "pressure", "shared", "subtitle"), keys("cache"))
+        evict(0)
+        assertEquals("1", readCacheEntry("subtitle"))
+        assertEquals("3", readCacheEntry("final"))
+        assertEquals("4", readCacheEntry("shared"))
+        release(this, clip)
+        evict(0)
+        assertEquals(0L, getCacheTotalBytes())
     }
 
     @Test
     fun restartReclaimsAbandonedLocksAndClearingCachePreservesLargeUserAssets() {
-        evaluate(
-            """
-            const text = "a".repeat(3 * 1024 * 1024);
-            await s.setMany("user-asset", { draft: text, highlights: [4], history: ["chat"] });
-            s.acquireActiveClipLock("busy");
-            await s.writeCacheEntry("busy", 1, {
-              family: "segment", clipKey: "busy", bytes: 150 * 1024 * 1024 + 1
-            });
-            return "";
-            """
-        )
-        NativeStorage(context, database).use { assertEquals(150L * 1024 * 1024 + 1, it.getCacheTotalBytes()) }
-        val result = evaluate(
-            """
-            const recovered = await s.getCacheTotalBytes();
-            const draft = await s.get("user-asset", "draft");
-            await s.set("cache", "copy", draft);
-            return JSON.stringify([recovered, draft.length, draft === await s.get("cache", "copy")]);
-            """
-        )
-        assertEquals("[0,3145728,true]", result)
+        val text = JSONObject.quote("a".repeat(3 * MIB.toInt()))
+        withStorage {
+            persist("user-asset", listOf(
+                LocalRecord("draft", text), LocalRecord("highlights", "[4]"), LocalRecord("history", """["chat"]""")
+            ))
+            acquire(this, "busy")
+            seedCache("busy", "busy", "segment", "1", 1, 150 * MIB + 1)
+        }
+        NativeStorage(context, database).use { assertEquals(150 * MIB + 1, it.getCacheTotalBytes()) }
+        withStorage {
+            assertEquals(0L, getCacheTotalBytes())
+            assertTrue(text == read("user-asset", "draft"))
+            seedCache("copy", "copy", "sub", text, 2, 3 * MIB)
+            assertTrue(text == readCacheEntry("copy"))
+        }
         NativeStorage(context, database).use {
-            assertEquals(3145728L, it.getCacheTotalBytes())
+            assertEquals(3 * MIB, it.getCacheTotalBytes())
             it.clearCache()
             assertEquals(0L, it.getCacheTotalBytes())
         }
-        assertEquals(
-            """[[],["draft","highlights","history"],[4],["chat"]]""",
-            evaluate(
-                """
-                return JSON.stringify([
-                  await s.listCacheEntries(), await s.listKeys("user-asset"),
-                  await s.get("user-asset", "highlights"), await s.get("user-asset", "history")
-                ]);
-                """
-            )
-        )
+        NativeStorage(context, database).use {
+            assertTrue(it.metadata().isEmpty())
+            assertEquals(listOf("draft", "highlights", "history"), it.keys("user-asset"))
+            assertEquals("[4]", it.read("user-asset", "highlights"))
+            assertEquals("""["chat"]""", it.read("user-asset", "history"))
+        }
     }
 }

@@ -71,7 +71,7 @@ Gradle Wrapper 9.8.2 使用 AGP 9.4.1 的内置 Kotlin 支持，Kotlin、Compose
 
 Android 17 可能限制局域网访问。当前应用未申请 `ACCESS_LOCAL_NETWORK`。自定义 AI、搜索、语音转写或模型列表服务使用局域网地址时，若建连超时或 `.local` 解析失败，请核对服务地址和网络，或在平台设置中改用可信的公网 HTTPS 地址。超时本身无法判定系统是否拦截了请求。
 
-清理派生缓存会移除历史、字幕、译文和概览，重新打开同一视频及分 P 可取回字幕高亮和会话。
+未登录时可在应用内重开已匿名缓存的公开视频。如果站点元数据请求因断网失败，阅读器会尝试恢复对应分 P 的本地字幕、匹配的译文和概览。离线重开不会自动生成概览或启动语音转写。清理派生缓存会移除历史、字幕、译文和概览，重新打开同一视频及分 P 可取回字幕高亮和会话。
 
 ## 设备验证
 
@@ -86,6 +86,17 @@ Android 17 可能限制局域网访问。当前应用未申请 `ACCESS_LOCAL_NET
 **Android 16（API 36）用于兼容性验证。** 日常用同一 APK 抽查启动、原生阅读与富媒体块渲染、分享浮层返回和后台任务。更早版本不纳入常规验收，遇到具体问题再评估。
 
 Android 17 复用同一份系统镜像，`medium_phone_37` 用于需要测试账号的联调，`test_phone_37` 用于无账号自动化，Android 16 兼容性验证使用 `test_phone_36`，启动后核对 AVD 名称并通过 `--serial` 显式指定。用 `android emulator list`、`emulator -list-avds` 和 `android sdk list` 核对现有资源。联调与自动化可在不同设备并行，同一设备串行使用。保持用户数据和快照独立，自动化设备不导入联调账号。
+
+### 跨进程离线恢复
+
+第一阶段以固定响应保存公开视频字幕、译文、概览、高亮、对话和设置。第二阶段使用同一设备与独立数据库，在所有请求均无法解析域名时从书架打开同一分 P。测试核对进程编号变化、恢复内容和另一分 P 的隔离，结束时清理数据库和测试密钥。
+
+```powershell
+pnpm --dir apps/android build:instrument
+$probe = [Guid]::NewGuid().ToString()
+pnpm --dir apps/android test:instrument -- --install --classes 'ReaderHostTest#offlineReaderProcessProbe' --arg 'readerProcess=save' --arg "probeId=$probe"
+pnpm --dir apps/android test:instrument -- --install --classes 'ReaderHostTest#offlineReaderProcessProbe' --arg 'readerProcess=restore' --arg "probeId=$probe"
+```
 
 ### 视频打开方式
 

@@ -92,7 +92,8 @@ internal class ReaderStore(
     private val _settingsLoaded = MutableStateFlow(false)
     private val _snapshot: MutableStateFlow<ReaderSnapshotModel?>
     private val _history = MutableStateFlow<List<HistoryItem>>(emptyList())
-    @Volatile private var historyKeyword = ""
+    private val historyMutex = Mutex()
+    private var historyKeyword = ""
     private val _homeBookshelfView = MutableStateFlow(bootstrapPrefs.readHomeBookshelfView())
     private val _videoOpening = MutableStateFlow(bootstrapPrefs.readVideoOpening())
     val videoOpening = _videoOpening.asStateFlow()
@@ -158,6 +159,7 @@ internal class ReaderStore(
             val refreshed = fetchSettingsLocked()
             if (patch.has("videoCacheMaxMb")) {
                 refreshCacheBytes()
+                refreshHistory()
             }
             refreshed
         }
@@ -237,17 +239,19 @@ internal class ReaderStore(
         JSONArray("[$raw]").getString(0)
     }
 
-    suspend fun refreshHistory(keyword: String = historyKeyword): Result<List<HistoryItem>> = safeCall {
-        historyKeyword = keyword
-        val raw = host.dispatch("listHistory", JSONArray().put(keyword))
-        val items = HistoryItem.listFromJson(raw)
-        if (historyKeyword == keyword) _history.value = items
-        items
+    suspend fun refreshHistory(keyword: String? = null): Result<List<HistoryItem>> = safeCall {
+        historyMutex.withLock {
+            if (keyword != null) historyKeyword = keyword
+            val raw = host.dispatch("listHistory", JSONArray().put(historyKeyword))
+            HistoryItem.listFromJson(raw).also { _history.value = it }
+        }
     }
 
     suspend fun deleteHistory(clipKey: String): Result<Unit> = safeCall {
-        host.dispatch("deleteHistory", JSONArray().put(clipKey))
-        _history.update { current -> current.filterNot { it.clipKey == clipKey } }
+        historyMutex.withLock {
+            host.dispatch("deleteHistory", JSONArray().put(clipKey))
+            _history.update { current -> current.filterNot { it.clipKey == clipKey } }
+        }
         refreshCacheBytes()
     }
 
@@ -316,6 +320,7 @@ internal class ReaderStore(
         val skipped = if (report == "null") 0 else JSONObject(report).optInt("skippedSearchProviders")
         val refreshed = settingsMutex.withLock { fetchSettingsLocked(refreshProviders = true) }
         refreshCacheBytes()
+        refreshHistory()
         refreshed to skipped
     }.map { (refreshed, skipped) ->
         if (skipped > 0) onSkippedSearchProviders(skipped)
@@ -386,7 +391,10 @@ internal class ReaderStore(
     }
 
     suspend fun clearDerivedCache(): Result<Long> = safeCall {
-        host.dispatch("clearCache", JSONArray())
+        historyMutex.withLock {
+            host.dispatch("clearCache", JSONArray())
+            _history.value = emptyList()
+        }
         withContext(Dispatchers.IO) {
             val _ = runCatching { ArtifactExporter.cleanExpiredExports(context) }
             val _ = runCatching { BiliCoverImageLoader.clearCache(context) }

@@ -125,6 +125,7 @@ import java.io.File
 import java.security.KeyStore
 import java.util.UUID
 import com.biliscript.android.model.toInput
+import com.biliscript.mobile.reader.LocalRecord
 import com.biliscript.mobile.settings.ProviderForm
 import com.biliscript.mobile.settings.SettingsPaneLayout
 import com.biliscript.mobile.settings.SettingsSection
@@ -1354,26 +1355,13 @@ class SettingsCenterAndBackupTest {
     @Test
     fun cacheLruTrimAndClearDerivedCachePreservesUserAssets() = runBlocking {
         withIsolatedEnvironment { storage, _, store ->
-            // Seed evictable cache entries totaling 80 MiB (> 50 MiB budget)
-            val runtime = CoreRuntime(context) { storage.bind(this) }
-            try {
-                runtime.evaluate(
-                    """
-                    (async () => {
-                        const s = biliscriptCore.storage;
-                        await s.set("user-asset", "androidDraft:legacy", "旧草稿");
-                        const chunk = 20 * 1024 * 1024;
-                        await s.writeCacheEntry("cache_a", "a", { family: "sub", clipKey: "clipA", nowMs: 1, bytes: chunk });
-                        await s.writeCacheEntry("cache_b", "b", { family: "sub", clipKey: "clipB", nowMs: 2, bytes: chunk });
-                        await s.writeCacheEntry("cache_c", "c", { family: "sub", clipKey: "clipC", nowMs: 3, bytes: chunk });
-                        await s.writeCacheEntry("cache_d", "d", { family: "sub", clipKey: "clipD", nowMs: 4, bytes: chunk });
-                        return "ok";
-                    })()
-                    """.trimIndent()
-                )
-            } finally {
-                runtime.close()
-            }
+            assertTrue(store.refreshSettings().isSuccess)
+            storage.persist("user-asset", listOf(LocalRecord("androidDraft:legacy", "\"旧草稿\"")))
+            val chunk = 20L * 1024 * 1024
+            storage.seedCache("androidHistory:clipA", "clipA", "androidHistory:", """{"title":"第一段"}""", 1, chunk)
+            storage.seedCache("cache_b", "clipB", "sub", "\"b\"", 2, chunk)
+            storage.seedCache("cache_c", "clipC", "sub", "\"c\"", 3, chunk)
+            storage.seedCache("cache_d", "clipD", "sub", "\"d\"", 4, chunk)
 
             val clipKey = "bilibili|BV1assetTest|1"
             val conversationId = "conv-preserved-1"
@@ -1394,10 +1382,12 @@ class SettingsCenterAndBackupTest {
 
             val initialBytes = store.refreshCacheBytes().getOrThrow()
             assertEquals(80L * 1024L * 1024L, initialBytes)
+            assertEquals("clipA", store.refreshHistory("第一段").getOrThrow().single().clipKey)
 
             // Updating videoCacheMaxMb to 50 triggers LRU trim automatically and refreshes cacheBytes
             val settings = store.updateSettings(JSONObject().put("videoCacheMaxMb", 50)).getOrThrow()
             assertEquals(50, settings.videoCacheMaxMb)
+            assertTrue(store.history.value.isEmpty())
             val trimmedBytes = store.cacheBytes.value
             assertTrue("Expected trimmedBytes <= 50 MiB, got $trimmedBytes", trimmedBytes <= 50L * 1024L * 1024L)
             assertTrue("Expected some cache retained within 50 MiB, got $trimmedBytes", trimmedBytes > 0L)
@@ -1418,25 +1408,13 @@ class SettingsCenterAndBackupTest {
                 expiredExport.delete()
             }
 
-            val verifyRuntime = CoreRuntime(context) { storage.bind(this) }
-            try {
-                val keysRaw = verifyRuntime.evaluate("biliscriptCore.storage.listKeys('user-asset').then(JSON.stringify)")
-                val assetKeys = JSONArray(keysRaw)
-                assertTrue("User assets must survive clearDerivedCache", assetKeys.length() >= 2)
-
-                val convRaw = verifyRuntime.evaluate(
-                    "biliscriptCore.reader.history.loadConversation(${JSONObject.quote(clipKey)}, ${JSONObject.quote(conversationId)}).then(v => JSON.stringify(v ?? null))"
-                )
-                assertFalse("Saved conversation must survive clearDerivedCache", convRaw == "null")
-                val restoredConv = JSONObject(convRaw)
-                assertEquals("重要对话", restoredConv.getString("title"))
-                assertEquals(
-                    "请保留这条对话",
-                    restoredConv.getJSONArray("messages").getJSONObject(0).getString("content")
-                )
-            } finally {
-                verifyRuntime.close()
-            }
+            assertEquals("\"旧草稿\"", storage.read("user-asset", "androidDraft:legacy"))
+            val restoredConv = checkNotNull(store.loadConversation(conversationId, clipKey).getOrThrow())
+            assertEquals("重要对话", restoredConv.getString("title"))
+            assertEquals(
+                "请保留这条对话",
+                restoredConv.getJSONArray("messages").getJSONObject(0).getString("content")
+            )
         }
     }
 

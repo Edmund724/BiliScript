@@ -631,6 +631,13 @@ class BiliAuthTest {
             store.close()
             host.close()
         }
+        val disconnected = scriptedClient { throw java.net.UnknownHostException() }
+        val offline = ReaderHost(context, NativeStorage(context, db), NativeHttp(disconnected))
+        try {
+            assertTrue(runCatching { offline.open("BV1mAam6tEL8") }.isFailure)
+        } finally {
+            offline.close()
+        }
     }
 
     @Test

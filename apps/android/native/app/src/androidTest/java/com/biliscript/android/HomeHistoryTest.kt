@@ -6,7 +6,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.HistoryItem
+import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.home.BiliCoverImageLoader
+import com.biliscript.mobile.reader.LocalRecord
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.Proxy
@@ -39,7 +41,7 @@ class HomeHistoryTest {
     private val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { chain ->
         val request = chain.request()
         val data = when (request.url.encodedPath) {
-            "/x/web-interface/view" -> """{"bvid":"$video","aid":42,"title":"演示","pic":"http://i0.hdslb.com/bfs/archive/demo.jpg","pages":[
+            "/x/web-interface/view" -> """{"bvid":"$video","aid":42,"title":"演示","pic":"http://i0.hdslb.com/bfs/archive/demo.jpg?private=fixture#image","pages":[
                 {"page":1,"cid":101,"part":"第一段"},{"page":2,"cid":102,"part":"第二段"}]}"""
             "/x/tag/archive/tags" -> "[]"
             "/x/frontend/finger/spi" -> """{"b_3":"fixture3","b_4":"fixture4"}"""
@@ -51,17 +53,6 @@ class HomeHistoryTest {
     @After
     fun dispose() {
         context.deleteDatabase(database)
-    }
-
-    private suspend fun inspect(script: String): String {
-        NativeStorage(context, database).use { storage ->
-            val runtime = CoreRuntime(context) { storage.bind(this) }
-            return try {
-                runtime.evaluate("(async () => { const s = biliscriptCore.storage; $script })()")
-            } finally {
-                runtime.close()
-            }
-        }
     }
 
     private suspend fun withReader(action: suspend ReaderHost.() -> Unit) {
@@ -99,21 +90,36 @@ class HomeHistoryTest {
     }
 
     @Test
+    fun clearingDerivedDataRemovesVisibleHistoryButKeepsSavedHighlights() = runBlocking {
+        withReader {
+            val store = ReaderStore(context, this, UiBootstrapPrefs(context))
+            try {
+                assertEquals(key, store.openVideo(video).getOrThrow().clipKey)
+                val mark = """[{"id":"h1","text":"第一句字幕","source":"subtitle","from":1}]"""
+                dispatch("saveHighlights", JSONArray().put(key).put(JSONArray(mark)))
+                assertEquals(1, store.refreshHistory("第一段").getOrThrow().size)
+                assertEquals(key, store.history.value.single().clipKey)
+                assertEquals(0L, store.clearDerivedCache().getOrThrow())
+                assertTrue(store.history.value.isEmpty())
+                assertEquals("h1", JSONArray(storage.history.loadHighlights(key)).getJSONObject(0).getString("id"))
+            } finally {
+                store.close()
+            }
+        }
+    }
+
+    @Test
     fun browsingDoesNotTouchCacheAndRemovingOnePartPreservesAssets() = runBlocking {
         withReader {
             open(video)
             open("https://www.bilibili.com/video/$video/?p=2")
+            storage.persist("user-asset", listOf(
+                LocalRecord("androidDraft:$key", "\"复盘\""),
+                LocalRecord("androidConversation:$key:1", """{"title":"追问"}""")
+            ))
+            storage.history.saveOverview(key, """{"summary":"摘要","chapters":[]}""")
         }
-        val metadata = "return JSON.stringify(await s.listCacheEntries());"
-        val before = inspect("""
-            await s.setMany("user-asset", {
-              "androidDraft:$key": "复盘",
-              "androidConversation:$key:1": { title: "追问" }
-            });
-            await s.writeCacheEntry("androidOverview:$key", { summary: "摘要", chapters: [] },
-              { family: "androidOverview:", clipKey: "$key" });
-            $metadata
-        """)
+        val before = NativeStorage(context, database).use { it.metadata() }
         withReader {
             assertEquals(0, JSONArray(dispatch("listHistory", JSONArray().put("复盘"))).length())
             val result = JSONArray(dispatch("listHistory", JSONArray().put("摘要")))
@@ -123,7 +129,7 @@ class HomeHistoryTest {
             assertTrue(first.getBoolean("hasOverview"))
             assertEquals("https://i0.hdslb.com/bfs/archive/demo.jpg", first.optString("coverUrl"))
         }
-        assertEquals(before, inspect(metadata))
+        NativeStorage(context, database).use { assertEquals(before, it.metadata()) }
         withReader {
             val restored = JSONObject(open(video).json).getJSONObject("snapshot")
             assertEquals("摘要", restored.getJSONObject("overview").getString("summary"))
@@ -135,8 +141,11 @@ class HomeHistoryTest {
             assertTrue(reopened.isNull("overview"))
             assertEquals(2, JSONArray(dispatch("listHistory", JSONArray())).length())
         }
-        assertEquals("复盘", inspect("""return await s.get("user-asset", "androidDraft:$key");"""))
-        assertEquals("追问", inspect("""return (await s.get("user-asset", "androidConversation:$key:1")).title;"""))
+        NativeStorage(context, database).use {
+            assertEquals("\"复盘\"", it.read("user-asset", "androidDraft:$key"))
+            val conversation = JSONObject(checkNotNull(it.read("user-asset", "androidConversation:$key:1")))
+            assertEquals("追问", conversation.getString("title"))
+        }
     }
 
     @Test

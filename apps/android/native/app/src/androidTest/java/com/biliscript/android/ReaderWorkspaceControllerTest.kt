@@ -455,6 +455,49 @@ class ReaderWorkspaceControllerTest {
     }
 
     @Test
+    fun reopeningCachedVideoWhenOnlyTheVideoSiteIsOfflineRequiresAnExplicitOverviewRequest(): Unit = runBlocking {
+        val database = "workspace-offline-${UUID.randomUUID()}.db"
+        val video = "BV1mAam6tEL8"
+        val requests = AtomicInteger()
+        val first = ReaderHost(context, NativeStorage(context, database), NativeHttp(PublicVideoServer().client))
+        try {
+            first.configureAi()
+            first.open(video)
+        } finally {
+            first.close()
+        }
+        val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            if (request.url.host != "service.test") throw java.net.UnknownHostException()
+            requests.incrementAndGet()
+            val data = sse("""{"summary":"手动生成"}""") + CHAT_DONE
+            request.reply(200, data.toByteArray(), "Content-Type", "text/event-stream")
+        }.build()
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        try {
+            assertTrue(store.refreshSettings().getOrThrow().autoGenerateOverview)
+            val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = video))
+            val restored = withTimeout(15_000) {
+                reader.state.first { it.aiProviderConfigured && it.effectiveSubtitles.isNotEmpty() }
+            }
+            assertTrue(checkNotNull(restored.matchedSnapshot).offline)
+            assertNull(restored.activeOverviewTask)
+            assertEquals(0, requests.get())
+            reader.requestOverviewGeneration()
+            val generated = withTimeout(15_000) { reader.state.first { it.effectiveOverview != null } }
+            assertEquals("手动生成", generated.effectiveOverview?.summary)
+            assertEquals(1, requests.get())
+        } finally {
+            scope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
     fun openingVideoKeepsAutoOverviewVisibleUntilResultArrives(): Unit = runBlocking {
         val requested = CompletableDeferred<Unit>()
         val pipe = okio.Pipe(4096)

@@ -200,7 +200,6 @@ class AsrTaskTest {
     private val server = AsrServer()
     private val database = "asr-${UUID.randomUUID()}.db"
     private val storage = NativeStorage(context, database)
-    private val observer = CoreRuntime(context, storage)
 
     private fun exercise(verify: suspend ReaderHost.() -> Unit) = runBlocking {
         val reader = ReaderHost(context, storage, NativeHttp(server.client))
@@ -208,7 +207,6 @@ class AsrTaskTest {
             reader.configureAsr()
             withTimeout(240_000) { reader.verify() }
         } finally {
-            observer.close()
             reader.close()
             disposeDatabase(database)
         }
@@ -322,8 +320,8 @@ class AsrTaskTest {
         val snapshot = JSONObject(checkNotNull(state.value).json).getJSONObject("snapshot")
         assertEquals(0, snapshot.getJSONArray("activeTasks").length())
         assertEquals(result.type != "asr-ready", snapshot.getBoolean("asrEligible"))
-        assertEquals("[]", observer.evaluate("JSON.stringify([...biliscriptCore.storage.getActiveClipKeys()])"))
-        assertEquals("[]", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-preview').then(JSON.stringify)"))
+        assertTrue(storage.serialized { storage.active().isEmpty() })
+        assertTrue(storage.metadata().none { it.family == "asr-preview" })
         assertFalse(context.cacheDir.list()!!.any { it.startsWith("biliscript-audio-") && it.endsWith(".m4s") })
         result to previews
     }
@@ -414,7 +412,7 @@ class AsrTaskTest {
         assertEquals(0.25, body.getJSONObject(0).getDouble("from"), 0.001)
         assertEquals(601.6, body.getJSONObject(body.length() - 1).getDouble("to"), 0.002)
         assertEquals(server.uploads.size, previews.last().getJSONArray("completedChunkIndices").length())
-        assertEquals("[]", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-chunk').then(JSON.stringify)"))
+        assertTrue(storage.metadata().none { it.family == "asr-chunk" })
     }
 
     @Test
@@ -487,7 +485,7 @@ class AsrTaskTest {
         val (event, _) = runTask("groq")
         assertEquals("asr-ready", event.type)
         assertEquals(1, server.uploads.size)
-        assertEquals("[]", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-chunk').then(JSON.stringify)"))
+        assertTrue(storage.metadata().none { it.family == "asr-chunk" })
     }
 
     @Test
@@ -524,8 +522,8 @@ class AsrTaskTest {
         assertEquals("asr-ready", terminal.type)
         assertEquals(0, JSONObject(checkNotNull(state.value).json).getJSONObject("snapshot").getJSONArray("activeTasks").length())
         assertTrue(JSONObject(loadSubtitles(CLIP)).getJSONArray("body").length() > 0)
-        assertEquals("1", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-preview').then(r => String(r.length))"))
-        assertEquals("1", observer.evaluate("biliscriptCore.storage.listCacheEntries('asr-chunk').then(r => String(r.length))"))
+        assertEquals(1, storage.metadata().count { it.family == "asr-preview" })
+        assertEquals(1, storage.metadata().count { it.family == "asr-chunk" })
     }
 
     @Test
@@ -540,15 +538,9 @@ class AsrTaskTest {
             val call = withTimeout(15_000) { server.paused.await() }
             val tasks = JSONObject(checkNotNull(state.value).json).getJSONObject("snapshot").getJSONArray("activeTasks")
             assertEquals(REQUEST, tasks.getJSONObject(0).getString("requestId"))
-            val retained = observer.evaluate("""
-                (async () => {
-                    const s = biliscriptCore.storage;
-                    await s.writeCacheEntry("asset", "kept", {family:"test", clipKey:"$CLIP"});
-                    await s.evictCacheToBudget(0);
-                    return await s.get("cache", "asset") ?? "evicted";
-                })()
-            """)
-            assertEquals("kept", retained)
+            storage.seedCache("asset", CLIP, "test", "\"kept\"", 1, 4)
+            storage.serialized { storage.evict(0) }
+            assertEquals("\"kept\"", storage.readCacheEntry("asset"))
             checkProgress()
             cancel("$CLIP-other", REQUEST)
             cancel(CLIP, "stale")
@@ -558,8 +550,8 @@ class AsrTaskTest {
         }
         assertEquals("cancelled", result.type)
         assertEquals(0, JSONObject(loadSubtitles(CLIP)).getJSONArray("body").length())
-        val bytes = observer.evaluate("biliscriptCore.storage.evictCacheToBudget(0).then(r => String(r.remainingBytes))")
-        assertEquals("0", bytes)
+        storage.serialized { storage.evict(0) }
+        assertEquals(0L, storage.getCacheTotalBytes())
     }
 
     @Test
@@ -622,13 +614,8 @@ class AsrTaskTest {
         server.requestsBeforePause.set(1)
         cancelDuring("api.groq.com") {
             val update = subscribe(CLIP).first { JSONObject(it.json).has("preview") }
-            val stored = JSONObject(observer.evaluate("""
-                (async () => {
-                    const s = biliscriptCore.storage;
-                    const [entry] = await s.listCacheEntries("asr-preview");
-                    return JSON.stringify(await s.get("cache", entry.key));
-                })()
-            """))
+            val preview = storage.metadata().single { it.family == "asr-preview" }
+            val stored = JSONObject(checkNotNull(storage.readCacheEntry(preview.key)))
             assertEquals(REQUEST, stored.getString("requestId"))
             val islands = stored.getJSONObject("preview").getJSONArray("islands").toString()
             assertEquals(islands, JSONObject(update.json).getJSONObject("preview").getJSONArray("islands").toString())
@@ -648,7 +635,7 @@ class AsrTaskTest {
         assertFalse(result.json.contains("test-only"))
         assertTrue(server.uploads.isNotEmpty())
         val key = "androidHistory:$CLIP"
-        assertEquals("""["$key"]""", observer.evaluate("biliscriptCore.storage.listKeys('cache').then(JSON.stringify)"))
+        assertEquals(listOf(key, "publicReading:https://www.bilibili.com/video/$VIDEO/"), storage.keys("cache"))
         val history = JSONObject(checkNotNull(storage.readCacheEntry(key)))
         assertEquals(3, history.length())
         assertEquals("https://www.bilibili.com/video/$VIDEO/", history.getString("input"))

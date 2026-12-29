@@ -159,6 +159,8 @@ internal class HttpNetwork(
         .build()
     private val cookies = AnonymousCookies { authCookies?.invoke().orEmpty() }
 
+    fun hasBiliSession() = authCookies?.invoke().orEmpty().isNotEmpty()
+
     internal suspend fun prepareRequest(options: JSONObject) {
         if (options.optString("credentials") != "include") return
         val url = options.optString("url").toHttpUrlOrNull() ?: return

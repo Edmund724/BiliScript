@@ -11,6 +11,8 @@ import com.biliscript.android.model.ChatTextAttachment
 import com.biliscript.android.ui.chat.ImageWebpCompressor
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -268,6 +270,34 @@ class ReaderGenerationsTest {
             assertEquals("思考", messages.getJSONObject(1).getString("thinking"))
             dispatch("deleteConversation", JSONArray().put("conv-1"))
             assertEquals("null", dispatch("loadConversation", JSONArray().put("conv-1")))
+        }
+    }
+
+    @Test
+    fun deletingConversationDuringStreamingKeepsLateAnswerOutOfStorageAndCurrentSnapshot() {
+        val requested = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val client = client { chain ->
+            requested.complete(Unit)
+            check(release.await(10, TimeUnit.SECONDS))
+            val data = sse("迟到回答") + CHAT_DONE
+            chain.request().reply(200, data.toByteArray(), "Content-Type", "text/event-stream")
+        }.build()
+        exercise(client) {
+            dispatch("saveConversation", JSONArray().put(compactionRecord(KEY, "第一次提问")))
+            coroutineScope {
+                val answer = async { next(chat(), "done") }
+                try {
+                    requested.await()
+                    dispatch("deleteConversation", JSONArray().put("conv-1"))
+                } finally {
+                    release.countDown()
+                }
+                answer.await()
+            }
+            assertEquals("null", dispatch("loadConversation", JSONArray().put("conv-1")))
+            assertEquals(null, checkNotNull(state.value?.snapshotModel).conversationId)
+            assertEquals("[]", dispatch("listConversations", JSONArray()))
         }
     }
 

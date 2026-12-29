@@ -418,6 +418,7 @@ internal class ReaderHost(
             val snapshot = JSONObject()
                 .put("clip", result.getJSONObject("clip"))
                 .put("asrEligible", result.getBoolean("asrEligible"))
+                .put("offline", result.opt("offline"))
                 .put("pages", result.optJSONArray("pages"))
                 .put("secondary", result.optJSONObject("secondary"))
                 .put("conversationId", history.latestConversation(clipKey))

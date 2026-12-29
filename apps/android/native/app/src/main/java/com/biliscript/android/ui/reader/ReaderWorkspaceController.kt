@@ -1380,8 +1380,8 @@ internal class ReaderWorkspaceController(
         val subtitles = effectiveSubtitles(current)
         val overview = effectiveOverview(current)
 
-        // Auto-generate structured chapter overview once per clipKey when enabled & AI provider is ready.
-        if (!session.skipAutoOverview && settings.autoGenerateOverview &&
+        // 视频站点不可达时模型服务仍可能在线，离线重开只允许用户手动请求概览。
+        if (!current.offline && !session.skipAutoOverview && settings.autoGenerateOverview &&
             aiProviderConfigured == true &&
             overview == null &&
             taskLedger.activeTasks.none { it.taskKind == TaskKind.Overview || it.subtitleKind != null } &&

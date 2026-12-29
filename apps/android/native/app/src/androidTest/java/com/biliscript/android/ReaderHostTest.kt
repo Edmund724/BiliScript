@@ -1,10 +1,13 @@
 package com.biliscript.android
 
+import android.os.Process
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.mobile.core.ReadingInput
 import java.io.IOException
 import java.net.Proxy
+import java.net.UnknownHostException
 import java.security.KeyStore
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -35,6 +38,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -210,39 +214,83 @@ class ReaderHostTest {
         }
     }
 
+    private suspend fun saveReader(database: String) = coroutineScope {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val first = ReaderHost(context, NativeStorage(context, database), NativeHttp(server.client))
+        try {
+            val preferences = JSONObject("""{"readerTheme":"dark","readerPalette":"editorial","onboarded":true,"readerBilingualTargetLang":"ja"}""")
+            first.dispatch("saveSettings", JSONArray().put(preferences))
+            val opened = JSONObject(first.dispatch("open", JSONArray().put(VIDEO)))
+            val snapshot = opened.getJSONObject("snapshot")
+            assertEquals("zh-CN", snapshot.getJSONObject("clip").getString("selectedSubtitleLang"))
+            assertEquals("第二段", snapshot.getJSONArray("pages").getJSONObject(1).getString("title"))
+            val highlights = JSONArray().put(
+                JSONObject().put("id", "hl-1").put("text", "公开字幕").put("from", 0).put("source", "subtitle").put("createdAt", 1)
+            )
+            first.dispatch("saveHighlights", JSONArray().put(PRIMARY_KEY).put(highlights))
+            val task = JSONObject().put("kind", "translation").put("targetLanguage", "ja")
+                .put("clipKey", PRIMARY_KEY).put("trackId", "11").put("requestId", "read-1")
+            val events = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeout(10_000) { first.events.take(2).toList() }
+            }
+            first.dispatch("startTask", JSONArray().put(task))
+            val (delta, ready) = events.await()
+            assertEquals("translation-delta", delta.type)
+            assertEquals("translation-ready", ready.type)
+            assertEquals("公開字幕", JSONObject(delta.json).getJSONArray("items").getJSONObject(0).getString("content"))
+            assertTrue(first.dispatch("cacheBytes", JSONArray()).toLong() > 0)
+            first.dispatch("saveConversation", JSONArray().put(compactionRecord(PRIMARY_KEY, Process.myPid().toString())))
+            first.storage.history.saveOverview(PRIMARY_KEY, """{"summary":"离线概览","chapters":[]}""")
+        } finally {
+            first.close()
+        }
+    }
+
+    private suspend fun verifyOfflineReader(database: String, restarted: Boolean) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val disconnected = OkHttpClient.Builder().addInterceptor { throw UnknownHostException() }.build()
+        val offline = ReaderHost(context, NativeStorage(context, database), NativeHttp(disconnected))
+        try {
+            val row = JSONArray(offline.dispatch("listHistory", JSONArray())).getJSONObject(0)
+            val target = offline.resolveReadingInput(row.getString("input")) as ReadingInput.Video
+            val snapshot = offline.open(target.input).snapshot()
+            val clip = snapshot.getJSONObject("clip")
+            assertEquals("公开字幕", clip.getJSONArray("subtitleBody").getJSONObject(0).getString("content"))
+            assertEquals("公開字幕", snapshot.getJSONObject("secondary").getJSONArray("body").getJSONObject(0).getString("content"))
+            assertEquals("离线概览", snapshot.getJSONObject("overview").getString("summary"))
+            assertEquals("hl-1", snapshot.getJSONArray("highlights").getJSONObject(0).getString("id"))
+            assertEquals("conv-1", snapshot.getString("conversationId"))
+            val saved = JSONObject(offline.dispatch("loadConversation", JSONArray().put("conv-1")))
+            val originalPid = saved.getJSONArray("messages").getJSONObject(0).getString("content").toInt()
+            assertEquals(restarted, originalPid != Process.myPid())
+            val settings = JSONObject(offline.dispatch("getSettings", JSONArray()))
+            assertEquals("dark", settings.getString("readerTheme"))
+            assertEquals("ja", settings.getString("readerBilingualTargetLang"))
+            assertTrue(snapshot.getBoolean("offline"))
+            assertFalse(snapshot.getBoolean("asrEligible"))
+            assertFalse(context.getDatabasePath(database).readBytes().decodeToString().contains("private=fixture"))
+            assertTrue(runCatching { offline.open(row.getString("input") + "?p=2") }.isFailure)
+        } finally {
+            offline.close()
+        }
+    }
+
+    private fun removeReader(database: String) {
+        InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(database)
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            deleteEntry(database)
+        }
+    }
+
     @Test
     fun reopeningRestoresPreferencesAndTranslationsUntilCacheIsCleared() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val database = "reader-${UUID.randomUUID()}.db"
-        fun create() = ReaderHost(context, NativeStorage(context, database), NativeHttp(server.client))
         try {
-            val first = create()
-            try {
-                val preferences = JSONObject("""{"readerTheme":"dark","readerPalette":"editorial","onboarded":true,"readerBilingualTargetLang":"ja"}""")
-                first.dispatch("saveSettings", JSONArray().put(preferences))
-                val opened = JSONObject(first.dispatch("open", JSONArray().put(VIDEO)))
-                val snapshot = opened.getJSONObject("snapshot")
-                assertEquals("zh-CN", snapshot.getJSONObject("clip").getString("selectedSubtitleLang"))
-                assertEquals("第二段", snapshot.getJSONArray("pages").getJSONObject(1).getString("title"))
-                val highlights = JSONArray().put(
-                    JSONObject().put("id", "hl-1").put("text", "公开字幕").put("from", 0).put("source", "subtitle").put("createdAt", 1)
-                )
-                first.dispatch("saveHighlights", JSONArray().put(PRIMARY_KEY).put(highlights))
-                val task = JSONObject().put("kind", "translation").put("targetLanguage", "ja")
-                    .put("clipKey", PRIMARY_KEY).put("trackId", "11").put("requestId", "read-1")
-                val events = async(start = CoroutineStart.UNDISPATCHED) {
-                    withTimeout(10_000) { first.events.take(2).toList() }
-                }
-                first.dispatch("startTask", JSONArray().put(task))
-                val (delta, ready) = events.await()
-                assertEquals("translation-delta", delta.type)
-                assertEquals("translation-ready", ready.type)
-                assertEquals("公開字幕", JSONObject(delta.json).getJSONArray("items").getJSONObject(0).getString("content"))
-                assertTrue(first.dispatch("cacheBytes", JSONArray()).toLong() > 0)
-            } finally {
-                first.close()
-            }
-            val next = create()
+            saveReader(database)
+            verifyOfflineReader(database, restarted = false)
+            val next = ReaderHost(context, NativeStorage(context, database), NativeHttp(server.client))
             try {
                 val restored = next.open(VIDEO).snapshot().getJSONObject("secondary")
                 assertEquals("ja", restored.getString("language"))
@@ -264,11 +312,31 @@ class ReaderHostTest {
                 next.close()
             }
         } finally {
-            context.deleteDatabase(database)
-            KeyStore.getInstance("AndroidKeyStore").apply {
-                load(null)
-                deleteEntry(database)
+            removeReader(database)
+        }
+    }
+
+    @Test
+    fun offlineReaderProcessProbe() = runBlocking {
+        val args = InstrumentationRegistry.getArguments()
+        val stage = args.getString("readerProcess")
+        assumeTrue(stage != null)
+        runReaderProbe("reader-probe-${UUID.fromString(args.getString("probeId"))}.db", requireNotNull(stage))
+    }
+
+    private suspend fun runReaderProbe(database: String, stage: String) {
+        require(stage in setOf("save", "restore"))
+        if (stage == "save") check(!InstrumentationRegistry.getInstrumentation().targetContext.getDatabasePath(database).exists())
+        var saved = false
+        try {
+            if (stage == "save") {
+                saveReader(database)
+                saved = true
+            } else {
+                verifyOfflineReader(database, restarted = true)
             }
+        } finally {
+            if (!saved) removeReader(database)
         }
     }
 

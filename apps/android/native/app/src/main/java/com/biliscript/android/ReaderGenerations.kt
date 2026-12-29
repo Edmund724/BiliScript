@@ -251,13 +251,14 @@ internal class ReaderGenerations(
                     }
                 } else task.result(terminal)
                 if (task.kind == "chat") {
-                    val canCompact = finish(JSONArray()
+                    val saved = finish(JSONArray()
                         .put(task.key)
                         .put(task.kind)
                         .put(result)
                         .put(task.input.opt("transcriptMode"))
-                        .put(task.input.opt("danmakuDigest"))) == "true"
-                    if (lifetime.isActive && canCompact && terminal.optJSONObject("event")?.optBoolean("checkHistory") == true) {
+                        .put(task.input.opt("danmakuDigest")))
+                    if (saved == "null") return@withLock
+                    if (lifetime.isActive && saved == "true" && terminal.optJSONObject("event")?.optBoolean("checkHistory") == true) {
                         compactions.schedule(task.input, manual = false)
                     }
                 }

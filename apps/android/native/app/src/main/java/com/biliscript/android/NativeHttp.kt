@@ -154,6 +154,7 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
 
     companion object {
         fun bind(js: QuickJs, current: () -> NativeHttp) {
+            js.function("__httpHasBiliSession") { current().network.hasBiliSession() }
             js.function("__httpTakeLocalFailure") { current().localConnectionFailed.getAndSet(false) }
             js.function("__httpLocalNotice") { args -> localNetworkNotice(args.single() as String) }
             js.function("__httpReserve") { current().reserve() }

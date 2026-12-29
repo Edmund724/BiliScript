@@ -282,6 +282,7 @@ internal data class ReaderSnapshotModel(
     val clipKey: String,
     val clip: VideoClip,
     val asrEligible: Boolean = false,
+    val offline: Boolean = false,
     val pages: List<VideoPageItem> = emptyList(),
     val secondaryBody: List<SubtitleCue> = emptyList(),
     val secondaryLang: String? = null,
@@ -307,6 +308,7 @@ internal data class ReaderSnapshotModel(
                 clipKey = clipKey,
                 clip = unchanged("clip")?.clip ?: VideoClip.fromJson(clipKey, clipJson),
                 asrEligible = snapshot.optBooleanOrDefault("asrEligible", false),
+                offline = snapshot.optBooleanOrDefault("offline", false),
                 pages = unchanged("pages")?.pages ?: readVideoPages(snapshot.optJSONArray("pages")),
                 secondaryBody = unchanged("secondary")?.secondaryBody
                     ?: SubtitleCue.listFromJsonArray(secondary?.optJSONArray("body")),
