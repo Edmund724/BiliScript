@@ -1,0 +1,273 @@
+#Requires -Version 7.2
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+if (!$IsWindows -or $args.Count) { throw '请在 Windows 仓库根目录运行 pnpm test:harmony，无需参数。' }
+
+$settings = Join-Path $PSScriptRoot 'local.properties'
+if (!(Test-Path -LiteralPath $settings)) { throw '请按 apps/harmony/README.md 创建 local.properties，指定本地工具链和模拟器目录。' }
+$config = ConvertFrom-StringData (Get-Content -LiteralPath $settings -Raw).Replace('\', '/')
+function Get-LocalPath([string]$key) {
+    $value = $config[$key]
+    if (!$value -or ![IO.Path]::IsPathFullyQualified($value)) { throw "请在 $settings 中填写 $key 的绝对路径。" }
+    return (Get-Item -LiteralPath $value).FullName
+}
+
+$root = Get-LocalPath 'harmony.home'
+$env:DEVECO_SDK_HOME = Get-LocalPath 'sdk.dir'
+$env:JAVA_HOME = Get-LocalPath 'java.home'
+$env:GRADLE_USER_HOME = Get-LocalPath 'gradle.user.home'
+$env:KONAN_DATA_DIR = Get-LocalPath 'konan.data.dir'
+$kit = Split-Path $env:DEVECO_SDK_HOME
+$emulator = (Get-Item -LiteralPath "$kit\emulator\Emulator.exe").FullName
+$tools = "$env:DEVECO_SDK_HOME\default\openharmony\toolchains"
+$hdc = (Get-Item -LiteralPath "$tools\hdc.exe").FullName
+$env:DEVECO_NODE_HOME = Split-Path (Get-Command node.exe).Source
+$env:PATH = "$kit\bin;$tools;$env:JAVA_HOME\bin;$env:PATH"
+$env:HVIGOR_USER_HOME = "$root\cache\hvigor"
+$env:NODE_COMPILE_CACHE = "$root\cache\node"
+$env:NPM_CONFIG_CACHE = "$root\cache\package-cache"
+$env:HOME = $env:USERPROFILE = "$root\profile"
+$env:APPDATA = "$env:HOME\AppData\Roaming"
+$env:LOCALAPPDATA = "$env:HOME\AppData\Local"
+$env:TEMP = $env:TMP = $env:TMPDIR = "$root\tmp"
+$null = [IO.Directory]::CreateDirectory($env:TEMP)
+$null = [IO.Directory]::CreateDirectory($env:HOME)
+
+$name = 'BiliScript_API26'
+$instances = "$root\emulator\instances"
+$images = "$root\emulator\images"
+$port = 15626
+$target = "127.0.0.1:$port"
+$server = '127.0.0.1:8710'
+$ability = (Get-Content -Raw -LiteralPath "$PSScriptRoot\arkui\entry\src\main\module.json5" | ConvertFrom-Json).module.mainElement
+$run = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+$reports = "$PSScriptRoot\build\reports\emulator\$run-$PID"
+
+function Wait-Ready([string]$step, [int]$seconds, [scriptblock]$check) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $value = & $check
+        if ($value) { return $value }
+        if ($device -and $device.WaitForExit(300)) { throw "$step 时模拟器已退出。" }
+    } while ($timer.Elapsed.TotalSeconds -lt $seconds)
+    throw "$step 超时，请检查 $reports。"
+}
+
+function Invoke-Hdc([string[]]$command, [int]$timeout = 15) {
+    $info = [Diagnostics.ProcessStartInfo]::new($hdc)
+    $info.CreateNoWindow = $true
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = [Text.Encoding]::UTF8
+    foreach ($arg in @('-p', '-s', $server) + $command) { $info.ArgumentList.Add($arg) }
+    $child = [Diagnostics.Process]::Start($info)
+    try {
+        $out = $child.StandardOutput.ReadToEndAsync()
+        $err = $child.StandardError.ReadToEndAsync()
+        if (!$child.WaitForExit($timeout * 1000)) {
+            $child.Kill()
+            throw "HDC $($command[0]) 超时。"
+        }
+        $result = ($out.Result + $err.Result).Trim()
+        if ($child.ExitCode -or $result -match '^\[Fail\]') { throw "HDC 命令失败。$result" }
+        return $result
+    } finally { $child.Dispose() }
+}
+
+function Invoke-DeviceShell([string]$line) {
+    Invoke-Hdc @('-t', $target, 'shell', $line)
+}
+
+function Get-Listener([int]$number) {
+    $ids = @(Get-NetTCPConnection -LocalPort $number -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty OwningProcess -Unique)
+    if ($ids.Count -gt 1) { throw "端口 $number 有多个监听进程，请先核实占用。" }
+    return $ids[0]
+}
+
+function Assert-Instance([switch]$Stopping) {
+    $process = Get-CimInstance Win32_Process -Filter "ProcessId=$($device.Id)"
+    $line = "$($process.CommandLine)".Replace('"', '') + ' '
+    $owner = Get-Listener $port
+    if ($device.HasExited -or (($owner -or !$Stopping) -and $owner -ne $device.Id) -or $process.ExecutablePath -ne $emulator -or
+        !$line.Contains("-start $name ") -or !$line.Contains("-instancePath $instances ") -or !$line.Contains("-hdcPort $port ")) {
+        throw "端口 $port 未指向指定的 $name，停止操作。"
+    }
+}
+
+function Build-Sample {
+    Write-Host '[harmony] 构建未签名 HAP，检查 ARM64 与 x86_64。'
+    $env:JAVA_TOOL_OPTIONS = '-Dfile.encoding=UTF-8 -Dsun.stdout.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8 -Djava.io.tmpdir="' + $env:TEMP + '" -Duser.home="' + $env:HOME + '"'
+    & "$PSScriptRoot\gradlew.bat" -p $PSScriptRoot --no-daemon --console=plain --max-workers=3 '-Pkotlin.compiler.execution.strategy=in-process' assembleUnsignedHap 2>&1 |
+        Where-Object { $_ -notmatch 'Picked up .*OPTIONS' } | Set-Content -LiteralPath "$reports\build.log"
+    $env:JAVA_TOOL_OPTIONS = $null
+    if ($LASTEXITCODE) { throw "构建失败，请检查 $reports\build.log。" }
+    $build = Get-Content -Raw -LiteralPath "$PSScriptRoot\build\reports\unsigned-hap.json" | ConvertFrom-Json
+    if (!$build.sha256 -or (Get-FileHash -LiteralPath $build.hap).Hash -ne $build.sha256) { throw '实际 HAP 与本次构建输出不一致。' }
+    return $build
+}
+
+function Invoke-Replay([int]$rounds) {
+    Assert-Instance
+    $stop = Invoke-DeviceShell "aa force-stop $bundle"
+    if ($stop -notmatch 'force stop process successfully') { throw "停止样本失败。$stop" }
+    $null = Wait-Ready '等待样本停止' 15 { !(Invoke-DeviceShell "pidof $bundle") }
+    $since = [long](Invoke-DeviceShell 'date +%s%3N')
+    if ($since -le 0) { throw '无法获取模拟器时间，停止采集以免误读之前的回放。' }
+    $start = "aa start -b $bundle -a $ability"
+    if ($rounds -ne 2) { $start += " --pi rounds $rounds" }
+    $reply = Invoke-DeviceShell $start
+    if ($reply -notmatch 'start ability successfully') { throw "启动样本失败。$reply" }
+    $appPid = Wait-Ready '获取新进程号' 15 { Invoke-DeviceShell "pidof $bundle" }
+    if ($appPid -notmatch '^\d+$') { throw '未能唯一确定样本进程。' }
+    $log = "$reports\$rounds.log"
+    $null = Wait-Ready "等待 JSVM $rounds 轮回放" 120 {
+        $raw = Invoke-DeviceShell "hilog -x -P $appPid -T BiliScript -v epoch"
+        $lines = @($raw -split '\r*\n' | Where-Object {
+            $_ -match "^(\d+)\.(\d{3})\s+$appPid\s+\d+ . A00000/BiliScript: JSVM " -and
+                [long]($Matches[1] + $Matches[2]) -ge $since
+        })
+        $lines | Set-Content -LiteralPath $log
+        if ($lines -match 'JSVM (end |failed |round=\d+ failed:)') { return $true }
+        if ((Invoke-DeviceShell "pidof $bundle") -ne $appPid) { throw "回放中途退出，请检查 $log。" }
+    }
+    $json = & node "$PSScriptRoot\verify-replay.mjs" $build.hap $log "Windows 本地模拟器 $name"
+    if ($LASTEXITCODE) { throw "JSVM 校验失败，请检查 $log。" }
+    $result = $json | ConvertFrom-Json
+    if ($result.rounds -ne $rounds -or $result.api -ne 26 -or $result.abi -ne 'x86_64' -or $result.sha256 -ne $build.sha256) {
+        throw "轮次、系统、架构或包哈希与本次请求不一致，请检查 $log。"
+    }
+    $json | Set-Content -LiteralPath "$reports\$rounds.json"
+    Write-Host "[harmony] JSVM $rounds 轮通过，batch=$($result.batch)。"
+    return $result
+}
+
+function Get-ReaderLabels($node, $inside = $false) {
+    $attributes = $node.attributes
+    if ($attributes.bundleName) { $inside = $attributes.bundleName -eq $bundle }
+    if ($inside -and $attributes.visible -eq 'true' -and $attributes.text -in $expected) {
+        $attributes.text
+    }
+    foreach ($child in $node.children) { Get-ReaderLabels $child $inside }
+}
+
+function Save-Reader {
+    $file = "/data/local/tmp/biliscript-$run-$PID"
+    $expected = @('69 段', '字幕', '摘录', '英文')
+    try {
+        $visible = Wait-Ready '检查阅读器字幕及操作栏' 25 {
+            $null = Invoke-DeviceShell "uitest dumpLayout -p $file.json"
+            $layout = Invoke-DeviceShell "cat $file.json" | ConvertFrom-Json -AsHashtable
+            $labels = @(Get-ReaderLabels $layout | Sort-Object -Unique)
+            if ($labels.Count -eq $expected.Count) { return $labels }
+        }
+        $snapshot = Invoke-DeviceShell "snapshot_display -f $file.jpeg"
+        if ($snapshot -notmatch 'success: snapshot display') { throw '阅读器截图失败。' }
+        $null = Invoke-Hdc @('-t', $target, 'file', 'recv', "$file.jpeg", "$reports\reader.jpeg")
+        if (!(Get-Item -LiteralPath "$reports\reader.jpeg").Length) { throw '阅读器截图为空。' }
+        Write-Host "[harmony] 已核对阅读器的 $($visible -join '、')，截图已保存。"
+        return @{ visible = $visible; screenshot = 'reader.jpeg' }
+    } finally {
+        $null = Invoke-DeviceShell "rm -f $file.json $file.jpeg"
+    }
+}
+
+function Invoke-Acceptance {
+    $null = New-Item -ItemType Directory -Path $reports
+    Write-Host "[harmony] 报告目录 $reports"
+    $info = & $emulator -list -details -instancePath $instances | ConvertFrom-Json | Where-Object name -eq $name
+    if ($LASTEXITCODE -or $info.'os.apiVersion' -notlike '26.*' -or $info.'hw.cpu.arch' -ne 'x86_64' -or
+        $info.imageRoot -ne $images -or [IO.Path]::GetFullPath($info.instancePath) -ne "$instances\$name") {
+        throw "请按 apps/harmony/README.md 检查 $name、镜像和实例目录。"
+    }
+    $device = $null
+    $owner = Get-Listener $port
+    if ($owner) {
+        $device = Get-Process -Id $owner
+        Assert-Instance
+        Write-Host "[harmony] 复用已启动的 $name。"
+    } elseif ($info.isRunning -ne 'false') { throw "$name 已启动，但端口与 $target 不符。" }
+
+    $revision = git -C $PSScriptRoot rev-parse HEAD
+    $dirty = [bool](git -C $PSScriptRoot status --porcelain)
+    $build = Build-Sample
+    $bundle = $build.bundleName
+    $started = $hdcProcess = $null
+    try {
+        $hdcOwner = Get-Listener 8710
+        if ($hdcOwner -and (Get-Process -Id $hdcOwner).Path -ne $hdc) { throw '端口 8710 已被其他程序占用，请先核实 HDC 服务。' }
+        if (!$hdcOwner) {
+            $hdcProcess = Start-Process -FilePath $hdc -ArgumentList '-m', '-s', $server -WindowStyle Hidden -PassThru
+            $null = Wait-Ready '启动 HDC' 15 { (Get-Listener 8710) -eq $hdcProcess.Id }
+        }
+        if (!$device) {
+            if (Get-Listener $port) { throw "端口 $port 已被占用。" }
+            Write-Host "[harmony] 无窗口启动 $name。"
+            $params = @('-start', $name, '-instancePath', ('"' + $instances + '"'), '-imageRoot', ('"' + $images + '"'),
+                '-hdcPort', $port, '-bootMode', 'coldboot', '-noWindow')
+            $started = $device = Start-Process -FilePath $emulator -WorkingDirectory (Split-Path $emulator) -ArgumentList $params -WindowStyle Hidden -PassThru
+            $null = Wait-Ready '等待模拟器端口' 90 { (Get-Listener $port) -eq $device.Id }
+        }
+        Assert-Instance
+        $null = Wait-Ready '连接指定模拟器' 120 {
+            if (((Invoke-Hdc @('list', 'targets')) -split '\r*\n') -contains $target) { return $true }
+            $null = Invoke-Hdc @('tconn', $target)
+        }
+        $null = Wait-Ready '等待系统启动' 150 { (Invoke-DeviceShell 'param get bootevent.boot.completed') -eq 'true' }
+        $api = Invoke-DeviceShell 'param get const.ohos.apiversion'
+        $arch = Invoke-DeviceShell 'uname -m'
+        $version = Invoke-DeviceShell 'param get const.product.software.version'
+        if ($api -ne '26' -or $arch -ne 'x86_64' -or $version -notlike "emulator $($info.'os.softwareVersion')*") {
+            throw "设备与 API 26 x86_64 镜像不符，取消安装。"
+        }
+        Assert-Instance
+        Write-Host "[harmony] $version API $api $arch，安装 $bundle。"
+        $install = Invoke-Hdc @('-t', $target, 'install', '-r', $build.hap) 120
+        if ($install -notmatch 'install bundle successfully') { throw "安装失败。$install" }
+        $results = foreach ($count in 2, 10, 50) { Invoke-Replay $count }
+        $reader = Save-Reader
+    } finally {
+        try {
+            if ($started -and !$started.HasExited) {
+                Assert-Instance -Stopping
+                & $emulator -stop $name -instancePath $instances
+                if ($LASTEXITCODE -or !$started.WaitForExit(30000)) { throw "请检查本轮模拟器进程 $($started.Id) 是否退出。" }
+            }
+        } finally {
+            if ($hdcProcess -and !$hdcProcess.HasExited -and (Get-Listener 8710) -eq $hdcProcess.Id) {
+                if ((Invoke-Hdc @('list', 'targets')) -eq '[Empty]') {
+                    $null = Invoke-Hdc @('kill')
+                    if (!$hdcProcess.WaitForExit(10000)) { throw '本轮 HDC 服务未退出。' }
+                } else { Write-Warning 'HDC 仍有连接，保留服务。' }
+            }
+        }
+    }
+    [ordered]@{
+        revision = $revision
+        dirty = $dirty
+        system = $version
+        build = $build | Select-Object bundleName, sha256, compileSdk, minAPIVersion, cpf
+        reader = $reader
+        replay = $results
+    } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$reports\summary.json"
+    Write-Host "[harmony] 验收通过。$reports\summary.json"
+}
+
+$encoding = [Console]::OutputEncoding
+$lock = [Threading.Mutex]::new($false, "Local\BiliScript-$name")
+try {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    try {
+        if (!$lock.WaitOne(0)) {
+            Write-Host "[harmony] $name 正在验收，排队等待。"
+            $null = $lock.WaitOne()
+        }
+    } catch [Threading.AbandonedMutexException] { Write-Warning '上次任务意外退出，重新核对实例归属。' }
+    try { Invoke-Acceptance } finally { $lock.ReleaseMutex() }
+} catch {
+    [Console]::Error.WriteLine("[harmony] $($_.Exception.Message)")
+    exit 1
+} finally {
+    $lock.Dispose()
+    [Console]::OutputEncoding = $encoding
+}

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempDisposableSync, readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 
@@ -67,8 +67,14 @@ function check(hap) {
     ], { env, stdio: "inherit" });
   }
   const sha256 = createHash("sha256").update(readFileSync(hap)).digest("hex");
-  console.log(JSON.stringify({ hap, bundleName, sha256, minAPIVersion: app.minAPIVersion, targetAPIVersion: app.targetAPIVersion,
-    compileSdk: app.compileSdkVersion, cpf: version }));
+  return { hap, bundleName, sha256, minAPIVersion: app.minAPIVersion, targetAPIVersion: app.targetAPIVersion,
+    compileSdk: app.compileSdkVersion, cpf: version };
 }
 
-check(process.argv[3] ? resolve(process.argv[3]) : assemble());
+const report = JSON.stringify(check(process.argv[3] ? resolve(process.argv[3]) : assemble()));
+if (!process.argv[3]) {
+  const reports = join(import.meta.dirname, "build/reports");
+  mkdirSync(reports, { recursive: true });
+  writeFileSync(join(reports, "unsigned-hap.json"), report + "\n");
+}
+console.log(report);

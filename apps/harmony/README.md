@@ -37,21 +37,50 @@ pnpm install --frozen-lockfile
 
 ## 本地模拟器
 
-Windows x64 可直接使用[命令行模拟器](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/ide-emulator-command-line/)。镜像和实例目录可分别指定。首次使用先查手机镜像列表，下载使用 `SoftWareVersion`，创建使用同一行的 `osVersion`。以下示例使用 API 26.0.1，首次下载和启动按提示确认许可。
+在 Windows x64 上完成下方首次配置后，在仓库根目录运行
 
 ```powershell
+pnpm test:harmony
+```
+
+[验收脚本](test-emulator.ps1)使用 PowerShell 7.2 及以上版本，按 `BiliScript_API26` 排队。它执行 `assembleUnsignedHap`，检查包内两个 ABI，复用或无窗口启动指定实例。脚本核对模拟器进程、实例路径、HDC 端口、镜像版本、API 和架构后覆盖安装样本。端口被其他程序占用时停止。脚本只关闭自己启动的实例和空闲 HDC 服务。
+
+每组回放前停止应用，分别冷启动默认 2 轮、10 轮、50 轮。按设备时间、新进程号和日志标签提取本次记录，调用 [verify-replay.mjs](verify-replay.mjs) 比对 HAP 指纹、会话与资源计数。最后核对应用窗口中可见的「69 段」「字幕」「摘录」「英文」并截图。验收失败返回非零退出码。
+
+每次运行在 `apps/harmony/build/reports/emulator/` 下新建独立目录，保留构建记录、各组 HiLog 和 JSON、阅读器截图，全部通过后写出 `summary.json`。对外同步仅摘录脱敏数据。本地 x86_64 与 ARM64 真机分开记录。
+
+### 首次配置
+
+按上文准备 JDK、SDK 和项目依赖。在 `apps/harmony/local.properties` 中填写本机已有的目录，路径使用正斜杠。此文件不提交。示例将模拟器、镜像和工具缓存保留在 D 盘。
+
+```properties
+harmony.home=D:/HarmonyOS
+sdk.dir=D:/HarmonyOS/26.0.1.450/command-line-tools/sdk
+java.home=D:/Android/jdk
+gradle.user.home=D:/HarmonyOS/cache/gradle
+konan.data.dir=D:/HarmonyOS/cache/konan
+```
+
+使用工具包内的[命令行模拟器](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/ide-emulator-command-line/)。首次使用先查手机镜像列表，下载使用 `SoftWareVersion`，创建使用同一行的 `osVersion`。以下示例使用 API 26.0.1，首次下载和启动按提示确认许可。
+
+```powershell
+$emulator = 'D:\HarmonyOS\26.0.1.450\command-line-tools\emulator\Emulator.exe'
 $images = 'D:\HarmonyOS\emulator\images'
 $instances = 'D:\HarmonyOS\emulator\instances'
-Emulator -imageList -deviceType phone
-Emulator -install -deviceType phone -osVersion 7.0.0.130 -imageRoot $images
-Emulator -create BiliScript_API26 -deviceType phone -osVersion 'HarmonyOS 7.0.0(26.0.1)' -imageRoot $images -instancePath $instances -hotBoot false
+& $emulator -imageList -deviceType phone
+& $emulator -install -deviceType phone -osVersion 7.0.0.130 -imageRoot $images
+& $emulator -create BiliScript_API26 -deviceType phone -osVersion 'HarmonyOS 7.0.0(26.0.1)' -imageRoot $images -instancePath $instances -hotBoot false
 ```
 
-每次使用前用 `Emulator -list -instancePath $instances` 核对实例。选择空闲端口启动，在另一终端连接该实例并核对 API，然后安装本次生成的未签名 HAP。需要窗口时去掉 `-noWindow`。
+### 手动调试
+
+需要观察界面时先在一个终端启动带窗口的实例，再在另一个终端运行一键验收。手动启动的实例由使用者关闭。
 
 ```powershell
-Emulator -start BiliScript_API26 -instancePath $instances -imageRoot $images -hdcPort 15626 -noWindow
+& $emulator -start BiliScript_API26 -instancePath $instances -imageRoot $images -hdcPort 15626
 ```
+
+需要单独排查安装和启动时，先核对实例和端口归属，再用同一工具包的 HDC 操作。
 
 ```powershell
 $target = '127.0.0.1:15626'
@@ -62,7 +91,7 @@ hdc -t $target install -r $hap
 hdc -t $target shell aa start -b com.biliscript.sample -a EntryAbility
 ```
 
-按下文依次验收 2、10、50 轮。本机 HDC 命令均带 `-t $target`。每次冷启动后用 `hdc -t $target shell pidof com.biliscript.sample` 获取新进程号，看到 `JSVM end` 或 `JSVM failed` 后用 `hdc -t $target shell hilog -x -P <进程号> -T BiliScript` 单独导出该次日志，传给 `verify-replay.mjs` 的包为 `$hap`。确认实例由本轮独占后，使用 `Emulator -stop BiliScript_API26 -instancePath $instances` 关机。模拟器的 x86_64 结果和 ARM64 真机结果分别记录。
+每次冷启动后用 `hdc -t $target shell pidof com.biliscript.sample` 获取新进程号，看到 `JSVM end` 或 `JSVM failed` 后用 `hdc -t $target shell hilog -x -P <进程号> -T BiliScript` 单独导出该次日志，传给 `verify-replay.mjs` 的包为 `$hap`。确认实例由本轮独占后，使用 `& $emulator -stop BiliScript_API26 -instancePath $instances` 关机。
 
 ## 云端验收
 
