@@ -1,0 +1,10 @@
+pluginManagement {
+    repositories { mavenCentral() }
+}
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        google { content { includeGroupByRegex 'androidx[.].*' } }
+    }
+}
+rootProject.name = 'BiliScriptMobilePreview'

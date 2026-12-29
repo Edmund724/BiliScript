@@ -302,7 +302,7 @@ class GeneralChatTest {
             sessions.refresh("")
             coroutineContext.job.children.toList().joinAll()
             assertEquals(21, sessions.history.size)
-            val device = TaskActivityTest.Device()
+            val device = TaskDevice()
             device.enable()
             device.deliver(TaskTarget(TaskKind.GENERAL_CHAT, "chat-0"))
             val keep = device.deliver(TaskTarget(TaskKind.GENERAL_CHAT, "chat-20"))
@@ -412,7 +412,7 @@ class GeneralChatTest {
         withTimeout(30_000) {
             val pause = Pause(1)
             withEngine(Replay(::asset, nextFrame = pause::read)) { reader ->
-                val device = TaskActivityTest.Device()
+                val device = TaskDevice()
                 device.enable()
                 reader.taskHost = device.host
                 val sessions = GeneralConversations(reader, this) { 10L }
@@ -454,7 +454,7 @@ class GeneralChatTest {
         withTimeout(30_000) {
             val pause = Pause(1)
             withEngine(Replay(::asset, nextFrame = pause::read)) { reader ->
-                val device = TaskActivityTest.Device()
+                val device = TaskDevice()
                 device.enable()
                 reader.taskHost = device.host
                 val chat = GeneralConversations(reader, this) { 0L }.current

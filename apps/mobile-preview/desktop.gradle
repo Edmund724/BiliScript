@@ -1,0 +1,81 @@
+def os = providers.systemProperty('os.name').get().toLowerCase(Locale.ROOT)
+def cpu = providers.systemProperty('os.arch').get().toLowerCase(Locale.ROOT)
+def platform = ['windows', 'linux', 'mac'].find { os.startsWith(it) }
+if (platform == 'mac') platform = 'macos'
+def architecture = [amd64: 'x64', x86_64: 'x64', aarch64: 'arm64', arm64: 'arm64'][cpu]
+if (!platform || !architecture || (platform == 'windows' && architecture != 'x64')) {
+    throw new GradleException("QuickJS 桌面库不支持 $os / $cpu，请使用受支持的 JDK 21 架构。")
+}
+def composeVersion = '1.13.0'
+
+kotlin {
+    jvmToolchain(21)
+    jvm('desktop')
+    sourceSets {
+        commonMain.kotlin.srcDir('../../packages/mobile-core/src/commonMain/kotlin')
+        commonMain.kotlin.srcDir('../../packages/mobile-ui/src/commonMain/kotlin')
+        commonMain.kotlin.srcDir('../../packages/mobile-ui/src/materialMain/kotlin')
+        commonMain.kotlin.srcDir('../../packages/mobile-ui/src/sampleMain/kotlin')
+        commonMain.dependencies {
+            implementation "org.jetbrains.compose.foundation:foundation:$composeVersion"
+            implementation "org.jetbrains.compose.material3:material3:$composeVersion"
+            implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
+            implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0'
+            implementation 'io.github.dokar3:quickjs-kt:1.1.4'
+        }
+        desktopMain.dependencies {
+            implementation "org.jetbrains.compose.desktop:desktop-jvm-${platform}-${architecture}:$composeVersion"
+            implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0'
+        }
+        desktopTest.dependencies {
+            implementation "org.jetbrains.compose.ui:ui-test:$composeVersion"
+            implementation 'junit:junit:4.13.2'
+        }
+    }
+}
+
+tasks.named('desktopTest') {
+    dependsOn 'prepareSample'
+    jvmArgs '-Xss4m', '-Dfile.encoding=UTF-8', '-Djava.awt.headless=true',
+            "-Duser.home=${temporaryDir}", "-Djava.io.tmpdir=${temporaryDir}"
+    testLogging {
+        events 'passed', 'failed'
+        exceptionFormat = 'full'
+        showStandardStreams = true
+    }
+
+    def cases = new TreeMap<String, String>()
+    def report = layout.buildDirectory.file('reports/replay.json')
+    def module = project.name
+    addTestListener([
+        beforeTest: {},
+        beforeSuite: {},
+        afterTest: { test, result ->
+            cases["${test.className}.${test.name}".toString()] = result.resultType.name()
+        },
+        afterSuite: { suite, result ->
+            if (suite.parent != null) return
+            def destination = report.get().asFile
+            destination.parentFile.mkdirs()
+            def summary = [
+                baseline: '4438e6db1',
+                project: module,
+                platform: "${platform}-${architecture}",
+                untested: (['windows', 'linux', 'macos'] - platform) + ['Apple native', 'Android', 'HarmonyOS'],
+                tests: result.testCount,
+                failures: result.failedTestCount,
+                skipped: result.skippedTestCount,
+                cases: cases
+            ]
+            destination.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(summary)) + '\n', 'UTF-8')
+        }
+    ] as TestListener)
+    outputs.upToDateWhen { false }
+}
+
+tasks.register('previewReader', JavaExec) {
+    dependsOn 'prepareSample', tasks.named('desktopJar')
+    classpath tasks.named('desktopJar'), configurations.desktopRuntimeClasspath
+    mainClass = 'com.biliscript.reader.MainKt'
+    jvmArgs '-Xss4m', '-Dfile.encoding=UTF-8', "-Duser.home=${temporaryDir}", "-Djava.io.tmpdir=${temporaryDir}"
+}
