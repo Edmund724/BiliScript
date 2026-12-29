@@ -1,4 +1,4 @@
-import { parseBiliArticleTarget } from "@biliscript/core/bilibili/article";
+import { parseBiliArticleTarget, type BiliArticleTarget } from "@biliscript/core/bilibili/article";
 
 export interface GeneralPage {
   tabId: number;
@@ -15,6 +15,10 @@ export interface PageText {
 
 export const PAGE_COUNT_LIMIT = 10;
 export const SHARING_KEY = "generalPageSharing";
+
+export function articleKey(target: BiliArticleTarget): string {
+  return target.kind + ":" + target.id;
+}
 
 export function withoutUrls(value: string): string {
   return value.replace(/(?:https?|file):\/\/[^\s<>"'，。；！？、）】]+/gi, "").trim();

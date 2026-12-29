@@ -174,6 +174,8 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
     (raw.supportsSteering === undefined || typeof raw.supportsSteering === "boolean") &&
     (raw.biliVideos === undefined || (raw.turnKind === "user" && Array.isArray(raw.biliVideos) &&
       raw.biliVideos.every(value => typeof value === "string"))) &&
+    (raw.excludedBiliArticles === undefined || (Array.isArray(raw.excludedBiliArticles) &&
+      raw.excludedBiliArticles.every(value => typeof value === "string"))) &&
     (raw.context === undefined || isRecord(raw.context)) &&
     (raw.history === undefined || Array.isArray(raw.history)) &&
     (raw.prompt === undefined || typeof raw.prompt === "string") &&
