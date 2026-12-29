@@ -1,3 +1,5 @@
+import { isBridgePublicBiliUrl } from "@biliscript/core/bilibili/bridge-public";
+import { proxyAgent, requestBili } from "./bili-network.mjs";
 import { createAbortError } from "./shared.mjs";
 import { lookup as dnsLookupCallback } from "node:dns";
 import { lookup as dnsLookupAsync } from "node:dns/promises";
@@ -243,7 +245,7 @@ function createPinnedLookup(pinnedAddress, pinnedFamily) {
   };
 }
 
-function defaultRawHttpRequest(resolved, { headers, timeoutMs, maxRawBytes, maxDecompressedBytes, signal, requireTextContentType }) {
+function defaultRawHttpRequest(resolved, { direct, proxy, headers, timeoutMs, maxRawBytes, maxDecompressedBytes, signal, requireTextContentType }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(createAbortError(signal));
@@ -253,12 +255,14 @@ function defaultRawHttpRequest(resolved, { headers, timeoutMs, maxRawBytes, maxD
     let settled = false;
     let req = null;
     let activeStream = null;
+    const tunnel = proxy ? new AbortController() : null;
     const finish = (error, result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       if (signal) signal.removeEventListener("abort", onAbort);
       if (error) {
+        tunnel?.abort();
         try {
           activeStream?.destroy();
         } catch {
@@ -276,7 +280,7 @@ function defaultRawHttpRequest(resolved, { headers, timeoutMs, maxRawBytes, maxD
       finish(createAbortError(signal));
     };
     const timer = setTimeout(() => {
-      finish(new Error(`抓取请求超时（${timeoutMs}ms）`));
+      finish(Object.assign(new Error(`抓取请求超时（${timeoutMs}ms）`), { code: "ETIMEDOUT" }));
     }, timeoutMs);
     timer.unref?.();
     if (signal) {
@@ -284,6 +288,8 @@ function defaultRawHttpRequest(resolved, { headers, timeoutMs, maxRawBytes, maxD
     }
 
     const requestOptions = {
+      ...(direct ? { agent: new client.Agent() } : {}),
+      ...(proxy ? { agent: proxyAgent(resolved, proxy, tunnel.signal) } : {}),
       protocol: resolved.parsed.protocol,
       hostname: resolved.hostname,
       port: resolved.parsed.port || undefined,
@@ -406,6 +412,7 @@ async function fetchPublicTextWithRedirects(
     dnsLookup = dnsLookupAsync,
     rawRequest = defaultRawHttpRequest,
     allowedHosts = null,
+    allowUrl,
     requireTextContentType = true
   } = {}
 ) {
@@ -414,16 +421,20 @@ async function fetchPublicTextWithRedirects(
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (signal?.aborted) throw createAbortError(signal);
     const remainingMs = Math.max(100, timeoutMs - (Date.now() - startedAt));
+    if (allowUrl && !allowUrl(currentUrl)) throw new Error("不支持的 B 站公开读取地址");
     const resolved = await validateAndResolvePublicUrl(currentUrl, { dnsLookup, allowedHosts });
     if (signal?.aborted) throw createAbortError(signal);
-    const response = await rawRequest(resolved, {
+    const requestOptions = {
       headers,
       timeoutMs: remainingMs,
       maxRawBytes,
       maxDecompressedBytes,
       signal,
       requireTextContentType
-    });
+    };
+    const response = isBilibiliPublicHost(resolved.hostname) || resolved.hostname === "b23.tv"
+      ? await requestBili(resolved, requestOptions, rawRequest)
+      : await rawRequest(resolved, requestOptions);
     if (response.redirectLocation) {
       if (hop >= MAX_REDIRECTS) {
         throw new Error(`重定向次数超过上限（最多 ${MAX_REDIRECTS} 次）`);
@@ -932,34 +943,43 @@ async function fetchYoutubePublicSubtitles(
   };
 }
 
-async function fetchBilibiliPublicSubtitles(
-  { bvid, pageIndex },
-  { language = "", timeoutMs, signal, dnsLookup, rawRequest }
-) {
-  const viewRes = await fetchPublicTextWithRedirects(
-    `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
-    {
-      headers: {
-        accept: "application/json",
-        referer: `https://www.bilibili.com/video/${bvid}`
-      },
-      timeoutMs,
-      signal,
-      dnsLookup,
-      rawRequest,
-      allowedHosts: isBilibiliPublicHost,
-      requireTextContentType: true
-    }
-  );
-  if (viewRes.status < 200 || viewRes.status >= 300) {
-    throw new Error(`拉取 B 站视频信息失败（HTTP ${viewRes.status}）`);
+async function readBiliJson(url, { timeoutMs, signal, dnsLookup, rawRequest }, referer, allowUrl) {
+  const response = await fetchPublicTextWithRedirects(url, {
+    headers: { accept: "application/json", referer },
+    timeoutMs,
+    signal,
+    dnsLookup,
+    rawRequest,
+    allowedHosts: isBilibiliPublicHost,
+    allowUrl
+  });
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error("B 站公开接口请求失败（HTTP " + response.status + "）");
   }
-  let viewJson;
+  let payload;
   try {
-    viewJson = JSON.parse(viewRes.body);
+    payload = JSON.parse(response.body);
   } catch {
-    throw new Error("B 站视频信息响应不是有效 JSON");
+    throw new Error("B 站公开接口响应不是有效 JSON");
   }
+  if (Number(payload?.code) === -352 || Number(payload?.code) === -412) {
+    throw new Error("B 站风控拦截（" + payload.code + "），请在浏览器中完成验证后再试。");
+  }
+  return payload;
+}
+
+export function fetchBridgeBiliJson({ url, timeoutMs }, deps) {
+  return readBiliJson(url, { ...deps, timeoutMs: clampFetchTimeoutMs(timeoutMs) }, "https://www.bilibili.com/", isBridgePublicBiliUrl);
+}
+
+async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
+  const { language = "" } = options;
+  const referer = "https://www.bilibili.com/video/" + bvid;
+  const viewJson = await readBiliJson(
+    "https://api.bilibili.com/x/web-interface/view?bvid=" + encodeURIComponent(bvid),
+    options,
+    referer
+  );
   if (viewJson?.code !== 0 || !viewJson?.data) {
     throw new Error(String(viewJson?.message || "B 站公开视频信息获取失败"));
   }
@@ -995,30 +1015,12 @@ async function fetchBilibiliPublicSubtitles(
 
   let rawSubtitles = [];
   if (video.cid) {
-    try {
-      const playerRes = await fetchPublicTextWithRedirects(
-        `https://api.bilibili.com/x/player/v2?bvid=${encodeURIComponent(video.bvid)}&cid=${encodeURIComponent(video.cid)}`,
-        {
-          headers: {
-            accept: "application/json",
-            referer: `https://www.bilibili.com/video/${video.bvid}`
-          },
-          timeoutMs,
-          signal,
-          dnsLookup,
-          rawRequest,
-          allowedHosts: isBilibiliPublicHost,
-          requireTextContentType: true
-        }
-      );
-      if (playerRes.status >= 200 && playerRes.status < 300) {
-        const playerJson = JSON.parse(playerRes.body);
-        if (Array.isArray(playerJson?.data?.subtitle?.subtitles)) {
-          rawSubtitles = playerJson.data.subtitle.subtitles;
-        }
-      }
-    } catch {
-    }
+    const playerJson = await readBiliJson(
+      "https://api.bilibili.com/x/player/v2?bvid=" + encodeURIComponent(video.bvid) + "&cid=" + encodeURIComponent(video.cid),
+      options,
+      referer
+    );
+    if (Array.isArray(playerJson?.data?.subtitle?.subtitles)) rawSubtitles = playerJson.data.subtitle.subtitles;
   }
 
   const availableTracks = rawSubtitles.map((track, idx) => ({
@@ -1054,31 +1056,16 @@ async function fetchBilibiliPublicSubtitles(
   const normalizedUrl = chosen.subtitleUrl.startsWith("//")
     ? `https:${chosen.subtitleUrl}`
     : chosen.subtitleUrl;
-  const subRes = await fetchPublicTextWithRedirects(normalizedUrl, {
-    headers: { accept: "application/json" },
-    timeoutMs,
-    signal,
-    dnsLookup,
-    rawRequest,
-    allowedHosts: isBilibiliPublicHost,
-    requireTextContentType: true
-  });
-  let items = [];
-  if (subRes.status >= 200 && subRes.status < 300) {
-    try {
-      const parsed = JSON.parse(subRes.body);
-      if (Array.isArray(parsed?.body)) {
-        items = parsed.body
-          .filter((entry) => typeof entry?.content === "string" && entry.content.trim())
-          .map((entry) => ({
-            from: Number(entry.from) || 0,
-            to: Number(entry.to) || Number(entry.from) || 0,
-            content: String(entry.content).trim()
-          }));
-      }
-    } catch {
-    }
-  }
+  const parsed = await readBiliJson(normalizedUrl, options, referer);
+  const items = Array.isArray(parsed?.body)
+    ? parsed.body
+        .filter((entry) => typeof entry?.content === "string" && entry.content.trim())
+        .map((entry) => ({
+          from: Number(entry.from) || 0,
+          to: Number(entry.to) || Number(entry.from) || 0,
+          content: String(entry.content).trim()
+        }))
+    : [];
   return {
     site: "bilibili",
     video,

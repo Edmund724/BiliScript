@@ -42,6 +42,9 @@ export function defaultRetryableForCode(code: AgentBridgeErrorCode): boolean {
 }
 
 export function defaultRepairHintForCode(code: AgentBridgeErrorCode, message = ""): string {
+  if (message.includes("BILISCRIPT_BILI_PROXY")) {
+    return "检查本机网络和代理设置，修改 BILISCRIPT_BILI_PROXY 后重新启动本地 Bridge。";
+  }
   switch (code) {
     case "AUTH_REQUIRED":
       if (/大会员|付费购买|充电专属|仅可试看/.test(message)) {

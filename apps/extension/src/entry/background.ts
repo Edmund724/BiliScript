@@ -215,7 +215,6 @@ function handleGetSettings(_message: Msg<"get-settings">, _sender: MessageSender
 const bridgeRouter = createAgentBridgeCommandRouter();
 
 const agentBridge = createAgentBridge({
-  router: bridgeRouter,
   getConfig: async () => {
     const settings = await getSettingsSnapshot();
     return { enabled: settings.enableAgentBridge === true, url: settings.agentBridgeUrl };
