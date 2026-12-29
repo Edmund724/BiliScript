@@ -1,0 +1,133 @@
+package com.biliscript.harmony
+
+import com.biliscript.mobile.reader.TrackPositionTracker
+import com.biliscript.mobile.reader.VideoArchive
+import kotlin.experimental.ExperimentalNativeApi
+
+private const val first = "BV1archive:1"
+private const val second = "BV1archive:2"
+private const val notes = """{"marks":[{"from":9,"text":"阅读 'AI'"}],"turns":[{"question":"原文？","answer":"字幕原句"}]}"""
+private const val chat = """[{"key":"general","json":"[1]"},{"key":"temporary","json":"[]"}]"""
+
+private fun VideoArchive.openPart(clip: String) = TrackPositionTracker(
+    this, clip, "两节课 📚", "O'Connor", "https://www.bilibili.com/video/BV1archive", ""
+)
+
+private fun VideoArchive.seedArchive() {
+    deleteVideo(first)
+    deleteVideo(second)
+    openPart(first)
+    select(first, "zh", 1.5)
+    select(first, "en", 9.0)
+    select(first, "zh", 22.25)
+    toggleFavorite(first)
+    check(save(first, "zh", notes, "原文？", true)) { "书架 写入视频对话" }
+    check(save(first, "zh", notes, "原文？", false)) { "书架 仅更新高亮" }
+    check(cacheOverview(first, "zh", "r1", "旧概览")) { "书架 保存概览" }
+    check(cacheOverview(first, "zh", "r2", "概览")) { "书架 替换概览" }
+    check(saveTranslation(first, "zh", "en", "reading")) { "书架 保存译文" }
+    saveChunk(first, "asr-chunk:$first:0", "片段")
+    cacheTranscription(first, "成稿")
+    check(readChunks(first).isEmpty()) { "书架 成稿清理分片" }
+    saveChunk(first, "asr-chunk:$first:1", "其他配置")
+    hideRecent(first)
+    check(!writeChatAssets("""[{"key":"rollback","json":"[]"},{"key":"broken"}]""")) { "书架 拒绝无效对话" }
+    check(error != null && readChatAsset("rollback") == null) { "书架 对话回滚" }
+    check(writeChatAssets(chat)) { "书架 保存普通对话" }
+    check(error == null) { "书架 重试清错" }
+    check(removeChatAssets("""["temporary"]""")) { "书架 删除普通对话" }
+    check(prepareChatTranscription(second, "第二节", "", "", "")) { "书架 转写建档" }
+    saveChunk(second, "asr-chunk:$second:0", "待续")
+    openPart(second)
+    select(second, "zh", 17.0)
+    check(error == null) { "书架 第二集进度" }
+}
+
+private fun VideoArchive.checkIndependentData() {
+    check(chatAssetKeys() == """["general"]""" && readChatAsset("general") == "[1]") { "书架 普通对话隔离" }
+    check(readChunks(second) == listOf("待续")) { "书架 第二集分片" }
+    check(openPart(second).savedTime("zh") == 17.0) { "书架 第二集恢复" }
+    check(read(second, "zh") == null && readOverview(second, "zh", "r2") == null) { "书架 分集隔离" }
+}
+
+private fun VideoArchive.restoreArchive() {
+    val item = videos.single { it.clip == first }
+    check(!item.recent && item.favorite && item.title == "两节课 📚" && item.author == "O'Connor") { "书架 收藏与最近" }
+    check(item.hasOverview && item.conversationTrack == "zh" && item.preview == "原文？" && item.updated > 0) { "书架 对话预览" }
+    val tracker = openPart(first)
+    check(tracker.preferredTrack == "zh" && tracker.savedTime("zh") == 22.25 && tracker.savedTime("en") == 9.0) { "书架 分轨恢复" }
+    check(read(first, "zh") == notes && read(first, "en") == null) { "书架 标记与对话" }
+    check(readOverview(first, "zh", "r2") == "概览" && readOverview(first, "zh", "r1") == null) { "书架 概览修订值" }
+    check(readTranslation(first, "zh", "en") == "reading") { "书架 译文恢复" }
+    check(readTranscription(first) == "成稿" && readChunks(first) == listOf("其他配置")) { "书架 成稿与分片" }
+    checkIndependentData()
+    check(error == null) { "书架 读取存档" }
+}
+
+private fun VideoArchive.deliverLateWrites() {
+    select(first, "zh", 36.0)
+    check(!save(first, "zh", notes, "迟到", true)) { "书架 迟到对话" }
+    check(!cacheOverview(first, "zh", "r2", "迟到")) { "书架 迟到概览" }
+    check(!saveTranslation(first, "zh", "en", "late")) { "书架 迟到译文" }
+    cacheTranscription(first, "迟到")
+    saveChunk(first, "asr-chunk:$first:1", "迟到")
+    check(error == null) { "书架 迟到任务" }
+}
+
+private fun VideoArchive.verifyDeletion() {
+    check(videos.single().clip == second) { "书架 删除视频" }
+    check(read(first, "zh") == null && readOverview(first, "zh", "r2") == null) { "书架 删除标记与概览" }
+    check(readTranslation(first, "zh", "en") == null && readTranscription(first) == null && readChunks(first).isEmpty()) { "书架 删除译文与转写资产" }
+    checkIndependentData()
+    check(error == null) { "书架 删除提交" }
+}
+
+@OptIn(ExperimentalNativeApi::class)
+@CName("ReplayArchive")
+fun replayArchive(directory: String, bundle: String, phase: String): String {
+    var stage = "open"
+    return try {
+        ArkDatabase(directory, bundle, "archive-replay.db").use { db ->
+            stage = "schema"
+            val archive = ArkVideoArchive(db)
+            stage = phase
+            when (phase) {
+                "seed" -> {
+                    archive.seedArchive()
+                    "ok seed"
+                }
+                "delete" -> {
+                    archive.restoreArchive()
+                    stage = "late"
+                    archive.deleteVideo(first)
+                    archive.deliverLateWrites()
+                    archive.verifyDeletion()
+                    "ok delete"
+                }
+                "verify" -> {
+                    archive.verifyDeletion()
+                    stage = "revisit"
+                    val tracker = archive.openPart(first)
+                    check(tracker.preferredTrack == null) { "书架 清除分轨位置" }
+                    val other = ArkVideoArchive(db)
+                    other.deleteVideo(first)
+                    other.openPart(first)
+                    other.saveChunk(first, "asr-chunk:$first:1", "新会话")
+                    archive.deliverLateWrites()
+                    archive.removeChunk("asr-chunk:$first:1")
+                    check(other.readChunks(first) == listOf("新会话")) { "书架 分片隔离" }
+                    check(other.read(first, "zh") == null && other.openPart(first).preferredTrack == null) { "书架 防止旧任务覆盖" }
+                    other.deleteVideo(first)
+                    other.deleteVideo(second)
+                    check(other.removeChatAssets("""["general"]""")) { "书架 清理对话" }
+                    check(other.videos.isEmpty() && other.chatAssetKeys() == "[]" && other.error == null) { "书架 清理样本" }
+                    "ok verify"
+                }
+                else -> error("archive phase")
+            }
+        }
+    } catch (failure: Throwable) {
+        val reason = failure.message?.takeIf { it.startsWith("ArkData ") || it.startsWith("书架 ") }
+        "$stage ${reason ?: failure::class.simpleName}"
+    }
+}

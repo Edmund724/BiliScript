@@ -27,7 +27,7 @@ pnpm install --frozen-lockfile
 | 真机 `ohosArm64` | `arkui/entry/libs/arm64-v8a/libkn.so` | `arkui/entry/src/main/cpp/include/arm64-v8a/libkn_api.h` |
 | 模拟器 `ohosX64` | `arkui/entry/libs/x86_64/libkn.so` | `arkui/entry/src/main/cpp/include/x86_64/libkn_api.h` |
 
-两份库应分别为 AArch64 和 x86-64 ELF，均导出 `MainArkUIViewController`、`ReplayMobileProtocols`、`ReplayReadingFlow`、`ReplayWorkerRound`、`ReplayNetwork` 和 `androidx_compose_ui_arkui_init`。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
+两份库应分别为 AArch64 和 x86-64 ELF，均导出 `MainArkUIViewController`、`ReplayMobileProtocols`、`ReplayReadingFlow`、`ReplayWorkerRound`、`ReplayArchive`、`ReplayNetwork` 和 `androidx_compose_ui_arkui_init`。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
 
 ## 构建与运行 HAP
 
@@ -59,6 +59,16 @@ pnpm test:harmony
 .\apps\ios\gradlew.bat -p apps/mobile-preview desktopTest --tests '*WorkerReplayTest'
 node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-replay.txt $summary
 ```
+
+### 离线书架
+
+[ArkVideoArchive](src/ohosMain/kotlin/com/biliscript/harmony/ArkVideoArchive.kt) 通过 [ArkData RDB](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/capi-relational-store-h/) 实现共享 `VideoArchive`。每个会话在串行后台线程使用自己的归档实例。`visit` 和 `prepareChatTranscription` 记录本次分 P 的存档标识。写入时在事务内核对该标识，删除后重新打开同一分 P 仍会拒绝旧会话的写入。
+
+`pnpm test:harmony` 用独立的 `archive-replay.db` 连续执行三次冷启动。普通阅读、公式及网络回放不打开该库。三个进程号和开始时间记录在 `summary.json` 的 `archive` 字段，各步保留 `archive-<阶段>.log`。
+
+1. `--ps archive seed` 保存两集的分轨位置、收藏、高亮、视频对话、概览、译文、转写成稿与临时分片。第一集从最近移除。普通对话写入单独的资产表。
+2. `--ps archive delete` 核对恢复的内容、最近使用的字幕轨、概览修订值和另一集的独立进度。彻底删除第一集，投递删除前的进度、视频对话、概览、译文、成稿与分片写入。
+3. `--ps archive verify` 核对第一集和关联内容未恢复，第二集与普通对话仍存在。重新访问第一集，复核没有旧进度，再独立验证删除并重建后旧会话不能写入，最后清理样本记录。
 
 ### 网络与凭据
 

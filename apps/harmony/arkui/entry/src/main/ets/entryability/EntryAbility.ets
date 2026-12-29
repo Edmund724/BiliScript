@@ -7,11 +7,16 @@ import nativeApi from 'libentry.so'
 export default class EntryAbility extends UIAbility {
   private rounds: number = 2
   private network: string = ''
+  private archive: string = ''
 
   onCreate(want: Want): void {
     const formula = want.parameters?.['formula']
     const mode = typeof formula === 'string' && (formula === 'light' || formula === 'dark') ? formula : ''
     AppStorage.setOrCreate('formulaMode', mode)
+    const archive = want.parameters?.['archive']
+    if (typeof archive === 'string' && (archive === 'seed' || archive === 'delete' || archive === 'verify')) {
+      this.archive = archive
+    }
     const network = want.parameters?.['network']
     if (typeof network === 'string' && (network === 'seed' || network === 'verify')) {
       this.network = network
@@ -29,6 +34,16 @@ export default class EntryAbility extends UIAbility {
   }
 
   private async runReplay(): Promise<void> {
+    if (this.archive) {
+      try {
+        const result = await nativeApi.runArchiveReplay(this.context.databaseDir, this.context.applicationInfo.name,
+          this.archive)
+        hilog.info(0, 'BiliScript', 'Archive end %{public}s', result)
+      } catch (error) {
+        hilog.error(0, 'BiliScript', 'Archive failed %{public}s', (error as Error).message)
+      }
+      return
+    }
     const tag = this.network ? 'Network' : 'JSVM'
     if (this.network) {
       hilog.info(0, 'BiliScript', 'Network begin %{public}s api=%{public}d', this.network, deviceInfo.sdkApiVersion)

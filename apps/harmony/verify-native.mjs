@@ -53,7 +53,8 @@ for (const name of ["libkn.so", "libskikobridge.so", "libjsvm.so"]) {
 }
 const api = new Set(exported(kotlin));
 if (!kotlin.NeededLibraries.includes("libjsvm.so")) throw new Error("libkn.so 未链接 JSVM，请检查 CPF 适配器。");
-for (const name of ["MainArkUIViewController", "ReplayMobileProtocols", "ReplayReadingFlow", "ReplayWorkerRound", "ReplayNetwork", "androidx_compose_ui_arkui_init"]) {
+if (!kotlin.NeededLibraries.includes("libnative_rdb_ndk.z.so")) throw new Error("libkn.so 未链接 ArkData，请检查书架实现。");
+for (const name of ["MainArkUIViewController", "ReplayMobileProtocols", "ReplayReadingFlow", "ReplayWorkerRound", "ReplayNetwork", "ReplayArchive", "androidx_compose_ui_arkui_init"]) {
   if (!api.has(name)) throw new Error(`libkn.so 未导出 ${name}，请重新生成库与头文件。`);
 }
 
