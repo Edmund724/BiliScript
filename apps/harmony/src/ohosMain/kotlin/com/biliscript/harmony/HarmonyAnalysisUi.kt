@@ -54,7 +54,7 @@ internal fun rememberHarmonyAnalysis(
         SubtitlePicker(it.options, it.target, enabled = !busy) { value -> analysis.selectTarget(page, value) }
     }
     if (showOverview) {
-        AnalysisDialog(analysis, state, page, configured, { showOverview = false }, onOpenAiSettings, onAsk, onJump)
+        AnalysisDialog(analysis, state, page, modelSnapshot, { showOverview = false }, onOpenAiSettings, onAsk, onJump)
     }
     state.cost?.let { prompt ->
         BiliConfirmDialog(
@@ -110,7 +110,7 @@ private fun AnalysisDialog(
     analysis: HarmonyAnalysis,
     state: AnalysisState,
     page: ReaderPage,
-    configured: Boolean,
+    modelSnapshot: HarmonyModelSnapshot,
     dismiss: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onAsk: (String) -> Unit,
@@ -121,7 +121,11 @@ private fun AnalysisDialog(
         onJump(page.track.analysisJump(chapter))
     }
     val task by analysis.stream.state.collectAsState()
+    val configured = modelSnapshot.selected != null
     val generating = state.running == AnalysisTask.OVERVIEW
+    val officialSummary = page.loadOfficialSummary?.takeIf { state.overview == null && !generating }?.let {
+        rememberOfficialSummary(page.clip.clipKey, it)
+    }
     val allowed = state.running == null || generating
     val colors = BiliScriptTheme.colors
     AlertDialog(
@@ -143,6 +147,9 @@ private fun AnalysisDialog(
                 if (!allowed) Text("字幕准备完成后可生成概览。", color = colors.textSecondary)
                 OverviewPanel(
                     overview = state.overview,
+                    sourceChapters = page.sourceChapters,
+                    officialSummary = officialSummary,
+                    summaryIncludeComments = modelSnapshot.includeComments,
                     activeOverviewTask = if (generating) task else null,
                     errorMessage = state.overviewError,
                     onGenerateOverview = { analysis.summarize(page) },

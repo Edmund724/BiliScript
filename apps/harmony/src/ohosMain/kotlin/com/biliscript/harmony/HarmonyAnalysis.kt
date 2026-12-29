@@ -255,7 +255,7 @@ internal class HarmonyAnalysis(
                 put("enableCostGuard", source.costGuard)
                 put("autoGenerateQuestions", true)
                 put("summaryIncludeDanmaku", false)
-                put("summaryIncludeComments", false)
+                put("summaryIncludeComments", store.readIncludeComments())
             },
             stop = stop,
             confirmCost = { confirm(source, it) }

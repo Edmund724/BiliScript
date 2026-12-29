@@ -282,7 +282,7 @@ internal fun HarmonySettingsDialog(
                     SettingsSection.AI_PROVIDERS to "OpenAI 兼容 · 模型列表与连接测试",
                     SettingsSection.SUBTITLE_RECOGNITION to "语音转写与听写共用 · 平台与语种",
                     SettingsSection.SUBTITLE to "SRT / VTT / TXT · 日期与时间戳",
-                    SettingsSection.OVERVIEW_CHAT to "系统分享打开方式",
+                    SettingsSection.OVERVIEW_CHAT to "系统分享打开方式 · 参考评论",
                     SettingsSection.APPEARANCE to "主题 · 色板 · 阅读字体与字号",
                     SettingsSection.STORAGE to "分享或保存脱敏配置"
                 )
@@ -387,6 +387,19 @@ internal fun HarmonySettingsDialog(
                 }
                 put(SettingsSection.OVERVIEW_CHAT) {
                     Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)) {
+                        SettingsGroupCard(title = "视频概览与问答") {
+                            SettingsToggleRow(
+                                title = "参考评论",
+                                subtitle = "从置顶评论、热评及回复、最新评论中补充勘误",
+                                checked = snapshot.includeComments,
+                                onCheckedChange = {
+                                    store.setIncludeComments(it)
+                                    onRefresh()
+                                },
+                                testTag = "settings_overview_comments_toggle",
+                                searchKey = "overview.includeComments"
+                            )
+                        }
                         VideoOpeningCard(
                             mode = openMode,
                             select = { mode ->
