@@ -109,7 +109,7 @@ internal fun ArticleReader(
             SelectionContainer { Text("无法打开链接，请复制到浏览器查看。\n$url", color = colors.textSecondary) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
-            BiliPrimaryButton("总结", onSummarize, Modifier.weight(1f))
+            BiliPrimaryButton("准备总结", onSummarize, Modifier.weight(1f))
             BiliSecondaryButton("提问", onAsk, Modifier.weight(1f))
         }
     }
