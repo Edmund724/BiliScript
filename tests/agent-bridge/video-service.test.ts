@@ -292,6 +292,47 @@ describe("Agent Bridge 视频服务", () => {
     });
   });
 
+  it("仅首屏按所选分 P 读取官方 AI 总结，保留原章节和最新评论", async () => {
+    const meta = metaPayload();
+    const conclusionRequests: URL[] = [];
+    const nav = { data: { wbi_img: {
+      img_url: "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png",
+      sub_url: "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"
+    } } };
+    const responses = new Map<string, unknown>([
+      ["/x/web-interface/view", { code: 0, data: { ...meta.data, owner: { ...meta.data.owner, mid: 88 } } }],
+      ["/x/web-interface/nav", nav],
+      ["/x/player/wbi/v2", playerPayload()],
+      ["/bfs/subtitle.json", { body: [{ from: 10, to: 15, content: "第二集" }] }]
+    ]);
+    const service = createAgentBridgeVideoService({
+      transport: async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/x/web-interface/view/conclusion/get") {
+          conclusionRequests.push(url);
+          return { code: 0, data: { model_result: {
+            summary: "站点摘要", outline: [{ title: "用法", timestamp: 10 }]
+          } } };
+        }
+        if (url.pathname === "/x/v2/reply/main" && url.searchParams.get("mode") === "2") {
+          return { code: 0, data: { replies: [{ rpid: 9, ctime: 1700000000, content: { message: "教程失效" } }] } };
+        }
+        return responses.get(url.pathname) ?? { code: -352 };
+      }
+    });
+    const first = await service.getVideoBundle({ bvid, pageIndex: 2 });
+    const next = await service.getVideoBundle({ bvid, pageIndex: 2, from: 10 });
+    expect(first.officialSummary).toMatchObject({
+      summary: "站点摘要", chapters: [{ title: "用法", from: 10, to: 90 }]
+    });
+    expect(first.chapters).toMatchObject([{ title: "章节" }]);
+    expect(first.comments).toMatchObject([{ source: "latest", message: "教程失效" }]);
+    expect(next).not.toHaveProperty("officialSummary");
+    expect(conclusionRequests).toHaveLength(1);
+    expect(conclusionRequests[0]?.searchParams.get("cid")).toBe("200");
+    expect(conclusionRequests[0]?.searchParams.get("up_mid")).toBe("88");
+  });
+
   it("getVideoBundle 单趟合并拉取元信息、分P、章节、过滤后字幕与前 20 条热评（含高赞楼中楼）", async () => {
     let viewCalls = 0;
     const replies = Array.from({ length: 22 }, (_, index) => ({

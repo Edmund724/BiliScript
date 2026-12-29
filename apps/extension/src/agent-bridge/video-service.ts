@@ -1,5 +1,6 @@
 import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
 import { prepareAsrTrack } from "@biliscript/core/asr/spacing";
+import { fetchBiliOfficialSummary } from "@biliscript/core/bilibili/official-summary";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { buildCanonicalVideoUrl, type BiliResolvedTarget } from "../bilibili/video-id-shared.js";
 import {
@@ -794,6 +795,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       });
       const outcome = await fetchHotCommentsResultJson(transport, oid, 20, {
         includeHighLikedReplies: true,
+        ...(resolved.meta.authorMid ? { authorMid: resolved.meta.authorMid } : {}),
         replyType
       });
       const provenance = createEvidenceProvenance({
@@ -838,6 +840,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           const { oid, replyType } = resolveCommentsParams(previewUnit);
           return fetchHotCommentsResultJson(transport, oid, 20, {
             includeHighLikedReplies: true,
+            ...(meta.authorMid ? { authorMid: meta.authorMid } : {}),
             replyType
           }).then(
             (outcome): CommentsOutcome => ({
@@ -880,10 +883,17 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
               })
           })
         : loadSubtitleForResolved(resolved);
-      const [{ chapters, subtitle, subtitleSource, timestampsReliable }, { comments, commentsStatus, commentsError }] = await Promise.all([
-        subtitleTask,
-        commentsTask
-      ]);
+      const summaryTask = resolved.contentKind === "ugc" && !resolved.isPreview && !query.from && meta.authorMid
+        ? fetchBiliOfficialSummary(transport, {
+            bvid: resolved.realBvid,
+            cid: resolved.video.cid,
+            duration: resolved.video.duration,
+            authorMid: meta.authorMid
+          })
+        : null;
+      const [subtitleResult, { comments, commentsStatus, commentsError }, officialSummary] =
+        await Promise.all([subtitleTask, commentsTask, summaryTask]);
+      const { chapters, subtitle, subtitleSource, timestampsReliable } = subtitleResult;
 
       return {
         ...buildBiliSubtitleResult(resolved, chapters, subtitle, subtitleSource, query, {
@@ -892,6 +902,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           comments,
           ...(commentsError !== undefined ? { commentsError } : {})
         }),
+        ...(officialSummary ? { officialSummary } : {}),
         comments,
         commentsStatus,
         ...(commentsError ? { commentsError } : {})

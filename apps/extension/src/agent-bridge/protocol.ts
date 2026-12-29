@@ -7,6 +7,7 @@ import type {
 import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 import type { EvidenceProvenance, EvidenceSubtitleSource } from "@biliscript/core/shared/provenance";
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
+import type { BiliOfficialSummary } from "@biliscript/core/bilibili/official-summary";
 import type { HotComment, HotCommentsStatus, VideoTagsStatus } from "@biliscript/core/shared/video-dto";
 import type {
   VideoFrameDetail,
@@ -292,6 +293,7 @@ export interface AgentBridgeCommentsResult {
 }
 
 export interface AgentBridgeFetchResult {
+  officialSummary?: BiliOfficialSummary;
   video: AgentBridgeVideo;
   pages: AgentBridgePage[];
   chapters: AgentBridgeChapter[];
