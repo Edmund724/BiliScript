@@ -1,4 +1,3 @@
-import { workerTasks } from "../helpers/android-cache-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
 import { segmentSubtitles } from "@biliscript/core/subtitle/segmentation";
@@ -6,60 +5,14 @@ import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { createPublicReader, saveAsr } from "../../packages/mobile-core/src/core-worker/public-reader";
 import { createSettings } from "../../packages/mobile-core/src/core-worker/settings";
-import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { installWorkerStorage } from "../helpers/android-cache-storage";
 
 afterEach(() => vi.unstubAllGlobals());
 
 const VIDEO = "BV1seg000001";
 
 function createAndroidEnv(nativeTracks: unknown[], nativeBody: unknown[] = []) {
-  const values = new Map<string, string>();
-  const meta = new Map<
-    string,
-    { key: string; family: string; clipKey: string; updatedAtMs: number; lastUsedAtMs: number; bytes: number }
-  >();
-  let clock = 1000;
-  vi.stubGlobal("__bsStorage", {
-    ...workerTasks(),
-    acquireClip() {},
-    releaseClip() {},
-    touch() {},
-    activeClips: () => "[]",
-    keys: (scope: string) =>
-      JSON.stringify(
-        Array.from(values.keys())
-          .filter((k) => k.startsWith(scope))
-          .map((k) => k.slice(scope.length))
-      ),
-    metadata: () => JSON.stringify(Array.from(meta.values())),
-    totalBytes: () => 0,
-    read: (scope: string, key: string) => values.get(scope + key),
-    write(scope: string, data: string) {
-      const rows: Array<{
-        key: string;
-        json: string;
-        family?: string;
-        clipKey?: string;
-        updatedAtMs?: number;
-        lastUsedAtMs?: number;
-        bytes?: number;
-      }> = JSON.parse(data);
-      for (const row of rows) {
-        values.set(scope + row.key, row.json);
-        if (scope === "cache" && row.family) {
-          clock += 1;
-          meta.set(row.key, {
-            key: row.key,
-            family: row.family,
-            clipKey: row.clipKey ?? "",
-            bytes: row.bytes ?? row.json.length,
-            updatedAtMs: row.updatedAtMs ?? clock,
-            lastUsedAtMs: row.lastUsedAtMs ?? clock
-          });
-        }
-      }
-    }
-  });
+  const { cache } = installWorkerStorage();
 
   const replies = new Map<string, unknown>([
     ["/x/web-interface/view", { code: 0, data: { aid: 77, bvid: VIDEO, pages: [{ page: 1, cid: 202, duration: 15 }] } }],
@@ -81,9 +34,8 @@ function createAndroidEnv(nativeTracks: unknown[], nativeBody: unknown[] = []) {
   vi.stubGlobal("__httpCancel", (id: string) => chunks.delete(id));
 
   const http = createHttpPort();
-  const storage = createStoragePort();
-  const settings = createSettings(storage, http);
-  return { http, storage, settings, reader: () => createPublicReader(http, storage), values };
+  const settings = createSettings(http);
+  return { http, settings, reader: () => createPublicReader(http), cache };
 }
 
 describe("Android 阅读器与桌面共享规则断句", () => {
@@ -124,7 +76,7 @@ describe("Android 阅读器与桌面共享规则断句", () => {
     });
 
     const sourceKey = subtitleSourceKey({ kind: "asr", providerId: "bailian", model: "paraformer-v2", lang: "en" });
-    const saved = await saveAsr(env.storage, opened.clipKey, opened.clip, {
+    const saved = await saveAsr(opened.clipKey, opened.clip, {
       sourceKey,
       body: rawAsr,
       language: "en"
@@ -134,10 +86,7 @@ describe("Android 阅读器与桌面共享规则断句", () => {
     const reopened = await env.reader().open(VIDEO);
     expect(reopened.clip.subtitleBody).toEqual(expectedDesktopSegmented);
 
-    const cachedRaw = await env.storage.get(
-      "cache",
-      `${SUBTITLE_CACHE_KEY_PREFIX}${opened.clip.bvid}_${opened.clip.cid}_${sourceKey}`
-    );
+    const cachedRaw = JSON.parse(env.cache.get(`${SUBTITLE_CACHE_KEY_PREFIX}${opened.clip.bvid}_${opened.clip.cid}_${sourceKey}`)!.json);
     expect(cachedRaw).toMatchObject([{ content: rawAsr[0]?.content, words: expect.any(Array) }]);
 
     const autoLoaded = await reader.loadSubtitles(opened.clipKey, "asr");

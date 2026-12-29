@@ -3,7 +3,7 @@ import { encodeWavBytes } from "@biliscript/core/asr/wav-encode";
 import { runAndroidAsr } from "../../packages/mobile-core/src/core-worker/asr.js";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http.js";
 import { createSettings } from "../../packages/mobile-core/src/core-worker/settings.js";
-import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage.js";
+import { installWorkerStorage } from "../helpers/android-cache-storage";
 
 const clip = { bvid: "BV1q9He6SEyX", cid: "42428139464" };
 const task = { clipKey: "test-clip", requestId: "test-request" };
@@ -31,15 +31,7 @@ async function startWorker(
   responses: (number | null)[],
   options: { provider?: TestProvider; samples?: Float32Array } = {}
 ) {
-  const rows = new Map<string, string>();
-  vi.stubGlobal("__bsStorage", {
-    totalBytes: () => 0,
-    read: (scope: string, key: string) => rows.get(scope + key),
-    write(scope: string, json: string) {
-      const entries: { key: string; json: string }[] = JSON.parse(json);
-      entries.forEach(item => rows.set(scope + item.key, item.json));
-    }
-  });
+  installWorkerStorage();
   const controller = new AbortController();
   const selectedProvider = options.provider ?? provider;
   const samples = options.samples ?? new Float32Array(16_000).fill(0.125);
@@ -88,11 +80,10 @@ async function startWorker(
     blocked.delete(id);
   });
   const http = createHttpPort();
-  const storage = createStoragePort();
-  const settings = createSettings(storage, http);
+  const settings = createSettings(http);
   await settings.saveProviders("asr", [selectedProvider]);
   await settings.saveSettings({ activeAsrProviderId: selectedProvider.id, asrLanguage: "en" });
-  const result = runAndroidAsr(task, { ...clip, videoDuration: seconds }, http, storage, controller.signal);
+  const result = runAndroidAsr(task, { ...clip, videoDuration: seconds }, http, controller.signal);
   return { result, controller, closeAudio, reads: () => reads, uploads, blocked, progress };
 }
 

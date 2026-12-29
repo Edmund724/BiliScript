@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
 import {
   createBiliAuthService,
   deriveWbiMixinKey,
@@ -9,7 +8,7 @@ import {
 } from "../../packages/mobile-core/src/core-worker/auth";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { createPublicReader } from "../../packages/mobile-core/src/core-worker/public-reader";
-import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { installWorkerStorage } from "../helpers/android-cache-storage";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,71 +20,9 @@ interface MockRouteResult {
 }
 
 function createWorkerHarness(handler: (url: string) => MockRouteResult) {
-  const scopes = new Map<string, Map<string, string>>();
-  const meta = new Map<string, CacheEntryMetadata>();
-  const activeClips: string[] = [];
+  installWorkerStorage();
   const requestedUrls: string[] = [];
   const bodies = new Map<string, Uint8Array[]>();
-
-  function table(scope: string) {
-    let map = scopes.get(scope);
-    if (!map) {
-      map = new Map<string, string>();
-      scopes.set(scope, map);
-    }
-    return map;
-  }
-
-  vi.stubGlobal("__bsStorage", {
-    lockCache() {},
-    unlockCache() {},
-    acquireClip(clipKey: string) {
-      activeClips.push(clipKey);
-    },
-    releaseClip(clipKey: string) {
-      const idx = activeClips.indexOf(clipKey);
-      if (idx >= 0) activeClips.splice(idx, 1);
-    },
-    activeClips: () => JSON.stringify(activeClips),
-    totalBytes: () => [...meta.values()].reduce((sum, entry) => sum + entry.bytes, 0),
-    metadata: () => JSON.stringify([...meta.values()]),
-    touch(key: string, nowMs: number) {
-      const entry = meta.get(key);
-      if (entry) meta.set(key, { ...entry, lastUsedAtMs: Math.max(entry.lastUsedAtMs, nowMs) });
-    },
-    keys: (scope: string) => JSON.stringify([...table(scope).keys()].sort()),
-    read: (scope: string, key: string) => table(scope).get(key) ?? null,
-    write(scope: string, json: string, evictedJson = "[]") {
-      const entries: Array<{ key: string; json: string } & Partial<CacheEntryMetadata>> = JSON.parse(json);
-      const map = table(scope);
-      for (const item of entries) {
-        map.set(item.key, item.json);
-        if (scope === "cache") {
-          meta.set(item.key, {
-            key: item.key,
-            family: item.family ?? "default",
-            clipKey: item.clipKey ?? item.key,
-            bytes: item.bytes ?? item.json.length,
-            updatedAtMs: item.updatedAtMs ?? 1,
-            lastUsedAtMs: item.lastUsedAtMs ?? 1
-          });
-        }
-      }
-      const evicted: string[] = JSON.parse(evictedJson);
-      for (const key of evicted) {
-        table("cache").delete(key);
-        meta.delete(key);
-      }
-    },
-    remove(scope: string, keysJson: string) {
-      const keys: string[] = JSON.parse(keysJson);
-      const map = table(scope);
-      for (const key of keys) {
-        map.delete(key);
-        if (scope === "cache") meta.delete(key);
-      }
-    }
-  });
 
   let nextId = 0;
   vi.stubGlobal("__httpReserve", () => String(++nextId));
@@ -103,8 +40,7 @@ function createWorkerHarness(handler: (url: string) => MockRouteResult) {
   });
 
   const http = createHttpPort();
-  const storage = createStoragePort();
-  return { http, storage, requestedUrls };
+  return { http, requestedUrls };
 }
 
 it("MD5 实现与 RFC 1321 标准向量及 UTF-8 中文一致", () => {
@@ -154,7 +90,7 @@ it("WBI mixinKey 与 w_rid/wts 签名符合 B 站官方规范并过滤非法字�
 });
 
 it("public-reader 在获取 /x/player/wbi/v2 字幕时自动附加 WBI 签名并拉取 ai-zh 字幕", async () => {
-  const { http, storage, requestedUrls } = createWorkerHarness(url => {
+  const { http, requestedUrls } = createWorkerHarness(url => {
     const parsed = new URL(url);
     if (parsed.pathname === "/x/web-interface/nav") {
       return {
@@ -225,7 +161,7 @@ it("public-reader 在获取 /x/player/wbi/v2 字幕时自动附加 WBI 签名并
   });
 
   const auth = createBiliAuthService(http, () => 1702204169000);
-  const reader = createPublicReader(http, storage, url => auth.signUrl(url));
+  const reader = createPublicReader(http, url => auth.signUrl(url));
   const result = await reader.open("BV1mAam6tEL8");
 
   const wbiRequest = requestedUrls.find(u => u.includes("/x/player/wbi/v2"));
@@ -242,7 +178,7 @@ it("public-reader 在获取 /x/player/wbi/v2 字幕时自动附加 WBI 签名并
 });
 
 it("nav 获取 WBI 密钥失败时 public-reader 平滑降级继续请求无签名接口", async () => {
-  const { http, storage, requestedUrls } = createWorkerHarness(url => {
+  const { http, requestedUrls } = createWorkerHarness(url => {
     const parsed = new URL(url);
     if (parsed.pathname === "/x/web-interface/nav") {
       return { status: 404, body: "{}" };
@@ -291,7 +227,7 @@ it("nav 获取 WBI 密钥失败时 public-reader 平滑降级继续请求无签�
   });
 
   const auth = createBiliAuthService(http);
-  const reader = createPublicReader(http, storage, url => auth.signUrl(url));
+  const reader = createPublicReader(http, url => auth.signUrl(url));
   const result = await reader.open("BV1mAam6tEL8");
 
   const wbiRequest = requestedUrls.find(u => u.includes("/x/player/wbi/v2"));

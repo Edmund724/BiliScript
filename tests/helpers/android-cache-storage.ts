@@ -1,35 +1,128 @@
-import { onTestFinished, vi } from "vitest";
-import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
-import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { expect, onTestFinished, vi } from "vitest";
+import type { StoragePort } from "@biliscript/core/ports/storage";
+import { createCacheLruStore } from "@biliscript/core/settings/cache-lru";
 
-export function workerTasks() {
-  const jobs = new Map<string, string>();
+export function createTestCacheStorage() {
+  const store = createCacheLruStore();
   return {
-    saveConversation(this: { write(scope: string, data: string): void }, key: string, json: string) {
-      this.write("user-asset", JSON.stringify([{ key, json }]));
-      return "[]";
+    get: (_scope, key) => store.readCacheEntryReadOnly(key),
+    remove: (_scope, keys) => store.removeCacheEntries(keys),
+    async writeCacheEntry(key, value, options) {
+      await store.writeCacheEntry(key, value, options);
     },
-    pending: (kind: string, key: string) => jobs.get(kind + ":" + key),
-    stage: (kind: string, key: string, data: string) => { jobs.set(kind + ":" + key, data); },
-    finish: (kind: string, key: string) => { jobs.delete(kind + ":" + key); }
+    listCacheEntries: store.listCacheEntries,
+    getCacheTotalBytes: store.getCacheTotalBytes
+  } satisfies Pick<StoragePort, "get" | "remove" | "writeCacheEntry" | "listCacheEntries" | "getCacheTotalBytes">;
+}
+
+function settingsSlot(local: Map<string, string>, key: string) {
+  let revision = 0;
+  function read(): unknown {
+    const data = local.get(key);
+    return data === undefined ? undefined : JSON.parse(data);
+  }
+  function seed(value: unknown) {
+    if (value === undefined) local.delete(key);
+    else local.set(key, JSON.stringify(value));
+    revision++;
+  }
+  return {
+    read,
+    seed,
+    snapshot: () => JSON.stringify({ revision, value: read() ?? null }),
+    save(expected: number, data: string) {
+      if (revision !== expected) return "设置已更改，请重新载入。";
+      seed(JSON.parse(data));
+      return revision;
+    }
   };
 }
 
-export function createTestCacheStorage() {
-  type Row = CacheEntryMetadata & { json: string };
-  const rows = new Map<string, Row>();
-  const remove = (keys: string) => (JSON.parse(keys) as string[]).forEach(key => rows.delete(key));
+function conversationKey(clip: string, id: string) {
+  return "androidConversation:" + clip + ":" + id;
+}
+
+export function installWorkerStorage() {
+  const local = new Map<string, string>();
+  const config = settingsSlot(local, "androidConfig");
+  const speech = settingsSlot(local, "androidSpeech");
+  const activeClips: string[] = [];
+  const jobs = new Map<string, string>();
+  const assets = new Map<string, string>();
+  const readings = new Map<string, string>();
+  const cache = new Map<string, { family: string; clip: string; json: string }>();
+  onTestFinished(() => { expect(activeClips).toEqual([]); });
   vi.stubGlobal("__bsStorage", {
-    ...workerTasks(),
-    activeClips: () => "[]",
-    metadata: () => JSON.stringify([...rows.values()]),
-    totalBytes: () => [...rows.values()].reduce((sum, row) => sum + row.bytes, 0),
-    read: (scope: string, key: string) => scope === "cache" ? rows.get(key)?.json : null,
-    write(_scope: string, data: string) {
-      (JSON.parse(data) as Row[]).forEach(row => rows.set(row.key, row));
+    settingsSnapshot: config.snapshot,
+    saveSettings: config.save,
+    speechSnapshot: speech.snapshot,
+    saveSpeech: speech.save,
+    quotaMonth: () => local.get("tencentAsrFlashExhaustedMonth") ?? null,
+    markQuotaMonth(month: string) {
+      local.set("tencentAsrFlashExhaustedMonth", month);
+      return "[]";
     },
-    remove: (_scope: string, keys: string) => remove(keys)
+    consentKey: () => local.get("dictationConsent") ?? null,
+    confirmConsent(key: string) {
+      local.set("dictationConsent", key);
+      return "[]";
+    },
+    acquireClip(key: string) { activeClips.push(key); },
+    releaseClip(key: string) {
+      const index = activeClips.indexOf(key);
+      expect(index).toBeGreaterThanOrEqual(0);
+      activeClips.splice(index, 1);
+    },
+    pending: (kind: string, key: string) => jobs.get(kind + ":" + key) ?? null,
+    stage: (kind: string, key: string, data: string) => { jobs.set(kind + ":" + key, data); },
+    finish: (kind: string, key: string) => { jobs.delete(kind + ":" + key); },
+    readConversation: (clip: string, id: string) => assets.get(conversationKey(clip, id)) ?? null,
+    saveConversation(clip: string, data: string) {
+      assets.set(conversationKey(clip, JSON.parse(data).id), data);
+      return "[]";
+    },
+    listConversations(clip: string | null) {
+      const rows = [...assets.entries()].filter(([key]) => key.startsWith("androidConversation:"))
+        .map(([, json]) => JSON.parse(json)).filter(row => clip === null || clip === row.contextKey);
+      return JSON.stringify(rows);
+    },
+    loadArtifact(family: string, clip: string, key: string) {
+      const row = cache.get(key);
+      return row?.family === family && row.clip === clip ? row.json : null;
+    },
+    storeArtifact(family: string, clip: string, key: string, json: string) {
+      cache.delete(key);
+      cache.set(key, { family, clip, json });
+      return "[]";
+    },
+    discardArtifacts(family: string, clip: string, keysJSON: string) {
+      const keys: string[] = JSON.parse(keysJSON);
+      for (const key of keys) {
+        const row = cache.get(key);
+        if (row?.family === family && row.clip === clip) cache.delete(key);
+      }
+      return "[]";
+    },
+    publicReading: (url: string) => readings.get(url) ?? null,
+    rememberReading(url: string, _clip: string, json: string) {
+      readings.set(url, json);
+      return "[]";
+    },
+    forgetReading(url: string) {
+      readings.delete(url);
+      return "[]";
+    },
+    clearChunks(clip: string) {
+      for (const [key, row] of cache) {
+        if (row.family === "asr-chunk" && row.clip === clip) cache.delete(key);
+      }
+      return "[]";
+    },
+    subtitleKeys(clip: string, family: string) {
+      return JSON.stringify([...cache.entries()].reverse()
+        .filter(([, row]) => row.family === family && row.clip === clip)
+        .map(([key]) => key));
+    }
   });
-  onTestFinished(() => { vi.unstubAllGlobals(); });
-  return createStoragePort();
+  return { local, config, speech, activeClips, assets, cache, readings };
 }

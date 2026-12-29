@@ -1,4 +1,3 @@
-import { workerTasks } from "../helpers/android-cache-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeWavBytes } from "@biliscript/core/asr/wav-encode";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
@@ -6,7 +5,7 @@ import { runAndroidAsr } from "../../packages/mobile-core/src/core-worker/asr";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { createPublicReader, saveAsr } from "../../packages/mobile-core/src/core-worker/public-reader";
 import { createSettings } from "../../packages/mobile-core/src/core-worker/settings";
-import { createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
+import { installWorkerStorage } from "../helpers/android-cache-storage";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -14,53 +13,7 @@ const VIDEO = "BV1asrAuto225";
 const AUDIO_URL = "https://upos-test.bilivideo.com/audio.m4s";
 
 function createAndroidWorkerEnv(transcriptText: string) {
-  const values = new Map<string, string>();
-  const meta = new Map<
-    string,
-    { key: string; family: string; clipKey: string; updatedAtMs: number; lastUsedAtMs: number; bytes: number }
-  >();
-  let clock = 1000;
-  vi.stubGlobal("__bsStorage", {
-    ...workerTasks(),
-    acquireClip() {},
-    releaseClip() {},
-    touch() {},
-    activeClips: () => "[]",
-    keys: (scope: string) =>
-      JSON.stringify(
-        Array.from(values.keys())
-          .filter((k) => k.startsWith(scope))
-          .map((k) => k.slice(scope.length))
-      ),
-    metadata: () => JSON.stringify(Array.from(meta.values())),
-    totalBytes: () => 0,
-    read: (scope: string, key: string) => values.get(scope + key),
-    write(scope: string, data: string) {
-      const rows: Array<{
-        key: string;
-        json: string;
-        family?: string;
-        clipKey?: string;
-        updatedAtMs?: number;
-        lastUsedAtMs?: number;
-        bytes?: number;
-      }> = JSON.parse(data);
-      for (const row of rows) {
-        values.set(scope + row.key, row.json);
-        if (scope === "cache" && row.family) {
-          clock += 1;
-          meta.set(row.key, {
-            key: row.key,
-            family: row.family,
-            clipKey: row.clipKey ?? "",
-            bytes: row.bytes ?? row.json.length,
-            updatedAtMs: row.updatedAtMs ?? clock,
-            lastUsedAtMs: row.lastUsedAtMs ?? clock
-          });
-        }
-      }
-    }
-  });
+  installWorkerStorage();
 
   const peak = 0.125;
   const samples = new Float32Array(16_000).fill(peak);
@@ -103,9 +56,8 @@ function createAndroidWorkerEnv(transcriptText: string) {
   vi.stubGlobal("__httpCancel", (id: string) => chunks.delete(id));
 
   const http = createHttpPort();
-  const storage = createStoragePort();
-  const settings = createSettings(storage, http);
-  return { http, storage, settings, reader: () => createPublicReader(http, storage) };
+  const settings = createSettings(http);
+  return { http, settings, reader: () => createPublicReader(http) };
 }
 
 describe("Android core-worker 自动检测语音转写语种实时收敛与同语种防自译", () => {
@@ -135,15 +87,14 @@ describe("Android core-worker 自动检测语音转写语种实时收敛与同�
     const asrResult = await runAndroidAsr(
       { clipKey: opened.clipKey, requestId: "req-1" },
       opened.clip,
-      env.http,
-      env.storage
+      env.http
     );
     expect(asrResult.language).toBe("zh");
     expect(asrResult.sourceKey).toBe(
       subtitleSourceKey({ kind: "asr", providerId: "groq", model: "whisper-large-v3", lang: "auto" })
     );
 
-    const fields = await saveAsr(env.storage, opened.clipKey, opened.clip, asrResult);
+    const fields = await saveAsr(opened.clipKey, opened.clip, asrResult);
     expect(fields.selectedSubtitleLang).toBe("zh");
     expect(fields.subtitleOptions?.[0]?.lan).toBe("asr-zh");
 
@@ -182,12 +133,11 @@ describe("Android core-worker 自动检测语音转写语种实时收敛与同�
     const asrResult = await runAndroidAsr(
       { clipKey: opened.clipKey, requestId: "req-2" },
       opened.clip,
-      env.http,
-      env.storage
+      env.http
     );
     expect(asrResult.language).toBe("en");
 
-    const fields = await saveAsr(env.storage, opened.clipKey, opened.clip, asrResult);
+    const fields = await saveAsr(opened.clipKey, opened.clip, asrResult);
     expect(fields.selectedSubtitleLang).toBe("en");
     expect(fields.subtitleOptions?.[0]?.lan).toBe("asr-en");
 
@@ -206,7 +156,7 @@ describe("Android core-worker 自动检测语音转写语种实时收敛与同�
       lang: "auto",
       audioTrackId: "en.4"
     });
-    await saveAsr(env.storage, opened.clipKey, opened.clip, {
+    await saveAsr(opened.clipKey, opened.clip, {
       sourceKey: autoMultiTrackKey,
       body: [{ from: 0, to: 4, content: "大家好，今天测试多音轨语音转写缓存。" }],
       language: "auto"
@@ -223,7 +173,7 @@ describe("Android core-worker 自动检测语音转写语种实时收敛与同�
       lang: "ja",
       audioTrackId: "ja.2"
     });
-    await saveAsr(env.storage, opened.clipKey, opened.clip, {
+    await saveAsr(opened.clipKey, opened.clip, {
       sourceKey: explicitJaKey,
       body: [{ from: 0, to: 4, content: "12345" }],
       language: "ja"
