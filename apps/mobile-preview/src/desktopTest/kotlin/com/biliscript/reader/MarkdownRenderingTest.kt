@@ -65,9 +65,33 @@ class MarkdownRenderingTest {
         }
     }
 
-    @Test fun missingNativeRenderersKeepSourceVisibleUntilRetry() {
+    @Test fun appendingTextAndStoppingKeepsExpandedCodeInPlace() {
+        runDesktopComposeUiTest(width = 390, height = 1080) {
+            var streaming by mutableStateOf(true)
+            var reply by mutableStateOf("~~~kotlin\n" + "println(1)\n".repeat(15) + "~~~")
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT) {
+                    MarkdownView(markdown = reply, isStreaming = streaming)
+                }
+            }
+
+            onNodeWithText("展开全部代码").performClick()
+            runOnIdle { reply += "\n\n正" }
+            onNodeWithText("正").assertIsDisplayed()
+            runOnIdle { reply += "文" }
+            onNodeWithText("正文").assertIsDisplayed()
+            runOnIdle { reply += "\n\n~~~js\nlet x" }
+            onNodeWithText("生成中").assertIsDisplayed()
+            runOnIdle { streaming = false }
+            onNodeWithText("生成中").assertDoesNotExist()
+            onNodeWithText("let x").assertIsDisplayed()
+            onNodeWithText("收起代码").assertIsDisplayed()
+        }
+    }
+
+    @Test fun unrenderableGraphicsKeepSourceVisibleUntilRetry() {
         runDesktopComposeUiTest(width = 600, height = 844) {
-            var reply by mutableStateOf("行内公式 \$x^2\$。\n\n\$\$y=x^2\$\$\n\n~~~mermaid\ngraph TD\nA-->B")
+            var reply by mutableStateOf("行内公式 \$x^2\$。\n\n\$\$y=x^2\$\$\n\n~~~mermaid\ninvalid\nA-->B")
             setContent {
                 SampleTheme(ReaderThemeMode.LIGHT) {
                     MarkdownView(markdown = reply, isStreaming = true, selectable = true)

@@ -85,11 +85,16 @@ internal fun MarkdownView(
     diagramSeekLimit: Double? = null,
     citationUrls: List<String> = emptyList()
 ) {
-    val parser = remember(isStreaming) { if (isStreaming) StreamingMarkdownParser() else null }
-    val blocks = remember(markdown, parser) {
-        parser?.parse(markdown) ?: parseMarkdownBlocks(markdown)
-    }
+    val parser = remember { StreamingMarkdownParser() }
+    val blocks = remember(markdown, isStreaming) { parser.parse(markdown, isStreaming) }
     if (blocks.isEmpty()) return
+
+    val frozen = blocks.frozen
+    val active by rememberUpdatedState(blocks.active)
+    // 只让读取尾段的组合项订阅逐字变化，块从尾段转入历史时沿用原来的组合位置。
+    val blockAt = remember(frozen) {
+        { index: Int -> frozen.getOrNull(index) ?: active[index - frozen.size] }
+    }
 
     val currentJump by rememberUpdatedState(onJumpToTime)
     val currentOpen by rememberUpdatedState(onOpenUrl)
@@ -111,10 +116,13 @@ internal fun MarkdownView(
             citationUrls = citationUrls
         )
     }
+    val size = blocks.size
+    val streamingTail = isStreaming && blocks.active.isNotEmpty()
     val content: @Composable () -> Unit = {
         MarkdownBlocksColumn(
-            blocks = blocks,
-            isStreaming = isStreaming,
+            size = size,
+            blockAt = blockAt,
+            isStreaming = streamingTail,
             videoTitle = videoTitle,
             onJumpToTime = jump,
             onOpenUrl = open,
@@ -136,7 +144,8 @@ internal fun MarkdownView(
 
 @Composable
 private fun MarkdownBlocksColumn(
-    blocks: List<MarkdownBlock>,
+    size: Int,
+    blockAt: (Int) -> MarkdownBlock,
     isStreaming: Boolean,
     videoTitle: String,
     onJumpToTime: (Double) -> Unit,
@@ -145,18 +154,11 @@ private fun MarkdownBlocksColumn(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
-        blocks.forEachIndexed { index, block ->
-            if (index > 0) {
-                val gap = when {
-                    block is MarkdownBlock.Heading -> BiliScriptSpacing.group
-                    blocks[index - 1] is MarkdownBlock.Heading -> BiliScriptSpacing.detail
-                    else -> BiliScriptSpacing.item
-                }
-                Spacer(Modifier.height(gap))
-            }
-            MarkdownBlockView(
-                block = block,
-                isStreaming = isStreaming && index == blocks.lastIndex,
+        repeat(size) { index ->
+            MarkdownBlockItem(
+                index = index,
+                blockAt = blockAt,
+                isStreaming = isStreaming && index == size - 1,
                 videoTitle = videoTitle,
                 onJumpToTime = onJumpToTime,
                 onOpenUrl = onOpenUrl,
@@ -164,6 +166,28 @@ private fun MarkdownBlocksColumn(
             )
         }
     }
+}
+
+@Composable
+private fun MarkdownBlockItem(
+    index: Int,
+    blockAt: (Int) -> MarkdownBlock,
+    isStreaming: Boolean,
+    videoTitle: String,
+    onJumpToTime: (Double) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    inlineStyle: MarkdownInlineStyle
+) {
+    val block = blockAt(index)
+    if (index > 0) {
+        val gap = when {
+            block is MarkdownBlock.Heading -> BiliScriptSpacing.group
+            blockAt(index - 1) is MarkdownBlock.Heading -> BiliScriptSpacing.detail
+            else -> BiliScriptSpacing.item
+        }
+        Spacer(Modifier.height(gap))
+    }
+    MarkdownBlockView(block, isStreaming, videoTitle, onJumpToTime, onOpenUrl, inlineStyle)
 }
 
 @Composable
@@ -247,7 +271,8 @@ private fun MarkdownBlockView(
                     .testTag(TAG_MARKDOWN_BLOCKQUOTE)
             ) {
                 MarkdownBlocksColumn(
-                    blocks = block.blocks,
+                    size = block.blocks.size,
+                    blockAt = block.blocks::get,
                     isStreaming = isStreaming,
                     videoTitle = videoTitle,
                     onJumpToTime = onJumpToTime,
