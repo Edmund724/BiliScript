@@ -15,6 +15,7 @@ struct ModelProfile: Codable, Equatable {
     var enabled: Bool?
     var requiresKey: Bool?
     var supportsTimestamps: Bool?
+    var revision: String?
 
     var available: Bool { enabled != false && (requiresKey == false || !key.isEmpty) }
 
@@ -23,7 +24,7 @@ struct ModelProfile: Codable, Equatable {
                   providerId: providerId ?? "ios-model", providerName: providerName ?? name,
                   presetId: presetId ?? "custom", protocol: wireProtocol ?? "openai",
                   models: models ?? [name], enabled: available, requiresKey: requiresKey ?? true,
-                  supportsTimestamps: supportsTimestamps ?? true)
+                  supportsTimestamps: supportsTimestamps ?? true, revision: revision)
     }
 
     static func draft(_ input: ModelInput, original: ModelProfile?, account: ModelProfiles.Account) -> ModelProfile? {
@@ -33,15 +34,18 @@ struct ModelProfile: Codable, Equatable {
         let oldProtocol = original?.wireProtocol ?? legacyProtocol
         let sameProtocol = oldProtocol == input.wireProtocol ||
             (account == .transcription && oldProtocol == "openai" && input.wireProtocol == legacyProtocol)
-        let reuseKey = input.replacementKey.isEmpty && original?.endpoint == input.endpoint && sameProtocol &&
+        let reuseKey = !input.clearSavedKey && input.replacementKey.isEmpty && original?.endpoint == input.endpoint && sameProtocol &&
             (original?.presetId ?? "custom") == input.presetId
+        let retainGrant = reuseKey && original?.available == input.enabled &&
+            (original?.requiresKey ?? true) == input.requiresKey
         return ModelProfile(endpoint: input.endpoint, name: input.name,
                             key: reuseKey ? original?.key ?? "" : input.replacementKey,
                             providerId: identifier,
                             providerName: input.providerName, presetId: input.presetId,
                             wireProtocol: input.wireProtocol, models: input.models,
                             enabled: input.enabled, requiresKey: input.requiresKey,
-                            supportsTimestamps: input.supportsTimestamps).normalized
+                            supportsTimestamps: input.supportsTimestamps,
+                            revision: retainGrant ? original?.revision : UUID().uuidString).normalized
     }
 
     var normalized: ModelProfile? {
@@ -67,6 +71,7 @@ struct ModelProfiles: Codable, Equatable {
     var selected: Int?
     var webSearchEnabled: Bool?
     var allowPaidSearchProviders: Bool?
+    var searchRevision: String?
     var chatThinkingLevel: String?
     var automaticRecognition: Bool?
     var enableCostGuard: Bool?
@@ -74,7 +79,8 @@ struct ModelProfiles: Codable, Equatable {
     var searchSnapshot: SearchSnapshot? {
         guard let webSearchEnabled else { return nil }
         return SearchSnapshot(items: items.map(\.model), enabled: webSearchEnabled && (selected == nil || current != nil),
-                              activeId: current?.providerId ?? "", allowPaid: allowPaidSearchProviders ?? false)
+                              activeId: current?.providerId ?? "", allowPaid: allowPaidSearchProviders ?? false,
+                              revision: searchRevision)
     }
 
     var current: ModelProfile? {
@@ -194,6 +200,8 @@ final class DeviceSpeechVault: NSObject, SpeechVault {
         guard let loaded else { return nil }
         return loaded.isEmpty ? "{}" : String(data: loaded, encoding: .utf8)
     }
+
+    func requestSpeech() -> String? { DeviceSpeechVault().readSpeech() }
 
     func saveSpeech(data: String) -> Bool {
         let bytes = Data(data.utf8)

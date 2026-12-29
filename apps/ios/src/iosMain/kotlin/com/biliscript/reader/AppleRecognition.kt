@@ -10,13 +10,14 @@ import platform.CoreCrypto.kCCHmacAlgSHA1
 import platform.CoreCrypto.kCCHmacAlgSHA256
 import platform.Foundation.NSUserDefaults
 
-internal fun VideoEntry.recognitionSnapshot(
-    service: ChatModel? = models(true).readModels()?.current, paidConfirmed: Boolean = false
-) = RecognitionSnapshot(
-    service, models(false).readModels()?.items.orEmpty(),
-    NSUserDefaults.standardUserDefaults.stringForKey(ASR_LANGUAGE) ?: "auto",
-    paidConfirmed
-)
+internal fun VideoEntry.recognitionSnapshot(service: ChatModel? = null, paidConfirmed: Boolean = false): RecognitionSnapshot {
+    val saved = models(true).requestModels()
+    return RecognitionSnapshot(
+        service ?: saved?.current, saved?.references.orEmpty(),
+        NSUserDefaults.standardUserDefaults.stringForKey(ASR_LANGUAGE) ?: "auto",
+        paidConfirmed
+    )
+}
 
 internal fun appleHmac(sha1: Boolean, key: ByteArray, message: ByteArray): ByteArray {
     require(key.isNotEmpty() && message.isNotEmpty())

@@ -11,7 +11,8 @@ interface SearchVault : ModelVault {
 }
 
 class SearchSnapshot(
-    val items: List<ChatModel>, val enabled: Boolean, val activeId: String, val allowPaid: Boolean
+    val items: List<ChatModel>, val enabled: Boolean, val activeId: String, val allowPaid: Boolean,
+    private val revision: String? = null
 ) {
     internal companion object {
         val off = SearchSnapshot(emptyList(), false, "", false)
@@ -23,6 +24,7 @@ class SearchSnapshot(
     internal fun matches(current: SearchSnapshot): Boolean {
         if (!enabled && !current.enabled) return true
         return enabled == current.enabled && activeId == current.activeId && allowPaid == current.allowPaid &&
+            revision == current.revision &&
             items.size == current.items.size && items.indices.all { items[it].sameService(current.items[it]) }
     }
 
@@ -48,8 +50,7 @@ class SearchSnapshot(
     }
 }
 
-internal fun ChatModel.officialDeepSeek() = baseUrl.startsWith("https://") &&
-    baseUrl.removePrefix("https://").substringBefore('/').lowercase() in setOf("api.deepseek.com", "api.deepseek.com:443")
+internal fun ChatModel.officialDeepSeek() = authority.hasOfficialEndpoint("api.deepseek.com")
 
 internal fun ChatModel.searchProvider(): JsonObject = buildJsonObject {
     put("id", providerId)

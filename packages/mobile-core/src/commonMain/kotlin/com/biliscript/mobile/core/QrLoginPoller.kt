@@ -37,7 +37,9 @@ internal suspend fun <T> runQrLoginPolling(
             delay(intervalMs)
         }
         if (!coroutineContext.isActive || !shouldContinue()) break
-        when (val step = pollOnce()) {
+        val step = pollOnce()
+        if (!coroutineContext.isActive || !shouldContinue()) break
+        when (step) {
             QrPollStep.Waiting -> Unit
             QrPollStep.Scanned -> onScanned()
             QrPollStep.Expired -> {

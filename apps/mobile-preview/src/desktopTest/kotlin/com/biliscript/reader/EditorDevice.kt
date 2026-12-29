@@ -3,6 +3,7 @@ package com.biliscript.reader
 internal class EditorDevice(var saved: SavedModels, private val transcription: Boolean = false) : ModelVault {
     var deletions = 0
     override fun readModels() = saved
+    override fun requestModels() = saved
     override fun previewModel(input: ModelInput): ChatModel {
         val original = saved.items.getOrNull(input.position)?.takeIf {
             it.providerId == input.providerId && it.baseUrl == input.endpoint &&

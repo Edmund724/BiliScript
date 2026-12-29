@@ -27,7 +27,7 @@ internal fun RecognitionSnapshot.allowsDictation(key: String): Boolean {
 }
 
 internal class RecognitionRoutes(
-    private val snapshot: RecognitionSnapshot, dictationKey: String?, hmac: Hmac
+    val snapshot: RecognitionSnapshot, dictationKey: String?, hmac: Hmac
 ) {
     private val model = snapshot.service
     private val type = snapshot.recipientType

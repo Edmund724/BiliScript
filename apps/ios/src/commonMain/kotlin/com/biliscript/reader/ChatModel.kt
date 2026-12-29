@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.core.ServiceAuthority
 import kotlinx.serialization.json.*
 import kotlin.uuid.Uuid
 
@@ -7,7 +8,7 @@ class ChatModel(
     val baseUrl: String, val name: String, internal val apiKey: String, val enableCostGuard: Boolean,
     val providerId: String, val providerName: String, val presetId: String, val protocol: String,
     val models: List<String>, val enabled: Boolean, val requiresKey: Boolean,
-    val supportsTimestamps: Boolean = true
+    val supportsTimestamps: Boolean = true, revision: String? = null
 ) {
     constructor(baseUrl: String, name: String, apiKey: String, enableCostGuard: Boolean = false) :
         this(baseUrl, name, apiKey, enableCostGuard, "ios-model", name, "custom", "openai",
@@ -15,6 +16,7 @@ class ChatModel(
 
     // 队列只保留本次启用的身份，不留账号、端点或密钥副本。
     internal val activation = Any()
+    internal val authority = ServiceAuthority(providerId, baseUrl, presetId, protocol, enabled, requiresKey, revision)
     internal val translationProfile by lazy { TranslationProfile(this) }
     internal var forSubtitles = false
         private set
@@ -32,7 +34,7 @@ class ChatModel(
         costGuard: Boolean = enableCostGuard
     ) = ChatModel(
         baseUrl, name, apiKey, costGuard, providerId, providerName, presetId, protocol,
-        models, enabled, requiresKey, supportsTimestamps
+        models, enabled, requiresKey, supportsTimestamps, authority.revision
     ).also {
         it.search = snapshot
         it.thinkingLevel = level
@@ -41,14 +43,12 @@ class ChatModel(
 
     internal fun subtitleModel(model: String, costGuard: Boolean = enableCostGuard) = ChatModel(
         baseUrl, model, apiKey, costGuard, providerId, providerName, presetId, protocol,
-        listOf(model), enabled, requiresKey
+        listOf(model), enabled, requiresKey, revision = authority.revision
     ).also { it.forSubtitles = true }
 
     internal fun sameAuthority(current: ChatModel, costGuard: Boolean = current.enableCostGuard) =
-        baseUrl == current.baseUrl && apiKey == current.apiKey &&
-            enableCostGuard == costGuard && providerId == current.providerId &&
-            presetId == current.presetId && protocol == current.protocol && enabled == current.enabled &&
-            requiresKey == current.requiresKey && forSubtitles == current.forSubtitles
+        authority == current.authority && apiKey == current.apiKey &&
+            enableCostGuard == costGuard && forSubtitles == current.forSubtitles
 
     internal fun sameService(current: ChatModel?) = current != null && sameAuthority(current) &&
         name == current.name && models == current.models && supportsTimestamps == current.supportsTimestamps

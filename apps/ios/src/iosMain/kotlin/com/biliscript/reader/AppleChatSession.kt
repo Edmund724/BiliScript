@@ -17,7 +17,7 @@ internal class AppleChatSession(
     private val source = if (offline) Replay(
         asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
         nextFrame = { yield() }
-    ) else PublicVideo()
+    ) else PublicVideo(entry = entry)
     private val thread = newSingleThreadContext("BiliScript-GeneralChat")
     private val reader = CoreReader(thread, source, ::installAppleBindings, archive, generalChat = true)
     val conversations = GeneralConversations(reader, scope, elapsed)

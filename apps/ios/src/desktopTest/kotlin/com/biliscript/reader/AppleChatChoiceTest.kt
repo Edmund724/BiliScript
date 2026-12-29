@@ -16,9 +16,10 @@ class AppleChatChoiceTest {
     private fun account(
         id: String = "deepseek", name: String = "deepseek-v3.2", endpoint: String = DEEPSEEK_BASE,
         key: String = "secret-on-device", guard: Boolean = true, enabled: Boolean = true,
-        protocol: String = "openai", models: List<String> = listOf("deepseek-v3.2", "deepseek-chat")
+        protocol: String = "openai", models: List<String> = listOf("deepseek-v3.2", "deepseek-chat"),
+        revision: String? = null
     ) = ChatModel(
-        endpoint, name, key, guard, id, id, id, protocol, models, enabled, true
+        endpoint, name, key, guard, id, id, id, protocol, models, enabled, true, revision = revision
     )
     private val alternate = account(
         id = "other", name = "family/gpt-5", endpoint = "https://service.test/v1", key = "other-on-device",
@@ -121,6 +122,39 @@ class AppleChatChoiceTest {
         assertTrue(saved.permits(chosen))
         assertTrue(checkNotNull(SubtitlePreferences.initial(saved).translator(saved)).enableCostGuard)
         assertFalse(SavedModels(listOf(plain), 0).permits(chosen))
+    }
+
+    @Test fun restoringTheSameAccountDoesNotRevivePendingChatTranslationOrSearch() {
+        val initial = SavedModels(listOf(existing), 0)
+        val active = checkNotNull(initial.current)
+        val preferences = SubtitlePreferences.initial(initial)
+        val translation = checkNotNull(preferences.translator(initial))
+        val restored = SavedModels(listOf(account(revision = "renewed")), 0)
+        assertFalse(restored.permits(active))
+        assertFalse(translation.matches(preferences.translator(restored)))
+        assertTrue(restored.permits(checkNotNull(restored.current)))
+        assertFalse(checkNotNull(restored.current).workerProvider().toString().contains("renewed"))
+        val search = active.withPreferences(SearchSnapshot(emptyList(), true, "", true))
+        val renewed = SearchSnapshot(emptyList(), true, "", true, "renewed")
+        assertFalse(SavedModels(initial.items, 0, emptyList(), renewed).permits(search))
+    }
+
+    @Test fun probesRecheckTheEditedServiceAndAnyBorrowedSpeechKey() {
+        val initial = SavedModels(listOf(existing), 0)
+        val device = EditorDevice(initial)
+        val probe = ProbeAuthorization(device, initial, existing, null)
+        assertTrue(probe.current())
+        device.saved = SavedModels(listOf(account(endpoint = "https://changed.test/v1")), 0)
+        assertFalse(probe.current())
+        device.saved = SavedModels(listOf(account(enabled = false)), -1)
+        assertFalse(probe.current())
+        val asr = account(id = "deepseek-asr", key = "", protocol = "deepseek-asr")
+        val speech = SavedModels(listOf(asr), 0, listOf(existing))
+        device.saved = speech
+        val borrowed = ProbeAuthorization(device, speech, asr, RecognitionSnapshot(asr, speech.references))
+        assertTrue(borrowed.current())
+        device.saved = SavedModels(speech.items, 0, listOf(account(enabled = false)))
+        assertFalse(borrowed.current())
     }
 
     @Test fun pendingTurnsKeepTheirSelectionButLoseRevokedCredentialsAndSearchConsent() {

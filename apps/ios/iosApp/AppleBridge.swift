@@ -34,9 +34,12 @@ private final class ModelStore: NSObject, SearchVault {
 
     private var loaded: ModelProfiles?
 
+    // 网络线程只读取当前授权，不得推进设置编辑器用于并发写入检查的版本。
+    func requestModels() -> SavedModels? { ModelStore(account).readModels() }
+
     func readModels() -> SavedModels? {
         let share = Bundle.main.bundleURL.pathExtension == "appex"
-        guard !share || account != .search else { return nil }
+        guard !share || account == .chat else { return nil }
         loaded = ModelProfiles.load(account)
         guard let loaded else { return nil }
         let references: [ChatModel] = account == .transcription
@@ -60,14 +63,13 @@ private final class ModelStore: NSObject, SearchVault {
         guard let loaded, ModelProfiles.load(account) == loaded else { return nil }
         let index = Int(input.position)
         guard index == -1 || loaded.items.indices.contains(index) else { return nil }
-        var original = index >= 0 ? loaded.items[index] : nil
+        let original = index >= 0 ? loaded.items[index] : nil
         let identifier = input.providerId
         guard !loaded.items.indices.contains(where: { $0 != index && loaded.items[$0].providerId == identifier })
         else { return nil }
         if input.clearSavedKey {
             guard let current = original?.model,
                   input.canClearKey(current: current, transcription: account == .transcription) else { return nil }
-            original?.key = ""
         }
         return ModelProfile.draft(input, original: original, account: account)
     }
@@ -126,6 +128,7 @@ private final class ModelStore: NSObject, SearchVault {
     func setModelEnabled(providerId: String, enabled: Bool) -> Bool {
         guard var next = loaded,
               let index = next.items.firstIndex(where: { $0.providerId == providerId }) else { return false }
+        if next.items[index].available != enabled { next.items[index].revision = UUID().uuidString }
         next.items[index].enabled = enabled
         guard !enabled || next.items[index].available else { return false }
         if !enabled && next.selected == index {
@@ -176,6 +179,7 @@ private final class ModelStore: NSObject, SearchVault {
         next.selected = active
         next.webSearchEnabled = enabled
         next.allowPaidSearchProviders = enabled && allowPaid
+        if next != loaded { next.searchRevision = UUID().uuidString }
         return commit(next)
     }
 }

@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.biliscript.mobile.core.QrPollStep
+import com.biliscript.mobile.core.runQrLoginPolling
 import com.biliscript.mobile.me.*
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.ReaderPalette
@@ -13,6 +15,8 @@ import com.biliscript.mobile.theme.ReaderThemeMode
 import java.io.File
 import java.util.UUID
 import javax.imageio.ImageIO
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -50,6 +54,22 @@ class BiliAccountLoginTest {
         val confirmed = poll(0, "$passport?$fields") as BiliScanResult.Approved
         assertEquals(42L, confirmed.credentials.mid)
         assertTrue(confirmed.credentials.header().contains(token))
+    }
+
+    @Test fun aReplacedQrCannotCommitThePreviousLoginWhenItsResponseArrives() = runBlocking {
+        val wake = Channel<Unit>(1)
+        wake.send(Unit)
+        var current = true
+        var signedIn = false
+        runQrLoginPolling(
+            wakeSignal = wake, shouldContinue = { current },
+            pollOnce = {
+                current = false
+                QrPollStep.Approved(checkNotNull(manualCredentials(fields.replace("&", "; "))))
+            },
+            onScanned = {}, onExpired = {}, onRiskVerification = { _, _ -> }, onApproved = { signedIn = true }
+        )
+        assertFalse(signedIn)
     }
 
     @Test fun conflictingFieldsAndOtherOriginsNeverCreateCredentials() {

@@ -62,6 +62,7 @@ class SavedModels(
 
 interface ModelVault {
     fun readModels(): SavedModels?
+    fun requestModels(): SavedModels?
     fun previewModel(input: ModelInput): ChatModel?
     fun saveModel(input: ModelInput, updateCostGuard: Boolean, preserveSelection: Boolean): Boolean
     fun setCostGuard(enabled: Boolean): Boolean
@@ -69,6 +70,20 @@ interface ModelVault {
     fun selectModel(position: Int): Boolean
     fun selectChatChoice(providerId: String, model: String, thinkingLevel: String?): Boolean
     fun removeModel(position: Int): Boolean
+}
+
+// 试连可以使用未保存的输入，但不能继续借用编辑页打开时已被撤销的凭据。
+internal class ProbeAuthorization(
+    private val vault: ModelVault, private val saved: SavedModels, private val draft: ChatModel,
+    private val recognition: RecognitionSnapshot?
+) {
+    fun current(): Boolean {
+        val fresh = vault.requestModels() ?: return false
+        val original = saved.items.singleOrNull { it.providerId == draft.providerId }
+        val row = fresh.items.singleOrNull { it.providerId == draft.providerId }
+        if (original?.sameService(row) == false || original == null && row != null) return false
+        return recognition == null || recognition.matches(RecognitionSnapshot(draft, fresh.references))
+    }
 }
 
 @Serializable

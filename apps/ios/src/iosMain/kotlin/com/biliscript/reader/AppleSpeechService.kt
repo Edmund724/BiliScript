@@ -9,6 +9,7 @@ import kotlinx.serialization.json.*
 import platform.AVFAudio.*
 import platform.Foundation.*
 import platform.darwin.NSObject
+import kotlin.uuid.Uuid
 
 private val systemVoiceFields = listOf("voice", "rate", "volume")
 
@@ -27,8 +28,8 @@ internal class AppleSpeechHost(private val entry: VideoEntry, private val vault:
         owner = null
     }
 
-    private fun read(): JsonObject {
-        val raw = vault.readSpeech() ?: throw SpeechFailure("无法读取朗读平台，请解锁设备后重试。")
+    private fun read(raw: String?): JsonObject {
+        if (raw == null) throw SpeechFailure("无法读取朗读平台，请解锁设备后重试。")
         val preferences = VoiceSettings.read()
         return buildJsonObject {
             raw.asObject().forEach { (field, value) -> if (field !in systemVoiceFields) put(field, value) }
@@ -39,18 +40,21 @@ internal class AppleSpeechHost(private val entry: VideoEntry, private val vault:
     }
 
     private fun snapshot(data: JsonObject) = SpeechSnapshot(
-        data, entry.models(false).readModels()?.items.orEmpty(), entry.models(true).readModels()?.items.orEmpty()
+        data, entry.models(false).requestModels()?.items.orEmpty(), entry.models(true).requestModels()?.items.orEmpty()
     )
 
     suspend fun settings(edit: JsonObject, key: String): JsonObject {
-        val original = read()
+        val original = read(vault.readSpeech())
         val service = SpeechService(snapshot(original), edit, key)
         val result = service.withWorker { settings(it) }
         val saved = result.saved ?: return result.view
-        if (read() != original) throw SpeechFailure("朗读平台已变更，请重新加载后再保存。")
+        if (read(vault.requestSpeech()) != original) throw SpeechFailure("朗读平台已变更，请重新加载后再保存。")
         val accounts = JsonObject(saved - systemVoiceFields)
-        if (accounts != JsonObject(original - systemVoiceFields) && !vault.saveSpeech(accounts.toString())) {
-            throw SpeechFailure("朗读平台未能保存，请重新加载后再试。")
+        if (accounts != JsonObject(original - systemVoiceFields - "revision")) {
+            val updated = JsonObject(accounts + ("revision" to JsonPrimitive(Uuid.random().toString())))
+            if (!vault.saveSpeech(updated.toString())) {
+                throw SpeechFailure("朗读平台未能保存，请重新加载后再试。")
+            }
         }
         VoiceSettings(
             saved.string("voice"), saved.getValue("rate").jsonPrimitive.double,
@@ -63,14 +67,16 @@ internal class AppleSpeechHost(private val entry: VideoEntry, private val vault:
         text: String, edit: JsonObject, key: String,
         current: () -> Boolean, local: () -> Unit, audio: suspend (ByteArray) -> Unit
     ) {
-        val data = read()
+        val data = read(vault.requestSpeech())
         if (edit.isEmpty() && data["activeId"]?.jsonPrimitive?.content.isNullOrEmpty()) {
             local()
             return
         }
         val selected = snapshot(data)
         SpeechService(selected, edit, key).withWorker { reader ->
-            play(reader, text, { current() && consent.confirm(it) }, { current() && selected.matches(snapshot(read())) }, audio)
+            play(reader, text, { current() && consent.confirm(it) }, {
+                current() && selected.matches(snapshot(read(vault.requestSpeech())))
+            }, audio)
         }
     }
 }
