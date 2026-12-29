@@ -3,7 +3,7 @@ package com.biliscript.android.ui.reader
 import com.biliscript.mobile.reader.SubtitleQuoteDraft
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.VideoOpening
-import com.biliscript.android.sharedVideoTarget
+import com.biliscript.android.sharedReadingTarget
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.AsrPreviewSnapshot
@@ -486,7 +486,7 @@ internal class ReaderWorkspaceController(
 
     private fun deferVideoQuestion(turn: ChatTurn): Boolean {
         val current = currentMatchedSnapshot() ?: return true
-        if (effectiveSubtitles(current).isNotEmpty() || sharedVideoTarget(turn.messages.last().userInput.orEmpty()) != null) return false
+        if (effectiveSubtitles(current).isNotEmpty() || sharedReadingTarget(turn.messages.last().userInput.orEmpty()) != null) return false
         val provider = turn.draft.overrideProviderId ?: settings.defaultModel
         chat.error = when {
             !current.asrEligible -> "未获取到视频字幕，暂时无法提问。请在「字幕」页检查原因并重试。"

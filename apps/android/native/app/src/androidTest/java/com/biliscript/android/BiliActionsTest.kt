@@ -43,30 +43,34 @@ class BiliActionsTest {
     }
 
     @Test
-    fun extractsOnlyTheVideoFromShareCopyAndStyledSelections() {
-        assertEquals("https://b23.tv/abc", sharedVideo(send("【av42】-哔哩哔哩 https://b23.tv/abc。")))
-        assertEquals("https://bili2233.cn/x", sharedVideo(selection("见 bili2233.cn/x，点开")))
-        assertEquals("BV1mAam6tEL8", sharedVideo(selection("视频BV1mAam6tEL8在这里")))
-        assertEquals("av42", sharedVideo(selection("试试 av42。")))
-        assertEquals("https://www.bilibili.com/video/av42?p=2", sharedVideo(selection("av42?p=2")))
-        assertEquals("https://m.bilibili.com/video/av42?p=3", sharedVideo(send("看 https://m.bilibili.com/video/av42?p=3")))
-        assertEquals("https://www.bilibili.com/bangumi/play/ss1", sharedVideo(selection("番剧 www.bilibili.com/bangumi/play/ss1")))
-        assertEquals("https://www.bilibili.com/cheese/play/ep8", sharedVideo(selection("课程 https://www.bilibili.com/cheese/play/ep8")))
+    fun extractsReadingLinksFromShareCopyAndStyledSelections() {
+        assertEquals("https://t.bilibili.com/112233445566778899", sharedReadingInput(send("动态 t.bilibili.com/112233445566778899。")))
+        assertEquals("https://www.bilibili.com/opus/42", sharedReadingInput(selection("https://www.bilibili.com/opus/42")))
+        assertEquals("https://www.bilibili.com/read/cv43", sharedReadingInput(send("专栏 www.bilibili.com/read/cv43")))
+        assertNull(sharedReadingInput(send("https://t.bilibili.com.example.org/42")))
+        assertEquals("https://b23.tv/abc", sharedReadingInput(send("【av42】-哔哩哔哩 https://b23.tv/abc。")))
+        assertEquals("https://bili2233.cn/x", sharedReadingInput(selection("见 bili2233.cn/x，点开")))
+        assertEquals("BV1mAam6tEL8", sharedReadingInput(selection("视频BV1mAam6tEL8在这里")))
+        assertEquals("av42", sharedReadingInput(selection("试试 av42。")))
+        assertEquals("https://www.bilibili.com/video/av42?p=2", sharedReadingInput(selection("av42?p=2")))
+        assertEquals("https://m.bilibili.com/video/av42?p=3", sharedReadingInput(send("看 https://m.bilibili.com/video/av42?p=3")))
+        assertEquals("https://www.bilibili.com/bangumi/play/ss1", sharedReadingInput(selection("番剧 www.bilibili.com/bangumi/play/ss1")))
+        assertEquals("https://www.bilibili.com/cheese/play/ep8", sharedReadingInput(selection("课程 https://www.bilibili.com/cheese/play/ep8")))
     }
 
     @Test
     fun ignoresUnrelatedOrIncompleteIntents() {
         val nested = Intent(Intent.ACTION_VIEW).putExtra(Intent.EXTRA_TEXT, "av42")
-        assertNull(sharedVideo(send("").putExtra(Intent.EXTRA_INTENT, nested)))
-        assertNull(sharedVideo(send("").putExtra(Intent.EXTRA_TEXT, nested)))
-        assertEquals("av42", sharedVideo(send("av42")
+        assertNull(sharedReadingInput(send("").putExtra(Intent.EXTRA_INTENT, nested)))
+        assertNull(sharedReadingInput(send("").putExtra(Intent.EXTRA_TEXT, nested)))
+        assertEquals("av42", sharedReadingInput(send("av42")
             .putExtra(Intent.EXTRA_INTENT, nested)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)))
-        assertNull(sharedVideo(send("https://b23.tv.example.org/av42")))
-        assertNull(sharedVideo(send("https://example.org/video/BV1mAam6tEL8")))
-        assertNull(sharedVideo(send("av42").setType("text/html")))
-        assertNull(sharedVideo(send("av42").setAction(Intent.ACTION_PROCESS_TEXT)))
-        assertNull(sharedVideo(send("av42").setAction(Intent.ACTION_MAIN)))
+        assertNull(sharedReadingInput(send("https://b23.tv.example.org/av42")))
+        assertNull(sharedReadingInput(send("https://example.org/video/BV1mAam6tEL8")))
+        assertNull(sharedReadingInput(send("av42").setType("text/html")))
+        assertNull(sharedReadingInput(send("av42").setAction(Intent.ACTION_PROCESS_TEXT)))
+        assertNull(sharedReadingInput(send("av42").setAction(Intent.ACTION_MAIN)))
     }
 
     @Test

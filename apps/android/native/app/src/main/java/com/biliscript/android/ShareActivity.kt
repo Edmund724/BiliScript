@@ -27,7 +27,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,7 +55,10 @@ import com.biliscript.android.ui.navigation.LocalRequestNotificationPermission
 import com.biliscript.android.ui.navigation.SyncSystemBars
 import com.biliscript.android.ui.navigation.mainAuthLoginIntent
 import com.biliscript.android.ui.navigation.mainSettingsIntent
+import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.reader.ArticleWorkspace
 import com.biliscript.android.ui.reader.LocalReaderSessionObserver
+import com.biliscript.mobile.core.ReadingInput
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.android.ui.share.VideoHandoff
@@ -134,7 +139,7 @@ class ShareActivity : ComponentActivity() {
         val initialSession = if (restored != null && restored.clipKey.isNotBlank()) {
             restored.resolveWithActiveTask(app.reader.activeTask(restored.clipKey))
         } else {
-            restored ?: sharedVideo(intent)?.let(::chatSession)
+            restored ?: sharedReadingInput(intent)?.let(::chatSession)
         }
         activeSession.value = initialSession
         launchTarget.value = 0L to initialSession
@@ -191,11 +196,38 @@ class ShareActivity : ComponentActivity() {
             ) {
                 SyncSystemBars(isDark = BiliScriptTheme.isDark)
                 BiliRiskDialog(app.authManager.requests)
-                val drafts = viewModel<ChatDrafts>().reader
-                val requested = incomingLaunch.second
-                if (pendingOpen && requested != null) {
+                val chatDrafts = viewModel<ChatDrafts>()
+                val drafts = chatDrafts.reader
+                val (generation, requested) = incomingLaunch
+                var resolved by remember(generation) {
+                    val cached = chatDrafts.article?.takeIf { generation == 0L && it.url == requested?.input }
+                    mutableStateOf<ReadingInput?>(cached?.let { ReadingInput.Article(it) })
+                }
+                if (requested != null && requested.clipKey.isBlank() && resolved == null) {
+                    key(generation) {
+                        ResolveSharedInput(store, requested.input, ::dismissOverlay) { target ->
+                            if (generation != launchTarget.value.first || isFinishing) return@ResolveSharedInput
+                            when (target) {
+                                is ReadingInput.Article -> {
+                                    pendingOpen = false
+                                    chatDrafts.selectArticle(target.article)
+                                    activeSession.value = requested.copy(input = target.article.url)
+                                }
+                                is ReadingInput.Video -> {
+                                    chatDrafts.selectArticle(null)
+                                    val video = requested.copy(input = target.input)
+                                    activeSession.value = video
+                                    launchTarget.value = generation to video
+                                }
+                            }
+                            resolved = target
+                        }
+                    }
+                    return@BiliScriptTheme
+                }
+                val article = (resolved as? ReadingInput.Article)?.article
+                if (pendingOpen && requested != null && article == null) {
                     val current = opening ?: return@BiliScriptTheme
-                    val generation = incomingLaunch.first
                     val preference = remember(generation) { current }
                     if (preference != current) {
                         LaunchedEffect(generation) { openSubtitles(requested) }
@@ -241,14 +273,25 @@ class ShareActivity : ComponentActivity() {
                         onDetentChange = { sheetDetent = it },
                         onDismiss = ::dismissOverlay,
                         modifier = Modifier.handleKeyboardShortcuts().avoidWindowFold().testTag("share_reader_host"),
-                        inlineHandle = session?.hasTarget() == true &&
+                        inlineHandle = article == null && session?.hasTarget() == true &&
                             navigator.current == InSheetRoute.ReaderRoot
                     ) { requestFullSheet, requestDismiss ->
+                        if (article != null) {
+                            key(generation) {
+                                ArticleWorkspace(
+                                    article = article,
+                                    drafts = chatDrafts,
+                                    store = store,
+                                    onOpenSettings = ::openSettingsInMainApp,
+                                    onExit = requestDismiss
+                                )
+                            }
+                            return@DraggableCompanionSheet
+                        }
                         val currentSession = session
                         if (currentSession == null || !currentSession.hasTarget()) {
                             BackHandler(onBack = requestDismiss)
                             if (QuickCompanion.isLookup(intent)) {
-                                val generation = incomingLaunch.first
                                 key(generation) {
                                     QuickCompanionContent(
                                         store = store,
@@ -289,9 +332,8 @@ class ShareActivity : ComponentActivity() {
                             }
 
                             LaunchedEffect(incomingLaunch.first) {
-                                val (generation, nextSession) = incomingLaunch
                                 if (generation > 0L) {
-                                    nextSession?.takeIf { it.hasTarget() }?.toRoute()?.let(workspaceController::bindRoute)
+                                    requested?.takeIf { it.hasTarget() }?.toRoute()?.let(workspaceController::bindRoute)
                                 }
                             }
 
@@ -401,7 +443,7 @@ class ShareActivity : ComponentActivity() {
         if (resumed != null && !previousLookup && activeSession.value != null &&
             (application as ReaderApplication).store.videoOpening.value?.mode == VideoOpenMode.READER
         ) return
-        launchSession(resumed ?: sharedVideo(intent)?.let(::chatSession))
+        launchSession(resumed ?: sharedReadingInput(intent)?.let(::chatSession))
     }
 
     private fun chatSession(input: String) = ReaderSessionState(input = input, activeTab = READER_TAB_CHAT)
@@ -457,6 +499,37 @@ class ShareActivity : ComponentActivity() {
 }
 
 @Composable
+private fun ResolveSharedInput(
+    store: ReaderStore,
+    input: String,
+    onClose: () -> Unit,
+    onResolved: (ReadingInput) -> Unit
+) {
+    var attempt by remember { mutableStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(attempt) {
+        store.resolveReadingInput(input).onSuccess(onResolved).onFailure { failed = true }
+    }
+    AlertDialog(
+        containerColor = BiliScriptTheme.colors.card,
+        onDismissRequest = onClose,
+        text = {
+            Text(
+                if (failed) "无法读取 B 站内容，请检查链接、访问权限和网络后重试。" else "正在读取 B 站内容…",
+                color = BiliScriptTheme.colors.textPrimary
+            )
+        },
+        confirmButton = {
+            if (failed) TextButton(onClick = {
+                failed = false
+                attempt++
+            }) { Text("重试") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("取消") } }
+    )
+}
+
+@Composable
 private fun ShareInvalidInputContent(onClose: () -> Unit) {
     val colors = BiliScriptTheme.colors
     Box(
@@ -469,13 +542,13 @@ private fun ShareInvalidInputContent(onClose: () -> Unit) {
     ) {
         BiliSurfaceCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "未识别到 B 站视频",
+                text = "未识别到 B 站内容",
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.textPrimary
             )
             Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
             Text(
-                text = "分享文本中未包含有效的 B 站视频链接或 BV/av 编号，请在 B 站视频页重新分享。",
+                text = "请从 B 站分享图文链接、视频链接或 BV/av 号。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary
             )

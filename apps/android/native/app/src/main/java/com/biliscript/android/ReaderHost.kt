@@ -4,6 +4,8 @@ import android.content.Context
 import com.biliscript.android.auth.registerAuthCommands
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.VideoClip
+import com.biliscript.mobile.core.ReadingInput
+import com.biliscript.mobile.core.decodeReadingInput
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -124,6 +126,10 @@ internal class ReaderHost(
     private val jobs = SupervisorJob()
     private val scope = CoroutineScope(jobs + Dispatchers.Default)
     private val subtitleTasks = ConcurrentHashMap<String, SubtitleTask>()
+    // 取消短链或图文请求会销毁对应的 QuickJS 引擎，须与当前视频的字幕会话隔离。
+    private val readingRuntimes = TaskRuntimes<NativeHttp>(application, storage) { current ->
+        NativeHttp.bind(this, current)
+    }
     private val speechRuntimes = speechRuntimes(application, storage)
     private val subtitleRuntimes = SubtitleTask.runtimes(application, storage)
     private var closed = false
@@ -335,6 +341,19 @@ internal class ReaderHost(
         val result = JSONObject(evaluate(expression, message))
         finish(failed = result.getJSONObject("clip").optString("subtitleFetchState") == "error")
         result
+    }
+
+    suspend fun resolveReadingInput(input: String): ReadingInput = http.fork().use { network ->
+        val result = try {
+            readingRuntimes.evaluate(
+                network, "biliscriptCore.reader.resolveReadingInput(__winterInput()).then(JSON.stringify)", input
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            error("无法读取 B 站内容，请检查链接、访问权限和网络后重试。")
+        }
+        decodeReadingInput(result)
     }
 
     suspend fun readForShare(input: String): VideoClip = runtimeAccess.withLock {
@@ -565,6 +584,7 @@ internal class ReaderHost(
             jobs.cancelAndJoin()
             subtitleTasks.clear()
             try {
+                readingRuntimes.close()
                 speechRuntimes.close()
                 subtitleRuntimes.close()
                 runtime.close()
