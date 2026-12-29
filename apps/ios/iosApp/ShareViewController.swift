@@ -18,21 +18,21 @@ final class ShareViewController: UIViewController {
                         let text = (value as? URL)?.absoluteString ?? (value as? String)
                             ?? (value as? Data).flatMap { String(data: $0, encoding: .utf8) }
                         if let text, let link = VideoLink.extract(in: text) {
-                            showVideo(link)
+                            showReader(link)
                             return
                         }
                     }
                 }
                 if let text = item.attributedContentText?.string, let link = VideoLink.extract(in: text) {
-                    showVideo(link)
+                    showReader(link)
                     return
                 }
             }
-            finish("未找到 B 站视频链接", message: "请从视频详情页分享，或复制链接到 BiliScript。")
+            finish("未找到 B 站视频或图文链接", message: "请从视频、动态或专栏详情页分享，或复制链接到 BiliScript。")
         }
     }
 
-    private func showVideo(_ link: String) {
+    private func showReader(_ link: String) {
         let entry = AppleBridge { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         }
