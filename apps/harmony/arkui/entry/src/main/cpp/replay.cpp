@@ -94,6 +94,9 @@ struct Replay {
     std::string worker;
     std::string scenario;
     std::string network;
+    std::string directory;
+    std::string bundle;
+    std::string archive;
     int rounds;
     std::string result;
     bool passed = false;
@@ -121,6 +124,14 @@ int RunRound(JSVM_VM vm, const Replay& job, int round, int& live) {
 
 void Execute(napi_env, void* data) {
     auto& job = *static_cast<Replay*>(data);
+    if (!job.archive.empty()) {
+        const std::unique_ptr<const char, void (*)(const char*)> result(
+            ReplayArchive(job.directory.c_str(), job.bundle.c_str(), job.archive.c_str()),
+            libkn_symbols()->DisposeString);
+        job.result = result ? result.get() : "书架回放未返回结果";
+        job.passed = job.result.rfind("ok ", 0) == 0;
+        return;
+    }
     int round = 0;
     try {
         const std::unique_ptr<const char, void (*)(const char*)> protocols(
@@ -164,10 +175,10 @@ void Execute(napi_env, void* data) {
 void Complete(napi_env env, napi_status status, void* data) {
     std::unique_ptr<Replay> job(static_cast<Replay*>(data));
     napi_delete_async_work(env, job->work);
-    if (status != napi_ok) job->result = "JSVM 回放异步任务中断";
+    if (status != napi_ok) job->result = "回放异步任务中断";
     napi_value text;
     if (napi_create_string_utf8(env, job->result.data(), job->result.size(), &text) != napi_ok) {
-        napi_throw_error(env, nullptr, "JSVM 回放结果无法转为字符串");
+        napi_throw_error(env, nullptr, "回放结果无法转为字符串");
         return;
     }
     if (job->passed && status == napi_ok) {
@@ -179,10 +190,42 @@ void Complete(napi_env env, napi_status status, void* data) {
         napi_reject_deferred(env, job->promise, error);
     }
 }
+
+napi_value Queue(napi_env env, std::unique_ptr<Replay> job) {
+    napi_value promise, name;
+    if (napi_create_string_utf8(env, "BiliScriptReplay", NAPI_AUTO_LENGTH, &name) != napi_ok ||
+        napi_create_async_work(env, nullptr, name, Execute, Complete, job.get(), &job->work) != napi_ok ||
+        napi_create_promise(env, &job->promise, &promise) != napi_ok ||
+        napi_queue_async_work(env, job->work) != napi_ok) {
+        if (job->work) napi_delete_async_work(env, job->work);
+        napi_throw_error(env, nullptr, "无法调度回放任务");
+        return nullptr;
+    }
+    job.release();
+    return promise;
+}
 } // namespace
 
+napi_value RunArchiveReplay(napi_env env, napi_callback_info info) {
+    napi_value args[3];
+    size_t count = 3;
+    auto job = std::make_unique<Replay>();
+    auto read = [env](napi_value input, std::string& text) {
+        size_t length;
+        if (napi_get_value_string_utf8(env, input, nullptr, 0, &length) != napi_ok || !length) return false;
+        text.resize(length);
+        return napi_get_value_string_utf8(env, input, text.data(), length + 1, &length) == napi_ok;
+    };
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+        !read(args[0], job->directory) || !read(args[1], job->bundle) || !read(args[2], job->archive)) {
+        napi_throw_type_error(env, nullptr, "书架回放需要应用数据库目录、包名与阶段");
+        return nullptr;
+    }
+    return Queue(env, std::move(job));
+}
+
 napi_value RunReplay(napi_env env, napi_callback_info info) {
-    napi_value args[4], promise, name;
+    napi_value args[4];
     size_t count = 4;
     double rounds;
     auto job = std::make_unique<Replay>();
@@ -213,14 +256,5 @@ napi_value RunReplay(napi_env env, napi_callback_info info) {
         }
         job->network.assign(phase, size);
     }
-    if (napi_create_string_utf8(env, "BiliScriptReplay", NAPI_AUTO_LENGTH, &name) != napi_ok ||
-        napi_create_async_work(env, nullptr, name, Execute, Complete, job.get(), &job->work) != napi_ok ||
-        napi_create_promise(env, &job->promise, &promise) != napi_ok ||
-        napi_queue_async_work(env, job->work) != napi_ok) {
-        if (job->work) napi_delete_async_work(env, job->work);
-        napi_throw_error(env, nullptr, "无法调度 JSVM 回放任务");
-        return nullptr;
-    }
-    job.release();
-    return promise;
+    return Queue(env, std::move(job));
 }

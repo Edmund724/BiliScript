@@ -188,6 +188,27 @@ function Save-Reader([string]$page, [string[]]$expected) {
     }
 }
 
+function Invoke-ArchiveStep([string]$phase) {
+    $instance = Start-Sample "--ps archive $phase"
+    $log = "$reports\archive-$phase.log"
+    Wait-SampleLog $instance 'Archive' $log
+    if (!(Select-String -Quiet -LiteralPath $log -Pattern "Archive end ok $phase$")) {
+        throw "书架回放失败，请检查 $log。"
+    }
+    return $instance
+}
+
+function Invoke-Archive {
+    $seed = Invoke-ArchiveStep 'seed'
+    $delete = Invoke-ArchiveStep 'delete'
+    $verify = Invoke-ArchiveStep 'verify'
+    if (@($seed.appPid, $delete.appPid, $verify.appPid | Sort-Object -Unique).Count -ne 3) {
+        throw '书架回放未取得三个独立进程。'
+    }
+    Write-Host '[harmony] 已核对书架冷启动恢复、彻底删除、迟到写入和普通对话隔离。'
+    return @{ seed = $seed; delete = $delete; verify = $verify }
+}
+
 function Invoke-Network {
     $info = [Diagnostics.ProcessStartInfo]::new((Get-Command node.exe).Source)
     $info.ArgumentList.Add("$PSScriptRoot\replay\server.mjs")
@@ -292,6 +313,7 @@ function Invoke-Acceptance {
         if ($install -notmatch 'install bundle successfully') { throw "安装失败。$install" }
         $results = foreach ($count in 2, 10, 50) { Invoke-Replay $count }
         $reader = Save-Reader 'reader' @('69 段', '字幕', '摘录', '英文')
+        $archive = Invoke-Archive
         $network = Invoke-Network
         $formula = foreach ($mode in 'light', 'dark') {
             $instance = Start-Sample "--ps formula $mode"
@@ -321,6 +343,7 @@ function Invoke-Acceptance {
         system = $version
         build = $build | Select-Object bundleName, sha256, compileSdk, minAPIVersion, cpf
         reader = $reader
+        archive = $archive
         network = $network
         formula = $formula
         replay = $results
