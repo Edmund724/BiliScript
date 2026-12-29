@@ -42,7 +42,7 @@ function Test-ShareWant {
     $null = Save-Reader 'share-reader' @('P2/4', '搜索 51 条字幕', '已取消导出金句卡')
     $reply = Invoke-DeviceShell "aa start -b $bundle -a $ability -A ohos.want.action.sendData --ps text '${url}?p=0'"
     if ($reply -notmatch 'start ability successfully') { throw "分享非法分 P 启动失败。$reply" }
-    $rejected = Save-Reader 'share-invalid' @('未识别到 B 站视频链接', '关闭')
+    $rejected = Save-Reader 'share-invalid' @('未识别到 B 站链接', '关闭')
     Press-Reader '关闭'
     $preserved = Save-Reader 'share-preserved' @('P2/4', '搜索 51 条字幕')
     if ((Invoke-DeviceShell "pidof $bundle") -ne $instance.appPid) { throw '收到非法分享时应用进程已切换。' }

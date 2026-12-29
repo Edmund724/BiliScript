@@ -19,6 +19,7 @@ private const val TABLE_SETTINGS = "app_settings"
 
 private const val KEY_SELECTED_PROVIDER = "selected_provider_id"
 private const val KEY_COST_GUARD = "enable_cost_guard"
+private const val KEY_INCLUDE_COMMENTS = "summaryIncludeComments"
 private const val KEY_VIDEO_OPEN_MODE = "video_open_mode"
 private const val KEY_APPEARANCE = "appearance"
 private const val KEY_EXPORT_FORMAT = "default_subtitle_export_format"
@@ -86,7 +87,8 @@ internal data class HarmonyAiProvider(
 internal data class HarmonyModelSnapshot(
     val items: List<HarmonyAiProvider>,
     val selectedProviderId: String,
-    val enableCostGuard: Boolean
+    val enableCostGuard: Boolean,
+    val includeComments: Boolean = false
 ) {
     val selected: HarmonyAiProvider?
         get() = items.firstOrNull { it.id == selectedProviderId && it.available }
@@ -218,7 +220,7 @@ internal class HarmonyModelStore(
         }
         val selectedId = readSetting(KEY_SELECTED_PROVIDER).orEmpty()
         val costGuard = readSetting(KEY_COST_GUARD) == "1"
-        return HarmonyModelSnapshot(items, selectedId, costGuard)
+        return HarmonyModelSnapshot(items, selectedId, costGuard, readIncludeComments())
     }
 
     fun saveProvider(
@@ -385,6 +387,12 @@ internal class HarmonyModelStore(
 
     fun setCostGuard(enabled: Boolean) {
         writeSetting(KEY_COST_GUARD, if (enabled) "1" else "0")
+    }
+
+    fun readIncludeComments(): Boolean = readSetting(KEY_INCLUDE_COMMENTS) == "1"
+
+    fun setIncludeComments(enabled: Boolean) {
+        writeSetting(KEY_INCLUDE_COMMENTS, if (enabled) "1" else "0")
     }
 
     fun readVideoOpenMode(): VideoOpenMode = when (readSetting(KEY_VIDEO_OPEN_MODE)?.lowercase()) {

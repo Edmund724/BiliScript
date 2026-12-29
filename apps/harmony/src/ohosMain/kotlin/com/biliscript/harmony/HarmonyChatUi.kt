@@ -15,6 +15,7 @@ import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @Composable
@@ -42,7 +43,7 @@ internal fun HarmonyGeneralChat(
         blurSupported = false
     ) {
         current?.let { thread ->
-            ChatPanel(chat, thread, models, onRefresh, onSettings, null, 0, null)
+            key(thread.id) { ChatPanel(chat, thread, models, onRefresh, onSettings, null, 0, null) }
         } ?: error?.let { BiliStatusDot(it, tone = BiliStatusTone.WARN) }
     }
     deleting?.let { target ->
@@ -135,6 +136,12 @@ private fun ChatPanel(
         onEdit = { index, text -> chat.retry(thread, page, index, text) },
         onStop = { chat.stop(thread) },
         onRetry = { chat.retry(thread, page, it) },
+        attachmentActions = if (draft.attachments.isEmpty()) null else ChatAttachmentActions(
+            images = emptyList(), attachments = draft.attachments,
+            onImagesChange = {},
+            onAttachmentsChange = { files -> thread.draft.update { it.copy(attachments = files) } },
+            onPickImages = null, onPickFiles = null, maxFiles = 1
+        ),
         unconfigured = setup,
         composerAction = {
             ChatModelMenu(

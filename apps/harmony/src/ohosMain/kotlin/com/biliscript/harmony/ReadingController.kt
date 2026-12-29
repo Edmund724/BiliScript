@@ -2,6 +2,7 @@
 
 package com.biliscript.harmony
 
+import com.biliscript.mobile.core.MobileArticle
 import com.biliscript.mobile.home.LibraryActions
 import com.biliscript.mobile.home.ShelfItem
 import com.biliscript.mobile.reader.*
@@ -12,12 +13,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.*
 
 internal data class ReaderPage(
-    val clip: PublicVideo, val track: VideoTrack, val index: Int, val marks: Set<Int>
+    val clip: PublicVideo, val track: VideoTrack, val index: Int, val marks: Set<Int>,
+    val loadOfficialSummary: (suspend () -> OfficialSummary?)? = null,
+    val sourceChapters: List<OverviewChapter> = emptyList()
 )
 
 internal data class LibraryState(
     val items: List<ShelfItem> = emptyList(),
     val page: ReaderPage? = null,
+    val article: MobileArticle? = null,
     val loading: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
@@ -52,7 +56,18 @@ internal class ReadingController(
         } }
     )
 
-    override fun normalizeLink(input: String) = input.trim().takeIf(String::isNotEmpty)
+    override fun normalizeLink(input: String) = extractSharedBiliLink(input)?.takeIf {
+        it.kind != SharedLinkKind.VIDEO
+    }?.url ?: input.trim().takeIf(String::isNotEmpty)
+
+    override fun onBeforeOpen() {
+        state.value = state.value.copy(article = null)
+    }
+
+    override fun onRedirected(target: Any) {
+        state.value = state.value.copy(page = null, article = target as MobileArticle)
+    }
+
     override fun currentPermit(link: String?) = if (fixture) null else biliAccount?.videoSession()
     override fun defaultOpenMode() = settingsStore.readVideoOpenMode()
     override fun hasRecognitionService() = asrStore.readSnapshot().canAutoTranscribe
@@ -199,7 +214,22 @@ internal class ReadingController(
                 flow.selectTrack(track.id)
                 val index = flow.state.value.selectedCueIndex
                 val marks = readMarks(video.clipKey, track)
-                val page = ReaderPage(video, track, index, marks)
+                val page = ReaderPage(
+                    video, track, index, marks,
+                    loadOfficialSummary = {
+                        scope.async {
+                            if (flow.state.value.session !== session) return@async null
+                            try {
+                                session.loadOfficialSummary()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }.await()
+                    },
+                    sourceChapters = video.chapters
+                )
                 analysis?.open(page, allowAutomatic)
                 state.value = state.value.copy(
                     page = page,
@@ -212,7 +242,7 @@ internal class ReadingController(
             } catch (e: ReadingSubtitleUnavailable) {
                 state.value = state.value.copy(error = e.message)
             } catch (_: Exception) {
-                state.value = state.value.copy(error = "无法读取视频，请检查链接、网络和设备存储后重试。")
+                state.value = state.value.copy(error = "无法读取 B 站内容，请检查链接、网络和设备存储后重试。")
             } finally {
                 action = null
                 state.value = state.value.copy(loading = false, error = archive.error ?: state.value.error)

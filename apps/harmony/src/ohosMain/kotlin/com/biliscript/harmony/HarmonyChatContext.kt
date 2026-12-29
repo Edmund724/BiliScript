@@ -9,6 +9,7 @@ internal fun ReaderPage.toAiContext(): JsonObject = buildJsonObject {
     put("bvid", clip.bvid)
     put("cid", clip.cid)
     clip.aid?.let { put("aid", it) }
+    clip.authorMid?.let { put("authorMid", it) }
     put("title", clip.title)
     put("author", clip.author)
     put("description", clip.description)

@@ -64,7 +64,24 @@ const responses = {
   "/x/web-interface/view": { code: 0, data: {
     aid: sampleAid, bvid: sampleBvid, title: "AI 与幻觉的讨论", owner: { name: "BiliScript" }, pages
   } },
-  "/x/web-interface/nav": { code: 0, data: {} },
+  "/x/web-interface/nav": { code: 0, data: { wbi_img: {
+    img_url: "https://i0.hdslb.com/bfs/wbi/" + "a".repeat(32) + ".png",
+    sub_url: "https://i0.hdslb.com/bfs/wbi/" + "b".repeat(32) + ".png"
+  } } },
+  "/x/web-interface/view/conclusion/get": { code: 0, data: { model_result: {
+    summary: "官方摘要样本", outline: [{ timestamp: 9, title: "核实来源" }]
+  } } },
+  "/x/article/view": { code: 0, data: { redirect_url: "https://www.bilibili.com/opus/1123456789012345678" } },
+  "/x/polymer/web-dynamic/v1/opus/detail": { code: 0, data: { item: {
+    basic: { comment_type: 11, comment_id_str: "1123456789012345678" },
+    modules: [
+      { module_title: { text: "图文示例" } },
+      { module_top: { display: { album: { pics: [{ url: "https://i0.hdslb.com/bfs/new_dyn/test.jpg" }] } } } },
+      { module_content: { paragraphs: [{ text: { nodes: [{ word: { words: "图文阅读样本" } }] } }] } }
+    ]
+  } } },
+  "comments/3": { code: 0, data: { top: { upper: { rpid: 1, content: { message: "置顶说明" } } } } },
+  "comments/2": { code: 0, data: { replies: [{ rpid: 2, ctime: 1700172800, content: { message: "新版勘误" } }] } },
   "/x/tag/archive/tags": { code: 0, data: [] },
   [`player/${sampleCid}`]: { code: 0, data: { login_mid: 0, subtitle: { subtitles: [] } } },
   [`player/${sampleCid + 1}`]: { code: 0, data: { subtitle: { subtitles: tracks } } },

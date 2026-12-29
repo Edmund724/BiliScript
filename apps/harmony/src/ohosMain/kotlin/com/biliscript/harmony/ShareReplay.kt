@@ -134,6 +134,23 @@ private suspend fun verifyExportsAndCleanup(
     check(store.readVideoOpenMode() == VideoOpenMode.READER) { "分享 打开方式 READER 持久失败" }
     var reads = 0
     var uploads = 0
+    val column = checkNotNull(extractSharedBiliLink("分享专栏 https://www.bilibili.com/read/cv42?from=share"))
+    check(column.kind == SharedLinkKind.ARTICLE)
+    ReaderVm().use { vm ->
+        val session = PublicReadingSession(
+            link = column.url, vm = vm, segments = segments, fixture = true, scope = this,
+            archive = ArkVideoArchive(db), workerSource = worker,
+            observeRequest = { method, hasBody -> if (method == "GET" && !hasBody) reads++ else uploads++ }
+        )
+        try {
+            val article = checkNotNull(session.resolveRedirect()) { "分享专栏未进入图文阅读" }
+            check(session.video == null && article.kind == "opus" && article.id == "1123456789012345678")
+            check(article.text.contains("图文阅读样本") && article.images.single().endsWith("/test.jpg"))
+            check(article.comments.first().contains("置顶说明") && article.comments.last().contains("新版勘误"))
+        } finally {
+            session.close()
+        }
+    }
     val video = ReaderVm().use { vm ->
         val session = PublicReadingSession(
             link = shared.url, vm = vm, segments = segments, fixture = true, scope = this,
@@ -146,6 +163,8 @@ private suspend fun verifyExportsAndCleanup(
             val opened = session.prepare { null }
             check(opened.pageIndex == 2 && opened.bvid == bvid && !opened.offline) { "分享 打开分 P 异常" }
             check(opened.choices.first().language == "ai-zh") { "分享 中文首选字幕异常" }
+            val summary = checkNotNull(session.loadOfficialSummary()) { "视频缺少官方摘要" }
+            check(summary.summary == "官方摘要样本" && summary.chapters.single().timeSec == 9.0)
             session.loadTrack(opened.choices.single { it.language == "ai-en" }.id)
             opened
         } finally {

@@ -9,6 +9,8 @@ import kotlin.uuid.Uuid
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.reinterpret
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
 internal data class VideoTrack(
@@ -34,7 +36,9 @@ internal class PublicVideo(
     val offline: Boolean = false,
     val aid: String? = null,
     val duration: Double = 0.0,
-    val description: String = ""
+    val description: String = "",
+    val authorMid: String? = null,
+    val chapters: List<OverviewChapter> = emptyList()
 ) : ReadingClip {
     val bvid = clipKey.substringAfter('|').substringBefore('|')
     val cid = clipKey.substringAfterLast('|')
@@ -122,7 +126,9 @@ private fun JsonObject.video(transcript: JsonObject? = null): PublicVideo {
         offline = this["offline"]?.jsonPrimitive?.booleanOrNull == true,
         aid = optNonBlankString("aid"),
         duration = optFiniteDouble("duration") ?: 0.0,
-        description = optRawString("description").orEmpty()
+        description = optRawString("description").orEmpty(),
+        authorMid = optNonBlankString("authorMid"),
+        chapters = (this["chapters"] as? JsonArray).orEmpty().map { decodeOverviewChapter(it.jsonObject) }
     )
 }
 
@@ -224,6 +230,9 @@ internal class PublicReadingSession(
         observeRequest = observeRequest
     )
     private var js: JsvmRuntime? = null
+    private val evaluation = Mutex()
+    private var closed = false
+    private var resolved: ReadingInput.Video? = null
     private var input = ""
     private var output: String? = null
 
@@ -246,7 +255,8 @@ internal class PublicReadingSession(
         runtime.evaluate(workerSource ?: readResourceBytes("biliscript-core.js").decodeToString(), "biliscript-core.js")
     }
 
-    private suspend fun run(payload: String, command: String): JsonElement {
+    private suspend fun run(payload: String, command: String): String = evaluation.withLock {
+        check(!closed)
         val runtime = js ?: vm.session().also {
             try {
                 install(it)
@@ -268,27 +278,41 @@ internal class PublicReadingSession(
                 }).then(__winterResolve, () => {})
             """, "public-reader.js")
             storage.assertIdle()
-            return Json.parseToJsonElement(checkNotNull(output))
+            checkNotNull(output)
         } finally {
             input = ""
             output = null
         }
     }
 
+    override suspend fun resolveRedirect(): MobileArticle? {
+        if (resolved != null || video != null) return null
+        biliSession?.checkActive()
+        val target = run(link, "return JSON.stringify(await reader.resolveReadingInput(input));")
+        biliSession?.checkActive()
+        return when (val result = decodeReadingInput(target)) {
+            is ReadingInput.Article -> result.article
+            is ReadingInput.Video -> {
+                resolved = result
+                null
+            }
+        }
+    }
+
     override suspend fun prepare(readCachedTranscript: suspend (String) -> String?): PublicVideo {
         biliSession?.checkActive()
         video?.let { return it }
-        val result = run(link, """
+        val result = Json.parseToJsonElement(run(resolved?.input ?: link, """
             const {clipKey, clip, pages, offline, asrEligible} = await reader.open(input);
             return JSON.stringify({
                 clipKey, pages, offline, title:clip.title, author:clip.author, url:clip.url, cover:clip.coverUrl,
-                uploadDate:clip.uploadDate || "", aid:clip.aid,
+                uploadDate:clip.uploadDate || "", aid:clip.aid, authorMid:clip.authorMid, chapters:clip.chapters,
                 duration:clip.videoDuration, description:clip.description, timestampsReliable:clip.timestampsReliable,
                 page:clip.pageIndex, options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
                 body:clip.subtitleBody, state:clip.subtitleFetchState, reason:clip.noSubtitleReason,
                 eligible:asrEligible && !offline && clip.subtitleFetchState === "empty" && !clip.subtitleBody.length
             });
-        """).jsonObject
+        """)).jsonObject
         biliSession?.checkActive()
         pending = null
         if (!result.optBooleanOrFalse("eligible")) return result.video().also { video = it }
@@ -362,17 +386,26 @@ internal class PublicReadingSession(
         }
     }
 
+    suspend fun loadOfficialSummary(): OfficialSummary? {
+        val clip = video ?: return null
+        if (clip.offline || js == null) return null
+        biliSession?.checkActive()
+        val result = run(clip.clipKey, "return JSON.stringify(await reader.loadOfficialSummary(input));")
+        biliSession?.checkActive()
+        return decodeOfficialSummary(result)
+    }
+
     suspend fun loadTrack(id: String): VideoTrack {
         biliSession?.checkActive()
         val clip = checkNotNull(video)
         val track = clip.track(id)
         if (track.cues.isNotEmpty()) return track
         val payload = buildJsonArray { add(clip.clipKey); add(id) }
-        val loaded = run(payload.toString(), """
+        val loaded = Json.parseToJsonElement(run(payload.toString(), """
             const [clipKey, id] = JSON.parse(input);
             const {body, language, timestampsReliable} = await reader.loadSubtitles(clipKey, id);
             return JSON.stringify({body, language, timestampsReliable});
-        """).jsonObject
+        """)).jsonObject
         biliSession?.checkActive()
         val cues = loaded.getValue("body").cues()
         check(cues.isNotEmpty())
@@ -394,6 +427,7 @@ internal class PublicReadingSession(
     }
 
     override fun close() {
+        closed = true
         stop()
         http.close()
         js?.let {

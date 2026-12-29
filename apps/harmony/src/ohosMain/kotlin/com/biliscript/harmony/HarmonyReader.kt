@@ -229,7 +229,7 @@ private fun ReadingHome(
         settingsSection = null
         HarmonyHostBridge.consumeSharedPayload(payload.serial)
         if (!reader.openShared(payload.rawText)) {
-            invalidShareDialog = "未识别到有效的 B 站视频链接，请从 B 站分享视频链接或 BV/av 号。"
+            invalidShareDialog = "请从 B 站分享视频、动态、专栏链接或 BV/av 号。"
         }
     }
 
@@ -241,7 +241,10 @@ private fun ReadingHome(
         }
     }
 
-    if (page != null) {
+    val article = state.article
+    if (article != null) {
+        HarmonyArticle(article, reader.chat, reader::back) { selected = MainTab.CHAT }
+    } else if (page != null) {
         holder.SaveableStateProvider(page.clip.clipKey) {
             rememberSaveableStateHolder().SaveableStateProvider(page.track.id) {
                 Column(Modifier.fillMaxSize()) {
@@ -370,7 +373,7 @@ private fun ReadingHome(
         AlertDialog(
             onDismissRequest = { invalidShareDialog = null },
             containerColor = BiliScriptTheme.colors.elevated,
-            title = { Text("未识别到 B 站视频链接", color = BiliScriptTheme.colors.textPrimary) },
+            title = { Text("未识别到 B 站链接", color = BiliScriptTheme.colors.textPrimary) },
             text = { Text(message, color = BiliScriptTheme.colors.textSecondary) },
             confirmButton = {
                 BiliPrimaryButton("关闭", { invalidShareDialog = null })
