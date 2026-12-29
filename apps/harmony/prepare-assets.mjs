@@ -10,7 +10,6 @@ for (const name of ["sample-15.webp", "sample-20.webp"]) {
   await copyFile(resolve(packages, "reader/assets/reading-font", name), resolve(raw, name));
 }
 
-// 共享设置面板沿用 Android 的分区和定位锚点。
 const anchors = new Set([
   "ai.addProvider", "ai.costGuard", "asr.addProvider", "asr.defaultProvider", "asr.language",
   "appearance.theme", "appearance.palette", "appearance.fontSizeScale", "appearance.readingFont",

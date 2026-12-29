@@ -49,7 +49,6 @@ const server = createServer(async (req, res) => {
     const answer = translating ? translation(messages) : overview(messages);
     res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
     res.write(event(answer.slice(0, 18)));
-    // 仅首个翻译请求和第一次刷新保持在途，由真实客户端中止连接。
     if (translating ? index === 1 : index === 2) {
       res.once("close", () => { if (!res.writableEnded) report.cancelled++; });
       pauses[translating ? "translation" : "refresh"].resolve();
