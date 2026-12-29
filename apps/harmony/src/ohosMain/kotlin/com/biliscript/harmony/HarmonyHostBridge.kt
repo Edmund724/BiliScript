@@ -21,8 +21,7 @@ internal data class HarmonyHostPaths(
 
 internal data class HarmonySharedPayload(
     val serial: Long,
-    val rawText: String,
-    val openModeOverride: String? = null
+    val rawText: String
 )
 
 internal class HarmonyHostResult(
@@ -50,13 +49,8 @@ internal object HarmonyHostBridge {
         runCatching { HarmonyExportTempFiles(cacheDir).cleanupAll() }
     }
 
-    fun deliverSharedPayload(rawText: String, openModeOverride: String?) {
-        val next = ++shareSerial
-        _incomingShare.value = HarmonySharedPayload(
-            serial = next,
-            rawText = rawText,
-            openModeOverride = openModeOverride?.takeIf { it.isNotBlank() }
-        )
+    fun deliverSharedPayload(rawText: String) {
+        _incomingShare.value = HarmonySharedPayload(++shareSerial, rawText)
     }
 
     fun consumeSharedPayload(serial: Long) {
@@ -193,6 +187,6 @@ fun harmonyCompleteHostAction(requestId: Int, resultJson: String) {
 }
 
 @CName("HarmonyDeliverSharedPayload")
-fun harmonyDeliverSharedPayload(rawText: String, openModeOverride: String) {
-    HarmonyHostBridge.deliverSharedPayload(rawText, openModeOverride.takeIf { it.isNotBlank() })
+fun harmonyDeliverSharedPayload(rawText: String) {
+    HarmonyHostBridge.deliverSharedPayload(rawText)
 }
