@@ -35,7 +35,15 @@ internal abstract class MobileStorage {
     internal abstract fun keys(scope: String): List<String>
     internal abstract fun remove(scope: String, keys: List<String>)
     internal abstract fun commit(scope: String, rows: List<LocalRecord>, evicted: List<String>)
-    internal open fun invalidateReading(key: String) = remove("cache", listOf(key))
+    internal open fun invalidateReading(key: String, wholeVideo: Boolean) {
+        remove("cache", readingKeys(key, wholeVideo) { keys("cache") })
+    }
+
+    protected fun readingKeys(key: String, wholeVideo: Boolean, all: () -> List<String>): List<String> {
+        if (!wholeVideo) return listOf(key)
+        val video = key.substringBefore('?')
+        return all().filter { it.substringBefore('?') == video }
+    }
     internal abstract fun metadata(): List<CacheMetadata>
     internal abstract fun touch(key: String, nowMs: Long)
     abstract fun getCacheTotalBytes(): Long

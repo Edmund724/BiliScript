@@ -98,10 +98,14 @@ internal class MemoryStorage(
     }
 
     // 访问资格失效时不会进入阅读页，不能等到建档时才移除离线目录。
-    override fun invalidateReading(key: String) {
-        if (invalidation != null) check(invalidation.updateDerived("[]", Json.encodeToString(listOf(key))))
-        removeLocal("cache", listOf(key))
-        touched.remove(key)
+    override fun invalidateReading(key: String, wholeVideo: Boolean) {
+        val keys = readingKeys(key, wholeVideo) {
+            val saved = invalidation?.let { Json.decodeFromString<List<CacheMetadata>>(checkNotNull(it.derivedMetadata())) }
+            entries.keys.toList() + saved.orEmpty().map { it.key }
+        }
+        if (invalidation != null && keys.isNotEmpty()) check(invalidation.updateDerived("[]", Json.encodeToString(keys)))
+        removeLocal("cache", keys)
+        keys.forEach(touched::remove)
     }
 
     private fun deleteDerived(keys: List<String>) {

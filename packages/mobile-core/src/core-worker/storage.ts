@@ -26,6 +26,9 @@ declare const __bsStorage: {
   clearChunks(clip: string): string;
   quotaMonth(): string | null;
   markQuotaMonth(month: string): string;
+  publicReading(url: string): string | null;
+  rememberReading(url: string, clip: string, data: string): string;
+  forgetReading(url: string, wholeVideo: boolean): string;
   consentKey(): string | null;
   confirmConsent(key: string): string;
 };
@@ -74,6 +77,11 @@ export function artifacts(family: Family, clip: string) {
     }
   };
 }
+
+export const publicReading = (url: string) => __bsStorage.publicReading(url);
+export const forgetReading = (url: string, wholeVideo = false) => checked(__bsStorage.forgetReading(url, wholeVideo));
+export const rememberReading = (url: string, clip: string, header: object) =>
+  checked(__bsStorage.rememberReading(url, clip, JSON.stringify(header)));
 
 export const subtitleKeys = (clip: string): string[] => JSON.parse(__bsStorage.subtitleKeys(clip, SUBTITLE_CACHE_KEY_PREFIX));
 export const clearAsrChunks = async (clip: string) => checked(__bsStorage.clearChunks(clip));

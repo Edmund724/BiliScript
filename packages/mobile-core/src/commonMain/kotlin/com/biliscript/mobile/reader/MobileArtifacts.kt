@@ -36,7 +36,11 @@ internal fun MobileStorage.installArtifacts(host: JsFunctions) = with(host) {
     function("loadArtifact") { args ->
         val family = args[0] as String
         val key = args[2] as String
-        if (family !in artifactFamilies || !key.startsWith(family)) null else cached(key)
+        serialized {
+            if (family !in artifactFamilies || !key.startsWith(family) ||
+                metadata().none { it.key == key && it.family == family && it.clipKey == args[1] }) null
+            else cached(key)
+        }
     }
     function("storeArtifact") { args ->
         mutation { saveArtifact(args[0] as String, args[1] as String, args[2] as String, args[3] as String) }
@@ -69,7 +73,7 @@ internal fun MobileStorage.installArtifacts(host: JsFunctions) = with(host) {
     }
     function("forgetReading") { args ->
         mutation {
-            invalidateReading(READING + args[0])
+            invalidateReading(READING + args[0], args[1] as Boolean)
             emptyList()
         }
     }

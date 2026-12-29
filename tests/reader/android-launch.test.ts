@@ -33,7 +33,7 @@ function createLaunchEnv(handler: (url: string) => { status?: number; body: stri
 }
 
 function publicVideo() {
-  let mode: "online" | "offline" | "forbidden" | "removed" | "exclusive" | "login" | "member" = "online";
+  let mode: "online" | "offline" | "forbidden" | "removed" | "exclusive" | "login" | "changed" | "member" = "online";
   const env = createLaunchEnv((url) => {
     const parsed = new URL(url);
     if (parsed.pathname === "/x/web-interface/view") {
@@ -51,7 +51,7 @@ function publicVideo() {
             pic: "https://i0.hdslb.com/bfs/archive/cover.jpg?sign=fixture-only#image",
             owner: { name: "作者" },
             pages: [
-              { page: 1, cid: 101, part: "上集", duration: 60 },
+              { page: 1, cid: mode === "changed" ? 303 : 101, part: "上集", duration: 60 },
               { page: 2, cid: 202, part: "下集", duration: 60 }
             ]
           }
@@ -62,6 +62,7 @@ function publicVideo() {
       return { body: JSON.stringify({ code: 0, data: [] }) };
     }
     if (parsed.pathname.startsWith("/x/player/")) {
+      if (mode === "changed") throw new Error("轨道暂时不可用");
       if (mode === "login") {
         return { body: JSON.stringify({ code: 0, data: { need_login_subtitle: true, subtitle: { subtitles: [] } } }) };
       }
@@ -135,6 +136,17 @@ it.each([["forbidden", "HTTP 403"], ["removed", "稿件不存在"]] as const)("�
   expect(env.readings.size).toBe(0);
 });
 
+it("另一个阅读器撤销访问后，已打开的离线阅读器不能继续切轨读取缓存", async () => {
+  const env = publicVideo();
+  await env.reader.open(VIDEO_URL);
+  env.setMode("offline");
+  const offline = env.reopen();
+  const opened = await offline.open(VIDEO_URL);
+  env.setMode("forbidden");
+  await expect(env.reader.open(VIDEO_URL)).rejects.toThrow("HTTP 403");
+  await expect(offline.loadSubtitles(opened.clipKey, "11")).rejects.toThrow("请联网后重新打开");
+});
+
 it("已读视频变为充电专属后不能恢复原离线快照", async () => {
   const env = publicVideo();
   await env.reader.open(VIDEO_URL);
@@ -171,6 +183,35 @@ it("存在登录会话时不从匿名离线目录打开视频", async () => {
   await env.reader.open(VIDEO_URL);
   env.setMode("offline");
   vi.stubGlobal("__httpHasBiliSession", () => true);
+  await expect(env.reopen().open(VIDEO_URL)).rejects.toThrow("测试网络断开");
+});
+
+it("站点拒绝访问整稿时撤销同一 BV 的其他分 P 离线目录", async () => {
+  const env = publicVideo();
+  await env.reader.open(VIDEO_URL);
+  await env.reader.open(VIDEO_URL + "?p=2");
+  expect(env.readings.size).toBe(2);
+  env.setMode("forbidden");
+  await expect(env.reader.open(VIDEO_URL)).rejects.toThrow("HTTP 403");
+  env.setMode("offline");
+  await expect(env.reopen().open(VIDEO_URL + "?p=2")).rejects.toThrow("测试网络断开");
+});
+
+it("分享时发现充电专属，撤销先前打开的匿名目录", async () => {
+  const env = publicVideo();
+  await env.reader.open(VIDEO_URL);
+  env.setMode("exclusive");
+  await env.reader.readForShare(VIDEO_URL);
+  env.setMode("offline");
+  await expect(env.reopen().open(VIDEO_URL)).rejects.toThrow("测试网络断开");
+});
+
+it("分 P 对应的 cid 改变且新轨道请求失败时不再恢复原片段", async () => {
+  const env = publicVideo();
+  await env.reader.open(VIDEO_URL);
+  env.setMode("changed");
+  expect((await env.reader.open(VIDEO_URL)).clip.subtitleFetchState).toBe("error");
+  env.setMode("offline");
   await expect(env.reopen().open(VIDEO_URL)).rejects.toThrow("测试网络断开");
 });
 

@@ -107,8 +107,11 @@ export function installWorkerStorage() {
       readings.set(url, json);
       return "[]";
     },
-    forgetReading(url: string) {
-      readings.delete(url);
+    forgetReading(url: string, wholeVideo: boolean) {
+      const video = url.split("?")[0];
+      for (const saved of readings.keys()) {
+        if (wholeVideo ? saved.split("?")[0] === video : saved === url) readings.delete(saved);
+      }
       return "[]";
     },
     clearChunks(clip: string) {

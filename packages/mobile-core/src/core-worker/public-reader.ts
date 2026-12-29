@@ -13,9 +13,10 @@ import {
   type SubtitleTrack
 } from "@biliscript/core/bilibili/video-api";
 import { avToBvid, buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
+import { isRecord } from "@biliscript/core/shared/record";
 import { isCid } from "@biliscript/core/shared/brand";
 import { hasReliableSubtitleTimestamps } from "@biliscript/core/shared/provenance";
-import { danmakuCache, subtitleKeys } from "./storage";
+import { danmakuCache, forgetReading, publicReading, rememberReading, subtitleKeys } from "./storage";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
 import { resolveClipChapters } from "@biliscript/core/subtitle/chapters";
@@ -207,7 +208,15 @@ function videoTransport(http: AndroidHttpPort, referrer: string, publicUrl?: str
       }
       throw error;
     });
-    if (response.ok) return response.json();
+    const view = publicUrl && target.pathname === "/x/web-interface/view";
+    if (response.ok) {
+      const payload = await response.json();
+      if (view && isRecord(payload) && [-101, -403, -404].includes(Number(payload.code))) {
+        forgetReading(publicUrl, true);
+      }
+      return payload;
+    }
+    if (view && [401, 403, 404, 410].includes(response.status)) forgetReading(publicUrl, true);
     await response.cancel();
     throw Object.assign(new Error(`B 站请求失败，HTTP ${response.status}`), { status: response.status });
   };
@@ -250,12 +259,6 @@ interface SavedReading {
   pages: { title: string; input: string }[];
 }
 
-declare const __bsStorage: {
-  publicReading(url: string): string | null;
-  rememberReading(url: string, clip: string, data: string): string;
-  forgetReading(url: string): string;
-};
-
 async function offlineTrack({ clip, clipKey }: SavedReading, id = clip.selectedSubtitleId): Promise<ReaderSubtitles> {
   if (!id || id === ASR_SUBTITLE_TRACK_ID) {
     const generated = await readAsrCache(clipKey);
@@ -273,14 +276,22 @@ async function offlineTrack({ clip, clipKey }: SavedReading, id = clip.selectedS
   throw new Error("该字幕轨未保存在本机，请联网后重新打开。");
 }
 
-async function restorePublicReading(url: string) {
-  const raw = __bsStorage.publicReading(url);
+function readingHeader(url: string) {
+  if (hasBiliSession()) return null;
+  const raw = publicReading(url);
   if (!raw) return null;
   const saved: SavedReading = JSON.parse(raw);
   const { clip, clipKey } = saved;
   if (!clip.bvid || !isCid(clip.cid) || clip.url !== url ||
     buildCanonicalVideoUrl(clip.bvid, clip.pageIndex, "bilibili") !== url ||
     clipKey !== buildBilingualVideoKey("bilibili", clip.bvid, clip.cid) || !Array.isArray(saved.pages)) return null;
+  return saved;
+}
+
+async function restorePublicReading(url: string) {
+  const saved = readingHeader(url);
+  if (!saved) return null;
+  const { clip } = saved;
   const track = await offlineTrack(saved);
   if (track.trackId === ASR_SUBTITLE_TRACK_ID && track.language) {
     Object.assign(clip, asrFields({ body: track.body, language: track.language, trackId: track.trackId }));
@@ -294,8 +305,9 @@ export function createPublicReader(
   http: AndroidHttpPort,
   signWbiUrl?: (url: string) => Promise<string>
 ) {
-  let active: ActiveClip | SavedReading | undefined;
-  let prepared: ActiveClip | SavedReading | undefined;
+  type Source = ActiveClip | { clipKey: string; offlineUrl: string };
+  let active: Source | undefined;
+  let prepared: Source | undefined;
   const translations = createTranslationStore(http);
   const history = createHistory();
 
@@ -330,15 +342,12 @@ export function createPublicReader(
     const bvid = target.kind === "ugc" ? target.bvid : target.kind === "ugc-av" ? avToBvid(target.aid) : undefined;
     const publicUrl = bvid ? buildCanonicalVideoUrl(bvid, options.pageIndex, "bilibili") : undefined;
     const metadata = videoTransport(http, buildUrlFromBiliTarget(target), publicUrl);
-    const unit = await fetchBiliTargetUnit(metadata, target, options).catch(error => {
-      if (publicUrl && !(error instanceof UnreachableVideo)) __bsStorage.forgetReading(publicUrl);
-      throw error;
-    });
+    const unit = await fetchBiliTargetUnit(metadata, target, options);
     const { meta, storageBvid, cid, page, pageCount, pageIndex, duration } = unit;
     const expectedPage = unit.contentKind === "ugc" ? options.pageIndex ?? 1 : pageIndex;
     const invalidPage = page ? page.cid !== cid || page.page !== expectedPage : expectedPage !== 1;
     if (!isCid(cid) || invalidPage) {
-      if (publicUrl) __bsStorage.forgetReading(publicUrl);
+      if (publicUrl) forgetReading(publicUrl);
       throw new Error("无法定位视频分 P，请检查链接。");
     }
     const url = buildCanonicalVideoUrl(storageBvid, pageIndex, "bilibili");
@@ -395,6 +404,13 @@ export function createPublicReader(
     }
     const restricted = !publicTracks ||
       (!tracks?.length && (blocker === "bili-login-required" || (!failed && !asrEligible)));
+    if (unit.contentKind === "ugc") {
+      if (restricted) forgetReading(url, !!meta.upowerBlocked);
+      else if (clip.subtitleFetchState === "error") {
+        const previous = readingHeader(url);
+        if (previous && previous.clipKey !== clipKey) forgetReading(url);
+      }
+    }
     return { source, clip, restricted, asrEligible: asrEligible && clip.subtitleFetchState === "empty" };
   }
 
@@ -406,14 +422,13 @@ export function createPublicReader(
   async function prepareOpen(input: string) {
     const result = await readVideo(input).catch(async error => {
       if (!(error instanceof UnreachableVideo)) throw error;
-      if (hasBiliSession()) throw error.reason;
       const saved = await restorePublicReading(error.url).catch(() => null);
       if (!saved) throw error.reason;
-      return saved;
+      return { saved, offlineUrl: error.url };
     });
-    if (!("source" in result)) {
-      prepared = result;
-      return snapshot(result, false, true);
+    if ("saved" in result) {
+      prepared = { clipKey: result.saved.clipKey, offlineUrl: result.offlineUrl };
+      return snapshot(result.saved, false, true);
     }
     const { source, clip, asrEligible } = result;
     const { unit, clipKey } = source;
@@ -424,13 +439,9 @@ export function createPublicReader(
         ? buildCanonicalVideoUrl(storageBvid, page, "bilibili")
         : `${unit.contentKind}:ep${epId}`
     }));
-    if (unit.contentKind === "ugc" && clip.url) {
-      if (result.restricted) {
-        __bsStorage.forgetReading(clip.url);
-      } else if (clip.subtitleFetchState !== "error") {
-        const header = { ...clip, subtitleBody: [] };
-        __bsStorage.rememberReading(clip.url, clipKey, JSON.stringify({ clipKey, clip: header, pages }));
-      }
+    if (unit.contentKind === "ugc" && clip.url && !result.restricted && clip.subtitleFetchState !== "error") {
+      const header = { ...clip, subtitleBody: [] };
+      rememberReading(clip.url, clipKey, { clipKey, clip: header, pages });
     }
     prepared = source;
     return snapshot({ clipKey, clip, pages }, asrEligible, false);
@@ -477,7 +488,11 @@ export function createPublicReader(
 
   async function loadSubtitleTrack(clipKey: string, trackId?: string): Promise<ReaderSubtitles> {
     if (active?.clipKey !== clipKey) throw new Error("当前视频已切换，请重新打开视频。");
-    if (!("unit" in active)) return offlineTrack(active, trackId);
+    if ("offlineUrl" in active) {
+      const header = readingHeader(active.offlineUrl);
+      if (header?.clipKey !== clipKey) throw new Error("该视频的离线目录已失效，请联网后重新打开。");
+      return offlineTrack(header, trackId);
+    }
     if (trackId === ASR_SUBTITLE_TRACK_ID || (trackId === undefined && !active.tracks?.length)) {
       const cached = await readGenerated(active);
       if (cached) return cached;
