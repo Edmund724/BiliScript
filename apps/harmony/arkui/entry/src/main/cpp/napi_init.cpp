@@ -3,15 +3,17 @@
 #include "replay.h"
 
 static napi_value CreateController(napi_env env, napi_callback_info info) {
-    napi_value argument;
-    size_t count = 1;
-    char mode[8];
-    if (napi_get_cb_info(env, info, &count, &argument, nullptr, nullptr) != napi_ok || count != 1 ||
-        napi_get_value_string_utf8(env, argument, mode, sizeof(mode), nullptr) != napi_ok) {
-        napi_throw_type_error(env, nullptr, "请传入公式样本的配色，普通阅读器传空字符串");
+    napi_value args[3];
+    size_t count = 3;
+    std::string mode, directory, bundle;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+        !ReadRequiredText(env, args[0], mode) || !ReadRequiredText(env, args[1], directory) ||
+        !ReadRequiredText(env, args[2], bundle)) {
+        napi_throw_type_error(env, nullptr, "阅读器需要启动模式、数据库目录与应用包名");
         return nullptr;
     }
-    return reinterpret_cast<napi_value>(MainArkUIViewController(env, mode));
+    return reinterpret_cast<napi_value>(MainArkUIViewController(env, mode.c_str(), directory.c_str(),
+        bundle.c_str(), ReaderSegments()));
 }
 
 static napi_value Init(napi_env env, napi_value exports) {

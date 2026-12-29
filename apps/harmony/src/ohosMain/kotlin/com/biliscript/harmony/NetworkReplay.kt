@@ -3,7 +3,6 @@
 package com.biliscript.harmony
 
 import com.biliscript.mobile.reader.MemoryStorage
-import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.reinterpret
@@ -27,25 +26,11 @@ fun replayNetwork(vm: COpaquePointer, segments: COpaquePointer, worker: String, 
         lateinit var old: RcpCall
         lateinit var late: ByteArray
         runBlocking {
-            val http = HarmonyHttp(this, asset)
+            val http = HarmonyHttp(this, asset, null)
+            val storage = MemoryStorage()
             try {
                 js.nativeFunction("__winterSegments", segments.reinterpret())
-                val start = TimeSource.Monotonic.markNow()
-                var timer = CompletableDeferred<Unit>()
-                var generation = 0
-                var delayMs = -1L
-                js.function("__winterNow") { start.elapsedNow().inWholeMicroseconds / 1000.0 }
-                js.function("__winterSchedule") {
-                    timer.complete(Unit)
-                    timer = CompletableDeferred()
-                    delayMs = (it.first() as Number).toLong()
-                    ++generation
-                }
-                js.asyncFunction("__winterWait") {
-                    val token = (it.single() as Number).toInt()
-                    if (token == generation) withTimeoutOrNull(delayMs) { timer.await() }
-                    token == generation
-                }
+                js.bindClock()
                 var verified = false
                 js.define("__network") {
                     function("origin") { sampleOrigin }
@@ -71,7 +56,7 @@ fun replayNetwork(vm: COpaquePointer, segments: COpaquePointer, worker: String, 
                     function("done") { verified = true }
                 }
                 http.install(js)
-                MemoryStorage().bind(js)
+                storage.bind(js)
                 stage = "load"
                 withTimeout(30000) {
                     js.evaluate(scenario, "network.js")
@@ -82,6 +67,7 @@ fun replayNetwork(vm: COpaquePointer, segments: COpaquePointer, worker: String, 
                 old = http.pending()
             } finally {
                 http.close()
+                storage.unbind(js)
                 js.close()
             }
         }

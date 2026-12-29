@@ -5,14 +5,13 @@ import { hilog } from '@kit.PerformanceAnalysisKit'
 import nativeApi from 'libentry.so'
 
 export default class EntryAbility extends UIAbility {
-  private rounds: number = 2
+  private rounds: number = 0
   private network: string = ''
   private archive: string = ''
 
   onCreate(want: Want): void {
     const formula = want.parameters?.['formula']
     const mode = typeof formula === 'string' && (formula === 'light' || formula === 'dark') ? formula : ''
-    AppStorage.setOrCreate('formulaMode', mode)
     const archive = want.parameters?.['archive']
     if (typeof archive === 'string' && (archive === 'seed' || archive === 'delete' || archive === 'verify')) {
       this.archive = archive
@@ -28,8 +27,42 @@ export default class EntryAbility extends UIAbility {
       hilog.warn(0, 'BiliScript', '无法跟随系统配色，错误码 %{public}d', (error as BusinessError).code)
     }
     const requested = want.parameters?.['rounds']
-    if (typeof requested === 'number' && (requested === 10 || requested === 50)) {
+    if (typeof requested === 'number' && (requested === 2 || requested === 10 || requested === 50)) {
       this.rounds = requested
+    }
+    const replay = this.rounds > 0 || this.network !== '' || this.archive !== ''
+    const reader = want.parameters?.['reader']
+    const page = reader === 'fixture' || reader === 'restore' ? reader : 'home'
+    AppStorage.setOrCreate('readerMode', mode || (replay ? 'sample' : page))
+  }
+
+  async onNewWant(want: Want): Promise<void> {
+    if (AppStorage.get<string>('readerMode') !== 'fixture') {
+      return
+    }
+    const width = want.parameters?.['readerWidth']
+    if (width === 0) {
+      AppStorage.setOrCreate('readerWidth', 0)
+      return
+    }
+    const orientation = want.parameters?.['orientation']
+    try {
+      const main = await window.getLastWindow(this.context)
+      if (width === 599 || width === 600 || width === 601) {
+        // ReaderWorkspace 使用安全区内宽度。横屏时前摄开孔可能占用左侧或右侧。
+        const cutout = main.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT)
+        const system = main.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM)
+        const inset = Math.max(cutout.leftRect.width, system.leftRect.width) +
+          Math.max(cutout.rightRect.width, system.rightRect.width)
+        const padding = main.getUIContext().px2vp(inset)
+        AppStorage.setOrCreate('readerWidth', width + padding)
+        hilog.info(0, 'BiliScript', 'Reader target=%{public}d inset=%{public}s', width, padding.toString())
+      } else if (orientation === 'landscape' || orientation === 'portrait') {
+        await main.setPreferredOrientation(orientation === 'landscape'
+          ? window.Orientation.LANDSCAPE : window.Orientation.PORTRAIT)
+      }
+    } catch (error) {
+      hilog.error(0, 'BiliScript', '调整回放窗口失败，错误码 %{public}d', (error as BusinessError).code)
     }
   }
 
@@ -68,6 +101,8 @@ export default class EntryAbility extends UIAbility {
       hilog.error(0, 'BiliScript', '加载阅读器失败，错误码 %{public}d', (error as BusinessError).code)
       return
     }
-    await this.runReplay()
+    if (this.rounds > 0 || this.network || this.archive) {
+      await this.runReplay()
+    }
   }
 }

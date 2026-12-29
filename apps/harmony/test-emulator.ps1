@@ -143,8 +143,7 @@ function Wait-SampleLog($instance, [string]$prefix, [string]$log) {
 }
 
 function Invoke-Replay([int]$rounds) {
-    $parameters = if ($rounds -ne 2) { "--pi rounds $rounds" } else { '' }
-    $instance = Start-Sample $parameters
+    $instance = Start-Sample "--pi rounds $rounds"
     $log = "$reports\$rounds.log"
     Wait-SampleLog $instance 'JSVM' $log
     $json = & node "$PSScriptRoot\verify-replay.mjs" $build.hap $log "Windows 本地模拟器 $name"
@@ -158,23 +157,140 @@ function Invoke-Replay([int]$rounds) {
     return $result
 }
 
-function Get-ReaderLabels($node, $inside = $false) {
+function Get-ReaderNodes($node, $inside = $false) {
     $attributes = $node.attributes
     if ($attributes.bundleName) { $inside = $attributes.bundleName -eq $bundle }
-    if ($inside -and $attributes.visible -eq 'true') {
-        if ($attributes.text -in $expected) { $attributes.text }
-        if ($attributes.description -in $expected) { $attributes.description }
+    if ($inside -and $attributes.visible -eq 'true') { $attributes }
+    foreach ($child in $node.children) { Get-ReaderNodes $child $inside }
+}
+
+function Read-ReaderNodes([string]$file) {
+    $null = Invoke-DeviceShell "uitest dumpLayout -p $file.json"
+    Get-ReaderNodes (Invoke-DeviceShell "cat $file.json" | ConvertFrom-Json -AsHashtable)
+}
+
+function Press-Reader([string]$label) {
+    $file = "/data/local/tmp/biliscript-$run-$PID"
+    try {
+        $point = Wait-Ready "定位 $label" 15 {
+            $nodes = @(Read-ReaderNodes $file | Where-Object { $_.text -eq $label -or $_.description -eq $label })
+            $controls = @($nodes | Where-Object { $_.type -ne 'Text' })
+            if ($controls.Count) { $nodes = $controls }
+            if ($nodes.Count -eq 1 -and $nodes[0].bounds -match '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$') {
+                $x = [int](([int]$Matches[1] + [int]$Matches[3]) / 2)
+                $y = [int](([int]$Matches[2] + [int]$Matches[4]) / 2)
+                if ([int]$Matches[3] -gt [int]$Matches[1] -and [int]$Matches[4] -gt [int]$Matches[2]) {
+                    return "$x $y"
+                }
+            }
+        }
+        $null = Invoke-DeviceShell "uitest uiInput click $point"
+    } finally {
+        $null = Invoke-DeviceShell "rm -f $file.json"
     }
-    foreach ($child in $node.children) { Get-ReaderLabels $child $inside }
+}
+
+function Set-ReaderWindow([string]$parameters) {
+    $reply = Invoke-DeviceShell "aa start -b $bundle -a $ability $parameters"
+    if ($reply -notmatch 'start ability successfully') { throw "无法调整阅读窗口。$reply" }
+}
+
+function Measure-ReaderWidth($instance, [int]$width) {
+    $since = [long](Invoke-DeviceShell 'date +%s%3N')
+    Set-ReaderWindow "--pi readerWidth $width"
+    Wait-Ready "检查阅读可用宽度 $width vp" 15 {
+        $raw = Invoke-DeviceShell "hilog -x -P $($instance.appPid) -T BiliScript -v epoch"
+        $records = ($raw -split '\r*\n' | Where-Object {
+            $_ -match '^(\d+)\.(\d{3})\s+' -and [long]($Matches[1] + $Matches[2]) -ge $since
+        }) -join " "
+        if ($records -notmatch "Reader target=$width inset=(\d+(\.\d+)?)") { return }
+        $padding = [double]$Matches[1]
+        if ($records -notmatch 'Reader vp=(\d+(\.\d+)?) x (\d+(\.\d+)?)') { return }
+        $container = [double]$Matches[1]
+        $available = $container - $padding
+        if ([Math]::Abs($available - $width) -le 0.25) {
+            return @{ requested = $width; container = $container; inset = $padding; available = $available }
+        }
+    }
+}
+
+function Invoke-Reading {
+    $seed = Start-Sample '--ps reader fixture'
+    $homePage = Save-Reader 'home' @('打开伴读', '最近', '收藏', '暂无伴读记录', '打开离线双语样本')
+    Press-Reader '打开伴读'
+    $first = Save-Reader 'search-first' @('20/69 条匹配', '1/20')
+    Press-Reader '下一条匹配字幕'
+    $match = 'AI与幻觉的讨论中文第12段'
+    $second = Save-Reader 'search-second' @('2/20', '0:24', $match)
+    Set-ReaderWindow '--ps orientation landscape'
+    $wide = Save-Reader 'search-landscape' @('2/20', '69 段', $match, '已选 0:00', '第一集草稿')
+    $compactWidth = Measure-ReaderWidth $seed 599
+    $narrow = Save-Reader 'search-599' @('2/20', '字幕', '摘录', $match)
+    $boundaryWidth = Measure-ReaderWidth $seed 600
+    $boundary = Save-Reader 'search-600' @('2/20', '69 段', '已选 0:00', $match, '第一集草稿')
+    $expandedWidth = Measure-ReaderWidth $seed 601
+    $expanded = Save-Reader 'search-601' @('2/20', '69 段', '已选 0:00', $match)
+    Set-ReaderWindow '--pi readerWidth 0'
+    Set-ReaderWindow '--ps orientation portrait'
+    $portrait = Save-Reader 'search-portrait' @('2/20', '字幕', '摘录', $match)
+    $sizes = Invoke-DeviceShell "hilog -x -P $($seed.appPid) -T BiliScript -v epoch"
+    $sizes -split '\r*\n' | Where-Object { $_ -match 'Reader (vp|target)=' } | Set-Content -LiteralPath "$reports\reader-vp.log"
+    if ((Invoke-DeviceShell "pidof $bundle") -ne $seed.appPid) { throw '调整窗口后应用进程已切换。' }
+    Press-Reader '清空字幕搜索'
+    Press-Reader 'English'
+    $cue = 'EN-5 EN-6 AI EN-7 EN-8 hallucination'
+    $english = Save-Reader 'english' @('搜索 51 条字幕', '0:09', $cue)
+    Press-Reader $cue
+    Press-Reader '高亮'
+    Press-Reader $cue
+    $highlighted = Save-Reader 'highlight' @('取消高亮', '引用', $cue)
+    Press-Reader '引用'
+    $quote = Save-Reader 'quote' @('已引用', "[0:09] $cue", '写下问题')
+    Press-Reader '中文'
+    Press-Reader '摘录'
+    $draft = Save-Reader 'draft' @('第一集草稿', '已选 0:00')
+    Press-Reader 'English'
+    $restoredQuote = Save-Reader 'quote-again' @('已引用', "[0:09] $cue", '写下问题')
+    Press-Reader '返回'
+    $title = 'AI 与幻觉的讨论 · P1'
+    $shelf = Save-Reader 'shelf' @($title, '最近', '收藏')
+    $restore = Start-Sample '--ps reader restore'
+    if ($restore.appPid -eq $seed.appPid) { throw '阅读回放未取得新进程。' }
+    Press-Reader $title
+    Press-Reader '摘录'
+    $resumed = Save-Reader 'resume' @('已选 0:09', $cue)
+    Press-Reader '字幕'
+    Press-Reader $cue
+    $marks = Save-Reader 'resume-marks' @('取消高亮', $cue)
+    Press-Reader '取消'
+    Press-Reader 'P1/4'
+    Press-Reader '第二集'
+    $part = Save-Reader 'part' @('P2/4', '搜索 69 条字幕')
+    Press-Reader 'P2/4'
+    Press-Reader '无字幕'
+    $empty = Save-Reader 'empty' @('当前视频暂无可用字幕')
+    Press-Reader 'P2/4'
+    Press-Reader '请求失败'
+    $failed = Save-Reader 'failed' @('字幕获取失败，请检查网络后重试。')
+    Press-Reader '打开伴读'
+    $preview = Save-Reader 'preview' @('当前视频仅可试看')
+    Write-Host '[harmony] 已核对书架、检索定位、旋转、分栏、切轨、选段引用、高亮、重启和分 P。'
+    return @{
+        seed = $seed; restore = $restore; home = $homePage; shelf = $shelf; search = @($first, $second)
+        window = @($wide, $narrow, $boundary, $expanded, $portrait)
+        widths = @($compactWidth, $boundaryWidth, $expandedWidth)
+        english = $english; highlight = $highlighted; quote = $quote; resume = $resumed; marks = $marks
+        part = $part; empty = $empty; failed = $failed; draft = $draft; restoredQuote = $restoredQuote
+        preview = $preview
+    }
 }
 
 function Save-Reader([string]$page, [string[]]$expected) {
     $file = "/data/local/tmp/biliscript-$run-$PID"
     try {
         $visible = Wait-Ready "检查 $page 的可见文本 $($expected -join '、')" 25 {
-            $null = Invoke-DeviceShell "uitest dumpLayout -p $file.json"
-            $layout = Invoke-DeviceShell "cat $file.json" | ConvertFrom-Json -AsHashtable
-            $labels = @(Get-ReaderLabels $layout | Sort-Object -Unique)
+            $labels = @(Read-ReaderNodes $file | ForEach-Object { $_.text; $_.description } |
+                Where-Object { $_ -in $expected } | Sort-Object -Unique)
             if ($labels.Count -eq $expected.Count) { return $labels }
         }
         $snapshot = Invoke-DeviceShell "snapshot_display -f $file.jpeg"
@@ -313,6 +429,7 @@ function Invoke-Acceptance {
         if ($install -notmatch 'install bundle successfully') { throw "安装失败。$install" }
         $results = foreach ($count in 2, 10, 50) { Invoke-Replay $count }
         $reader = Save-Reader 'reader' @('69 段', '字幕', '摘录', '英文')
+        $reading = Invoke-Reading
         $archive = Invoke-Archive
         $network = Invoke-Network
         $formula = foreach ($mode in 'light', 'dark') {
@@ -343,6 +460,7 @@ function Invoke-Acceptance {
         system = $version
         build = $build | Select-Object bundleName, sha256, compileSdk, minAPIVersion, cpf
         reader = $reader
+        reading = $reading
         archive = $archive
         network = $network
         formula = $formula

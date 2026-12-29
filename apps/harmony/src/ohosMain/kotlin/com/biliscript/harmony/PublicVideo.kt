@@ -1,0 +1,230 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package com.biliscript.harmony
+
+import com.biliscript.mobile.core.*
+import com.biliscript.mobile.reader.*
+import kotlin.time.TimeSource
+import kotlin.uuid.Uuid
+import kotlinx.cinterop.COpaquePointer
+import kotlinx.cinterop.reinterpret
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+
+internal data class VideoTrack(val id: String, val label: String, val cues: List<ReaderCue>) {
+    val snapshot = TrackSnapshot(id, cues.map(ReaderCue::from))
+}
+
+internal class PublicVideo(
+    override val clipKey: String,
+    override val title: String,
+    override val author: String,
+    override val url: String,
+    override val coverUrl: String,
+    override val pageIndex: Int,
+    override val pages: List<VideoPageItem>,
+    val choices: List<VideoTrack>
+) : ReadingClip {
+    private val loaded = choices.associateByTo(mutableMapOf()) { it.id }
+    override val tracks get() = loaded.values.map(VideoTrack::snapshot)
+    override fun summaryText() = title
+
+    fun track(id: String) = loaded.getValue(id)
+    fun store(track: VideoTrack) { loaded[track.id] = track }
+}
+
+private data class Cue(override val from: Double, override val content: String) : ReaderCue
+
+private fun JsonElement.cues() = jsonArray.map {
+    val cue = it.jsonObject
+    Cue(checkNotNull(cue.optFiniteDouble("from")), checkNotNull(cue.optNonBlankString("content")))
+}
+
+private fun JsonObject.video(): PublicVideo {
+    val body = getValue("body").cues()
+    if (body.isEmpty()) {
+        val reason = optRawString("reason")
+        val state = optRawString("state")
+        throw ReadingSubtitleUnavailable(
+            if (reason == null && state == "error") "字幕获取失败，请检查网络后重试。"
+            else formatNoSubtitleReason(reason),
+            reason = reason, fetchState = state
+        )
+    }
+    val selected = checkNotNull(optNonBlankString("selected"))
+    val choices = getValue("options").jsonArray.map {
+        val option = it.jsonObject
+        val id = checkNotNull(option.optNonBlankString("id"))
+        val label = option.optNonBlankString("lanDoc") ?: option.optNonBlankString("lan") ?: id
+        VideoTrack(id, label, if (id == selected) body else emptyList())
+    }.sortedByDescending { it.id == selected }
+    check(choices.first().id == selected)
+    val page = getValue("page").jsonPrimitive.int
+    val pages = getValue("pages").jsonArray.mapIndexed { index, item ->
+        val fields = item.jsonObject
+        VideoPageItem(fields.getValue("title").jsonPrimitive.content, fields.getValue("input").jsonPrimitive.content, index + 1)
+    }
+    return PublicVideo(
+        clipKey = getValue("clipKey").jsonPrimitive.content,
+        title = getValue("title").jsonPrimitive.content + if (pages.size > 1) " · P$page" else "",
+        author = optRawString("author").orEmpty(),
+        url = getValue("url").jsonPrimitive.content,
+        coverUrl = optRawString("cover").orEmpty().substringBefore('?').substringBefore('#'),
+        pageIndex = page, pages = pages, choices = choices
+    )
+}
+
+private val webAddress = Regex("""(https?)://([A-Za-z0-9.-]+)(?::(\d+))?(/[^?#]*)?(\?[^#]*)?(#.*)?""", RegexOption.IGNORE_CASE)
+
+private fun webParts(input: String, base: String): String? {
+    val absolute = when {
+        input.startsWith("//") -> "https:$input"
+        input.startsWith("/") -> base.substringBefore("://") + "://" + base.substringAfter("://").substringBefore('/') + input
+        else -> input
+    }
+    if (absolute.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
+    val (scheme, host, port, path, search, hash) = webAddress.matchEntire(absolute)?.destructured ?: return null
+    return buildJsonObject {
+        put("protocol", scheme.lowercase() + ":")
+        put("hostname", host.lowercase())
+        put("port", port)
+        put("username", "")
+        put("password", "")
+        put("pathname", path.ifEmpty { "/" })
+        put("search", search)
+        put("hash", hash)
+    }.toString()
+}
+
+internal fun JsRuntimePort.bindClock() {
+    val start = TimeSource.Monotonic.markNow()
+    var timer = CompletableDeferred<Unit>()
+    var generation = 0
+    var delayMs = -1L
+    function("__winterNow") { start.elapsedNow().inWholeMicroseconds / 1000.0 }
+    function("__winterSchedule") {
+        timer.complete(Unit)
+        timer = CompletableDeferred()
+        delayMs = (it.first() as Number).toLong()
+        ++generation
+    }
+    asyncFunction("__winterWait") {
+        val token = (it.single() as Number).toInt()
+        if (token == generation) withTimeoutOrNull(delayMs) { timer.await() }
+        token == generation
+    }
+}
+
+internal class PublicReadingSession(
+    override val link: String,
+    private val vm: ReaderVm,
+    private val segments: COpaquePointer,
+    fixture: Boolean,
+    scope: CoroutineScope
+) : ReadingSession {
+    override var video: PublicVideo? = null
+        private set
+    override var entered = false
+        private set
+    override val clipKey get() = video?.clipKey.orEmpty()
+    override val sample = false
+    override val transcriptionData: String? = null
+    override fun matches(target: String?, permit: Any?) = link == target
+    override fun activeTask(): ActiveSessionTask? = null
+    override fun reloadServices() = Unit
+    override fun stopIfRecognitionChanged() = Unit
+    override fun stop() = Unit
+
+    private val storage = MemoryStorage()
+    private val http = HarmonyHttp(scope, null, if (fixture) readingResponses else null)
+    private var js: JsvmRuntime? = null
+    private var input = ""
+    private var output: String? = null
+
+    private suspend fun install(runtime: JsvmRuntime) {
+        runtime.bindClock()
+        runtime.nativeFunction("__winterSegments", segments.reinterpret())
+        runtime.function("__winterUrl") { args -> webParts(args[0] as String, args[1] as String) }
+        runtime.function("__winterInput") { input }
+        runtime.function("__winterResolve") { output = it.single() as String }
+        http.install(runtime)
+        runtime.function("__winterUuid") { Uuid.random().toString() }
+        runtime.function("__winterEncode") { (it.single() as String).encodeToByteArray() }
+        runtime.function("__winterDecode") {
+            val bytes = it[0] as ByteArray
+            val tail = if (it[2] == true) bytes.utf8IncompleteTail() else 0
+            val text = bytes.decodeToString(endIndex = bytes.size - tail, throwOnInvalidSequence = it[1] == true)
+            buildJsonArray { add(text); add(tail) }.toString()
+        }
+        storage.bind(runtime)
+        runtime.evaluate(readResourceBytes("biliscript-core.js").decodeToString(), "biliscript-core.js")
+    }
+
+    private suspend fun run(payload: String, command: String): JsonElement {
+        val runtime = js ?: vm.session().also {
+            try {
+                install(it)
+                js = it
+            } catch (failure: Throwable) {
+                storage.unbind(it)
+                it.close()
+                throw failure
+            }
+        }
+        input = payload
+        output = null
+        try {
+            runtime.evaluate("""
+                void __winterEvaluate(async () => {
+                    const reader = biliscriptCore.reader;
+                    const input = __winterInput();
+                    $command
+                }).then(__winterResolve, () => {})
+            """, "public-reader.js")
+            storage.assertIdle()
+            return Json.parseToJsonElement(checkNotNull(output))
+        } finally {
+            input = ""
+            output = null
+        }
+    }
+
+    override suspend fun prepare(readCachedTranscript: suspend (String) -> String?): PublicVideo {
+        video?.let { return it }
+        val result = run(link, """
+            const {clipKey, clip, pages} = await reader.open(input);
+            return JSON.stringify({
+                clipKey, pages, title:clip.title, author:clip.author, url:clip.url, cover:clip.coverUrl,
+                page:clip.pageIndex, options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
+                body:clip.subtitleBody, state:clip.subtitleFetchState, reason:clip.noSubtitleReason
+            });
+        """)
+        return result.jsonObject.video().also { video = it }
+    }
+
+    suspend fun loadTrack(id: String): VideoTrack {
+        val clip = checkNotNull(video)
+        val track = clip.track(id)
+        if (track.cues.isNotEmpty()) return track
+        val payload = buildJsonArray { add(clip.clipKey); add(id) }
+        val loaded = run(payload.toString(), """
+            const [clipKey, id] = JSON.parse(input);
+            return JSON.stringify((await reader.loadSubtitles(clipKey, id)).body);
+        """).cues()
+        check(loaded.isNotEmpty())
+        return track.copy(cues = loaded).also(clip::store)
+    }
+
+    override fun enter(clip: ReadingClip, tracker: TrackPositionTracker, visit: ReadingVisitRequest?) {
+        entered = true
+    }
+
+    override fun close() {
+        http.close()
+        js?.let {
+            storage.unbind(it)
+            it.close()
+        }
+        js = null
+    }
+}

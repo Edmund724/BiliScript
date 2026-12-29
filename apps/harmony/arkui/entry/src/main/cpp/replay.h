@@ -1,6 +1,9 @@
 #pragma once
 
 #include <napi/native_api.h>
+#include <string>
 
+bool ReadRequiredText(napi_env env, napi_value input, std::string& text);
+void* ReaderSegments();
 napi_value RunReplay(napi_env env, napi_callback_info info);
 napi_value RunArchiveReplay(napi_env env, napi_callback_info info);

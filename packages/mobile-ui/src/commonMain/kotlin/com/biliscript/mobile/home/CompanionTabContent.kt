@@ -85,6 +85,7 @@ internal fun CompanionTabContent(
     group: ShelfGroup = ShelfGroup.RECENT,
     onGroupChange: ((ShelfGroup) -> Unit)? = null,
     availableGroups: List<ShelfGroup> = emptyList(),
+    recentEmptyText: String = "也可以在 B 站分享视频时选择 BiliScript",
     onDeleteHistory: ((String) -> Unit)? = null,
     onOpenInReader: ((String) -> Unit)? = null,
     searchShortcut: @Composable (() -> Unit) -> Unit = { _ -> },
@@ -267,7 +268,10 @@ internal fun CompanionTabContent(
                         if (history != null) {
                             if (records.isEmpty()) {
                                 fullWidthItem(key = "history_empty") {
-                                    HomeEmptyState(hasKeyword = historyKeyword.isNotBlank(), group = group)
+                                    HomeEmptyState(
+                                        hasKeyword = historyKeyword.isNotBlank(), group = group,
+                                        recentEmptyText = recentEmptyText
+                                    )
                                 }
                             } else if (isBookshelfView) {
                                 items(records, key = { it.clipKey }) { item -> record(item) }

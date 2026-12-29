@@ -7,6 +7,7 @@ import kotlin.experimental.ExperimentalNativeApi
 private const val first = "BV1archive:1"
 private const val second = "BV1archive:2"
 private const val notes = """{"marks":[{"from":9,"text":"阅读 'AI'"}],"turns":[{"question":"原文？","answer":"字幕原句"}]}"""
+private const val englishNotes = """{"marks":[9],"turns":[]}"""
 private const val chat = """[{"key":"general","json":"[1]"},{"key":"temporary","json":"[]"}]"""
 
 private fun VideoArchive.openPart(clip: String) = TrackPositionTracker(
@@ -22,7 +23,8 @@ private fun VideoArchive.seedArchive() {
     select(first, "zh", 22.25)
     toggleFavorite(first)
     check(save(first, "zh", notes, "原文？", true)) { "书架 写入视频对话" }
-    check(save(first, "zh", notes, "原文？", false)) { "书架 仅更新高亮" }
+    check(save(first, "en", englishNotes, "", false)) { "书架 英文标记" }
+    check(save(first, "zh", notes, "", false)) { "书架 仅更新高亮" }
     check(cacheOverview(first, "zh", "r1", "旧概览")) { "书架 保存概览" }
     check(cacheOverview(first, "zh", "r2", "概览")) { "书架 替换概览" }
     check(saveTranslation(first, "zh", "en", "reading")) { "书架 保存译文" }
@@ -56,7 +58,7 @@ private fun VideoArchive.restoreArchive() {
     check(item.hasOverview && item.conversationTrack == "zh" && item.preview == "原文？" && item.updated > 0) { "书架 对话预览" }
     val tracker = openPart(first)
     check(tracker.preferredTrack == "zh" && tracker.savedTime("zh") == 22.25 && tracker.savedTime("en") == 9.0) { "书架 分轨恢复" }
-    check(read(first, "zh") == notes && read(first, "en") == null) { "书架 标记与对话" }
+    check(read(first, "zh") == notes && read(first, "en") == englishNotes) { "书架 标记与对话" }
     check(readOverview(first, "zh", "r2") == "概览" && readOverview(first, "zh", "r1") == null) { "书架 概览修订值" }
     check(readTranslation(first, "zh", "en") == "reading") { "书架 译文恢复" }
     check(readTranscription(first) == "成稿" && readChunks(first) == listOf("其他配置")) { "书架 成稿与分片" }

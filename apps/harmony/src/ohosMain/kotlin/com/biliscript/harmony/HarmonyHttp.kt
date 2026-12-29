@@ -1,6 +1,8 @@
 package com.biliscript.harmony
 
 import com.biliscript.mobile.core.JsRuntimePort
+import com.biliscript.mobile.core.isBiliAllowedReadUrl
+import com.biliscript.mobile.core.parseBiliEncodedQueryParams
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.*
 
@@ -9,13 +11,20 @@ internal const val sampleService = "$sampleOrigin/v1"
 private const val redirected = "http://127.0.0.1:19272/target"
 private val publicPaths = setOf("/anonymous", "/advance", "/timeout", "/destroy")
 
-// 样本只接受固定的回环地址。每次重新建头，禁止把 worker 提供的 Cookie 或任意认证头带上网。
+private val readingPaths = setOf(
+    "/x/web-interface/view", "/x/tag/archive/tags", "/x/player/wbi/v2", "/x/player/v2",
+    "/x/v2/dm/view", "/pgc/view/web/season", "/pugv/view/web/season"
+)
+
+// 公开阅读与模型回放使用不同的网络能力。两者均不转发 worker 提供的 Cookie 或认证头。
 internal class HarmonyHttp(
     private val scope: CoroutineScope,
-    private val asset: ServiceAsset
+    private val asset: ServiceAsset?,
+    private val responses: Map<String, String>?
 ) {
     private var serial = 0
     private val calls = mutableMapOf<String, RcpCall>()
+    private val replies = mutableMapOf<String, ByteArray>()
 
     fun install(js: JsRuntimePort) {
         js.function("__httpReserve") {
@@ -24,9 +33,14 @@ internal class HarmonyHttp(
         js.asyncFunction("__httpOpen") {
             open(it[0] as String, Json.parseToJsonElement(it[1] as String).jsonObject, it[2] as ByteArray?)
         }
-        js.asyncFunction("__httpRead") { calls[it.single() as String]?.read() }
+        js.asyncFunction("__httpRead") {
+            val id = it.single() as String
+            if (responses == null) calls[id]?.read() else replies.remove(id)
+        }
         js.function("__httpCancel") {
-            calls.remove(it.single() as String)?.cancel()
+            val id = it.single() as String
+            replies.remove(id)
+            calls.remove(id)?.cancel()
         }
     }
 
@@ -35,6 +49,33 @@ internal class HarmonyHttp(
         val method = options["method"]?.jsonPrimitive?.content ?: "GET"
         val timeout = options["timeoutMs"]?.jsonPrimitive?.int ?: 10000
         require(timeout > 0)
+        val call = checkNotNull(calls[id])
+        if (asset == null) {
+            require(method == "GET" && body == null && url.none { it <= ' ' || it == '\\' || it == '#' })
+            val short = options["shortLinksOnly"]?.jsonPrimitive?.boolean == true
+            if (short) {
+                require(url.startsWith("https://b23.tv/") || url.startsWith("https://bili2233.cn/"))
+            } else {
+                require(isBiliAllowedReadUrl(url, method, readingPaths) || url.startsWith("https://aisubtitle.hdslb.com/bfs/"))
+            }
+            val response = if (responses != null) {
+                val path = "/" + url.substringAfter("https://").substringAfter('/').substringBefore('?')
+                val key = if (path.startsWith("/x/player/")) "player/" + parseBiliEncodedQueryParams(url)["cid"] else path
+                replies[id] = responses.getValue(key).encodeToByteArray()
+                ResponseHead(200, "application/json", null)
+            } else {
+                call.start(scope, url, null, null, timeout.toUInt())
+                call.head.await()
+            }
+            // 短链目标交给核心重新解析，RCP 不自动跟随重定向。
+            return buildJsonObject {
+                put("url", url)
+                put("status", response.status)
+                putJsonObject("headers") {
+                    if (short) response.location?.let { put("location", it) }
+                }
+            }.toString()
+        }
         val authorization = when {
             url == "$sampleService/chat/completions" && method == "POST" && body != null ||
                 url == "$sampleService/models" && method == "GET" && body == null -> {
@@ -48,7 +89,6 @@ internal class HarmonyHttp(
             method == "GET" && body == null && publicPaths.any { url == sampleOrigin + it } -> null
             else -> error("route-denied")
         }
-        val call = checkNotNull(calls[id])
         call.start(scope, url, authorization, body, timeout.toUInt())
         var response = call.head.await()
         if (response.status in 300..399) {

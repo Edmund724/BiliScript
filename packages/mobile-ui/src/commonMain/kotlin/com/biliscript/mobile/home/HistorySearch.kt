@@ -231,7 +231,7 @@ private fun HistorySearchField(
 }
 
 @Composable
-internal fun HomeEmptyState(hasKeyword: Boolean, group: ShelfGroup) {
+internal fun HomeEmptyState(hasKeyword: Boolean, group: ShelfGroup, recentEmptyText: String) {
     val colors = BiliScriptTheme.colors
     Box(
         modifier = Modifier
@@ -249,7 +249,7 @@ internal fun HomeEmptyState(hasKeyword: Boolean, group: ShelfGroup) {
             text = when {
                 hasKeyword -> "无匹配伴读记录"
                 group == ShelfGroup.FAVORITES -> "暂无收藏"
-                else -> "也可以在 B 站分享视频时选择 BiliScript"
+                else -> recentEmptyText
             },
             style = BiliScriptTheme.typography.supportingText,
             color = if (hasKeyword) colors.textSecondary else colors.textFaint,

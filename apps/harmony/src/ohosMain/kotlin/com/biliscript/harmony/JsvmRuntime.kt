@@ -15,6 +15,38 @@ private fun JSVM_Status.checked() {
     check(this == JSVM_Status.JSVM_OK) { "JSVM $this" }
 }
 
+private val initialized by lazy { OH_JSVM_Init(null).checked() }
+
+// 虚拟机作用域与所有读写操作都在同一专用线程。
+internal class ReaderVm : AutoCloseable {
+    private val vm = memScoped {
+        initialized
+        val result = alloc<JSVM_VMVar>()
+        OH_JSVM_CreateVM(cValue<JSVM_CreateVMOptions>().getPointer(this), result.ptr).checked()
+        checkNotNull(result.value)
+    }
+    private val scope = memScoped {
+        val result = alloc<JSVM_VMScopeVar>()
+        try {
+            OH_JSVM_OpenVMScope(vm, result.ptr).checked()
+            checkNotNull(result.value)
+        } catch (error: Throwable) {
+            OH_JSVM_DestroyVM(vm)
+            throw error
+        }
+    }
+
+    fun session() = JsvmRuntime(vm)
+
+    override fun close() {
+        try {
+            OH_JSVM_CloseVMScope(vm, scope).checked()
+        } finally {
+            OH_JSVM_DestroyVM(vm).checked()
+        }
+    }
+}
+
 private inline fun value(create: (CPointer<JSVM_ValueVar>) -> JSVM_Status): JSVM_Value = memScoped {
     val result = alloc<JSVM_ValueVar>()
     create(result.ptr).checked()

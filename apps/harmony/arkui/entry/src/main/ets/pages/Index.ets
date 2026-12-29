@@ -6,13 +6,16 @@ import nativeApi from 'libentry.so'
 @Component
 struct Index {
   private controller: ArkUIViewController | undefined = undefined
+  @StorageLink('readerWidth') private readerWidth: number = 0
 
   aboutToAppear(): void {
     if (this.controller) {
       return
     }
     try {
-      this.controller = nativeApi.MainArkUIViewController(AppStorage.get<string>('formulaMode') ?? '')
+      const context = this.getUIContext().getHostContext()!
+      this.controller = nativeApi.MainArkUIViewController(AppStorage.get<string>('readerMode') ?? 'home',
+        context.databaseDir, context.applicationInfo.name)
     } catch (error) {
       hilog.error(0, 'BiliScript', '阅读器初始化失败，请检查 libentry、libkn 和 libskikobridge 的加载日志。')
     }
@@ -30,8 +33,13 @@ struct Index {
         Text('无法打开阅读器，请检查设备架构与原生库。').padding(24)
       }
     }
-    .width('100%')
+    .width(this.readerWidth || '100%')
     .height('100%')
+    .onSizeChange((_: SizeOptions, size: SizeOptions) => {
+      if (AppStorage.get<string>('readerMode') === 'fixture') {
+        hilog.info(0, 'BiliScript', 'Reader vp=%{public}s x %{public}s', String(size.width), String(size.height))
+      }
+    })
   }
 
   onPageShow(): void {
