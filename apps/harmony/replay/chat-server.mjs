@@ -19,7 +19,8 @@ const events = [];
 const reads = [];
 function readArticle(req, res) {
   const { pathname, searchParams } = new URL(req.url, "https://api.bilibili.com");
-  reads.push(pathname);
+  const mode = searchParams.get("mode");
+  reads.push(mode ? pathname + "?mode=" + mode : pathname);
   if (req.headers.cookie || req.headers.authorization) return res.writeHead(403).end();
   if (pathname === "/short/compare") {
     return res.writeHead(302, { Location: "https://www.bilibili.com/read/cv123" }).end();
@@ -28,7 +29,7 @@ function readArticle(req, res) {
   if (pathname === "/x/article/view" && searchParams.get("id") === "123") {
     data = { title: "对照材料", content: "<p>短链引用正文</p>" };
   } else if (pathname === "/x/v2/reply/main" && searchParams.get("oid") === "123") {
-    data = { replies: searchParams.get("mode") === "2" ? [{ rpid: 5, content: { message: "短链最新勘误" } }] : [] };
+    data = { replies: mode === "2" ? [{ rpid: 5, content: { message: "短链最新勘误" } }] : [] };
   } else return res.writeHead(404).end();
   res.writeHead(200, { "Content-Type": "application/json", Connection: "close" });
   res.end(JSON.stringify({ code: 0, data }));
@@ -102,7 +103,8 @@ commands.on("line", command => {
   }
   const ok = command === "verify" && retryAllowed && events.length === plan.length &&
     events.every(event => event.valid && event.closed) &&
-    reads.join(",") === "/short/compare,/x/article/view,/x/v2/reply/main,/x/v2/reply/main";
+    reads.slice(0, 2).join(",") === "/short/compare,/x/article/view" &&
+    reads.slice(2).sort().join(",") === "/x/v2/reply/main?mode=2,/x/v2/reply/main?mode=3";
   console.log(JSON.stringify({ ok, retryAllowed, events, reads }));
   process.exitCode = ok ? 0 : 1;
   commands.close();
