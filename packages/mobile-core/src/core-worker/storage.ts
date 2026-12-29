@@ -14,7 +14,7 @@ import {
   parseBvidFromCacheKey,
   queryCacheEntriesReadOnly
 } from "@biliscript/core/settings/cache-lru";
-import { DEFAULT_SETTINGS, VIDEO_CACHE_MAX_MB_OPTIONS } from "@biliscript/core/settings/defaults";
+import { CHAT_HISTORY_MAX_COUNT_OPTIONS, DEFAULT_SETTINGS, VIDEO_CACHE_MAX_MB_OPTIONS } from "@biliscript/core/settings/defaults";
 import { fromLegacyVideoStoragePair, toLegacyVideoStoragePair } from "@biliscript/core/shared/video-ref";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
 import { parseSubtitleCacheKeyRef, SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
@@ -22,13 +22,14 @@ import { parseSubtitleCacheKeyRef, SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript
 export const ANDROID_CONFIG_STORAGE_KEY = "androidConfig";
 const cacheFamilies = [...CACHE_FAMILIES].sort((a, b) => b.length - a.length);
 
-type PendingKind = "chat" | "overview" | "translation" | "transfer";
+type PendingKind = "chat" | "translation" | "transfer";
 
 declare const __bsStorage: {
   pending(kind: PendingKind, key: string): string | null;
   stage(kind: PendingKind, key: string, data: string): void;
   finish(kind: PendingKind, key: string): void;
-  configure(defaultMb: number, choices: string): void;
+  configure(defaultMb: number, choices: string, historyLimits: string): void;
+  saveConversation(key: string, data: string): string | null;
   evict(maxBytes: number | null): string;
   acquireClip(clipKey: string): void;
   releaseClip(clipKey: string): void;
@@ -56,8 +57,12 @@ export function finishTask(kind: PendingKind, key: string): void {
 }
 
 export function openWorkerStorage(): StoragePort {
-  __bsStorage.configure(DEFAULT_SETTINGS.videoCacheMaxMb, JSON.stringify(VIDEO_CACHE_MAX_MB_OPTIONS));
+  __bsStorage.configure(DEFAULT_SETTINGS.videoCacheMaxMb, serialize(VIDEO_CACHE_MAX_MB_OPTIONS), serialize(CHAT_HISTORY_MAX_COUNT_OPTIONS));
   return createStoragePort();
+}
+
+export function persistConversation(key: string, value: unknown): string[] {
+  return changes(__bsStorage.saveConversation(key, serialize(value)));
 }
 
 function getActiveClipKeys(): ReadonlySet<string> {

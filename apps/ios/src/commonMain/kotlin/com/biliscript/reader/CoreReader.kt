@@ -229,6 +229,7 @@ internal class CoreReader(
                 created.evaluate(source.loadSource(), "biliscript-core.js")
                 runtime = created
             } catch (error: Throwable) {
+                storage.unbind(created)
                 created.close()
                 throw error
             }
@@ -632,7 +633,7 @@ internal class CoreReader(
         val config = WorkerSettings(buildJsonObject {
             putJsonObject("settings") { put("chatHistoryMaxCount", chatHistoryLimit) }
         })
-        return evaluateWorker(JsonObject(payload + ("limit" to JsonPrimitive(chatHistoryLimit))), """
+        return evaluateWorker(payload, """
             const key = biliscriptCore.GENERAL_CHAT_CONTEXT_KEY;
             const history = biliscriptCore.reader.history;
             $script
@@ -933,7 +934,10 @@ internal class CoreReader(
         withContext(dispatcher) {
             mutex.withLock {
                 timers.cancel()
-                runtime?.close()
+                runtime?.let { js ->
+                    storage.unbind(js)
+                    js.close()
+                }
                 runtime = null
             }
         }

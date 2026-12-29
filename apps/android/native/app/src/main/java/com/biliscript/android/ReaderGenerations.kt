@@ -23,7 +23,7 @@ import org.json.JSONObject
 
 internal class ReaderGenerations(
     context: Context,
-    storage: NativeStorage,
+    private val storage: NativeStorage,
     private val http: NativeHttp,
     private val keepAlive: KeepAlivePort?,
     private val runtimeAccess: Mutex,
@@ -155,20 +155,23 @@ internal class ReaderGenerations(
         return keepAlive.submit(input, clip, task::stop) { lease ->
             runtimeAccess.withLock {
                 available()
-                val args = JSONArray().put(input).put(clip)
-                val mode = try {
-                    evaluate(
-                        "biliscriptCore.reader.history.begin(...JSON.parse(__winterInput())).then(mode => mode ?? '')",
-                        "无法读取对话，请检查设备存储后重试。", args.toString()
-                    )
-                } catch (cancelled: CancellationException) {
-                    // begin 可能已取得缓存锁，但任务尚未交给后台执行。
-                    withContext(NonCancellable) {
-                        finish(JSONArray().put(key).put(kind).put(JSONObject.NULL))
+                if (kind == "overview") {
+                    storage.acquire(task, key)
+                } else {
+                    val mode = try {
+                        evaluate(
+                            "biliscriptCore.reader.history.begin(...JSON.parse(__winterInput())).then(mode => mode ?? '')",
+                            "无法读取对话，请检查设备存储后重试。", JSONArray().put(input).put(clip).toString()
+                        )
+                    } catch (cancelled: CancellationException) {
+                        // begin 可能已取得缓存锁，但任务尚未交给后台执行。
+                        withContext(NonCancellable) {
+                            finish(JSONArray().put(key).put(kind).put(JSONObject.NULL))
+                        }
+                        throw cancelled
                     }
-                    throw cancelled
+                    input.put("transcriptMode", mode.ifEmpty { null })
                 }
-                input.put("transcriptMode", mode.ifEmpty { null })
                 task.job = scope.launch(start = CoroutineStart.LAZY) {
                     publish(run(task, clip, lease))
                 }
@@ -240,16 +243,23 @@ internal class ReaderGenerations(
         }
         runtimeAccess.withLock {
             try {
-                val result = task.result(terminal)
-                val args = JSONArray()
-                    .put(task.key)
-                    .put(task.kind)
-                    .put(result)
-                    .put(task.input.opt("transcriptMode"))
-                    .put(task.input.opt("danmakuDigest"))
-                val canCompact = finish(args) == "true"
-                if (lifetime.isActive && canCompact && terminal.optJSONObject("event")?.optBoolean("checkHistory") == true) {
-                    compactions.schedule(task.input, manual = false)
+                val result = if (task.kind == "overview") {
+                    try {
+                        task.result(terminal)?.also { storage.history.saveOverview(task.key, it.toString()) }
+                    } finally {
+                        storage.release(task, task.key)
+                    }
+                } else task.result(terminal)
+                if (task.kind == "chat") {
+                    val canCompact = finish(JSONArray()
+                        .put(task.key)
+                        .put(task.kind)
+                        .put(result)
+                        .put(task.input.opt("transcriptMode"))
+                        .put(task.input.opt("danmakuDigest"))) == "true"
+                    if (lifetime.isActive && canCompact && terminal.optJSONObject("event")?.optBoolean("checkHistory") == true) {
+                        compactions.schedule(task.input, manual = false)
+                    }
                 }
                 if (result != null) {
                     if (task.kind == "chat") current.updateSnapshot(task.key, "conversationId", task.conversationId)

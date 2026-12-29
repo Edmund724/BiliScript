@@ -5,6 +5,10 @@ import { createStoragePort } from "../../packages/mobile-core/src/core-worker/st
 export function workerTasks() {
   const jobs = new Map<string, string>();
   return {
+    saveConversation(this: { write(scope: string, data: string): void }, key: string, json: string) {
+      this.write("user-asset", JSON.stringify([{ key, json }]));
+      return "[]";
+    },
     pending: (kind: string, key: string) => jobs.get(kind + ":" + key),
     stage: (kind: string, key: string, data: string) => { jobs.set(kind + ":" + key, data); },
     finish: (kind: string, key: string) => { jobs.delete(kind + ":" + key); }

@@ -1,12 +1,8 @@
 import { workerTasks } from "../helpers/android-cache-storage";
 import { afterEach, expect, it, vi } from "vitest";
 import { SILICONFLOW_BILLING_CUTOFF_MS } from "@biliscript/core/asr/siliconflow-billing-guard";
-import { buildAiContextRef } from "@biliscript/core/ai/conversation";
-import type { OrdinaryConversation } from "@biliscript/core/ai/conversation-types";
 import type { CacheEntryMetadata } from "@biliscript/core/ports/storage";
-import { mustConversationId } from "../helpers/brand-fixtures";
 import { runAndroidAsr } from "../../packages/mobile-core/src/core-worker/asr";
-import { createHistory } from "../../packages/mobile-core/src/core-worker/history";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { asrConfig, createSettings, generationConfig, liveCaptionConfig, translationConfig } from "../../packages/mobile-core/src/core-worker/settings";
 import { ANDROID_CONFIG_STORAGE_KEY, createStoragePort } from "../../packages/mobile-core/src/core-worker/storage";
@@ -774,38 +770,4 @@ it("同一 worker 在宿主清除设置后重新按当前配置初始化搜索�
   await storage.remove("local", ANDROID_CONFIG_STORAGE_KEY);
   const presets = await settings.listProviders("search");
   expect(presets.map(row => row.id)).toEqual(["search_tavily", "search_firecrawl"]);
-});
-
-it("chatHistoryMaxCount 为 0 时不限制对话数，大于 0 时保存对话自动裁剪最旧记录", async () => {
-  const { settings, storage } = worker();
-  const history = createHistory(storage);
-
-  function conversation(index: number): OrdinaryConversation {
-    const contextUrl = "https://www.bilibili.com/video/BV1abcdefghj/";
-    return {
-      id: mustConversationId(`conv-${index}`),
-      kind: "chat",
-      contextKey: "clip-1",
-      isVideoContext: true,
-      contextRef: buildAiContextRef({ site: "bilibili", title: "测试视频", url: contextUrl }),
-      contextTitle: "测试视频",
-      contextUrl,
-      title: `对话 ${index}`,
-      createdAt: index * 10,
-      updatedAt: index * 10,
-      messages: [{ role: "user", content: `问题 ${index}` }]
-    };
-  }
-
-  for (let i = 1; i <= 22; i++) {
-    await history.saveConversation("clip-1", conversation(i));
-  }
-  expect(await history.listConversations("clip-1")).toHaveLength(22);
-
-  await settings.saveSettings({ chatHistoryMaxCount: 20 });
-  await history.saveConversation("clip-1", conversation(23));
-  const remaining = await history.listConversations("clip-1");
-  expect(remaining).toHaveLength(20);
-  expect(remaining[0]?.id).toBe("conv-23");
-  expect(remaining[remaining.length - 1]?.id).toBe("conv-4");
 });
