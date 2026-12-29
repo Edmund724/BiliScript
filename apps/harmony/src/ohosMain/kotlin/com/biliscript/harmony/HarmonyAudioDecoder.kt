@@ -13,18 +13,22 @@ import platform.AVCodecKit.AudioCodec.*
 import platform.AVCodecKit.CodecBase.*
 import platform.AVCodecKit.Core.*
 
-private fun UInt.checkAudio(stage: String) = check(this == AV_ERR_OK) { "音轨" + stage + "失败，错误码为 " + this }
+private fun UInt.checkAudio(stage: String) {
+    if (this != AV_ERR_OK) throw HarmonyAudioFailure("音轨" + stage + "失败，错误码为 " + this)
+}
 
 private fun CPointer<OH_AVFormat>.integer(key: CPointer<ByteVar>?): Int = memScoped {
     val result = alloc<IntVar>()
-    check(OH_AVFormat_GetIntValue(this@integer, key, result.ptr)) { "音轨参数缺失。" }
+    if (!OH_AVFormat_GetIntValue(this@integer, key, result.ptr)) {
+        throw HarmonyAudioFailure("音轨参数缺失 " + key?.toKString())
+    }
     result.value
 }
 
 private data class AudioTrack(val index: UInt, val mime: String, val format: CPointer<OH_AVFormat>)
 
 private fun CPointer<OH_AVSource>.audioTrack(): AudioTrack = memScoped {
-    val source = checkNotNull(OH_AVSource_GetSourceFormat(this@audioTrack))
+    val source = OH_AVSource_GetSourceFormat(this@audioTrack) ?: throw HarmonyAudioFailure("无法获取音轨容器信息。")
     defer { OH_AVFormat_Destroy(source) }
     val count = source.integer(OH_MD_KEY_TRACK_COUNT)
     val value = alloc<CPointerVar<ByteVar>>()
@@ -36,7 +40,7 @@ private fun CPointer<OH_AVSource>.audioTrack(): AudioTrack = memScoped {
         }
         OH_AVFormat_Destroy(track)
     }
-    error("没有可解码的音轨。")
+    throw HarmonyAudioFailure("没有可解码的音轨，轨道数 $count。")
 }
 
 private data class AudioBuffer(val input: Boolean, val index: UInt, val value: CPointer<OH_AVBuffer>)
@@ -46,14 +50,14 @@ private class AudioBuffers {
 
     fun push(input: Boolean, index: UInt, value: CPointer<OH_AVBuffer>?) {
         if (value == null || queue.trySend(AudioBuffer(input, index, value)).isFailure) {
-            queue.close(IllegalStateException("音轨缓冲区不可用。"))
+            queue.close(HarmonyAudioFailure("音轨缓冲区不可用。"))
         }
     }
 }
 
 private val callbacks = cValue<OH_AVCodecCallback> {
     onError = staticCFunction { _, code, ctx ->
-        ctx!!.asStableRef<AudioBuffers>().get().queue.close(IllegalStateException("音轨解码错误 " + code))
+        ctx!!.asStableRef<AudioBuffers>().get().queue.close(HarmonyAudioFailure("音轨解码错误 " + code))
     }
     onStreamChanged = staticCFunction { _, _, _ -> }
     onNeedInputBuffer = staticCFunction { _, index, value, ctx ->
@@ -134,16 +138,18 @@ internal class HarmonyAudioDecoder(
     private suspend fun decode(input: CPointer<OH_AVSource>, media: HarmonyAudioSource) = memScoped {
         val track = input.audioTrack()
         defer { OH_AVFormat_Destroy(track.format) }
-        val demuxer = checkNotNull(OH_AVDemuxer_CreateWithSource(input)) { "音轨解封装失败。" }
+        val demuxer = OH_AVDemuxer_CreateWithSource(input) ?: throw HarmonyAudioFailure("音轨解封装失败。")
         defer { OH_AVDemuxer_Destroy(demuxer) }
         OH_AVDemuxer_SelectTrackByID(demuxer, track.index).checkAudio("选择")
         val buffers = AudioBuffers()
         val ref = StableRef.create(buffers)
         defer { ref.dispose() }
-        val codec = checkNotNull(OH_AudioCodec_CreateByMime(track.mime, false)) { "系统不支持此音轨编码。" }
+        val codec = OH_AudioCodec_CreateByMime(track.mime, false) ?: throw HarmonyAudioFailure("系统不支持此音轨编码。")
         defer { OH_AudioCodec_Destroy(codec) }
         OH_AudioCodec_RegisterCallback(codec, callbacks, ref.asCPointer()).checkAudio("注册回调")
-        check(OH_AVFormat_SetIntValue(track.format, OH_MD_KEY_AUDIO_SAMPLE_FORMAT, SAMPLE_S16LE))
+        if (!OH_AVFormat_SetIntValue(track.format, OH_MD_KEY_AUDIO_SAMPLE_FORMAT, SAMPLE_S16LE)) {
+            throw HarmonyAudioFailure("无法指定音轨解码采样格式。")
+        }
         OH_AudioCodec_Configure(codec, track.format).checkAudio("配置")
         OH_AudioCodec_Prepare(codec).checkAudio("准备")
         OH_AudioCodec_Start(codec).checkAudio("启动")
@@ -162,7 +168,7 @@ internal class HarmonyAudioDecoder(
                 media.failure?.let { throw it }
                 status.checkAudio("读取")
                 OH_AVBuffer_GetBufferAttr(value, attr.ptr).checkAudio("读取帧属性")
-                check(attr.flags and AVCODEC_BUFFER_FLAGS_INCOMPLETE_FRAME == 0u) { "音轨帧不完整。" }
+                if (attr.flags and AVCODEC_BUFFER_FLAGS_INCOMPLETE_FRAME != 0u) throw HarmonyAudioFailure("音轨帧不完整。")
                 eos = attr.flags and AVCODEC_BUFFER_FLAGS_EOS != 0u
                 OH_AudioCodec_PushInputBuffer(codec, buffer.index).checkAudio("提交")
                 continue
@@ -170,13 +176,16 @@ internal class HarmonyAudioDecoder(
             try {
                 OH_AVBuffer_GetBufferAttr(value, attr.ptr).checkAudio("读取采样属性")
                 if (attr.size > 0) {
-                    check(attr.offset >= 0 && attr.offset <= OH_AVBuffer_GetCapacity(value) - attr.size)
+                    val capacity = OH_AVBuffer_GetCapacity(value)
+                    if (attr.offset < 0 || attr.offset > capacity - attr.size) {
+                        throw HarmonyAudioFailure("音频缓冲区异常，偏移 " + attr.offset + "，大小 " + attr.size + "，容量 $capacity。")
+                    }
                     if (pcm == null) {
-                        val format = checkNotNull(OH_AudioCodec_GetOutputDescription(codec))
+                        val format = OH_AudioCodec_GetOutputDescription(codec)
+                            ?: throw HarmonyAudioFailure("无法获取音频解码输出格式。")
                         try {
-                            check(format.integer(OH_MD_KEY_AUDIO_SAMPLE_FORMAT) == SAMPLE_S16LE) {
-                                "系统返回了不支持的音频采样格式。"
-                            }
+                            val sampleFormat = format.integer(OH_MD_KEY_AUDIO_SAMPLE_FORMAT)
+                            if (sampleFormat != SAMPLE_S16LE) throw HarmonyAudioFailure("系统返回了不支持的音频采样格式 $sampleFormat。")
                             pcm = HarmonyAudioPcm(
                                 format.integer(OH_MD_KEY_AUD_SAMPLE_RATE),
                                 format.integer(OH_MD_KEY_AUD_CHANNEL_COUNT)
@@ -185,11 +194,13 @@ internal class HarmonyAudioDecoder(
                             OH_AVFormat_Destroy(format)
                         }
                     }
-                    val addr = checkNotNull(OH_AVBuffer_GetAddr(value)?.plus(attr.offset))
+                    val addr = OH_AVBuffer_GetAddr(value)?.plus(attr.offset)
+                        ?: throw HarmonyAudioFailure("无法访问解码后的音频采样。")
                     pcm.convert(addr.reinterpret(), attr.size, ::deliver)
                 }
                 if (attr.flags and AVCODEC_BUFFER_FLAGS_EOS != 0u) {
-                    checkNotNull(pcm) { "未读到有效的音频数据。" }.convert(null, 0, ::deliver)
+                    val converter = pcm ?: throw HarmonyAudioFailure("未读到有效的音频数据。")
+                    converter.convert(null, 0, ::deliver)
                     break
                 }
             } finally {
