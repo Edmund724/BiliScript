@@ -6,6 +6,7 @@ import cnames.structs.*
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import platform.AVCodecKit.AVDemuxer.*
 import platform.AVCodecKit.AVSource.*
 import platform.AVCodecKit.AudioCodec.*
@@ -53,7 +54,6 @@ private class AudioBuffers {
 private val callbacks = cValue<OH_AVCodecCallback> {
     onError = staticCFunction { _, code, ctx ->
         ctx!!.asStableRef<AudioBuffers>().get().queue.close(IllegalStateException("音轨解码错误 " + code))
-        Unit
     }
     onStreamChanged = staticCFunction { _, _, _ -> }
     onNeedInputBuffer = staticCFunction { _, index, value, ctx ->
@@ -76,9 +76,9 @@ internal class HarmonyAudioDecoder(
     val ranges get() = source?.ranges ?: 0
     var peak = 0.0
         private set
-    var blocks = 0
-        private set
-    private var inFlight = 0
+    private val consumed = MutableStateFlow(0)
+    val blocks get() = consumed.value
+    private var produced = 0
     var maxInFlight = 0
         private set
 
@@ -116,7 +116,7 @@ internal class HarmonyAudioDecoder(
         next.exceptionOrNull()?.let { throw it }
         val packet = next.getOrNull() ?: return byteArrayOf()
         peak = packet.peak
-        blocks++
+        consumed.value++
         return packet.bytes
     }
 
@@ -126,13 +126,9 @@ internal class HarmonyAudioDecoder(
     }
 
     private suspend fun deliver(bytes: ByteArray, peak: Double) {
-        inFlight++
-        maxInFlight = maxOf(maxInFlight, inFlight)
-        try {
-            output.send(PcmPacket(bytes, peak))
-        } finally {
-            inFlight--
-        }
+        // 由消费端确认取走。交接跨线程恢复时，上一块可能已经交付、尚未计入 consumed。
+        maxInFlight = maxOf(maxInFlight, ++produced - consumed.value)
+        output.send(PcmPacket(bytes, peak))
     }
 
     private suspend fun decode(input: CPointer<OH_AVSource>, media: HarmonyAudioSource) = memScoped {
