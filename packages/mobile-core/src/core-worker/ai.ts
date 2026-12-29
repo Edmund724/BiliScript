@@ -261,7 +261,7 @@ export async function generate(
     const search = webSearch(this.http, signal, settings, provider, searchProviders, data => { searchNotice = data; });
     const sendEvent = (event: ReaderStreamChatEvent) =>
       emit({ clipKey, requestId, type: "chat", conversationId, event });
-    const { tools: biliTools, readUserVideos } = createBiliChatTools({
+    const { tools: biliTools, readUserLinks } = createBiliChatTools({
       http: this.http,
       storage: this.storage,
       ...(this.auth ? { auth: this.auth } : {}),
@@ -289,7 +289,7 @@ export async function generate(
       signal
     });
     const input = user.userInput ?? (user.quote || user.slashSkill ? "" : user.content);
-    const linkedVideos = await readUserVideos(input, clip.subtitleBody?.length ? clipKey : undefined);
+    const linkedMaterials = await readUserLinks(input, clip.subtitleBody?.length ? clipKey : undefined);
     const prompt = user.content.trim() || "请分析附加内容。";
     const coverage = formatDanmakuCoverageNotice(chatDanmakuDigest);
     if (coverage) sendEvent({ type: "notice", data: coverage });
@@ -316,7 +316,7 @@ export async function generate(
     await runLadderChat({
       msg: {
         context: { ...chatContext, supportsHtmlWidgets: false },
-        prompt: formatBiliChatPrompt(prompt, linkedVideos),
+        prompt: formatBiliChatPrompt(prompt, linkedMaterials),
         images: user.images,
         attachments: user.attachments,
         history,

@@ -7,7 +7,7 @@ import type {
 type ResponseHead = Pick<HttpStreamResponse, "url" | "status" | "headers">;
 
 export interface AndroidHttpPort extends HttpStreamPort {
-  resolveShortLink(url: string): Promise<URL>;
+  resolveShortLink(url: string, signal?: AbortSignal): Promise<URL>;
 }
 
 declare function __httpReserve(): string;
@@ -108,12 +108,12 @@ async function request({
   }
 }
 
-async function resolveShortLink(url: string): Promise<URL> {
-  const response = await request({ url, credentials: "omit", shortLinksOnly: true });
+async function resolveShortLink(url: string, signal?: AbortSignal): Promise<URL> {
+  const response = await request({ url, credentials: "omit", shortLinksOnly: true, ...(signal ? { signal } : {}) });
   try {
     const location = response.headers.location;
     if (!location || ![301, 302, 303, 307, 308].includes(response.status)) {
-      throw new Error("B 站短链未返回视频地址，请检查链接。");
+      throw new Error("B 站短链未返回目标地址，请检查链接。");
     }
     return new URL(location, response.url);
   } finally {
