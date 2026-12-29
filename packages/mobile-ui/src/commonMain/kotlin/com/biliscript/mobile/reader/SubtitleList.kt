@@ -77,6 +77,7 @@ internal fun SubtitleSearchBar(
     placeholder: String,
     inputModifier: Modifier = Modifier,
     onFocus: () -> Unit = {},
+    showNavigation: Boolean = true,
     actions: @Composable () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -124,7 +125,7 @@ internal fun SubtitleSearchBar(
         )
         if (search.query.isEmpty()) {
             actions()
-        } else {
+        } else if (showNavigation) {
             BiliTouchIconButton(
                 onClick = { search.move(-1) },
                 contentDescription = "上一条匹配字幕",
@@ -303,7 +304,7 @@ private fun SubtitleCueRow(
 }
 
 @Composable
-private fun highlightQueryMatches(
+internal fun highlightQueryMatches(
     text: String,
     query: String,
     highlightBg: Color,

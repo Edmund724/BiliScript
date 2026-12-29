@@ -14,6 +14,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
@@ -54,6 +55,7 @@ internal fun SubtitlePane(
     statusAction: @Composable () -> Unit = actions,
     beforeSearch: @Composable () -> Unit = {},
     afterSearch: @Composable () -> Unit = {},
+    partSearch: PartSearchActions? = null,
     empty: @Composable () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
@@ -74,6 +76,11 @@ internal fun SubtitlePane(
         val search = key(query.trim(), translated, leadingItems) {
             rememberSubtitleSearch(query, cues, list, clipKey, trackId, translated, leadingItems)
         }
+        val parts = partSearch?.takeIf { (it.multi || it.season) && !isStreamingPreview }
+        var scope by remember(clipKey, trackId, query, translated, parts?.multi, parts?.season, pending) {
+            mutableStateOf("local")
+        }
+        val local = scope == "local"
         Column(modifier.fillMaxSize().testTag("reader_subtitles_panel")) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(
@@ -82,17 +89,17 @@ internal fun SubtitlePane(
                 ),
                 verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
             ) {
-                val matches = if (search.query.isNotEmpty() && cues.isNotEmpty()) search.status(cues.size) else null
+                val matches = if (local && search.query.isNotEmpty() && cues.isNotEmpty()) search.status(cues.size) else null
                 val message = status(matches)
                 if (message != null) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         BiliStatusDot(message.first, tone = message.second, modifier = Modifier.weight(1f))
-                        SubtitleSearchCounter(search)
+                        if (local) SubtitleSearchCounter(search)
                         statusAction()
                     }
                 }
                 beforeSearch()
-                if (cues.isNotEmpty() || hasOtherTracks || query.isNotEmpty()) {
+                if (cues.isNotEmpty() || hasOtherTracks || query.isNotEmpty() || parts != null) {
                     val searchFocus = remember { FocusRequester() }
                     searchShortcut { searchFocus.requestFocus() }
                     SubtitleSearchBar(
@@ -106,17 +113,41 @@ internal fun SubtitlePane(
                             else -> "搜索字幕"
                         },
                         inputModifier = Modifier.focusRequester(searchFocus),
+                        showNavigation = local,
                         onFocus = onSearchFocus,
                         actions = actions
                     )
                 }
-                SubtitleSearchEmpty(search, cues.isNotEmpty())
+                if (parts != null && search.query.isNotEmpty()) {
+                    val focus = LocalFocusManager.current
+                    PartSearchScopes(parts, scope) {
+                        focus.clearFocus()
+                        scope = it
+                    }
+                }
+                if (local) SubtitleSearchEmpty(search, cues.isNotEmpty())
                 afterSearch()
             }
             if (!LocalCompactVideoReader.current) {
                 HorizontalDivider(color = BiliScriptTheme.colors.divider, thickness = 0.5.dp)
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (!local && parts != null) {
+                    key(scope) {
+                        PartSearchResults(
+                            request = PartSearchRequest(search.query, scope),
+                            search = parts.search,
+                            onCancel = { scope = "local" },
+                            onJump = { target ->
+                                scope = "local"
+                                selection?.clear()
+                                onQueryChange("")
+                                parts.onJump(target)
+                            }
+                        )
+                    }
+                    return@Box
+                }
                 val bottom = LocalBottomOverlayPadding.current
                 var capsuleHeight by remember { mutableIntStateOf(0) }
                 val reserve = if (hasSelection) {

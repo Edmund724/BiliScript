@@ -45,6 +45,7 @@ internal fun VideoReader(
     onOpenVideo: ((Double?) -> Unit)? = null,
     wideHeaderAction: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
+    partSearch: PartSearchActions? = null,
     companionContent: @Composable (index: Int) -> Unit
 ) {
     val focus = LocalFocusManager.current
@@ -152,6 +153,7 @@ internal fun VideoReader(
                     cues = cues,
                     translated = translated,
                     translationAvailable = translationAvailable,
+                    partSearch = partSearch,
                     query = query,
                     onQueryChange = { query = it },
                     selection = selection,
