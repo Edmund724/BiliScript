@@ -43,6 +43,8 @@ private suspend fun measureAudio(name: String, seconds: Int): String {
         decoder.measureStep("$name open") { decoder.open(listOf("$origin/$name.m4a")) }
         var samples = 0
         var crossings = 0
+        var cycles = 0
+        var below = false
         var previous = 0f
         var firstBlockRanges = 0
         while (true) {
@@ -59,6 +61,12 @@ private suspend fun measureAudio(name: String, seconds: Int): String {
                     verifyAudio(value in -1f..1f) { "$name PCM sample=$value" }
                     peak = maxOf(peak, abs(value))
                     if (previous <= 0f && value > 0f) crossings++
+                    // AAC 起始窗和近零处的量化噪声会反复过零。越过两侧阈值才算一个周期。
+                    if (value < -0.05f) below = true
+                    if (below && value > 0.05f) {
+                        cycles++
+                        below = false
+                    }
                     previous = value
                 }
                 verifyAudio(peak.toDouble() == decoder.peak && peak in 0.32f..0.51f) {
@@ -68,14 +76,15 @@ private suspend fun measureAudio(name: String, seconds: Int): String {
             samples += bytes.size / 4
         }
         verifyAudio(abs(samples - ASR_SAMPLE_RATE * seconds) < 1024) { "$name samples=$samples" }
-        verifyAudio(abs(crossings - 375 * seconds) < seconds * 2) { "$name crossings=$crossings" }
+        verifyAudio(abs(cycles - 375 * seconds) < seconds * 2) { "$name cycles=$cycles crossings=$crossings" }
         verifyAudio(decoder.maxInFlight in 1..2 && peakRss > 0u) { "$name rss=$peakRss inflight=" + decoder.maxInFlight }
         verifyAudio(name != "long" || firstBlockRanges < decoder.ranges) {
             "$name first_ranges=$firstBlockRanges ranges=" + decoder.ranges
         }
         listOf(
             "samples=$samples", "blocks=" + decoder.blocks, "inflight=" + decoder.maxInFlight,
-            "peak_kb=$peakRss", "ranges=" + decoder.ranges, "first_ranges=$firstBlockRanges"
+            "peak_kb=$peakRss", "ranges=" + decoder.ranges, "first_ranges=$firstBlockRanges",
+            "cycles=$cycles", "crossings=$crossings"
         ).joinToString(" ") { name + "_" + it }
     }
 }
