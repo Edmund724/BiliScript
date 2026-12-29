@@ -12,6 +12,10 @@ import com.biliscript.mobile.reader.GeneralChatArchive
 import com.biliscript.mobile.reader.MemoryStorage
 import com.biliscript.mobile.reader.OfficialSummary
 import com.biliscript.mobile.reader.OverviewChapter
+import com.biliscript.mobile.reader.PartSearchRequest
+import com.biliscript.mobile.reader.PartSearchResult
+import com.biliscript.mobile.reader.matchPartSubtitles
+import com.biliscript.mobile.reader.parsePartSearchResults
 import com.biliscript.mobile.reader.TranscriptionChunks
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
@@ -55,7 +59,8 @@ private const val VIDEO_METADATA = """
     title:clip.title, author:clip.author || "", url:clip.url, cover:clip.coverUrl || "", uploadDate:clip.uploadDate || "",
     questions:(await biliscriptCore.settings.getSettingsOptions()).initialQuickPrompts,
     duration:clip.videoDuration || 0, chapters:clip.chapters || [],
-    page:clip.pageIndex, pageCount:clip.pageCount, pages:session.pages
+    page:clip.pageIndex, pageCount:clip.pageCount, pages:session.pages,
+    ugc:clip.bvid.startsWith("BV"), seasonId:clip.seasonId
 """
 
 internal class CoreReader(
@@ -90,6 +95,7 @@ internal class CoreReader(
         var anchor: JsonObject? = null
     }
     private val active = MutableStateFlow<Generation?>(null)
+    private val partSearch = MutableStateFlow<CompletableJob?>(null)
     private var request = 0
     override var taskHost: TaskHost? = null
     override var clipKey = ""
@@ -172,6 +178,13 @@ internal class CoreReader(
             else JsonArray(task.takeSteers?.invoke().orEmpty()).toString()
         }
         js.asyncFunction("__aiWaitStop") { checkNotNull(active.value).stop.await() }
+        js.asyncFunction("__matchPartSubtitles") { args -> matchPartSubtitles(args.single() as String) }
+        js.asyncFunction("__partSearchWaitStop") {
+            val job = checkNotNull(partSearch.value)
+            job.join()
+            job.isCancelled
+        }
+        js.function("__partSearchComplete") { checkNotNull(partSearch.value).complete() }
         js.asyncFunction("__aiConfirmCost") { args ->
             val generation = checkNotNull(active.value)
             val prompt = CostPrompt(args.single() as String)
@@ -357,7 +370,9 @@ internal class CoreReader(
 
     private fun JsonObject.video(tracks: List<Transcript>): Video {
         val current = getValue("page").jsonPrimitive.int
-        val page = if (getValue("pageCount").jsonPrimitive.int > 1) " · P$current" else ""
+        val multiple = getValue("pageCount").jsonPrimitive.int > 1
+        val page = if (multiple) " · P$current" else ""
+        val ugc = this["ugc"] == JsonPrimitive(true)
         return Video(
             clipKey = clipKey,
             title = string("title") + page,
@@ -368,6 +383,8 @@ internal class CoreReader(
             coverUrl = string("cover").substringBefore('?').substringBefore('#'),
             offline = this["offline"] == JsonPrimitive(true),
             pageIndex = current,
+            multiPart = ugc && multiple,
+            inSeason = ugc && !this["seasonId"]?.jsonPrimitive?.contentOrNull.isNullOrBlank(),
             uploadDate = string("uploadDate"),
             initialQuestions = getValue("questions").jsonArray.map { it.jsonPrimitive.content },
             sourceChapters = getValue("chapters").jsonArray.map { decodeOverviewChapter(it.jsonObject) },
@@ -376,6 +393,36 @@ internal class CoreReader(
                 VideoPageItem(item.string("title"), item.string("input"), pageIndex = index + 1)
             }
         )
+    }
+
+    override suspend fun searchParts(request: PartSearchRequest): List<PartSearchResult> {
+        val result = onWorker {
+            // 直接取消 QuickJS 的 evaluate 会使当前阅读会话失效。先中止 HTTP，再等脚本释放请求。
+            val job = Job(currentCoroutineContext().job)
+            partSearch.value = job
+            try {
+                val raw = withContext(NonCancellable) {
+                    evaluate(request.json().asObject(), """
+                        const controller = new AbortController();
+                        __partSearchWaitStop().then(stop => { if (stop) controller.abort(); });
+                        try {
+                            return JSON.stringify(await biliscriptCore.reader.searchParts(session.clipKey, input, controller.signal));
+                        } catch (e) {
+                            if (controller.signal.aborted) return "[]";
+                            throw e;
+                        } finally {
+                            __partSearchComplete();
+                        }
+                    """)
+                }
+                if (job.isCancelled) throw CancellationException("跨分 P 检索已取消")
+                raw
+            } finally {
+                job.complete()
+                partSearch.value = null
+            }
+        }
+        return parsePartSearchResults(result)
     }
 
     override suspend fun loadOfficialSummary(): OfficialSummary? = onWorker {
@@ -932,6 +979,7 @@ internal class CoreReader(
 
     suspend fun close() {
         stop()
+        partSearch.value?.cancel()
         withContext(dispatcher) {
             mutex.withLock {
                 timers.cancel()

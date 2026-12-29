@@ -1,6 +1,7 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.core.JsRuntimePort
+import com.biliscript.mobile.reader.PartSearchRequest
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
@@ -104,6 +105,43 @@ internal suspend fun verifyStreamReplay(
         check(sample.opened == 2 && replay.idle)
         check(cancelled + "cancelled" == sample.expected("cancelled")) { "取消后收到 $cancelled" }
         check(retry + "done" == sample.expected("retry")) { "重试收到 $retry" }
+    }
+}
+
+internal suspend fun verifyPartSearchCancellation(asset: (String) -> String, platform: (JsRuntimePort) -> Unit) {
+    val meta = asset("meta.json").asObject()
+    val cid = meta.string("sampleCid").toLong()
+    val duration = meta.getValue("sampleDuration").jsonPrimitive.int
+    val directory = """{"code":0,"data":{
+        "bvid":"${meta.string("sampleBvid")}","aid":${meta.string("sampleAid")},"title":"课程",
+        "season_id":81,"duration":${duration * 2},"owner":{"name":"BiliScript"},"pages":[
+            {"cid":$cid,"page":1,"part":"导论","duration":$duration},
+            {"cid":${cid + 1},"page":2,"part":"实例","duration":$duration}
+        ]}}"""
+    val reading = CompletableDeferred<Unit>()
+    var views = 0
+    val replay = Replay(asset, fixture = { url, _ ->
+        when {
+            "/x/web-interface/view?" !in url -> null
+            ++views == 2 -> "data: $directory\n\n"
+            else -> directory
+        }
+    }) {
+        reading.complete(Unit)
+        awaitCancellation()
+    }
+    withReplay(replay, platform) { reader ->
+        val video = reader.open()
+        check(video.multiPart && video.inSeason)
+        val request = PartSearchRequest("幻觉", "video", "导论")
+        coroutineScope {
+            val search = async { reader.searchParts(request) }
+            reading.await()
+            search.cancelAndJoin()
+            check(replay.interrupted == 1 && replay.idle)
+        }
+        val retry = reader.searchParts(request)
+        check(retry.size == 2 && reader.clipKey == video.clipKey && replay.idle)
     }
 }
 
