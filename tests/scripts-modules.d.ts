@@ -746,6 +746,10 @@ declare module "*/scripts/build.js" {
   export function findFirefoxWasmViolations(relativeFiles?: readonly string[]): string[];
 }
 
+declare module "*/apps/harmony/replay/unicode-regex.mjs" {
+  export function prepareJsvmRegex(source: string): Promise<string>;
+}
+
 declare module "*/apps/android/scripts/run-android-tests.mjs" {
   export interface ParsedAndroidTestCliOptions {
     serial: string | null;

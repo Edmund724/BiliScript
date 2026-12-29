@@ -16,7 +16,7 @@ pnpm install --frozen-lockfile
 
 `prepareBilingualSample` 用[双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/)和 `@biliscript/core` 生成静态 Kotlin 输入，检查中文 69 段、英文 51 段、AI 命中 20 段和英文第二段的时间与内容。两个编译任务只生成 KLIB。`prepareHarmonyDebug` 还会链接原生库、同步头文件和启动图标，并运行 `prepareReplay`。
 
-快速检查可以单独运行 `node apps/harmony/prepare-replay.mjs`。它把离线宿主与[桌面回放](../mobile-preview/README.md)使用的同一份 worker 写入 `rawfile/replay.js`，在 Node 的独立上下文中验证视频、普通对话和变更应答。系统 ICU、JSVM、N-API 和真实设备内存另行验收。
+快速检查可以单独运行 `node apps/harmony/prepare-replay.mjs`。它复用[桌面回放](../mobile-preview/README.md)的 worker 和鸿蒙离线宿主，在 Node 的独立上下文中验证视频、普通对话和变更应答。API 26 模拟器的 JSVM 编译 `\p{L}` 等 Unicode 属性转义时会返回 `CompileScript status=9`。鸿蒙打包时[按构建机 Node 的 Unicode 数据展开字符范围](replay/unicode-regex.mjs)，再计算指纹并写入 `rawfile/replay.js`。系统 ICU、JSVM、N-API 和设备内存另行验收。
 
 | 目标 | 原生库 | C 头文件 |
 | --- | --- | --- |
@@ -34,6 +34,35 @@ pnpm install --frozen-lockfile
 ```
 
 该任务先执行 `prepareHarmonyDebug`，再通过 OHPM 和 Hvigor 构建 debug 样本。[包检查](build-hap.mjs)用 JDK 的 `jar` 解包 `arkui/entry/build/default/outputs/default/entry-default-unsigned.hap`，核对清单、ArkTS 字节码、回放脚本和包内两种架构的原生库，输出包的 SHA-256。任何一步失败都返回非零退出码。未签名产物保留原样。
+
+## 本地模拟器
+
+Windows x64 可直接使用[命令行模拟器](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/ide-emulator-command-line/)。镜像和实例目录可分别指定。首次使用先查手机镜像列表，下载使用 `SoftWareVersion`，创建使用同一行的 `osVersion`。以下示例使用 API 26.0.1，首次下载和启动按提示确认许可。
+
+```powershell
+$images = 'D:\HarmonyOS\emulator\images'
+$instances = 'D:\HarmonyOS\emulator\instances'
+Emulator -imageList -deviceType phone
+Emulator -install -deviceType phone -osVersion 7.0.0.130 -imageRoot $images
+Emulator -create BiliScript_API26 -deviceType phone -osVersion 'HarmonyOS 7.0.0(26.0.1)' -imageRoot $images -instancePath $instances -hotBoot false
+```
+
+每次使用前用 `Emulator -list -instancePath $instances` 核对实例。选择空闲端口启动，在另一终端连接该实例并核对 API，然后安装本次生成的未签名 HAP。需要窗口时去掉 `-noWindow`。
+
+```powershell
+Emulator -start BiliScript_API26 -instancePath $instances -imageRoot $images -hdcPort 15626 -noWindow
+```
+
+```powershell
+$target = '127.0.0.1:15626'
+$hap = 'apps/harmony/arkui/entry/build/default/outputs/default/entry-default-unsigned.hap'
+hdc tconn $target
+hdc -t $target shell param get const.ohos.apiversion
+hdc -t $target install -r $hap
+hdc -t $target shell aa start -b com.biliscript.sample -a EntryAbility
+```
+
+按下文依次验收 2、10、50 轮。本机 HDC 命令均带 `-t $target`。每次冷启动后用 `hdc -t $target shell pidof com.biliscript.sample` 获取新进程号，看到 `JSVM end` 或 `JSVM failed` 后用 `hdc -t $target shell hilog -x -P <进程号> -T BiliScript` 单独导出该次日志，传给 `verify-replay.mjs` 的包为 `$hap`。确认实例由本轮独占后，使用 `Emulator -stop BiliScript_API26 -instancePath $instances` 关机。模拟器的 x86_64 结果和 ARM64 真机结果分别记录。
 
 ## 云端验收
 

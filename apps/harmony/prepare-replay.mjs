@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Script, createContext } from "node:vm";
 import { buildReplayWorker } from "../../packages/mobile-core/scripts/prepare-replay.mjs";
+import { prepareJsvmRegex } from "./replay/unicode-regex.mjs";
 
 const [host, worker] = await Promise.all([
   build({
@@ -12,7 +13,7 @@ const [host, worker] = await Promise.all([
   }),
   buildReplayWorker()
 ]);
-const program = host.outputFiles[0].text + "\n" + worker.text;
+const program = await prepareJsvmRegex(host.outputFiles[0].text + "\n" + worker.text);
 const batch = createHash("sha256").update(program).digest("hex").slice(0, 16);
 const source = `globalThis.__replayBatch = "${batch}";\n` + program;
 
