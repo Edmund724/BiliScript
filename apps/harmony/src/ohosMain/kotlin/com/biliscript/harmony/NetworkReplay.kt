@@ -27,6 +27,7 @@ fun replayNetwork(vm: COpaquePointer, segments: COpaquePointer, worker: String, 
         lateinit var late: ByteArray
         runBlocking {
             val http = HarmonyHttp(this, asset, null)
+            val storage = MemoryStorage()
             try {
                 js.nativeFunction("__winterSegments", segments.reinterpret())
                 js.bindClock()
@@ -55,7 +56,7 @@ fun replayNetwork(vm: COpaquePointer, segments: COpaquePointer, worker: String, 
                     function("done") { verified = true }
                 }
                 http.install(js)
-                MemoryStorage().bind(js)
+                storage.bind(js)
                 stage = "load"
                 withTimeout(30000) {
                     js.evaluate(scenario, "network.js")
@@ -66,6 +67,7 @@ fun replayNetwork(vm: COpaquePointer, segments: COpaquePointer, worker: String, 
                 old = http.pending()
             } finally {
                 http.close()
+                storage.unbind(js)
                 js.close()
             }
         }

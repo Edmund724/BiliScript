@@ -166,6 +166,7 @@ internal class PublicReadingSession(
                 install(it)
                 js = it
             } catch (failure: Throwable) {
+                storage.unbind(it)
                 it.close()
                 throw failure
             }
@@ -220,7 +221,10 @@ internal class PublicReadingSession(
 
     override fun close() {
         http.close()
-        js?.close()
+        js?.let {
+            storage.unbind(it)
+            it.close()
+        }
         js = null
     }
 }
