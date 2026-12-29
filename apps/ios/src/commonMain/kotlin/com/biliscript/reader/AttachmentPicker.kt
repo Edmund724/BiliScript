@@ -27,11 +27,13 @@ private suspend fun <T> ConversationState.readAttachment(
 
 @Composable
 internal fun ConversationState.attachmentActions(): ChatAttachmentActions? {
-    val picker = LocalAttachmentPicker.current ?: return null
+    val picker = LocalAttachmentPicker.current
+    if (picker == null && input.attachments.isEmpty()) return null
     return key(this, picker) {
         val scope = rememberCoroutineScope()
         var limits by remember { mutableStateOf<TextAttachmentLimits?>(null) }
         LaunchedEffect(reader) {
+            if (picker == null) return@LaunchedEffect
             try {
                 limits = readAttachment(picker) { textAttachmentLimits() }
             } catch (e: CancellationException) {
@@ -64,8 +66,8 @@ internal fun ConversationState.attachmentActions(): ChatAttachmentActions? {
             attachments = input.attachments,
             onImagesChange = { input = input.copy(images = it) },
             onAttachmentsChange = { input = input.copy(attachments = it) },
-            onPickImages = { pick { addImages(picker) } },
-            onPickFiles = limits?.let { bound -> { pick { addFiles(picker, bound) } } },
+            onPickImages = picker?.let { source -> { pick { addImages(source) } } },
+            onPickFiles = if (picker == null) null else limits?.let { bound -> { pick { addFiles(picker, bound) } } },
             maxFiles = limits?.maxCount ?: 0
         )
     }

@@ -2,6 +2,8 @@ package com.biliscript.reader
 
 import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.runtime.*
+import com.biliscript.mobile.core.MobileArticle
+import com.biliscript.mobile.core.ReadingInput
 import com.biliscript.mobile.reader.SubtitleAccess
 import com.biliscript.mobile.reader.VideoPageItem
 import kotlinx.coroutines.*
@@ -33,11 +35,26 @@ internal class VideoSession(
     var video: Video? = null
         private set
 
+    private var resolved: ReadingInput.Video? = null
+
+    suspend fun resolveArticle(): MobileArticle? {
+        if (link == null || resolved != null || video != null) return null
+        val target = reader.resolveReadingInput(link)
+        authorization?.checkActive()
+        return when (target) {
+            is ReadingInput.Video -> {
+                resolved = target
+                null
+            }
+            is ReadingInput.Article -> target.article
+        }
+    }
+
     suspend fun prepare(transcript: suspend (String) -> String?): Video {
         video?.let { return it }
         var unavailable: SubtitleUnavailable? = null
         val publicVideo = try {
-            reader.open()
+            if (link == null) reader.open() else reader.open(checkNotNull(resolved).input)
         } catch (e: SubtitleUnavailable) {
             if (!e.asrEligible) throw e
             unavailable = e
@@ -131,6 +148,9 @@ internal class VideoFlow(
 ) {
     var session by mutableStateOf<VideoSession?>(null)
         private set
+    var article by mutableStateOf<MobileArticle?>(null)
+        private set
+    private var articleChat: AppleChatSession? = null
     var opening by mutableStateOf(if (archive == null) VideoOpenMode.READER else appleVideoOpenMode())
         private set
     var reading by mutableStateOf(false)
@@ -171,7 +191,22 @@ internal class VideoFlow(
         configure(saved, archive?.let { appleSubtitlePreferences(saved) })
     }
 
+    fun articleConversations(elapsed: () -> Long): GeneralConversations {
+        checkNotNull(article)
+        val chat = articleChat ?: AppleChatSession(
+            entry, archive, scope, elapsed, offline = false, account = account, chatTranscript = null
+        ).also { articleChat = it }
+        return chat.conversations
+    }
+
+    private fun leaveArticle() {
+        articleChat?.close()
+        articleChat = null
+        article = null
+    }
+
     fun refreshModel() {
+        articleChat?.refreshModel()
         if (archive != null) opening = appleVideoOpenMode()
         linked?.session?.stopIfRecognitionChanged()
         val current = session ?: return
@@ -267,9 +302,10 @@ internal class VideoFlow(
         val link = input?.let(entry::normalizeLink)
         if (input != null && link == null) {
             cancel()
-            error = "请粘贴有效的 B 站视频链接或视频编号。"
+            error = "请粘贴有效的 B 站视频链接、视频编号或图文链接。"
             return
         }
+        leaveArticle()
         load(link, destination, visit)
     }
 
@@ -297,6 +333,14 @@ internal class VideoFlow(
                     refreshModel()
                     pending = null
                     requestedVisit = visit
+                    val document = current.resolveArticle()
+                    if (request !== operation) return@launch
+                    if (document != null) {
+                        current.close()
+                        session = null
+                        article = document
+                        return@launch
+                    }
                     val clip = current.prepare(::readingTranscript)
                     if (request === operation && destination != null) present(destination, clip)
                 }
@@ -309,7 +353,7 @@ internal class VideoFlow(
                 }
                 error = e.message
             } catch (_: Exception) {
-                if (request === operation) error = "无法读取视频，请检查链接和网络后重试。"
+                if (request === operation) error = "无法读取 B 站内容，请检查链接、访问权限和网络后重试。"
             } finally {
                 if (request === operation) {
                     request = null
@@ -411,6 +455,14 @@ internal class VideoFlow(
     ) {
         val next = VideoSession(link, scope, drafts, permit)
         try {
+            val document = next.resolveArticle()
+            if (document != null) {
+                if (session === previous && current()) {
+                    article = document
+                    reading = false
+                }
+                return
+            }
             var retry: SubtitleUnavailable? = null
             switch.open(
                 checkNotNull(previous.page), destination,
@@ -484,12 +536,15 @@ internal class VideoFlow(
         if (loading || deleting) return
         val current = session ?: return
         val page = current.page ?: return
+        leaveArticle()
         current.enter(page.video, archive, visit)
         reading = true
     }
 
     fun back() {
-        if (archive == null) close() else reading = false
+        if (archive == null) return close()
+        leaveArticle()
+        reading = false
     }
 
     fun cancel() {
@@ -511,6 +566,7 @@ internal class VideoFlow(
     fun close() {
         request?.cancel()
         request = null
+        leaveArticle()
         session?.close()
         session = null
         pending = null

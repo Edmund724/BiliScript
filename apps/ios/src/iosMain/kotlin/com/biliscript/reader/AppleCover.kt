@@ -27,15 +27,19 @@ private const val MAX_IMAGE_BYTES = 4 * 1024 * 1024
 private const val MAX_EDGE = 640
 private val coverPath = Regex(
     """(?:https?:)?//i([012])\.hdslb\.com(?::443)?""" +
-        """(/bfs/(?:archive|bangumi)/(?:[a-z0-9_-]{1,64}/)?[a-z0-9_-]{1,128}\.(?:jpe?g|png|webp))""" +
+        """(/bfs/(?:archive|bangumi|new_dyn|article|album)/(?:[a-z0-9_-]{1,64}/)?[a-z0-9_-]{1,128}\.(?:jpe?g|png|webp))""" +
         """(?:@[a-z0-9_]{1,64}\.webp)?""",
     RegexOption.IGNORE_CASE
 )
 
-// 只重建视频封面缩略图。来源参数、用户信息、跳转和原图都不能进入请求。
+// 只重建视频封面和图文配图的缩略图。来源参数、用户信息、跳转和原图都不能进入请求。
 internal fun coverThumbnailUrl(raw: String): String? {
     val (index, path) = coverPath.matchEntire(raw.trim())?.destructured ?: return null
-    return "https://i$index.hdslb.com$path@480w_270h_1c.webp"
+    val suffix = when (path.lowercase().substringAfter("/bfs/").substringBefore('/')) {
+        "archive", "bangumi" -> "@480w_270h_1c.webp"
+        else -> "@640w_640h_0c.webp"
+    }
+    return "https://i$index.hdslb.com$path$suffix"
 }
 
 @Composable
