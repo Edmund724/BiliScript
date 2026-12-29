@@ -171,11 +171,13 @@ internal class PublicReadingSession(
     override val link: String,
     private val vm: ReaderVm,
     private val segments: COpaquePointer,
-    fixture: Boolean,
-    scope: CoroutineScope,
-    archive: ArkVideoArchive,
+    private val fixture: Boolean,
+    private val scope: CoroutineScope,
+    private val archive: ArkVideoArchive,
     private val biliSession: HarmonyBiliRequestSession? = null,
-    private val loopbackRoutes: Map<String, String> = emptyMap()
+    private val loopbackRoutes: Map<String, String> = emptyMap(),
+    private val workerSource: String? = null,
+    observeRequest: ((method: String, hasBody: Boolean) -> Unit)? = null
 ) : ReadingSession {
     override var video: PublicVideo? = null
         private set
@@ -207,7 +209,8 @@ internal class PublicReadingSession(
         },
         biliSession = biliSession,
         allowedPaths = readingPaths,
-        loopbackRoutes = loopbackRoutes
+        loopbackRoutes = loopbackRoutes,
+        observeRequest = observeRequest
     )
     private var js: JsvmRuntime? = null
     private var input = ""
@@ -229,7 +232,7 @@ internal class PublicReadingSession(
             buildJsonArray { add(text); add(tail) }.toString()
         }
         storage.bind(runtime)
-        runtime.evaluate(readResourceBytes("biliscript-core.js").decodeToString(), "biliscript-core.js")
+        runtime.evaluate(workerSource ?: readResourceBytes("biliscript-core.js").decodeToString(), "biliscript-core.js")
     }
 
     private suspend fun run(payload: String, command: String): JsonElement {
