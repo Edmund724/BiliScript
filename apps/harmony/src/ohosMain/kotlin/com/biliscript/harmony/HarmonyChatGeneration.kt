@@ -1,6 +1,7 @@
 package com.biliscript.harmony
 
 import com.biliscript.mobile.core.optRawString
+import com.biliscript.mobile.reader.matchPartSubtitles
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
@@ -63,7 +64,10 @@ internal suspend fun runHarmonyGeneration(
     try {
         val status = withIsolatedJsvm(worker, "BiliScript-Generation", installExtra = { scope, js ->
             val reads = when {
-                task.optRawString("kind") == "chat" -> GenerationReads.CHAT_LINKS
+                task.optRawString("kind") == "chat" -> if (context.optRawString("bvid")?.startsWith("BV") == true) {
+                    js.asyncFunction("__matchPartSubtitles") { matchPartSubtitles(it.single() as String) }
+                    GenerationReads.VIDEO_CHAT
+                } else GenerationReads.CHAT_LINKS
                 settings["summaryIncludeComments"]?.jsonPrimitive?.boolean == true -> GenerationReads.COMMENTS
                 else -> GenerationReads.NONE
             }

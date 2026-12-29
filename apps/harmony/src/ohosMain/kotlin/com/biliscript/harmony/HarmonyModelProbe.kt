@@ -1,8 +1,6 @@
 package com.biliscript.harmony
 
 import com.biliscript.mobile.core.JsRuntimePort
-import com.biliscript.mobile.core.BILI_API_ORIGIN
-import com.biliscript.mobile.core.isBiliAllowedReadUrl
 import com.biliscript.mobile.settings.ProviderItem
 import com.biliscript.mobile.settings.SettingsOptions
 import kotlinx.coroutines.CoroutineScope
@@ -132,15 +130,10 @@ internal class HarmonyModelHttp(
         val timeout = options["timeoutMs"]?.jsonPrimitive?.int?.coerceIn(1000, 60000)
             ?: if (method == "POST") 90000 else 15000
         val short = options["shortLinksOnly"]?.jsonPrimitive?.boolean == true
-        val headers = if (short) {
-            require(reads == GenerationReads.CHAT_LINKS && method == "GET" && body == null && isShortLinkUrl(url))
-            emptyMap()
-        } else if (body == null && isBiliAllowedReadUrl(url, method, reads.paths) &&
-            url.substringBefore('?').removePrefix(BILI_API_ORIGIN) in reads.paths
-        ) {
-            mapOf("Referer" to "https://www.bilibili.com/")
+        val headers = if (body == null && reads.allows(url, method, short)) {
+            if (short) emptyMap() else mapOf("Referer" to "https://www.bilibili.com/")
         } else {
-            require(isAllowedTarget(url, method)) { "route-denied" }
+            require(!short && isAllowedTarget(url, method)) { "route-denied" }
             buildOutboundHeaders(options["headers"]?.jsonObject, options["credentials"]?.jsonPrimitive?.content)
         }
         val call = checkNotNull(calls[id])

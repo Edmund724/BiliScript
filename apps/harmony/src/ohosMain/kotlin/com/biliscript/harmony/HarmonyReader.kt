@@ -268,6 +268,7 @@ private fun ReadingHome(
                         pages = page.clip.pages,
                         pageIndex = page.clip.pageIndex,
                         onPage = reader::page,
+                        onPartHit = { reader.openPartHit(page, it) },
                         marks = page.marks,
                         onMark = { reader.highlight(page, it) },
                         onSelect = { reader.select(page, it) },
@@ -437,6 +438,7 @@ private fun SampleContent(
             pages = emptyList(),
             pageIndex = 1,
             onPage = {},
+            onPartHit = {},
             onSelect = {},
             marks = active,
             onMark = { marks[language] = if (active.containsAll(it)) active - it else active + it },
@@ -553,6 +555,7 @@ private fun ReaderContent(
     pages: List<VideoPageItem>,
     pageIndex: Int,
     onPage: (VideoPageItem) -> Unit,
+    onPartHit: (PartSearchTarget) -> Unit,
     onSelect: (Int) -> Unit,
     marks: Set<Int>,
     onMark: (Set<Int>) -> Unit,
@@ -572,7 +575,7 @@ private fun ReaderContent(
     val selection = rememberSubtitleSelection(key, track.id, false, track.cues.size)
     var picker by remember { mutableStateOf(false) }
     var quote by rememberSaveable(track.id) { mutableStateOf("") }
-    var jump by remember(key, track.id) { mutableStateOf<ReaderJump?>(null) }
+    var jump by remember(key, track.id, page?.partJump) { mutableStateOf(page?.partJump) }
     val analysisUi = rememberHarmonyAnalysis(
         analysis, key, track, modelSnapshot,
         onOpenAiSettings = { onOpenSettings(SettingsSection.AI_PROVIDERS) },
@@ -669,6 +672,13 @@ private fun ReaderContent(
         tabs = if (chat == null) excerptTabs else videoTabs,
         tabState = tab, queryState = query, initialSelection = initial, selection = selection, highlighted = marks,
         onSelect = onSelect, onBack = back,
+        partSearch = if (!busy && page?.searchParts != null && (pages.size > 1 || page.clip.seasonId != null)) {
+            PartSearchActions(pages.size > 1, page.clip.seasonId != null, page.searchParts) { target ->
+                if (target.clipKey == key) {
+                    jump = ReaderJump(track.cues.indexOfLast { it.from <= target.seconds }.coerceAtLeast(0))
+                } else onPartHit(target)
+            }
+        } else null,
         wideHeaderAction = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

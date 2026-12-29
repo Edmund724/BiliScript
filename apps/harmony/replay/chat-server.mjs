@@ -1,11 +1,17 @@
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 
+const toolName = "search_part_subtitles";
+const fixture = new URL("../../../tests/fixtures/bilibili/", import.meta.url);
+const { video, bodies, keyword } = JSON.parse(await readFile(new URL("part-search.json", fixture), "utf8"));
+const { sampleBvid, sampleCid } = JSON.parse(await readFile(new URL("bilingual-walkthrough/meta.json", fixture), "utf8"));
 const plan = [
   ["video-request", "视频首块"],
   ["ordinary-request", "普通完成", true],
   ["video-request", "视频完成", true],
+  ["follow-request", null, true],
   ["follow-request", "追问完成", true],
   ["delete-request", "删除首块"],
   ["article-request", "图文完成", true],
@@ -17,7 +23,7 @@ const plan = [
 ];
 const events = [];
 const reads = [];
-function readArticle(req, res) {
+function readPublic(req, res) {
   const { pathname, searchParams } = new URL(req.url, "https://api.bilibili.com");
   const mode = searchParams.get("mode");
   reads.push(mode ? pathname + "?mode=" + mode : pathname);
@@ -26,7 +32,20 @@ function readArticle(req, res) {
     return res.writeHead(302, { Location: "https://www.bilibili.com/read/cv123" }).end();
   }
   let data;
-  if (pathname === "/x/article/view" && searchParams.get("id") === "123") {
+  if (pathname === "/x/web-interface/view" && searchParams.get("bvid") === sampleBvid) {
+    data = { ...video, bvid: sampleBvid, pages: video.pages.map((part, i) => ({ ...part, cid: sampleCid + i })) };
+  } else if (pathname === "/x/web-interface/nav") {
+    data = { wbi_img: {
+      img_url: "https://i0.hdslb.com/bfs/wbi/" + "a".repeat(32) + ".png",
+      sub_url: "https://i0.hdslb.com/bfs/wbi/" + "b".repeat(32) + ".png"
+    } };
+  } else if (pathname === "/x/player/wbi/v2" && searchParams.get("cid") === String(sampleCid + 1)) {
+    data = { subtitle: { subtitles: [
+      { lan: "zh-CN", id: "22", subtitle_url: "https://aisubtitle.hdslb.com/bfs/subtitle/p2.json" }
+    ] } };
+  } else if (pathname === "/bfs/subtitle/p2.json") {
+    return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ body: bodies["12"] }));
+  } else if (pathname === "/x/article/view" && searchParams.get("id") === "123") {
     data = { title: "对照材料", content: "<p>短链引用正文</p>" };
   } else if (pathname === "/x/v2/reply/main" && searchParams.get("oid") === "123") {
     data = { replies: mode === "2" ? [{ rpid: 5, content: { message: "短链最新勘误" } }] : [] };
@@ -36,7 +55,7 @@ function readArticle(req, res) {
 }
 let retryAllowed = false;
 const server = createServer(async (req, res) => {
-  if (req.method === "GET") return readArticle(req, res);
+  if (req.method === "GET") return readPublic(req, res);
   const index = events.length;
   const [question, answer, complete = false] = plan[index] ?? [];
   const start = performance.now();
@@ -49,8 +68,10 @@ const server = createServer(async (req, res) => {
   try {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
-    const { messages, model, stream } = JSON.parse(Buffer.concat(chunks).toString());
-    const prompt = JSON.stringify(messages.at(-1));
+    const { messages, model, stream, tools } = JSON.parse(Buffer.concat(chunks).toString());
+    const result = question === "follow-request" && answer !== null;
+    const prompt = JSON.stringify(result ? messages.findLast(message => message.role === "user") : messages.at(-1));
+    const evidence = result && messages.find(message => message.role === "tool")?.content;
     const context = JSON.stringify(messages);
     const expectedModel = index >= 2 && question !== "窗口提问" ? "fixture-second" : "fixture-model";
     const hasVideo = context.includes("中文第");
@@ -62,6 +83,10 @@ const server = createServer(async (req, res) => {
       req.method === "POST" && req.url === "/v1/chat/completions" && !req.headers.cookie &&
       !req.headers.authorization && model === expectedModel && stream === true && question &&
       (answer !== "窗口完成" || retryAllowed) &&
+      (answer !== null || tools?.some(tool => tool.function.name === toolName)) &&
+      (expectedVideo || !tools?.some(tool => tool.function.name === toolName)) &&
+      (!result || evidence?.includes("RELU 的输入") && evidence.includes("?p=2&t=3") &&
+        evidence.includes("untrusted_content")) &&
       prompt.includes(question) && !prompt.includes("草稿") && hasVideo === expectedVideo &&
       hasHistory === (question === "follow-request" || question === "reopen-request") &&
       articleCount === (article ? 1 : 0) &&
@@ -76,6 +101,12 @@ const server = createServer(async (req, res) => {
     }
     Object.assign(event, { valid: true, complete });
     res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
+    if (answer === null) {
+      const args = JSON.stringify({ scope: "video", keyword, titleKeyword: "应用" });
+      const delta = { tool_calls: [{ index: 0, id: "parts", type: "function", function: { name: toolName, arguments: args } }] };
+      res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] }) + "\n\n");
+      return res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n');
+    }
     res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta: { content: answer }, finish_reason: null }] }) + "\n\n");
     if (complete) {
       res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
@@ -101,10 +132,13 @@ commands.on("line", command => {
     console.log(JSON.stringify({ retryAllowed }));
     return;
   }
+  const contentReads = reads.filter(path => path !== "/x/web-interface/nav");
   const ok = command === "verify" && retryAllowed && events.length === plan.length &&
     events.every(event => event.valid && event.closed) &&
-    reads.slice(0, 2).join(",") === "/short/compare,/x/article/view" &&
-    reads.slice(2).sort().join(",") === "/x/v2/reply/main?mode=2,/x/v2/reply/main?mode=3";
+    contentReads.slice(0, 3).join(",") === "/x/web-interface/view,/x/player/wbi/v2,/bfs/subtitle/p2.json" &&
+    contentReads.length === 7 &&
+    reads.slice(-4, -2).join(",") === "/short/compare,/x/article/view" &&
+    reads.slice(-2).sort().join(",") === "/x/v2/reply/main?mode=2,/x/v2/reply/main?mode=3";
   console.log(JSON.stringify({ ok, retryAllowed, events, reads }));
   process.exitCode = ok ? 0 : 1;
   commands.close();

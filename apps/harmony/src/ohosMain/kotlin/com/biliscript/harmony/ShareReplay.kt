@@ -165,6 +165,10 @@ private suspend fun verifyExportsAndCleanup(
             check(opened.choices.first().language == "ai-zh") { "分享 中文首选字幕异常" }
             val summary = checkNotNull(session.loadOfficialSummary()) { "视频缺少官方摘要" }
             check(summary.summary == "官方摘要样本" && summary.chapters.single().timeSec == 9.0)
+            val parts = session.searchParts(PartSearchRequest("中文第2段", "video"))
+            check(parts.map { it.status } == listOf("covered", "covered", "no-subtitles", "failed"))
+            check(parts[0].entry.pageIndex == 1 && parts[0].hits.single().from == 2.506)
+            check(parts[1].source == "cache" && parts[1].hits.single().after == "中文第3段")
             session.loadTrack(opened.choices.single { it.language == "ai-en" }.id)
             opened
         } finally {
