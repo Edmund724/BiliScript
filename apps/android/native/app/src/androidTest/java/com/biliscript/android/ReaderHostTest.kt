@@ -413,6 +413,22 @@ class ReaderHostTest {
     }
 
     @Test
+    fun replacingCachedCaptionsWithAnotherPartOrFamilyRequiresANewDownload() = exercise {
+        open(VIDEO)
+        val entry = storage.metadata().single { it.family == "biliscript_subtitle_cache_" }
+        val stale = """[{"from":0,"to":10,"content":"错误的字幕"}]"""
+        val bytes = stale.toByteArray().size.toLong()
+        storage.seedCache(entry.key, "bilibili|$VIDEO|102", entry.family, stale, 1, bytes)
+        val otherPart = open(VIDEO).clip()
+        assertEquals("公开字幕", otherPart.getJSONArray("subtitleBody").getJSONObject(0).getString("content"))
+        assertEquals(2, server.chineseReads.get())
+        storage.seedCache(entry.key, PRIMARY_KEY, "asr-preview", stale, 2, bytes)
+        val otherType = open(VIDEO).clip()
+        assertEquals("公开字幕", otherType.getJSONArray("subtitleBody").getJSONObject(0).getString("content"))
+        assertEquals(3, server.chineseReads.get())
+    }
+
+    @Test
     fun cancellingQueuedOptionsKeepsTheActiveSubtitleTrack() = withBlockedRequest("aid=42") { reader, entered, release ->
         val share = async { reader.readForShare("av42") }
         entered.await()
