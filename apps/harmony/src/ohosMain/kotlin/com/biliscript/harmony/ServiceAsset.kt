@@ -2,13 +2,18 @@
 
 package com.biliscript.harmony
 
+import com.biliscript.mobile.reader.sha256Hex
 import kotlin.uuid.Uuid
 import kotlinx.cinterop.*
 import platform.AssetStoreKit.AssetApi.*
 import platform.AssetStoreKit.AssetType.*
 
-internal class ServiceAsset(slot: String) {
-    private val alias = "com.biliscript.sample.http.$slot"
+internal class ServiceAsset(slot: String, hashed: Boolean = false) {
+    private val alias = if (hashed) {
+        "bs.asset.${slot.encodeToByteArray().sha256Hex().take(32)}"
+    } else {
+        "com.biliscript.sample.http.$slot"
+    }
 
     fun save(endpoint: String, secret: String): String = memScoped {
         val reference = Uuid.random().toString()
@@ -24,6 +29,8 @@ internal class ServiceAsset(slot: String) {
     }
 
     fun reference(endpoint: String): String? = query(endpoint, null)
+
+    fun hasKey(endpoint: String): Boolean = reference(endpoint) != null
 
     fun resolve(endpoint: String, reference: String): String? = query(endpoint, reference)
 

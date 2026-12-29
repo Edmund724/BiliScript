@@ -29,7 +29,7 @@ pnpm install --frozen-lockfile
 | 真机 `ohosArm64` | `arkui/entry/libs/arm64-v8a/libkn.so` | `arkui/entry/src/main/cpp/include/arm64-v8a/libkn_api.h` |
 | 模拟器 `ohosX64` | `arkui/entry/libs/x86_64/libkn.so` | `arkui/entry/src/main/cpp/include/x86_64/libkn_api.h` |
 
-两份库应分别为 AArch64 和 x86-64 ELF，均导出 `MainArkUIViewController`、`ReplayMobileProtocols`、`ReplayReadingFlow`、`ReplayWorkerRound`、`ReplayArchive`、`ReplayNetwork` 和 `androidx_compose_ui_arkui_init`。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
+两份库应分别为 AArch64 和 x86-64 ELF，均导出 `MainArkUIViewController`、`ReplayMobileProtocols`、`ReplayReadingFlow`、`ReplayWorkerRound`、`ReplayArchive`、`ReplayNetwork`、`ReplayModel`、`ReplayShare`、`HarmonyRegisterSegments`、`HarmonyInitHost`、`HarmonyCompleteHostAction`、`HarmonyDeliverSharedPayload` 和 `androidx_compose_ui_arkui_init`。每次修改 Kotlin 代码后重新运行 `prepareHarmonyDebug`，保持头文件与库来自同一次构建。生成的图标来自 `assets/store/logo-300.png`。
 
 ## 构建与运行 HAP
 
@@ -86,6 +86,18 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 2. [宿主](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyHttp.kt)按方法和完整地址校验样本请求，只允许模型列表和对话请求用匹配的引用换取认证头。禁用自动跳转，跨端口跳转只允许固定的 GET 目标，使用全新匿名请求。检查 `network.json` 中各请求的 Authorization 和 Cookie 有无，日志不保存头值。
 3. [业务 worker](replay/network.mjs)解析[同一份 SSE](../../tests/fixtures/mobile-replay/stream.json)。端点在四字节字符和汉字内部切块，等 worker 确认读取后继续发送。首个事件后取消，重试核对完整事件序列。超时场景在首块后停止发送。改地址、删除并重建后检查旧引用失效。
 4. [网络回放](src/ohosMain/kotlin/com/biliscript/harmony/NetworkReplay.kt)分别在取消后和会话销毁后把下一块主动投递给原请求的数据接收函数，核对两次均拒收。核对 `network-seed.log` 和 `network-verify.log` 的结束标记及 `summary.json` 中的两个不同进程号。
+
+### 模型配置、测试与切换
+
+[HarmonyModelStore](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyModelStore.kt) 使用 ArkData 保存多平台元数据与当前选择，密钥按平台隔离存入 AssetStoreKit。修改服务地址后禁止复用旧凭据，禁用配置不参与选择。设置页中的模型列表获取与连接测试通过 [HarmonyModelProbe](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyModelProbe.kt) 在独立 JSVM 实例运行，不打断当前阅读会话；输入栏使用共享 `ChatModelMenu` 切换模型或在无模型时直达设置。
+
+`pnpm test:harmony` 使用独立的 `model-replay.db` 与 [双受控端点](replay/model-server.mjs) 连续执行两次冷启动（`--ps model seed` 与 `--ps model verify`），验证添加、拉取模型列表、测试连接、重启恢复、进行中 SSE 对话期间并发探测隔离、切换平台与模型、改地址后旧凭据不得发往新目标、禁用与删除清理。
+
+### 系统分享、字幕导出与金句卡
+
+`module.json5` 声明 `ohos.want.action.sendData`，[HostBridge](arkui/entry/src/main/ets/entryability/HostBridge.ets) 接入 `ShareKit`、`pasteboard` 与 `DocumentViewPicker`。 [HarmonyShareLink](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyShareLink.kt) 提取 B 站链接并保留分 P 参数，拒绝伪造域名与非法分 P；按打开方式进入应用内阅读（零上传）、复制或系统分享，有字幕时无需配置聊天模型。字幕导出始终使用当前轨道完整字幕，支持 SRT、VTT、TXT、文件名日期开关、纯文本时间戳开关及 Skia 渲染的 PNG 金句卡，系统分享/保存完成或取消后自动清理沙箱临时文件。
+
+`pnpm test:harmony` 执行 `--ps share verify` 对固定分享载荷、非法输入、零聊天模型导出与取消清理完成 L2 回归；外部应用系统分享至接收端的端到端行为归真机 L3 验收。
 
 ### 首次配置
 

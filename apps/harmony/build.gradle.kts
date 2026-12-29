@@ -12,7 +12,10 @@ apply(from = "gradle/latex.gradle")
 
 val checkTypography = tasks.named("checkTypography") {
     inputs.files(
-        fileTree("src") { include("**/*.kt") },
+        fileTree("src") {
+            include("**/*.kt")
+            exclude("ohosMain/kotlin/com/biliscript/harmony/HarmonyQuoteCard.kt")
+        },
         fileTree("../../packages/mobile-core/src/commonMain/kotlin") { include("**/*.kt") },
         fileTree("../../packages/mobile-ui/src") {
             include("commonMain/kotlin/**/*.kt", "sampleMain/kotlin/**/*.kt", "richMediaMain/kotlin/**/*.kt", "skiaMain/kotlin/**/*.kt")

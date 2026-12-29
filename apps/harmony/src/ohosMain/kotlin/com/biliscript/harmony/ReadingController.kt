@@ -19,14 +19,16 @@ internal data class LibraryState(
     val items: List<ShelfItem> = emptyList(),
     val page: ReaderPage? = null,
     val loading: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val notice: String? = null
 )
 
 internal class ReadingController(
     override val archive: VideoArchive,
     private val segments: COpaquePointer,
     private val fixture: Boolean,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val settingsStore: HarmonyModelStore? = null
 ) : ReadingFlowHost, AutoCloseable {
     private val vm = lazy { ReaderVm() }
     private val flow = ReadingFlow(this, scope)
@@ -40,12 +42,44 @@ internal class ReadingController(
 
     override fun normalizeLink(input: String) = input.trim().takeIf(String::isNotEmpty)
     override fun currentPermit(link: String?) = null
-    override fun defaultOpenMode() = VideoOpenMode.READER
+    override fun defaultOpenMode() = settingsStore?.readVideoOpenMode() ?: VideoOpenMode.READER
     override fun hasRecognitionService() = false
     override fun createSession(link: String?, permit: Any?) =
         PublicReadingSession(checkNotNull(link), vm.value, segments, fixture, scope)
-    override fun copySummary(text: String) = error("未启用复制")
-    override fun shareSummary(text: String) = error("未启用分享")
+
+    override fun copySummary(text: String) {
+        scope.launch {
+            val res = HarmonyHostBridge.copyText(text)
+            state.value = state.value.copy(
+                notice = if (res.ok) "已复制完整字幕和提示词" else null,
+                error = if (res.ok) null else (res.error ?: "复制字幕失败")
+            )
+        }
+    }
+
+    override fun shareSummary(text: String) {
+        scope.launch {
+            val res = if (text.length > 32_000) {
+                HarmonyHostBridge.shareBytesAsTempFile(
+                    fileName = "bilibili-subtitle-summary.txt",
+                    bytes = text.encodeToByteArray(),
+                    mime = "text/plain",
+                    title = "完整字幕和提示词"
+                )
+            } else {
+                HarmonyHostBridge.shareText(text, "完整字幕和提示词")
+            }
+            state.value = state.value.copy(
+                notice = when {
+                    res.cancelled -> "已取消系统分享"
+                    res.ok -> "已调起系统分享"
+                    else -> null
+                },
+                error = if (res.ok) null else (res.error ?: "系统分享失败")
+            )
+        }
+    }
+
     override fun onAutoTranscribe(session: ReadingSession, destination: VideoOpenMode) = error("未启用转写")
 
     private fun items() = archive.videos.map {
@@ -69,6 +103,21 @@ internal class ReadingController(
 
     fun open(input: String) = load {
         flow.open(input, VideoOpenMode.READER)?.join()
+    }
+
+    // 系统分享入口：严格校验链接与分 P，按打开方式进入应用内阅读、复制或分享；无聊天模型也能运行。
+    fun openShared(rawText: String, openModeOverride: String? = null): Boolean {
+        val parsed = extractSharedBiliLink(rawText) ?: return false
+        val destination = when (openModeOverride?.lowercase()) {
+            "reader" -> VideoOpenMode.READER
+            "copy" -> VideoOpenMode.COPY
+            "share" -> VideoOpenMode.SHARE
+            else -> defaultOpenMode()
+        }
+        load {
+            flow.open(parsed.url, destination)?.join()
+        }
+        return true
     }
 
     fun page(target: VideoPageItem) = load {

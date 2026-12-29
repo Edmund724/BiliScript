@@ -31,9 +31,22 @@ internal class RcpCall {
     private var job: Job? = null
 
     fun start(scope: CoroutineScope, url: String, authorization: String?, body: ByteArray?, timeout: UInt) {
+        val headers = if (authorization != null) mapOf("Authorization" to authorization) else emptyMap()
+        val method = if (body != null) "POST" else "GET"
+        start(scope, url, method, headers, body, timeout)
+    }
+
+    fun start(
+        scope: CoroutineScope,
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        body: ByteArray?,
+        timeout: UInt
+    ) {
         job = scope.launch {
             try {
-                transfer(url, authorization, body, timeout)
+                transfer(url, method, headers, body, timeout)
                 chunks.close()
             } catch (error: Throwable) {
                 head.completeExceptionally(error)
@@ -73,7 +86,13 @@ internal class RcpCall {
         finished.complete(code)
     }
 
-    private suspend fun transfer(url: String, authorization: String?, body: ByteArray?, timeout: UInt) = memScoped {
+    private suspend fun transfer(
+        url: String,
+        method: String,
+        requestHeaders: Map<String, String>,
+        body: ByteArray?,
+        timeout: UInt
+    ) = memScoped {
         val library = checkNotNull(dlopen("librcp_c.so", RTLD_NOW)) { "RCP library" }
         defer { dlclose(library) }
         val setStatus = checkNotNull(dlsym(library, "HMS_Rcp_SetRequestOnStatusCodeReceiveCallback")) {
@@ -88,10 +107,18 @@ internal class RcpCall {
         val fields = checkNotNull(HMS_Rcp_CreateHeaders())
         defer { HMS_Rcp_DestroyHeaders(fields) }
         request.pointed.headers = fields
-        if (authorization != null) check(HMS_Rcp_SetHeaderValue(fields, "Authorization", authorization) == 0u)
+        if (method != "GET") {
+            request.pointed.method = method.cstr.ptr
+        }
+        var hasContentType = false
+        for ((name, value) in requestHeaders) {
+            if (name.equals("Content-Type", ignoreCase = true)) hasContentType = true
+            check(HMS_Rcp_SetHeaderValue(fields, name, value) == 0u)
+        }
         if (body != null) {
-            request.pointed.method = "POST".cstr.ptr
-            check(HMS_Rcp_SetHeaderValue(fields, "Content-Type", "application/json") == 0u)
+            if (!hasContentType) {
+                check(HMS_Rcp_SetHeaderValue(fields, "Content-Type", "application/json") == 0u)
+            }
             val pinned = body.pin()
             defer { pinned.unpin() }
             request.pointed.content = alloc<Rcp_RequestContent> {

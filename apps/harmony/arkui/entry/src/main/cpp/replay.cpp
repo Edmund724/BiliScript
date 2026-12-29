@@ -88,16 +88,20 @@ JSVM_Value Segments(JSVM_Env env, JSVM_CallbackInfo info) {
 
 JSVM_CallbackStruct segments{Segments, nullptr};
 
+enum class ReplayKind { WORKER, ARCHIVE, MODEL, SHARE };
+
 struct Replay {
+    ReplayKind kind = ReplayKind::WORKER;
     napi_async_work work = nullptr;
     napi_deferred promise;
     std::string worker;
     std::string scenario;
     std::string network;
     std::string directory;
+    std::string cacheDir;
     std::string bundle;
-    std::string archive;
-    int rounds;
+    std::string phase;
+    int rounds = 1;
     std::string result;
     bool passed = false;
 };
@@ -124,11 +128,27 @@ int RunRound(JSVM_VM vm, const Replay& job, int round, int& live) {
 
 void Execute(napi_env, void* data) {
     auto& job = *static_cast<Replay*>(data);
-    if (!job.archive.empty()) {
+    if (job.kind == ReplayKind::ARCHIVE) {
         const std::unique_ptr<const char, void (*)(const char*)> result(
-            ReplayArchive(job.directory.c_str(), job.bundle.c_str(), job.archive.c_str()),
+            ReplayArchive(job.directory.c_str(), job.bundle.c_str(), job.phase.c_str()),
             libkn_symbols()->DisposeString);
         job.result = result ? result.get() : "书架回放未返回结果";
+        job.passed = job.result.rfind("ok ", 0) == 0;
+        return;
+    }
+    if (job.kind == ReplayKind::MODEL) {
+        const std::unique_ptr<const char, void (*)(const char*)> result(
+            ReplayModel(&segments, job.worker.c_str(), job.directory.c_str(), job.bundle.c_str(), job.phase.c_str()),
+            libkn_symbols()->DisposeString);
+        job.result = result ? result.get() : "模型回放未返回结果";
+        job.passed = job.result.rfind("ok ", 0) == 0;
+        return;
+    }
+    if (job.kind == ReplayKind::SHARE) {
+        const std::unique_ptr<const char, void (*)(const char*)> result(
+            ReplayShare(&segments, job.worker.c_str(), job.cacheDir.c_str(), job.directory.c_str(), job.bundle.c_str()),
+            libkn_symbols()->DisposeString);
+        job.result = result ? result.get() : "分享回放未返回结果";
         job.passed = job.result.rfind("ok ", 0) == 0;
         return;
     }
@@ -204,11 +224,17 @@ napi_value Queue(napi_env env, std::unique_ptr<Replay> job) {
     job.release();
     return promise;
 }
-} // namespace
 
-void* ReaderSegments() {
-    return &segments;
+bool ReadUint8Text(napi_env env, napi_value input, std::string& source) {
+    napi_typedarray_type type;
+    size_t size;
+    void* bytes;
+    if (napi_get_typedarray_info(env, input, &type, &size, &bytes, nullptr, nullptr) != napi_ok ||
+        type != napi_uint8_array || !bytes || !size || std::memchr(bytes, 0, size)) return false;
+    source.assign(static_cast<const char*>(bytes), size);
+    return true;
 }
+} // namespace
 
 bool ReadRequiredText(napi_env env, napi_value input, std::string& text) {
     size_t length;
@@ -217,14 +243,53 @@ bool ReadRequiredText(napi_env env, napi_value input, std::string& text) {
     return napi_get_value_string_utf8(env, input, text.data(), length + 1, &length) == napi_ok;
 }
 
+void* ReaderSegments() { return &segments; }
+
+void RegisterHarmonyNativeBridges() {
+    HarmonyRegisterSegments(&segments);
+}
+
 napi_value RunArchiveReplay(napi_env env, napi_callback_info info) {
     napi_value args[3];
     size_t count = 3;
     auto job = std::make_unique<Replay>();
+    job->kind = ReplayKind::ARCHIVE;
     if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
         !ReadRequiredText(env, args[0], job->directory) || !ReadRequiredText(env, args[1], job->bundle) ||
-        !ReadRequiredText(env, args[2], job->archive)) {
+        !ReadRequiredText(env, args[2], job->phase)) {
         napi_throw_type_error(env, nullptr, "书架回放需要应用数据库目录、包名与阶段");
+        return nullptr;
+    }
+    return Queue(env, std::move(job));
+}
+
+napi_value RunModelReplay(napi_env env, napi_callback_info info) {
+    napi_value args[4];
+    size_t count = 4;
+    auto job = std::make_unique<Replay>();
+    job->kind = ReplayKind::MODEL;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 4 ||
+        !ReadUint8Text(env, args[0], job->worker) ||
+        !ReadRequiredText(env, args[1], job->directory) ||
+        !ReadRequiredText(env, args[2], job->bundle) ||
+        !ReadRequiredText(env, args[3], job->phase)) {
+        napi_throw_type_error(env, nullptr, "模型回放需要 worker、数据库目录、包名与阶段");
+        return nullptr;
+    }
+    return Queue(env, std::move(job));
+}
+
+napi_value RunShareReplay(napi_env env, napi_callback_info info) {
+    napi_value args[4];
+    size_t count = 4;
+    auto job = std::make_unique<Replay>();
+    job->kind = ReplayKind::SHARE;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 4 ||
+        !ReadUint8Text(env, args[0], job->worker) ||
+        !ReadRequiredText(env, args[1], job->cacheDir) ||
+        !ReadRequiredText(env, args[2], job->directory) ||
+        !ReadRequiredText(env, args[3], job->bundle)) {
+        napi_throw_type_error(env, nullptr, "分享回放需要 worker、缓存目录、数据库目录与包名");
         return nullptr;
     }
     return Queue(env, std::move(job));
@@ -235,17 +300,9 @@ napi_value RunReplay(napi_env env, napi_callback_info info) {
     size_t count = 4;
     double rounds;
     auto job = std::make_unique<Replay>();
-    auto read = [env](napi_value input, std::string& source) {
-        napi_typedarray_type type;
-        size_t size;
-        void* bytes;
-        if (napi_get_typedarray_info(env, input, &type, &size, &bytes, nullptr, nullptr) != napi_ok ||
-            type != napi_uint8_array || !bytes || !size || std::memchr(bytes, 0, size)) return false;
-        source.assign(static_cast<const char*>(bytes), size);
-        return true;
-    };
+    job->kind = ReplayKind::WORKER;
     if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count < 3 ||
-        !read(args[0], job->worker) || !read(args[1], job->scenario) ||
+        !ReadUint8Text(env, args[0], job->worker) || !ReadUint8Text(env, args[1], job->scenario) ||
         napi_get_value_double(env, args[2], &rounds) != napi_ok ||
         !(rounds >= 1 && rounds <= 50) || rounds != std::trunc(rounds)) {
         napi_throw_type_error(env, nullptr, "runReplay 需要 worker 和回放脚本的 UTF-8 字节及 1 至 50 的整数轮次");

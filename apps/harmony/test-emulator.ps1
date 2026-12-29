@@ -1,4 +1,4 @@
-#Requires -Version 7.2
+﻿#Requires -Version 7.2
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 if (!$IsWindows -or $args.Count) { throw '请在 Windows 仓库根目录运行 pnpm test:harmony，无需参数。' }
@@ -287,11 +287,22 @@ function Invoke-Reading {
 
 function Save-Reader([string]$page, [string[]]$expected) {
     $file = "/data/local/tmp/biliscript-$run-$PID"
+    $lastSeen = [Collections.Generic.List[string]]::new()
     try {
-        $visible = Wait-Ready "检查 $page 的可见文本 $($expected -join '、')" 25 {
-            $labels = @(Read-ReaderNodes $file | ForEach-Object { $_.text; $_.description } |
-                Where-Object { $_ -in $expected } | Sort-Object -Unique)
-            if ($labels.Count -eq $expected.Count) { return $labels }
+        try {
+            $visible = Wait-Ready "检查 $page 的可见文本 $($expected -join '、')" 25 {
+                $nodes = @(Read-ReaderNodes $file)
+                $current = @($nodes | ForEach-Object { $_.text; $_.description } | Where-Object { $_ } | Sort-Object -Unique)
+                $lastSeen.Clear()
+                foreach ($item in $current) { $lastSeen.Add($item) }
+                $labels = @($current | Where-Object { $_ -in $expected })
+                if ($labels.Count -eq $expected.Count) { return $labels }
+            }
+        } catch {
+            $missing = @($expected | Where-Object { $_ -notin $lastSeen })
+            $null = Invoke-DeviceShell "snapshot_display -f $file.jpeg"
+            try { $null = Invoke-Hdc @('-t', $target, 'file', 'recv', "$file.jpeg", "$reports\$page-timeout.jpeg") } catch {}
+            throw "$($_.Exception.Message) 缺失：$($missing -join '、')；已见：$($lastSeen -join ' | ')"
         }
         $snapshot = Invoke-DeviceShell "snapshot_display -f $file.jpeg"
         if ($snapshot -notmatch 'success: snapshot display') { throw '阅读器截图失败。' }
@@ -375,6 +386,68 @@ function Invoke-Network {
     }
 }
 
+function Invoke-Model {
+    $info = [Diagnostics.ProcessStartInfo]::new((Get-Command node.exe).Source)
+    $info.ArgumentList.Add("$PSScriptRoot\replay\model-server.mjs")
+    $info.CreateNoWindow = $true
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $info.RedirectStandardOutput = $true
+    $endpoint = [Diagnostics.Process]::Start($info)
+    $routes = @()
+    try {
+        $ready = $endpoint.StandardOutput.ReadLineAsync()
+        if (!$ready.Wait(10000) -or !$ready.Result) { throw '模型测试端点启动失败。' }
+        $ports = $ready.Result | ConvertFrom-Json
+        foreach ($pair in @(@(19271, $ports.source), @(19272, $ports.target))) {
+            $remote = "tcp:$($pair[0])"
+            $local = "tcp:$($pair[1])"
+            $reply = Invoke-Hdc @('-t', $target, 'rport', $remote, $local)
+            if ($reply -notmatch 'OK') { throw "建立 $remote 反向转发失败。$reply" }
+            $routes += ,@($remote, $local)
+        }
+        $seed = Start-Sample '--ps model seed'
+        Wait-SampleLog $seed 'Model' "$reports\model-seed.log"
+        if (!(Select-String -Quiet -LiteralPath "$reports\model-seed.log" -Pattern 'Model end ok seed ')) {
+            throw '模型 seed 失败，请检查 model-seed.log。'
+        }
+        $verify = Start-Sample '--ps model verify'
+        if ($verify.appPid -eq $seed.appPid) { throw '模型回放未获取新进程。' }
+        $log = "$reports\model-verify.log"
+        Wait-SampleLog $verify 'Model' $log
+        $endpoint.StandardInput.WriteLine('verify')
+        if (!$endpoint.WaitForExit(10000)) { throw '模型测试端点未正常结束。' }
+        $json = $endpoint.StandardOutput.ReadToEnd()
+        $json | Set-Content -LiteralPath "$reports\model.json"
+        $model = $json | ConvertFrom-Json
+        $success = 'Model end ok verify restored=1 isolated_probe=1 switched=1 revoked_on_url_change=1 disabled_excluded=1 deleted=1$'
+        if ($endpoint.ExitCode -or !$model.ok -or !(Select-String -Quiet -LiteralPath $log -Pattern $success)) {
+            throw '模型 L2 回放失败，请检查 model-verify.log 与 model.json。'
+        }
+        Write-Host '[harmony] 已核对多平台编辑、重启恢复、并发连接测试隔离、模型切换、改地址吊销旧凭据与禁用删除。'
+        return @{ seed = $seed; verify = $verify; endpoint = $model }
+    } finally {
+        if (!$endpoint.HasExited) { $endpoint.Kill(); $endpoint.WaitForExit() }
+        $endpoint.Dispose()
+        $failures = foreach ($route in $routes) {
+            try { $null = Invoke-Hdc (@('-t', $target, 'fport', 'rm') + $route) }
+            catch { $_.Exception.Message }
+        }
+        if ($failures) { throw ($failures -join '，') }
+    }
+}
+
+function Invoke-Share {
+    $verify = Start-Sample '--ps share verify'
+    $log = "$reports\share-verify.log"
+    Wait-SampleLog $verify 'Share' $log
+    $success = 'Share end ok verify links=1 invalid_rejected=13 no_model_required=1 formats=srt,vtt,txt date_toggle=1 ts_toggle=1 quote_png=1 temp_cleaned=1$'
+    if (!(Select-String -Quiet -LiteralPath $log -Pattern $success)) {
+        throw '分享与导出 L2 回放失败，请检查 share-verify.log。'
+    }
+    Write-Host '[harmony] 已核对分 P 解析、非法链接拒绝、无模型复制分享、全轨 SRT/VTT/TXT 导出、日期时间戳开关、金句卡 PNG 与临时文件清理。'
+    return $verify
+}
+
 function Invoke-Acceptance {
     $null = New-Item -ItemType Directory -Path $reports
     Write-Host "[harmony] 报告目录 $reports"
@@ -432,6 +505,8 @@ function Invoke-Acceptance {
         $reading = Invoke-Reading
         $archive = Invoke-Archive
         $network = Invoke-Network
+        $model = Invoke-Model
+        $share = Invoke-Share
         $formula = foreach ($mode in 'light', 'dark') {
             $instance = Start-Sample "--ps formula $mode"
             $label = if ($mode -eq 'light') { '浅色' } else { '深色' }
@@ -463,6 +538,8 @@ function Invoke-Acceptance {
         reading = $reading
         archive = $archive
         network = $network
+        model = $model
+        share = $share
         formula = $formula
         replay = $results
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$reports\summary.json"

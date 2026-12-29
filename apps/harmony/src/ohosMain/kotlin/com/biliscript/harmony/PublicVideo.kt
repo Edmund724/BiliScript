@@ -23,21 +23,52 @@ internal class PublicVideo(
     override val coverUrl: String,
     override val pageIndex: Int,
     override val pages: List<VideoPageItem>,
-    val choices: List<VideoTrack>
+    val choices: List<VideoTrack>,
+    val uploadDate: String = ""
 ) : ReadingClip {
     private val loaded = choices.associateByTo(mutableMapOf()) { it.id }
     override val tracks get() = loaded.values.map(VideoTrack::snapshot)
-    override fun summaryText() = title
+    override fun summaryText(): String = summaryForTrack(choices.first())
+
+    fun summaryForTrack(track: VideoTrack): String {
+        val part = if (pageIndex > 1) "P$pageIndex" else null
+        return summaryText(title, author, url, track.cues, part)
+    }
+
+    fun toMeta(): HarmonyVideoMeta = HarmonyVideoMeta(
+        clipKey = clipKey,
+        bvid = clipKey.substringBefore(':'),
+        title = title,
+        author = author,
+        url = url,
+        uploadDate = uploadDate,
+        pageIndex = pageIndex
+    )
 
     fun track(id: String) = loaded.getValue(id)
     fun store(track: VideoTrack) { loaded[track.id] = track }
 }
 
-private data class Cue(override val from: Double, override val content: String) : ReaderCue
+internal interface TimedReaderCue : ReaderCue {
+    val to: Double
+}
+
+internal fun ReaderCue.endTime(next: ReaderCue? = null): Double = when (this) {
+    is TimedReaderCue -> maxOf(from, to)
+    else -> next?.from?.takeIf { it > from } ?: (from + 2.0)
+}
+
+private data class Cue(
+    override val from: Double,
+    override val to: Double,
+    override val content: String
+) : TimedReaderCue
 
 private fun JsonElement.cues() = jsonArray.map {
     val cue = it.jsonObject
-    Cue(checkNotNull(cue.optFiniteDouble("from")), checkNotNull(cue.optNonBlankString("content")))
+    val from = checkNotNull(cue.optFiniteDouble("from"))
+    val to = cue.optFiniteDouble("to") ?: from
+    Cue(from, maxOf(from, to), checkNotNull(cue.optNonBlankString("content")))
 }
 
 private fun JsonObject.video(): PublicVideo {
@@ -70,13 +101,14 @@ private fun JsonObject.video(): PublicVideo {
         author = optRawString("author").orEmpty(),
         url = getValue("url").jsonPrimitive.content,
         coverUrl = optRawString("cover").orEmpty().substringBefore('?').substringBefore('#'),
-        pageIndex = page, pages = pages, choices = choices
+        pageIndex = page, pages = pages, choices = choices,
+        uploadDate = optRawString("uploadDate").orEmpty()
     )
 }
 
 private val webAddress = Regex("""(https?)://([A-Za-z0-9.-]+)(?::(\d+))?(/[^?#]*)?(\?[^#]*)?(#.*)?""", RegexOption.IGNORE_CASE)
 
-private fun webParts(input: String, base: String): String? {
+internal fun webParts(input: String, base: String): String? {
     val absolute = when {
         input.startsWith("//") -> "https:$input"
         input.startsWith("/") -> base.substringBefore("://") + "://" + base.substringAfter("://").substringBefore('/') + input
@@ -195,6 +227,7 @@ internal class PublicReadingSession(
             const {clipKey, clip, pages} = await reader.open(input);
             return JSON.stringify({
                 clipKey, pages, title:clip.title, author:clip.author, url:clip.url, cover:clip.coverUrl,
+                uploadDate:clip.uploadDate || "",
                 page:clip.pageIndex, options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
                 body:clip.subtitleBody, state:clip.subtitleFetchState, reason:clip.noSubtitleReason
             });

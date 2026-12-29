@@ -22,6 +22,14 @@
           {
             "entities": ["entity.system.home"],
             "actions": ["ohos.want.action.home"]
+          },
+          {
+            "actions": ["ohos.want.action.sendData"],
+            "uris": [
+              { "scheme": "file", "utd": "general.plain-text", "maxFileSupported": 1 },
+              { "scheme": "https", "utd": "general.hyperlink", "maxFileSupported": 1 },
+              { "type": "text/plain" }
+            ]
           }
         ]
       }
