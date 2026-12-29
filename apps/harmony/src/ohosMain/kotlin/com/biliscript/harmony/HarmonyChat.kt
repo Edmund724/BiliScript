@@ -1,0 +1,268 @@
+package com.biliscript.harmony
+
+import com.biliscript.mobile.chat.*
+import com.biliscript.mobile.core.decodeChatFrame
+import com.biliscript.mobile.core.optRawString
+import com.biliscript.mobile.reader.ActiveTaskItem
+import com.biliscript.mobile.reader.ConversationSession
+import com.biliscript.mobile.reader.SubtitleQuoteDraft
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.*
+
+internal class HarmonyCostDecision(val message: String) {
+    val answer = CompletableDeferred<Boolean>()
+}
+
+internal data class HarmonyChatState(
+    val turns: List<MobileChatTurn>,
+    val requestId: String? = null,
+    val cost: HarmonyCostDecision? = null,
+    val error: String? = null
+) {
+    fun displaying(frame: ActiveTaskItem?): List<MobileChatTurn> {
+        if (requestId == null || frame == null || frame.requestId != requestId) return turns
+        return turns.dropLast(1) + turns.last().copy(
+            answer = frame.partialText,
+            thinking = frame.partialThinking.takeIf(String::isNotEmpty),
+            toolSteps = frame.partialToolSteps,
+            notice = frame.chatNotice,
+            processStartedAtMs = frame.processStartedAtMs,
+            processElapsedMs = frame.processElapsedMs
+        )
+    }
+}
+
+internal class HarmonyChatThread(
+    val id: HarmonyThreadId,
+    scope: CoroutineScope,
+    previous: List<MobileChatTurn>
+) {
+    val draft = MutableStateFlow(ChatComposerDraft())
+    val state = MutableStateFlow(HarmonyChatState(previous))
+    val stream = GenerationStream(scope)
+    var signal: CompletableDeferred<Boolean>? = null
+    val session = ConversationSession(scope, { signal?.complete(true) }, {})
+
+    suspend fun confirm(message: String): Boolean {
+        val decision = HarmonyCostDecision(message)
+        state.value = state.value.copy(cost = decision)
+        return try {
+            decision.answer.await()
+        } finally {
+            state.value = state.value.copy(cost = null)
+        }
+    }
+
+    fun release() {
+        session.detach()
+        session.stop()
+        stream.replace(null)
+    }
+}
+
+internal class HarmonyChat(
+    private val scope: CoroutineScope,
+    private val archive: ArkVideoArchive,
+    private val store: HarmonyModelStore,
+    private val workerSource: () -> String?,
+    private val replay: Boolean = false
+) : AutoCloseable {
+    private val reader = scope.coroutineContext.minusKey(Job)
+    private val sessions = mutableMapOf<HarmonyThreadId, HarmonyChatThread>()
+    val general = MutableStateFlow<HarmonyChatThread?>(null)
+    val entries = MutableStateFlow<List<ConversationEntry>>(emptyList())
+    val historyError = MutableStateFlow<String?>(null)
+
+    private fun thread(id: HarmonyThreadId) = sessions.getOrPut(id) {
+        HarmonyChatThread(id, scope, archive.chatTurns(id))
+    }
+
+    suspend fun video(page: ReaderPage) = withContext(reader) {
+        thread(HarmonyThreadId(page.clip.clipKey, page.track.id))
+    }
+
+    private fun updateHistory(action: () -> Unit) {
+        try {
+            historyError.value = null
+            action()
+        } catch (_: Exception) {
+            historyError.value = "无法读写对话历史，请检查设备存储后重试。"
+        }
+    }
+
+    private fun refresh() {
+        val saved = archive.generalChatEntries()
+        val unsaved = sessions.values.filter { session ->
+            session.id.clip == null && saved.none { it.id == session.id.thread } &&
+                (session.state.value.turns.isNotEmpty() || session.draft.value.hasPayload)
+        }.map {
+            val title = it.state.value.turns.firstOrNull()?.question ?: "草稿"
+            ConversationEntry(it.id.thread, title, it.draft.value.text.take(120))
+        }
+        entries.value = unsaved + saved
+    }
+
+    fun openGeneral(id: String? = null) = scope.launch {
+        updateHistory {
+            refresh()
+            val current = general.value
+            if (id == null && current != null) return@updateHistory
+            val selected = id ?: entries.value.firstOrNull()?.id ?: Uuid.random().toString()
+            general.value = thread(HarmonyThreadId(null, selected))
+        }
+    }
+
+    fun newGeneral() = openGeneral(Uuid.random().toString())
+
+    fun deleteGeneral(id: String) = scope.launch {
+        val key = HarmonyThreadId(null, id)
+        val active = sessions[key]
+        fun remove() = archive.removeChatAssets(Json.encodeToString(listOf(key.key)))
+        try {
+            val deleted = active?.session?.delete { remove() } ?: remove()
+            check(deleted)
+            sessions.remove(key)?.release()
+            if (general.value?.id == key) general.value = thread(HarmonyThreadId(null, Uuid.random().toString()))
+            refresh()
+            historyError.value = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            historyError.value = "删除对话失败，请检查设备存储后重试。"
+        }
+    }
+
+    fun forgetVideo(clip: String) {
+        sessions.keys.filter { it.clip == clip }.forEach { sessions.remove(it)?.release() }
+    }
+
+    fun quote(page: ReaderPage, draft: SubtitleQuoteDraft) = scope.launch {
+        if (draft.clipKey != page.clip.clipKey) return@launch
+        withVideo(page) { it.draft.update { value -> value.copy(quote = ChatQuoteAttachment.fromSubtitleQuote(draft)) } }
+    }
+
+    fun draftQuestion(page: ReaderPage, text: String) = scope.launch {
+        withVideo(page) { it.draft.update { value -> value.copy(text = text) } }
+    }
+
+    private fun withVideo(page: ReaderPage, block: (HarmonyChatThread) -> Unit) {
+        updateHistory { block(thread(HarmonyThreadId(page.clip.clipKey, page.track.id))) }
+    }
+
+    fun ask(page: ReaderPage, selected: Int, text: String) = scope.launch {
+        withVideo(page) { start(it, page, selected, ChatComposerDraft(text), false, null) }
+    }
+
+    suspend fun selectModel(choice: ChatModelChoice) = withContext(reader) {
+        store.selectModel(choice.providerId, choice.model)
+    }
+
+    fun stop(thread: HarmonyChatThread) = scope.launch { thread.session.stop() }
+
+    fun submit(thread: HarmonyChatThread, page: ReaderPage?, selected: Int, draft: ChatComposerDraft) =
+        scope.launch { start(thread, page, selected, draft, true, null) }
+
+    fun retry(thread: HarmonyChatThread, page: ReaderPage?, index: Int, replacement: String? = null) =
+        scope.launch {
+            val original = thread.state.value.turns.getOrNull(index) ?: return@launch
+            val text = replacement?.trim() ?: original.question
+            if (text.isEmpty()) return@launch
+            start(thread, page, 0, ChatComposerDraft(text, original.quote), false, index)
+        }
+
+    private fun start(
+        thread: HarmonyChatThread, page: ReaderPage?, selected: Int, draft: ChatComposerDraft,
+        fromComposer: Boolean, retry: Int?
+    ) {
+        val state = thread.state.value
+        if (!thread.session.available || !draft.hasPayload || state.requestId != null) return
+        if (thread.id.clip != page?.clip?.clipKey || page != null && thread.id.thread != page.track.id) return
+        val index = retry ?: state.turns.size
+        val turn = MobileChatTurn(
+            question = chatQuestion(draft.text, draft.quote, page != null),
+            quote = draft.quote,
+            seconds = state.turns.getOrNull(index)?.seconds ?: page?.track?.cues?.getOrNull(selected)?.from ?: 0.0
+        )
+        val worker = workerSource()
+        val snapshot = runCatching { store.readSnapshot() }.getOrNull()
+        val provider = snapshot?.selected
+        val authority = provider?.let { runCatching { store.authorityForSaved(it.id) }.getOrNull() }
+        if (worker == null || snapshot == null || authority == null) {
+            thread.state.value = state.copy(error = if (worker == null) "对话服务尚未加载，请稍后重试。"
+                else "模型不可用，请检查平台和密钥设置。")
+            return
+        }
+        val requestId = Uuid.random().toString()
+        val prior = state.turns.take(index)
+        val later = state.turns.drop(index + 1)
+        val stop = CompletableDeferred<Boolean>()
+        thread.signal = stop
+        thread.state.value = HarmonyChatState(prior + turn, requestId)
+        if (fromComposer) thread.draft.compareAndSet(draft, draft.cleared())
+        thread.session.launchReply {
+            val task = buildJsonObject {
+                put("kind", "chat")
+                put("requestId", requestId)
+                put("conversationId", thread.id.key)
+                put("clipKey", thread.id.clip ?: "general")
+                put("messages", prior.questions(turn))
+            }
+            val context = page?.toAiContext() ?: buildJsonObject { put("isVideoContext", false) }
+            val settings = buildJsonObject {
+                put("enableCostGuard", snapshot.enableCostGuard)
+                put("summaryIncludeDanmaku", false)
+                put("summaryIncludeComments", false)
+                put("webSearchEnabled", false)
+                put("autoGenerateQuestions", page != null && !replay)
+            }
+            var done: ChatFrame? = null
+            var error: String? = null
+            val complete = try {
+                val finished = runHarmonyGeneration(
+                    worker, authority, if (replay) chatReplayRoutes else emptyMap(),
+                    task, context, settings, stop, thread::confirm
+                ) { message ->
+                    if (message.optRawString("type") != "chat" || !thread.session.available || thread.session.stopping)
+                        return@runHarmonyGeneration
+                    check(done == null)
+                    val frame = decodeChatFrame(message)
+                    if (frame.eventType == "done") done = frame
+                    else thread.stream.acceptChat(frame) { name, _ -> "正在调用 $name" }
+                }
+                check(!finished || thread.session.stopping || !thread.session.available || done != null)
+                finished && done != null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (!thread.session.stopping) error = "回答失败，请检查网络和模型设置后重试。"
+                false
+            } finally {
+                thread.signal = null
+            }
+            thread.stream.flush()
+            val streamed = thread.state.value.displaying(thread.stream.state.value)
+            val result = streamed.last().copy(
+                stopped = !complete,
+                suggestions = done?.questions.orEmpty(),
+                processStartedAtMs = null
+            )
+            val updated = prior + result + later
+            if (thread.session.available) {
+                if (!runCatching { archive.saveChat(thread.id, updated) }.getOrDefault(false)) {
+                    error = "对话保存失败，请检查设备存储后重试。"
+                }
+                if (page == null) updateHistory(::refresh)
+            }
+            thread.state.value = HarmonyChatState(updated, error = error)
+            thread.stream.replace(null)
+        }
+    }
+
+    override fun close() {
+        sessions.values.forEach { it.release() }
+        sessions.clear()
+    }
+}
