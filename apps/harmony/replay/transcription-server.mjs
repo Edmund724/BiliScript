@@ -64,8 +64,13 @@ async function upload(req, res, name) {
   json(res, { text, segments: [{ start: 0.1, end: 1.5, text }] });
 }
 
+const decoding = { short: 0, long: 0 };
 const server = createServer((req, res) => {
-  if (!req.headers.cookie && serveAudio(req, res)) return;
+  if (!req.headers.cookie && serveAudio(req, res)) {
+    if (req.url === "/short.m4a") decoding.short++;
+    if (req.url === "/long.m4a") decoding.long++;
+    return;
+  }
   const url = new URL(req.url, "http://127.0.0.1");
   const name = url.pathname.split("/")[1];
   if (!attempts.includes(name)) return invalid(res);
@@ -132,7 +137,7 @@ process.stdin.once("data", () => {
     accepted.short === 1 && accepted.resume > 0 && [...interrupted].every(name => accepted[name] === 1) &&
     ["short", "seed", "service", "audio", "resume"].every(name => playRequests[name] === 1 && rangeRequests[name] > 0);
   console.log(JSON.stringify({
-    ok, playRequests, rangeRequests, uploads, accepted, hitsReuploaded, changedService, changedAudio, restored, rejected
+    ok, decoding, playRequests, rangeRequests, uploads, accepted, hitsReuploaded, changedService, changedAudio, restored, rejected
   }));
   process.exitCode = ok ? 0 : 1;
   process.stdin.destroy();

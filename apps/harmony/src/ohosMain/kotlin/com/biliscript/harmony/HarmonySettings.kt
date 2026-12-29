@@ -36,8 +36,6 @@ private val fallbackAsrLanguages = listOf(
     Choice("en", "英文")
 )
 
-private const val ASR_UPLOAD_NOTICE = "点击转写会将音频上传到所选识别服务。修改设置、切换平台或仅进入阅读页不会上传音频。"
-
 private val fallbackAsrTypes = listOf(
     Choice("openai-transcriptions", "OpenAI 兼容"),
     Choice("dashscope-paraformer", "阿里云百炼"),
@@ -344,7 +342,7 @@ internal fun HarmonySettingsDialog(
                                     asrPresets = currentCatalog.editableAsrPresets,
                                     providerActions = providerActions,
                                     selectedProviderId = asrSnapshot.activeProviderId,
-                                    uploadNotice = ASR_UPLOAD_NOTICE,
+                                    uploadNotice = disclosure.usageScene,
                                     onProviderChange = { nextId ->
                                         if (asrStore.setActiveProvider(nextId, snapshot)) {
                                             settingsError = null
@@ -422,23 +420,6 @@ private fun HarmonyAsrDisclosureCard(
             modifier = Modifier.fillMaxWidth().testTag("settings_asr_disclosure"),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
-            BiliStatusDot(
-                label = when {
-                    !snapshot.hasUsableService -> "未配置可用的语音识别服务"
-                    snapshot.requiresBillingConfirm -> "硅基流动付费模型已触发计费限制，等待确认"
-                    else -> "语音转写与听写已共用 ${snapshot.effectiveProvider?.name ?: ""}"
-                },
-                tone = when {
-                    !snapshot.hasUsableService -> BiliStatusTone.WARN
-                    snapshot.requiresBillingConfirm -> BiliStatusTone.WARN
-                    else -> BiliStatusTone.SUCCESS
-                }
-            )
-            Text(
-                text = disclosure.usageScene,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textSecondary
-            )
             Text(
                 text = disclosure.receiverSummary,
                 style = MaterialTheme.typography.bodySmall,
@@ -451,14 +432,6 @@ private fun HarmonyAsrDisclosureCard(
                 color = colors.textSecondary,
                 modifier = Modifier.testTag("settings_asr_billing")
             )
-            disclosure.setupGuidance?.let { guide ->
-                Text(
-                    text = guide,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.warn,
-                    modifier = Modifier.testTag("settings_asr_setup_guide")
-                )
-            }
             if (snapshot.requiresBillingConfirm && snapshot.activeProviderId == snapshot.effectiveProvider?.id) {
                 BiliSecondaryButton(
                     text = "确认使用硅基流动按量计费",

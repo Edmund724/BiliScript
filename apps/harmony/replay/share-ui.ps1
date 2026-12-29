@@ -1,4 +1,4 @@
-function Stop-SharePanel($instance) {
+function Stop-SharePanel($instance, [string]$screenshot) {
     $appPid = $instance.appPid
     $null = Wait-Ready '等待系统分享面板' 60 {
         $log = Invoke-DeviceShell "hilog -x -P $appPid -T BiliScript -v epoch"
@@ -17,13 +17,13 @@ function Stop-SharePanel($instance) {
     try {
         $snapshot = Invoke-DeviceShell "snapshot_display -f $file"
         if ($snapshot -notmatch 'success: snapshot display') { throw '系统分享面板截图失败。' }
-        $null = Invoke-Hdc @('-t', $target, 'file', 'recv', $file, "$reports\share-panel.jpeg")
-        if (!(Get-Item -LiteralPath "$reports\share-panel.jpeg").Length) { throw '系统分享面板截图为空。' }
+        $null = Invoke-Hdc @('-t', $target, 'file', 'recv', $file, "$reports\$screenshot")
+        if (!(Get-Item -LiteralPath "$reports\$screenshot").Length) { throw '系统分享面板截图为空。' }
         $null = Invoke-DeviceShell 'uitest uiInput keyEvent Back'
     } finally {
         $null = Invoke-DeviceShell "rm -f $file"
     }
-    return @{ screenshot = 'share-panel.jpeg'; action = 'Back' }
+    return @{ screenshot = $screenshot; action = 'Back' }
 }
 
 function Test-ShareWant {
@@ -36,9 +36,10 @@ function Test-ShareWant {
     $english = Save-Reader 'share-english' @('P2/4', '搜索 51 条字幕', $cue)
     Press-Reader $cue
     Press-Reader '金句卡'
-    $preview = Save-Reader 'share-quote' @('字幕金句卡', '金句卡预览图', '系统分享', '另存为')
-    Press-Reader '关闭'
-    $null = Save-Reader 'share-reader' @('P2/4', '搜索 51 条字幕')
+    $preview = Save-Reader 'share-quote' @('字幕金句卡', '系统分享', '另存为')
+    Press-Reader '系统分享'
+    $quotePanel = Stop-SharePanel $instance 'share-quote-panel.jpeg'
+    $null = Save-Reader 'share-reader' @('P2/4', '搜索 51 条字幕', '已取消导出金句卡')
     $reply = Invoke-DeviceShell "aa start -b $bundle -a $ability -A ohos.want.action.sendData --ps text '${url}?p=0'"
     if ($reply -notmatch 'start ability successfully') { throw "分享非法分 P 启动失败。$reply" }
     $rejected = Save-Reader 'share-invalid' @('未识别到 B 站视频链接', '关闭')
@@ -47,6 +48,6 @@ function Test-ShareWant {
     if ((Invoke-DeviceShell "pidof $bundle") -ne $instance.appPid) { throw '收到非法分享时应用进程已切换。' }
     return @{
         instance = $instance; opened = $opened; english = $english; preview = $preview
-        rejected = $rejected; preserved = $preserved
+        panel = $quotePanel; rejected = $rejected; preserved = $preserved
     }
 }

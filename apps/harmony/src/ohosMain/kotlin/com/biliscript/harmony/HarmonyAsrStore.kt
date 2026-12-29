@@ -133,8 +133,7 @@ internal data class HarmonySharedRecognitionConfig(
 internal data class HarmonyAsrDisclosure(
     val usageScene: String,
     val receiverSummary: String,
-    val billingSummary: String,
-    val setupGuidance: String?
+    val billingSummary: String
 )
 
 internal data class HarmonyAsrSnapshot(
@@ -191,7 +190,7 @@ internal data class HarmonyAsrSnapshot(
             "点击转写后，音频会上传到所选识别服务。对话听写共用此配置，需单独授权。" +
                 "修改配置、切换平台、打开阅读页或字幕获取失败时不会上传音频。"
         val receiverSummary = if (current == null) {
-            "接收服务：当前未配置可用的语音识别服务，尚未指向任何外部上传地址。"
+            "未配置接收服务。请在上方添加并启用语音识别平台。"
         } else {
             val selectionLabel = if (automaticSelection) "自动选择" else "指定平台"
             val modelPart = current.model.takeIf { it.isNotBlank() && current.type != "bcut-asr" }?.let { " · 模型 $it" }.orEmpty()
@@ -213,16 +212,10 @@ internal data class HarmonyAsrSnapshot(
             else ->
                 "费用说明：上传音频至 ${current.host} 识别可能产生服务商费用，以对应平台计费规则为准。"
         }
-        val setupGuidance = if (current == null) {
-            "暂无可用的语音识别服务。请先前往「设置 → 字幕识别」添加并启用语音识别平台，转写和听写将共用该配置。"
-        } else {
-            null
-        }
         return HarmonyAsrDisclosure(
             usageScene = usageScene,
             receiverSummary = receiverSummary,
-            billingSummary = billingSummary,
-            setupGuidance = setupGuidance
+            billingSummary = billingSummary
         )
     }
 }

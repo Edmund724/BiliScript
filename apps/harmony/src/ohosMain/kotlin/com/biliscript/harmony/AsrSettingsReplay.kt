@@ -69,7 +69,7 @@ private fun seedAsr(store: HarmonyAsrStore, modelStore: HarmonyModelStore): Stri
     val empty = store.readSnapshot(modelStore.readSnapshot())
     check(!empty.hasUsableService && !empty.canAutoTranscribe) { "ASR 空态可用性异常" }
     val emptyDisclosure = empty.disclosure()
-    check(emptyDisclosure.setupGuidance?.contains("设置") == true && emptyDisclosure.setupGuidance.contains("字幕识别")) {
+    check(emptyDisclosure.receiverSummary.contains("添加并启用语音识别平台")) {
         "ASR 缺少无有效服务设置引导"
     }
     check(
@@ -255,7 +255,7 @@ private fun verifyAsr(store: HarmonyAsrStore): String {
 
     val finalSnap = store.readSnapshot()
     check(!finalSnap.hasUsableService && !finalSnap.canAutoTranscribe) { "ASR 清空后仍显示有可用服务" }
-    check(finalSnap.disclosure().setupGuidance?.contains("设置") == true) { "ASR 清空后缺少设置引导" }
+    check(finalSnap.disclosure().receiverSummary.contains("添加并启用语音识别平台")) { "ASR 清空后缺少设置引导" }
 
     return "ok verify restored=1 billing_guard=1 shared_config=1 fallback=1 deleted=1 zero_upload=1"
 }

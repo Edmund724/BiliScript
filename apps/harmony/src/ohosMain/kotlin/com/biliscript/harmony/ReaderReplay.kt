@@ -27,6 +27,9 @@ fun replayReader(
     }
 } catch (failure: Throwable) {
     // 异常消息可能包含第三方响应或请求参数，日志只记录类型和出错位置。
-    val frame = failure.getStackTrace().firstOrNull { "com.biliscript.harmony" in it }
-    "failed $phase ${failure::class.simpleName} ${frame.orEmpty().take(180)}"
+    val detail = if (failure is AudioReplayFailure) failure.message else {
+        failure.getStackTrace().filter { "Replay.kt" in it || "com.biliscript.harmony" in it }
+            .take(2).joinToString(" ").take(260)
+    }
+    "$phase ${failure::class.simpleName} $detail"
 }

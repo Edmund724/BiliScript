@@ -293,7 +293,7 @@ function Invoke-Reading {
     $part = Save-Reader 'part' @('P2/4', '搜索 69 条字幕')
     Press-Reader 'P2/4'
     Press-Reader '无字幕'
-    $empty = Save-Reader 'empty' @('当前视频暂无可用字幕', '配置语音识别')
+    $empty = Save-Reader 'empty' @('当前视频暂无可用字幕', '配置语音识别', 'AI 与幻觉的讨论 · P2')
     Press-Reader '配置语音识别'
     $setup = Save-Reader 'asr-setup' @('按需上传与费用说明')
     Press-Reader '返回'
@@ -472,7 +472,7 @@ function Invoke-Share {
     . "$PSScriptRoot\replay\share-ui.ps1"
     $verify = Start-Sample '--ps share verify'
     $log = "$reports\share-verify.log"
-    $cancel = Stop-SharePanel $verify
+    $cancel = Stop-SharePanel $verify 'share-panel.jpeg'
     Wait-SampleLog $verify 'Share' $log
     $success = 'Share end ok verify links=1 invalid_rejected=13 no_model_required=1 formats=srt,vtt,txt date_toggle=1 ts_toggle=1 quote_png=1 temp_cleaned=1 reads=[1-9]\d* uploads=0 cancelled=1$'
     if (!(Select-String -Quiet -LiteralPath $log -Pattern $success)) {
@@ -625,7 +625,11 @@ function Invoke-ReaderScenario([string]$scenario, [string[]]$phases, [int]$portN
         return $result
     } finally {
         if ($endpoint) {
-            if (!$endpoint.HasExited) { $endpoint.Kill(); $endpoint.WaitForExit() }
+            if (!$endpoint.HasExited) {
+                $endpoint.StandardInput.WriteLine('verify')
+                if (!$endpoint.WaitForExit(5000)) { $endpoint.Kill(); $endpoint.WaitForExit() }
+                $endpoint.StandardOutput.ReadToEnd() | Set-Content -LiteralPath "$reports\$id.json"
+            }
             $endpoint.Dispose()
         }
         if ($route) { $null = Invoke-Hdc (@('-t', $target, 'fport', 'rm') + $route) }

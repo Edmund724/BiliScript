@@ -79,12 +79,13 @@ internal class RcpCall {
         method: String,
         headers: Map<String, String>,
         body: ByteArray?,
-        timeout: UInt
+        timeout: UInt,
+        connectTimeout: UInt = timeout
     ) {
         replayRequestGuard.value?.invoke(url)
         job = scope.launch {
             try {
-                transfer(url, method, headers, body, timeout)
+                transfer(url, method, headers, body, timeout, connectTimeout)
                 chunks.close()
             } catch (error: Throwable) {
                 head.completeExceptionally(error)
@@ -138,7 +139,8 @@ internal class RcpCall {
         method: String,
         requestHeaders: Map<String, String>,
         body: ByteArray?,
-        timeout: UInt
+        timeout: UInt,
+        connectTimeout: UInt
     ) = memScoped {
         val library = checkNotNull(dlopen("librcp_c.so", RTLD_NOW)) { "RCP library" }
         defer { dlclose(library) }
@@ -178,7 +180,7 @@ internal class RcpCall {
         defer { ref.dispose() }
         request.pointed.configuration = alloc<Rcp_Configuration> {
             transferConfiguration.autoRedirect = false
-            transferConfiguration.timeout.connectMs = timeout
+            transferConfiguration.timeout.connectMs = connectTimeout
             transferConfiguration.timeout.transferMs = timeout
             proxyConfiguration.proxyType = Rcp_ProxyType.RCP_PROXY_NO_PROXY
             tracingConfiguration.httpEventsHandler.onHeaderReceive.apply {

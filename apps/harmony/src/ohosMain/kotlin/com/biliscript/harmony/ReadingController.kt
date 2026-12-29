@@ -172,6 +172,7 @@ internal class ReadingController(
                 val current = flow.state.value
                 if (!current.reading) {
                     analysis?.clear()
+                    archive.refresh()
                     val offer = flow.canTranscribe && flow.subtitleAvailability()?.loginRequired == false
                     state.value = state.value.copy(
                         items = items(),
