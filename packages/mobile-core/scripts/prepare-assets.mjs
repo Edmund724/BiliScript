@@ -37,7 +37,6 @@ async function writeSearchIndex(platform, out) {
   if (search.version !== 1 || !Array.isArray(search.items)) {
     throw new Error("移动端只支持版本 1 的设置索引，请核对共享索引和 Kotlin 解析器。");
   }
-  // Android 由运行时按设备能力筛选。鸿蒙离线样本尚无设置入口。
   const index = platform === "android" ? raw : JSON.stringify(
     platform === "ios" ? iosIndex(search) : { version: search.version, items: [] }
   );
@@ -79,7 +78,6 @@ export async function prepareSettingsAssets(platform, out) {
   await mkdir(out, { recursive: true });
   await writeSearchIndex(platform, out);
   if (platform === "android") {
-    // Android 的关于页由 worker 返回，第三方声明随 worker 打包。
     await copyReadingFont(resolve(out, "reading-font"));
     return;
   }
