@@ -106,7 +106,7 @@ function Invoke-Chat {
         $seed = Start-Sample '--ps chat seed'
         $log = "$reports\chat-seed.log"
         Wait-SampleLog $seed 'Chat' $log
-        $pattern = 'Chat end ok seed first=([\da-f-]+) retry=([\da-f-]+) stopped=1 completed=3 video_messages=4 general_messages=2$'
+        $pattern = 'Chat end ok seed first=([\da-f-]+) retry=([\da-f-]+) stopped=1 completed=4 video_messages=4 general_messages=2 article_messages=2$'
         if ((Get-Content -Raw -LiteralPath $log).Trim() -notmatch $pattern -or $Matches[1] -eq $Matches[2]) {
             throw '对话首块停止、重试或隔离失败，请检查 chat-seed.log。'
         }
@@ -114,7 +114,7 @@ function Invoke-Chat {
         if ($seed.appPid -eq $verify.appPid) { throw '对话恢复回放未取得新进程。' }
         $log = "$reports\chat-verify.log"
         Wait-SampleLog $verify 'Chat' $log
-        if (!(Select-String -Quiet -LiteralPath $log -Pattern 'Chat end ok verify video_messages=4 general_messages=2 isolated=1 deleted=1$')) {
+        if (!(Select-String -Quiet -LiteralPath $log -Pattern 'Chat end ok verify video_messages=4 general_messages=2 article_messages=4 isolated=1 deleted=1$')) {
             throw '对话恢复或删除校验失败，请检查 chat-verify.log。'
         }
         $window = Test-ChatWindow $endpoint
@@ -124,7 +124,7 @@ function Invoke-Chat {
         $raw | Set-Content -LiteralPath "$reports\chat.json"
         $result = $raw | ConvertFrom-Json
         if ($endpoint.ExitCode -or !$result.ok) { throw '对话请求次数、内容或取消验证失败，请检查 chat.json。' }
-        Write-Host '[harmony] 已核对视频和普通对话、引用、切换模型、首块停止、重试、冷启动、删除、旋转及前后台切换。'
+        Write-Host '[harmony] 已核对视频和普通对话、图文附件与追问、引用、切换模型、首块停止、重试、冷启动、删除、旋转及前后台切换。'
         return @{ seed = $seed; verify = $verify; window = $window; endpoint = $result }
     } finally {
         if (!$endpoint.HasExited) {
