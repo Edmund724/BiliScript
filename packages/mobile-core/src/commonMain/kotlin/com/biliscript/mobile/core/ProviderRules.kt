@@ -7,6 +7,18 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
+// 授权版本由宿主随凭据保存。停用后重新启用同一地址，也不能继续使用旧任务的授权。
+internal data class ServiceAuthority(
+    val providerId: String, val baseUrl: String, val presetId: String, val protocol: String,
+    val enabled: Boolean, val requiresKey: Boolean, val revision: String?
+) {
+    fun hasOfficialEndpoint(host: String): Boolean {
+        if (!isValidHttpsBaseUrl(baseUrl, requireLowercaseScheme = true)) return false
+        val authority = baseUrl.removePrefix("https://").substringBefore('/')
+        return authority.all { it.code < 128 } && authority.lowercase().removeSuffix(":443") == host
+    }
+}
+
 internal data class TencentCredentialFields(
     val secretId: String = "",
     val secretKey: String = "",

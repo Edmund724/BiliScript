@@ -12,8 +12,7 @@ private fun String.speechUrl() = speechOrigin.replace(this) { it.value.lowercase
 // worker 决定可复用的账户。原生只接受所选服务官方站点的凭据引用。
 private fun ChatModel.isSpeechSource(preset: String, host: String): Boolean {
     if (!enabled || apiKey.isBlank() || presetId != preset) return false
-    val url = baseUrl.speechUrl()
-    return url == "https://$host" || url.startsWith("https://$host/")
+    return authority.hasOfficialEndpoint(host)
 }
 
 private fun ChatModel.speechProvider() =

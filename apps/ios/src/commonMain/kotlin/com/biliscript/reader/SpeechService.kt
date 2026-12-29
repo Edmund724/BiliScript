@@ -1,7 +1,6 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.core.JsRuntimePort
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -29,7 +28,7 @@ internal class SpeechService(
         }
     }
     private var route: SpeechRoute? = null
-    private var task: Job? = null
+    private var authorize: (() -> Unit)? = null
     private var audio: ByteArray? = null
 
     fun bind(js: JsRuntimePort, sambert: suspend (SambertSpeech) -> ByteArray) {
@@ -51,7 +50,7 @@ internal class SpeechService(
     }
 
     fun request(url: String, method: String, headers: JsonObject): NativeRequest {
-        checkNotNull(task).ensureActive()
+        checkNotNull(authorize).invoke()
         return checkNotNull(route).request(url, method, headers)
     }
 
@@ -103,10 +102,14 @@ internal class SpeechService(
         val chunks = if (draft != null) listOf(text) else prepared.getValue("chunks").jsonArray.map { it.jsonPrimitive.content }
         if (chunks.isEmpty()) throw SpeechFailure("没有可朗读的文字，请重新选择。")
         if (!confirm(SpeechConfirmation(provider.string("name"), target.endpoint, preset.string("quota"), chunks.size))) return
-        for (chunk in chunks) {
-            currentCoroutineContext().ensureActive()
+        val job = currentCoroutineContext().job
+        fun checkCurrent() {
+            job.ensureActive()
             if (!current()) throw SpeechFailure("朗读平台已变更，请重新朗读。")
-            task = currentCoroutineContext().job
+        }
+        for (chunk in chunks) {
+            checkCurrent()
+            authorize = ::checkCurrent
             route = target
             val bytes = try {
                 val error = reader.evaluateWorker(buildJsonObject {
@@ -121,7 +124,7 @@ internal class SpeechService(
                 if (error.isNotEmpty()) throw SpeechFailure(error)
                 checkNotNull(audio)
             } finally {
-                task = null
+                authorize = null
                 route = null
                 audio = null
             }

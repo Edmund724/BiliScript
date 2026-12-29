@@ -25,6 +25,7 @@ class SpeechServiceTest {
         lateinit var service: SpeechService
         val sent = mutableListOf<NativeRequest>()
         val bodies = mutableListOf<String>()
+        var beforeOpen: () -> Unit = {}
         var beforeRead: suspend () -> Unit = {}
         private val open = mutableMapOf<String, ByteArray?>()
         override val idle get() = open.isEmpty()
@@ -41,6 +42,7 @@ class SpeechServiceTest {
             }
             js.function("__httpReserve") { sent.size.toString() }
             js.asyncFunction("__httpOpen") { args ->
+                beforeOpen()
                 val options = (args[1] as String).asObject()
                 check(!options.toString().contains("device-secret"))
                 val url = options.string("url")
@@ -159,6 +161,22 @@ class SpeechServiceTest {
         }
         assertThrows(IllegalStateException::class.java) { task.request(endpoint, "POST", empty) }
         assertTrue(source.sent.isEmpty())
+    }
+
+    @Test fun revokingSpeechAfterConfirmationBlocksThePendingUpload() = runBlocking {
+        val selected = SpeechSnapshot(selected())
+        var current = selected
+        val source = Network()
+        source.beforeOpen = { current = SpeechSnapshot(empty) }
+        val task = SpeechService(selected)
+        source.run(task) { reader ->
+            val result = runCatching {
+                task.play(reader, "朗读", { true }, { selected.matches(current) }) {}
+            }
+            assertTrue(source.sent.isEmpty())
+            assertTrue(result.isFailure)
+            assertFalse(result.exceptionOrNull().toString().contains("device-secret"))
+        }
     }
 
     @Test fun cancellingAnUploadDoesNotStartAudioOrSendTheNextChunk() = runBlocking {

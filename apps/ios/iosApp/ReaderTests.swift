@@ -378,6 +378,16 @@ final class ReaderTests: XCTestCase {
         finishModelEditing()
     }
 
+    // XCTest 会把 typeText 的参数原样写入活动日志。测试只需要一条非空凭据。
+    @MainActor
+    private func fillTestCredential() {
+        reachableAction("model-key").tap()
+        let key = app.keyboards.keys.matching(NSPredicate(format: "label MATCHES '[A-Za-z0-9]'")).firstMatch
+        XCTAssertTrue(key.waitForExistence(timeout: 10))
+        key.tap(withNumberOfTaps: 4, numberOfTouches: 1)
+        finishModelEditing()
+    }
+
     @MainActor
     private func saveProvider() {
         let button = element("provider_save_button")
@@ -408,6 +418,21 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(roundTrip, accounts)
     }
 
+    func testClearingSavedKeyRevokesTheGrantEvenAtTheSameEndpoint() throws {
+        let profile = ModelProfile(endpoint: "https://model.test/v1", name: "chat", key: UUID().uuidString,
+                                   providerId: "demo", revision: UUID().uuidString)
+        let input = ModelInput(position: 0, endpoint: profile.endpoint, name: profile.name, replacementKey: "",
+                               enableCostGuard: false, providerId: "demo", providerName: "demo", presetId: "custom",
+                               wireProtocol: "openai", models: [profile.name], enabled: false,
+                               requiresKey: true, supportsTimestamps: true, removal: profile.model)
+        XCTAssertTrue(input.canClearKey(current: profile.model, transcription: false))
+        let draft = try XCTUnwrap(ModelProfile.draft(input, original: profile, account: .chat))
+        let restored = try XCTUnwrap(ModelProfiles.decode(JSONEncoder().encode(draft))?.items.first)
+        XCTAssertTrue(restored.key.isEmpty)
+        XCTAssertFalse(restored.available)
+        XCTAssertNotEqual(restored.revision, profile.revision)
+    }
+
     @MainActor
     func testModelProfiles() throws {
         #if !targetEnvironment(simulator)
@@ -417,7 +442,7 @@ final class ReaderTests: XCTestCase {
         app.launch()
         func fill(_ name: String) {
             fillProviderField("provider_field_base_url", "https://example.test/v1")
-            fillProviderField("model-key", "fixture")
+            fillTestCredential()
             fillProviderField("provider_custom_model_input", name)
             reachableAction("provider_custom_model_add").tap()
         }
@@ -489,7 +514,7 @@ final class ReaderTests: XCTestCase {
         element("provider_preset_custom_asr").tap()
         fillProviderField("provider_field_base_url", "https://speech.example.test/v1")
         _ = reachableAction("provider_field_asr_model")
-        fillProviderField("model-key", "fixture")
+        fillTestCredential()
         saveProvider()
         _ = element("provider_row_asr_asr-custom")
         app.terminate()

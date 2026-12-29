@@ -116,7 +116,8 @@ private class Call : NSObject(), NSURLSessionDataDelegateProtocol {
 internal class PublicVideo(
     override val link: String? = null, private val listingModels: Boolean = false,
     private val biliSession: BiliRequestSession? = null, private val approvedListUrl: String? = null,
-    private val searchProbe: ChatModel? = null, probe: ChatModel? = null
+    private val searchProbe: ChatModel? = null, probe: ChatModel? = null,
+    private val entry: VideoEntry? = null, private val probeAuthorization: ProbeAuthorization? = null
 ) : AccountAwareSource {
     private var allowAccount: (String) -> Boolean = { false }
     override fun allowBiliSessionWhen(check: (String) -> Boolean) { allowAccount = check }
@@ -168,6 +169,15 @@ internal class PublicVideo(
     override fun permits(previous: ChatModel): Boolean =
         if (previous.forSubtitles) previous === translator else models?.permits(previous) ?: previous.matches(model)
 
+    // 主应用与分享扩展共用模型钥匙串。另一个进程的写入不会触发当前窗口的配置刷新。
+    private fun checkService(service: ChatModel) {
+        if (probeAuthorization != null) return
+        val saved = checkNotNull(entry).models(false).requestModels()
+        val permitted = if (service.forSubtitles) service.matches(subtitlePreferences.translator(saved))
+            else saved?.permits(service) == true
+        check(permitted) { "模型或搜索授权已变更，请重新选择平台。" }
+    }
+
     private val session = NSURLSession.sessionWithConfiguration(
         NSURLSessionConfiguration.ephemeralSessionConfiguration().apply {
             HTTPCookieStorage = null
@@ -213,6 +223,7 @@ internal class PublicVideo(
         require(url.fragment == null && url.absoluteString == address)
         val method = options["method"]?.jsonPrimitive?.content ?: "GET"
         val incoming = options["headers"]?.jsonObject ?: JsonObject(emptyMap())
+        if (probeAuthorization != null) check(probeAuthorization.current()) { "平台设置已变更，请重新打开设置。" }
         searchProbe?.let { probe ->
             require(link == null && biliSession == null && !listingModels)
             return serviceRequest(requireNotNull(probe.searchRequest(address, method, incoming)), method, body)
@@ -227,6 +238,11 @@ internal class PublicVideo(
             val media = method == "GET" && transcription != null &&
                 (host == "api.bilibili.com" || host.endsWith(".hdslb.com"))
             if (!media) {
+                if (probeAuthorization == null) {
+                    check(route.snapshot.matches(checkNotNull(entry).recognitionSnapshot())) {
+                        "语音识别服务已变更，请重新确认后上传。"
+                    }
+                }
                 val target = route.request(address, method, incoming)
                 call.exposeETag = method == "PUT"
                 return serviceRequest(target, method, body)
@@ -235,6 +251,7 @@ internal class PublicVideo(
         if (method == "POST") {
             require(!listingModels && transcription == null)
             val service = generationModel()
+            checkService(service)
             service.search.request(service, address, method, incoming)?.let { return serviceRequest(it, method, body) }
             val headers = service.requestHeaders(ModelRequest.GENERATE, address, method, incoming)
             return serviceRequest(NativeRequest(address, headers), method, body)
@@ -320,12 +337,13 @@ internal class PublicVideo(
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 internal class ModelProbe(
     model: ChatModel, listModels: Boolean, approvedListUrl: String? = null,
-    recognition: RecognitionSnapshot? = null, search: Boolean = false,
+    recognition: RecognitionSnapshot?, search: Boolean, authorization: ProbeAuthorization,
     completion: (List<String>?) -> Unit
 ) {
     private val scope = MainScope()
     private val source = PublicVideo(
-        listingModels = listModels, approvedListUrl = approvedListUrl, searchProbe = model.takeIf { search }, probe = model
+        listingModels = listModels, approvedListUrl = approvedListUrl, searchProbe = model.takeIf { search }, probe = model,
+        probeAuthorization = authorization
     )
 
     init {
