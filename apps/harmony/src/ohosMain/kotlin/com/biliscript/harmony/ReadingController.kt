@@ -15,7 +15,9 @@ import kotlinx.serialization.json.*
 internal data class ReaderPage(
     val clip: PublicVideo, val track: VideoTrack, val index: Int, val marks: Set<Int>,
     val loadOfficialSummary: (suspend () -> OfficialSummary?)? = null,
-    val sourceChapters: List<OverviewChapter> = emptyList()
+    val sourceChapters: List<OverviewChapter> = emptyList(),
+    val searchParts: (suspend (PartSearchRequest) -> List<PartSearchResult>)? = null,
+    val partJump: ReaderJump? = null
 )
 
 internal data class LibraryState(
@@ -155,6 +157,10 @@ internal class ReadingController(
         flow.selectPage(target)
     }
 
+    fun openPartHit(page: ReaderPage, target: PartSearchTarget) = load(allowAutomatic = false, partHit = true) {
+        check(state.value.page?.clip === page.clip && flow.openPartHit(target))
+    }
+
     fun track(id: String) = load(id) {}
 
     fun transcribe() = load(transcribing = true) {
@@ -173,6 +179,7 @@ internal class ReadingController(
         requested: String? = null,
         transcribing: Boolean = false,
         allowAutomatic: Boolean = true,
+        partHit: Boolean = false,
         begin: suspend () -> Unit
     ) {
         scope.launch {
@@ -228,7 +235,9 @@ internal class ReadingController(
                             }
                         }.await()
                     },
-                    sourceChapters = video.chapters
+                    sourceChapters = video.chapters,
+                    searchParts = if (!video.offline && video.bvid.startsWith("BV")) session::searchParts else null,
+                    partJump = if (partHit) ReaderJump(index) else null
                 )
                 analysis?.open(page, allowAutomatic)
                 state.value = state.value.copy(

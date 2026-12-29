@@ -62,7 +62,8 @@ const pages = ["双语样本", "第二集", "无字幕", "请求失败"].map((pa
 }));
 const responses = {
   "/x/web-interface/view": { code: 0, data: {
-    aid: sampleAid, bvid: sampleBvid, title: "AI 与幻觉的讨论", owner: { name: "BiliScript" }, pages
+    aid: sampleAid, bvid: sampleBvid, title: "AI 与幻觉的讨论", owner: { name: "BiliScript" },
+    duration: sampleDuration * pages.length, pages
   } },
   "/x/web-interface/nav": { code: 0, data: { wbi_img: {
     img_url: "https://i0.hdslb.com/bfs/wbi/" + "a".repeat(32) + ".png",

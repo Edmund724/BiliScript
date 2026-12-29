@@ -103,10 +103,12 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 
 在字幕栏切换原文和译文，在字幕菜单选择目标语言或「视频概览」。[译文与概览](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyAnalysis.kt)按分 P、字幕轨和字幕内容核对缓存，译文还核对目标语言、模型和服务地址。刷新中断时保留旧概览。点击章节定位字幕，点击推荐问题填入当前对话草稿。自动概览默认关闭，从系统分享打开、离线恢复或没有字幕时跳过。
 
+多 P 投稿和合集可从字幕搜索栏检索原句，点结果切到目标集并滚动到对应时间。搜索可中止，无字幕、受限或请求失败的分 P 单独标明。视频对话调用 `search_part_subtitles` 时匿名请求目录和字幕。
+
 [视频和普通对话](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyChat.kt)随阅读控制器保留。切页、返回首页和调整窗口时保留在途请求和草稿。重启时从 ArkData 恢复保存的消息，草稿仅保存在内存中。
 
 - `--ps analysis verify` 通过 [19281 回环端点](replay/analysis-server.mjs)验证费用确认、翻译缓存、停止和重试、章节定位、切轨及字幕修订。回放核对评论开关对模型输入的影响，检查评论请求不带模型或账号凭据，拦截无字幕、离线与分享打开期间的自动外发请求。
-- `--ps chat seed` 和 `--ps chat verify` 通过 [19282 回环端点](replay/chat-server.mjs)核对请求标识、完成次数、删除和重启恢复。`--ps reader chat` 在独立书架预填问题和草稿，[窗口回放](replay/chat-ui.ps1)从首块开始检查切页、旋转、599 与 601 vp 窗口、前后台、停止和重试。
+- `--ps chat seed` 和 `--ps chat verify` 通过 [19282 回环端点](replay/chat-server.mjs)核对请求标识、完成次数、删除和重启恢复。视频追问按标题筛选第二集，核对匿名请求、原句、时间链接和不可信内容标记。`--ps reader chat` 在独立书架预填问题和草稿，[窗口回放](replay/chat-ui.ps1)从首块开始检查切页、旋转、599 与 601 vp 窗口、前后台、停止和重试。
 
 ### 系统分享、字幕导出与金句卡
 

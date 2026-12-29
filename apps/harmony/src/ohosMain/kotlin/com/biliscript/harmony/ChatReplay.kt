@@ -13,7 +13,8 @@ private const val CHAT_ENDPOINT = "http://127.0.0.1:19282"
 internal val chatReplayRoutes = mapOf(
     CHAT_ORIGIN to CHAT_ENDPOINT,
     "https://b23.tv/" to "$CHAT_ENDPOINT/short/",
-    "https://api.bilibili.com/" to "$CHAT_ENDPOINT/"
+    "https://api.bilibili.com/" to "$CHAT_ENDPOINT/",
+    "https://aisubtitle.hdslb.com/" to "$CHAT_ENDPOINT/"
 )
 
 internal fun seedHarmonyChatModel(store: HarmonyModelStore) {

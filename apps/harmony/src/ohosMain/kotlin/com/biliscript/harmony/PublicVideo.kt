@@ -38,7 +38,8 @@ internal class PublicVideo(
     val duration: Double = 0.0,
     val description: String = "",
     val authorMid: String? = null,
-    val chapters: List<OverviewChapter> = emptyList()
+    val chapters: List<OverviewChapter> = emptyList(),
+    val seasonId: String? = null
 ) : ReadingClip {
     val bvid = clipKey.substringAfter('|').substringBefore('|')
     val cid = clipKey.substringAfterLast('|')
@@ -128,6 +129,7 @@ private fun JsonObject.video(transcript: JsonObject? = null): PublicVideo {
         duration = optFiniteDouble("duration") ?: 0.0,
         description = optRawString("description").orEmpty(),
         authorMid = optNonBlankString("authorMid"),
+        seasonId = optNonBlankString("seasonId"),
         chapters = (this["chapters"] as? JsonArray).orEmpty().map { decodeOverviewChapter(it.jsonObject) }
     )
 }
@@ -235,6 +237,7 @@ internal class PublicReadingSession(
     private var resolved: ReadingInput.Video? = null
     private var input = ""
     private var output: String? = null
+    private var partSearchStop: CompletableDeferred<Boolean>? = null
 
     private suspend fun install(runtime: JsvmRuntime, recognition: HarmonyTranscription? = null) {
         runtime.bindClock()
@@ -242,7 +245,12 @@ internal class PublicReadingSession(
         runtime.function("__winterUrl") { args -> webParts(args[0] as String, args[1] as String) }
         runtime.function("__winterInput") { input }
         runtime.function("__winterResolve") { output = it.single() as String }
-        if (recognition == null) http.install(runtime) else recognition.install(runtime, storage)
+        if (recognition == null) {
+            http.install(runtime)
+            runtime.asyncFunction("__matchPartSubtitles") { matchPartSubtitles(it.single() as String) }
+            runtime.asyncFunction("__partSearchWaitStop") { checkNotNull(partSearchStop).await() }
+            runtime.function("__partSearchComplete") { partSearchStop?.complete(false) }
+        } else recognition.install(runtime, storage)
         runtime.function("__winterUuid") { Uuid.random().toString() }
         runtime.function("__winterEncode") { (it.single() as String).encodeToByteArray() }
         runtime.function("__winterDecode") {
@@ -255,7 +263,10 @@ internal class PublicReadingSession(
         runtime.evaluate(workerSource ?: readResourceBytes("biliscript-core.js").decodeToString(), "biliscript-core.js")
     }
 
-    private suspend fun run(payload: String, command: String): String = evaluation.withLock {
+    private suspend fun run(
+        payload: String, command: String, searchStop: CompletableDeferred<Boolean>? = null
+    ): String = evaluation.withLock {
+        if (searchStop?.isCompleted == true) throw CancellationException("已取消字幕检索")
         check(!closed)
         val runtime = js ?: vm.session().also {
             try {
@@ -267,6 +278,7 @@ internal class PublicReadingSession(
                 throw failure
             }
         }
+        partSearchStop = searchStop
         input = payload
         output = null
         try {
@@ -280,6 +292,7 @@ internal class PublicReadingSession(
             storage.assertIdle()
             checkNotNull(output)
         } finally {
+            partSearchStop = null
             input = ""
             output = null
         }
@@ -308,7 +321,7 @@ internal class PublicReadingSession(
                 clipKey, pages, offline, title:clip.title, author:clip.author, url:clip.url, cover:clip.coverUrl,
                 uploadDate:clip.uploadDate || "", aid:clip.aid, authorMid:clip.authorMid, chapters:clip.chapters,
                 duration:clip.videoDuration, description:clip.description, timestampsReliable:clip.timestampsReliable,
-                page:clip.pageIndex, options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
+                seasonId:clip.seasonId, page:clip.pageIndex, options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
                 body:clip.subtitleBody, state:clip.subtitleFetchState, reason:clip.noSubtitleReason,
                 eligible:asrEligible && !offline && clip.subtitleFetchState === "empty" && !clip.subtitleBody.length
             });
@@ -393,6 +406,33 @@ internal class PublicReadingSession(
         val result = run(clip.clipKey, "return JSON.stringify(await reader.loadOfficialSummary(input));")
         biliSession?.checkActive()
         return decodeOfficialSummary(result)
+    }
+
+    suspend fun searchParts(request: PartSearchRequest): List<PartSearchResult> {
+        // 宿主取消时先中止网络，让 JSVM 处理完 Promise 后再复用阅读会话。
+        val stop = CompletableDeferred<Boolean>()
+        try {
+            return scope.async {
+                runCatching {
+                    biliSession?.checkActive()
+                    val payload = buildJsonArray { add(clipKey); add(Json.parseToJsonElement(request.json())) }
+                    val result = run(payload.toString(), """
+                        const [clipKey, request] = JSON.parse(input);
+                        const controller = new AbortController();
+                        __partSearchWaitStop().then(stop => { if (stop) controller.abort(); });
+                        try {
+                            return JSON.stringify(await reader.searchParts(clipKey, request, controller.signal));
+                        } finally {
+                            __partSearchComplete();
+                        }
+                    """, stop)
+                    biliSession?.checkActive()
+                    parsePartSearchResults(result)
+                }
+            }.await().getOrThrow()
+        } finally {
+            stop.complete(true)
+        }
     }
 
     suspend fun loadTrack(id: String): VideoTrack {

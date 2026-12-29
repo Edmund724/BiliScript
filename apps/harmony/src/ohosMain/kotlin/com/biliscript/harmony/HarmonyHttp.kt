@@ -2,6 +2,7 @@ package com.biliscript.harmony
 
 import com.biliscript.mobile.core.BILI_API_ORIGIN
 import com.biliscript.mobile.core.BILI_LIBRARY_READ_PATHS
+import com.biliscript.mobile.core.BILI_NAV_PATH
 import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.core.isBiliAllowedReadUrl
 import com.biliscript.mobile.core.parseBiliEncodedQueryParams
@@ -20,19 +21,33 @@ private val articlePaths = commentPaths + setOf(
     "/x/polymer/web-dynamic/v1/opus/detail", "/x/polymer/web-dynamic/v1/detail"
 )
 private const val officialSummaryPath = "/x/web-interface/view/conclusion/get"
-private val publicContentPaths = articlePaths + officialSummaryPath
+private const val seasonPath = "/x/polymer/web-space/seasons_archives_list"
+private val publicContentPaths = articlePaths + officialSummaryPath + seasonPath
+private val subtitlePaths = setOf(
+    "/x/web-interface/view", "/x/player/wbi/v2", "/x/player/v2", "/x/v2/dm/view"
+)
 
-internal enum class GenerationReads(val paths: Set<String>) {
-    NONE(emptySet()), COMMENTS(commentPaths), CHAT_LINKS(articlePaths)
+private fun isSubtitleBodyUrl(url: String) =
+    url.startsWith("https://aisubtitle.hdslb.com/bfs/") && url.none { it <= ' ' || it == '\\' || it == '#' }
+
+internal enum class GenerationReads(private val paths: Set<String>) {
+    NONE(emptySet()), COMMENTS(commentPaths), CHAT_LINKS(articlePaths),
+    VIDEO_CHAT(articlePaths + subtitlePaths + seasonPath + BILI_NAV_PATH);
+
+    fun allows(url: String, method: String, short: Boolean): Boolean {
+        if (method != "GET") return false
+        if (short) return (this == CHAT_LINKS || this == VIDEO_CHAT) && isShortLinkUrl(url)
+        if (this == VIDEO_CHAT && isSubtitleBodyUrl(url)) return true
+        return isBiliAllowedReadUrl(url, method, paths) && url.substringBefore('?').removePrefix(BILI_API_ORIGIN) in paths
+    }
 }
 
 internal fun isShortLinkUrl(url: String): Boolean =
     (url.startsWith("https://b23.tv/") || url.startsWith("https://bili2233.cn/")) &&
         url.none { it <= ' ' || it == '\\' || it == '#' }
 
-internal val readingPaths = publicContentPaths + setOf(
-    "/x/web-interface/view", "/x/tag/archive/tags", "/x/player/wbi/v2", "/x/player/v2",
-    "/x/v2/dm/view", "/pgc/view/web/season", "/pugv/view/web/season"
+internal val readingPaths = publicContentPaths + subtitlePaths + setOf(
+    "/x/tag/archive/tags", "/pgc/view/web/season", "/pugv/view/web/season"
 )
 
 internal val biliReadAndLibraryPaths = readingPaths + BILI_LIBRARY_READ_PATHS
@@ -120,7 +135,7 @@ internal class HarmonyHttp(
             if (short) {
                 require(isShortLinkUrl(url))
             } else {
-                require(isBiliAllowedReadUrl(url, method, allowedPaths) || url.startsWith("https://aisubtitle.hdslb.com/bfs/"))
+                require(isBiliAllowedReadUrl(url, method, allowedPaths) || isSubtitleBodyUrl(url))
             }
             val anonymous = short || url.substringBefore('?').removePrefix(BILI_API_ORIGIN) in publicContentPaths
             val activeSession = if (anonymous) null else biliSession
