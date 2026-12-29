@@ -16,7 +16,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +33,7 @@ import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSegmentedListItem
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
+import com.biliscript.mobile.theme.MaterialReadOnlyListItem
 import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.biliCanvasMist
 import com.biliscript.mobile.theme.biliVerticalScroll
@@ -111,7 +111,7 @@ internal fun OnboardingContent(
                 }
                 val accountIcon: @Composable () -> Unit = { Icon(ReaderIcons.person, null) }
                 if (loggedIn) {
-                    SegmentedListItem(
+                    MaterialReadOnlyListItem(
                         shapes = ListItemDefaults.segmentedShapes(1, 2),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = colors.card,
