@@ -1464,6 +1464,20 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     expect(host.sendMessage).not.toHaveBeenCalledWith({ type: "get-asr-runtime-config" });
   });
 
+  it("短链指向侧栏本轮已处理的动态时不重复取文，仍读取另一篇专栏", async () => {
+    const { session, message, modelRequests, urls } = await linkedTurn({
+      shortTarget: "https://www.bilibili.com/opus/1123456789012345678?share=1"
+    });
+    await session.send({
+      ...message, prompt: "总结专栏", excludedBiliArticles: ["opus:1123456789012345678"],
+      biliVideos: [...message.biliVideos, "https://www.bilibili.com/read/cv123"]
+    });
+    expect(urls).toContain(message.biliVideos[0]);
+    expect(urls.join(" ")).not.toContain("/opus/detail");
+    expect(modelRequests[0]).toContain("旧专栏的文章");
+    expect(modelRequests[0]).not.toContain("1123456789012345678");
+  });
+
   it("短链跳到错误图文路径时不把查询参数当作视频", async () => {
     const { session, message, urls, host } = await linkedTurn({
       shortTarget: "https://www.bilibili.com/opus/123abc?bvid=BV1tQCjz9EE8"

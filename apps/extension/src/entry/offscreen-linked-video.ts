@@ -20,6 +20,7 @@ import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { buildSubtitleSourceKey, isAsrVariantSourceKey } from "@biliscript/core/subtitle/source-key";
 import { normalizeSubtitleTracks } from "@biliscript/core/subtitle/track-selection-core";
 import { hasHostPermissionFromOffscreen } from "../core/host-permissions.js";
+import { articleKey } from "../general/page-source.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { defaultSubtitleIdbStore } from "../subtitle/idb-store.js";
 
@@ -113,6 +114,7 @@ async function readLinkedSubtitles(
 
 export async function prepareLinkedBiliVideos(args: {
   inputs: readonly string[];
+  excludedBiliArticles: readonly string[] | undefined;
   context: AiContext | undefined;
   signal: AbortSignal;
   onNotice: (text: string) => void;
@@ -125,7 +127,7 @@ export async function prepareLinkedBiliVideos(args: {
     ...options, signal: options?.signal ? AbortSignal.any([options.signal, signal]) : signal
   });
   const seen = new Set<string>();
-  const articles = new Set<string>();
+  const articles = new Set(args.excludedBiliArticles);
   const videos = new Map<string, LinkedVideo>();
   const sections: string[] = [];
   const maxChars = Math.floor((TRANSCRIPT_RANGE_MAX_CHARS * 4) / inputs.length);
@@ -137,13 +139,16 @@ export async function prepareLinkedBiliVideos(args: {
       const resolved = await resolveLink(input, signal);
       const article = parseBiliArticleTarget(resolved);
       if (article) {
-        const key = article.kind + ":" + article.id;
+        const key = articleKey(article);
         if (articles.has(key)) continue;
         articles.add(key);
         onNotice("正在读取 B 站图文和评论…");
         failure = "未能读取 B 站图文，请检查原文是否可访问后重试。";
         const result = await fetchBiliArticle(transport, article, { signal });
         signal.throwIfAborted();
+        const resolvedKey = articleKey(result);
+        if (resolvedKey !== key && articles.has(resolvedKey)) continue;
+        articles.add(resolvedKey);
         sections.push(formatBiliArticleForPrompt(result));
         continue;
       }
