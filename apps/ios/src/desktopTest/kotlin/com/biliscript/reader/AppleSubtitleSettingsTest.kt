@@ -11,6 +11,7 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.*
 import com.biliscript.mobile.core.JsRuntimePort
+import com.biliscript.mobile.reader.TranslationArchive
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors

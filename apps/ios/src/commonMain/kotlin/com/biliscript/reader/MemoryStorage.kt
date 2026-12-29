@@ -1,14 +1,9 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.core.JsRuntimePort
+import com.biliscript.mobile.reader.GeneralChatArchive
+import com.biliscript.mobile.reader.TranscriptionChunks
 import kotlinx.serialization.json.*
-
-// 只有正在处理的分 P 能写入可恢复的转写分片。
-interface TranscriptionChunks {
-    fun readChunks(clip: String): List<String>
-    fun saveChunk(clip: String, key: String, data: String)
-    fun removeChunk(key: String)
-}
 
 internal class MemoryStorage(private val chat: GeneralChatArchive? = null) {
     private var chunks: TranscriptionChunks? = null

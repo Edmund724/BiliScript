@@ -9,11 +9,11 @@
 - **`packages/reader`（`@biliscript/reader`）**：跨端阅读器视图组件、Markdown 与富媒体渲染器（KaTeX MathML、Mermaid、SVG 清洗、原生微件渲染）、交互原语及桌面扩展共享样式。仅通过细粒度子路径（`./ui/*`、`./views/*`、`./chat/*`、`./notes/*`、`./subtitle/*`、`./state/*`、`./shared/*`、`./styles/*`）暴露模块，不设顶层 `"."` 入口，不承载独立整页 DOM 挂载层或宿主壳契约。
 - **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动，Gradle 工程与原生源码位于 `native/`，`scripts/` 调用 [`packages/mobile-core`](../../packages/mobile-core/) 生成 QuickJS 核心包 `assets/biliscript-core.js` 与局部富媒体沙箱 `assets/rich-media/`。
 - [`packages/mobile-core`](../../packages/mobile-core/) 保存移动端非界面核心，无 `package.json` 与独立 Gradle 工程。`src/core-worker/` 与 `src/rich-media/` 承载 TypeScript worker 与富媒体沙箱源码。桌面、iOS 和鸿蒙用 `buildReplayWorker` 生成回放 worker。Android、iOS 和鸿蒙用 `prepareSettingsAssets` 按各自入口准备索引和资源。依赖与版本检查由各宿主构建及分发流程执行。
-- 各宿主通过 Gradle 源集编译 `mobile-core/src/commonMain/kotlin`。个人库、历史页、弹幕分组和富媒体 JSON 只依赖纯数据模型与 Kotlin 序列化库。界面负责状态记忆、标签、颜色和字号转换。Android 仪器测试、iOS 原生测试、JVM 和鸿蒙样本共用 [协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)。CPF 的序列化库与编译插件只在鸿蒙工程解析。
+- 各宿主通过 Gradle 源集编译 `mobile-core/src/commonMain/kotlin`。个人库、历史页、弹幕分组和富媒体 JSON 只依赖纯数据模型与 Kotlin 序列化库；`mobile/reader/` 同时公开 `VideoArchive` 跨端契约（`ReadingArchive`、`TranslationArchive`、`TranscriptionChunks`、`GeneralChatArchive`、`VideoConversationArchive` 与 `LibraryItem`）、共享阅读流程 `ReadingFlow`、`TranslationCacheStore` 与纯 Kotlin `Sha256`。界面负责状态记忆、标签、颜色和字号转换。Android 仪器测试、iOS 原生测试、JVM 和鸿蒙样本共用 [协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，iOS、桌面预览和鸿蒙共用 [阅读流程回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/ReadingFlowReplay.kt)。CPF 的序列化库与编译插件只在鸿蒙工程解析。
 - [`packages/mobile-ui`](../../packages/mobile-ui/) 保存共享 Compose 源码。每个宿主从自己的 Gradle 工程引入 `commonMain`，按目标添加 `materialMain`、`richMediaMain` 或 `sampleMain`。插件、编译器和原生依赖在各宿主内解析。
 - [`apps/ios`](../../apps/ios/) 用 SwiftUI 和 UIKit 承载 `ComposeUIViewController`。主应用和分享扩展使用共享组件，通过 QuickJS 调用与 Android 同源的 TypeScript worker。Windows 的 JVM 回归与 Apple 目标共用离线测试数据和流式回放。
 - [`apps/mobile-preview`](../../apps/mobile-preview/) 提供独立的 JVM 预览和回放测试。它与 iOS 的桌面目标共用 Compose 界面、QuickJS、阅读器协调器和离线数据，单独解析当前桌面平台的依赖。
-- [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载离线阅读器。界面展示构建时生成的双语样本。[JSVM 适配器](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/JsvmRuntime.kt)实现 `JsRuntimePort`，在后台线程为视频和普通对话各建一个环境。它与 JVM QuickJS 共用[会话回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/EngineReplay.kt)、worker 入口和离线应答。界面与引擎分开验收。CPF 编译器与依赖仅在鸿蒙工程解析。
+- [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载离线阅读器。界面展示构建时生成的双语样本。[JSVM 适配器](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/JsvmRuntime.kt)实现 `JsRuntimePort`，在后台线程为视频和普通对话各建一个环境。它与 JVM QuickJS 共用[会话回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/EngineReplay.kt)、worker 入口和离线应答，并导出 `ReplayReadingFlow` 复跑共享阅读流程。界面与引擎分开验收。CPF 编译器与依赖仅在鸿蒙工程解析。
 - **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core` 与 `@biliscript/reader`，原生依赖统一由 Gradle 管理。
 
 ## 阅读器源码分工
@@ -39,7 +39,7 @@
 ## iOS 运行时边界
 
 - [构建脚本](../../apps/ios/build.gradle)按目标生成静态 `BiliScriptKit`。Xcode 主应用与分享扩展都包含 [prepare.mjs](../../apps/ios/prepare.mjs) 生成的 worker、离线样本、设置索引与局部图表脚本，并复制公式字体。部署版本由 [Deployment.xcconfig](../../apps/ios/iosApp/Deployment.xcconfig) 统一提供。
-- `VideoFlow` 协调公开视频、字幕、转写、直接分享和阅读。`AppleChatSession` 管理普通对话。每个会话在自己的线程串行访问 QuickJS。网络、音频、朗读、钥匙串和 SQLite 通过宿主连接。共用 `@biliscript/core` 中的字幕处理、模型协议与转写调度。
+- `VideoFlow` 复用共享 `ReadingFlow`、`TranslationCacheStore` 与 `VideoArchive` 契约协调公开视频、字幕、分 P 切换、转写、直接分享和阅读。`AppleChatSession` 管理普通对话。每个会话在自己的线程串行访问 QuickJS。窗口、系统分享、网络、音频、朗读、钥匙串和 SQLite 留在宿主连接。共用 `@biliscript/core` 中的字幕处理、模型协议与转写调度。
 - `CoreReader` 和宿主绑定使用 [JsRuntimePort](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/core/JsRuntimePort.kt)。JVM 和 Apple 复用 [QuickJS 适配器](../../apps/ios/src/commonMain/kotlin/com/biliscript/reader/QuickJsRuntime.kt)。宿主传 `ByteArray`，JS 传 `Uint8Array`，跨堆只复制视图内的字节。同步函数直接返回，异步函数在会话线程恢复并完成 Promise。脚本加载成功后才复用引擎，加载失败立即关闭。执行失败将异常交回当前调用。
 - 计时器由 worker 排序，会话只为当前调度编号唤醒一次。停止任务通过 `__aiWaitStop` 通知 worker 取消请求。同一块内的译文在交付进度前检查停止状态。关闭会话先停止任务，等待本次执行退出，再在会话线程取消计时器并释放引擎。
 - `sampleMain` 中的 `BilingualReader` 组合共享的工作区、顶栏、检索和字幕列表。iOS 正式阅读与离线样本都使用它。在线能力由宿主传入，离线回放只使用合成字幕与预置应答。鸿蒙样本向伴读区域传入选段摘录。
@@ -81,7 +81,7 @@
 在此之上，各端宿主按自身边界持有独立交互契约：
 
 - **Android `ReaderHost`**：原生宿主门面，协调 QuickJS 核心与 Kotlin 原生模块，承接设置读写、任务提交与取消、状态快照分发、导出及前台保活；命令与事件类型由 `packages/mobile-core/src/core-worker/host-contracts.ts` 声明。
-- iOS 的 `VideoEntry` 提供入口、模型凭据和音频能力。主应用另传 `VideoArchive` 接入阅读记录、转写分片与普通对话资产。分享扩展不接入书架。
+- iOS 的 `VideoEntry` 提供入口、模型凭据和音频能力。主应用另传共享 `VideoArchive` 契约的宿主实现接入阅读记录、译文缓存、转写分片与普通对话资产。分享扩展不接入书架。
 - **桌面扩展 `PlayerBridge` 与 `RuntimeCapabilities`**：位于 `apps/extension/src/shared/`，分别封装网页 `<video>` 跳播、倍速、截帧与切集控制，以及 Chromium / Firefox / 原生侧边栏的能力门控快照。
 
 ## 权衡与否决方案

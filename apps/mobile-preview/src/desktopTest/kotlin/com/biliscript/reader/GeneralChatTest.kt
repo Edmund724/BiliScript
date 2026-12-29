@@ -7,6 +7,7 @@ import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.ReaderThemeMode
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.ChatImageAttachment
+import com.biliscript.mobile.reader.GeneralChatArchive
 import java.io.File
 import kotlin.io.encoding.Base64
 import com.biliscript.mobile.chat.ChatQuoteAttachment

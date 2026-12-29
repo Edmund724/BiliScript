@@ -1,28 +1,13 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.VideoConversation
+import com.biliscript.mobile.reader.VideoConversationArchive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
-
-class VideoConversation(
-    val clip: String,
-    val track: String,
-    val preview: String,
-    val updated: Double,
-    val messageCount: Int,
-    val matchedQuery: String? = null
-) {
-    val id: String get() = "video:${clip.length}:$clip:$track"
-}
-
-// 只在主应用提供。null 表示读取失败，空列表表示没有视频对话。
-interface VideoConversationArchive : ReadingArchive {
-    fun listVideoConversations(): List<VideoConversation>?
-    fun deleteVideoConversation(clip: String, track: String): Boolean
-}
 
 // 只向搜索 worker 提供问题、追加提问与最终回答。附件、引用和工具结果不参与检索。
 @Serializable

@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.VideoArchive
 import kotlinx.coroutines.*
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)

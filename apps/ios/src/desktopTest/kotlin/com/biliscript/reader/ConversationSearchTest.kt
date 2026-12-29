@@ -9,6 +9,8 @@ import com.biliscript.mobile.chat.GeneralChatWorkspace
 import com.biliscript.mobile.chat.LocalVideoHistory
 import com.biliscript.mobile.chat.rememberConversationDrawerState
 import com.biliscript.mobile.chat.rememberConversationSearch
+import com.biliscript.mobile.reader.VideoConversation
+import com.biliscript.mobile.reader.VideoConversationArchive
 import com.biliscript.mobile.sample.SampleTheme
 import java.util.concurrent.Executors
 import kotlinx.coroutines.*

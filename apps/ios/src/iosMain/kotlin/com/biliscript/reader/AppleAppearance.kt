@@ -2,6 +2,7 @@ package com.biliscript.reader
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import com.biliscript.mobile.reader.VideoArchive
 import com.biliscript.mobile.settings.*
 import com.biliscript.mobile.theme.ReaderPalette
 import com.biliscript.mobile.theme.ReaderThemeMode

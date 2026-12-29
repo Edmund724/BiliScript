@@ -3,6 +3,7 @@ package com.biliscript.reader
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.biliscript.mobile.chat.ChatQuoteAttachment
+import com.biliscript.mobile.reader.ReadingArchive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.jsonObject

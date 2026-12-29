@@ -4,7 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.biliscript.mobile.reader.GeneralChatArchive
 import com.biliscript.mobile.reader.OverviewChapter
+import com.biliscript.mobile.reader.TranscriptionChunks
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.ChatTextAttachment

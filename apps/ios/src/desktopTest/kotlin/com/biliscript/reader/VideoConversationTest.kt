@@ -2,6 +2,8 @@ package com.biliscript.reader
 
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.ChatTextAttachment
+import com.biliscript.mobile.reader.VideoConversation
+import com.biliscript.mobile.reader.VideoConversationArchive
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope

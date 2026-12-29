@@ -4,6 +4,7 @@ package com.biliscript.reader
 
 import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.chat.ChatQuoteAttachment
+import com.biliscript.mobile.reader.TranscriptionChunks
 import java.security.MessageDigest
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonObject

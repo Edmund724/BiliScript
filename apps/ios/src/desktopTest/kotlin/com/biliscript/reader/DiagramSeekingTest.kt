@@ -2,6 +2,7 @@ package com.biliscript.reader
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.biliscript.mobile.reader.ReadingArchive
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking

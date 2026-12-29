@@ -2,6 +2,8 @@
 
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.LibraryItem
+import com.biliscript.mobile.reader.VideoArchive
 import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -44,24 +46,6 @@ interface VideoEntry {
     fun audioSource(): AudioSource
     fun normalizeLink(text: String): String?
     fun finishShare()
-}
-
-class LibraryItem(
-    val clip: String, val title: String, val author: String, val url: String,
-    val recent: Boolean, val favorite: Boolean, val preview: String,
-    val conversationTrack: String?, val updated: Double, val hasOverview: Boolean, val coverUrl: String
-)
-
-interface VideoArchive : ReadingArchive, TranslationArchive, TranscriptionChunks, GeneralChatArchive {
-    fun prepareChatTranscription(clip: String, title: String, author: String, url: String, coverUrl: String): Boolean
-    fun readTranscription(clip: String): String?
-    fun cacheTranscription(clip: String, data: String)
-    val videos: List<LibraryItem>
-    val error: String?
-    fun refresh()
-    fun toggleFavorite(clip: String)
-    fun hideRecent(clip: String)
-    fun deleteVideo(clip: String)
 }
 
 fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: String?): UIViewController =

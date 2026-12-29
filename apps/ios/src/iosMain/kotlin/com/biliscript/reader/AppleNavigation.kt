@@ -5,6 +5,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.backhandler.BackHandler
 import com.biliscript.mobile.navigation.MainTab
+import com.biliscript.mobile.reader.VideoArchive
 import com.biliscript.mobile.settings.VideoOpenMode
 
 internal val LocalApplePageActive = compositionLocalOf { true }

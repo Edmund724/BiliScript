@@ -2,58 +2,43 @@ package com.biliscript.reader
 
 import androidx.compose.runtime.*
 import com.biliscript.mobile.reader.HighlightItem
+import com.biliscript.mobile.reader.ReadingArchive
+import com.biliscript.mobile.reader.TrackPositionTracker
 import com.biliscript.mobile.reader.indexSubtitleHighlights
 import com.biliscript.mobile.reader.toggleSubtitleHighlights
 import kotlin.time.Clock
 import kotlinx.serialization.json.*
 
-// 由宿主区分可清理的最近阅读记录和长期保存的用户数据。
-interface ReadingArchive {
-    fun visit(clip: String, title: String, author: String, url: String, coverUrl: String): String?
-    fun select(clip: String, track: String, seconds: Double)
-    fun read(clip: String, track: String): String?
-    fun readOverview(clip: String, track: String, revision: String): String?
-    fun cacheOverview(clip: String, track: String, revision: String, data: String): Boolean
-    fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean): Boolean
-}
-
 internal class ReadingState(
-    private val archive: ReadingArchive, private val video: Video, requestedTrack: String? = null
+    private val archive: ReadingArchive,
+    private val video: Video,
+    requestedTrack: String? = null,
+    private val tracker: TrackPositionTracker = TrackPositionTracker(
+        archive = archive,
+        clipKey = video.clipKey,
+        title = video.title,
+        author = video.author,
+        url = video.url,
+        coverUrl = video.coverUrl,
+        requestedTrack = requestedTrack
+    )
 ) {
     private val clip = video.clipKey
 
-    fun recordVisit() = archive.visit(clip, video.title, video.author, video.url, video.coverUrl)
+    fun recordVisit() = tracker.recordVisit()
 
-    // 重访保留当前选区，只在新建会话时恢复各轨历史进度。
-    private val positions = recordVisit()
-        ?.let { data ->
-            runCatching {
-                Json.parseToJsonElement(data).jsonArray.associate {
-                    it.jsonObject.string("track") to it.jsonObject.getValue("seconds").jsonPrimitive.double
-                }
-            }.getOrNull()
-        }
-        .orEmpty().toMutableMap()
-    val opensConversation = requestedTrack != null
-    val preferred = requestedTrack ?: positions.keys.firstOrNull()
+    val opensConversation get() = tracker.opensConversation
+    val preferred get() = tracker.preferredTrack
     private val sessions = mutableMapOf<String, TrackNotes>()
 
-    fun selected(track: Transcript): Int {
-        val time = positions[track.code] ?: return 0
-        return track.indexAt(time)
-    }
+    fun selected(track: Transcript): Int =
+        tracker.selectedIndex(track.code, track.cues.map(Cue::from))
 
-    fun activate(track: Transcript) {
-        // 切轨只更新最近使用顺序，缺段时保留原始进度。
-        val time = positions[track.code] ?: track.cues.firstOrNull()?.from ?: return
-        archive.select(clip, track.code, time)
-    }
+    fun activate(track: Transcript) =
+        tracker.activate(track.code, track.cues.map(Cue::from))
 
-    fun select(track: Transcript, index: Int) {
-        val time = track.cues.getOrNull(index)?.from ?: return
-        positions[track.code] = time
-        archive.select(clip, track.code, time)
-    }
+    fun select(track: Transcript, index: Int) =
+        tracker.select(track.code, track.cues.map(Cue::from), index)
 
     fun forgetConversation(track: String) {
         sessions.remove(track)
