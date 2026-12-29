@@ -65,7 +65,7 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 ### 阅读与恢复
 
 1. `--ps reader fixture` 使用独立的 `reader-replay.db`，清空该样本库的阅读记录，预填双语样本的 BV 号与检索词 AI。阅读与正式入口共用 JSVM、请求路径校验、`ReadingFlow` 和 ArkData。固定响应替代网络，第一集按登录提示回落匿名字幕接口，第二集直接返回字幕，第三集无字幕，第四集请求失败。输入 `https://www.bilibili.com/bangumi/play/ep1` 可检查试看提示。
-2. 在同一进程通过 `aa start` 传 `--ps orientation landscape` 或 `--ps orientation portrait` 切换方向。横屏时传 `--pi readerWidth 599`、`600`、`601` 调整测试容器，传 `0` 恢复可用宽度。窗口尺寸写入 `Reader vp=` 日志。正式入口不响应这些参数。
+2. 在同一进程通过 `aa start` 传 `--ps orientation landscape` 或 `--ps orientation portrait` 切换方向。横屏时验收脚本从布局树测量 Compose 容器与内容的宽度差，传入 `--pi readerInset <像素差>` 和 `--pi readerWidth <目标宽度>`，分别检查 599、600、601 vp 的栏数、检索位置和草稿。传 `--pi readerWidth 0` 恢复窗口宽度。容器尺寸写入 `reader-vp.log`，内容像素宽度及换算结果见 `summary.json` 的 `reading.widths`。正式入口不响应这些参数。
 3. 冷启动 `--ps reader restore`，点击书架中的第一集，核对英文第二段与高亮。此模式复用测试库和固定响应，输入框预填试看链接。设备报告保留字幕检索、摘录和书架截图。容器边界与模拟器旋转单独记录，远程真机仍需按实际形态验证。
 
 ### 离线书架
