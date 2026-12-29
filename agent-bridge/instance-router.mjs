@@ -1,3 +1,4 @@
+import { resolveBiliShareLink } from "./host-fetch.mjs";
 import { EXTENSION_OFFLINE_ERROR } from "./constants.mjs";
 import { attachBridgeErrorMeta, BRIDGE_ERROR_CODES } from "./error-envelope.mjs";
 import { detectBridgeTargetSite, extractBridgeTargetId } from "./target-input.mjs";
@@ -304,6 +305,9 @@ export function createExtensionRouter({ sendRequest }) {
     const onlineSessions = Array.from(sessions);
     if (onlineSessions.length === 0) {
       throw createOfflineError();
+    }
+    if (command === "fetch" && options?.bvid) {
+      options = { ...options, bvid: await resolveBiliShareLink(options.bvid) };
     }
     if (onlineSessions.length === 1) {
       return sendRequest(onlineSessions[0], command, options);

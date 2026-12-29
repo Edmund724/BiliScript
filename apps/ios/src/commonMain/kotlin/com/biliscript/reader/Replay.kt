@@ -217,6 +217,9 @@ internal class Replay(
             "$api/reply/main?type=1&oid=$aid&mode=3&ps=20&pn=1" -> return jsonResponse("""
                 {"code":0,"data":{"replies":[{"rpid":1,"like":15,"content":{"message":"$SAMPLE_COMMENT"}}]}}
             """.trimIndent())
+            "$api/reply/main?type=1&oid=$aid&mode=2&ps=20&pn=1" -> return jsonResponse("""
+                {"code":0,"data":{"replies":[{"rpid":2,"ctime":1735689600,"content":{"message":"新版已调整核查步骤。"}}]}}
+            """.trimIndent())
             "$api/reply/reply?oid=$aid&type=1&root=1&ps=20&pn=1" -> return jsonResponse("""
                 {"code":0,"data":{"replies":[{"content":{"message":"还可以比对原文和字幕。"}}]}}
             """.trimIndent())

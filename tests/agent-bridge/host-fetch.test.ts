@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import http from "node:http";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   extractReadableHtml,
   fetchExternalWebPage,
@@ -331,5 +332,115 @@ describe("宿主机公开视频字幕受控代抓", () => {
         items: [{ from: 0.5, to: 2.5, content: "第二讲开场" }]
       }
     });
+  });
+});
+
+describe("B 站公开读取的网络策略", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const request = { bvid: "BV1xx411c7mD" };
+
+  it("系统代理存在时先直连，网络不可达才用代理重试同一个公网地址", async () => {
+    vi.stubEnv("BILISCRIPT_BILI_PROXY", "");
+    vi.stubEnv("https_proxy", "http://127.0.0.1:8848");
+    vi.stubEnv("no_proxy", "localhost");
+    const attempts: unknown[] = [];
+    const result = await fetchPublicVideoSubtitles(request, {
+      dnsLookup: PUBLIC_DNS,
+      rawRequest: async ({ address }, options) => {
+        attempts.push([address, options.proxy?.toString() ?? "direct"]);
+        return options.proxy
+          ? { status: 200, headers: {}, body: JSON.stringify({ code: 0, data: { title: "公开内容" } }) }
+          : Promise.reject(Object.assign(new Error("网络不可达"), { code: "ENETUNREACH" }));
+      }
+    });
+    expect(result.video).toMatchObject({ title: "公开内容" });
+    expect(attempts).toEqual([["93.184.216.34", "direct"], ["93.184.216.34", "http://127.0.0.1:8848/"]]);
+  });
+
+  it("显式系统代理遵守 NO_PROXY，网页跨域重定向逐跳选择网络", async () => {
+    vi.stubEnv("BILISCRIPT_BILI_PROXY", "system");
+    vi.stubEnv("https_proxy", "http://127.0.0.1:8848");
+    vi.stubEnv("no_proxy", ".bilibili.com");
+    const attempts: unknown[] = [];
+    await fetchExternalWebPage({ url: "https://example.com" }, {
+      dnsLookup: PUBLIC_DNS,
+      rawRequest: async ({ hostname }, options) => {
+        attempts.push([hostname, options.proxy?.toString(), options.direct]);
+        return hostname === "example.com"
+          ? { status: 302, headers: {}, body: "", redirectLocation: "https://www.bilibili.com/read/cv42" }
+          : { status: 200, headers: {}, body: "专栏" };
+      }
+    });
+    expect(attempts).toEqual([["example.com", undefined, undefined], ["www.bilibili.com", undefined, true]]);
+  });
+
+  it("遇到站点风控保留原始错误码，不再经代理重复请求", async () => {
+    vi.stubEnv("BILISCRIPT_BILI_PROXY", "");
+    vi.stubEnv("https_proxy", "http://127.0.0.1:8848");
+    vi.stubEnv("no_proxy", "localhost");
+    const attempts: string[] = [];
+    await expect(fetchPublicVideoSubtitles(request, {
+      dnsLookup: PUBLIC_DNS,
+      rawRequest: async ({ hostname }) => {
+        attempts.push(hostname);
+        return { status: 200, headers: {}, body: JSON.stringify({ code: -352, message: "访问异常" }) };
+      }
+    })).rejects.toThrow("-352");
+    expect(attempts).toEqual(["api.bilibili.com"]);
+  });
+
+  it("显式系统代理通过 CONNECT 返回公开页面且不向站点发送代理凭据", async () => {
+    const server = http.createServer((_request, response) => response.end());
+    const requests: string[] = [];
+    server.on("connect", (req: http.IncomingMessage, socket: {
+      once(event: string, listener: (data: Uint8Array) => void): void;
+      write(text: string): void;
+      end(text: string): void;
+    }) => {
+      requests.push(String(req.url));
+      socket.once("data", data => {
+        requests.push(new TextDecoder().decode(data));
+        socket.end("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
+      });
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    vi.stubEnv("BILISCRIPT_BILI_PROXY", "system");
+    vi.stubEnv("http_proxy", "http://user:privateValue@127.0.0.1:" + port);
+    vi.stubEnv("no_proxy", "localhost");
+    try {
+      const page = await fetchExternalWebPage({ url: "http://www.bilibili.com/read/cv123" }, { dnsLookup: PUBLIC_DNS });
+      expect(page.text).toBe("hello");
+      expect(requests[0]).toBe("93.184.216.34:80");
+      expect(requests[1]).toMatch(/host: www\.bilibili\.com/i);
+      expect(requests[1]).not.toMatch(/proxy-authorization/i);
+    } finally {
+      await new Promise<void>(resolve => server.close(resolve));
+    }
+  });
+
+  it("指定代理在 CONNECT 中使用已验证的地址，拒绝后给出脱敏提示", async () => {
+    const proxy = http.createServer((_request, response) => response.end());
+    const connects: string[] = [];
+    proxy.on("connect", (req: http.IncomingMessage, socket: { end: (text: string) => void }) => {
+      connects.push(String(req.url));
+      socket.end("HTTP/1.1 407 Proxy Authentication Required\r\nConnection: close\r\n\r\n");
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    const { port } = proxy.address() as { port: number };
+    vi.stubEnv("BILISCRIPT_BILI_PROXY", "http://user:privateValue@127.0.0.1:" + port);
+    try {
+      const error = await fetchPublicVideoSubtitles(request, { dnsLookup: PUBLIC_DNS }).catch(String);
+      expect(error).toContain("407");
+      expect(error).toContain("BILISCRIPT_BILI_PROXY");
+      expect(error).not.toContain("privateValue");
+      expect(connects).toEqual(["93.184.216.34:443"]);
+    } finally {
+      await new Promise<void>((resolve) => proxy.close(resolve));
+    }
   });
 });

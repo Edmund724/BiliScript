@@ -3,7 +3,7 @@ import type { ChatFollowUpMode, SendTurnOptions, SendVerdict, TurnContextOverrid
 export type { SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
 import { DEFAULT_SETTINGS, type NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { normalizeVideoQuestions } from "@biliscript/core/ai/video-questions";
-import { biliChatVideoInputs } from "@biliscript/core/bilibili/chat-input";
+import { biliChatInputs } from "@biliscript/core/bilibili/chat-input";
 import type { TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 import { isTagElement } from "@biliscript/reader/shared/cross-doc";
 import {
@@ -1252,7 +1252,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       return await sendTurnInternal(text, {
         options: options ?? {},
         ...(manual?.batch ? { batch: manual.batch } : {}),
-        ...(manual && (options?.turnKind ?? "user") === "user" ? { biliVideos: biliChatVideoInputs(manual.text) } : {})
+        ...(manual && (options?.turnKind ?? "user") === "user" ? { biliVideos: biliChatInputs(manual.text) } : {})
       });
     } finally {
       if (!isTurnActive()) {
@@ -1368,7 +1368,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         };
       }
       if ((options.turnKind ?? "user") === "user") {
-        biliVideos = biliChatVideoInputs(branchUser.slashSkill ? branchUser.userInput ?? "" : userPrompt);
+        biliVideos = biliChatInputs(branchUser.slashSkill ? branchUser.userInput ?? "" : userPrompt);
       }
     }
     void sendTurnInternal(sendPrompt, { options, biliVideos }).then((verdict) => {
@@ -1610,7 +1610,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         deps.ui.inputNotice.show("通用对话正在连接，请稍后重试", 4000);
         return "blocked";
       }
-      const page = general ? await prepareGeneralTurn(Boolean(browserEnabled)) : undefined;
+      const page = general ? await prepareGeneralTurn(Boolean(browserEnabled), biliVideos) : undefined;
       if (page === null || epoch !== acceptanceEpoch) return "blocked";
       const turnId = general ? await general.reserve() : undefined;
       if (general && !turnId) return "blocked";
@@ -1981,6 +1981,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           ? rawAnchor
           : undefined;
 
+      const links = page?.links ?? biliVideos;
       const sessionApprovedTools = getSessionApprovedTools(current.conversationId);
       const mcpSelection = current.kind === "user" ? snapshot.mcpSelection : null;
       const noteExportTarget = deps.getNoteExportTarget?.();
@@ -1994,7 +1995,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         conversationId: chatSessionState.currentConversationId,
         thinkingLevel: snapshot.thinkingLevel,
         turnKind: current.kind,
-        ...(biliVideos.length ? { biliVideos } : {}),
+        ...(links.length ? { biliVideos: links } : {}),
         ...(requestedTranscriptMode ? { transcriptMode: requestedTranscriptMode } : {}),
         ...(effectiveSummaryAnchor ? { summaryAnchor: effectiveSummaryAnchor } : {}),
         webSearchEnabled,

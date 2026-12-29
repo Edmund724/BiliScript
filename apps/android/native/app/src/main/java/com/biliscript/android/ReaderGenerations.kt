@@ -147,7 +147,7 @@ internal class ReaderGenerations(
         if (kind == "chat" && !isGeneralChat) {
             val messages = input.getJSONArray("messages")
             val text = messages.getJSONObject(messages.length() - 1).optString("userInput")
-            require((clip.optJSONArray("subtitleBody")?.length() ?: 0) > 0 || sharedVideoTarget(text) != null) {
+            require((clip.optJSONArray("subtitleBody")?.length() ?: 0) > 0 || sharedReadingTarget(text) != null) {
                 "未获取到视频字幕，请先获取字幕或完成转写再提问。"
             }
         }

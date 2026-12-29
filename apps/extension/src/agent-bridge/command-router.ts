@@ -1,5 +1,6 @@
 import { probeBiliAccountIdentity, type BiliAccountIdentity } from "@biliscript/core/bilibili/account-probe";
 import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
+import { fetchBiliArticle, parseBiliArticleTarget } from "@biliscript/core/bilibili/article";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   extractPageIndex,
@@ -1063,6 +1064,21 @@ export function createAgentBridgeCommandRouter(
 
   const execute = async (command: unknown, options?: unknown): Promise<unknown> => {
     const parsedCommand = parseBridgeCommand(command);
+    if (parsedCommand === "fetch") {
+      const request = parseBridgeRequestOptions(options);
+      const target = typeof request.bvid === "string" && parseBiliArticleTarget(request.bvid);
+      if (target) {
+        if (request.tabId !== undefined || request.from !== undefined || request.to !== undefined) {
+          throw createBridgeError("读取 B 站图文时请只传链接，去掉标签页和视频时间范围。", "INVALID_URL");
+        }
+        const { comments, commentsError, ...article } = await fetchBiliArticle(transport, target);
+        return {
+          article, comments, untrusted_content: true,
+          commentsStatus: normalizeHotCommentsStatus(undefined, comments, commentsError),
+          ...(commentsError ? { commentsError } : {})
+        };
+      }
+    }
     switch (parsedCommand) {
       case "status": {
         const [asr, biliAccount] = await Promise.all([

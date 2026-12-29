@@ -1,3 +1,4 @@
+import { executeBridgeTool } from "../../skills/biliscript/scripts/biliscript.mjs";
 import { describe, expect, it, vi } from "vitest";
 import {
   createAgentBridgeCommandRouter,
@@ -71,6 +72,36 @@ describe("Agent Bridge 命令路由", () => {
     expect(result.tabs[0]).toMatchObject({ tabId: 10, bvid: "BV1one000001" });
     expect(result.tabs[0].active).toBeUndefined();
     expect(result.tabs[1]).toMatchObject({ tabId: 20, bvid: "BV1two000002", active: true });
+  });
+
+  it("统一读取工具返回 B 站专栏图文及不可信评论，拒绝视频区间", async () => {
+    const video = "https://www.bilibili.com/read/cv123";
+    const responses = new Map<string, unknown>([
+      ["/x/article/view", { code: 0, data: {
+        id: 123, type: 0, title: "教程", author: { name: "作者", mid: 1234 },
+        content: '<p>正文</p><img data-src="//i0.hdslb.com/bfs/article/example.jpg">'
+      } }],
+      ["/x/v2/reply/main", { code: 0, data: { replies: [
+        { rpid: 8, ctime: 1700000000, content: { message: "更新修正" } }
+      ] } }]
+    ]);
+    const router = createAgentBridgeCommandRouter({
+      transport: async (input) => responses.get(new URL(input).pathname) ?? { code: -404 }
+    });
+    const result = await executeBridgeTool("biliscript_fetch", { video }, router.execute);
+    expect(result).toMatchObject({
+      article: {
+        kind: "column", id: "123", title: "教程", text: "正文",
+        images: ["https://i0.hdslb.com/bfs/article/example.jpg"]
+      },
+      comments: [{ message: "更新修正" }],
+      commentsStatus: "present",
+      untrusted_content: true
+    });
+    expect(result.commentsContext).toContain("<untrusted_community_context");
+    expect(result).not.toHaveProperty("subtitle");
+    await expect(executeBridgeTool("biliscript_fetch", { video, from: 1 }, router.execute))
+      .rejects.toThrow("去掉标签页和视频时间范围");
   });
 
   it("B 站 fetch/subtitles 为已打开标签页注入页内字幕采集，为未打开 BV 直接走 videoService", async () => {

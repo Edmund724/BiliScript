@@ -77,48 +77,62 @@ internal fun UnifiedChatTab(
                 imeVisibleOverride = imeVisibleOverride
             )
         } else {
-            val modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.settings)
-            val conversationId = uiState.activeConversationId
-            ChatPanel(
-                compactionTarget = ChatCompactionTarget(store.host, GENERAL_CHAT_CONTEXT_KEY, conversationId),
-                dictationTarget = DictationTarget(store.host, conversationId) {
-                    controller.state.value.takeIf {
-                        controller.videoWorkspace.value == null && it.activeConversationId == conversationId
-                    }?.currentDraft
-                },
-                input = ChatPanelInput(
-                    attachmentLoader = rememberTextAttachmentLoader(store, uiState.settings.options.textAttachments),
-                    sendOnEnter = uiState.settings.chatSendOnEnter,
-                    followUps = controller.followUpActions(),
-                    messages = uiState.messages,
-                    onConfigureAi = if (modelPicker.active != null) null else {
-                        { onOpenSettings(SettingsSection.AI_PROVIDERS.wireKey) }
-                    },
-                    conversationReady = uiState.conversationReady,
-                    activeChatTask = uiState.activeChatTask,
-                    chatStream = controller.chatStream,
-                    completedReplies = controller.completedReplies,
-                    draft = uiState.currentDraft,
-                    onDraftChange = controller::updateDraft,
-                    modelPicker = modelPicker,
-                    onModelSelect = controller::selectChatModel,
-                    onThinkingLevelChange = controller::selectThinkingLevel,
-                    errorMessage = uiState.errorMessage,
-                    costGuardMessage = uiState.costGuardMessage,
-                    onSendMessage = { controller.sendMessage() },
-                    onEditAndResend = controller::editAndResendMessage,
-                    onRegenerate = controller::regenerateMessage,
-                    onConfirmCostGuard = controller::confirmCostGuard,
-                    onDismissCostGuard = controller::dismissCostGuard,
-                    onCancelTask = controller::cancelTask,
-                    onNewConversation = controller::startNewGeneralConversation,
-                    isVideoContext = false,
-                    autoFocusInput = false,
-                    imeVisibleOverride = imeVisibleOverride
-                )
-            )
+            GeneralChatPanel(controller, store, uiState, onOpenSettings, imeVisibleOverride = imeVisibleOverride)
         }
     }
+}
+
+@Composable
+internal fun GeneralChatPanel(
+    controller: UnifiedChatController,
+    store: ReaderStore,
+    uiState: UnifiedChatUiState,
+    onOpenSettings: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onNewConversation: () -> Unit = controller::startNewGeneralConversation,
+    imeVisibleOverride: Boolean? = null
+) {
+    val modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.settings)
+    val conversationId = uiState.activeConversationId
+    ChatPanel(
+        modifier = modifier,
+        compactionTarget = ChatCompactionTarget(store.host, GENERAL_CHAT_CONTEXT_KEY, conversationId),
+        dictationTarget = DictationTarget(store.host, conversationId) {
+            controller.state.value.takeIf {
+                controller.videoWorkspace.value == null && it.activeConversationId == conversationId
+            }?.currentDraft
+        },
+        input = ChatPanelInput(
+            attachmentLoader = rememberTextAttachmentLoader(store, uiState.settings.options.textAttachments),
+            sendOnEnter = uiState.settings.chatSendOnEnter,
+            followUps = controller.followUpActions(),
+            messages = uiState.messages,
+            onConfigureAi = if (modelPicker.active != null) null else {
+                { onOpenSettings(SettingsSection.AI_PROVIDERS.wireKey) }
+            },
+            conversationReady = uiState.conversationReady,
+            activeChatTask = uiState.activeChatTask,
+            chatStream = controller.chatStream,
+            completedReplies = controller.completedReplies,
+            draft = uiState.currentDraft,
+            onDraftChange = controller::updateDraft,
+            modelPicker = modelPicker,
+            onModelSelect = controller::selectChatModel,
+            onThinkingLevelChange = controller::selectThinkingLevel,
+            errorMessage = uiState.errorMessage,
+            costGuardMessage = uiState.costGuardMessage,
+            onSendMessage = { controller.sendMessage() },
+            onEditAndResend = controller::editAndResendMessage,
+            onRegenerate = controller::regenerateMessage,
+            onConfirmCostGuard = controller::confirmCostGuard,
+            onDismissCostGuard = controller::dismissCostGuard,
+            onCancelTask = controller::cancelTask,
+            onNewConversation = onNewConversation,
+            isVideoContext = false,
+            autoFocusInput = false,
+            imeVisibleOverride = imeVisibleOverride
+        )
+    )
 }
 
 @Composable

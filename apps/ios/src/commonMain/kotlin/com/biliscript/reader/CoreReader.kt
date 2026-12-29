@@ -4,7 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.biliscript.mobile.reader.OverviewChapter
+import com.biliscript.mobile.core.ReadingInput
+import com.biliscript.mobile.core.decodeOfficialSummary
+import com.biliscript.mobile.core.decodeOverviewChapter
+import com.biliscript.mobile.core.decodeReadingInput
+import com.biliscript.mobile.reader.OfficialSummary
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.ChatTextAttachment
@@ -54,7 +58,8 @@ internal class CoreReader(
     private val dispatcher: CoroutineDispatcher,
     private val source: ReaderSource,
     private val platform: (JsRuntimePort) -> Unit,
-    private val generalArchive: GeneralChatArchive? = null
+    generalArchive: GeneralChatArchive? = null,
+    private val generalChat: Boolean = generalArchive != null
 ) : Reader {
     override val sample get() = source is Replay
     override val activeChatModel get() = source.model
@@ -275,12 +280,21 @@ internal class CoreReader(
 
     private val JsonObject.timestampsReliable get() = this["timestampsReliable"] == JsonPrimitive(true)
 
-    override suspend fun open(): Video = onWorker {
+    suspend fun resolveReadingInput(link: String): ReadingInput = onWorker {
+        val raw = evaluate(buildJsonObject { put("link", link) }, """
+            return biliscriptCore.reader.resolveReadingInput(input.link).then(JSON.stringify);
+        """)
+        decodeReadingInput(raw)
+    }
+
+    override suspend fun open(): Video = open(checkNotNull(source.link))
+
+    suspend fun open(link: String): Video = onWorker {
         transcription = null
         previewLink = null
         val result = evaluate(buildJsonObject {
-            check(generalArchive == null)
-            put("link", checkNotNull(source.link))
+            check(!generalChat)
+            put("link", link)
             if (source is Replay) put("english", source.englishId)
         }, """
             const reader = biliscriptCore.reader;
@@ -349,19 +363,20 @@ internal class CoreReader(
             pageIndex = current,
             uploadDate = string("uploadDate"),
             initialQuestions = getValue("questions").jsonArray.map { it.jsonPrimitive.content },
-            sourceChapters = getValue("chapters").jsonArray.map { value ->
-                val chapter = value.jsonObject
-                val start = chapter.getValue("from").jsonPrimitive.double
-                OverviewChapter(
-                    title = chapter.string("title"), timeSec = start,
-                    toSec = chapter["to"]?.jsonPrimitive?.doubleOrNull?.takeIf { it > start }
-                )
-            },
+            sourceChapters = getValue("chapters").jsonArray.map { decodeOverviewChapter(it.jsonObject) },
             pages = getValue("pages").jsonArray.mapIndexed { index, value ->
                 val item = value.jsonObject
                 VideoPageItem(item.string("title"), item.string("input"), pageIndex = index + 1)
             }
         )
+    }
+
+    override suspend fun loadOfficialSummary(): OfficialSummary? = onWorker {
+        withContext(NonCancellable) {
+            decodeOfficialSummary(evaluate(buildJsonObject { put("clipKey", clipKey) }, """
+                return JSON.stringify(await biliscriptCore.reader.loadOfficialSummary(input.clipKey));
+            """))
+        }
     }
 
     suspend fun transcribe(
@@ -606,7 +621,7 @@ internal class CoreReader(
     }
 
     internal suspend fun generalHistory(payload: JsonObject, script: String): String {
-        check(generalArchive != null)
+        check(generalChat)
         return evaluateWorker(payload, """
             const key = biliscriptCore.GENERAL_CHAT_CONTEXT_KEY;
             const history = biliscriptCore.reader.history;
@@ -615,12 +630,12 @@ internal class CoreReader(
     }
 
     override suspend fun canCompact(id: String?, history: TurnHistory): Boolean {
-        check((generalArchive != null) == (id != null))
+        check(generalChat == (id != null))
         return evaluateWorker(history.compactionInput(id, null), COMPACT_HISTORY) == "true"
     }
 
     override suspend fun compact(id: String?, history: TurnHistory): JsonObject? {
-        check((generalArchive != null) == (id != null))
+        check(generalChat == (id != null))
         val model = checkNotNull(source.model)
         val generation = Generation(model)
         check(active.compareAndSet(null, generation))
@@ -694,7 +709,7 @@ internal class CoreReader(
         check(active.compareAndSet(null, generation)) { "正在生成回答" }
         try {
             return onWorker {
-                check((generalArchive != null) == (track == null)) { "对话上下文与阅读会话不一致" }
+                check(generalChat == (track == null)) { "对话上下文与阅读会话不一致" }
                 if (track == null && clipKey.isEmpty()) {
                     clipKey = evaluate(buildJsonObject {}, "return biliscriptCore.GENERAL_CHAT_CONTEXT_KEY;")
                 }

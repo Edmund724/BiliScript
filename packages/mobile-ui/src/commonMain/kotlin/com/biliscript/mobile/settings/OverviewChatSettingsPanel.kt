@@ -90,8 +90,8 @@ internal fun OverviewChatSettingsPanel(
             )
             SettingsDivider()
             SettingsToggleRow(
-                title = "参考热门评论",
-                subtitle = "综合高赞评论补充纠错与争议观点",
+                title = "参考评论",
+                subtitle = "从置顶评论、热评及回复、最新评论中补充勘误",
                 checked = settings.summaryIncludeComments,
                 onCheckedChange = onCommentsChange,
                 testTag = "settings_overview_comments_toggle",

@@ -1,4 +1,5 @@
 import type { AnalysisChapter, OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
+import type { BiliOfficialSummary } from "@biliscript/core/bilibili/official-summary";
 import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { hasAnyOverviewAiSection, normalizeOverviewAiSections, type OverviewAiSections } from "@biliscript/core/shared/overview-sections";
@@ -78,6 +79,21 @@ export function buildChapterSkeletonSectionHtml(skeleton: ZeroTokenChapterSkelet
     <section class="biliscript-reading-ov-section biliscript-reading-ov-skeleton" data-overview-section="chapters" data-chapter-skeleton="1" data-chapter-source="${skeleton.source}">
       <div class="biliscript-reading-ov-h">${escapeHtml(skeleton.heading)}</div>
       ${chapterBlocks}
+    </section>
+  `;
+}
+
+export function buildOfficialSummaryHtml(official: BiliOfficialSummary, sections: OverviewAiSections): string {
+  const summary = sections.summary ? official.summary : "";
+  const chapters = sections.chapters ? official.chapters : [];
+  if (!summary && !chapters.length) return "";
+  const withHours = shouldShowHoursInNote(state.clip, getClipBody());
+  const maxSeconds = overviewMaxSeconds();
+  return `
+    <section class="biliscript-reading-ov-section" data-overview-section="bili-official">
+      <div class="biliscript-reading-ov-h">B 站官方 AI 总结</div>
+      ${summary ? `<p class="biliscript-reading-ov-summary">${escapeHtml(summary)}</p>` : ""}
+      ${chapters.map((item) => chapterHtml(item, withHours, false, maxSeconds)).join("")}
     </section>
   `;
 }

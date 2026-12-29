@@ -25,7 +25,7 @@ import {
   buildGeneratingPlaceholderHtml,
   buildGeneratingStrip,
   buildPartialStrip,
-  type ZeroTokenChapterSkeleton,
+  buildOfficialSummaryHtml,
   buildChapterSkeletonSectionHtml,
   buildResultSectionsHtml,
   resolveZeroTokenChapterSkeleton
@@ -302,18 +302,19 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
     : "";
   const skeleton = snapshot.analysis || (snapshot.phase === "generating" && snapshot.directory)
     ? null : resolveZeroTokenChapterSkeleton();
-  const skeletonHtml = () => skeleton ? buildChapterSkeletonSectionHtml(skeleton) : "";
+  const official = snapshot.officialSummary ? buildOfficialSummaryHtml(snapshot.officialSummary, sections) : "";
+  const fallback = official + (skeleton ? buildChapterSkeletonSectionHtml(skeleton) : "");
   const retained = () => snapshot.analysis && (snapshot.phase === "error" || snapshot.phase === "cancelled")
     ? buildResultSectionsHtml({ ...snapshot, analysis: snapshot.analysis })
-    : skeletonHtml();
+    : fallback;
   switch (snapshot.phase) {
     case "empty":
       if (!hasAnyAi) {
-        return skeletonHtml()
-          ? buildAllAiDisabledStripHtml() + skeletonHtml()
+        return fallback
+          ? buildAllAiDisabledStripHtml() + fallback
           : buildAllAiDisabledEmptyCardHtml();
       }
-      return nativeNoticeStrip + buildEmptyStateHtml(snapshot) + skeletonHtml();
+      return nativeNoticeStrip + buildEmptyStateHtml(snapshot) + fallback;
     case "generating":
       return (
         nativeNoticeStrip +
@@ -331,7 +332,7 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
     case "ready":
       return nativeNoticeStrip + communityNoticeStrips + buildResultSectionsHtml(snapshot);
     case "idle":
-      return nativeNoticeStrip + communityNoticeStrips + buildIdleStateHtml(snapshot, skeleton);
+      return nativeNoticeStrip + communityNoticeStrips + buildIdleStateHtml(snapshot, fallback);
     default: {
       const _exhaustive: never = snapshot;
       return _exhaustive;
@@ -361,25 +362,25 @@ function buildAllAiDisabledEmptyCardHtml(): string {
 
 function buildIdleStateHtml(
   snapshot: Extract<ReaderOverviewSnapshot, { phase: "idle" }>,
-  skeleton: ZeroTokenChapterSkeleton | null
+  fallback: string
 ): string {
   const sections = normalizeOverviewAiSections(snapshot.sections);
   const hasAnyAi = hasAnyOverviewAiSection(sections);
 
   if (!hasAnyAi) {
-    if (skeleton) {
-      return `${buildAllAiDisabledStripHtml()}${buildChapterSkeletonSectionHtml(skeleton)}`;
+    if (fallback) {
+      return buildAllAiDisabledStripHtml() + fallback;
     }
     return buildAllAiDisabledEmptyCardHtml();
   }
 
-  if (skeleton) {
+  if (fallback) {
     return `
       <div class="biliscript-reading-ov-strip">
-        <span class="biliscript-reading-ov-strip-text">AI 概览未生成</span>
+        <span class="biliscript-reading-ov-strip-text">${snapshot.officialSummary ? "自定义概览未生成" : "AI 概览未生成"}</span>
         <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="generate">生成 AI 概览</button>
       </div>
-      ${buildChapterSkeletonSectionHtml(skeleton)}
+      ${fallback}
     `;
   }
 

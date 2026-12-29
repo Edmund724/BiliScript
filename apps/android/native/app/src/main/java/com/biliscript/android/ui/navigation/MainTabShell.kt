@@ -89,6 +89,7 @@ internal fun MainTabShell(
             MainTab.COMPANION -> CompanionTabScreen(
                 store = store,
                 onOpenVideo = onOpenVideoInChat,
+                onOpenSettings = onOpenSettings,
                 modifier = Modifier.fillMaxSize()
             )
             MainTab.CHAT -> UnifiedChatTab(

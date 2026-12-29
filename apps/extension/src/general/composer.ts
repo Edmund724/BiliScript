@@ -44,17 +44,19 @@ export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor) {
 export function connectGeneralComposer(link: GeneralPanelLink): void {
   link.connect({
     setPages: next => pages.setPages(next),
+    refreshArticle: tabId => void pages.addCurrent(tabId, true),
     quote(text) {
       editor.files.addFiles([new File([text], "网页选区.txt", { type: "text/plain" })]);
       editor.input.focus();
     }
   });
   const share = Number(new URLSearchParams(location.search).get("share"));
-  if (share > 0) void pages.addCurrent(share).catch(() => editor.notice("当前页无法共享，请用 @ 重新选择网页。"));
+  const tabId = link.currentTab();
+  void pages.addCurrent(tabId, tabId !== share).catch(() => editor.notice("当前页无法共享，请用 @ 重新选择网页。"));
 }
 
-export function prepareGeneralTurn(browser: boolean) {
-  return pages.prepare(browser);
+export function prepareGeneralTurn(browser: boolean, links: readonly string[]) {
+  return pages.prepare(browser, links);
 }
 
 export function captureGeneralScreenshot() {

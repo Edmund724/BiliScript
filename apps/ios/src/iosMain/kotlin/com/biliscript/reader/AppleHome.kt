@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import com.biliscript.mobile.chat.LocalElapsedRealtime
 import com.biliscript.mobile.home.*
 import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.mobile.reader.SubtitleAccessButton
@@ -135,7 +136,7 @@ internal fun AppleHome(
             onPasteClipboard = if (archive == null) null else ({
                 flow.cancel()
                 val link = onPaste()
-                pasteError = if (link == null) "剪贴板中未找到 B 站视频，请复制视频链接或编号后重试。" else null
+                pasteError = if (link == null) "剪贴板中未找到 B 站内容，请复制视频链接、视频编号或图文链接后重试。" else null
                 if (link != null) {
                     input = link
                     if (flow.opening != VideoOpenMode.READER) open(link)
@@ -186,6 +187,21 @@ internal fun AppleHome(
             onGroupChange = { group = it },
             availableGroups = if (archive == null) emptyList() else ShelfGroup.entries
         )
+    }
+    val article = flow.article
+    if (article != null) {
+        val elapsed = LocalElapsedRealtime.current
+        AppleArticle(
+            article, conversations = { flow.articleConversations(elapsed) },
+            onBack = {
+                flow.back()
+                if (sharedLink != null) onFinish()
+            },
+            onModels = onModels, sendAnki = sendAnki,
+            backHandler = { back -> AppleBack(true, back) },
+            coverBitmap = { rememberAppleCoverBitmap(it) }
+        )
+        return
     }
     if (library == null) {
         companionPage()

@@ -37,7 +37,7 @@ enum VideoLink {
         return result
     }
 
-    // 视频链接优先于标题里的编号。带路径的词整体校验，不从被拒绝的网址中提取编号。
+    // 链接优先于标题里的视频编号。带路径的词整体校验，不从被拒绝的网址中提取编号。
     static func extract(in text: String) -> String? {
         let words = text.split { $0.isWhitespace || "，。！？、【】《》）".contains($0) }
         for word in words where word.contains("/") {
@@ -54,6 +54,11 @@ enum VideoLink {
             if ["b23.tv", "bili2233.cn"].contains(host),
                path.wholeMatch(of: /\/[A-Za-z0-9_-]+\/?/) != nil {
                 return "https://" + host + path
+            }
+            let article = path.lowercased()
+            if (host == "t.bilibili.com" && article.wholeMatch(of: /\/[1-9][0-9]*\/?/) != nil) ||
+                (host == "www.bilibili.com" && article.wholeMatch(of: /\/(opus\/|read\/cv)[1-9][0-9]*\/?/) != nil) {
+                return "https://" + host + article
             }
             guard ["www.bilibili.com", "m.bilibili.com", "bilibili.com"].contains(host),
                   let video = videoPath(url)
