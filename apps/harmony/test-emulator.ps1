@@ -195,6 +195,25 @@ function Set-ReaderWindow([string]$parameters) {
     if ($reply -notmatch 'start ability successfully') { throw "无法调整阅读窗口。$reply" }
 }
 
+function Measure-ReaderWidth($instance, [int]$width) {
+    $since = [long](Invoke-DeviceShell 'date +%s%3N')
+    Set-ReaderWindow "--pi readerWidth $width"
+    Wait-Ready "检查阅读可用宽度 $width vp" 15 {
+        $raw = Invoke-DeviceShell "hilog -x -P $($instance.appPid) -T BiliScript -v epoch"
+        $records = ($raw -split '\r*\n' | Where-Object {
+            $_ -match '^(\d+)\.(\d{3})\s+' -and [long]($Matches[1] + $Matches[2]) -ge $since
+        }) -join " "
+        if ($records -notmatch "Reader target=$width inset=(\d+(\.\d+)?)") { return }
+        $padding = [double]$Matches[1]
+        if ($records -notmatch 'Reader vp=(\d+(\.\d+)?) x (\d+(\.\d+)?)') { return }
+        $container = [double]$Matches[1]
+        $available = $container - $padding
+        if ([Math]::Abs($available - $width) -le 0.25) {
+            return @{ requested = $width; container = $container; inset = $padding; available = $available }
+        }
+    }
+}
+
 function Invoke-Reading {
     $seed = Start-Sample '--ps reader fixture'
     $homePage = Save-Reader 'home' @('打开伴读', '最近', '收藏', '打开离线双语样本')
@@ -205,17 +224,17 @@ function Invoke-Reading {
     $second = Save-Reader 'search-second' @('2/20', '0:24', $match)
     Set-ReaderWindow '--ps orientation landscape'
     $wide = Save-Reader 'search-landscape' @('2/20', '69 段', $match, '已选 0:00', '第一集草稿')
-    Set-ReaderWindow '--pi readerWidth 599'
+    $compactWidth = Measure-ReaderWidth $seed 599
     $narrow = Save-Reader 'search-599' @('2/20', '字幕', '摘录', $match)
-    Set-ReaderWindow '--pi readerWidth 600'
+    $boundaryWidth = Measure-ReaderWidth $seed 600
     $boundary = Save-Reader 'search-600' @('2/20', '69 段', '已选 0:00', $match, '第一集草稿')
-    Set-ReaderWindow '--pi readerWidth 601'
+    $expandedWidth = Measure-ReaderWidth $seed 601
     $expanded = Save-Reader 'search-601' @('2/20', '69 段', '已选 0:00', $match)
     Set-ReaderWindow '--pi readerWidth 0'
     Set-ReaderWindow '--ps orientation portrait'
     $portrait = Save-Reader 'search-portrait' @('2/20', '字幕', '摘录', $match)
     $sizes = Invoke-DeviceShell "hilog -x -P $($seed.appPid) -T BiliScript -v epoch"
-    $sizes -split '\r*\n' | Where-Object { $_ -match 'Reader vp=' } | Set-Content -LiteralPath "$reports\reader-vp.log"
+    $sizes -split '\r*\n' | Where-Object { $_ -match 'Reader (vp|target)=' } | Set-Content -LiteralPath "$reports\reader-vp.log"
     if ((Invoke-DeviceShell "pidof $bundle") -ne $seed.appPid) { throw '调整窗口后应用进程已切换。' }
     Press-Reader '清空字幕搜索'
     Press-Reader 'English'
@@ -253,12 +272,16 @@ function Invoke-Reading {
     Press-Reader 'P2/4'
     Press-Reader '请求失败'
     $failed = Save-Reader 'failed' @('字幕获取失败，请检查网络后重试。')
+    Press-Reader '打开伴读'
+    $preview = Save-Reader 'preview' @('当前视频仅可试看')
     Write-Host '[harmony] 已核对书架、检索定位、旋转、分栏、切轨、选段引用、高亮、重启和分 P。'
     return @{
         seed = $seed; restore = $restore; home = $homePage; shelf = $shelf; search = @($first, $second)
         window = @($wide, $narrow, $boundary, $expanded, $portrait)
+        widths = @($compactWidth, $boundaryWidth, $expandedWidth)
         english = $english; highlight = $highlighted; quote = $quote; resume = $resumed; marks = $marks
         part = $part; empty = $empty; failed = $failed; draft = $draft; restoredQuote = $restoredQuote
+        preview = $preview
     }
 }
 

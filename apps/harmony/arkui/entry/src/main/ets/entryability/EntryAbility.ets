@@ -41,18 +41,26 @@ export default class EntryAbility extends UIAbility {
       return
     }
     const width = want.parameters?.['readerWidth']
-    if (width === 599 || width === 600 || width === 601 || width === 0) {
-      AppStorage.setOrCreate('readerWidth', width)
+    if (width === 0) {
+      AppStorage.setOrCreate('readerWidth', 0)
       return
     }
     const orientation = want.parameters?.['orientation']
-    if (orientation !== 'landscape' && orientation !== 'portrait') {
-      return
-    }
     try {
       const main = await window.getLastWindow(this.context)
-      await main.setPreferredOrientation(orientation === 'landscape'
-        ? window.Orientation.LANDSCAPE : window.Orientation.PORTRAIT)
+      if (width === 599 || width === 600 || width === 601) {
+        // ReaderWorkspace 使用安全区内宽度。横屏时前摄开孔可能占用左侧或右侧。
+        const cutout = main.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT)
+        const system = main.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM)
+        const inset = Math.max(cutout.leftRect.width, system.leftRect.width) +
+          Math.max(cutout.rightRect.width, system.rightRect.width)
+        const padding = main.getUIContext().px2vp(inset)
+        AppStorage.setOrCreate('readerWidth', width + padding)
+        hilog.info(0, 'BiliScript', 'Reader target=%{public}d inset=%{public}s', width, padding.toString())
+      } else if (orientation === 'landscape' || orientation === 'portrait') {
+        await main.setPreferredOrientation(orientation === 'landscape'
+          ? window.Orientation.LANDSCAPE : window.Orientation.PORTRAIT)
+      }
     } catch (error) {
       hilog.error(0, 'BiliScript', '调整回放窗口失败，错误码 %{public}d', (error as BusinessError).code)
     }

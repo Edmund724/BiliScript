@@ -69,19 +69,25 @@ internal fun HarmonyReader(directory: String, bundle: String, segments: COpaqueP
                 BiliSecondaryButton("打开离线双语样本", { offline = true })
             }
             reader != null -> screens.SaveableStateProvider("library") {
-                ReadingHome(reader, mode == "fixture") { offline = true }
+                ReadingHome(reader, mode) { offline = true }
             }
         }
     }
 }
 
 @Composable
-private fun ReadingHome(reader: ReadingController, fixture: Boolean, sample: () -> Unit) {
+private fun ReadingHome(reader: ReadingController, mode: String, sample: () -> Unit) {
     val state by reader.state.collectAsState()
     val page = state.page
     var selected by rememberSaveable { mutableStateOf(MainTab.COMPANION) }
     var group by rememberSaveable { mutableStateOf(ShelfGroup.RECENT) }
-    var input by rememberSaveable { mutableStateOf(if (fixture) sampleClip.split('|')[1] else "") }
+    var input by rememberSaveable {
+        mutableStateOf(when (mode) {
+            "fixture" -> sampleClip.split('|')[1]
+            "restore" -> "https://www.bilibili.com/bangumi/play/ep1"
+            else -> ""
+        })
+    }
     var keyword by rememberSaveable { mutableStateOf("") }
     var grid by rememberSaveable { mutableStateOf(false) }
     val holder = rememberSaveableStateHolder()
@@ -97,7 +103,7 @@ private fun ReadingHome(reader: ReadingController, fixture: Boolean, sample: () 
                 Column(Modifier.fillMaxSize()) {
                     if (state.loading) BiliStatusDot("正在读取字幕…")
                     state.error?.let { BiliStatusDot(it, tone = BiliStatusTone.WARN) }
-                    val replay = fixture && page.clip.pageIndex == 1 && page.track.label == "中文"
+                    val replay = mode == "fixture" && page.clip.pageIndex == 1 && page.track.label == "中文"
                     ReaderContent(
                         key = page.clip.clipKey, title = page.clip.title, track = page.track, initial = page.index,
                         replay = replay,
