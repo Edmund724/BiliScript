@@ -64,11 +64,14 @@
 
 [Android 与 iOS](monorepo-and-mobile-host.md#移动端界面边界)共用展示组件。选中页、列表滚动和检索游标按界面范围保存。平台宿主控制会话寿命和落盘时机。
 
-- [MobileStorage](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MobileStorage.kt) 在 Kotlin 中按引擎管理缓存保护、在途对话、翻译目标和待确认的凭据传输。预算和保留数量的选项来自核心设置定义。缓存按最近触达时间淘汰，活动分 P 与同一视频的公共条目受保护。用户资产不参与缓存淘汰。用户设置对话条数上限后，[ReadingHistory](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ReadingHistory.kt) 在保存时保留当前对话和最近的其他对话。
-- Android 的 [NativeStorage](../../apps/android/native/app/src/main/java/com/biliscript/android/NativeStorage.kt) 通过 SQLite 和 Keystore 提供持久化。最近记录、字幕与概览属于派生缓存。移除某一分 P 的历史会同时清除该分 P 的缓存，保留高亮与对话。重启后本地历史可离线检索，重新打开公开视频仍需请求站点元数据。
-- iOS 和鸿蒙使用 [MemoryStorage](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MemoryStorage.kt) 承载单次引擎会话。只有显式接入的普通对话、转写分片和宿主通过 `VideoArchive` 保存的内容能够跨进程恢复。iOS 临时模型、语音和备份配置由 `WorkerSettings` 在串行调用结束时恢复，分享扩展不接入主应用书架。
-- 鸿蒙的 [ArkVideoArchive](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/ArkVideoArchive.kt) 通过 ArkData 保存视频、分轨位置、标记、概览、译文和转写，并用视频代次拦截删除后的旧写入。JSVM 回放只使用独立会话存储，回放中的服务配置不会写入正式设置。
-- [TypeScript worker](../../packages/mobile-core/src/core-worker/storage.ts) 仍向 `StoragePort` 发起请求。设置和服务记录见 `settings.ts`、`tts.ts`，普通对话读取、摘要更新和删除见 `history.ts`，AI 分段与索引缓存见 `ai-cache.ts`，字幕、翻译和语音识别缓存见 `native-subtitles.ts`、`translation.ts` 和 `asr.ts`。各宿主沿用各自的归档格式，缓存持久化范围随宿主而异。
+- [MobileStorage](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MobileStorage.kt) 在共享 Kotlin 中管理缓存预算、在途任务、设置版本和会话保留上限。缓存按最近触达时间淘汰，优先保留当前分 P 与同一视频的公共条目。用户资产不参与缓存淘汰。
+- [MobileSettings](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MobileSettings.kt) 分别管理模型与偏好、朗读配置的修订号。worker 按调用获取所需配置，提交时校验版本，防止并发修改互相覆盖。临时配置在调用结束时恢复。平台托管的偏好与凭据仍从各自的原生存储读取。
+- [ConversationHistory](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ConversationHistory.kt) 按对话上下文管理查询、摘要更新、删除与裁剪。保存时保留当前对话和设置允许的最近记录。删除或裁剪后，同一存储实例中的在途任务不能把已删对话写回。
+- [MobileArtifacts](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MobileArtifacts.kt) 按缓存类型、分 P 与内容键查找字幕、译文、弹幕摘要、AI 分段和索引。TypeScript 负责站点解析、业务校验与模型编排。QuickJS 与 JSVM 调用专用接口，不持有书架和设置表。
+- 主应用按公开视频的规范链接保存分 P 目录，正文按字幕轨缓存。只有匿名访问公开投稿、视频元数据请求无法连接且目录与字幕仍可用时，才从本机恢复。离线切轨重新核对分 P 和缓存。站点拒绝整稿访问时撤销同一 BV 的目录，单集受限或换片时撤销对应分 P。登录字幕不进入匿名缓存。离线恢复不自动启动概览和转写。
+- Android 的 [NativeStorage](../../apps/android/native/app/src/main/java/com/biliscript/android/NativeStorage.kt) 通过 SQLite 和 Keystore 提供持久化。最近记录、字幕与概览属于派生缓存。移除某一分 P 的历史会同时清除该分 P 的缓存，保留高亮与对话。
+- iOS 和鸿蒙的 [MemoryStorage](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MemoryStorage.kt) 通过 [DerivedCacheArchive](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/DerivedCacheArchive.kt) 读写主应用派生缓存。阅读建档前暂存新内容，进入后提交写入和淘汰。正式宿主按视频代次拒绝删除前的旧会话写入。独立样本和 iOS 分享扩展不接入主应用书架。
+- 鸿蒙的 [ArkVideoArchive](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/ArkVideoArchive.kt) 通过 ArkData 保存视频、分轨位置、标记、概览、译文和转写。回放使用独立数据库，服务配置不写入正式设置。
 - Android 由 `ReaderHost` 持有任务。`ReaderStore` 订阅当前 `clipKey`，草稿与检索词按视频或会话区分。Activity 重建通过保存的页面参数和宿主快照恢复。
 - iOS 在控制器根组合中持有 `VideoFlow` 和独立的普通对话会话。返回首页或调整窗口保留当前视频会话。切换分 P 时先准备目标，取消或请求失败时保留原页。关闭视频会停止在途请求并释放引擎。
 - `ReaderDrafts` 在窗口内按分 P 保存检索词，按分 P 和字幕轨保存草稿与引用。普通对话按会话标识保留草稿。清除记录时同步移除对应草稿。系统终止进程后只恢复已写入的内容，内存草稿和未完成的流式请求不会自动重建。已归档的译文按字幕修订值和翻译参数匹配。

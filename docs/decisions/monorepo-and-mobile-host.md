@@ -75,7 +75,7 @@
 
 核心层通过 `@biliscript/core/ports` 定义跨端契约，宿主在调用边界注入所需能力。核心模块不得隐式读取宿主全局对象。
 
-1. **`StoragePort`**：分层持久化与缓存预算契约，区分 `sync`、`local`、`cache` 与 `user-asset` 四类作用域。可淘汰缓存默认启用 100 MB（`DEFAULT_CACHE_LRU_MAX_BYTES`）LRU 字节预算；支持按 `clipKey` 持有活跃免淘汰保护锁（active eviction lock），防止在途或正在阅读的视频缓存被误淘汰；只读查询（`get`、`getMany`、`listKeys`、`listCacheEntries`、`getCacheTotalBytes`）严禁刷新 `lastUsedAtMs`，仅由显式写入或前台触达调用 `touchCacheEntry` 更新访问时间；`user-asset` 永不参与缓存自动淘汰。
+1. **桌面 `StoragePort`**：分层持久化与缓存预算契约，区分 `sync`、`local`、`cache` 与 `user-asset` 四类作用域。可淘汰缓存默认启用 100 MB（`DEFAULT_CACHE_LRU_MAX_BYTES`）LRU 字节预算；支持按 `clipKey` 持有活跃免淘汰保护锁（active eviction lock），防止在途或正在阅读的视频缓存被误淘汰；只读查询（`get`、`getMany`、`listKeys`、`listCacheEntries`、`getCacheTotalBytes`）严禁刷新 `lastUsedAtMs`，仅由显式写入或前台触达调用 `touchCacheEntry` 更新访问时间；`user-asset` 永不参与缓存自动淘汰。
 2. **`HttpStreamPort`**：核心层唯一受控网络传输端口，支持普通请求与分块字节流（`AsyncIterable<Uint8Array>`）、请求中止（`AbortSignal`）、自定义头与凭证模式；桌面端由后台受控代发/离屏通道实现，移动端由原生网络栈实现。
 3. **`AudioDecodePort`**：音频源读取与 16 kHz 单声道 PCM（`Float32Array`）解码端口，对齐扩展离屏 ASR 会话的音源与解码器契约；移动端由原生解码器实现。
 
@@ -83,7 +83,7 @@
 
 在此之上，各端宿主按自身边界持有独立交互契约：
 
-- **Android `ReaderHost`**：原生宿主门面，协调 QuickJS 核心与 Kotlin 原生模块，承接设置读写、任务提交与取消、状态快照分发、导出及前台保活；命令与事件类型由 `packages/mobile-core/src/core-worker/host-contracts.ts` 声明。
+- **Android `ReaderHost`**：原生宿主门面，协调 QuickJS 核心与共享 Kotlin 存储及原生模块，承接设置读写、任务提交与取消、状态快照分发、导出及前台保活；命令与事件类型由 `packages/mobile-core/src/core-worker/host-contracts.ts` 声明。
 - iOS 的 `VideoEntry` 提供入口、模型凭据和音频能力。主应用另传共享 `VideoArchive` 契约的宿主实现接入阅读记录、译文缓存、转写分片与普通对话资产。分享扩展不接入书架。
 - **桌面扩展 `PlayerBridge` 与 `RuntimeCapabilities`**：位于 `apps/extension/src/shared/`，分别封装网页 `<video>` 跳播、倍速、截帧与切集控制，以及 Chromium / Firefox / 原生侧边栏的能力门控快照。
 
