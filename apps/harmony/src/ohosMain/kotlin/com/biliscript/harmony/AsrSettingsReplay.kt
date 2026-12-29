@@ -8,6 +8,10 @@ import com.biliscript.mobile.reader.shouldAutoTranscribe
 import com.biliscript.mobile.settings.SILICONFLOW_ASR_PRESET_ID
 import com.biliscript.mobile.settings.SILICONFLOW_SENSEVOICE_MODEL_ID
 import kotlinx.cinterop.COpaquePointer
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 
 private const val ASR_REPLAY_DB = "asr-replay.db"
 private const val ASR_ASSET_PREFIX = "replay.asr"
@@ -16,6 +20,47 @@ private const val ASR_CUSTOM_KEY_1 = "asr-custom-key-1"
 private const val ASR_CUSTOM_KEY_2 = "asr-custom-key-2"
 private const val ASR_TENCENT_ID = "tc-secret-id-1"
 private const val ASR_TENCENT_KEY = "tc-secret-key-1"
+private const val GUARD_ORIGIN = "http://127.0.0.1:19271"
+
+private data class RequestCounts(val audio: Int = 0, val recognition: Int = 0, val other: Int = 0) {
+    fun record(url: String): RequestCounts {
+        val target = url.substringBefore('?').lowercase()
+        return when {
+            "transcriptions" in target || "asr" in target || "rubick-interface" in target || "speech" in target ->
+                copy(recognition = recognition + 1)
+            "playurl" in target || "audio" in target || "/bfs/" in target || target.endsWith(".m4s") ->
+                copy(audio = audio + 1)
+            else -> copy(other = other + 1)
+        }
+    }
+}
+
+// 仅在独立配置回放中阻止 RCP 发包。上报计数，不传地址、请求头或正文。
+private suspend fun guardAsrConfiguration(phase: String, configure: () -> String): String = coroutineScope {
+    val traffic = MutableStateFlow(RequestCounts())
+    check(replayRequestGuard.compareAndSet(null) { url ->
+        traffic.update { it.record(url) }
+        error("配置语音识别服务时不应发起网络请求")
+    })
+    val result = try {
+        runCatching { RcpCall().start(this, "$GUARD_ORIGIN/x/player/playurl", null, null, 5000u) }
+        runCatching { RcpCall().start(this, "$GUARD_ORIGIN/v1/audio/transcriptions", null, byteArrayOf(), 5000u) }
+        check(traffic.compareAndSet(RequestCounts(1, 1, 0), RequestCounts())) { "语音请求守卫未生效" }
+        configure()
+    } finally {
+        replayRequestGuard.value = null
+    }
+    val (audio, recognition, other) = traffic.value
+    val report = RcpCall()
+    try {
+        report.start(this, "$GUARD_ORIGIN/_ctrl/$phase/$audio/$recognition/$other", null, null, 5000u)
+        check(report.head.await().status == 200) { "语音请求计数上报失败" }
+    } finally {
+        report.cancel()
+    }
+    check(traffic.value == RequestCounts()) { "语音设置发起了网络请求" }
+    result
+}
 
 private fun seedAsr(store: HarmonyAsrStore, modelStore: HarmonyModelStore): String {
     store.clearAllProviders()
@@ -30,7 +75,7 @@ private fun seedAsr(store: HarmonyAsrStore, modelStore: HarmonyModelStore): Stri
     check(
         emptyDisclosure.usageScene.contains("转写") &&
             emptyDisclosure.usageScene.contains("听写") &&
-            emptyDisclosure.usageScene.contains("不新增逐次上传确认")
+            emptyDisclosure.usageScene.contains("不会上传")
     ) { "ASR 使用场景说明缺失" }
     check(emptyDisclosure.receiverSummary.contains("未配置") && emptyDisclosure.billingSummary.contains("¥0.000168/秒")) {
         "ASR 空态接收服务或费用说明缺失"
@@ -57,7 +102,9 @@ private fun seedAsr(store: HarmonyAsrStore, modelStore: HarmonyModelStore): Stri
     }
     check(afterSfPaid.disclosure().billingSummary.contains("¥0.000168/秒")) { "ASR 计费提示缺失" }
 
-    // 显式指定平台并确认按量计费后放行；随后修改/切换配置必须重置计费确认标志
+    check("指定" in afterSfPaid.disclosure().billingSummary) { "自动选择付费平台时缺少指定平台提示" }
+    store.setSiliconFlowPaidConfirmed(true)
+    check(!store.readSnapshot().siliconFlowPaidConfirmed) { "自动选择时错误保存了付费确认" }
     check(store.setActiveProvider(SILICONFLOW_ASR_PRESET_ID)) { "ASR 指定硅基流动失败" }
     store.setSiliconFlowPaidConfirmed(true)
     check(store.readSnapshot().canAutoTranscribe) { "ASR 确认计费后应允许转写" }
@@ -129,6 +176,7 @@ private fun seedAsr(store: HarmonyAsrStore, modelStore: HarmonyModelStore): Stri
     }
     check(store.setActiveProvider("custom-asr")) { "ASR 切换指定平台 custom-asr 失败" }
     check(store.setLanguage("zh")) { "ASR 切换语种 zh 失败" }
+    check(!store.setLanguage("ja")) { "ASR 保存了核心不支持的语种" }
     val selectedSnap = store.readSnapshot()
     val shared = selectedSnap.sharedRecognitionConfig()
     check(
@@ -221,18 +269,20 @@ fun replayAsr(
 ): String {
     harmonyRegisterSegments(segments)
     return try {
-        ArkDatabase(directory, bundle, ASR_REPLAY_DB).use { db ->
-            val modelStore = HarmonyModelStore(db, assetPrefix = "replay.asr.ai")
-            val asrStore = HarmonyAsrStore(db, modelStore, assetPrefix = ASR_ASSET_PREFIX)
-            try {
-                when (phase) {
-                    "seed" -> seedAsr(asrStore, modelStore)
-                    "verify" -> verifyAsr(asrStore)
-                    else -> error("asr phase")
-                }
-            } finally {
-                if (phase == "verify") {
-                    runCatching { asrStore.clearAllProviders() }
+        runBlocking {
+            guardAsrConfiguration(phase) {
+                ArkDatabase(directory, bundle, ASR_REPLAY_DB).use { db ->
+                    val modelStore = HarmonyModelStore(db, assetPrefix = "replay.asr.ai")
+                    val asrStore = HarmonyAsrStore(db, modelStore, assetPrefix = ASR_ASSET_PREFIX)
+                    try {
+                        when (phase) {
+                            "seed" -> seedAsr(asrStore, modelStore)
+                            "verify" -> verifyAsr(asrStore)
+                            else -> error("asr phase")
+                        }
+                    } finally {
+                        if (phase == "verify") asrStore.clearAllProviders()
+                    }
                 }
             }
         }
