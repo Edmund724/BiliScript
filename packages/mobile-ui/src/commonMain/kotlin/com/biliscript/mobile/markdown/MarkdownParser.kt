@@ -346,12 +346,6 @@ internal class StreamingMarkdownParser {
     }
 }
 
-private fun MarkdownBlock?.endsAtLineBreak(): Boolean = when (this) {
-    is MarkdownBlock.Heading, MarkdownBlock.HorizontalRule,
-    is MarkdownBlock.CodeBlock, is MarkdownBlock.RichMedia, is MarkdownBlock.NativeWidget -> true
-    else -> false
-}
-
 private fun parseMarkdownBlocksInternal(
     lines: List<String>,
     isStreaming: Boolean,
@@ -361,15 +355,15 @@ private fun parseMarkdownBlocksInternal(
     val blocks = mutableListOf<MarkdownBlock>()
 
     var index = 0
+    var canContinue = false
     while (index < lines.size) {
         val line = lines[index]
         if (onBoundary != null && index > 0) {
-            // 围栏和标题换行即定型。段落、列表等要等下一行确定，含竖线时还要等表格分隔行。
+            // 含竖线的下一行还要等分隔行确定，才能排除表格。
             val known = index < lines.lastIndex && ('|' !in line || index + 1 < lines.lastIndex)
-            if (known || lines[index - 1].isBlank() || blocks.lastOrNull().endsAtLineBreak()) {
-                onBoundary(index, blocks.size)
-            }
+            if (!canContinue || known) onBoundary(index, blocks.size)
         }
+        canContinue = false
         if (line.isBlank()) {
             index += 1
             continue
@@ -515,6 +509,9 @@ private fun parseMarkdownBlocksInternal(
             index += 1
             continue
         }
+
+        // 只有引用、表格、列表和普通段落能续行。公式拆出的尾段随原行一起结束。
+        canContinue = true
 
         // 5. BlockQuote
         if (BLOCKQUOTE_LINE_REGEX.matches(line)) {

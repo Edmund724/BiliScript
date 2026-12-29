@@ -34,6 +34,21 @@ class StreamingMarkdownTest {
         assertEquals(parseMarkdownBlocks(widget + "最后一段"), finished)
     }
 
+    @Test fun freezesTheWholeLineWhenTextFollowsDisplayMath() {
+        val parser = StreamingMarkdownParser()
+        val line = "前 \$\$x\$\$ 后\n"
+        val row = parser.parse(line)
+        val next = parser.parse(line + "正")
+        val latest = parser.parse(line + "正文")
+        val stopped = parser.parse(line + "正文", isStreaming = false)
+        assertSame(row[1], next[1])
+        assertSame(row[1], latest[1])
+        assertSame(row[2], latest[2])
+        assertSame(row[1], stopped[1])
+        assertEquals(parseMarkdownBlocks(line + "正文", true), latest)
+        assertEquals(parseMarkdownBlocks(line + "正文"), stopped)
+    }
+
     @Test fun keepsAmbiguousTablesAndUnfinishedMathEditableUntilStop() {
         val parser = StreamingMarkdownParser()
         val header = "正文\n甲 | 乙\n---|--"
