@@ -96,7 +96,7 @@ function createLaunchEnv(handler: (url: string) => { status?: number; body: stri
   return { storage, reader };
 }
 
-it("打开视频返回规范快照，高亮摘录随 user-asset 持久化并在重新打开时恢复", async () => {
+it("打开视频只返回站点快照，不建立第二份历史或读取本地书架标记", async () => {
   const { reader, storage } = createLaunchEnv((url) => {
     const parsed = new URL(url);
     if (parsed.pathname === "/x/web-interface/view") {
@@ -139,21 +139,17 @@ it("打开视频返回规范快照，高亮摘录随 user-asset 持久化并在�
   const opened = await reader.open(VIDEO_URL);
   expect(opened.clipKey).toBe(`bilibili|${VIDEO_ID}|101`);
   expect(opened.clip.title).toBe("原生伴读示例");
-  expect(opened.highlights).toEqual([]);
-
-  await reader.history.saveHighlights(opened.clipKey, [
-    { id: "h1", text: "第一句字幕", from: 1, source: "subtitle", subtitleIndex: 0, createdAt: 100 }
-  ]);
+  expect(opened).not.toHaveProperty("highlights");
+  await storage.set("user-asset", `androidHighlights:${opened.clipKey}`, [{ id: "h1", text: "第一句字幕" }]);
   const legacyKey = `androidDraft:${opened.clipKey}`;
   await storage.set("user-asset", legacyKey, "复盘草稿");
 
   const reopened = await reader.open(VIDEO_URL);
   expect(reopened).not.toHaveProperty("noteDraft");
-  expect(await reader.history.list("复盘草稿")).toEqual([]);
+  expect(await storage.listKeys("cache", "androidHistory:")).toEqual([]);
   expect(await storage.get("user-asset", legacyKey)).toBe("复盘草稿");
-  expect(reopened.highlights).toEqual([
-    { id: "h1", text: "第一句字幕", from: 1, source: "subtitle", subtitleIndex: 0, createdAt: 100 }
-  ]);
+  expect(reopened).not.toHaveProperty("highlights");
+  expect(reopened).not.toHaveProperty("overview");
 });
 
 it("字幕受访问限制或请求失败时分别标记状态并禁止误触发语音转写", async () => {

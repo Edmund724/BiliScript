@@ -74,6 +74,31 @@ class HomeHistoryTest {
     }
 
     @Test
+    fun offlineHistoryAndHighlightsSurviveAClosedWorkerAndDeletingADifferentPart() = runBlocking {
+        val marker = """{"id":"h1","text":"第一句字幕","from":1,"source":"subtitle","subtitleIndex":0,"createdAt":100}"""
+        withReader {
+            open(video)
+            dispatch("saveHighlights", JSONArray().put(key).put(JSONArray("[$marker]")))
+            open("https://www.bilibili.com/video/$video/?p=2")
+        }
+        NativeStorage(context, database).use {
+            val history = it.history
+            history.remove("bilibili|$video|102")
+            val item = JSONArray(history.list("第一段")).getJSONObject(0)
+            assertEquals(key, item.getString("clipKey"))
+            assertEquals("演示 · P1 第一段", item.getString("title"))
+            assertEquals("第一句字幕", JSONArray(history.loadHighlights(key)).getJSONObject(0).getString("text"))
+        }
+        withReader {
+            val snapshot = JSONObject(open(video).json).getJSONObject("snapshot")
+            val actual = snapshot.getJSONArray("highlights").getJSONObject(0)
+            assertEquals("h1", actual.getString("id"))
+            assertEquals(0, actual.getInt("subtitleIndex"))
+            assertEquals(100, actual.getLong("createdAt"))
+        }
+    }
+
+    @Test
     fun browsingDoesNotTouchCacheAndRemovingOnePartPreservesAssets() = runBlocking {
         withReader {
             open(video)

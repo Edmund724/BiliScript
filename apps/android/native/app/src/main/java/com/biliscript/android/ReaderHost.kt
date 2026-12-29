@@ -362,7 +362,20 @@ internal class ReaderHost(
             "biliscriptCore.reader.readForShare(${JSONObject.quote(input)}).then(JSON.stringify)",
             "无法读取字幕，请检查视频链接、访问权限和网络连接。"
         )
-        VideoClip.fromJson(result.getString("clipKey"), result.getJSONObject("clip"))
+        val key = result.getString("clipKey")
+        val clip = result.getJSONObject("clip")
+        withContext(Dispatchers.IO) { recordVisit(key, clip) }
+        VideoClip.fromJson(key, clip)
+    }
+
+    private fun recordVisit(key: String, clip: JSONObject) {
+        val bvid = clip.optString("bvid")
+        val title = clip.optString("title").ifEmpty { bvid }
+        val label = if (clip.optInt("pageCount") > 1 && bvid.startsWith("BV")) {
+            val part = "P${clip.getInt("pageIndex")} ${clip.optString("pageTitle")}".trimEnd()
+            listOf(title, part).filter(String::isNotEmpty).joinToString(" · ")
+        } else title
+        storage.history.visit(key, label, clip.getString("url"), clip.optString("author"), clip.optString("coverUrl"))
     }
 
     suspend fun open(input: String): ReaderEvent = navigation.withLock {
@@ -378,6 +391,7 @@ internal class ReaderHost(
             }
             // JS 的字幕轨来源与原生快照必须一起切换。
             withContext(NonCancellable) {
+                withContext(Dispatchers.IO) { recordVisit(clipKey, snapshot.getJSONObject("clip")) }
                 evaluate("biliscriptCore.reader.finishOpen(${JSONObject.quote(clipKey)}), 'null'", "无法切换视频，请重新打开。")
                 synchronized(subtitleTasks) {
                     updateActiveSubtitles(clipKey, snapshot)
@@ -399,15 +413,18 @@ internal class ReaderHost(
             "无法读取 B 站视频信息，请检查视频链接、访问权限和网络连接。"
         )
         val clipKey = result.getString("clipKey")
-        val snapshot = JSONObject()
-            .put("clip", result.getJSONObject("clip"))
-            .put("asrEligible", result.getBoolean("asrEligible"))
-            .put("pages", result.optJSONArray("pages"))
-            .put("secondary", result.optJSONObject("secondary"))
-            .put("conversationId", result.opt("conversationId"))
-            .put("overview", result.get("overview"))
-            .put("highlights", result.optJSONArray("highlights") ?: JSONArray())
-        return clipKey to snapshot
+        return withContext(Dispatchers.IO) {
+            val history = storage.history
+            val snapshot = JSONObject()
+                .put("clip", result.getJSONObject("clip"))
+                .put("asrEligible", result.getBoolean("asrEligible"))
+                .put("pages", result.optJSONArray("pages"))
+                .put("secondary", result.optJSONObject("secondary"))
+                .put("conversationId", history.latestConversation(clipKey))
+                .put("overview", history.overview(clipKey)?.let(::JSONObject) ?: JSONObject.NULL)
+                .put("highlights", JSONArray(history.loadHighlights(clipKey)))
+            clipKey to snapshot
+        }
     }
 
     private fun updateActiveSubtitles(clipKey: String, snapshot: JSONObject) {

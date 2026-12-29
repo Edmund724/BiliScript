@@ -218,7 +218,7 @@ function importBackup(text: string, config: Config) {
   if (providers?.asr?.length || settings.activeAsrProviderId !== undefined) {
     config.settings.asrSiliconFlowPaidConfirmed = false;
   }
-  const changes = { cacheBudgetUpdated: imported.videoCacheMaxMb !== undefined, skippedSearchProviders };
+  const changes = { skippedSearchProviders };
   if (!providers) return changes;
   const translationKey = providers.subtitleTranslateSiliconFlowKey;
   if ((includesSecrets && translationKey) || settings.subtitleTranslateProviderId === SILICONFLOW_TRANSLATE_PROVIDER_ID) {
@@ -269,11 +269,9 @@ function saveConfig(storage: StoragePort, config: Config) {
   return storage.set("local", ANDROID_CONFIG_STORAGE_KEY, config);
 }
 
-const seedRequests = new WeakMap<StoragePort, Promise<void>>();
-
-async function seedSearchPresets(storage: StoragePort) {
+async function initializedConfig(storage: StoragePort): Promise<Config> {
   const config = await read(storage);
-  if (config.settings.searchPresetsAutoActivated === true) return;
+  if (config.settings.searchPresetsAutoActivated === true) return config;
   const plan = planSearchPresetsAutoActivation(config.settings, config.search);
   if (plan.providersToAdd.length > 0) {
     const rows = new Map(config.search.map(item => [item.id, item]));
@@ -289,15 +287,7 @@ async function seedSearchPresets(storage: StoragePort) {
   }
   if (plan.shouldWriteFlag) config.settings.searchPresetsAutoActivated = true;
   await saveConfig(storage, config);
-}
-
-function ensureSearchPresets(storage: StoragePort): Promise<void> {
-  let pending = seedRequests.get(storage);
-  if (!pending) {
-    pending = seedSearchPresets(storage);
-    seedRequests.set(storage, pending);
-  }
-  return pending;
+  return config;
 }
 
 export function createSettings(storage: StoragePort, http: HttpStreamPort): AndroidSettingsCommands {
@@ -310,8 +300,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       return listPresets(kind);
     },
     async getSettings() {
-      await ensureSearchPresets(storage);
-      return resolveSettings(await read(storage));
+      return resolveSettings(await initializedConfig(storage));
     },
     async getSettingsOptions() {
       return {
@@ -327,8 +316,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       return thinkingViewOf({ ...input, stream: true });
     },
     async saveSettings(changes) {
-      await ensureSearchPresets(storage);
-      const config = await read(storage);
+      const config = await initializedConfig(storage);
       const raw = changes as Record<string, unknown>;
       const patch = settingsPatch(raw);
       if (patch.activeAsrProviderId !== undefined && patch.activeAsrProviderId !== config.settings.activeAsrProviderId) {
@@ -342,18 +330,13 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       }
       Object.assign(config.settings, patch);
       await save(config);
-      if (patch.videoCacheMaxMb !== undefined) {
-        await storage.evictCacheToBudget(validators.videoCacheMaxMbToBytes(patch.videoCacheMaxMb));
-      }
     },
     async listProviders(kind) {
-      await ensureSearchPresets(storage);
-      return publicRows(family(kind), await read(storage));
+      return publicRows(family(kind), await initializedConfig(storage));
     },
     async saveProviders(kind, inputs) {
-      await ensureSearchPresets(storage);
       const group = family(kind);
-      const config = await read(storage);
+      const config = await initializedConfig(storage);
       const rows = inputs.map(input => normalize(group, input, config[group]));
       if (new Set(rows.map(item => item.id)).size !== rows.length) throw new Error("平台标识重复，请重新添加。");
       if (group === "asr") {
@@ -372,9 +355,8 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       return publicRows(group, config);
     },
     async deleteProvider(kind, id) {
-      await ensureSearchPresets(storage);
       const group = family(kind);
-      const config = await read(storage);
+      const config = await initializedConfig(storage);
       config[group] = config[group].filter(item => item.id !== id);
       await save(config);
       return publicRows(group, config);
@@ -386,21 +368,13 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       return listModels(http, input, await read(storage));
     },
     async importSettings(text) {
-      await ensureSearchPresets(storage);
-      const config = await read(storage);
-      const { cacheBudgetUpdated, skippedSearchProviders } = importBackup(text, config);
+      const config = await initializedConfig(storage);
+      const { skippedSearchProviders } = importBackup(text, config);
       await save(config);
-      if (cacheBudgetUpdated) {
-        const budget = validators.videoCacheMaxMbToBytes(
-          validators.normalizeVideoCacheMaxMb(config.settings.videoCacheMaxMb)
-        );
-        await storage.evictCacheToBudget(budget);
-      }
       return { skippedSearchProviders };
     },
     async exportSettings() {
-      await ensureSearchPresets(storage);
-      const config = await read(storage);
+      const config = await initializedConfig(storage);
       reconcile(config);
       const current = resolveSettings(config);
       const backup = redactConfigBackup({
@@ -426,8 +400,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
 export async function generationConfig(
   this: { storage: StoragePort }, task: Extract<ReaderTask, { kind: "chat" | "overview" }>
 ): Promise<GenerationConfig> {
-  await ensureSearchPresets(this.storage);
-  const config = await read(this.storage);
+  const config = await initializedConfig(this.storage);
   const { ai, search } = config;
   const settings = resolveSettings(config);
   if (task.kind === "chat" && task.search) {

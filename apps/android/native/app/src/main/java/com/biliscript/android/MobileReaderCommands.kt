@@ -2,7 +2,9 @@ package com.biliscript.android
 
 import android.content.ClipboardManager
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -62,12 +64,11 @@ internal fun ReaderHost.registerMobileCommands(
         JSONObject.quote(input)
     }
     register("listHistory") { args ->
-        val keyword = JSONObject.quote(args.optString(0))
-        evaluate("biliscriptCore.reader.history.list($keyword).then(JSON.stringify)", "无法读取本地历史，请稍后重试。")
+        withContext(Dispatchers.IO) { storage.history.list(args.optString(0)) }
     }
     register("deleteHistory") { args ->
-        val key = JSONObject.quote(args.getString(0))
-        evaluate("biliscriptCore.reader.history.remove($key).then(() => 'null')", "无法删除本地历史，请稍后重试。")
+        withContext(Dispatchers.IO) { storage.history.remove(args.getString(0)) }
+        "null"
     }
     register("subtitleFileName") { args ->
         evaluateInput(

@@ -335,7 +335,6 @@ export function createPublicReader(
 
   async function readForShare(input: string) {
     const { source: { clipKey }, clip } = await readVideo(input);
-    await history.record(clipKey, clip);
     return { clipKey, clip };
   }
 
@@ -357,7 +356,7 @@ export function createPublicReader(
       clip.danmakuDigest = cachedDanmaku;
       clip.danmakuStatus = "present";
     }
-    const snapshot = { clipKey, clip, asrEligible, pages, secondary, ...await history.record(clipKey, clip) };
+    const snapshot = { clipKey, clip, asrEligible, pages, secondary };
     prepared = source;
     return snapshot;
   }

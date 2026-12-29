@@ -19,13 +19,13 @@ import { createHttpPort } from "./http";
 import { createSettings, generationConfig } from "./settings";
 import { createPublicReader, resolvePlayback, restoreChatTranscription, saveAsr, type PlaybackLookup } from "./public-reader";
 import { MediaNotice } from "./media-source";
-import { createStoragePort } from "./storage";
+import { openWorkerStorage } from "./storage";
 
 declare function __winterUnbase64(data: string): Uint8Array;
 declare function __subtitleBeginSave(): boolean;
 
 let http: ReturnType<typeof createHttpPort> | undefined;
-let storage: ReturnType<typeof createStoragePort> | undefined;
+let storage: ReturnType<typeof openWorkerStorage> | undefined;
 let settings: ReturnType<typeof createSettings> | undefined;
 let auth: ReturnType<typeof createBiliAuthService> | undefined;
 let about: ReturnType<typeof createAboutService> | undefined;
@@ -110,7 +110,7 @@ const biliscriptCore = {
     return http ??= createHttpPort();
   },
   get storage() {
-    return storage ??= createStoragePort();
+    return storage ??= openWorkerStorage();
   },
   get auth() {
     return auth ??= createBiliAuthService(this.http);
