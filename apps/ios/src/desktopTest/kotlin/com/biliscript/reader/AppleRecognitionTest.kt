@@ -2,6 +2,7 @@ package com.biliscript.reader
 
 import com.biliscript.mobile.chat.DictationNotice
 import com.biliscript.mobile.core.JsRuntimePort
+import com.biliscript.mobile.reader.MemoryStorage
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -220,14 +221,12 @@ class AppleRecognitionTest {
         val speech = account("openai-transcriptions", "https://api.siliconflow.cn/v1", "XingChenAGI/XingChenASR-V3.2",
             "device-secret", "siliconflow-sensevoice")
         val snapshot = RecognitionSnapshot(speech, language = "en", paidConfirmed = true)
-        DesktopSession { yield() }.use { host ->
+        val storage = MemoryStorage()
+        val original = """{"settings":{"activeAsrProviderId":"prior"},"ai":[{"id":"saved"}]}""".asObject()
+        storage.replaceSettings(original, null)
+        withAppleReaderStorage(storage) { reader ->
             val payload = buildJsonObject { put("recognition", snapshot.workerConfig()) }
-            host.reader.evaluateWorker(buildJsonObject {}, """
-                const original = {settings:{activeAsrProviderId:"prior"}, ai:[{id:"saved"}]};
-                await biliscriptCore.storage.set("local","androidConfig", original);
-                return "";
-            """)
-            val checks = host.reader.evaluateWorker(payload, """
+            val checks = reader.evaluateWorker(payload, """
                 $INSTALL_RECOGNITION
                 return JSON.stringify(await biliscriptCore.settings.getSettings());
             """, WorkerSettings()).asObject()
@@ -235,16 +234,12 @@ class AppleRecognitionTest {
             assertTrue(checks.getValue("asrSiliconFlowPaidConfirmed").jsonPrimitive.boolean)
             assertEquals("en", checks.string("asrLanguage"))
             assertTrue(runCatching {
-                host.reader.evaluateWorker(payload, """
+                reader.evaluateWorker(payload, """
                     $INSTALL_RECOGNITION
                     throw new Error("已取消");
                 """, WorkerSettings())
             }.isFailure)
-            val original = host.reader.evaluateWorker(buildJsonObject {}, """
-                return JSON.stringify(await biliscriptCore.storage.get("local", "androidConfig"));
-            """).asObject()
-            assertEquals("prior", original.getValue("settings").jsonObject.string("activeAsrProviderId"))
-            assertEquals("saved", original.getValue("ai").jsonArray.single().jsonObject.string("id"))
+            assertEquals(original, storage.configuration())
             assertFalse(RecognitionSnapshot(speech).paidConfirmed)
         }
     }

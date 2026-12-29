@@ -1,5 +1,7 @@
 package com.biliscript.harmony
 
+import com.biliscript.mobile.reader.CacheMetadata
+import com.biliscript.mobile.reader.DerivedCacheArchive
 import com.biliscript.mobile.reader.LibraryItem
 import com.biliscript.mobile.reader.VideoArchive
 import kotlin.time.Clock
@@ -7,8 +9,8 @@ import kotlin.uuid.Uuid
 import kotlinx.serialization.json.*
 
 // 每个阅读或转写会话独占一个实例，旧任务保留原实例。
-internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive {
-    private val generations = mutableMapOf<String, String>()
+internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, DerivedCacheArchive {
+    private val generations = mutableMapOf<String, String?>()
     override var videos: List<LibraryItem> = emptyList()
         private set
     override var error: String? = null
@@ -36,6 +38,8 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive {
                 id TEXT PRIMARY KEY ON CONFLICT REPLACE, clip TEXT NOT NULL, body TEXT NOT NULL, updated REAL NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS general_chat_assets (
                 id TEXT PRIMARY KEY ON CONFLICT REPLACE, body TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS derived_cache (
+                id TEXT PRIMARY KEY ON CONFLICT REPLACE, clip TEXT NOT NULL, metadata TEXT NOT NULL, body TEXT NOT NULL)""")
             db.execute("DELETE FROM chunks WHERE updated < strftime('%s','now','-7 days') + 0")
         }
         refresh()
@@ -145,6 +149,50 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive {
         writeVideo(clip) { db.delete("chunks", "id" to key) }
     }
 
+    override fun readDerived(key: String) = db.value("derived_cache", "body", "id" to key)
+
+    override fun derivedMetadata() = db.rows("derived_cache", listOf("metadata"))
+        .joinToString(",", "[", "]") { it.single() }
+
+    // 预算淘汰可以涉及其他分 P；当前会话访问过的分 P 还要检查删除后的代次。
+    private fun canUpdateDerived(key: String): Boolean {
+        val clip = db.value("derived_cache", "clip", "id" to key) ?: return true
+        return clip !in generations || db.value("videos", "generation", "clip" to clip) == generations[clip]
+    }
+
+    override fun updateDerived(rows: String, removed: String): Boolean {
+        var accepted = false
+        return write {
+            val records = Json.parseToJsonElement(rows).jsonArray.map {
+                val row = it.jsonObject
+                val entry = Json.decodeFromJsonElement<CacheMetadata>(JsonObject(row - "json"))
+                entry to row.getValue("json").jsonPrimitive.content
+            }
+            val deleted = Json.decodeFromString<List<String>>(removed)
+            for (clip in records.map { it.first.clipKey }.distinct()) {
+                val generation = generations[clip] ?: return@write
+                if (generation != db.value("videos", "generation", "clip" to clip)) return@write
+            }
+            if (!deleted.all(::canUpdateDerived)) return@write
+            for ((entry, body) in records) {
+                db.insert("derived_cache", "id" to entry.key, "clip" to entry.clipKey,
+                    "metadata" to Json.encodeToString(entry), "body" to body)
+            }
+            deleted.forEach { db.delete("derived_cache", "id" to it) }
+            accepted = true
+        } && accepted
+    }
+
+    override fun touchDerived(key: String, nowMs: Long) {
+        write {
+            val id = "id" to key
+            val metadata = db.value("derived_cache", "metadata", id) ?: return@write
+            val entry = Json.decodeFromString<CacheMetadata>(metadata)
+            if (nowMs <= entry.lastUsedAtMs || !canUpdateDerived(key)) return@write
+            db.update("derived_cache", id, "metadata" to Json.encodeToString(entry.copy(lastUsedAtMs = nowMs)))
+        }
+    }
+
     override fun chatAssetKeys() = JsonArray(db.rows("general_chat_assets", listOf("id")).map { JsonPrimitive(it.single()) }).toString()
 
     override fun readChatAsset(key: String) = db.value("general_chat_assets", "body", "id" to key)
@@ -188,11 +236,11 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive {
 
     override fun deleteVideo(clip: String) {
         val deleted = write {
-            listOf("positions", "notes", "overviews", "translations", "transcriptions", "chunks", "videos")
+            listOf("positions", "notes", "overviews", "translations", "transcriptions", "chunks", "derived_cache", "videos")
                 .forEach { db.delete(it, "clip" to clip) }
         }
         if (deleted) {
-            generations.remove(clip)
+            if (clip in generations) generations[clip] = null
             refresh()
         }
     }

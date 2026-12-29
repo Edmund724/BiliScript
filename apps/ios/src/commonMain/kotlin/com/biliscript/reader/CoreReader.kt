@@ -63,7 +63,8 @@ internal class CoreReader(
     private val source: ReaderSource,
     private val platform: (JsRuntimePort) -> Unit,
     generalArchive: GeneralChatArchive? = null,
-    private val generalChat: Boolean = generalArchive != null
+    private val generalChat: Boolean = generalArchive != null,
+    private val storage: MemoryStorage = MemoryStorage(generalArchive)
 ) : Reader {
     override val sample get() = source is Replay
     override val activeChatModel get() = source.model
@@ -79,7 +80,6 @@ internal class CoreReader(
     override val costPrompt = MutableStateFlow<CostPrompt?>(null)
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
-    private val storage = MemoryStorage(generalArchive)
     private class Generation(
         val model: ChatModel, val takeSteers: TakeSteers? = null, val library: BiliAccountLibrary? = null,
         val playbackConfirmed: Boolean = false
@@ -798,7 +798,7 @@ internal class CoreReader(
                             queryWatchHistory: query => library({...query, source:"history"})
                         };
                         const generate = request => biliscriptCore.generate.call(
-                            {http:biliscriptCore.http, storage:biliscriptCore.storage, auth},
+                            {http:biliscriptCore.http, auth},
                             request, context, config, general ? undefined : __videoTranscriptMode,
                             input.includeDanmaku ? __readerDanmaku : undefined,
                             async raw => {

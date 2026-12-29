@@ -1,8 +1,10 @@
 package com.biliscript.harmony
 
+import com.biliscript.mobile.reader.CacheMetadata
 import com.biliscript.mobile.reader.TrackPositionTracker
 import com.biliscript.mobile.reader.VideoArchive
 import kotlin.experimental.ExperimentalNativeApi
+import kotlinx.serialization.json.*
 
 private const val first = "BV1archive:1"
 private const val second = "BV1archive:2"
@@ -10,11 +12,17 @@ private const val notes = """{"marks":[{"from":9,"text":"阅读 'AI'"}],"turns":
 private const val englishNotes = """{"marks":[9],"turns":[]}"""
 private const val chat = """[{"key":"general","json":"[1]"},{"key":"temporary","json":"[]"}]"""
 
+private fun analysisRow(clip: String, text: String): JsonObject {
+    val value = JsonPrimitive(text).toString()
+    val data = CacheMetadata("index:$clip", "index:", clip, value.encodeToByteArray().size.toLong(), 10L, 10L)
+    return JsonObject(Json.encodeToJsonElement(data).jsonObject + ("json" to JsonPrimitive(value)))
+}
+
 private fun VideoArchive.openPart(clip: String) = TrackPositionTracker(
     this, clip, "两节课 📚", "O'Connor", "https://www.bilibili.com/video/BV1archive", ""
 )
 
-private fun VideoArchive.seedArchive() {
+private fun ArkVideoArchive.seedArchive() {
     deleteVideo(first)
     deleteVideo(second)
     openPart(first)
@@ -42,17 +50,28 @@ private fun VideoArchive.seedArchive() {
     saveChunk(second, "asr-chunk:$second:0", "待续")
     openPart(second)
     select(second, "zh", 17.0)
+    val entries = buildJsonArray {
+        add(analysisRow(first, "第一集索引"))
+        add(analysisRow(second, "第二集索引"))
+    }
+    check(updateDerived(entries.toString(), "[]")) { "书架 保存分析索引" }
+    touchDerived("index:$first", 32L)
+    touchDerived("index:$first", 24L)
     check(error == null) { "书架 第二集进度" }
 }
 
-private fun VideoArchive.checkIndependentData() {
+private fun ArkVideoArchive.checkIndependentData() {
+    check(readDerived("index:$second") == JsonPrimitive("第二集索引").toString()) { "书架 第二集索引" }
     check(chatAssetKeys() == """["general"]""" && readChatAsset("general") == "[1]") { "书架 普通对话隔离" }
     check(readChunks(second) == listOf("待续")) { "书架 第二集分片" }
     check(openPart(second).savedTime("zh") == 17.0) { "书架 第二集恢复" }
     check(read(second, "zh") == null && readOverview(second, "zh", "r2") == null) { "书架 分集隔离" }
 }
 
-private fun VideoArchive.restoreArchive() {
+private fun ArkVideoArchive.restoreArchive() {
+    val index = Json.decodeFromString<List<CacheMetadata>>(derivedMetadata())
+    check(index.single { it.clipKey == first }.lastUsedAtMs == 32L) { "书架 恢复缓存访问时间" }
+    check(readDerived("index:$first") == JsonPrimitive("第一集索引").toString()) { "书架 恢复分析索引" }
     val item = videos.single { it.clip == first }
     check(!item.recent && item.favorite && item.title == "两节课 📚" && item.author == "O'Connor") { "书架 收藏与最近" }
     check(item.hasOverview && item.conversationTrack == "zh" && item.preview == "原文？" && item.updated > 0) { "书架 对话预览" }
@@ -66,7 +85,8 @@ private fun VideoArchive.restoreArchive() {
     check(error == null) { "书架 读取存档" }
 }
 
-private fun VideoArchive.deliverLateWrites() {
+private fun ArkVideoArchive.deliverLateWrites() {
+    check(!updateDerived("[${analysisRow(first, "迟到")}]", """["index:$second"]""")) { "书架 迟到索引与连带淘汰" }
     select(first, "zh", 36.0)
     check(!save(first, "zh", notes, "迟到", true)) { "书架 迟到对话" }
     check(!cacheOverview(first, "zh", "r2", "迟到")) { "书架 迟到概览" }
@@ -76,7 +96,8 @@ private fun VideoArchive.deliverLateWrites() {
     check(error == null) { "书架 迟到任务" }
 }
 
-private fun VideoArchive.verifyDeletion() {
+private fun ArkVideoArchive.verifyDeletion() {
+    check(readDerived("index:$first") == null) { "书架 删除分析索引" }
     check(videos.single().clip == second) { "书架 删除视频" }
     check(read(first, "zh") == null && readOverview(first, "zh", "r2") == null) { "书架 删除标记与概览" }
     check(readTranslation(first, "zh", "en") == null && readTranscription(first) == null && readChunks(first).isEmpty()) { "书架 删除译文与转写资产" }
@@ -104,6 +125,11 @@ fun replayArchive(directory: String, bundle: String, phase: String): String {
                     archive.deleteVideo(first)
                     archive.deliverLateWrites()
                     archive.verifyDeletion()
+                    val reopened = ArkVideoArchive(db)
+                    reopened.openPart(first)
+                    check(reopened.updateDerived("[${analysisRow(first, "重建")}]", "[]")) { "书架 重建索引" }
+                    check(!archive.updateDerived("[]", """["index:$first"]""")) { "书架 删除者迟到淘汰" }
+                    reopened.deleteVideo(first)
                     "ok delete"
                 }
                 "verify" -> {
@@ -115,7 +141,13 @@ fun replayArchive(directory: String, bundle: String, phase: String): String {
                     other.deleteVideo(first)
                     other.openPart(first)
                     other.saveChunk(first, "asr-chunk:$first:1", "新会话")
+                    check(other.updateDerived("[${analysisRow(first, "新会话")}]", "[]")) { "书架 新会话索引" }
                     archive.deliverLateWrites()
+                    check(!archive.updateDerived("[]", """["index:$first"]""")) { "书架 旧会话淘汰" }
+                    check(other.readDerived("index:$first") == JsonPrimitive("新会话").toString()) { "书架 索引隔离" }
+                    check(other.updateDerived("[]", """["index:$first"]""") && other.readDerived("index:$first") == null) {
+                        "书架 按键淘汰"
+                    }
                     archive.removeChunk("asr-chunk:$first:1")
                     check(other.readChunks(first) == listOf("新会话")) { "书架 分片隔离" }
                     check(other.read(first, "zh") == null && other.openPart(first).preferredTrack == null) { "书架 防止旧任务覆盖" }

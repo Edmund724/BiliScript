@@ -3,10 +3,11 @@ import SQLite3
 import Foundation
 
 // 只有主应用记录本机历史。直接分享和扩展内的临时对话不创建历史。
-final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheLimit, ShelfOverviewIndex, VideoConversationArchive {
+final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheLimit, ShelfOverviewIndex, VideoConversationArchive, AppleCacheStore {
     private(set) var videos: [LibraryItem] = []
     var error: String?
     private var database: OpaquePointer?
+    private let databaseLock = NSRecursiveLock()
     private var hasMessageCount = false
 
     private static func databasePath(in customDirectory: URL?) throws -> String {
@@ -37,6 +38,15 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
             if try value("SELECT 1 FROM pragma_table_info('videos') WHERE name='cover'", []) == nil {
                 try execute("ALTER TABLE videos ADD COLUMN cover TEXT NOT NULL DEFAULT ''")
             }
+            if try value("SELECT 1 FROM pragma_table_info('videos') WHERE name='generation'", []) == nil {
+                try execute("ALTER TABLE videos ADD COLUMN generation TEXT NOT NULL DEFAULT ''")
+            }
+            try execute("""
+                CREATE TABLE IF NOT EXISTS derived_cache (
+                    id TEXT PRIMARY KEY NOT NULL, clip TEXT REFERENCES videos(id) ON DELETE CASCADE,
+                    metadata TEXT NOT NULL, body TEXT NOT NULL
+                )
+                """)
             try execute("""
                 CREATE TABLE IF NOT EXISTS general_chat_assets (
                     id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL
@@ -100,6 +110,8 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
     private enum DatabaseError: Error { case unavailable }
 
     private func execute(_ sql: String, _ params: [String] = [], row: ((OpaquePointer) -> Void)? = nil) throws {
+        databaseLock.lock()
+        defer { databaseLock.unlock() }
         var statement: OpaquePointer?
         guard let database, sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK,
               let statement else { throw DatabaseError.unavailable }
@@ -123,6 +135,70 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
         var result: String?
         try execute(sql, params) { result = String(cString: sqlite3_column_text($0, 0)) }
         return result
+    }
+
+    // FULLMUTEX 只串行化单个 SQLite 调用。同一连接上的其他会话不能在事务中途插入写入。
+    private func transaction(_ action: () throws -> Void) -> Bool {
+        databaseLock.lock()
+        defer { databaseLock.unlock() }
+        do {
+            try execute("BEGIN IMMEDIATE")
+            do {
+                try action()
+                try execute("COMMIT")
+                return true
+            } catch {
+                try? execute("ROLLBACK")
+                return false
+            }
+        } catch {
+            return false
+        }
+    }
+
+    func sessionCache() -> AppleSessionCache { SessionCache(self) }
+
+    private final class SessionCache: NSObject, AppleSessionCache {
+        private let library: Library
+        private var video: (clip: String, generation: String?)?
+
+        init(_ library: Library) { self.library = library }
+
+        func enterVideo(clip: String) {
+            video = (clip, try? library.value("SELECT generation FROM videos WHERE id=?", [clip]))
+        }
+
+        func readDerived(key: String) -> String? {
+            try? library.value("SELECT body FROM derived_cache WHERE id=?", [key])
+        }
+
+        func derivedMetadata() -> String? {
+            try? library.value("SELECT json_group_array(json(metadata)) FROM derived_cache", [])
+        }
+
+        func updateDerived(rows: String, removed: String) -> Bool {
+            library.transaction {
+                if let video {
+                    guard let generation = video.generation,
+                          try library.value("SELECT generation FROM videos WHERE id=?", [video.clip]) == generation
+                    else { return }
+                }
+                try library.execute("DELETE FROM derived_cache WHERE id IN (SELECT value FROM json_each(?))", [removed])
+                try library.execute("""
+                    INSERT OR REPLACE INTO derived_cache(id, clip, metadata, body)
+                    SELECT json_extract(value,'$.key'), NULLIF(json_extract(value,'$.clipKey'),'general'),
+                           json_remove(value,'$.json'), json_extract(value,'$.json')
+                    FROM json_each(?) WHERE json_extract(value,'$.clipKey')=?
+                    """, [rows, video?.clip ?? "general"])
+            }
+        }
+
+        func touchDerived(key: String, nowMs: Int64) {
+            try? library.execute("""
+                UPDATE derived_cache SET metadata=json_set(metadata, '$.lastUsedAtMs', CAST(?1 AS INTEGER))
+                WHERE id=?2 AND json_extract(metadata,'$.lastUsedAtMs') < CAST(?1 AS INTEGER)
+                """, [String(nowMs), key])
+        }
     }
 
     func chatAssetKeys() -> String? {
@@ -162,7 +238,8 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
     func visit(clip: String, title: String, author: String, url: String, coverUrl: String) -> String? {
         do {
             try execute("""
-                INSERT INTO videos(id, title, author, url, cover, visited) VALUES(?, ?, ?, ?, ?, ?)
+                INSERT INTO videos(id, title, author, url, cover, visited, generation)
+                VALUES(?, ?, ?, ?, ?, ?, hex(randomblob(16)))
                 ON CONFLICT(id) DO UPDATE SET title=excluded.title, author=excluded.author,
                     url=excluded.url, cover=excluded.cover, visited=excluded.visited, recent=1
                 """, [clip, title, author, url, coverUrl, String(Date().timeIntervalSince1970)])
@@ -176,10 +253,11 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
         }
     }
 
-    // 未完成的转写分片按实际 UTF-8 内容计量。阅读记录和已完成的转写不参与缓存清理。
     func videoCacheBytes() -> Int64 {
-        guard let count = try? value("SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) FROM transcription_chunks", []),
-              let bytes = Int64(count) else { return -1 }
+        guard let count = try? value("""
+            SELECT (SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) FROM transcription_chunks)
+                 + (SELECT COALESCE(SUM(json_extract(metadata,'$.bytes')), 0) FROM derived_cache)
+            """, []), let bytes = Int64(count) else { return -1 }
         return bytes
     }
 
@@ -223,11 +301,9 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
     }
 
     func clearVideoCache() -> Bool {
-        do {
+        transaction {
             try execute("DELETE FROM transcription_chunks")
-            return true
-        } catch {
-            return false
+            try execute("DELETE FROM derived_cache")
         }
     }
 
@@ -262,7 +338,8 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
     func prepareChatTranscription(clip: String, title: String, author: String, url: String, coverUrl: String) -> Bool {
         do {
             try execute("""
-                INSERT INTO videos(id, title, author, url, cover, visited, recent) VALUES(?, ?, ?, ?, ?, 0, 0)
+                INSERT INTO videos(id, title, author, url, cover, visited, recent, generation)
+                VALUES(?, ?, ?, ?, ?, 0, 0, hex(randomblob(16)))
                 ON CONFLICT(id) DO NOTHING
                 """, [clip, title, author, url, coverUrl])
             return true

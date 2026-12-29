@@ -283,7 +283,7 @@ function Invoke-Reading {
     if ($restore.appPid -eq $seed.appPid) { throw '阅读回放未取得新进程。' }
     Press-Reader $title
     Press-Reader '摘录'
-    $resumed = Save-Reader 'resume' @('已选 0:09', $cue)
+    $resumed = Save-Reader 'resume' @('网络不可用，正在阅读已保存的字幕', '已选 0:09', $cue)
     Press-Reader '字幕'
     Press-Reader $cue
     $marks = Save-Reader 'resume-marks' @('取消高亮', $cue)

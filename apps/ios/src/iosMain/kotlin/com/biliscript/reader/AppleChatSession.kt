@@ -1,6 +1,7 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.reader.VideoArchive
+import com.biliscript.mobile.reader.MemoryStorage
 import kotlinx.coroutines.*
 
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
@@ -19,7 +20,10 @@ internal class AppleChatSession(
         nextFrame = { yield() }
     ) else PublicVideo(entry = entry)
     private val thread = newSingleThreadContext("BiliScript-GeneralChat")
-    private val reader = CoreReader(thread, source, ::installAppleBindings, archive, generalChat = true)
+    private val reader = CoreReader(
+        thread, source, ::installAppleBindings, generalChat = true,
+        storage = MemoryStorage(archive, (archive as? AppleCacheStore)?.sessionCache())
+    )
     val conversations = GeneralConversations(reader, scope, elapsed)
 
     init {

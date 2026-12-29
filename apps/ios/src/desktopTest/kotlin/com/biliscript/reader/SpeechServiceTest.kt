@@ -1,6 +1,7 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.core.JsRuntimePort
+import com.biliscript.mobile.reader.MemoryStorage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
@@ -19,6 +20,7 @@ class SpeechServiceTest {
     private val empty = buildJsonObject {}
 
     private inner class Network : ReaderSource {
+        val storage = MemoryStorage()
         override val link: String? = null
         override val model: ChatModel? = null
         override fun loadSource() = asset("biliscript-core.js")
@@ -75,7 +77,7 @@ class SpeechServiceTest {
     private suspend fun <T> Network.run(task: SpeechService, block: suspend (CoreReader) -> T): T {
         service = task
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { thread ->
-            val reader = CoreReader(thread, this, ::installPlatform)
+            val reader = CoreReader(thread, this, ::installPlatform, storage = storage)
             try {
                 return block(reader)
             } finally {
@@ -99,14 +101,11 @@ class SpeechServiceTest {
         saved: JsonObject, edit: JsonObject, key: String = ""
     ): SpeechSettingsResult {
         val task = SpeechService(SpeechSnapshot(saved), edit, key)
-        return Network().run(task) { reader ->
+        val network = Network()
+        return network.run(task) { reader ->
             val result = task.settings(reader)
-            val cleared = reader.evaluateWorker(empty, """
-                const { storage } = biliscriptCore;
-                return String((await storage.get("local", "androidSpeech")) === undefined &&
-                    (await storage.get("local", "androidConfig")) === undefined);
-            """)
-            assertEquals("true", cleared)
+            assertNull(network.storage.speechSettings())
+            assertNull(network.storage.read("local", "androidConfig"))
             assertFalse(result.view.toString().contains("device-secret"))
             result
         }

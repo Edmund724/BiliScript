@@ -208,8 +208,7 @@ class ConfigurationTest {
     @Test fun androidStreamingServiceIsSkippedWhileTheSelectedBatchServiceIsRetained() {
         val text = worker {
             evaluateWorker(buildJsonObject {}, """
-                const {storage, settings} = biliscriptCore;
-                await storage.set("local", "androidConfig", {settings:{searchPresetsAutoActivated:true}});
+                const {settings} = biliscriptCore;
                 await settings.saveProviders("asr", [
                     {id:"speech", name:"转写", presetId:"custom", type:"openai-transcriptions",
                      model:"whisper-1", baseUrl:"https://speech.example/v1"},
@@ -218,7 +217,7 @@ class ConfigurationTest {
                 ]);
                 await settings.saveSettings({activeAsrProviderId:"speech", liveCaptionPlatformId:"private-live"});
                 return await settings.exportSettings();
-            """)
+            """, WorkerSettings("""{"settings":{"searchPresetsAutoActivated":true}}""".asObject()))
         }
         assertTrue(text.contains("custom-streaming"))
         val preview = worker { previewBackup(saved, text) }
