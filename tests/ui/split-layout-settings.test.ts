@@ -64,6 +64,7 @@ async function triggerResetPreferences(host: HTMLElement): Promise<void> {
 }
 
 function expectOverlayControlsDisabled(host: HTMLElement, disabled: boolean): void {
+  expect(requireElement<HTMLInputElement>(host, "#biliSidePanelReduceMargins").disabled).toBe(!disabled);
   const detachToggle = requireElement<HTMLInputElement>(host, "#showReaderDetachButton");
   const detachRow = detachToggle.closest<HTMLElement>(".biliscript-toggle-row");
   const detachedModeSegmented = requireElement<HTMLElement>(host, "#detachedWindowMode");
@@ -156,8 +157,9 @@ describe("Chromium 浏览器侧边栏模式设置与关联控件联动", () => {
   });
 
   it("点击「恢复默认偏好」将 Chromium 的 readerSplitLayout 重置为 false 且恢复独立窗口控件可用", async () => {
-    const { host, sent } = await mountPanel({ readerSplitLayout: true, showVideoPageReaderButton: false });
-    state.patchSettings({ readerSplitLayout: true, showVideoPageReaderButton: false });
+    const initial = { readerSplitLayout: true, biliSidePanelReduceMargins: false, showVideoPageReaderButton: false };
+    const { host, sent } = await mountPanel(initial);
+    state.patchSettings(initial);
     transitionReaderShell("open");
     openScriptHost();
 
@@ -170,6 +172,7 @@ describe("Chromium 浏览器侧边栏模式设置与关联控件联动", () => {
           (message) =>
             message.type === "save-settings" &&
             message.settings?.readerSplitLayout === false &&
+            message.settings?.biliSidePanelReduceMargins === true &&
             message.settings?.showVideoPageReaderButton === true
         )
       ).toBe(true);
@@ -216,6 +219,7 @@ describe("Firefox 清单未声明侧栏时保护原有偏好", () => {
     const toggleRow = toggle.closest<HTMLElement>(".biliscript-toggle-row");
     expect(toggleRow?.hidden).toBe(true);
     expect(toggleRow?.getAttribute("aria-hidden")).toBe("true");
+    expect(requireElement(host, "#biliSidePanelReduceMargins").closest<HTMLElement>(".biliscript-toggle-row")?.hidden).toBe(true);
     expectOverlayControlsDisabled(host, false);
 
     listeners.forEach((listener) => {
@@ -265,6 +269,7 @@ describe("Firefox 清单未声明侧栏时保护原有偏好", () => {
           (message) =>
             message.type === "save-settings" &&
             message.settings?.showVideoPageReaderButton === true &&
+            !Object.hasOwn(message.settings, "biliSidePanelReduceMargins") &&
             !Object.prototype.hasOwnProperty.call(message.settings, "readerSplitLayout")
         )
       ).toBe(true);

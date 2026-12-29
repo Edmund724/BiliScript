@@ -460,6 +460,17 @@ export function removeReaderStyles(): void {
   unmountStyles(getReaderStylePaths());
 }
 
+const BILI_VIDEO_LAYOUT_STYLES = ["entry/styles/bili-video-layout.css"];
+
+export function setBiliSidePanelStyles(enabled: boolean): void {
+  if (!enabled) {
+    unmountMainStyles(BILI_VIDEO_LAYOUT_STYLES);
+    return;
+  }
+  ensureMirrorRuntime();
+  void mountMainStyles(BILI_VIDEO_LAYOUT_STYLES);
+}
+
 export function ensurePlayerAiStyles(): void {
   ensureMirrorRuntime();
   void mountStyles(["entry/styles/player-ai.css"]);

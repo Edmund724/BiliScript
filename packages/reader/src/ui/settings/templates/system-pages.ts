@@ -101,6 +101,14 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </label>
           </div>
 
+          <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="appearance.biliSidePanelReduceMargins">
+            <span class="biliscript-toggle-text">B 站减少两侧留白</span>
+            <label class="biliscript-toggle-switch">
+              <input id="${ids.biliSidePanelReduceMargins}" type="checkbox" class="biliscript-toggle-input" aria-label="B 站减少两侧留白" />
+              <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
+            </label>
+          </div>
+
           ${renderSettingsSegmented({
             id: ids.generalChatMode,
             label: "通用对话",

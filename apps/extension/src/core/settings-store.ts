@@ -33,10 +33,11 @@ export async function readMergedSettings(timeoutMs: number): Promise<Settings> {
 
 export function stripUnsupportedRuntimeSettingsPatch<T extends Partial<KnownSettings>>(
   patch: T
-): Omit<T, "readerSplitLayout" | "generalChatMode"> | T {
+): Omit<T, "readerSplitLayout" | "biliSidePanelReduceMargins" | "generalChatMode"> | T {
   const supported = { ...patch };
   if (!supportsBrowserSidePanel()) {
     delete supported.readerSplitLayout;
+    delete supported.biliSidePanelReduceMargins;
     delete supported.generalChatMode;
   }
   return supported;

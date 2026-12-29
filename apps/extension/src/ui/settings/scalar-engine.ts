@@ -733,6 +733,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     watchSync: true,
     persist: persistReaderSplitLayoutField
   },
+  {
+    kind: "toggle",
+    key: "biliSidePanelReduceMargins",
+    getElement: (el) => el.biliSidePanelReduceMargins,
+    watchSync: true
+  },
   defineSegmentedBinding({
     key: "generalChatMode",
     getElement: (el) => el.generalChatMode,
@@ -948,6 +954,16 @@ export function syncBrowserSidePanelAvailability(
   sidePanelAvailable = supportsBrowserSidePanel()
 ): void {
   const active = sidePanelAvailable && elements.readerSplitLayout.checked;
+
+  const margins = elements.biliSidePanelReduceMargins;
+  margins.disabled = !active;
+  syncToggleSwitch(margins);
+  const marginsRow = margins.closest<HTMLElement>(".biliscript-toggle-row");
+  if (marginsRow) {
+    marginsRow.hidden = !sidePanelAvailable;
+    marginsRow.classList.toggle("is-disabled", !active);
+    marginsRow.title = active ? "" : "开启浏览器侧边栏模式后可用";
+  }
 
   const detachRow = elements.showReaderDetachButton.closest<HTMLElement>(".biliscript-toggle-row");
   elements.showReaderDetachButton.disabled = active;

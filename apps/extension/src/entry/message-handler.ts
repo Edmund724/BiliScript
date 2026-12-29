@@ -73,7 +73,7 @@ function syncSidePanelBridgeForOpenState(open: boolean): void {
   if (open) {
     void sidePanelTabBridgeLoader
       .load()
-      .then((mod) => mod.syncSidePanelTabBridgeOpenState(true))
+      .then((mod) => mod.syncSidePanelTabBridgeOpenState(isSidePanelOpenForTab()))
       .catch((error) => logWarn("[BILISCRIPT] side-panel tab bridge load failed", error));
   } else if (sidePanelTabBridgeLoader.isLoaded()) {
     void sidePanelTabBridgeLoader

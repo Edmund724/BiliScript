@@ -11,6 +11,7 @@ export const ALLOWED_CONTENT_STYLE_PATHS = [
   "entry/styles/tokens-primitive.css",
   "entry/styles/reader.css",
   "entry/styles/reader-gate.css",
+  "entry/styles/bili-video-layout.css",
   "entry/styles/player-ai.css",
   "entry/styles/playback-rate.css",
   "entry/styles/volume-boost.css",
