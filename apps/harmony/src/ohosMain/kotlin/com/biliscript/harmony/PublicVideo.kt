@@ -11,7 +11,13 @@ import kotlinx.cinterop.reinterpret
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
-internal data class VideoTrack(val id: String, val label: String, val cues: List<ReaderCue>) {
+internal data class VideoTrack(
+    val id: String,
+    val label: String,
+    val cues: List<ReaderCue>,
+    val language: String = id,
+    val timestampsReliable: Boolean = true
+) {
     val snapshot = TrackSnapshot(id, cues.map(ReaderCue::from))
 }
 
@@ -25,8 +31,13 @@ internal class PublicVideo(
     override val pages: List<VideoPageItem>,
     val choices: List<VideoTrack>,
     val uploadDate: String = "",
-    val offline: Boolean = false
+    val offline: Boolean = false,
+    val aid: String? = null,
+    val duration: Double = 0.0,
+    val description: String = ""
 ) : ReadingClip {
+    val bvid = clipKey.substringAfter('|').substringBefore('|')
+    val cid = clipKey.substringAfterLast('|')
     private val loaded = choices.associateByTo(mutableMapOf()) { it.id }
     override val tracks get() = loaded.values.map(VideoTrack::snapshot)
     override fun summaryText(): String = summaryForTrack(choices.first())
@@ -38,7 +49,7 @@ internal class PublicVideo(
 
     fun toMeta(): HarmonyVideoMeta = HarmonyVideoMeta(
         clipKey = clipKey,
-        bvid = clipKey.substringBefore(':'),
+        bvid = bvid,
         title = title,
         author = author,
         url = url,
@@ -88,7 +99,11 @@ private fun JsonObject.video(): PublicVideo {
         val option = it.jsonObject
         val id = checkNotNull(option.optNonBlankString("id"))
         val label = option.optNonBlankString("lanDoc") ?: option.optNonBlankString("lan") ?: id
-        VideoTrack(id, label, if (id == selected) body else emptyList())
+        VideoTrack(
+            id, label, if (id == selected) body else emptyList(),
+            language = option.optNonBlankString("lan") ?: id,
+            timestampsReliable = id == selected && optBooleanOrFalse("timestampsReliable")
+        )
     }.sortedByDescending { it.id == selected }
     check(choices.first().id == selected)
     val page = getValue("page").jsonPrimitive.int
@@ -104,7 +119,10 @@ private fun JsonObject.video(): PublicVideo {
         coverUrl = optRawString("cover").orEmpty().substringBefore('?').substringBefore('#'),
         pageIndex = page, pages = pages, choices = choices,
         uploadDate = optRawString("uploadDate").orEmpty(),
-        offline = this["offline"]?.jsonPrimitive?.booleanOrNull == true
+        offline = this["offline"]?.jsonPrimitive?.booleanOrNull == true,
+        aid = optNonBlankString("aid"),
+        duration = optFiniteDouble("duration") ?: 0.0,
+        description = optRawString("description").orEmpty()
     )
 }
 
@@ -250,7 +268,8 @@ internal class PublicReadingSession(
             const {clipKey, clip, pages, offline} = await reader.open(input);
             return JSON.stringify({
                 clipKey, pages, offline, title:clip.title, author:clip.author, url:clip.url, cover:clip.coverUrl,
-                uploadDate:clip.uploadDate || "",
+                uploadDate:clip.uploadDate || "", aid:clip.aid,
+                duration:clip.videoDuration, description:clip.description, timestampsReliable:clip.timestampsReliable,
                 page:clip.pageIndex, options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
                 body:clip.subtitleBody, state:clip.subtitleFetchState, reason:clip.noSubtitleReason
             });
@@ -267,11 +286,17 @@ internal class PublicReadingSession(
         val payload = buildJsonArray { add(clip.clipKey); add(id) }
         val loaded = run(payload.toString(), """
             const [clipKey, id] = JSON.parse(input);
-            return JSON.stringify((await reader.loadSubtitles(clipKey, id)).body);
-        """).cues()
+            const {body, language, timestampsReliable} = await reader.loadSubtitles(clipKey, id);
+            return JSON.stringify({body, language, timestampsReliable});
+        """).jsonObject
         biliSession?.checkActive()
-        check(loaded.isNotEmpty())
-        return track.copy(cues = loaded).also(clip::store)
+        val cues = loaded.getValue("body").cues()
+        check(cues.isNotEmpty())
+        return track.copy(
+            cues = cues,
+            language = loaded.optNonBlankString("language") ?: track.language,
+            timestampsReliable = loaded.optBooleanOrFalse("timestampsReliable")
+        ).also(clip::store)
     }
 
     override fun enter(clip: ReadingClip, tracker: TrackPositionTracker, visit: ReadingVisitRequest?) {
