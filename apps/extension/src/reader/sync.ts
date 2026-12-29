@@ -114,11 +114,11 @@ export function syncReadingViewPlayback(forceScroll = false, overrideTime?: numb
 
 const lastActiveItems: { subtitle: ActiveItemCache; overviewChapter: OverviewChapterCache } = {
   subtitle: { index: -1, node: null },
-  overviewChapter: { node: null, minTime: 0, maxTime: -1 }
+  overviewChapter: { nodes: [], minTime: 0, maxTime: -1 }
 };
 
 interface OverviewChapterCache {
-  node: HTMLElement | null;
+  nodes: HTMLElement[];
   minTime: number;
   maxTime: number;
 }
@@ -137,14 +137,15 @@ export function syncReadingOverviewActiveChapter(
   const seconds = Number(currentTime);
   const time = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
   const cached = lastActiveItems.overviewChapter;
-  if (!chaptersChanged && cached.node?.isConnected && time >= cached.minTime && time < cached.maxTime) {
+  if (!chaptersChanged && cached.nodes.length && cached.nodes.every((node) => node.isConnected) &&
+      time >= cached.minTime && time < cached.maxTime) {
     return;
   }
 
   const body = activeById(ids.readingOverviewBody);
   if (!body) return;
   const cards = Array.from(body.querySelectorAll<HTMLElement>(".biliscript-reading-ov-chapter"));
-  let next: HTMLElement | null = null;
+  const next: HTMLElement[] = [];
   let minTime = 0;
   let maxTime = Number.POSITIVE_INFINITY;
 
@@ -153,34 +154,36 @@ export function syncReadingOverviewActiveChapter(
     const to = Number(card.dataset.to) || 0;
     if (time < from) {
       maxTime = Math.min(maxTime, from);
-      break;
+      continue;
     }
     if (to > from && time >= to) {
       minTime = Math.max(minTime, to);
       continue;
     }
-    next = card;
+    if (next.at(-1)?.parentElement === card.parentElement) continue;
+    next.push(card);
     minTime = Math.max(minTime, from);
     if (to > from) {
       maxTime = Math.min(maxTime, to);
     }
-    break;
   }
 
-  const current =
-    cached.node?.isConnected && cached.node.classList.contains("is-active")
-      ? cached.node
-      : body.querySelector<HTMLElement>(".biliscript-reading-ov-chapter.is-active");
-  cached.node = next;
+  const current = chaptersChanged
+    ? cards.filter((card) => card.classList.contains("is-active"))
+    : cached.nodes;
+  cached.nodes = next;
   cached.minTime = minTime;
   cached.maxTime = maxTime;
 
-  if (current === next) return;
-  current?.classList.remove("is-active");
-  current?.removeAttribute("aria-current");
-  if (next) {
-    next.classList.add("is-active");
-    next.setAttribute("aria-current", "true");
+  for (const card of current) {
+    if (next.includes(card)) continue;
+    card.classList.remove("is-active");
+    card.removeAttribute("aria-current");
+  }
+  for (const card of next) {
+    if (current.includes(card)) continue;
+    card.classList.add("is-active");
+    card.setAttribute("aria-current", "true");
   }
 }
 
