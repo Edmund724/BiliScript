@@ -12,12 +12,19 @@ internal data class HarmonyThreadId(val clip: String?, val thread: String) {
     val key = if (clip == null) GENERAL_PREFIX + thread else "video:${clip.length}:$clip:$thread"
 }
 
+private fun JsonObjectBuilder.writeMaterials(turn: MobileChatTurn) {
+    turn.quote?.let { put("quote", encodeChatQuote(it)) }
+    if (turn.attachments.isNotEmpty()) putJsonArray("attachments") {
+        turn.attachments.forEach { add(encodeChatTextAttachment(it)) }
+    }
+}
+
 private fun MobileChatTurn.record() = buildJsonObject {
     put("question", question)
     put("answer", answer)
     put("at", seconds)
     put("stopped", stopped)
-    quote?.let { put("quote", encodeChatQuote(it)) }
+    writeMaterials(this@record)
     thinking?.let { put("thinking", it) }
     processElapsedMs?.let { put("processElapsedMs", it) }
     if (toolSteps.isNotEmpty()) put("toolSteps", JsonArray(toolSteps.map { encodeChatToolStep(it) }))
@@ -30,6 +37,9 @@ private fun JsonObject.turn() = MobileChatTurn(
     seconds = optFiniteDouble("at") ?: 0.0,
     stopped = optBooleanOrFalse("stopped"),
     quote = decodeChatQuote(get("quote")),
+    attachments = get("attachments")?.jsonArray.orEmpty().mapIndexedNotNull { index, value ->
+        decodeChatTextAttachment(value.jsonObject, fallbackIndex = index)
+    },
     thinking = optRawString("thinking"),
     processElapsedMs = optLongFlexible("processElapsedMs"),
     toolSteps = decodeChatToolSteps(get("toolSteps")),
@@ -81,7 +91,7 @@ internal fun List<MobileChatTurn>.questions(current: MobileChatTurn) = buildJson
         val prefix = if (active) turn.quote?.toPromptPrefix().orEmpty() else ""
         put("content", prefix + turn.question)
         put("userInput", turn.question)
-        turn.quote?.let { put("quote", encodeChatQuote(it)) }
+        writeMaterials(turn)
     }
     for (turn in this@questions) {
         if (turn.stopped) continue

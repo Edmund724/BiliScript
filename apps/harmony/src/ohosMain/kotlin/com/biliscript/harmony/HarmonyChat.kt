@@ -1,6 +1,7 @@
 package com.biliscript.harmony
 
 import com.biliscript.mobile.chat.*
+import com.biliscript.mobile.core.MobileArticle
 import com.biliscript.mobile.core.decodeChatFrame
 import com.biliscript.mobile.core.optRawString
 import com.biliscript.mobile.reader.ActiveTaskItem
@@ -117,6 +118,15 @@ internal class HarmonyChat(
 
     fun newGeneral() = openGeneral(Uuid.random().toString())
 
+    fun openArticle(article: MobileArticle, question: String) = scope.launch {
+        updateHistory {
+            val session = thread(HarmonyThreadId(null, Uuid.random().toString()))
+            session.draft.value = ChatComposerDraft(question, attachments = listOf(article.attachment))
+            general.value = session
+            refresh()
+        }
+    }
+
     fun deleteGeneral(id: String) = scope.launch {
         val key = HarmonyThreadId(null, id)
         val active = sessions[key]
@@ -170,7 +180,8 @@ internal class HarmonyChat(
             val original = thread.state.value.turns.getOrNull(index) ?: return@launch
             val text = replacement?.trim() ?: original.question
             if (text.isEmpty()) return@launch
-            start(thread, page, 0, ChatComposerDraft(text, original.quote), false, index)
+            val draft = ChatComposerDraft(text, original.quote, attachments = original.attachments)
+            start(thread, page, 0, draft, false, index)
         }
 
     private fun start(
@@ -184,6 +195,7 @@ internal class HarmonyChat(
         val turn = MobileChatTurn(
             question = chatQuestion(draft.text, draft.quote, page != null),
             quote = draft.quote,
+            attachments = draft.attachments,
             seconds = state.turns.getOrNull(index)?.seconds ?: page?.track?.cues?.getOrNull(selected)?.from ?: 0.0
         )
         val worker = workerSource()
@@ -214,7 +226,7 @@ internal class HarmonyChat(
             val settings = buildJsonObject {
                 put("enableCostGuard", snapshot.enableCostGuard)
                 put("summaryIncludeDanmaku", false)
-                put("summaryIncludeComments", false)
+                put("summaryIncludeComments", page != null && snapshot.includeComments)
                 put("webSearchEnabled", false)
                 put("autoGenerateQuestions", page != null && !replay)
             }

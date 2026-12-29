@@ -8,6 +8,9 @@ const plan = [
   ["video-request", "视频完成", true],
   ["follow-request", "追问完成", true],
   ["delete-request", "删除首块"],
+  ["article-request", "图文完成", true],
+  ["article-retry", "图文重试完成", true],
+  ["article-follow", "图文追问完成", true],
   ["reopen-request", "重开首块"],
   ["窗口提问", "窗口首块"],
   ["窗口提问", "窗口完成", true]
@@ -30,19 +33,23 @@ const server = createServer(async (req, res) => {
     const { messages, model, stream } = JSON.parse(Buffer.concat(chunks).toString());
     const prompt = JSON.stringify(messages.at(-1));
     const context = JSON.stringify(messages);
-    const expectedModel = index >= 2 && index <= 5 ? "fixture-second" : "fixture-model";
+    const expectedModel = index >= 2 && question !== "窗口提问" ? "fixture-second" : "fixture-model";
     const hasVideo = context.includes("中文第");
-    const expectedVideo = [0, 2, 3, 5].includes(index);
+    const expectedVideo = ["video-request", "follow-request", "reopen-request"].includes(question);
     const hasHistory = context.includes("视频完成");
+    const article = question?.startsWith("article-");
+    const articleCount = context.split("图文样本正文与最新评论勘误").length - 1;
     const valid =
       req.method === "POST" && req.url === "/v1/chat/completions" && !req.headers.cookie &&
       !req.headers.authorization && model === expectedModel && stream === true && question &&
-      (index !== 7 || retryAllowed) &&
+      (answer !== "窗口完成" || retryAllowed) &&
       prompt.includes(question) && !prompt.includes("草稿") && hasVideo === expectedVideo &&
-      hasHistory === (index === 3 || index === 5) &&
-      (index !== 0 && index !== 2 || prompt.includes("0:00"));
+      hasHistory === (question === "follow-request" || question === "reopen-request") &&
+      articleCount === (article ? 1 : 0) &&
+      context.includes("图文重试完成") === (question === "article-follow") &&
+      (question !== "video-request" || prompt.includes("0:00"));
     if (!valid) {
-      Object.assign(event, { hasVideo, hasHistory, model: model === expectedModel, prompt: !!question && prompt.includes(question) });
+      Object.assign(event, { hasVideo, hasHistory, articleCount, model: model === expectedModel, prompt: !!question && prompt.includes(question) });
       res.writeHead(400).end();
       return;
     }
@@ -51,7 +58,7 @@ const server = createServer(async (req, res) => {
     res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta: { content: answer }, finish_reason: null }] }) + "\n\n");
     if (complete) {
       res.end('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
-    } else if (index === 6) {
+    } else if (question === "窗口提问") {
       event.heartbeats = 0;
       const heartbeat = setInterval(() => {
         res.write(": keep-alive\n\n");
@@ -69,7 +76,7 @@ console.log(JSON.stringify({ source: server.address().port }));
 const commands = createInterface({ input: process.stdin });
 commands.on("line", command => {
   if (command === "retry") {
-    retryAllowed = events.length === 7 && events[6].closed;
+    retryAllowed = events.length === plan.length - 1 && events.at(-1).closed;
     console.log(JSON.stringify({ retryAllowed }));
     return;
   }
