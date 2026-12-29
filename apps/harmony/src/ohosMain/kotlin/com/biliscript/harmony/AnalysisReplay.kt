@@ -2,7 +2,9 @@ package com.biliscript.harmony
 
 import com.biliscript.mobile.reader.ReaderCue
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeout
 
 private const val ANALYSIS_PROVIDER = "https://analysis.replay.test/v1"
@@ -121,20 +123,30 @@ internal suspend fun replayAnalysis(worker: String, directory: String, bundle: S
             analysis.verifyOverview(page)
             analysis.setAutomatic(page, true).join()
             check(analysis.state.value.automatic)
-            val empty = pageForAnalysis("zh", emptyList())
-            analysis.open(empty, allowAutomatic = true)
-            check(analysis.state.value.page == null) { "analysis empty subtitles" }
             val other = pageForAnalysis("en", english.take(10))
-            analysis.ready(pageForAnalysis("en", other.track.cues, offline = true))
-            check(analysis.state.value.overview == null) { "analysis offline" }
-            analysis.ready(other, allowAutomatic = false)
-            check(analysis.state.value.overview == null) { "analysis shared link" }
+            val requests = MutableStateFlow(0)
+            check(replayRequestGuard.compareAndSet(null) {
+                requests.update { it + 1 }
+                error("analysis unexpected upload")
+            })
+            try {
+                analysis.open(pageForAnalysis("zh", emptyList()), allowAutomatic = true)
+                check(analysis.state.value.page == null) { "analysis empty subtitles" }
+                analysis.ready(pageForAnalysis("en", other.track.cues, offline = true))
+                check(analysis.state.value.overview == null) { "analysis offline" }
+                analysis.ready(other, allowAutomatic = false)
+                check(analysis.state.value.overview == null) { "analysis shared link" }
+            } finally {
+                replayRequestGuard.value = null
+            }
+            check(requests.value == 0) { "analysis automatic requests" }
             analysis.ready(other)
             val done = analysis.state.first { it.running == null && (it.overview != null || it.overviewError != null) }
             check(done.overview != null && done.translation == null) { "analysis automatic track" }
             analysis.forget(sampleClip)
             check(analysis.state.value.page == null)
-            "ok translation=10 cached=10 cost_declined=1 cancelled=2 chapter_index=1 revision=1 tracks=2"
+            "ok translation=10 cached=10 cost_declined=1 cancelled=2 chapter_index=1 revision=1 tracks=2 " +
+                "guarded_requests=${requests.value}"
         } finally {
             analysis.clear()
             archive.deleteVideo(sampleClip)
