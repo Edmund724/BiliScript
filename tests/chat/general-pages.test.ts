@@ -14,6 +14,8 @@ const original = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "s
 const article: GeneralPage = {
   tabId: 6, title: "本篇动态", origin: "https://t.bilibili.com", url: "https://t.bilibili.com/1123456789012345678"
 };
+const opusUrl = "https://www.bilibili.com/opus/1123456789012345678";
+const column = { tabId: 7, title: "专栏", origin: "https://www.bilibili.com", url: "https://www.bilibili.com/read/cv123" };
 const picture = "https://i0.hdslb.com/bfs/new_dyn/test.jpg";
 
 function articleResponse(words: string) {
@@ -166,14 +168,16 @@ describe("网页共享", () => {
     pages.dispose();
   });
 
-  it("图文读取失败允许跳过或重试，跳过时不再用输入中的同一链接绕过选择", async () => {
+  it("动态读取失败可重试，跳过后不再用同一动态的直链或 Opus 地址取文", async () => {
     const { pages, get, sendMessage } = mount();
     get.mockResolvedValue({ id: 6, url: article.url, title: article.title });
     pages.setPages([article]);
     sendMessage.mockImplementationOnce((_, reply) => reply({ ok: false }));
-    const pending = pages.prepare(false, [article.url, "https://b23.tv/other"]);
+    const pending = pages.prepare(false, [article.url, opusUrl, "https://b23.tv/other"]);
     await choose("本次跳过");
-    expect(await pending).toEqual({ prompt: "", sources: [], links: ["https://b23.tv/other"] });
+    expect(await pending).toEqual({
+      prompt: "", sources: [], links: ["https://b23.tv/other"], excludedBiliArticles: ["opus:1123456789012345678"]
+    });
     sendMessage.mockImplementationOnce((_, reply) => reply({ ok: false }));
     const retry = pages.prepare();
     await choose("重试");
@@ -181,15 +185,54 @@ describe("网页共享", () => {
     pages.dispose();
   });
 
-  it("同一图文选中两次且又粘贴直链时只附一次，保留另一篇专栏链接", async () => {
+  it("同时选中动态与同篇 Opus 且粘贴直链时只附一次，保留另一篇专栏链接", async () => {
     const { pages, get } = mount();
-    get.mockImplementation(async id => ({ id, title: article.title, url: article.url + "/?share=1" }));
-    pages.setPages([article, { ...article, tabId: 7 }]);
-    const column = "https://www.bilibili.com/read/cv123";
-    const material = await pages.prepare(false, [article.url, column]);
+    get.mockImplementation(async id => ({ id, title: article.title, url: (id === 7 ? opusUrl : article.url) + "/?share=1" }));
+    pages.setPages([article, { ...article, tabId: 7, origin: "https://www.bilibili.com", url: opusUrl }]);
+    const material = await pages.prepare(false, [article.url, opusUrl, column.url]);
     expect(material?.prompt.match(/原始说明/g)).toHaveLength(1);
     expect(material?.sources).toHaveLength(1);
-    expect(material?.links).toEqual([column]);
+    expect(material?.links).toEqual([column.url]);
+    pages.dispose();
+  });
+
+  it("先选 Opus 再选同编号动态，Opus 不存在时仍能读到旧动态", async () => {
+    const { pages, get, sendMessage } = mount();
+    get.mockImplementation(async id => ({ id, url: id === 7 ? opusUrl : article.url }));
+    sendMessage.mockImplementationOnce((_, reply) => reply({ ok: true, data: { code: -404 } }));
+    sendMessage.mockImplementationOnce((_, reply) => reply(articleResponse("旧动态正文")));
+    pages.setPages([{ ...article, tabId: 7, origin: "https://www.bilibili.com", url: opusUrl }, article]);
+    const pending = pages.prepare();
+    await vi.waitFor(() => expect(sendMessage.mock.calls[1]?.[0].url).toContain("/web-dynamic/v1/detail?"));
+    const material = await pending;
+    expect(material?.sources).toHaveLength(1);
+    expect(material?.prompt).toContain("旧动态正文");
+    pages.dispose();
+  });
+
+  it("专栏跳转到已选动态时只附一份正文，输入里的两个地址都不再取文", async () => {
+    const { pages, get, sendMessage } = mount();
+    get.mockImplementation(async id => ({ id, url: id === 7 ? column.url : article.url }));
+    sendMessage.mockImplementationOnce((_, reply) => reply({ ok: true, data: { code: 0, data: { redirect_url: opusUrl } } }));
+    pages.setPages([column, article]);
+    const material = await pages.prepare(false, [column.url, opusUrl]);
+    expect(material?.links).toEqual([]);
+    expect(material?.sources).toHaveLength(1);
+    expect(material?.prompt.match(/原始说明/g)).toHaveLength(1);
+    pages.dispose();
+  });
+
+  it("专栏已解析为 Opus 后标签页跳转，跳过时同时排除原链接、动态别名和短链落点", async () => {
+    const { pages, get, sendMessage } = mount();
+    get.mockResolvedValueOnce({ id: 7, url: column.url }).mockResolvedValue({ id: 7, url: column.url + "1" });
+    sendMessage.mockImplementationOnce((_, reply) => reply({ ok: true, data: { code: 0, data: { redirect_url: opusUrl } } }));
+    pages.setPages([column]);
+    const pending = pages.prepare(false, [column.url, article.url, opusUrl, "https://b23.tv/other"]);
+    await choose("本次跳过");
+    expect(await pending).toEqual({
+      prompt: "", sources: [], links: ["https://b23.tv/other"],
+      excludedBiliArticles: ["column:123", "opus:1123456789012345678"]
+    });
     pages.dispose();
   });
 

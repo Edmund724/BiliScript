@@ -1996,6 +1996,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         thinkingLevel: snapshot.thinkingLevel,
         turnKind: current.kind,
         ...(links.length ? { biliVideos: links } : {}),
+        ...(page?.excludedBiliArticles ? { excludedBiliArticles: page.excludedBiliArticles } : {}),
         ...(requestedTranscriptMode ? { transcriptMode: requestedTranscriptMode } : {}),
         ...(effectiveSummaryAnchor ? { summaryAnchor: effectiveSummaryAnchor } : {}),
         webSearchEnabled,

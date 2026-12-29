@@ -10,7 +10,7 @@ import { formatPageMaterials } from "./page-body.js";
 import { capturePageRegion, PageCaptureError } from "./page-capture.js";
 import { automaticSharingOption, button, choose, pickPages } from "./page-dialog.js";
 import {
-  PAGE_COUNT_LIMIT, SHARING_KEY, matchesPage, pageFromTab, withoutUrls, type GeneralPage, type PageText
+  PAGE_COUNT_LIMIT, SHARING_KEY, articleKey, matchesPage, pageFromTab, withoutUrls, type GeneralPage, type PageText
 } from "./page-source.js";
 
 export type { GeneralPage };
@@ -37,7 +37,9 @@ async function sharingMode() {
   return "manual";
 }
 
-type ReadResult = { page: GeneralPage; body: PageText; browserUrl?: string } | { error: string };
+type ReadResult = ({ page: GeneralPage; body: PageText; browserUrl?: string } | { error: string }) & {
+  resolvedArticle?: string;
+};
 
 function articleBody(article: BiliArticle): PageText {
   const text = [
@@ -257,10 +259,12 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     if (tab.pendingUrl || tab.discarded || tab.status === "loading") return { error: "请打开标签页并等待加载完成" };
     const target = parseBiliArticleTarget(page.url);
     let body: PageText;
+    let resolvedArticle: string | undefined;
     if (target) {
       const result = await fetchBiliArticle(contentFetchJson, target, { signal }).catch(() => null);
       if (!result) return { error: "未能读取 B 站图文，请检查原文是否可访问后重试" };
       body = articleBody(result);
+      resolvedArticle = articleKey(result);
     } else {
       if (page.origin === "file:" && !await chrome.extension.isAllowedFileSchemeAccess()) return { error: FILE_ACCESS };
       if (signal.aborted) return { error: CHANGED };
@@ -279,25 +283,34 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     const latest = await chrome.tabs.get(page.tabId).catch(() => null);
     const current = latest && pageFromTab(latest);
     if (signal.aborted || paused.has(page.tabId) || !latest || !current || latest.pendingUrl || latest.url !== tab.url) {
-      return { error: CHANGED };
+      return { error: CHANGED, ...(resolvedArticle ? { resolvedArticle } : {}) };
     }
     update(page.tabId, latest);
-    return { page: current, body, ...(!target && current.url ? { browserUrl: tab.url } : {}) };
+    if (resolvedArticle) return { page: current, body, resolvedArticle };
+    return { page: current, body, ...(current.url ? { browserUrl: tab.url } : {}) };
   }
 
   async function prepare(browser = false, links: readonly string[] = []) {
     const { signal } = view;
+    const shared = new Set<string>();
     while (!signal.aborted) {
-      const shared = new Set<string>();
-      const selected = pages.filter(page => {
+      const selection = new Map<number | string, GeneralPage>();
+      for (const page of pages) {
         const target = parseBiliArticleTarget(page.url);
-        if (!target || paused.has(page.tabId)) return true;
-        if (shared.has(target.url)) return false;
-        shared.add(target.url);
-        return true;
-      });
+        const article = target && articleKey(target);
+        if (article) shared.add(article);
+        const key = article && !paused.has(page.tabId) ? article : page.tabId;
+        const previous = selection.get(key);
+        if (!previous || (previous.origin !== page.origin && target?.url.startsWith("https://t.bilibili.com/"))) {
+          selection.set(key, page);
+        }
+      }
+      const selected = [...selection.values()];
       const results = await Promise.all(selected.map(page => read(page, signal)));
       if (signal.aborted) return null;
+      for (const result of results) {
+        if (result.resolvedArticle) shared.add(result.resolvedArticle);
+      }
       const failures = results.flatMap((result, i) =>
         "error" in result ? [selected[i]?.title + " · " + result.error] : []);
       if (failures.length) {
@@ -308,7 +321,16 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
         if (!answer || signal.aborted) return null;
         if (answer === "retry") continue;
       }
-      const { prompt, sources, clipped } = formatPageMaterials(results.flatMap(r => "body" in r ? [r] : []));
+      const resolved = new Set<string>();
+      const materials = results.flatMap(result => {
+        if ("error" in result) return [];
+        if (result.resolvedArticle) {
+          if (resolved.has(result.resolvedArticle)) return [];
+          resolved.add(result.resolvedArticle);
+        }
+        return [result];
+      });
+      const { prompt, sources, clipped } = formatPageMaterials(materials);
       if (clipped.length && !await choose(root, signal, "正文过长，将截取部分内容", clipped.join("\n"), [
         { label: "按此范围发送", run: () => "send" }
       ])) return null;
@@ -316,9 +338,14 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
       if (results.some(r => "body" in r && paused.has(r.page.tabId))) continue;
       const targets = results.flatMap(result => "browserUrl" in result && result.browserUrl
         ? [{ ...result.page, url: result.browserUrl }] : []);
+      const remainingLinks = links.filter(link => {
+        const target = parseBiliArticleTarget(link);
+        return !target || !shared.has(articleKey(target));
+      });
       return {
         prompt, sources,
-        ...(links.length ? { links: links.filter(link => !shared.has(link)) } : {}),
+        ...(links.length ? { links: remainingLinks } : {}),
+        ...(remainingLinks.length && shared.size ? { excludedBiliArticles: [...shared] } : {}),
         ...(browser ? { targets } : {})
       };
     }

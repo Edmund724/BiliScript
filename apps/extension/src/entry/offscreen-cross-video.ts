@@ -25,6 +25,7 @@ export async function buildOffscreenCrossVideoRuntime(input: {
   const inputs = input.msg.biliVideos ?? [];
   const linked = {
     inputs,
+    excludedBiliArticles: input.msg.excludedBiliArticles,
     context: ctx,
     onNotice: input.onNotice,
     signal: input.signal,

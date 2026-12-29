@@ -95,20 +95,24 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 
 `pnpm test:harmony` 使用独立的 `model-replay.db` 与 [双受控端点](replay/model-server.mjs) 连续执行两次冷启动（`--ps model seed` 与 `--ps model verify`），验证添加、拉取模型列表、测试连接、重启恢复、进行中 SSE 对话期间并发探测隔离、切换平台与模型、改地址后旧凭据不得发往新目标、禁用与删除清理。
 
-### 翻译、章节概览和对话
+### 图文伴读、章节概览和对话
+
+在首页粘贴 B 站动态、Opus、专栏或对应短链，也可以从系统分享打开。图文页展示正文、配图和评论。选择总结或提问会新建普通对话草稿，正文和勘误作为可移除的文本附件。确认发送后才请求所选模型，之后可继续追问。图文不进入视频转写流程。
+
+打开「视频概览」时，如果尚无自定义概览，可查看简介时间轴和 B 站官方 AI 总结，点击章节定位字幕。读取这两项不调用自配模型。要让模型生成视频概览或回答时参考置顶、热评、楼中楼和最新勘误，在「视频概览与问答」中打开「参考评论」。
 
 在字幕栏切换原文和译文，在字幕菜单选择目标语言或「视频概览」。[译文与概览](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyAnalysis.kt)按分 P、字幕轨和字幕内容核对缓存，译文还核对目标语言、模型和服务地址。刷新中断时保留旧概览。点击章节定位字幕，点击推荐问题填入当前对话草稿。自动概览默认关闭，从系统分享打开、离线恢复或没有字幕时跳过。
 
 [视频和普通对话](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyChat.kt)随阅读控制器保留。切页、返回首页和调整窗口时保留在途请求和草稿。重启时从 ArkData 恢复保存的消息，草稿仅保存在内存中。
 
-- `--ps analysis verify` 通过 [19281 回环端点](replay/analysis-server.mjs)验证费用确认、翻译缓存、停止和重试、章节定位、切轨及字幕修订。回放拦截无字幕、离线与分享打开期间的外发请求。
+- `--ps analysis verify` 通过 [19281 回环端点](replay/analysis-server.mjs)验证费用确认、翻译缓存、停止和重试、章节定位、切轨及字幕修订。回放核对评论开关对模型输入的影响，检查评论请求不带模型或账号凭据，拦截无字幕、离线与分享打开期间的自动外发请求。
 - `--ps chat seed` 和 `--ps chat verify` 通过 [19282 回环端点](replay/chat-server.mjs)核对请求标识、完成次数、删除和重启恢复。`--ps reader chat` 在独立书架预填问题和草稿，[窗口回放](replay/chat-ui.ps1)从首块开始检查切页、旋转、599 与 601 vp 窗口、前后台、停止和重试。
 
 ### 系统分享、字幕导出与金句卡
 
 `module.json5` 声明 `ohos.want.action.sendData`，[HostBridge](arkui/entry/src/main/ets/entryability/HostBridge.ets) 接入 `ShareKit`、`pasteboard` 与 `DocumentViewPicker`。 [HarmonyShareLink](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyShareLink.kt) 提取 B 站链接并保留分 P 参数，拒绝伪造域名与非法分 P；按打开方式进入应用内阅读（零上传）、复制或系统分享，有字幕时无需配置聊天模型。字幕导出始终使用当前轨道完整字幕，支持 SRT、VTT、TXT、文件名日期开关、纯文本时间戳开关及 Skia 渲染的 PNG 金句卡，系统分享/保存完成或取消后自动清理沙箱临时文件。
 
-`--ps share verify` 用固定响应打开第二集并切轨，核对读取请求、完整字幕及导出文件。在系统分享面板按返回键，检查取消与临时目录清理。[分享入口回放](replay/share-ui.ps1)用 `sendData` Want 打开独立书架，检查金句卡预览和非法分 P。外部应用实际发送与接收单独在真机验收。
+`--ps share verify` 用固定响应核对专栏转 Opus 后的正文、配图和评论，再打开第二集并切轨，核对官方总结、章节、完整字幕及导出文件。在系统分享面板按返回键，检查取消与临时目录清理。[分享入口回放](replay/share-ui.ps1)用 `sendData` Want 打开独立书架，检查金句卡预览和非法分 P。外部应用实际发送与接收单独在真机验收。
 
 ### B 站扫码登录与个人库
 

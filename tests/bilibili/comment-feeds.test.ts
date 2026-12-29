@@ -78,6 +78,32 @@ describe("评论按热度与时间互补", () => {
     expect(serializeHotComments(result)).toContain("新版已失效");
   });
 
+  it("两条长置顶及章节续篇不挤掉热评、作者回复和最新勘误", async () => {
+    const member = { uname: "用户".repeat(24) };
+    const replies = ["10:00", "20:00", "30:00"].map(time => ({
+      ...correction, member, content: { message: `${time} 章节续篇\n`.padEnd(1024, "补") }
+    }));
+    const thread = { member, replies, content: { message: "章".repeat(2048) } };
+    const result = await comments(
+      { code: 0, data: {
+        top_replies: [{ ...thread, rpid: 3 }, { ...thread, rpid: 4 }],
+        replies: [{ ...hot, ...thread }]
+      } },
+      { code: 0, data: { replies: [{ ...recent, member, replies }] } }
+    );
+    expect(result.comments).toMatchObject([
+      { pinned: true }, { pinned: true }, { source: "hot" }, { source: "latest", message: "新版已失效" }
+    ]);
+    expect(result.comments[0]?.subMessages).toEqual(replies.map(reply => reply.content.message));
+    expect(result.comments[2]?.subReplies?.[0]).toMatchObject({ isAuthor: true, publishedAt: correction.ctime });
+    expect(serializeHotComments(result)).toContain("新版已失效");
+    const text = result.comments.flatMap(item => [
+      item.message, item.uname, ...(item.subMessages ?? []),
+      ...(item.subReplies ?? []).flatMap(reply => [reply.message, reply.uname])
+    ]).join("");
+    expect(text.length).toBeLessThanOrEqual(16000);
+  });
+
   it("长楼层截断时仍保留作者、最新勘误，单路失败不丢热评", async () => {
     const noise = Array.from({ length: 20 }, (_, index) => ({
       content: { message: String(index) + "啊".repeat(4000) }
