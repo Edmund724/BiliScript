@@ -14,7 +14,7 @@ const MID_B = "20099";
 
 let qrIssueIndex = 0;
 const pollCount = new Map();
-let faultMode = "normal"; // normal | expired | risk | hold_late
+let faultMode = "normal";
 let heldLateRes = null;
 
 const stats = {
