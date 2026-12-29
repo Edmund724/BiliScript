@@ -195,9 +195,33 @@ function Set-ReaderWindow([string]$parameters) {
     if ($reply -notmatch 'start ability successfully') { throw "无法调整阅读窗口。$reply" }
 }
 
+function Read-ReaderBounds {
+    $file = "/data/local/tmp/biliscript-$run-$PID"
+    try {
+        $nodes = @(Read-ReaderNodes $file)
+        $surface = $nodes | Where-Object type -eq 'XComponent' | Select-Object -First 1
+        if (!$surface -or $surface.bounds -notmatch '^\[0,0\]\[(\d+),(\d+)\]$') {
+            throw '无法确定横屏 Compose 容器的像素宽度。'
+        }
+        $outer = [int]$Matches[1]
+        $height = [int]$Matches[2]
+        # 横屏时 Compose 安全区和系统避让区可能不同，取内容外层占满高度的最大矩形。
+        $content = $nodes | Where-Object type -eq 'CustomFrameNode' | ForEach-Object {
+            if ($_.bounds -ne $surface.bounds -and $_.bounds -match "^\[(\d+),0\]\[(\d+),$height\]$") {
+                [int]$Matches[2] - [int]$Matches[1]
+            }
+        } | Measure-Object -Maximum
+        $inner = if ($content.Count) { $content.Maximum } else { $outer }
+        return @{ outer = $outer; inner = $inner; inset = $outer - $inner }
+    } finally {
+        $null = Invoke-DeviceShell "rm -f $file.json"
+    }
+}
+
 function Measure-ReaderWidth($instance, [int]$width) {
+    $inset = (Read-ReaderBounds).inset
     $since = [long](Invoke-DeviceShell 'date +%s%3N')
-    Set-ReaderWindow "--pi readerWidth $width"
+    Set-ReaderWindow "--pi readerWidth $width --pi readerInset $inset"
     Wait-Ready "检查阅读可用宽度 $width vp" 15 {
         $raw = Invoke-DeviceShell "hilog -x -P $($instance.appPid) -T BiliScript -v epoch"
         $records = ($raw -split '\r*\n' | Where-Object {
@@ -207,9 +231,10 @@ function Measure-ReaderWidth($instance, [int]$width) {
         $padding = [double]$Matches[1]
         if ($records -notmatch 'Reader vp=(\d+(\.\d+)?) x (\d+(\.\d+)?)') { return }
         $container = [double]$Matches[1]
-        $available = $container - $padding
-        if ([Math]::Abs($available - $width) -le 0.25) {
-            return @{ requested = $width; container = $container; inset = $padding; available = $available }
+        $bounds = Read-ReaderBounds
+        $available = $container * $bounds.inner / $bounds.outer
+        if ($bounds.inset -eq $inset -and [Math]::Abs($available - $width) -le 0.25) {
+            return @{ requested = $width; container = $container; inset = $padding; available = $available; pixels = $bounds }
         }
     }
 }

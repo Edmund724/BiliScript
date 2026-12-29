@@ -85,29 +85,20 @@ export default class EntryAbility extends UIAbility {
   async onNewWant(want: Want): Promise<void> {
     this.ensureHostBridge()
     if (AppStorage.get<string>('readerMode') === 'fixture') {
-      const width = want.parameters?.['readerWidth']
-      if (width === 0) {
+      const requested = want.parameters?.['readerWidth']
+      if (requested === 0) {
         AppStorage.setOrCreate('readerWidth', 0)
         return
       }
+      const width: number | undefined = typeof requested === 'number' &&
+        (requested === 599 || requested === 600 || requested === 601) ? requested : undefined
+      const inset = want.parameters?.['readerInset']
       const orientation = want.parameters?.['orientation']
-      const isWidth = typeof width === 'number' && (width === 599 || width === 600 || width === 601)
       const isOrientation = orientation === 'landscape' || orientation === 'portrait'
-      if (isWidth || isOrientation) {
+      if (width !== undefined || isOrientation) {
         try {
           const main = await window.getLastWindow(this.context)
-          if (typeof width === 'number' && (width === 599 || width === 600 || width === 601)) {
-            // ReaderWorkspace 使用安全区内宽度。横屏时前摄开孔可能距屏幕边缘有偏移，需计入 left + width。
-            const props = main.getWindowProperties().windowRect
-            const cutout = main.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT)
-            const system = main.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM)
-            const leftCutout = cutout.leftRect.width > 0 ? cutout.leftRect.left + cutout.leftRect.width : 0
-            const rightCutout = cutout.rightRect.width > 0 && props.width > cutout.rightRect.left
-              ? props.width - cutout.rightRect.left : cutout.rightRect.width
-            const leftSystem = system.leftRect.width > 0 ? system.leftRect.left + system.leftRect.width : 0
-            const rightSystem = system.rightRect.width > 0 && props.width > system.rightRect.left
-              ? props.width - system.rightRect.left : system.rightRect.width
-            const inset = Math.max(leftCutout, leftSystem) + Math.max(rightCutout, rightSystem)
+          if (width !== undefined && typeof inset === 'number' && inset >= 0) {
             const padding = main.getUIContext().px2vp(inset)
             AppStorage.setOrCreate('readerWidth', width + padding)
             hilog.info(0, 'BiliScript', 'Reader target=%{public}d inset=%{public}s', width, padding.toString())
