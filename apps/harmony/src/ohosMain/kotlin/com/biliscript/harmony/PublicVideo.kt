@@ -309,6 +309,14 @@ internal class PublicReadingSession(
         return restored
     }
 
+    private fun checkTranscriptionAccess() {
+        try {
+            biliSession?.checkActive()
+        } catch (error: IllegalStateException) {
+            throw ReadingSubtitleUnavailable(error.message ?: "B 站登录状态已变化，请重新打开视频。")
+        }
+    }
+
     suspend fun transcribe(
         asr: HarmonyAsrStore,
         models: HarmonyModelStore,
@@ -316,7 +324,7 @@ internal class PublicReadingSession(
     ): PublicVideo? {
         val metadata = checkNotNull(pending)
         check(transcription == null && video == null && !fixture)
-        biliSession?.checkActive()
+        checkTranscriptionAccess()
         val task = HarmonyTranscription(scope, asr, models, biliSession, loopbackRoutes, notify)
         transcription = task
         try {
@@ -330,8 +338,12 @@ internal class PublicReadingSession(
             val runtime = vm.session()
             try {
                 install(runtime, task)
-                val fields = task.execute(runtime, metadata) ?: return null
-                biliSession?.checkActive()
+                val fields = try {
+                    task.execute(runtime, metadata)
+                } finally {
+                    currentCoroutineContext().ensureActive()
+                    checkTranscriptionAccess()
+                } ?: return null
                 val clip = restoreTranscript(metadata, fields)
                 transcriptionData = fields.toString()
                 return clip

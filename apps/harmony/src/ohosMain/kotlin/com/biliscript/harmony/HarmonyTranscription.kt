@@ -16,12 +16,16 @@ internal fun ReadingFlow.startHarmonyTranscription(
         run = { session, progress ->
             update(HarmonyTranscriptionState(running = true))
             (session as PublicReadingSession).transcribe(asr, models) {
-                frame = it
-                progress(it.message)
-                update(HarmonyTranscriptionState(frame, running = true))
+                if (state.value.session === session) {
+                    frame = it
+                    progress(it.message)
+                    update(HarmonyTranscriptionState(frame, running = true))
+                }
             }
         },
-        onFinished = { _, _, _ -> update(HarmonyTranscriptionState(frame)) }
+        onFinished = { session, _, _ ->
+            if (state.value.session === session) update(HarmonyTranscriptionState(frame))
+        }
     )
 }
 
@@ -44,6 +48,7 @@ internal class HarmonyTranscription(
     private val cancellation = CompletableDeferred<Boolean>()
     private val decoder = HarmonyAudioDecoder(loopbackRoutes)
     private val pending = mutableMapOf<String, RcpCall>()
+    private val playbackBodies = mutableMapOf<String, ByteArray>()
     private var serial = 0
 
     fun stop() {
@@ -61,6 +66,7 @@ internal class HarmonyTranscription(
         stop()
         pending.values.forEach { it.cancel() }
         pending.clear()
+        playbackBodies.clear()
         decoder.close()
     }
 
@@ -76,8 +82,15 @@ internal class HarmonyTranscription(
         js.asyncFunction("__httpOpen") {
             request(it[0] as String, Json.parseToJsonElement(it[1] as String).jsonObject, it[2] as ByteArray?)
         }
-        js.asyncFunction("__httpRead") { pending[it.single() as String]?.read() }
-        js.function("__httpCancel") { pending.remove(it.single() as String)?.cancel() }
+        js.asyncFunction("__httpRead") {
+            val id = it.single() as String
+            playbackBodies.remove(id) ?: pending[id]?.read()
+        }
+        js.function("__httpCancel") {
+            val id = it.single() as String
+            playbackBodies.remove(id)
+            pending.remove(id)?.cancel()
+        }
         js.asyncFunction("__audioOpen") {
             account?.checkActive()
             decoder.open(Json.decodeFromString<List<String>>(it.single() as String))
@@ -172,7 +185,12 @@ internal class HarmonyTranscription(
         call.start(scope, address, method, target.headers, body, timeout.toUInt())
         val head = call.head.await()
         require(head.status !in 300..399)
-        if (playback) account?.inspect(head.status, ByteArray(0))
+        if (playback && account != null) {
+            val bytes = call.readSessionBody()
+            pending.remove(id)
+            account.inspect(head.status, bytes)
+            playbackBodies[id] = bytes
+        }
         return buildJsonObject {
             put("url", url)
             put("status", head.status)

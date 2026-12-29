@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { serveAudio } from "./audio-source.mjs";
 
 const bvid = "BV1mAam6tEL8";
-const attempts = ["short", "seed", "service", "audio", "resume", "restore"];
+const attempts = ["short", "seed", "service", "audio", "resume", "expired", "restore"];
 const interrupted = new Set(["seed", "service", "audio"]);
 const counts = () => Object.fromEntries(attempts.map(name => [name, 0]));
 const playRequests = counts();
@@ -66,12 +66,13 @@ async function upload(req, res, name) {
 }
 
 const server = createServer((req, res) => {
-  if (req.headers.cookie) return invalid(res);
-  if (serveAudio(req, res)) return;
+  if (!req.headers.cookie && serveAudio(req, res)) return;
   const url = new URL(req.url, "http://127.0.0.1");
   const name = url.pathname.split("/")[1];
   if (!attempts.includes(name)) return invalid(res);
   const path = url.pathname.slice(name.length + 1);
+  const authenticated = name === "expired" && ["/x/player/v2", "/x/player/wbi/v2", "/x/player/playurl"].includes(path);
+  if (Boolean(req.headers.cookie) !== authenticated) return invalid(res);
   if (path === "/v1/audio/transcriptions" && req.method === "POST") {
     upload(req, res, name).catch(() => {
       if (!req.destroyed) invalid(res);
@@ -107,6 +108,7 @@ const server = createServer((req, res) => {
       if (url.searchParams.get("cid") !== (short ? "42393338874" : "42393338875") ||
           url.searchParams.get("bvid") !== bvid) return invalid(res);
       playRequests[name]++;
+      if (name === "expired") return json(res, { code: -101 });
       const audio = short ? "short" : name === "audio" ? "other" : "long";
       const baseUrl = "https://audio.bilivideo.com/" + audio + ".m4a";
       return json(res, { code: 0, data: { dash: { audio: [{ id: 30216, baseUrl }] } } });
@@ -126,9 +128,10 @@ process.stdin.once("data", () => {
     first.get("audio") !== first.get("seed");
   const restored = credentials.get("resume") === credentials.get("seed") &&
     playRequests.restore === 0 && uploads.restore === 0;
-  const ok = rejected === 0 && hitsReuploaded === 0 && changedService && changedAudio && restored &&
+  const expired = playRequests.expired === 1 && rangeRequests.expired === 0 && uploads.expired === 0;
+  const ok = rejected === 0 && hitsReuploaded === 0 && changedService && changedAudio && restored && expired &&
     accepted.short === 1 && accepted.resume > 0 && [...interrupted].every(name => accepted[name] === 1) &&
-    attempts.slice(0, -1).every(name => playRequests[name] === 1 && rangeRequests[name] > 0);
+    ["short", "seed", "service", "audio", "resume"].every(name => playRequests[name] === 1 && rangeRequests[name] > 0);
   console.log(JSON.stringify({
     ok, playRequests, rangeRequests, uploads, accepted, hitsReuploaded, changedService, changedAudio, restored, rejected
   }));

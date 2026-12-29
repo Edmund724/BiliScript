@@ -25,8 +25,9 @@ private class TranscriptionReplayHost(
     val asr: HarmonyAsrStore
 ) : ReadingFlowHost {
     private var name = ""
+    private var permit: HarmonyBiliPermit? = null
     override fun normalizeLink(input: String) = input
-    override fun currentPermit(link: String?) = null
+    override fun currentPermit(link: String?) = permit?.asSession(HarmonyBiliAccess.VIDEO)
     override fun defaultOpenMode() = VideoOpenMode.READER
     override fun hasRecognitionService() = false
     override fun copySummary(text: String) = error("unexpected copy")
@@ -35,7 +36,7 @@ private class TranscriptionReplayHost(
 
     override fun createSession(link: String?, permit: Any?) = PublicReadingSession(
         link = checkNotNull(link), vm = vm, segments = segments, fixture = false,
-        scope = scope, archive = archive, workerSource = worker,
+        scope = scope, archive = archive, workerSource = worker, biliSession = permit as? HarmonyBiliRequestSession,
         loopbackRoutes = mapOf(
             BILI_API_ORIGIN to "$LOOPBACK/$name",
             ASR_ORIGIN to "$LOOPBACK/$name",
@@ -48,6 +49,28 @@ private class TranscriptionReplayHost(
             id = id, name = id, presetId = "custom", type = "openai-transcriptions",
             baseUrl = "$ASR_ORIGIN/v1", model = "whisper-1", replacementKey = Uuid.random().toString()
         )))
+    }
+
+    suspend fun expiredPlayback() {
+        name = "expired"
+        val credentials = checkNotNull(HarmonyBiliCredentials.login(mapOf(
+            "SESSDATA" to Uuid.random().toString(),
+            "DedeUserID" to "10001",
+            "bili_jct" to Uuid.random().toString()
+        )))
+        val active = HarmonyBiliPermit(credentials) {}
+        permit = active
+        val flow = ReadingFlow(this, scope)
+        try {
+            checkNotNull(flow.open("$LINK?p=2", VideoOpenMode.READER)).join()
+            checkNotNull(flow.startHarmonyTranscription(asr, models) {}).join()
+            check(active.suspension == HarmonyBiliSuspension.EXPIRED)
+            check(flow.state.value.error == HarmonyBiliSuspension.EXPIRED.message)
+            check(!flow.state.value.reading && archive.readChunks(CLIP).isEmpty())
+        } finally {
+            flow.close()
+            permit = null
+        }
     }
 
     suspend fun attempt(label: String, stopAfterPreview: Boolean): Int {
@@ -115,11 +138,12 @@ internal suspend fun replayTranscription(
                         check(asr.setActiveProvider("first"))
                         val metrics = replayAudio()
                         check(host.attempt("short", false) == 1)
+                        host.expiredPlayback()
                         host.attempt("seed", true)
                         check(archive.readChunks(CLIP).size == 1)
                         db.insert("chunks", "clip" to CLIP, "id" to "expired", "body" to "{}", "updated" to "0")
                         check(archive.readChunks(CLIP).size == 2)
-                        "ok seed $metrics stopped=1 preview=1 saved=1"
+                        "ok seed $metrics stopped=1 preview=1 saved=1 revoked=1"
                     }
                     "verify" -> {
                         check(archive.readTranscription(SHORT_CLIP) != null && archive.readChunks(CLIP).size == 1)
