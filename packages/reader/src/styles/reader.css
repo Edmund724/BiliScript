@@ -931,6 +931,7 @@
     text-decoration: none;
     overflow-wrap: anywhere;
     border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape);
   }
 
   .biliscript-part-hits strong {
