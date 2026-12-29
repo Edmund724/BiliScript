@@ -40,6 +40,13 @@ class ReadingStateTest {
     private val zh = en.copy(code = "zh")
     private val video = Video("part-1", "标题", "作者", "url", listOf(zh, en), 15.0)
 
+    @Test fun restoringFromTheOfflineShelfDoesNotRequestAnAutomaticSummary() = runBlocking {
+        val offline = video.copy(offline = true)
+        val reading = ReadingState(archive, offline)
+        assertFalse(ReaderSessionState(offline, reading, this).allowAutoOverview)
+        assertTrue(ReaderSessionState(video, ReadingState(archive, video), this).allowAutoOverview)
+    }
+
     @Test fun videoConversationKeepsItsSubtitleModeAndCommunityEvidenceOnTheOriginalTrack() = runBlocking {
         DesktopSession { yield() }.use { host ->
             val reader = host.reader

@@ -104,7 +104,7 @@ internal class ReaderSessionState(
     var pendingVisit by mutableStateOf(
         reading?.preferred?.let { ReaderVisit(initialVisit?.track ?: it, initialVisit?.destination) } ?: initialVisit
     )
-    var allowAutoOverview by mutableStateOf(initialVisit == null && reading?.opensConversation == false)
+    var allowAutoOverview by mutableStateOf(!video.offline && initialVisit == null && reading?.opensConversation == false)
         private set
     private var requests = 0L
     fun nextOverviewRequest(): Long = ++requests
