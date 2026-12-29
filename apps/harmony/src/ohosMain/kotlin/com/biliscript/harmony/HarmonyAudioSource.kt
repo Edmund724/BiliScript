@@ -74,12 +74,18 @@ internal class HarmonyAudioSource private constructor(private val url: String, p
                 ensureActive()
                 check(length > 0 && position >= 0)
                 if (position >= size) return@withLock -1
-                if (position < start || position >= start + data.size) fetch(position)
-                val offset = (position - start).toInt()
-                val count = minOf(length, OH_AVBuffer_GetCapacity(buffer), data.size - offset)
+                val count = minOf(length, OH_AVBuffer_GetCapacity(buffer), (size - position).toInt())
                 check(count > 0)
                 val addr = checkNotNull(OH_AVBuffer_GetAddr(buffer))
-                data.usePinned { memcpy(addr, it.addressOf(offset), count.toULong()) }
+                var copied = 0
+                while (copied < count) {
+                    val cursor = position + copied
+                    if (cursor < start || cursor >= start + data.size) fetch(cursor)
+                    val offset = (cursor - start).toInt()
+                    val n = minOf(count - copied, data.size - offset)
+                    data.usePinned { memcpy(addr + copied, it.addressOf(offset), n.toULong()) }
+                    copied += n
+                }
                 count
             }
         }
@@ -112,7 +118,7 @@ internal class HarmonyAudioSource private constructor(private val url: String, p
         suspend fun open(urls: List<String>, routes: Map<String, String>): HarmonyAudioSource {
             for (url in urls.distinct().filter(::allowedMedia)) {
                 val transport = if (routes.isEmpty()) url else {
-                    val route = routes.entries.firstOrNull { url.startsWith(it.key) } ?: continue
+                    val route = routes.entries.firstOrNull { url.startsWith(it.key + "/") } ?: continue
                     route.value + url.removePrefix(route.key)
                 }
                 val context = currentCoroutineContext()
