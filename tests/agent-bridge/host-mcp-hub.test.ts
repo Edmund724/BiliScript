@@ -496,6 +496,29 @@ afterEach(async () => {
 });
 
 describe("宿主机 Agent Bridge 外部 mcpServers 聚合与双模客户端端到端验证", () => {
+  it("仅允许已鉴权的 B 站公开 GET，拦截签名、账户和跨接口重定向", async () => {
+    const port = randomPort();
+    const fetched: string[] = [];
+    const daemon = await createDaemon({
+      port,
+      agentToken: TEST_AGENT_TOKEN,
+      exitOnIdle: false,
+      hostDnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      hostRawRequest: async ({ parsed }) => {
+        fetched.push(parsed.pathname);
+        return { status: 302, headers: {}, body: "", redirectLocation: "https://api.bilibili.com/x/web-interface/nav" };
+      }
+    });
+    cleanups.push(() => daemon.close());
+    const ext = await connectAuthenticatedExtension(port);
+    cleanups.push(() => ext.peer.close());
+    const read = (path: string) => ext.hostRpc("bili.publicJson", { url: "https://api.bilibili.com/" + path }).response;
+    expect(await read("x/web-interface/view?aid=1&w_rid=fake")).toMatchObject({ ok: false });
+    expect(await read("x/web-interface/nav")).toMatchObject({ ok: false });
+    expect(await read("x/web-interface/view?aid=1")).toMatchObject({ ok: false, error: expect.stringContaining("公开读取地址") });
+    expect(fetched).toEqual(["/x/web-interface/view"]);
+  });
+
   it("拒绝未鉴权扩展连接发起 host-request 并立即断开", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "bs-mcp-unauth-"));
     cleanups.push(() => rmSync(tempDir, { recursive: true, force: true }));
