@@ -51,7 +51,7 @@ private class AppleDictation(private val entry: VideoEntry) {
         snapshot: RecognitionSnapshot, upload: String? = null,
         action: suspend DictationCommands.() -> T
     ): T {
-        val source = PublicVideo()
+        val source = PublicVideo(entry = entry)
         val thread = newSingleThreadContext("BiliScript-Dictation")
         val reader = CoreReader(thread, source, ::installAppleBindings)
         try {

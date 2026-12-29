@@ -26,13 +26,13 @@ import platform.Foundation.NSProcessInfo
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 internal class VideoSession(
     val link: String?, parent: CoroutineScope, private val drafts: ReaderDrafts,
-    private val authorization: BiliRequestSession?
+    private val authorization: BiliRequestSession?, entry: VideoEntry
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     var page: ReaderSessionState? = null
         private set
 
-    val source = if (link != null) PublicVideo(link, biliSession = authorization) else Replay(
+    val source = if (link != null) PublicVideo(link, biliSession = authorization, entry = entry) else Replay(
         asset = { sampleBytes(it).decodeToString(throwOnInvalidSequence = true) },
         richMedia = NSProcessInfo.processInfo.arguments.let { "-OfflineSample" in it && "-RichMediaReply" in it },
         nextFrame = if ("-PauseFirstReply" in NSProcessInfo.processInfo.arguments) {
@@ -229,7 +229,7 @@ internal class VideoFlow(
         override fun hasRecognitionService(): Boolean = entry.recognitionSnapshot().service != null
 
         override fun createSession(link: String?, permit: Any?): ReadingSession =
-            ManagedSession(VideoSession(link, scope, drafts, permit as? BiliRequestSession))
+            ManagedSession(VideoSession(link, scope, drafts, permit as? BiliRequestSession, entry))
 
         override fun copySummary(text: String) = copySummary.invoke(text)
 
@@ -325,7 +325,7 @@ internal class VideoFlow(
                 )
                 if (!reserved) throw SubtitleUnavailable("无法保存转写，请检查本机书架后重试。")
                 // 聊天 worker 正在等待此调用。使用独立引擎转写，不打开或替换当前的伴读页面。
-                snapshot to VideoSession(url, scope, ReaderDrafts(), authorization = null)
+                snapshot to VideoSession(url, scope, ReaderDrafts(), authorization = null, entry = entry)
             },
             onCancel = { (_, task) -> task.reader.stop() },
             onRefresh = { (_, task) -> task.stopIfRecognitionChanged() },

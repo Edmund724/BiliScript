@@ -23,6 +23,7 @@ class AppleSearchTest {
         private val rows = EditorDevice(SavedModels(emptyList(), -1))
         private var search: SearchSnapshot? = null
         override fun readModels() = SavedModels(rows.saved.items, -1, emptyList(), search)
+        override fun requestModels() = readModels()
         override fun previewModel(input: ModelInput) = rows.previewModel(input)
         override fun saveModel(input: ModelInput, updateCostGuard: Boolean, preserveSelection: Boolean) =
             rows.saveModel(input, updateCostGuard, preserveSelection)

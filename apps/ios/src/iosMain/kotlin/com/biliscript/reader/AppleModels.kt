@@ -184,7 +184,8 @@ internal fun AppleProviderDialog(
                 probe = { model, list, approved ->
                     suspendCancellableCoroutine { continuation ->
                         val snapshot = if (family == ProviderFamily.ASR) RecognitionSnapshot(model, saved.references) else null
-                        val active = ModelProbe(model, list, approved, snapshot, family == ProviderFamily.SEARCH) {
+                        val permit = ProbeAuthorization(vault, saved, model, snapshot)
+                        val active = ModelProbe(model, list, approved, snapshot, family == ProviderFamily.SEARCH, permit) {
                             continuation.resume(it)
                         }
                         continuation.invokeOnCancellation { active.cancel() }
