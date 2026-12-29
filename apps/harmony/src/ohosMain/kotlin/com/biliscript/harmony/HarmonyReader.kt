@@ -280,23 +280,26 @@ private fun ReadingHome(
             }
         }
     } else {
+        val cancel: () -> Unit = if (state.transcription?.running == true) reader::stopTranscription else reader::back
         BackHandler(state.loading || selected != MainTab.COMPANION) {
-            if (state.loading) reader.back() else selected = MainTab.COMPANION
+            if (state.loading) cancel() else selected = MainTab.COMPANION
         }
         holder.SaveableStateProvider("home") {
             MobileTabShell(selected, { selected = it }) { tab ->
                 when (tab) {
-                    MainTab.COMPANION -> Column(Modifier.fillMaxSize()) {
-                        state.notice?.let { BiliStatusDot(it, tone = BiliStatusTone.SUCCESS) }
-                        state.transcription?.let {
-                            HarmonyTranscriptionPanel(it, asrSnapshot, reader::transcribe, reader::stopTranscription) {
-                                settingsSection = SettingsSection.SUBTITLE_RECOGNITION
-                            }
-                        }
+                    MainTab.COMPANION -> {
                         CompanionTabContent(
                             videoInput = input, onVideoInputChange = { input = it },
                             openingSource = if (state.loading) OpeningSource.INPUT else null, errorMessage = state.error,
-                            onSubmitInput = reader::open, onPasteClipboard = null, onCancel = reader::back,
+                            onSubmitInput = reader::open, onPasteClipboard = null, onCancel = cancel,
+                            subtitleActions = {
+                                state.notice?.let { BiliStatusDot(it, tone = BiliStatusTone.SUCCESS) }
+                                state.transcription?.let {
+                                    HarmonyTranscriptionPanel(it, asrSnapshot, reader::transcribe, reader::stopTranscription) {
+                                        settingsSection = SettingsSection.SUBTITLE_RECOGNITION
+                                    }
+                                }
+                            },
                             history = state.items, historyKeyword = keyword, onHistoryKeywordChange = { keyword = it },
                             onOpenHistoryItem = { item, _ -> reader.open(item.input) },
                             isBookshelfView = grid, onToggleBookshelfView = { grid = it },

@@ -186,6 +186,10 @@ internal class PublicReadingSession(
     var cacheError: String? = null
         private set
     private var pending: JsonObject? = null
+    val transcriptionTitle get() = pending?.let {
+        val title = it.optNonBlankString("title") ?: return@let null
+        "P${it.getValue("page").jsonPrimitive.int} · $title"
+    }
     private var transcription: HarmonyTranscription? = null
     override val clipKey get() = video?.clipKey ?: pending?.optNonBlankString("clipKey").orEmpty()
     override val sample = false

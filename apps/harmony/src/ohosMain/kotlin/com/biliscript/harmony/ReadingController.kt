@@ -143,9 +143,10 @@ internal class ReadingController(
     fun track(id: String) = load(id) {}
 
     fun transcribe() = load(transcribing = true) {
-        if (fixture || state.value.transcription == null || !hasRecognitionService()) return@load
+        val pending = state.value.transcription ?: return@load
+        if (fixture || !hasRecognitionService()) return@load
         flow.startHarmonyTranscription(asrStore, settingsStore) {
-            state.value = state.value.copy(transcription = it)
+            state.value = state.value.copy(transcription = it.copy(title = pending.title))
         }?.join()
     }
 
@@ -176,7 +177,9 @@ internal class ReadingController(
                         items = items(),
                         page = null,
                         error = current.error,
-                        transcription = if (offer) state.value.transcription ?: HarmonyTranscriptionState() else null
+                        transcription = if (offer) state.value.transcription ?: HarmonyTranscriptionState(
+                            title = (current.session as PublicReadingSession).transcriptionTitle
+                        ) else null
                     )
                     return@launch
                 }

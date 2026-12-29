@@ -13,7 +13,8 @@ import com.biliscript.mobile.theme.*
 
 internal data class HarmonyTranscriptionState(
     val frame: AsrProgressFrame? = null,
-    val running: Boolean = false
+    val running: Boolean = false,
+    val title: String? = null
 )
 
 @Composable
@@ -29,6 +30,9 @@ internal fun HarmonyTranscriptionPanel(
         Modifier.fillMaxWidth().padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.related),
         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
     ) {
+        state.title?.let {
+            Text(it, style = MaterialTheme.typography.titleSmall, color = BiliScriptTheme.colors.textPrimary, maxLines = 2)
+        }
         if (state.running) {
             BiliStatusDot(frame?.message ?: "正在获取音轨…", BiliStatusTone.ACCENT)
             AsrProgressBar(frame?.fraction, Modifier.testTag("harmony_asr_progress"))
