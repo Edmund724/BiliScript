@@ -337,6 +337,7 @@ export function createPublicReader(
     const expectedPage = unit.contentKind === "ugc" ? options.pageIndex ?? 1 : pageIndex;
     const invalidPage = page ? page.cid !== cid || page.page !== expectedPage : expectedPage !== 1;
     if (!isCid(cid) || invalidPage) {
+      if (publicUrl) __bsStorage.forgetReading(publicUrl);
       throw new Error("无法定位视频分 P，请检查链接。");
     }
     const url = buildCanonicalVideoUrl(storageBvid, pageIndex, "bilibili");

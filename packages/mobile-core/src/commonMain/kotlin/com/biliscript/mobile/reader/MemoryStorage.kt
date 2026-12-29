@@ -6,7 +6,8 @@ import kotlinx.serialization.json.*
 internal class MemoryStorage(
     private val chat: GeneralChatArchive? = null,
     private val cache: DerivedCacheArchive? = chat as? DerivedCacheArchive,
-    private var deferCacheWrites: Boolean = false
+    private var deferCacheWrites: Boolean = false,
+    private val invalidation: DerivedCacheArchive? = cache
 ) : MobileStorage() {
     private val touched = mutableMapOf<String, Long>()
     private val removed = mutableSetOf<String>()
@@ -98,8 +99,9 @@ internal class MemoryStorage(
 
     // 访问资格失效时不会进入阅读页，不能等到建档时才移除离线目录。
     override fun invalidateReading(key: String) {
-        if (deferCacheWrites) updateCache(emptyList(), listOf(key))
-        else super.invalidateReading(key)
+        if (invalidation != null) check(invalidation.updateDerived("[]", Json.encodeToString(listOf(key))))
+        removeLocal("cache", listOf(key))
+        touched.remove(key)
     }
 
     private fun deleteDerived(keys: List<String>) {

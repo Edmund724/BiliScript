@@ -73,5 +73,4 @@ internal fun MobileStorage.installArtifacts(host: JsFunctions) = with(host) {
             emptyList()
         }
     }
-    function("cacheEmpty") { serialized { getCacheTotalBytes() == 0L } }
 }

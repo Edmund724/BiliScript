@@ -13,7 +13,8 @@ private class ReplaySession(val id: String, engine: JsRuntimePort) {
     private var delayMs = -1L
 
     private fun install(js: JsRuntimePort) {
-        MemoryStorage().bind(js)
+        val storage = MemoryStorage()
+        storage.bind(js)
         val start = TimeSource.Monotonic.markNow()
         var generation = 0
         var changed = CompletableDeferred<Unit>()
@@ -31,6 +32,7 @@ private class ReplaySession(val id: String, engine: JsRuntimePort) {
         }
         js.define("__replay") {
             function("id") { id }
+            function("cacheEmpty") { storage.metadata().isEmpty() }
             function("echo") { it.single() as ByteArray }
             function("resolve") { output = it.single() as String }
             function("reject") { failure = it.single() as String }
