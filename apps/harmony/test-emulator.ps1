@@ -296,9 +296,12 @@ function Invoke-Reading {
     $empty = Save-Reader 'empty' @('当前视频暂无可用字幕', '配置语音识别')
     Press-Reader '配置语音识别'
     $setup = Save-Reader 'asr-setup' @('按需上传与费用说明')
-    $null = Invoke-DeviceShell 'uitest uiInput keyEvent Back'
-    Press-Reader 'AI 与幻觉的讨论 · P2'
-    Press-Reader 'P2/4'
+    Press-Reader '返回'
+    $null = Save-Reader 'settings-directory' @('设置', '字幕识别')
+    Press-Reader '返回'
+    $null = Save-Reader 'asr-back' @('配置语音识别', $title)
+    Press-Reader $title
+    Press-Reader 'P1/4'
     Press-Reader '请求失败'
     $failed = Save-Reader 'failed' @('字幕获取失败，请检查网络后重试。')
     Press-Reader '打开伴读'
@@ -629,6 +632,16 @@ function Invoke-ReaderScenario([string]$scenario, [string[]]$phases, [int]$portN
     }
 }
 
+function Invoke-Check([string]$scenarioLabel, [scriptblock]$check) {
+    try {
+        return & $check
+    } catch {
+        $message = "[$scenarioLabel] $($_.Exception.Message)"
+        $failures.Add($message)
+        Write-Warning $message
+    }
+}
+
 function Invoke-Acceptance {
     $null = New-Item -ItemType Directory -Path $reports
     Write-Host "[harmony] 报告目录 $reports"
@@ -650,6 +663,7 @@ function Invoke-Acceptance {
     $build = Build-Sample
     $bundle = $build.bundleName
     $started = $hdcProcess = $null
+    $failures = [Collections.Generic.List[string]]::new()
     try {
         $hdcOwner = Get-Listener 8710
         if ($hdcOwner -and (Get-Process -Id $hdcOwner).Path -ne $hdc) { throw '端口 8710 已被其他程序占用，请先核实 HDC 服务。' }
@@ -681,20 +695,20 @@ function Invoke-Acceptance {
         Write-Host "[harmony] $version API $api $arch，安装 $bundle。"
         $install = Invoke-Hdc @('-t', $target, 'install', '-r', $build.hap) 120
         if ($install -notmatch 'install bundle successfully') { throw "安装失败。$install" }
+        $analysis = Invoke-Check '概览' { Invoke-ReaderScenario 'Analysis' @('verify') 19281 }
+        $preferences = Invoke-Check '设置' { Invoke-ReaderScenario 'Settings' @('seed', 'verify') }
+        $share = Invoke-Check '分享' { Invoke-Share }
+        $auth = Invoke-Check '账号' { Invoke-Auth }
+        $asr = Invoke-Check '语音配置' { Invoke-Asr }
+        . "$PSScriptRoot\replay\chat-ui.ps1"
+        $chat = Invoke-Check '对话' { Invoke-Chat }
+        $transcription = Invoke-Check '转写' { Invoke-ReaderScenario 'Transcription' @('seed', 'verify') 19284 }
         $results = foreach ($count in 2, 10, 50) { Invoke-Replay $count }
         $reader = Save-Reader 'reader' @('69 段', '字幕', '摘录', '英文')
-        $reading = Invoke-Reading
+        $reading = Invoke-Check '阅读' { Invoke-Reading }
         $archive = Invoke-Archive
         $network = Invoke-Network
         $model = Invoke-Model
-        $share = Invoke-Share
-        $auth = Invoke-Auth
-        $asr = Invoke-Asr
-        $analysis = Invoke-ReaderScenario 'Analysis' @('verify') 19281
-        $preferences = Invoke-ReaderScenario 'Settings' @('seed', 'verify')
-        . "$PSScriptRoot\replay\chat-ui.ps1"
-        $chat = Invoke-Chat
-        $transcription = Invoke-ReaderScenario 'Transcription' @('seed', 'verify') 19284
         $formula = foreach ($mode in 'light', 'dark') {
             $instance = Start-Sample "--ps formula $mode"
             $label = if ($mode -eq 'light') { '浅色' } else { '深色' }
@@ -734,9 +748,11 @@ function Invoke-Acceptance {
         settings = $preferences
         chat = $chat
         transcription = $transcription
+        failures = $failures
         formula = $formula
         replay = $results
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$reports\summary.json"
+    if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
     Write-Host "[harmony] 验收通过。$reports\summary.json"
 }
 
