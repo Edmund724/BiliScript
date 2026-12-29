@@ -47,6 +47,7 @@ internal class MemoryStorage(private val chat: GeneralChatArchive? = null) {
 
     fun bind(js: JsRuntimePort) {
         js.define("__bsStorage") {
+            function("assertIdle") { assertIdle() }
             function("lockCache") { locks++ }
             function("unlockCache") { check(locks > 0); locks-- }
             function("acquireClip") { a ->

@@ -1,5 +1,6 @@
 package com.biliscript.mobile.core
 
+import com.biliscript.mobile.reader.MemoryStorage
 import kotlinx.coroutines.*
 import kotlin.time.TimeSource
 
@@ -12,6 +13,7 @@ private class ReplaySession(val id: String, engine: JsRuntimePort) {
     private var delayMs = -1L
 
     private fun install(js: JsRuntimePort) {
+        MemoryStorage().bind(js)
         val start = TimeSource.Monotonic.markNow()
         var generation = 0
         var changed = CompletableDeferred<Unit>()
