@@ -173,6 +173,27 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
     description: string;
     parameters: Record<string, unknown>;
   }>;
+  export const MCP_SERVER_INSTRUCTIONS: string;
+  export const UNTRUSTED_CONTENT_COMMANDS: readonly string[];
+  export function isUntrustedContentCommand(command: unknown): boolean;
+  export function applyUntrustedContentMarker<T>(
+    result: T,
+    options?: { command?: string }
+  ): T;
+  export function executeBridgeTool(
+    name: string,
+    rawArgs: Record<string, unknown>,
+    transport: (command: string, options?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>,
+    options?: {
+      maxFrames?: number;
+      surfaceLabel?: string;
+      signal?: AbortSignal;
+      invalidArgsMessage?: string;
+      subtitleDelivery?: "windowed" | "spillover";
+      frameDelivery?: "memory" | "files";
+      out?: string;
+    }
+  ): Promise<Record<string, unknown>>;
   export function executeMcpToolCall(
     name: string,
     rawArgs: Record<string, unknown>,
@@ -939,6 +960,84 @@ declare module "*/scripts/check-agent-context.mjs" {
   export function catalogBytes(file: string, projectDir?: string): Promise<number>;
   export function verify(actual: ContextBudget, budget: ContextBudget, previous?: ContextBudget): void;
   export function check(root: string, path: string, actual: ContextBudget, base?: string): ContextBudget;
+}
+
+declare module "*/scripts/check-mcp-budget.mjs" {
+  export interface McpBudgetMetrics {
+    schemaBytes: number;
+    longVideoFirstPageBytes: number;
+    longVideoContinuationBytes: number;
+    multiPageFirstPageBytes: number;
+    multiPageContinuationBytes: number;
+    collectionsFirstPageBytes: number;
+    collectionsContinuationBytes: number;
+  }
+
+  export interface McpBudgetRatios {
+    longVideo: number;
+    multiPage: number;
+    collections: number;
+  }
+
+  export interface McpBudgetMeasurement {
+    metrics: McpBudgetMetrics;
+    ratios: McpBudgetRatios;
+  }
+
+  export interface McpBudgetConfig {
+    maxBytes?: Partial<McpBudgetMetrics>;
+    maxContinuationRatio?: Partial<McpBudgetRatios>;
+  }
+
+  export const MCP_BUDGET_CONFIG_PATH: string;
+  export function createBudgetSampleTransport(): (
+    command: string,
+    options?: Record<string, unknown>
+  ) => Promise<Record<string, unknown>>;
+  export function measureMcpBudget(): Promise<McpBudgetMeasurement>;
+  export function verifyMcpBudget(
+    measurement: McpBudgetMeasurement,
+    budget: McpBudgetConfig
+  ): McpBudgetMeasurement;
+  export function checkMcpBudget(root?: string, budgetPath?: string): Promise<McpBudgetMeasurement>;
+}
+
+declare module "*/packages/dsh-plugin/src/skill.mjs" {
+  export function createBiliScriptSkill(options: { maxFrames: number }): {
+    name: string;
+    description: string;
+    whenToUse: string;
+    source: string;
+    provider: string;
+    invocation: { modelInvocable: boolean; userInvocable: boolean };
+    content: string;
+  };
+}
+
+declare module "*/packages/dsh-plugin/src/index.mjs" {
+  export interface DshRegisteredTool {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+    execute: (rawArgs: Record<string, unknown>, exec: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  }
+
+  export function createPluginTools(
+    ctx: { get?: (key: string) => unknown },
+    config: {
+      port: number;
+      graceMs: number;
+      maxFrames: number;
+      frameTimeoutMs: number;
+      agentTokenPath: string;
+    },
+    bridge: {
+      execute: (command: string, options?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
+      getDiagnostics: () => { mode: string; lastHandshakeFailure: { reason: string } | null };
+    },
+    getKnownSecrets: () => Set<string>,
+    getTokenSource: () => string
+  ): DshRegisteredTool[];
 }
 
 declare module "*/apps/android/scripts/build-release-apk.mjs" {

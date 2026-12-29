@@ -24,6 +24,7 @@
     "build:agent-bridge": "node scripts/build-agent-bridge.mjs",
     "build:docs": "node scripts/build-docs.mjs",
     "version:check": "node scripts/check-version-sync.mjs",
+    "mcp:budget:check": "node scripts/check-mcp-budget.mjs",
     "dev": "node scripts/build.js --watch",
     "build:content": "node scripts/build-content.js",
     "size:diff": "node scripts/bundle-size-diff.mjs",

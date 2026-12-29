@@ -1,0 +1,16 @@
+{
+  "maxBytes": {
+    "schemaBytes": 12500,
+    "longVideoFirstPageBytes": 11800,
+    "longVideoContinuationBytes": 7700,
+    "multiPageFirstPageBytes": 11000,
+    "multiPageContinuationBytes": 2400,
+    "collectionsFirstPageBytes": 11800,
+    "collectionsContinuationBytes": 7700
+  },
+  "maxContinuationRatio": {
+    "longVideo": 0.72,
+    "multiPage": 0.3,
+    "collections": 0.72
+  }
+}

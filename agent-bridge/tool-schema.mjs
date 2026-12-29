@@ -4,6 +4,7 @@ import { MAX_FRAME_SPAN_SECONDS, MAX_MCP_FRAMES } from "./constants.mjs";
 import { BRIDGE_ERROR_CODES, buildBridgeErrorEnvelope } from "./error-envelope.mjs";
 import {
   applySubtitleSpillover,
+  applyUntrustedContentMarker,
   compactBridgePayload,
   expandFrameTargets,
   extractFramePayload,
@@ -691,11 +692,11 @@ export async function executeBridgeTool(
         metadata: compactBridgePayload(runResult.metadata)
       };
     }
-    return compactBridgePayload(runResult);
+    return compactBridgePayload(applyUntrustedContentMarker(runResult, { command: tool.command }));
   }
   const result = await callTransport(tool.command, parsed.daemonOptions);
   const formatted = tool.formatResult ? tool.formatResult(result, parsed, { subtitleDelivery, out }) : result;
-  return compactBridgePayload(formatted);
+  return compactBridgePayload(applyUntrustedContentMarker(formatted, { command: tool.command }));
 }
 
 async function buildMcpErrorEnvelope(error, executeDaemon, fallback) {

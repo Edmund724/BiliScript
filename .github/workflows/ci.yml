@@ -47,6 +47,9 @@ jobs:
       - name: Check version sync
         run: pnpm run version:check
 
+      - name: Check MCP schema and response budget
+        run: pnpm run mcp:budget:check
+
       - name: Typecheck
         run: pnpm run typecheck
 
