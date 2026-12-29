@@ -469,7 +469,9 @@ class DesktopTest {
                 onNodeWithTag("selected").assert(!hasText("已选 0:00"))
                 onNodeWithTag("chat_quick_prompt_0").performScrollTo().performClick()
                 waitFor("answer-0")
-                waitFor("send")
+                // 保留草稿时，流式生成期间也能发送追问。
+                waitUntil(timeoutMillis = 15_000) { onAllNodesWithTag("stop").fetchSemanticsNodes().isEmpty() }
+                onNodeWithTag("send").assertExists()
                 onNodeWithTag("answer-0").assertTextContains("幻觉", substring = true)
                 assertTrue(host.replay.messages.toString().contains("核实信息"))
                 onNodeWithTag("question").assertTextContains("保留草稿")
