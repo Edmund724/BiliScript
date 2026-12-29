@@ -243,17 +243,20 @@ export async function generate(
         onDanmakuDigest(JSON.stringify(compact));
       }
     };
-    let chatDanmakuDigest: DanmakuDigest | null = null;
-    if (!isGeneral && settings.summaryIncludeDanmaku) {
+    async function loadChatDanmaku() {
       const existing = compactDanmakuDigest(clip.danmakuDigest);
-      if (isReusableDanmakuDigest(existing)) {
-        chatDanmakuDigest = existing;
-      } else {
-        const fetched = await loadOrFetchDanmaku(false).catch(() => null);
-        chatDanmakuDigest = fetched?.status === "present" ? compactDanmakuDigest(fetched.digest) : null;
-      }
-      reportTurnDanmakuDigest(chatDanmakuDigest);
+      if (isReusableDanmakuDigest(existing)) return existing;
+      const fetched = await loadOrFetchDanmaku(false).catch(() => null);
+      return fetched?.status === "present" ? compactDanmakuDigest(fetched.digest) : null;
     }
+    const includeComments = !isGeneral && settings.summaryIncludeComments === true;
+    const includeDanmaku = !isGeneral && settings.summaryIncludeDanmaku === true;
+    const [comments, chatDanmakuDigest] = await Promise.all([
+      includeComments ? tools.fetchHotComments() : undefined,
+      includeDanmaku ? loadChatDanmaku() : null
+    ]);
+    signal.throwIfAborted();
+    if (chatDanmakuDigest) reportTurnDanmakuDigest(chatDanmakuDigest);
     let searchNotice: string | undefined;
     const search = webSearch(this.http, signal, settings, provider, searchProviders, data => { searchNotice = data; });
     const sendEvent = (event: ReaderStreamChatEvent) =>
@@ -300,7 +303,12 @@ export async function generate(
           ...clip,
           suggestQuestions: settings.autoGenerateQuestions,
           displayedOverview: formatDisplayedOverview(task.displayedOverview),
-          summaryIncludeDanmaku: settings.summaryIncludeDanmaku === true,
+          summaryIncludeComments: includeComments,
+          hotComments: comments?.comments ?? [],
+          hotCommentsStatus: comments?.status ?? "empty",
+          hotCommentsDisabled: comments?.disabled === true,
+          hotCommentsError: comments?.error ?? "",
+          summaryIncludeDanmaku: includeDanmaku,
           danmakuDigest: chatDanmakuDigest,
           danmakuStatus: chatDanmakuDigest ? "present" : "empty",
           aiSystemPrompt: settings.aiSystemPrompt
