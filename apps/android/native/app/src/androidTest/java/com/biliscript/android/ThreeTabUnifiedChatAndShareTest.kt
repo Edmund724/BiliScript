@@ -251,6 +251,83 @@ class ThreeTabUnifiedChatAndShareTest {
         }
     }
 
+    private class ArticleServer {
+        val prompts = CopyOnWriteArrayList<String>()
+        val unexpected = CopyOnWriteArrayList<String>()
+        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath
+            val data = when (path) {
+                "/article" -> return@addInterceptor request.reply(
+                    302, headers = arrayOf("Location", "https://t.bilibili.com/112233445566778899")
+                )
+                "/x/frontend/finger/spi" -> """{"b_3":"fixture3","b_4":"fixture4"}"""
+                "/x/polymer/web-dynamic/v1/opus/detail" -> """
+                    {"item":{"basic":{"comment_id_str":"112233445566778899","comment_type":17},
+                    "modules":[{"module_author":{"name":"天文观察员"}},
+                    {"module_dynamic":{"desc":{"text":"星轨照片曝光三小时"}}}]}}
+                """
+                "/x/v2/reply/main" -> """{"replies":[{"rpid":1,"like":28,"content":{"message":"补充观测地点"}}]}"""
+                "/x/v2/reply/reply" -> """{"replies":[]}"""
+                "/v1/chat/completions" -> {
+                    prompts.add(okio.Buffer().also { checkNotNull(request.body).writeTo(it) }.readUtf8())
+                    val stream = sse("图文回答第${prompts.size}轮") + CHAT_DONE
+                    return@addInterceptor request.reply(200, stream.toByteArray(), "Content-Type", "text/event-stream")
+                }
+                else -> {
+                    unexpected.add(path)
+                    return@addInterceptor request.reply(404)
+                }
+            }
+            request.reply(200, """{"code":0,"data":$data}""".toByteArray())
+        }.build()
+    }
+
+    @Test
+    fun articleShortLinkStaysLocalUntilSendAndFollowUpKeepsTheArticle() {
+        val server = ArticleServer()
+        withIsolatedStore(server.client) { store, host ->
+            runBlocking {
+                host.configureAi()
+                store.refreshSettings().getOrThrow()
+                store.setVideoOpening(VideoOpening(VideoOpenMode.COPY))
+            }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            composeRule.onNodeWithTag("main_tab_chat").performClick()
+            composeRule.onNodeWithTag("reader_chat_input").performTextInput("未发出的普通对话")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("main_tab_companion").performClick()
+            composeRule.onNodeWithTag("home_video_input").performTextInput("【星轨】 https://b23.tv/article")
+            composeRule.onNodeWithTag("home_open_button").performClick()
+            composeRule.waitUntil(15_000) {
+                composeRule.onAllNodesWithText("星轨照片曝光三小时").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("准备总结").performClick()
+            composeRule.onNodeWithTag("reader_chat_input").assertTextContains("请总结这篇图文", substring = true)
+            assertTrue(server.prompts.isEmpty())
+            composeRule.onNodeWithTag("reader_chat_send").performClick()
+            awaitReply("图文回答第1轮")
+            assertTrue(server.prompts.single().contains("星轨照片曝光三小时"))
+            assertTrue(server.prompts.single().contains("补充观测地点"))
+            composeRule.onNodeWithContentDescription("返回").performClick()
+            composeRule.onNodeWithText("提问").performClick()
+            ask("曝光了多久？")
+            awaitReply("图文回答第2轮")
+            assertTrue(server.prompts[1].contains("星轨照片曝光三小时"))
+            assertTrue(server.prompts[1].contains("图文回答第1轮"))
+            assertTrue(server.prompts[1].contains("曝光了多久？"))
+            assertTrue(server.unexpected.isEmpty())
+            assertNull(host.state.value)
+            assertTrue(runBlocking { store.refreshHistory().getOrThrow() }.isEmpty())
+            composeRule.onNodeWithTag("main_tab_chat").performClick()
+            composeRule.onNodeWithTag("reader_chat_input").assertTextContains("未发出的普通对话")
+        }
+    }
+
     private fun withTranscriptionChat(block: (AsrServer, List<String>, ReaderHost) -> Unit) {
         val server = AsrServer()
         val requests = CopyOnWriteArrayList<String>()
