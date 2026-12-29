@@ -304,35 +304,52 @@ internal fun parseMarkdownBlocks(
     isStreaming: Boolean = false
 ): List<MarkdownBlock> = parseMarkdownBlocksInternal(markdown.lines(), isStreaming, depth = 0)
 
+@Immutable
+internal class MarkdownBlocks(
+    val frozen: List<MarkdownBlock>,
+    val active: List<MarkdownBlock>
+) : AbstractList<MarkdownBlock>() {
+    override val size = frozen.size + active.size
+
+    override fun get(index: Int): MarkdownBlock =
+        if (index < frozen.size) frozen[index] else active[index - frozen.size]
+}
+
 internal class StreamingMarkdownParser {
     private var previous = ""
     private var tailStart = 0
-    private val stable = mutableListOf<MarkdownBlock>()
+    private var frozen = emptyList<MarkdownBlock>()
 
-    fun parse(markdown: String): List<MarkdownBlock> {
+    fun parse(markdown: String, isStreaming: Boolean = true): MarkdownBlocks {
         if (!markdown.startsWith(previous)) {
             tailStart = 0
-            stable.clear()
+            frozen = emptyList()
         }
         previous = markdown
-        val lines = markdown.substring(tailStart).lines()
+        val remaining = markdown.substring(tailStart)
+        if (!isStreaming) return MarkdownBlocks(frozen, parseMarkdownBlocks(remaining))
+
+        val lines = remaining.lines()
         var boundary = 0
         var count = 0
         val tail = parseMarkdownBlocksInternal(lines, isStreaming = true, depth = 0) { index, size ->
-            // 表格分隔行会改变前一行的块类型，必须等边界行和它的下一行都已结束。
-            if (index + 2 < lines.size) {
-                boundary = index
-                count = size
-            }
+            boundary = index
+            count = size
         }
-        val blocks = stable + tail
-        stable.addAll(tail.subList(0, count))
         for (i in 0 until boundary) {
             tailStart += lines[i].length
             tailStart += if (markdown.startsWith("\r\n", tailStart)) 2 else 1
         }
-        return blocks
+        if (count == 0) return MarkdownBlocks(frozen, tail)
+        frozen = frozen + tail.subList(0, count)
+        return MarkdownBlocks(frozen, tail.drop(count))
     }
+}
+
+private fun MarkdownBlock?.endsAtLineBreak(): Boolean = when (this) {
+    is MarkdownBlock.Heading, MarkdownBlock.HorizontalRule,
+    is MarkdownBlock.CodeBlock, is MarkdownBlock.RichMedia, is MarkdownBlock.NativeWidget -> true
+    else -> false
 }
 
 private fun parseMarkdownBlocksInternal(
@@ -345,8 +362,14 @@ private fun parseMarkdownBlocksInternal(
 
     var index = 0
     while (index < lines.size) {
-        onBoundary?.invoke(index, blocks.size)
         val line = lines[index]
+        if (onBoundary != null && index > 0) {
+            // 围栏和标题换行即定型。段落、列表等要等下一行确定，含竖线时还要等表格分隔行。
+            val known = index < lines.lastIndex && ('|' !in line || index + 1 < lines.lastIndex)
+            if (known || lines[index - 1].isBlank() || blocks.lastOrNull().endsAtLineBreak()) {
+                onBoundary(index, blocks.size)
+            }
+        }
         if (line.isBlank()) {
             index += 1
             continue
@@ -463,7 +486,7 @@ private fun parseMarkdownBlocksInternal(
         }
 
         if (line.contains("$$")) {
-            val splitBlocks = splitInlineDoubleDollarBlocks(line, isStreaming)
+            val splitBlocks = splitInlineDoubleDollarBlocks(line, isStreaming && index == lines.lastIndex)
             if (splitBlocks != null) {
                 blocks.addAll(splitBlocks)
                 index += 1
@@ -502,7 +525,7 @@ private fun parseMarkdownBlocksInternal(
                 index += 1
             }
             val innerBlocks = if (depth < MAX_BLOCKQUOTE_DEPTH) {
-                parseMarkdownBlocksInternal(quoteLines, isStreaming, depth + 1)
+                parseMarkdownBlocksInternal(quoteLines, isStreaming && index == lines.size, depth + 1)
             } else {
                 listOf(MarkdownBlock.Paragraph(quoteLines.joinToString("\n")))
             }
@@ -589,9 +612,9 @@ private fun parseMarkdownBlocksInternal(
         paragraphLines.add(line)
         index += 1
         while (index < lines.size && !isBlockStarter(lines, index)) {
-            if (lines[index].contains("$$") && splitInlineDoubleDollarBlocks(lines[index], isStreaming) != null) {
-                break
-            }
+            if (lines[index].contains("$$") &&
+                splitInlineDoubleDollarBlocks(lines[index], isStreaming && index == lines.lastIndex) != null
+            ) break
             paragraphLines.add(lines[index])
             index += 1
         }
