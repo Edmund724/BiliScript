@@ -52,7 +52,7 @@ for (const name of ["libkn.so", "libskikobridge.so", "libjsvm.so"]) {
   }
 }
 const api = new Set(exported(kotlin));
-for (const name of ["MainArkUIViewController", "androidx_compose_ui_arkui_init"]) {
+for (const name of ["MainArkUIViewController", "ReplayMobileProtocols", "androidx_compose_ui_arkui_init"]) {
   if (!api.has(name)) throw new Error(`libkn.so 未导出 ${name}，请重新生成库与头文件。`);
 }
 

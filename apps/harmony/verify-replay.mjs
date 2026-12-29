@@ -28,6 +28,8 @@ const rounds = +match[1];
 const run = messages.slice(begin + 1);
 const failure = run.find(line => /^JSVM (?:round=\d+ failed: |failed )/.test(line));
 if (failure) throw new Error(failure.replace(/^JSVM failed JSVM /, "JSVM "));
+const protocols = /^JSVM protocols ok (.+)$/.exec(run.shift())?.[1];
+if (!protocols) throw new Error("缺少本次 Kotlin 协议回放结果，请核对应用版本和启动日志。");
 const end = /^JSVM end ok rounds=(\d+) live=0 late_dropped=(\d+) abi=(arm64-v8a|x86_64)$/.exec(run.pop());
 if (!end || +end[1] !== rounds || +end[2] !== 2 * rounds || run.length !== rounds) {
   throw new Error("本轮未正常结束或日志条数不符，请检查 JSVM failed、会话释放和日志截断。");
@@ -44,4 +46,4 @@ const samples = run.map((line, index) => {
   return { round: n, elapsedUs: +row[2], rssKiB: +row[3] };
 });
 const sha256 = createHash("sha256").update(readFileSync(hap)).digest("hex");
-console.log(JSON.stringify({ device, api: +match[2], abi: end[3], sha256, batch, rounds, samples }, null, 2));
+console.log(JSON.stringify({ device, api: +match[2], abi: end[3], sha256, batch, protocols, rounds, samples }, null, 2));

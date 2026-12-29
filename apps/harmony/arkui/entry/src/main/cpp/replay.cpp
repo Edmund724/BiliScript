@@ -1,4 +1,5 @@
 #include "replay.h"
+#include "libkn_api.h"
 
 #include <ark_runtime/jsvm.h>
 #include <hidebug/hidebug.h>
@@ -231,6 +232,12 @@ void Execute(napi_env, void* data) {
     auto& job = *static_cast<Replay*>(data);
     int round = 0;
     try {
+        const std::unique_ptr<const char, void (*)(const char*)> protocols(
+            ReplayMobileProtocols(), libkn_symbols()->DisposeString);
+        if (!protocols || std::strncmp(protocols.get(), "ok ", 3) != 0) {
+            throw std::runtime_error(std::string("Kotlin protocols: ") + (protocols ? protocols.get() : "no result"));
+        }
+        OH_LOG_Print(LOG_APP, LOG_INFO, 0, "BiliScript", "JSVM protocols %{public}s", protocols.get());
         static const JSVM_Status init = OH_JSVM_Init(nullptr);
         Check(init, "Init");
         JSVM_VM vm;
