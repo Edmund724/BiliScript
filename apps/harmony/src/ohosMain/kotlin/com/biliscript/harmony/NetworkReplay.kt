@@ -18,6 +18,7 @@ fun replayNetwork(vm: COpaquePointer, segments: COpaquePointer, worker: String, 
             return "ok seed"
         }
         check(phase == "verify")
+        stage = "restore"
         val original = checkNotNull(asset.reference(sampleService))
         val secret = checkNotNull(asset.resolve(sampleService, original))
         check(secret.isNotEmpty() && secret != original)
@@ -89,6 +90,6 @@ fun replayNetwork(vm: COpaquePointer, segments: COpaquePointer, worker: String, 
         val code = failure.message?.takeIf { it.matches(Regex("(Asset|RCP) [0-9]+")) }.orEmpty()
         "failed $stage $code"
     } finally {
-        if (phase == "verify") runCatching { asset.remove() }
+        if (phase == "verify" && runCatching { asset.remove() }.isFailure) return "failed cleanup"
     }
 }

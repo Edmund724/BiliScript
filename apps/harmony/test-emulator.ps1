@@ -115,8 +115,11 @@ function Start-Sample([string]$parameters) {
     $since = [long](Invoke-DeviceShell 'date +%s%3N')
     if ($since -le 0) { throw '无法获取模拟器时间，停止采集以免误读之前的回放。' }
     $start = "aa start -b $bundle -a $ability $parameters"
-    $reply = Invoke-DeviceShell $start
-    if ($reply -notmatch 'start ability successfully') { throw "启动样本失败。$reply" }
+    $null = Wait-Ready '等待模拟器解锁并启动样本' 30 {
+        $reply = Invoke-DeviceShell $start
+        if ($reply -match 'start ability successfully') { return $true }
+        if ($reply -notmatch 'Error Code:\s*10106102') { throw "启动样本失败。$reply" }
+    }
     $appPid = Wait-Ready '获取新进程号' 15 { Invoke-DeviceShell "pidof $bundle" }
     if ($appPid -notmatch '^\d+$') { throw '未能唯一确定样本进程。' }
     return @{ since = $since; appPid = $appPid }
@@ -286,6 +289,12 @@ function Invoke-Acceptance {
         $results = foreach ($count in 2, 10, 50) { Invoke-Replay $count }
         $reader = Save-Reader 'reader' @('69 段', '字幕', '摘录', '英文')
         $network = Invoke-Network
+        $formula = foreach ($mode in 'light', 'dark') {
+            $instance = Start-Sample "--ps formula $mode"
+            $label = if ($mode -eq 'light') { '浅色' } else { '深色' }
+            $view = Save-Reader "formula-$mode" @('等比数列', "KaTeX · $label", '\unknown{x+1}')
+            $view + $instance
+        }
     } finally {
         try {
             if ($started -and !$started.HasExited) {
@@ -309,6 +318,7 @@ function Invoke-Acceptance {
         build = $build | Select-Object bundleName, sha256, compileSdk, minAPIVersion, cpf
         reader = $reader
         network = $network
+        formula = $formula
         replay = $results
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$reports\summary.json"
     Write-Host "[harmony] 验收通过。$reports\summary.json"

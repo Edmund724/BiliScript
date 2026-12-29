@@ -102,7 +102,7 @@ globalThis.runNetwork = async () => {
 };
 
 globalThis.networkFailure = error => {
-  const code = /^(?:RCP (?:submit |session )?\d+|Asset \d+|assertion|invalid-reference|route-denied|Check failed\.|Failed requirement\.|Required value was null\.|流式请求需要 HarmonyOS API 21 或更高版本)$/.test(error.message)
+  const code = /^(?:RCP (?:(?:submit |session )?\d+|status|library|binary)|Asset \d+|assertion|invalid-reference|route-denied|Check failed\.|Failed requirement\.|Required value was null\.|流式请求需要 HarmonyOS API 21 或更高版本)$/.test(error.message)
     ? error.message : "worker";
   __network.stage(stage + " " + code);
 };
