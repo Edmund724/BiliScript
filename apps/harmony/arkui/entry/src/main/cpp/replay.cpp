@@ -1,5 +1,5 @@
-#include "replay.h"
 #include "libkn_api.h"
+#include "replay.h"
 
 #include <ark_runtime/jsvm.h>
 #include <hidebug/hidebug.h>
@@ -206,18 +206,24 @@ napi_value Queue(napi_env env, std::unique_ptr<Replay> job) {
 }
 } // namespace
 
+void* ReaderSegments() {
+    return &segments;
+}
+
+bool ReadRequiredText(napi_env env, napi_value input, std::string& text) {
+    size_t length;
+    if (napi_get_value_string_utf8(env, input, nullptr, 0, &length) != napi_ok || !length) return false;
+    text.resize(length);
+    return napi_get_value_string_utf8(env, input, text.data(), length + 1, &length) == napi_ok;
+}
+
 napi_value RunArchiveReplay(napi_env env, napi_callback_info info) {
     napi_value args[3];
     size_t count = 3;
     auto job = std::make_unique<Replay>();
-    auto read = [env](napi_value input, std::string& text) {
-        size_t length;
-        if (napi_get_value_string_utf8(env, input, nullptr, 0, &length) != napi_ok || !length) return false;
-        text.resize(length);
-        return napi_get_value_string_utf8(env, input, text.data(), length + 1, &length) == napi_ok;
-    };
     if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
-        !read(args[0], job->directory) || !read(args[1], job->bundle) || !read(args[2], job->archive)) {
+        !ReadRequiredText(env, args[0], job->directory) || !ReadRequiredText(env, args[1], job->bundle) ||
+        !ReadRequiredText(env, args[2], job->archive)) {
         napi_throw_type_error(env, nullptr, "书架回放需要应用数据库目录、包名与阶段");
         return nullptr;
     }

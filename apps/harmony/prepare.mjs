@@ -23,8 +23,9 @@ async function asset(file) {
   return JSON.parse(await readFile(resolve(source, file), "utf8"));
 }
 
-const { sampleBvid, sampleCid } = await asset("meta.json");
-const tracks = (await asset("bundles.json"))[sampleBvid].data.subtitle.subtitles;
+const { sampleBvid, sampleCid, sampleAid, sampleDuration } = await asset("meta.json");
+const tracks = (await asset("bundles.json"))[sampleBvid].data.subtitle.subtitles
+  .filter(track => track.lan === "ai-zh" || track.lan === "ai-en");
 const bodies = await asset("bodies.json");
 const search = (await asset("search-expectations.json")).find(item => item.id === "off-zh");
 const expected = search.hits.find(hit => hit.token === "AI");
@@ -56,6 +57,33 @@ function render(cues) {
   }).join(",\n");
 }
 
+// 固定回放的第一集先返回登录提示，再从匿名字幕接口取得符合站点路径约束的两条字幕轨。
+const pages = ["双语样本", "第二集", "无字幕", "请求失败"].map((part, index) => ({
+  cid: sampleCid + index, page: index + 1, part, duration: sampleDuration
+}));
+const responses = {
+  "/x/web-interface/view": { code: 0, data: {
+    aid: sampleAid, bvid: sampleBvid, title: "AI 与幻觉的讨论", owner: { name: "BiliScript" }, pages
+  } },
+  "/x/web-interface/nav": { code: 0, data: {} },
+  "/x/tag/archive/tags": { code: 0, data: [] },
+  [`player/${sampleCid}`]: { code: 0, data: { login_mid: 0, subtitle: { subtitles: [] } } },
+  [`player/${sampleCid + 1}`]: { code: 0, data: { subtitle: { subtitles: tracks } } },
+  [`player/${sampleCid + 2}`]: { code: 0, data: { subtitle: { subtitles: [] } } },
+  [`player/${sampleCid + 3}`]: { code: -400 },
+  "/pgc/view/web/season": { code: 0, result: {
+    title: "试看", episodes: [{ id: 1, aid: sampleAid, bvid: sampleBvid, cid: sampleCid + 2, is_preview: 1 }]
+  } }
+};
+const anonymous = tracks.map((track, index) => {
+  const original = new URL(track.subtitle_url).pathname;
+  const path = "/bfs/subtitle/" + String(index + 1).padStart(40, "0") + ".json";
+  const body = bodies[original.split("/").at(-1).replace(/\.json$/, "")];
+  responses[original] = responses[path] = body;
+  return { ...track, subtitle_url: "https://aisubtitle.hdslb.com" + path };
+});
+responses["/x/v2/dm/view"] = { code: 0, data: { subtitle: { subtitles: anonymous } } };
+
 await mkdir(out, { recursive: true });
 await writeFile(resolve(out, "BilingualSample.kt"), `package com.biliscript.harmony
 
@@ -64,6 +92,9 @@ import com.biliscript.mobile.reader.ReaderCue
 private data class SampleCue(override val from: Double, override val content: String) : ReaderCue
 
 internal const val sampleClip = "bilibili|${sampleBvid}|${sampleCid}"
+internal val readingResponses by lazy { mapOf(
+${Object.entries(responses).map(([key, value]) => `    "${key}" to ${JSON.stringify(JSON.stringify(value)).replaceAll("$", "\\$")}`).join(",\n")}
+) }
 internal val chinese: List<ReaderCue> = listOf(
 ${render(zh)}
 )

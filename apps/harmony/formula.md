@@ -4,7 +4,7 @@
 
 ## 冷启动
 
-普通启动保留双语字幕和摘录。公式入口通过启动参数选择明暗配色。先按[设备验收说明](README.md#云端验收)核对目标、API、ABI 与签名，指定已授权的 `$target`。每次停止后确认旧进程已退出，再启动同一个包。
+普通启动进入伴读首页。公式入口通过启动参数选择明暗配色。先按[设备验收说明](README.md#云端验收)核对目标、API、ABI 与签名，指定已授权的 `$target`。每次停止后确认旧进程已退出，再启动同一个包。
 
 ```powershell
 hdc -t $target shell aa force-stop com.biliscript.sample

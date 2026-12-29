@@ -101,9 +101,12 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive {
 
     override fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean) =
         writeVideo(clip) {
-            val updated = if (conversationChanged) null else db.value("notes", "updated", "clip" to clip, "track" to track)
+            // 仅更新标记时沿用该轨的对话预览，书架列表只含最近一次对话。
+            val previous = if (conversationChanged) null else {
+                db.rows("notes", listOf("preview", "updated"), "clip" to clip, "track" to track).singleOrNull()
+            }
             db.insert("notes", "clip" to clip, "track" to track, "body" to data,
-                "preview" to preview, "updated" to (updated ?: now()))
+                "preview" to (previous?.first() ?: preview), "updated" to (previous?.last() ?: now()))
         }
 
     override fun readOverview(clip: String, track: String, revision: String) =

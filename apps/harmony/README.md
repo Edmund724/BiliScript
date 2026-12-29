@@ -1,6 +1,8 @@
-# HarmonyOS NEXT 阅读器样本
+# HarmonyOS NEXT 阅读器
 
-ArkUI 承载[共享阅读器](../../packages/mobile-ui/)，展示双语字幕、检索、选段和摘录。窗口、页面可见性和系统返回由 ArkUI 处理。普通启动离线验证阅读界面和系统 JSVM 中的业务 worker。[公式样本](formula.md)从包内加载字体。网络验收单独启动，使用 `ohos.permission.INTERNET` 连接固定回环端点。所有场景均使用测试数据，不访问外站或正式书架。
+普通启动进入伴读首页。粘贴 B 站 HTTPS 视频链接、短链或 BV 号，打开后可检索字幕、切换语言和分 P、选段高亮和引用。摘录与对话页可输入草稿，当前不发送模型请求。最近和收藏支持检索、移除最近和删除视频。重新打开视频时联网读取公开字幕，按分 P 和字幕轨恢复阅读位置与高亮。
+
+ArkUI 承载[共享界面](../../packages/mobile-ui/)并转交窗口、页面可见性和系统返回。JSVM 在阅读线程调用移动端 worker，RCP 只发送匿名 GET 请求。短链重定向交回核心重新校验。公开字幕、登录限制、试看、无字幕和请求失败按核心结果显示，打开视频和切换分 P 都不启动语音转写。正式书架使用 `library.db`。首页的离线双语样本直接读取包内字幕，不访问站点，不写入书架。
 
 ## 编译和链接
 
@@ -49,7 +51,7 @@ pnpm test:harmony
 
 [验收脚本](test-emulator.ps1)使用 PowerShell 7.2 及以上版本，按 `BiliScript_API26` 排队。它执行 `assembleUnsignedHap`，检查包内两个 ABI，复用或无窗口启动指定实例。脚本核对模拟器进程、实例路径、HDC 端口、镜像版本、API 和架构后覆盖安装样本。端口被其他程序占用时停止。脚本只关闭自己启动的实例和空闲 HDC 服务。
 
-每组回放前停止应用，分别冷启动默认 2 轮、10 轮、50 轮。每次冷启动在后台线程先执行[共享 Kotlin 协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，再进入 JSVM 轮次。按设备时间、新进程号和日志标签提取本次记录，调用 [verify-replay.mjs](verify-replay.mjs) 检查协议结果、HAP 指纹、会话与资源计数。报告的 `protocols` 字段可与 JVM 的 `MobileProtocolTest` 对照。最后核对应用窗口中可见的「69 段」「字幕」「摘录」「英文」并截图。验收失败返回非零退出码。
+每组回放前停止应用，分别冷启动 2 轮、10 轮、50 轮。每次冷启动在后台线程先执行[共享 Kotlin 协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，再进入 JSVM 轮次。按设备时间、新进程号和日志标签提取本次记录，调用 [verify-replay.mjs](verify-replay.mjs) 检查协议结果、HAP 指纹、会话与资源计数。报告的 `protocols` 字段可与 JVM 的 `MobileProtocolTest` 对照。最后核对应用窗口中可见的「69 段」「字幕」「摘录」「英文」并截图。验收失败返回非零退出码。
 
 网络回放后分别冷启动浅色和深色公式页，检查字体、基线、换行、源码回退及原生 Mermaid、SVG 图表。每次运行在 `apps/harmony/build/reports/emulator/` 下新建独立目录，保留构建记录、各组 HiLog 和 JSON、阅读器与两种配色的公式截图，全部通过后写出 `summary.json`。对外同步仅摘录脱敏数据。本地 x86_64 与 ARM64 真机分开记录。
 
@@ -59,6 +61,12 @@ pnpm test:harmony
 .\apps\ios\gradlew.bat -p apps/mobile-preview desktopTest --tests '*WorkerReplayTest'
 node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-replay.txt $summary
 ```
+
+### 阅读与恢复
+
+1. `--ps reader fixture` 使用独立的 `reader-replay.db`，清空该样本库的阅读记录，预填双语样本的 BV 号与检索词 AI。阅读与正式入口共用 JSVM、请求路径校验、`ReadingFlow` 和 ArkData。固定响应替代网络，第一集按登录提示回落匿名字幕接口，第二集直接返回字幕，第三集无字幕，第四集请求失败。输入 `https://www.bilibili.com/bangumi/play/ep1` 可检查试看提示。
+2. 在同一进程通过 `aa start` 传 `--ps orientation landscape` 或 `--ps orientation portrait` 切换方向。横屏时传 `--pi readerWidth 599`、`600`、`601` 调整测试容器，传 `0` 恢复可用宽度。窗口尺寸写入 `Reader vp=` 日志。正式入口不响应这些参数。
+3. 冷启动 `--ps reader restore`，点击书架中的第一集，核对英文第二段与高亮。此模式复用测试库和固定响应，不预填输入。设备报告保留字幕检索、摘录和书架截图。容器边界与模拟器旋转单独记录，远程真机仍需按实际形态验证。
 
 ### 离线书架
 
@@ -118,7 +126,7 @@ $hap = 'apps/harmony/arkui/entry/build/default/outputs/default/entry-default-uns
 hdc tconn $target
 hdc -t $target shell param get const.ohos.apiversion
 hdc -t $target install -r $hap
-hdc -t $target shell aa start -b com.biliscript.sample -a EntryAbility
+hdc -t $target shell aa start -b com.biliscript.sample -a EntryAbility --pi rounds 2
 ```
 
 每次冷启动后用 `hdc -t $target shell pidof com.biliscript.sample` 获取新进程号，看到 `JSVM end` 或 `JSVM failed` 后用 `hdc -t $target shell hilog -x -P <进程号> -T BiliScript` 单独导出该次日志，传给 `verify-replay.mjs` 的包为 `$hap`。确认实例由本轮独占后，使用 `& $emulator -stop BiliScript_API26 -instancePath $instances` 关机。
@@ -128,7 +136,7 @@ hdc -t $target shell aa start -b com.biliscript.sample -a EntryAbility
 在开发者中心为[样本包名](arkui/AppScope/app.json5) `com.biliscript.sample` 创建 HarmonyOS APP ID，并为该应用申请调试 Profile。包名须遵守[华为包名规范](https://developer.huawei.com/consumer/cn/doc/App/agc-help-create-app-0000002247955506/)，全局唯一性以后台校验为准。
 
 1. 通过[云调试](https://developer.huawei.com/consumer/cn/doc/app/agc-help-clouddebug-debugapp-0000002289629821/)使用远程真机时，准备同一源码的独立签名调试包，记录设备来源、型号和系统版本。只上传签名后的安装包，证书私钥、Profile 配置和密码留在本地。也可通过已授权的 HDC 连接安装到云端设备。先核对目标，再执行命令。
-2. 冷启动默认跑两轮。每轮在一个 JSVM 中建立独立的视频与普通对话环境，验证 Promise、计时器、二进制往返和系统分词。[流式样本](../../tests/fixtures/mobile-replay/stream.json)在四字节字符中间切块。首个完整事件后取消，等 HTTP 收到取消才返回下一块。核对迟到块无输出、重试只完成一次、销毁后回调被丢弃。第二轮只改变视频重试的一条应答，普通对话保持原样。
+2. 冷启动时传 `--pi rounds 2` 跑两轮。每轮在一个 JSVM 中建立独立的视频与普通对话环境，验证 Promise、计时器、二进制往返和系统分词。[流式样本](../../tests/fixtures/mobile-replay/stream.json)在四字节字符中间切块。首个完整事件后取消，等 HTTP 收到取消才返回下一块。核对迟到块无输出、重试只完成一次、销毁后回调被丢弃。第二轮只改变视频重试的一条应答，普通对话保持原样。
 3. 在同一设备预热后，使用[云调试的 Shell 脚本](https://developer.huawei.com/consumer/cn/agconnect/cloud-adjust/)或本地 HDC 对样本冷启动 10 轮，再改为 50 轮。每次单独导出含 `BiliScript` 的 UTF-8 HiLog 文本。网页 Shell 只支持部分命令，无法执行时保留默认两轮结果并注明缺测项。
 
 ```sh
@@ -146,7 +154,7 @@ node apps/harmony/verify-replay.mjs $signedHap $hiLog "远程真机 型号" > re
 
 记录本次实际运行的设备和架构。未提供的机型单独列为缺测。云端设备可完成以下检查。
 
-- 冷启动后中文显示 69 段。搜索 AI 有 20 个匹配，前进到第二处后调整窗口，核对当前位置和高亮。
+- 在首页打开离线双语样本，中文显示 69 段。搜索 AI 有 20 个匹配，前进到第二处后调整窗口，核对当前位置和高亮。
 - 在 599、600 和 601 dp 可用宽度下检查单栏和双栏切换，在 840 dp 下拖动分隔条。切到英文后选中第二段，摘录显示 0:09 且含 EN-5。
 - 检查系统深浅色、字体缩放、横竖屏、软键盘、文本选择、前后台切换和系统返回。对照 Android 同一份样本截图，检查控件位置、字号和行距。
 
