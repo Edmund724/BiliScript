@@ -1,5 +1,6 @@
 package com.biliscript.mobile.reader
 
+import com.biliscript.mobile.core.JsFunctions
 import kotlin.time.Clock
 import kotlinx.serialization.json.*
 
@@ -8,9 +9,10 @@ internal class ReadingHistory(private val store: MobileStorage) {
         const val HISTORY = "androidHistory:"
         const val OVERVIEW = "androidOverview:"
         const val HIGHLIGHTS = "androidHighlights:"
-        const val CONVERSATION = "androidConversation:"
         const val ASSETS = "user-asset"
     }
+
+    private val conversations = ConversationHistory(store)
 
     private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
 
@@ -35,30 +37,9 @@ internal class ReadingHistory(private val store: MobileStorage) {
 
     fun overview(clip: String) = store.serialized { store.read("cache", OVERVIEW + clip) }
 
-    fun saveConversation(key: String, data: String, limit: Int): List<String> {
-        require(key.startsWith(CONVERSATION))
-        store.persist(ASSETS, listOf(LocalRecord(key, data)))
-        if (limit <= 0) return emptyList()
-        val other = store.keys(ASSETS).filter { it != key && it.startsWith(CONVERSATION) }
-        if (other.size < limit) return emptyList()
-        val removed = other.map { name ->
-            val record = store.read(ASSETS, name)?.let { Json.parseToJsonElement(it) as? JsonObject }
-            name to ((record?.get("updatedAt") as? JsonPrimitive)?.longOrNull ?: 0L)
-        }.sortedByDescending { it.second }.drop(limit - 1).map { it.first }
-        store.remove(ASSETS, removed)
-        return removed
-    }
+    fun installConversations(owner: Any, host: JsFunctions) = conversations.install(owner, host)
 
-    fun latestConversation(clip: String): String? = store.serialized {
-        val prefix = "$CONVERSATION$clip:"
-        store.keys(ASSETS).asSequence().filter { it.startsWith(prefix) }.mapNotNull { key ->
-            val row = store.read(ASSETS, key)?.let { Json.parseToJsonElement(it) as? JsonObject } ?: return@mapNotNull null
-            val id = row.text("id").trim()
-            if (id.isEmpty() || row.text("contextKey") != clip || row.text("kind") == "live-text-tool") return@mapNotNull null
-            val updated = (row["updatedAt"] as? JsonPrimitive)?.longOrNull ?: (row["createdAt"] as? JsonPrimitive)?.longOrNull
-            id to (updated ?: 0L)
-        }.maxByOrNull { it.second }?.first
-    }
+    fun latestConversation(clip: String) = conversations.latest(clip)
 
     private fun highlights(data: String?): JsonArray {
         val rows = data?.let { Json.parseToJsonElement(it) as? JsonArray } ?: return JsonArray(emptyList())
@@ -93,8 +74,7 @@ internal class ReadingHistory(private val store: MobileStorage) {
 
     fun list(keyword: String) = store.serialized {
         val query = keyword.trim()
-        val conversations = store.keys(ASSETS).filter { it.startsWith(CONVERSATION) }
-            .mapTo(mutableSetOf()) { it.removePrefix(CONVERSATION).substringBefore(':') }
+        val chatClips = conversations.clips()
         val visits = store.metadata().filter { it.family == HISTORY }.sortedWith(byRecency.reversed())
         buildJsonArray {
             for (visit in visits) {
@@ -108,7 +88,7 @@ internal class ReadingHistory(private val store: MobileStorage) {
                     put("clipKey", visit.clipKey)
                     put("excerpt", summary.take(120))
                     put("hasOverview", overview != null)
-                    put("hasChat", visit.clipKey in conversations)
+                    put("hasChat", visit.clipKey in chatClips)
                 }
             }
         }.toString()
