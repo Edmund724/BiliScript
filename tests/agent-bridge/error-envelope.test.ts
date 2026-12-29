@@ -224,13 +224,23 @@ describe("agent-bridge 统一结构化错误信封分类与归一化", () => {
     });
 
     const extFallbackMedialist = serializeBridgeErrorFields(
-      new Error("medialist 播单链接需包含具体 bvid 或 oid")
+      new Error("链接 https://www.bilibili.com/list/ml123 是不含具体单集参数（bvid/oid）的播单入口，无法直接执行单视频操作。")
     );
     expect(extFallbackMedialist).toMatchObject({
       error_code: "INVALID_URL",
       retryable: false
     });
     expect(extFallbackMedialist.repair_hint).toContain("biliscript_collections");
+
+    const ambiguousEpisode = buildBridgeErrorEnvelope(
+      new Error("无法区分 ep12345 属于番剧还是课堂（两套编号空间独立）。请传入完整链接，或使用显式前缀 bangumi:ep12345 / cheese:ep12345。")
+    );
+    expect(ambiguousEpisode).toMatchObject({
+      ok: false,
+      error_code: "INVALID_URL",
+      retryable: false
+    });
+    expect(ambiguousEpisode.repair_hint).toContain("裸 ep/ss");
 
     const bridgeClosed = buildBridgeErrorEnvelope("本地 Bridge 已关闭");
     expect(bridgeClosed).toMatchObject({

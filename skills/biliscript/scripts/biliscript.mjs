@@ -1194,10 +1194,10 @@ function defaultRepairHintForCode(errorCode, message = "") {
       if (/未在(?:浏览器)?标签页/.test(text)) {
         return "\u8BF7\u5148\u5728\u5DF2\u8FDE\u63A5\u7684\u6D4F\u89C8\u5668\u4E2D\u6253\u5F00\u8BE5\u89C6\u9891\u6807\u7B7E\u9875\u540E\u91CD\u8BD5\uFF0C\u6216\u5148\u8C03\u7528 biliscript_tabs\uFF08CLI: tabs\uFF09\u67E5\u770B\u5728\u7EBF\u6807\u7B7E\u9875\u3002";
       }
-      if (/裸\s*(?:ep|ss)|存在歧义/i.test(text)) {
+      if (/裸\s*(?:ep|ss)|存在歧义|无法区分\s*(?:ep|ss)\d+\s*属于番剧还是课堂/i.test(text)) {
         return "\u88F8 ep/ss \u7F16\u53F7\u5B58\u5728\u6B67\u4E49\uFF0C\u8BF7\u6539\u4F20\u5B8C\u6574\u64AD\u653E\u9875\u94FE\u63A5\u6216\u5E26 bangumi:/cheese: \u524D\u7F00\u7684\u76EE\u6807\u6807\u8BC6\u540E\u91CD\u8BD5\u3002";
       }
-      if (/medialist/i.test(text)) {
+      if (/medialist|播单入口/i.test(text)) {
         return "\u5355\u89C6\u9891\u547D\u4EE4\u9700\u4F20\u5165\u5177\u4F53\u89C6\u9891\u94FE\u63A5\u6216\u5E26 bvid/oid \u7684\u64AD\u5355\u94FE\u63A5\uFF1B\u82E5\u8981\u68C0\u7D22\u7247\u5355\u8BF7\u6539\u7528 biliscript_collections\uFF08CLI: collections\uFF09\u3002";
       }
       if (/未找到标签页/.test(text)) {
@@ -1225,7 +1225,7 @@ var BILI_412_RE = /\bHTTP\s*412\b|状态码\s*412|风控[^\n]*412|\b412\s+Precon
 var TIMEOUT_RE = /超时|\btimeout\b|\btimed\s*out\b|\bETIMEDOUT\b/i;
 var AUTH_REQUIRED_RE = /未登录|登录\s*B\s*站|登录凭据|登录状态校验失败|(?:缺少|缺失|无效)[^\n]*bili_jct|bili_jct\s*(?:缺失|无效|为空)|大会员|付费购买|充电专属|仅可试看|扩展未连接|未配对|配对凭据|token-mismatch|扩展实例已断开|扩展连接已断开/i;
 var NO_SUBTITLE_RE = /无可用字幕|没有可用字幕|字幕文件为空|未识别到语音内容|无字幕自动语音转写|语音识别平台|按量计费[^\n]*静默扣费|请配置\s*ASR|asr-disabled|no-asr-config|asr-siliconflow-paid-blocked/i;
-var INVALID_URL_RE = /仅支持\s*B\s*站与\s*YouTube\s*视频页|不是支持的视频页|不是\s*B\s*站视频页|不是有效的\s*YouTube\s*视频页|当前站点不支持\s*Agent\s*桥接|未在(?:浏览器)?标签页|未知工具|未知命令|不支持的桥接命令|不支持未知参数|不能同时传入|不能重复|只能指定一个|参数必须是|必须是非空|必须是正整数|必须是布尔值|必须是字符串|必须是有限|必须是非负|必须是大于等于|必须是\s*0\s*到|必须是\s*1\s*到|必须是包含|必须是\s*"|不是有效时间|格式无效|不能小于|必须同时提供|截帧上限|单次截帧最多支持|目标时间点列表不能为空|离屏截帧必须指定|未找到标签页|收藏目录编号无效|未找到名称匹配|需提供\s*folder|请传入有效的\s*BV\s*号|裸\s*(?:ep|ss)|用法：|BILISCRIPT_BRIDGE_(?:PORT|GRACE_MS)\s*无效|视频信息缺少|medialist|不支持该链接|链接无效|URL\s*无效/i;
+var INVALID_URL_RE = /仅支持\s*B\s*站与\s*YouTube\s*视频页|不是支持的视频页|不是\s*B\s*站视频页|不是有效的\s*YouTube\s*视频页|当前站点不支持\s*Agent\s*桥接|未在(?:浏览器)?标签页|未知工具|未知命令|不支持的桥接命令|不支持未知参数|不能同时传入|不能重复|只能指定一个|参数必须是|必须是非空|必须是正整数|必须是布尔值|必须是字符串|必须是有限|必须是非负|必须是大于等于|必须是\s*0\s*到|必须是\s*1\s*到|必须是包含|必须是\s*"|不是有效时间|格式无效|不能小于|必须同时提供|截帧上限|单次截帧最多支持|目标时间点列表不能为空|离屏截帧必须指定|未找到标签页|收藏目录编号无效|未找到名称匹配|需提供\s*folder|请传入有效的\s*BV\s*号|裸\s*(?:ep|ss)|无法区分\s*(?:ep|ss)\d+\s*属于番剧还是课堂|播单入口|用法：|BILISCRIPT_BRIDGE_(?:PORT|GRACE_MS)\s*无效|视频信息缺少|medialist|不支持该链接|链接无效|URL\s*无效/i;
 var TRANSIENT_INTERNAL_RE = /本地\s*Bridge\s*(?:连接已断开|已关闭)|ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|fetch failed|HTTP\s*5\d\d|HTTP\s*429/i;
 function extractRawMessage(error, fallbackMessage) {
   if (typeof error === "string") {

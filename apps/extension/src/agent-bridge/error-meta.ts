@@ -67,10 +67,10 @@ export function defaultRepairHintForCode(code: AgentBridgeErrorCode, message = "
       if (/未在(?:浏览器)?标签页/.test(message)) {
         return "请先在已连接的浏览器中打开该视频标签页后重试，或先调用 biliscript_tabs（CLI: tabs）查看在线标签页。";
       }
-      if (/裸\s*(?:ep|ss)|存在歧义/i.test(message)) {
+      if (/裸\s*(?:ep|ss)|存在歧义|无法区分\s*(?:ep|ss)\d+\s*属于番剧还是课堂/i.test(message)) {
         return "裸 ep/ss 编号存在歧义，请改传完整播放页链接或带 bangumi:/cheese: 前缀的目标标识后重试。";
       }
-      if (/medialist/i.test(message)) {
+      if (/medialist|播单入口/i.test(message)) {
         return "单视频命令需传入具体视频链接或带 bvid/oid 的播单链接；若要检索片单请改用 biliscript_collections（CLI: collections）。";
       }
       if (/未找到标签页/.test(message)) {
@@ -201,7 +201,7 @@ export function classifyExtensionBridgeError(error: unknown): AgentBridgeErrorMe
       errorCode = "NO_SUBTITLE";
       retryable = false;
     } else if (
-      /仅支持\s*B\s*站与\s*YouTube\s*视频页|不是支持的视频页|不是有效的\s*YouTube\s*视频页|当前站点不支持\s*Agent\s*桥接|未在(?:浏览器)?标签页|未找到标签页|不支持的桥接命令|请传入有效的\s*BV\s*号|格式无效|必须是|不能小于|不能为空|最多支持|裸\s*(?:ep|ss)|medialist|收藏目录编号无效|未找到名称匹配|需提供\s*folder|视频信息缺少/i.test(
+      /仅支持\s*B\s*站与\s*YouTube\s*视频页|不是支持的视频页|不是有效的\s*YouTube\s*视频页|当前站点不支持\s*Agent\s*桥接|未在(?:浏览器)?标签页|未找到标签页|不支持的桥接命令|请传入有效的\s*BV\s*号|格式无效|必须是|不能小于|不能为空|最多支持|裸\s*(?:ep|ss)|无法区分\s*(?:ep|ss)\d+\s*属于番剧还是课堂|medialist|播单入口|收藏目录编号无效|未找到名称匹配|需提供\s*folder|视频信息缺少/i.test(
         message
       )
     ) {
