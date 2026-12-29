@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.biliscript.harmony
 
 import androidx.compose.foundation.layout.*
@@ -6,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -30,9 +33,7 @@ private val defaultExportFormats = listOf(
 private val fallbackAsrLanguages = listOf(
     Choice("auto", "自动"),
     Choice("zh", "中文"),
-    Choice("en", "英文"),
-    Choice("ja", "日文"),
-    Choice("ko", "韩文")
+    Choice("en", "英文")
 )
 
 private val fallbackAsrTypes = listOf(
@@ -261,18 +262,29 @@ internal fun HarmonySettingsDialog(
                 )
             }
 
+            val scope = rememberCoroutineScope()
+            val transfer = remember(store, asrStore, workerSource) {
+                workerSource?.takeIf { it.isNotBlank() }?.let { HarmonyTransfer(store, asrStore, it, scope) }
+            }
+            val entries = remember(asrStore, transfer) {
+                harmonySettingsSearch(asrStore != null, transfer != null)
+            }
             SettingsDirectory(
                 statuses = statuses,
                 onBack = onClose,
-                searchEntries = emptyList(),
-                backHandler = { _, _ -> },
+                searchEntries = entries,
+                backHandler = { enabled, action -> BackHandler(enabled, action) },
                 selection = selection,
+                transferStep = transfer?.step,
+                onTransferInactive = { transfer?.cancel() },
                 providerEditor = editingTarget,
                 sectionSubtitles = mapOf(
                     SettingsSection.AI_PROVIDERS to "OpenAI 兼容 · 模型列表与连接测试",
                     SettingsSection.SUBTITLE_RECOGNITION to "语音转写与听写共用 · 平台与语种",
                     SettingsSection.SUBTITLE to "SRT / VTT / TXT · 日期与时间戳",
-                    SettingsSection.OVERVIEW_CHAT to "系统分享打开方式"
+                    SettingsSection.OVERVIEW_CHAT to "系统分享打开方式",
+                    SettingsSection.APPEARANCE to "主题 · 色板 · 阅读字体与字号",
+                    SettingsSection.STORAGE to "分享或保存脱敏配置"
                 )
             ) {
                 put(SettingsSection.AI_PROVIDERS) {
@@ -329,7 +341,7 @@ internal fun HarmonySettingsDialog(
                                     asrPresets = currentCatalog.editableAsrPresets,
                                     providerActions = providerActions,
                                     selectedProviderId = asrSnapshot.activeProviderId,
-                                    uploadNotice = "无字幕时按需上传音频到所选平台，转写与听写共用，可能产生费用。",
+                                    uploadNotice = asrSnapshot.uploadNotice,
                                     onProviderChange = { nextId ->
                                         if (asrStore.setActiveProvider(nextId, snapshot)) {
                                             settingsError = null
@@ -346,7 +358,7 @@ internal fun HarmonySettingsDialog(
                             }
                             if (asrSnapshot.requiresBillingConfirm) {
                                 HarmonyAsrBillingConfirmCard(
-                                    model = asrSnapshot.effectiveProvider?.model.orEmpty(),
+                                    snapshot = asrSnapshot,
                                     onConfirmSiliconFlowPaid = {
                                         asrStore.setSiliconFlowPaidConfirmed(true)
                                         onRefresh()
@@ -358,6 +370,11 @@ internal fun HarmonySettingsDialog(
                             }
                         }
                     }
+                }
+                put(SettingsSection.APPEARANCE) { HarmonyAppearancePanel(store) }
+                if (transfer != null) {
+                    put(SettingsSection.TRANSFER) { HarmonyTransferPanel(transfer, onRefresh) }
+                    put(SettingsSection.STORAGE) { HarmonyBackupPanel(store, asrStore, checkNotNull(workerSource)) }
                 }
                 put(SettingsSection.SUBTITLE) {
                     HarmonySubtitleExportSettingsPanel(
@@ -393,7 +410,7 @@ internal fun HarmonySettingsDialog(
 
 @Composable
 private fun HarmonyAsrBillingConfirmCard(
-    model: String,
+    snapshot: HarmonyAsrSnapshot,
     onConfirmSiliconFlowPaid: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -403,16 +420,16 @@ private fun HarmonyAsrBillingConfirmCard(
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
             BiliStatusDot(
-                label = "当前模型已按量计费，确认后允许自动转写",
+                label = if (snapshot.automaticSelection) "请先在默认语音转写平台中指定硅基流动" else "需确认按量计费后才能转写",
                 tone = BiliStatusTone.WARN
             )
             Text(
-                text = "硅基流动 $model 按量计费（¥0.000168/秒），也可改选免费的 $SILICONFLOW_SENSEVOICE_MODEL_ID。",
+                text = snapshot.billingNotice,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary,
                 modifier = Modifier.testTag("settings_asr_billing")
             )
-            BiliSecondaryButton(
+            if (!snapshot.automaticSelection) BiliSecondaryButton(
                 text = "确认使用硅基流动按量计费",
                 onClick = onConfirmSiliconFlowPaid,
                 modifier = Modifier.fillMaxWidth().testTag("settings_asr_confirm_siliconflow_paid")
@@ -442,7 +459,7 @@ private fun HarmonySubtitleExportSettingsPanel(
                 options = defaultExportFormats,
                 selected = prefs.exportFormat,
                 onSelect = { onChange(prefs.copy(exportFormat = it)) },
-                modifier = Modifier.testTag("settings_subtitle_export_format_segment")
+                modifier = Modifier.testTag("settings_subtitle_export_format_segment").settingsSearchAnchor("subtitle.exportFormat")
             )
             HorizontalDivider(
                 color = colors.border,
@@ -453,14 +470,16 @@ private fun HarmonySubtitleExportSettingsPanel(
                 title = "导出文件名包含日期",
                 checked = prefs.includeDateInFilename,
                 onCheckedChange = { onChange(prefs.copy(includeDateInFilename = it)) },
-                testTag = "settings_subtitle_include_date"
+                testTag = "settings_subtitle_include_date",
+                searchKey = "subtitle.exportIncludeDate"
             )
             SettingsDivider()
             SettingsToggleRow(
                 title = "纯文本字幕保留时间戳",
                 checked = prefs.includeTimestampInBody,
                 onCheckedChange = { onChange(prefs.copy(includeTimestampInBody = it)) },
-                testTag = "settings_subtitle_include_timestamp"
+                testTag = "settings_subtitle_include_timestamp",
+                searchKey = "subtitle.includeTimestamp"
             )
         }
     }

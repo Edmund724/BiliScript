@@ -11,7 +11,13 @@ import kotlinx.cinterop.reinterpret
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
-internal data class VideoTrack(val id: String, val label: String, val cues: List<ReaderCue>) {
+internal data class VideoTrack(
+    val id: String,
+    val label: String,
+    val cues: List<ReaderCue>,
+    val language: String = id,
+    val timestampsReliable: Boolean = true
+) {
     val snapshot = TrackSnapshot(id, cues.map(ReaderCue::from))
 }
 
@@ -25,8 +31,13 @@ internal class PublicVideo(
     override val pages: List<VideoPageItem>,
     val choices: List<VideoTrack>,
     val uploadDate: String = "",
-    val offline: Boolean = false
+    val offline: Boolean = false,
+    val aid: String? = null,
+    val duration: Double = 0.0,
+    val description: String = ""
 ) : ReadingClip {
+    val bvid = clipKey.substringAfter('|').substringBefore('|')
+    val cid = clipKey.substringAfterLast('|')
     private val loaded = choices.associateByTo(mutableMapOf()) { it.id }
     override val tracks get() = loaded.values.map(VideoTrack::snapshot)
     override fun summaryText(): String = summaryForTrack(choices.first())
@@ -38,7 +49,7 @@ internal class PublicVideo(
 
     fun toMeta(): HarmonyVideoMeta = HarmonyVideoMeta(
         clipKey = clipKey,
-        bvid = clipKey.substringBefore(':'),
+        bvid = bvid,
         title = title,
         author = author,
         url = url,
@@ -72,23 +83,27 @@ private fun JsonElement.cues() = jsonArray.map {
     Cue(from, maxOf(from, to), checkNotNull(cue.optNonBlankString("content")))
 }
 
-private fun JsonObject.video(): PublicVideo {
-    val body = getValue("body").cues()
+private fun JsonObject.video(transcript: JsonObject? = null): PublicVideo {
+    val body = (transcript?.get("subtitleBody") ?: getValue("body")).cues()
     if (body.isEmpty()) {
         val reason = optRawString("reason")
         val state = optRawString("state")
         throw ReadingSubtitleUnavailable(
             if (reason == null && state == "error") "字幕获取失败，请检查网络后重试。"
             else formatNoSubtitleReason(reason),
-            reason = reason, fetchState = state
+            asrEligible = optBooleanOrFalse("eligible"), reason = reason, fetchState = state
         )
     }
-    val selected = checkNotNull(optNonBlankString("selected"))
-    val choices = getValue("options").jsonArray.map {
+    val selected = checkNotNull(transcript?.optNonBlankString("selectedSubtitleId") ?: optNonBlankString("selected"))
+    val choices = (transcript?.get("subtitleOptions") ?: getValue("options")).jsonArray.map {
         val option = it.jsonObject
         val id = checkNotNull(option.optNonBlankString("id"))
         val label = option.optNonBlankString("lanDoc") ?: option.optNonBlankString("lan") ?: id
-        VideoTrack(id, label, if (id == selected) body else emptyList())
+        VideoTrack(
+            id, label, if (id == selected) body else emptyList(),
+            language = option.optNonBlankString("lan") ?: id,
+            timestampsReliable = id == selected && (transcript ?: this).optBooleanOrFalse("timestampsReliable")
+        )
     }.sortedByDescending { it.id == selected }
     check(choices.first().id == selected)
     val page = getValue("page").jsonPrimitive.int
@@ -104,7 +119,10 @@ private fun JsonObject.video(): PublicVideo {
         coverUrl = optRawString("cover").orEmpty().substringBefore('?').substringBefore('#'),
         pageIndex = page, pages = pages, choices = choices,
         uploadDate = optRawString("uploadDate").orEmpty(),
-        offline = this["offline"]?.jsonPrimitive?.booleanOrNull == true
+        offline = this["offline"]?.jsonPrimitive?.booleanOrNull == true,
+        aid = optNonBlankString("aid"),
+        duration = optFiniteDouble("duration") ?: 0.0,
+        description = optRawString("description").orEmpty()
     )
 }
 
@@ -153,11 +171,13 @@ internal class PublicReadingSession(
     override val link: String,
     private val vm: ReaderVm,
     private val segments: COpaquePointer,
-    fixture: Boolean,
-    scope: CoroutineScope,
-    archive: ArkVideoArchive,
+    private val fixture: Boolean,
+    private val scope: CoroutineScope,
+    private val archive: ArkVideoArchive,
     private val biliSession: HarmonyBiliRequestSession? = null,
-    private val loopbackRoutes: Map<String, String> = emptyMap()
+    private val loopbackRoutes: Map<String, String> = emptyMap(),
+    private val workerSource: String? = null,
+    observeRequest: ((method: String, hasBody: Boolean) -> Unit)? = null
 ) : ReadingSession {
     override var video: PublicVideo? = null
         private set
@@ -165,14 +185,25 @@ internal class PublicReadingSession(
         private set
     var cacheError: String? = null
         private set
-    override val clipKey get() = video?.clipKey.orEmpty()
+    private var pending: JsonObject? = null
+    val transcriptionTitle get() = pending?.let {
+        val title = it.optNonBlankString("title") ?: return@let null
+        "P${it.getValue("page").jsonPrimitive.int} · $title"
+    }
+    private var transcription: HarmonyTranscription? = null
+    override val clipKey get() = video?.clipKey ?: pending?.optNonBlankString("clipKey").orEmpty()
     override val sample = false
-    override val transcriptionData: String? = null
+    override var transcriptionData: String? = null
+        private set
     override fun matches(target: String?, permit: Any?) = link == target && biliSession === permit
     override fun activeTask(): ActiveSessionTask? = null
     override fun reloadServices() = Unit
-    override fun stopIfRecognitionChanged() = Unit
-    override fun stop() = Unit
+    override fun stopIfRecognitionChanged() {
+        transcription?.stopIfChanged()
+    }
+    override fun stop() {
+        transcription?.stop()
+    }
 
     private val storage = MemoryStorage(
         cache = archive.takeIf { biliSession == null },
@@ -189,19 +220,20 @@ internal class PublicReadingSession(
         },
         biliSession = biliSession,
         allowedPaths = readingPaths,
-        loopbackRoutes = loopbackRoutes
+        loopbackRoutes = loopbackRoutes,
+        observeRequest = observeRequest
     )
     private var js: JsvmRuntime? = null
     private var input = ""
     private var output: String? = null
 
-    private suspend fun install(runtime: JsvmRuntime) {
+    private suspend fun install(runtime: JsvmRuntime, recognition: HarmonyTranscription? = null) {
         runtime.bindClock()
         runtime.nativeFunction("__winterSegments", segments.reinterpret())
         runtime.function("__winterUrl") { args -> webParts(args[0] as String, args[1] as String) }
         runtime.function("__winterInput") { input }
         runtime.function("__winterResolve") { output = it.single() as String }
-        http.install(runtime)
+        if (recognition == null) http.install(runtime) else recognition.install(runtime, storage)
         runtime.function("__winterUuid") { Uuid.random().toString() }
         runtime.function("__winterEncode") { (it.single() as String).encodeToByteArray() }
         runtime.function("__winterDecode") {
@@ -211,7 +243,7 @@ internal class PublicReadingSession(
             buildJsonArray { add(text); add(tail) }.toString()
         }
         storage.bind(runtime)
-        runtime.evaluate(readResourceBytes("biliscript-core.js").decodeToString(), "biliscript-core.js")
+        runtime.evaluate(workerSource ?: readResourceBytes("biliscript-core.js").decodeToString(), "biliscript-core.js")
     }
 
     private suspend fun run(payload: String, command: String): JsonElement {
@@ -247,16 +279,87 @@ internal class PublicReadingSession(
         biliSession?.checkActive()
         video?.let { return it }
         val result = run(link, """
-            const {clipKey, clip, pages, offline} = await reader.open(input);
+            const {clipKey, clip, pages, offline, asrEligible} = await reader.open(input);
             return JSON.stringify({
                 clipKey, pages, offline, title:clip.title, author:clip.author, url:clip.url, cover:clip.coverUrl,
-                uploadDate:clip.uploadDate || "",
+                uploadDate:clip.uploadDate || "", aid:clip.aid,
+                duration:clip.videoDuration, description:clip.description, timestampsReliable:clip.timestampsReliable,
                 page:clip.pageIndex, options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
-                body:clip.subtitleBody, state:clip.subtitleFetchState, reason:clip.noSubtitleReason
+                body:clip.subtitleBody, state:clip.subtitleFetchState, reason:clip.noSubtitleReason,
+                eligible:asrEligible && !offline && clip.subtitleFetchState === "empty" && !clip.subtitleBody.length
             });
-        """)
+        """).jsonObject
         biliSession?.checkActive()
-        return result.jsonObject.video().also { video = it }
+        pending = null
+        if (!result.optBooleanOrFalse("eligible")) return result.video().also { video = it }
+        if (result.optRawString("reason") == "bili-login-required") {
+            return JsonObject(result - "eligible").video()
+        }
+        pending = result
+        val saved = readCachedTranscript(clipKey)
+        biliSession?.checkActive()
+        if (saved != null) {
+            val restored = runCatching { restoreTranscript(result, Json.parseToJsonElement(saved).jsonObject) }.getOrNull()
+            if (restored != null) return restored
+        }
+        return result.video()
+    }
+
+    private fun restoreTranscript(metadata: JsonObject, fields: JsonObject): PublicVideo {
+        check(fields.optRawString("subtitleSource") == "offscreen_asr" && fields.optRawString("selectedSubtitleId") == "asr")
+        val restored = metadata.video(fields)
+        video = restored
+        pending = null
+        return restored
+    }
+
+    private fun checkTranscriptionAccess() {
+        try {
+            biliSession?.checkActive()
+        } catch (error: IllegalStateException) {
+            throw ReadingSubtitleUnavailable(error.message ?: "B 站登录状态已变化，请重新打开视频。")
+        }
+    }
+
+    suspend fun transcribe(
+        asr: HarmonyAsrStore,
+        models: HarmonyModelStore,
+        notify: (AsrProgressFrame) -> Unit
+    ): PublicVideo? {
+        val metadata = checkNotNull(pending)
+        check(transcription == null && video == null && !fixture)
+        checkTranscriptionAccess()
+        val task = HarmonyTranscription(scope, asr, models, biliSession, loopbackRoutes, notify)
+        transcription = task
+        try {
+            val registered = archive.prepareChatTranscription(
+                clipKey, metadata.optRawString("title").orEmpty(), metadata.optRawString("author").orEmpty(),
+                metadata.getValue("url").jsonPrimitive.content, metadata.optRawString("cover").orEmpty().substringBefore('?')
+            )
+            check(registered)
+            storage.resumeChunks(clipKey, archive)
+            // 每次转写单独绑定取流与识别端口。普通阅读的 JS 环境始终只有只读权限。
+            val runtime = vm.session()
+            try {
+                install(runtime, task)
+                val fields = try {
+                    task.execute(runtime, metadata)
+                } finally {
+                    currentCoroutineContext().ensureActive()
+                    checkTranscriptionAccess()
+                } ?: return null
+                val clip = restoreTranscript(metadata, fields)
+                transcriptionData = fields.toString()
+                return clip
+            } finally {
+                storage.unbind(runtime)
+                runtime.close()
+            }
+        } finally {
+            storage.detachChunks()
+            task.close()
+            transcription = null
+        }
     }
 
     suspend fun loadTrack(id: String): VideoTrack {
@@ -267,11 +370,17 @@ internal class PublicReadingSession(
         val payload = buildJsonArray { add(clip.clipKey); add(id) }
         val loaded = run(payload.toString(), """
             const [clipKey, id] = JSON.parse(input);
-            return JSON.stringify((await reader.loadSubtitles(clipKey, id)).body);
-        """).cues()
+            const {body, language, timestampsReliable} = await reader.loadSubtitles(clipKey, id);
+            return JSON.stringify({body, language, timestampsReliable});
+        """).jsonObject
         biliSession?.checkActive()
-        check(loaded.isNotEmpty())
-        return track.copy(cues = loaded).also(clip::store)
+        val cues = loaded.getValue("body").cues()
+        check(cues.isNotEmpty())
+        return track.copy(
+            cues = cues,
+            language = loaded.optNonBlankString("language") ?: track.language,
+            timestampsReliable = loaded.optBooleanOrFalse("timestampsReliable")
+        ).also(clip::store)
     }
 
     override fun enter(clip: ReadingClip, tracker: TrackPositionTracker, visit: ReadingVisitRequest?) {
@@ -285,6 +394,7 @@ internal class PublicReadingSession(
     }
 
     override fun close() {
+        stop()
         http.close()
         js?.let {
             storage.unbind(it)

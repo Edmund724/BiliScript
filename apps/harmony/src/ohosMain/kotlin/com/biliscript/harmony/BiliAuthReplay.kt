@@ -6,10 +6,6 @@ import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.mobile.reader.TrackPositionTracker
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.coroutines.*
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 private const val AUTH_REPLAY_DB = "auth-replay.db"
 private const val AUTH_ASSET_SLOT = "replay.bili.session"
@@ -21,31 +17,15 @@ private val AUTH_LOOPBACK_ROUTES = mapOf(
     "https://aisubtitle.hdslb.com" to AUTH_LOOPBACK_ORIGIN
 )
 
-private suspend fun controlAuthServer(path: String): String = coroutineScope {
+private suspend fun controlAuthServer(path: String) = coroutineScope {
     val call = RcpCall()
     try {
         call.start(this, "$AUTH_LOOPBACK_ORIGIN$path", "GET", emptyMap(), null, 10000u)
         val head = call.head.await()
         check(head.status == 200) { "auth ctrl status ${head.status}" }
-        buildString {
-            while (true) {
-                val chunk = call.read() ?: break
-                append(chunk.decodeToString())
-            }
-        }
     } finally {
         call.cancel()
     }
-}
-
-private suspend fun waitUntilLateHeld() {
-    repeat(40) {
-        val raw = controlAuthServer("/_ctrl/has-late")
-        val held = Json.parseToJsonElement(raw).jsonObject["held"]?.jsonPrimitive?.booleanOrNull == true
-        if (held) return
-        delay(50)
-    }
-    error("挂起请求未抵达测试服务端")
 }
 
 private suspend fun openVideoPart(
@@ -80,7 +60,6 @@ private suspend fun openVideoPart(
 
 private suspend fun seedAuth(
     segments: COpaquePointer,
-    workerSource: String,
     account: HarmonyBiliAccount,
     archive: ArkVideoArchive,
     vault: HarmonyBiliVault
@@ -168,7 +147,6 @@ private suspend fun verifyAuth(
     check(expiredResult.isFailure) { "过期响应未被中止" }
     val expiredMsg = expiredResult.exceptionOrNull()?.message.orEmpty()
     check("失效" in expiredMsg || "重新登录" in expiredMsg) { "过期提示异常: $expiredMsg" }
-    delay(150)
     check(account.state == AuthAccountState.Anonymous && vault.load() == null) { "过期后旧登录态未清除" }
 
     // 3. 重新登录账号 A 并重放风控 (412 / -352 v_voucher)：应立即中止访问并暂停会话，匿名请求不受影响
@@ -183,7 +161,6 @@ private suspend fun verifyAuth(
     check(riskLibResult.isFailure && riskLibResult.exceptionOrNull()?.message?.contains("风控") == true) {
         "风控未被中止或缺少提示"
     }
-    delay(150)
     check(account.paused && account.state == AuthAccountState.Anonymous) { "风控后会话未暂停" }
     // 旧 permit 在风控后发起视频访问必须立即被拒
     val staleAfterRisk = runCatching {
@@ -201,7 +178,7 @@ private suspend fun verifyAuth(
     val lateDeferred = async(Dispatchers.Default) {
         oldLibrary.videos(oldFolder, 1, "")
     }
-    waitUntilLateHeld()
+    controlAuthServer("/_ctrl/await-late")
 
     // 请求挂起在服务端期间，切换至账号 B（扫码确认第 4 枚二维码）
     controlAuthServer("/_ctrl/mode?value=normal")
@@ -223,8 +200,13 @@ private suspend fun verifyAuth(
     val favB = checkNotNull(account.library).videos(foldersB.single(), 1, "").getOrThrow()
     check(favB.items.single().bvid == "BV1authDemoB1") { "账号 B 视频异常" }
 
-    // 5. 退出账号 B，核对登录态与安全存储彻底清除
+    // 登录核验与退出交错时，后到的账号信息不能恢复已清除的凭据。
+    controlAuthServer("/_ctrl/mode?value=hold_login")
+    val lateLogin = async { account.login(credsA) }
+    controlAuthServer("/_ctrl/await-late")
     account.logoutSync()
+    controlAuthServer("/_ctrl/release-late")
+    check(lateLogin.await() != null) { "退出后仍接受了迟到的登录响应" }
     check(account.state == AuthAccountState.Anonymous && vault.load() == null && !vault.isClearPending()) {
         "退出账号 B 后凭据未清空"
     }
@@ -262,7 +244,7 @@ fun replayAuth(
                 )
                 try {
                     when (phase) {
-                        "seed" -> seedAuth(segments, worker, account, archive, vault)
+                        "seed" -> seedAuth(segments, account, archive, vault)
                         "verify" -> verifyAuth(segments, account, archive, vault)
                         else -> error("auth phase")
                     }

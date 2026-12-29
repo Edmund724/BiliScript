@@ -13,6 +13,8 @@ export default class EntryAbility extends UIAbility {
   private shareReplay: boolean = false
   private authReplay: string = ''
   private asrReplay: string = ''
+  private readerScenario: string = ''
+  private readerPhase: string = ''
   private bridgeRegistered: boolean = false
   private pendingShareWant: Want | undefined = undefined
 
@@ -39,9 +41,7 @@ export default class EntryAbility extends UIAbility {
     if (incoming === null) {
       return
     }
-    const modeParam = want.parameters?.['openMode']
-    const openModeOverride = typeof modeParam === 'string' ? modeParam : ''
-    nativeApi.deliverSharedPayload(incoming, openModeOverride)
+    nativeApi.deliverSharedPayload(incoming)
   }
 
   onCreate(want: Want): void {
@@ -72,6 +72,14 @@ export default class EntryAbility extends UIAbility {
     if (typeof asr === 'string' && (asr === 'seed' || asr === 'verify')) {
       this.asrReplay = asr
     }
+    for (const name of ['Analysis', 'Chat', 'Settings', 'Transcription']) {
+      const phase = want.parameters?.[name.toLowerCase()]
+      if (typeof phase === 'string' && (phase === 'verify' || (name !== 'Analysis' && phase === 'seed'))) {
+        this.readerScenario = name
+        this.readerPhase = phase
+        break
+      }
+    }
     try {
       this.context.getApplicationContext().setColorMode(mode === 'dark' ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK :
         mode === 'light' ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT : ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET)
@@ -82,19 +90,26 @@ export default class EntryAbility extends UIAbility {
     if (typeof requested === 'number' && (requested === 2 || requested === 10 || requested === 50)) {
       this.rounds = requested
     }
-    const replay = this.rounds > 0 || this.network !== '' || this.archive !== '' ||
+    const replay = this.rounds > 0 || this.network !== '' || this.archive !== '' || this.readerScenario !== '' ||
       this.modelReplay !== '' || this.shareReplay || this.authReplay !== '' || this.asrReplay !== ''
     const reader = want.parameters?.['reader']
-    const page = reader === 'fixture' || reader === 'restore' ? reader : 'home'
+    const page = reader === 'fixture' || reader === 'restore' || reader === 'chat' || reader === 'share' ? reader : 'home'
     AppStorage.setOrCreate('readerMode', mode || (replay ? 'sample' : page))
-    if (!replay && reader !== 'fixture' && reader !== 'restore') {
+    if (!replay && (page === 'home' || page === 'share')) {
       this.pendingShareWant = want
+    }
+  }
+
+  onBackground(): void {
+    if (AppStorage.get<string>('readerMode') === 'chat') {
+      hilog.info(0, 'BiliScript', 'ChatBackground end ok')
     }
   }
 
   async onNewWant(want: Want): Promise<void> {
     this.ensureHostBridge()
-    if (AppStorage.get<string>('readerMode') === 'fixture') {
+    const mode = AppStorage.get<string>('readerMode')
+    if (mode === 'fixture' || mode === 'chat') {
       const requested = want.parameters?.['readerWidth']
       if (requested === 0) {
         AppStorage.setOrCreate('readerWidth', 0)
@@ -126,6 +141,17 @@ export default class EntryAbility extends UIAbility {
   }
 
   private async runReplay(): Promise<void> {
+    if (this.readerScenario) {
+      try {
+        const worker = await this.context.resourceManager.getRawFileContent('biliscript-core.js')
+        const result = await nativeApi.runReaderReplay(worker, this.context.databaseDir,
+          this.context.applicationInfo.name, this.readerScenario, this.readerPhase)
+        hilog.info(0, 'BiliScript', '%{public}s end %{public}s', this.readerScenario, result)
+      } catch (error) {
+        hilog.error(0, 'BiliScript', '%{public}s failed %{public}s', this.readerScenario, (error as Error).message)
+      }
+      return
+    }
     if (this.archive) {
       try {
         const result = await nativeApi.runArchiveReplay(this.context.databaseDir, this.context.applicationInfo.name,
@@ -228,7 +254,7 @@ export default class EntryAbility extends UIAbility {
       await this.dispatchIncomingShare(want)
     }
     if (this.rounds > 0 || this.network || this.archive || this.modelReplay || this.shareReplay ||
-      this.authReplay || this.asrReplay) {
+      this.authReplay || this.asrReplay || this.readerScenario) {
       await this.runReplay()
     }
   }

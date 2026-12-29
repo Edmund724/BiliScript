@@ -21,7 +21,7 @@ internal data class LibraryState(
     val loading: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
-    val needsAsrSetup: Boolean = false
+    val transcription: HarmonyTranscriptionState? = null
 )
 
 internal class ReadingController(
@@ -29,24 +29,33 @@ internal class ReadingController(
     private val segments: COpaquePointer,
     private val fixture: Boolean,
     private val scope: CoroutineScope,
-    private val settingsStore: HarmonyModelStore? = null,
-    private val asrStore: HarmonyAsrStore? = null,
-    private val biliAccount: HarmonyBiliAccount? = null
+    private val settingsStore: HarmonyModelStore,
+    private val asrStore: HarmonyAsrStore,
+    private val biliAccount: HarmonyBiliAccount?,
+    private val workerSource: () -> String?,
+    chatReplay: Boolean
 ) : ReadingFlowHost, AutoCloseable {
     private val vm = lazy { ReaderVm() }
     private val flow = ReadingFlow(this, scope)
+    val chat = if (!fixture || chatReplay) HarmonyChat(scope, archive, settingsStore, workerSource, chatReplay) else null
+    val analysis = if (fixture) null else HarmonyAnalysis(scope, archive, settingsStore, workerSource)
     private var action: Job? = null
     val state = MutableStateFlow(LibraryState(items = items()))
     val actions = LibraryActions(
         onToggleFavorite = { id -> edit { toggleFavorite(id) } },
         onRemoveRecent = { id -> edit { hideRecent(id) } },
-        onDelete = { id -> edit { flow.forgetVideo(id); deleteVideo(id) } }
+        onDelete = { id -> edit {
+            flow.forgetVideo(id)
+            analysis?.forget(id)
+            deleteVideo(id)
+            if (error == null) chat?.forgetVideo(id)
+        } }
     )
 
     override fun normalizeLink(input: String) = input.trim().takeIf(String::isNotEmpty)
     override fun currentPermit(link: String?) = if (fixture) null else biliAccount?.videoSession()
-    override fun defaultOpenMode() = settingsStore?.readVideoOpenMode() ?: VideoOpenMode.READER
-    override fun hasRecognitionService() = asrStore?.readSnapshot()?.canAutoTranscribe == true
+    override fun defaultOpenMode() = settingsStore.readVideoOpenMode()
+    override fun hasRecognitionService() = asrStore.readSnapshot().canAutoTranscribe
     override fun createSession(link: String?, permit: Any?) =
         PublicReadingSession(
             link = checkNotNull(link),
@@ -55,6 +64,7 @@ internal class ReadingController(
             fixture = fixture,
             scope = scope,
             archive = archive,
+            workerSource = workerSource(),
             biliSession = permit as? HarmonyBiliRequestSession
         )
 
@@ -83,7 +93,7 @@ internal class ReadingController(
             state.value = state.value.copy(
                 notice = when {
                     res.cancelled -> "已取消系统分享"
-                    res.ok -> "已调起系统分享"
+                    res.ok -> "分享面板已关闭"
                     else -> null
                 },
                 error = if (res.ok) null else (res.error ?: "系统分享失败")
@@ -91,7 +101,8 @@ internal class ReadingController(
         }
     }
 
-    override fun onAutoTranscribe(session: ReadingSession, destination: VideoOpenMode) = error("未启用转写")
+    // 打开阅读器和自动概览都不授权上传音频。只有用户主动点击转写时才启动任务。
+    override fun onAutoTranscribe(session: ReadingSession, destination: VideoOpenMode) = Unit
 
     private fun items() = archive.videos.map {
         ShelfItem(
@@ -117,16 +128,10 @@ internal class ReadingController(
     }
 
     // 系统分享入口：严格校验链接与分 P，按打开方式进入应用内阅读、复制或分享；无聊天模型也能运行。
-    fun openShared(rawText: String, openModeOverride: String? = null): Boolean {
+    fun openShared(rawText: String): Boolean {
         val parsed = extractSharedBiliLink(rawText) ?: return false
-        val destination = when (openModeOverride?.lowercase()) {
-            "reader" -> VideoOpenMode.READER
-            "copy" -> VideoOpenMode.COPY
-            "share" -> VideoOpenMode.SHARE
-            else -> defaultOpenMode()
-        }
-        load {
-            flow.open(parsed.url, destination)?.join()
+        load(allowAutomatic = false) {
+            flow.open(parsed.url, defaultOpenMode())?.join()
         }
         return true
     }
@@ -137,21 +142,45 @@ internal class ReadingController(
 
     fun track(id: String) = load(id) {}
 
-    private fun load(requested: String? = null, begin: suspend () -> Unit) {
+    fun transcribe() = load(transcribing = true) {
+        val pending = state.value.transcription ?: return@load
+        if (fixture || !hasRecognitionService()) return@load
+        flow.startHarmonyTranscription(asrStore, settingsStore) {
+            state.value = state.value.copy(transcription = it.copy(title = pending.title))
+        }?.join()
+    }
+
+    fun stopTranscription() {
+        scope.launch { if (flow.state.value.progress != null) flow.cancel() }
+    }
+
+    private fun load(
+        requested: String? = null,
+        transcribing: Boolean = false,
+        allowAutomatic: Boolean = true,
+        begin: suspend () -> Unit
+    ) {
         scope.launch {
             if (action != null) return@launch
             action = coroutineContext.job
-            state.value = state.value.copy(loading = true, error = null, needsAsrSetup = false)
+            state.value = state.value.copy(
+                loading = true, error = null, notice = null,
+                transcription = if (transcribing) state.value.transcription else null
+            )
             try {
                 begin()
                 val current = flow.state.value
                 if (!current.reading) {
-                    val hasAsr = asrStore?.readSnapshot()?.hasUsableService == true
-                    val noSubtitle = current.error?.contains("暂无可用字幕") == true
+                    analysis?.clear()
+                    archive.refresh()
+                    val offer = flow.canTranscribe && flow.subtitleAvailability()?.loginRequired == false
                     state.value = state.value.copy(
+                        items = items(),
                         page = null,
                         error = current.error,
-                        needsAsrSetup = noSubtitle && !hasAsr
+                        transcription = if (offer) state.value.transcription ?: HarmonyTranscriptionState(
+                            title = (current.session as PublicReadingSession).transcriptionTitle
+                        ) else null
                     )
                     return@launch
                 }
@@ -170,17 +199,18 @@ internal class ReadingController(
                 flow.selectTrack(track.id)
                 val index = flow.state.value.selectedCueIndex
                 val marks = readMarks(video.clipKey, track)
+                val page = ReaderPage(video, track, index, marks)
+                analysis?.open(page, allowAutomatic)
                 state.value = state.value.copy(
-                    page = ReaderPage(video, track, index, marks),
+                    page = page,
+                    transcription = null,
                     error = state.value.error ?: session.cacheError,
                     notice = if (video.offline) "网络不可用，正在阅读已保存的字幕" else null
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ReadingSubtitleUnavailable) {
-                val hasAsr = asrStore?.readSnapshot()?.hasUsableService == true
-                val noSubtitle = e.fetchState != "error" && e.reason != "bili-login-required"
-                state.value = state.value.copy(error = e.message, needsAsrSetup = noSubtitle && !hasAsr)
+                state.value = state.value.copy(error = e.message)
             } catch (_: Exception) {
                 state.value = state.value.copy(error = "无法读取视频，请检查链接、网络和设备存储后重试。")
             } finally {
@@ -193,6 +223,7 @@ internal class ReadingController(
     fun back() {
         scope.launch {
             action?.cancelAndJoin()
+            analysis?.clear()
             flow.close()
             try {
                 archive.refresh()
@@ -234,6 +265,8 @@ internal class ReadingController(
     }
 
     override fun close() {
+        analysis?.clear()
+        chat?.close()
         flow.close()
         if (vm.isInitialized()) vm.value.close()
     }

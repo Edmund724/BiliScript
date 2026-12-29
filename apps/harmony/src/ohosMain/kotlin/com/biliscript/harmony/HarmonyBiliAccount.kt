@@ -12,6 +12,8 @@ import com.biliscript.mobile.core.BILI_API_ORIGIN
 import com.biliscript.mobile.core.BILI_LIBRARY_READ_PATHS
 import com.biliscript.mobile.me.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.*
 
 private const val BILI_CLEAR_PENDING_KEY = "bili_account_clear_pending"
@@ -59,19 +61,17 @@ private const val PERSONAL_LIBRARY_JS = """
     }
 """
 
-// 同一账号的资料、收藏夹、稍后再看和历史共用独立 JSVM；退出或更换账号时整组撤销。
+// 个人库请求各自在 JSVM 线程释放 HTTP 状态，账号线程只负责撤销协程。
 internal class HarmonyBiliLibrary(
     private val workerSource: String,
     val permit: HarmonyBiliPermit,
     private val loopbackRoutes: Map<String, String> = emptyMap()
 ) {
     private val librarySession = permit.asSession(HarmonyBiliAccess.LIBRARY)
-    private val activeHttp = mutableSetOf<HarmonyHttp>()
+    private val requests = MutableStateFlow(emptySet<Job>())
 
     fun cancelAll() {
-        val snapshot = activeHttp.toList()
-        activeHttp.clear()
-        snapshot.forEach { runCatching { it.close() } }
+        requests.value.forEach { it.cancel() }
     }
 
     private suspend fun <T> read(
@@ -85,6 +85,10 @@ internal class HarmonyBiliLibrary(
             workerSource = workerSource,
             name = "BiliScript-BiliLib",
             installExtra = { scope, js ->
+                val job = scope.coroutineContext.job
+                requests.update { it + job }
+                job.invokeOnCompletion { requests.update { it - job } }
+                permit.checkActive()
                 HarmonyHttp(
                     scope = scope,
                     asset = null,
@@ -92,14 +96,9 @@ internal class HarmonyBiliLibrary(
                     biliSession = librarySession,
                     allowedPaths = BILI_LIBRARY_READ_PATHS,
                     loopbackRoutes = loopbackRoutes
-                ).also { http ->
-                    activeHttp.add(http)
+                ).let { http ->
                     http.install(js)
-                }.let { http ->
-                    AutoCloseable {
-                        activeHttp.remove(http)
-                        http.close()
-                    }
+                    AutoCloseable { http.close() }
                 }
             }
         ) { js ->
@@ -113,9 +112,9 @@ internal class HarmonyBiliLibrary(
         }
         permit.checkActive()
         Result.success(parse(raw))
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
+    } catch (failure: Exception) {
+        currentCoroutineContext().ensureActive()
+        if (failure is CancellationException && permit.suspension == null) throw failure
         Result.failure(IllegalStateException(permit.suspension?.message ?: fallback))
     }
 
@@ -189,7 +188,7 @@ internal class HarmonyBiliAccount(
     private var worker by mutableStateOf<HarmonyAccountWorker?>(null)
     private var closing = false
     private var refreshing = false
-    private var signingIn = false
+    private var signingIn: HarmonyAccountWorker? = null
 
     var state by mutableStateOf<AuthAccountState>(AuthAccountState.Anonymous)
         private set
@@ -209,7 +208,7 @@ internal class HarmonyBiliAccount(
                 scope.launch {
                     if (worker === client) {
                         if (cause == HarmonyBiliSuspension.EXPIRED) {
-                            logout(expired = true)
+                            logoutSync(expired = true)
                         } else {
                             release(cause)
                             state = AuthAccountState.Anonymous
@@ -222,6 +221,8 @@ internal class HarmonyBiliAccount(
         }
 
     private fun release(cause: HarmonyBiliSuspension = HarmonyBiliSuspension.CLOSED) {
+        signingIn?.close()
+        signingIn = null
         worker?.close(cause)
         worker = null
     }
@@ -280,37 +281,35 @@ internal class HarmonyBiliAccount(
         scope.launch { refreshSync() }
     }
 
-    // 支持未登录时直接登录，也支持更换账号：新账号校验通过后立即撤销旧会话并覆盖凭据。
-    suspend fun login(credentials: HarmonyBiliCredentials): String? {
+    // UI 发起的登录与恢复、退出在同一账号线程提交，保留发起页面的取消信号。
+    suspend fun login(credentials: HarmonyBiliCredentials): String? =
+        withContext(scope.coroutineContext.minusKey(Job)) { verifyLogin(credentials) }
+
+    private suspend fun verifyLogin(credentials: HarmonyBiliCredentials): String? {
         if (closing) return "账号状态已变化，请返回后重试。"
-        if (signingIn) return "正在核实 B 站账号，请稍后重试。"
+        if (signingIn != null) return "正在核实 B 站账号，请稍后重试。"
         val source = workerSourceProvider() ?: return "核心运行环境尚未就绪，请稍后重试。"
         val client = makeWorker(credentials, source)
-        signingIn = true
+        signingIn = client
         try {
             val profile = client.library.profile().getOrElse {
                 return it.message ?: "无法核实 B 站账号，请检查网络后重试。"
             }
             currentCoroutineContext().ensureActive()
-            if (closing) return "账号状态已变化，请返回后重试。"
-            withContext(NonCancellable) {
-                // 更换账号时先撤销旧会话并清除旧状态，防止迟到响应污染新账号。
-                release(HarmonyBiliSuspension.CLOSED)
-                vault.save(credentials, profile)
-                if (!closing) {
-                    worker = client
-                    state = profile
-                    paused = false
-                    notice = null
-                }
-            }
+            if (closing || signingIn !== client) return "账号状态已变化，请返回后重试。"
+            vault.save(credentials, profile)
+            worker?.close()
+            worker = client
+            state = profile
+            paused = false
+            notice = null
             return null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             return "B 站账号未保存，请检查系统安全存储后重试。"
         } finally {
-            signingIn = false
+            if (signingIn === client) signingIn = null
             if (worker !== client) client.close(HarmonyBiliSuspension.CLOSED)
         }
     }

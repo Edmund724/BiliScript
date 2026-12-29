@@ -20,6 +20,28 @@ internal val readingPaths = setOf(
 
 internal val biliReadAndLibraryPaths = readingPaths + BILI_LIBRARY_READ_PATHS
 
+internal suspend fun RcpCall.readSessionBody(): ByteArray {
+    val parts = mutableListOf<ByteArray>()
+    var total = 0
+    try {
+        while (true) {
+            val chunk = read() ?: break
+            total += chunk.size
+            check(total <= MAX_SESSION_RESPONSE_BYTES) { "响应体积超出限制" }
+            parts.add(chunk)
+        }
+    } finally {
+        cancel()
+    }
+    val out = ByteArray(total)
+    var offset = 0
+    for (part in parts) {
+        part.copyInto(out, offset)
+        offset += part.size
+    }
+    return out
+}
+
 // 公开阅读、登录态个人库与模型回放使用隔离的网络策略；绝不转发 worker 提供的 Cookie 或认证头。
 internal class HarmonyHttp(
     private val scope: CoroutineScope,
@@ -27,7 +49,8 @@ internal class HarmonyHttp(
     private val responses: Map<String, String>?,
     private val biliSession: HarmonyBiliRequestSession? = null,
     private val allowedPaths: Set<String> = readingPaths,
-    private val loopbackRoutes: Map<String, String> = emptyMap()
+    private val loopbackRoutes: Map<String, String> = emptyMap(),
+    private val observeRequest: ((method: String, hasBody: Boolean) -> Unit)? = null
 ) {
     private var serial = 0
     private val calls = mutableMapOf<String, RcpCall>()
@@ -67,27 +90,10 @@ internal class HarmonyHttp(
         return url
     }
 
-    private suspend fun readBounded(call: RcpCall): ByteArray {
-        val parts = mutableListOf<ByteArray>()
-        var total = 0
-        while (true) {
-            val chunk = call.read() ?: break
-            total += chunk.size
-            check(total <= MAX_SESSION_RESPONSE_BYTES) { "响应体积超出限制" }
-            parts.add(chunk)
-        }
-        val out = ByteArray(total)
-        var offset = 0
-        for (part in parts) {
-            part.copyInto(out, offset)
-            offset += part.size
-        }
-        return out
-    }
-
     private suspend fun open(id: String, options: JsonObject, body: ByteArray?): String {
         var url = options.getValue("url").jsonPrimitive.content
         val method = options["method"]?.jsonPrimitive?.content ?: "GET"
+        observeRequest?.invoke(method, body != null)
         val timeout = options["timeoutMs"]?.jsonPrimitive?.int ?: 10000
         require(timeout > 0)
         val call = checkNotNull(calls[id])
@@ -121,11 +127,7 @@ internal class HarmonyHttp(
                     require(head.status !in 300..399) { "redirect-denied" }
                 }
                 if (activeSession != null) {
-                    val bytes = try {
-                        readBounded(call)
-                    } finally {
-                        call.cancel()
-                    }
+                    val bytes = call.readSessionBody()
                     // 响应返回后再次核对过期、风控与账号退出状态，迟到结果一律丢弃。
                     activeSession.inspect(head.status, bytes)
                     replies[id] = bytes

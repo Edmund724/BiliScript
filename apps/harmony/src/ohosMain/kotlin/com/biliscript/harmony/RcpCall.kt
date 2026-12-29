@@ -17,7 +17,10 @@ internal data class ResponseHead(
     val status: Int,
     val type: String?,
     val location: String?,
-    val setCookies: List<String> = emptyList()
+    val setCookies: List<String> = emptyList(),
+    val contentRange: String? = null,
+    val contentLength: Long? = null,
+    val etag: String? = null
 )
 
 // 状态码回调从 API 21 提供，旧系统仍可启动离线阅读器。
@@ -48,8 +51,13 @@ private fun CPointer<Rcp_Headers>?.headerValues(name: String): List<String> {
 private data class ParsedResponseHeaders(
     val contentType: String?,
     val location: String?,
-    val setCookies: List<String>
+    val setCookies: List<String>,
+    val contentRange: String?,
+    val contentLength: Long?,
+    val etag: String?
 )
+
+internal val replayRequestGuard = kotlinx.coroutines.flow.MutableStateFlow<((String) -> Unit)?>(null)
 
 internal class RcpCall {
     val head = CompletableDeferred<ResponseHead>()
@@ -71,11 +79,13 @@ internal class RcpCall {
         method: String,
         headers: Map<String, String>,
         body: ByteArray?,
-        timeout: UInt
+        timeout: UInt,
+        connectTimeout: UInt = timeout
     ) {
+        replayRequestGuard.value?.invoke(url)
         job = scope.launch {
             try {
-                transfer(url, method, headers, body, timeout)
+                transfer(url, method, headers, body, timeout, connectTimeout)
                 chunks.close()
             } catch (error: Throwable) {
                 head.completeExceptionally(error)
@@ -103,7 +113,10 @@ internal class RcpCall {
             ParsedResponseHeaders(
                 contentType = raw.header("Content-Type"),
                 location = raw.header("Location"),
-                setCookies = raw.headerValues("Set-Cookie")
+                setCookies = raw.headerValues("Set-Cookie"),
+                contentRange = raw.header("Content-Range"),
+                contentLength = raw.header("Content-Length")?.toLongOrNull(),
+                etag = raw.header("ETag")
             )
         )
     }
@@ -126,7 +139,8 @@ internal class RcpCall {
         method: String,
         requestHeaders: Map<String, String>,
         body: ByteArray?,
-        timeout: UInt
+        timeout: UInt,
+        connectTimeout: UInt
     ) = memScoped {
         val library = checkNotNull(dlopen("librcp_c.so", RTLD_NOW)) { "RCP library" }
         defer { dlclose(library) }
@@ -166,7 +180,7 @@ internal class RcpCall {
         defer { ref.dispose() }
         request.pointed.configuration = alloc<Rcp_Configuration> {
             transferConfiguration.autoRedirect = false
-            transferConfiguration.timeout.connectMs = timeout
+            transferConfiguration.timeout.connectMs = connectTimeout
             transferConfiguration.timeout.transferMs = timeout
             proxyConfiguration.proxyType = Rcp_ProxyType.RCP_PROXY_NO_PROXY
             tracingConfiguration.httpEventsHandler.onHeaderReceive.apply {
@@ -200,7 +214,10 @@ internal class RcpCall {
         check(submitted == 0u) { "RCP submit $submitted" }
         try {
             val parsed = headers.await()
-            head.complete(ResponseHead(status.await(), parsed.contentType, parsed.location, parsed.setCookies))
+            head.complete(ResponseHead(
+                status.await(), parsed.contentType, parsed.location, parsed.setCookies, parsed.contentRange, parsed.contentLength,
+                parsed.etag
+            ))
             val error = finished.await()
             check(error == 0u) { "RCP $error" }
         } finally {

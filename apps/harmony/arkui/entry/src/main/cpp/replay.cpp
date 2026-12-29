@@ -88,7 +88,7 @@ JSVM_Value Segments(JSVM_Env env, JSVM_CallbackInfo info) {
 
 JSVM_CallbackStruct segments{Segments, nullptr};
 
-enum class ReplayKind { WORKER, ARCHIVE, MODEL, SHARE, AUTH, ASR };
+enum class ReplayKind { WORKER, ARCHIVE, MODEL, SHARE, AUTH, ASR, READER };
 
 struct Replay {
     ReplayKind kind = ReplayKind::WORKER;
@@ -133,6 +133,14 @@ void Execute(napi_env, void* data) {
             ReplayArchive(job.directory.c_str(), job.bundle.c_str(), job.phase.c_str()),
             libkn_symbols()->DisposeString);
         job.result = result ? result.get() : "书架回放未返回结果";
+        job.passed = job.result.rfind("ok ", 0) == 0;
+        return;
+    }
+    if (job.kind == ReplayKind::READER) {
+        const std::unique_ptr<const char, void (*)(const char*)> result(
+            ReplayReader(&segments, job.worker.c_str(), job.directory.c_str(), job.bundle.c_str(),
+                         job.scenario.c_str(), job.phase.c_str()), libkn_symbols()->DisposeString);
+        job.result = result ? result.get() : "阅读器回放未返回结果";
         job.passed = job.result.rfind("ok ", 0) == 0;
         return;
     }
@@ -274,6 +282,23 @@ napi_value RunArchiveReplay(napi_env env, napi_callback_info info) {
         !ReadRequiredText(env, args[0], job->directory) || !ReadRequiredText(env, args[1], job->bundle) ||
         !ReadRequiredText(env, args[2], job->phase)) {
         napi_throw_type_error(env, nullptr, "书架回放需要应用数据库目录、包名与阶段");
+        return nullptr;
+    }
+    return Queue(env, std::move(job));
+}
+
+napi_value RunReaderReplay(napi_env env, napi_callback_info info) {
+    napi_value args[5];
+    size_t count = 5;
+    auto job = std::make_unique<Replay>();
+    job->kind = ReplayKind::READER;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 5 ||
+        !ReadUint8Text(env, args[0], job->worker) ||
+        !ReadRequiredText(env, args[1], job->directory) ||
+        !ReadRequiredText(env, args[2], job->bundle) ||
+        !ReadRequiredText(env, args[3], job->scenario) ||
+        !ReadRequiredText(env, args[4], job->phase)) {
+        napi_throw_type_error(env, nullptr, "阅读器回放需要 worker、数据库目录、包名、场景与阶段");
         return nullptr;
     }
     return Queue(env, std::move(job));

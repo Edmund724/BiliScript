@@ -26,7 +26,7 @@ private val SILICONFLOW_PAID_MODELS = setOf(
     "xingchenagi/xingchenasr-diarize-v3.0"
 )
 
-private val ALLOWED_ASR_LANGUAGES = setOf("auto", "zh", "en", "ja", "ko")
+private val ALLOWED_ASR_LANGUAGES = setOf("auto", "zh", "en")
 
 private val asrJson = Json { ignoreUnknownKeys = true }
 
@@ -130,13 +130,6 @@ internal data class HarmonySharedRecognitionConfig(
     val canAutoTranscribe: Boolean
 )
 
-internal data class HarmonyAsrDisclosure(
-    val usageScene: String,
-    val receiverSummary: String,
-    val billingSummary: String,
-    val setupGuidance: String?
-)
-
 internal data class HarmonyAsrSnapshot(
     val items: List<HarmonyAsrProvider>,
     val activeProviderId: String,
@@ -185,44 +178,23 @@ internal data class HarmonyAsrSnapshot(
         )
     }
 
-    fun disclosure(): HarmonyAsrDisclosure {
-        val current = effectiveProvider
-        val usageScene =
-            "使用场景：无可用字幕时，主动提问、请求总结、发送视频链接、复制或分享字幕将按需上传音频转写，不新增逐次上传确认；" +
-                "对话听写共用此处的识别服务配置（听写需单独授权）。仅进入应用内阅读或字幕获取失败不会上传音频。"
-        val receiverSummary = if (current == null) {
-            "接收服务：当前未配置可用的语音识别服务，尚未指向任何外部上传地址。"
-        } else {
-            val selectionLabel = if (automaticSelection) "自动选择" else "指定平台"
-            val modelPart = current.model.takeIf { it.isNotBlank() && current.type != "bcut-asr" }?.let { " · 模型 $it" }.orEmpty()
-            "接收服务：${current.name.ifBlank { current.id }}（${current.host}，$selectionLabel$modelPart，语种 $language）"
+    val uploadNotice: String
+        get() {
+            val current = effectiveProvider
+                ?: return "无字幕时按需上传音频到所选平台，转写与听写共用，可能产生费用。"
+            val fee = when {
+                current.isSiliconFlowPaidTarget -> "按 $paidRate 计费"
+                isHarmonySiliconFlowAsr(current.presetId, current.baseUrl) &&
+                    current.model == SILICONFLOW_SENSEVOICE_MODEL_ID -> "当前模型免费"
+                current.type == "bcut-asr" -> "连续转写可能触发风控"
+                else -> "可能产生费用"
+            }
+            return "点击转写后音频将上传到 ${current.host}，转写与听写共用，$fee。"
         }
-        val billingSummary = when {
-            current == null ->
-                "费用说明：云端语音识别可能由所选服务商按量计费。硅基流动 $SILICONFLOW_SENSEVOICE_MODEL_ID 免费，XingChenAGI 系列按 ¥0.000168/秒计费。"
-            current.isSiliconFlowPaidTarget && requiresBillingConfirm ->
-                "费用说明：当前选中的硅基流动 ${current.model} 已按量计费（¥0.000168/秒），沿用计费限制，未确认前暂停自动转写；可改选免费的 $SILICONFLOW_SENSEVOICE_MODEL_ID。"
-            current.isSiliconFlowPaidTarget ->
-                "费用说明：当前选中的硅基流动 ${current.model} 按量计费（¥0.000168/秒），已确认按量计费。"
-            current.type == "bcut-asr" ->
-                "费用说明：必剪云端无需密钥与付费额度，音频将上传至 ${current.host}，连续转写可能触发风控。"
-            isHarmonySiliconFlowAsr(current.presetId, current.baseUrl) && current.model == SILICONFLOW_SENSEVOICE_MODEL_ID ->
-                "费用说明：硅基流动 $SILICONFLOW_SENSEVOICE_MODEL_ID 免费（VAD 辅助时间戳），XingChenAGI 系列按 ¥0.000168/秒按量计费。"
-            else ->
-                "费用说明：上传音频至 ${current.host} 识别可能产生服务商费用，以对应平台计费规则为准。"
-        }
-        val setupGuidance = if (current == null) {
-            "暂无可用的语音识别服务。请先前往「设置 → 字幕识别」添加并启用语音识别平台，转写和听写将共用该配置。"
-        } else {
-            null
-        }
-        return HarmonyAsrDisclosure(
-            usageScene = usageScene,
-            receiverSummary = receiverSummary,
-            billingSummary = billingSummary,
-            setupGuidance = setupGuidance
-        )
-    }
+
+    private val paidRate get() = "¥0.000168/秒"
+    val billingNotice: String
+        get() = "硅基流动 ${checkNotNull(effectiveProvider).model} 按量计费（$paidRate），也可改选免费的 $SILICONFLOW_SENSEVOICE_MODEL_ID。"
 }
 
 // 语音识别服务配置存储：与 AI 模型、B 站登录态分表分 Asset 隔离；所有增删改切与重启均不触发任何音频上传或网络请求。
@@ -532,6 +504,11 @@ internal class HarmonyAsrStore(
     }
 
     fun setSiliconFlowPaidConfirmed(confirmed: Boolean) {
+        if (confirmed) {
+            val snapshot = readSnapshot()
+            val selected = snapshot.effectiveProvider ?: return
+            if (snapshot.activeProviderId != selected.id || !selected.isSiliconFlowPaidTarget) return
+        }
         settingsStore.writeRawSetting(KEY_SILICONFLOW_PAID_CONFIRMED, if (confirmed) "1" else "0")
     }
 

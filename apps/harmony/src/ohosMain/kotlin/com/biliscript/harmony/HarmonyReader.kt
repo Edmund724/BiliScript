@@ -37,7 +37,7 @@ import com.biliscript.mobile.theme.*
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.coroutines.*
 
-private val tabs = readerTabs("摘录")
+private val excerptTabs = readerTabs("摘录")
 private val exportFormatOptions = listOf(
     BiliSegmentOption("srt", "SRT"),
     BiliSegmentOption("vtt", "VTT"),
@@ -45,19 +45,24 @@ private val exportFormatOptions = listOf(
 )
 private const val MAX_DIRECT_SHARE_CHARS = 32_000
 
+private val sampleBvid = sampleClip.split('|')[1]
 private val sampleMeta = HarmonyVideoMeta(
     clipKey = sampleClip,
-    bvid = sampleClip.substringBefore(':'),
+    bvid = sampleBvid,
     title = "AI 与幻觉的讨论",
     author = "BiliScript 样本",
-    url = "https://www.bilibili.com/video/${sampleClip.substringBefore(':')}",
+    url = "https://www.bilibili.com/video/$sampleBvid",
     uploadDate = "2026-01-01",
     pageIndex = 1
 )
 
 @Composable
 internal fun HarmonyReader(directory: String, bundle: String, segments: COpaquePointer, mode: String) {
-    val fixture = mode == "fixture" || mode == "restore"
+    val fixture = mode != "home"
+    val replayName = when (mode) {
+        "chat", "share" -> mode
+        else -> "reader"
+    }
     var controller by remember { mutableStateOf<ReadingController?>(null) }
     var settingsStore by remember { mutableStateOf<HarmonyModelStore?>(null) }
     var asrStore by remember { mutableStateOf<HarmonyAsrStore?>(null) }
@@ -65,32 +70,42 @@ internal fun HarmonyReader(directory: String, bundle: String, segments: COpaqueP
     var unavailable by remember { mutableStateOf(false) }
     var offline by rememberSaveable { mutableStateOf(false) }
     var workerSource by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        workerSource = runCatching { OhosAssetReader.read("biliscript-core.js").decodeToString() }.getOrNull()
+    val incomingShare by HarmonyHostBridge.incomingShare.collectAsState()
+    LaunchedEffect(incomingShare?.serial) {
+        if (incomingShare != null) offline = false
     }
 
-    LaunchedEffect(directory, bundle) {
+    LaunchedEffect(directory, bundle, mode) {
         try {
+            workerSource = OhosAssetReader.read("biliscript-core.js").decodeToString()
             newSingleThreadContext("BiliReader").use { dispatcher ->
                 withContext(dispatcher) {
-                    val database = if (fixture) "reader-replay.db" else "library.db"
-                    val settingsDbName = if (fixture) "settings-replay.db" else HARMONY_SETTINGS_DB
+                    val database = if (fixture) "$replayName-replay.db" else "library.db"
+                    val settingsDbName = if (fixture) "$replayName-settings-replay.db" else HARMONY_SETTINGS_DB
                     ArkDatabase(directory, bundle, database).use { db ->
                         ArkDatabase(directory, bundle, settingsDbName).use { settingsDb ->
                             val store = HarmonyModelStore(
                                 settingsDb,
-                                assetPrefix = if (fixture) "fixture.ai" else "harmony.ai"
+                                assetPrefix = if (fixture) "fixture.$replayName.ai" else "harmony.ai"
                             )
                             val speechStore = HarmonyAsrStore(
                                 db = settingsDb,
                                 settingsStore = store,
-                                assetPrefix = if (fixture) "fixture.asr" else "harmony.asr"
+                                assetPrefix = if (fixture) "fixture.$replayName.asr" else "harmony.asr"
                             )
                             settingsStore = store
                             asrStore = speechStore
                             val archive = ArkVideoArchive(db)
-                            if (mode == "fixture") archive.videos.forEach { archive.deleteVideo(it.clip) }
+                            if (fixture && mode != "restore") archive.videos.forEach { archive.deleteVideo(it.clip) }
+                            if (fixture) speechStore.clearAllProviders()
+                            if (mode == "chat") {
+                                archive.removeChatAssets(archive.chatAssetKeys())
+                                seedHarmonyChatModel(store)
+                            }
+                            if (mode == "share") {
+                                store.clearAllProviders()
+                                store.setVideoOpenMode(VideoOpenMode.READER)
+                            }
                             try {
                                 coroutineScope {
                                     val account = if (fixture) null else HarmonyBiliAccount(
@@ -106,8 +121,11 @@ internal fun HarmonyReader(directory: String, bundle: String, segments: COpaqueP
                                         scope = this,
                                         settingsStore = store,
                                         asrStore = speechStore,
-                                        biliAccount = account
+                                        biliAccount = account,
+                                        workerSource = { workerSource },
+                                        chatReplay = mode == "chat"
                                     )
+                                    if (mode == "chat") seedHarmonyChatWindow(checkNotNull(controller?.chat))
                                     if (account != null) {
                                         launch { account.restoreSync() }
                                     }
@@ -136,7 +154,7 @@ internal fun HarmonyReader(directory: String, bundle: String, segments: COpaqueP
     val recognitionStore = asrStore
     val account = biliAccount
     val screens = rememberSaveableStateHolder()
-    SampleTheme {
+    HarmonyReaderTheme(store) {
         when {
             offline -> SampleContent(
                 store = store,
@@ -148,7 +166,7 @@ internal fun HarmonyReader(directory: String, bundle: String, segments: COpaqueP
                 BiliSecondaryButton("打开离线双语样本", { offline = true })
             }
             reader != null -> screens.SaveableStateProvider("library") {
-                ReadingHome(reader, store, recognitionStore, account, workerSource, mode) { offline = true }
+                ReadingHome(reader, store, recognitionStore, account, workerSource, mode, incomingShare) { offline = true }
             }
         }
     }
@@ -162,17 +180,17 @@ private fun ReadingHome(
     biliAccount: HarmonyBiliAccount?,
     workerSource: String?,
     mode: String,
+    incomingShare: HarmonySharedPayload?,
     sample: () -> Unit
 ) {
     val state by reader.state.collectAsState()
-    val incomingShare by HarmonyHostBridge.incomingShare.collectAsState()
     val page = state.page
     var selected by rememberSaveable { mutableStateOf(MainTab.COMPANION) }
     var group by rememberSaveable { mutableStateOf(ShelfGroup.RECENT) }
     var input by rememberSaveable {
         mutableStateOf(
             when (mode) {
-                "fixture" -> sampleClip.split('|')[1]
+                "fixture", "chat" -> sampleBvid
                 "restore" -> "https://www.bilibili.com/bangumi/play/ep1"
                 else -> ""
             }
@@ -207,8 +225,10 @@ private fun ReadingHome(
 
     LaunchedEffect(incomingShare?.serial) {
         val payload = incomingShare ?: return@LaunchedEffect
+        selected = MainTab.COMPANION
+        settingsSection = null
         HarmonyHostBridge.consumeSharedPayload(payload.serial)
-        if (!reader.openShared(payload.rawText, payload.openModeOverride)) {
+        if (!reader.openShared(payload.rawText)) {
             invalidShareDialog = "未识别到有效的 B 站视频链接，请从 B 站分享视频链接或 BV/av 号。"
         }
     }
@@ -230,6 +250,9 @@ private fun ReadingHome(
                     state.error?.let { BiliStatusDot(it, tone = BiliStatusTone.WARN) }
                     val replay = mode == "fixture" && page.clip.pageIndex == 1 && page.track.label == "中文"
                     ReaderContent(
+                        page = page,
+                        chat = reader.chat,
+                        analysis = reader.analysis,
                         key = page.clip.clipKey,
                         meta = page.clip.toMeta(),
                         title = page.clip.title,
@@ -257,38 +280,26 @@ private fun ReadingHome(
             }
         }
     } else {
+        val cancel: () -> Unit = if (state.transcription?.running == true) reader::stopTranscription else reader::back
         BackHandler(state.loading || selected != MainTab.COMPANION) {
-            if (state.loading) reader.back() else selected = MainTab.COMPANION
+            if (state.loading) cancel() else selected = MainTab.COMPANION
         }
         holder.SaveableStateProvider("home") {
             MobileTabShell(selected, { selected = it }) { tab ->
                 when (tab) {
-                    MainTab.COMPANION -> Column(Modifier.fillMaxSize()) {
-                        if (state.needsAsrSetup && asrStore != null && mode != "fixture" && mode != "restore") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail),
-                                horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "未配置语音识别服务，无法按需转写无字幕视频。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = BiliScriptTheme.colors.textSecondary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                BiliSecondaryButton(
-                                    text = "去设置",
-                                    onClick = { settingsSection = SettingsSection.SUBTITLE_RECOGNITION },
-                                    modifier = Modifier.testTag("companion_setup_asr")
-                                )
-                            }
-                        }
+                    MainTab.COMPANION -> {
                         CompanionTabContent(
                             videoInput = input, onVideoInputChange = { input = it },
                             openingSource = if (state.loading) OpeningSource.INPUT else null, errorMessage = state.error,
-                            onSubmitInput = reader::open, onPasteClipboard = null, onCancel = reader::back,
+                            onSubmitInput = reader::open, onPasteClipboard = null, onCancel = cancel,
+                            subtitleActions = {
+                                state.notice?.let { BiliStatusDot(it, tone = BiliStatusTone.SUCCESS) }
+                                state.transcription?.let {
+                                    HarmonyTranscriptionPanel(it, asrSnapshot, reader::transcribe, reader::stopTranscription) {
+                                        settingsSection = SettingsSection.SUBTITLE_RECOGNITION
+                                    }
+                                }
+                            },
                             history = state.items, historyKeyword = keyword, onHistoryKeywordChange = { keyword = it },
                             onOpenHistoryItem = { item, _ -> reader.open(item.input) },
                             isBookshelfView = grid, onToggleBookshelfView = { grid = it },
@@ -308,7 +319,11 @@ private fun ReadingHome(
                         onOpenModels = { settingsSection = SettingsSection.AI_PROVIDERS },
                         onOpenSettings = { settingsSection = SettingsSection.SUBTITLE_RECOGNITION }
                     )
-                    MainTab.CHAT -> Column(
+                    MainTab.CHAT -> if (reader.chat != null) {
+                        HarmonyGeneralChat(reader.chat, modelSnapshot, ::refreshStore) {
+                            settingsSection = SettingsSection.AI_PROVIDERS
+                        }
+                    } else Column(
                         Modifier.fillMaxSize().padding(BiliScriptTheme.pageGutter),
                         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
                     ) {
@@ -404,6 +419,9 @@ private fun SampleContent(
     rememberSaveableStateHolder().SaveableStateProvider(language) {
         val active = marks[language].orEmpty()
         ReaderContent(
+            page = null,
+            chat = null,
+            analysis = null,
             key = sampleClip,
             meta = sampleMeta,
             title = "AI 与幻觉的讨论",
@@ -517,6 +535,9 @@ private fun HarmonyModelPickerRow(
 
 @Composable
 private fun ReaderContent(
+    page: ReaderPage?,
+    chat: HarmonyChat?,
+    analysis: HarmonyAnalysis?,
     key: String,
     meta: HarmonyVideoMeta,
     title: String,
@@ -548,6 +569,18 @@ private fun ReaderContent(
     val selection = rememberSubtitleSelection(key, track.id, false, track.cues.size)
     var picker by remember { mutableStateOf(false) }
     var quote by rememberSaveable(track.id) { mutableStateOf("") }
+    var jump by remember(key, track.id) { mutableStateOf<ReaderJump?>(null) }
+    val analysisUi = rememberHarmonyAnalysis(
+        analysis, key, track, modelSnapshot,
+        onOpenAiSettings = { onOpenSettings(SettingsSection.AI_PROVIDERS) },
+        onAsk = { question ->
+            if (page != null && chat != null) {
+                chat.draftQuestion(page, question)
+                tab.value = READER_TAB_CHAT
+            }
+        },
+        onJump = { jump = it }
+    )
     var exportDialogOpen by remember { mutableStateOf(false) }
     var quoteCardTarget by remember { mutableStateOf<SelectedQuoteCard?>(null) }
     var actionNotice by remember { mutableStateOf<String?>(null) }
@@ -563,7 +596,7 @@ private fun ReaderContent(
     )
 
     fun copyTrackSummary() {
-        val text = buildHarmonySummaryText(meta, track.cues)
+        val text = buildHarmonySummaryText(meta, analysisUi.cues)
         if (text.isBlank()) return
         scope.launch {
             val res = HarmonyHostBridge.copyText(text)
@@ -572,7 +605,7 @@ private fun ReaderContent(
     }
 
     fun shareTrackSummary() {
-        val text = buildHarmonySummaryText(meta, track.cues)
+        val text = buildHarmonySummaryText(meta, analysisUi.cues)
         if (text.isBlank()) return
         scope.launch {
             val res = if (text.length > MAX_DIRECT_SHARE_CHARS) {
@@ -587,7 +620,7 @@ private fun ReaderContent(
             }
             actionNotice = when {
                 res.cancelled -> "已取消系统分享"
-                res.ok -> "已调起系统分享"
+                res.ok -> "分享面板已关闭"
                 else -> res.error ?: "系统分享失败"
             }
         }
@@ -599,8 +632,9 @@ private fun ReaderContent(
             onExport = { exportDialogOpen = true },
             onCopy = ::copyTrackSummary,
             onShare = ::shareTrackSummary,
-            target = null
+            target = analysisUi.target
         ) { dismiss ->
+            analysisUi.Menu(dismiss)
             if (store != null) {
                 DropdownMenuItem(
                     text = { Text("模型与导出设置") },
@@ -622,10 +656,15 @@ private fun ReaderContent(
         }
     }
 
+    actionNotice?.let { notice ->
+        BiliStatusDot(notice, tone = BiliStatusTone.ACCENT)
+    }
     VideoReader(
-        clipKey = key, title = title, language = track.id, cues = track.cues, canSwitch = !busy,
+        clipKey = key, title = title, language = track.id, cues = analysisUi.cues, canSwitch = !busy,
+        translated = analysisUi.translated, translationAvailable = analysisUi.translationAvailable, jump = jump,
         onSwitch = onSwitch, tracks = choices.map { BiliSegmentOption(it.id, it.label) }, quickSwitch = choices.size == 2,
-        tabs = tabs, tabState = tab, queryState = query, initialSelection = initial, selection = selection, highlighted = marks,
+        tabs = if (chat == null) excerptTabs else videoTabs,
+        tabState = tab, queryState = query, initialSelection = initial, selection = selection, highlighted = marks,
         onSelect = onSelect, onBack = back,
         wideHeaderAction = {
             Row(
@@ -644,6 +683,7 @@ private fun ReaderContent(
         },
         actions = {
             if (pages.size > 1) MultiPageChip("P$pageIndex/" + pages.size, enabled = !busy) { picker = true }
+            analysisUi.Actions()
             if (LocalCompactVideoReader.current) optionsMenu()
         },
         selectionActions = {
@@ -655,9 +695,10 @@ private fun ReaderContent(
                         selection.clear()
                     }, Modifier.weight(1f), enabled = !busy)
                     BiliSecondaryButton("引用", {
-                        val draft = buildSubtitleQuoteDraft(key, indices, track.cues) { it.from }
+                        val draft = buildSubtitleQuoteDraft(key, indices, analysisUi.cues) { it.endTime() }
                         if (draft != null) {
-                            quote = "[" + draft.timeRangeLabel + "] " + draft.text
+                            if (chat != null && page != null) chat.quote(page, draft)
+                            else quote = "[" + formatTimestampSeconds(draft.startSec) + "] " + draft.text
                             tab.value = READER_TAB_CHAT
                             selection.clear()
                         }
@@ -666,7 +707,7 @@ private fun ReaderContent(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
                     BiliSecondaryButton("复制", {
-                        val draft = buildSubtitleQuoteDraft(key, indices, track.cues) { it.endTime() }
+                        val draft = buildSubtitleQuoteDraft(key, indices, analysisUi.cues) { it.endTime() }
                         if (draft != null) {
                             scope.launch {
                                 val res = HarmonyHostBridge.copyText(draft.text)
@@ -676,13 +717,13 @@ private fun ReaderContent(
                         }
                     }, Modifier.weight(1f))
                     BiliSecondaryButton("分享", {
-                        val draft = buildSubtitleQuoteDraft(key, indices, track.cues) { it.endTime() }
+                        val draft = buildSubtitleQuoteDraft(key, indices, analysisUi.cues) { it.endTime() }
                         if (draft != null) {
                             val tsUrl = appendPlaybackTimestamp(meta.urlWithPage, draft.startSec)
                             val body = formatQuoteShareText(meta.title, draft.timeRangeLabel, draft.text, tsUrl)
                             scope.launch {
                                 val res = HarmonyHostBridge.shareText(body, meta.title)
-                                actionNotice = if (res.cancelled) "已取消分享" else if (res.ok) "已分享摘录" else res.error
+                                actionNotice = if (res.cancelled) "已取消分享" else if (res.ok) "分享面板已关闭" else res.error
                             }
                             selection.clear()
                         }
@@ -694,7 +735,7 @@ private fun ReaderContent(
                             palette = palette,
                             isDark = isDark,
                             selectedIndices = indices,
-                            cues = track.cues,
+                            cues = analysisUi.cues,
                             endTime = { it.endTime() }
                         )
                         if (card != null) {
@@ -706,6 +747,14 @@ private fun ReaderContent(
             }
         }
     ) { index ->
+        if (chat != null && page != null) {
+            HarmonyVideoChat(
+                chat, page, index, modelSnapshot, onRefreshStore,
+                onSettings = { onOpenSettings(SettingsSection.AI_PROVIDERS) },
+                onJump = { jump = ReaderJump(it) }
+            )
+            return@VideoReader
+        }
         val cue = track.cues[index]
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(BiliScriptTheme.pageGutter),
@@ -713,9 +762,6 @@ private fun ReaderContent(
         ) {
             val text = quote.ifBlank { cue.content }
             BiliStatusDot(if (quote.isEmpty()) "已选 " + formatTimestampSeconds(cue.from) else "已引用", tone = BiliStatusTone.ACCENT)
-            actionNotice?.let { notice ->
-                BiliStatusDot(notice, tone = BiliStatusTone.SUCCESS)
-            }
             SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge, color = BiliScriptTheme.colors.textPrimary) }
             if (quote.isNotEmpty()) BiliSecondaryButton("移除引用", { quote = "" })
             key(track.id) { Draft(if (replay) "第一集草稿" else "") }
@@ -732,8 +778,8 @@ private fun ReaderContent(
     if (exportDialogOpen) {
         HarmonySubtitleExportSheet(
             meta = meta,
-            language = track.id,
-            cues = track.cues,
+            language = if (analysisUi.translated) checkNotNull(analysisUi.target?.selected) else track.language,
+            cues = analysisUi.cues,
             prefs = subtitlePrefs,
             workerSource = workerSource,
             onResult = { actionNotice = it },
@@ -772,7 +818,7 @@ private fun ReaderContent(
                 actionNotice = when {
                     res.cancelled -> "已取消导出金句卡"
                     action == HarmonyQuoteExportAction.SAVE_AS -> "已保存金句卡 $name"
-                    else -> "已分享金句卡"
+                    else -> "分享面板已关闭"
                 }
             },
             onDismiss = { quoteCardTarget = null }
@@ -830,7 +876,7 @@ private fun HarmonySubtitleExportSheet(
                         when {
                             res.cancelled -> "已取消导出"
                             saveAs -> "已保存 ${file.name}"
-                            else -> "已分享 ${file.name}"
+                            else -> "分享面板已关闭"
                         }
                     )
                     onDismiss()
