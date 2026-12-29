@@ -45,10 +45,26 @@ class NativeSvgTest {
             val light = image.captureToImage().toPixelMap()
             assertEquals(FlymeLightColors.textPrimary.toArgb(), light[20, 15].toArgb())
             assertEquals(0xff125699.toInt(), light[60, 15].toArgb())
-            runOnIdle { mode = ReaderThemeMode.DARK; scale = 3 }
+            runOnIdle {
+                mode = ReaderThemeMode.DARK
+                scale = 3
+            }
             val dark = image.captureToImage().toPixelMap()
             assertEquals(FlymeDarkColors.textPrimary.toArgb(), dark[60, 45].toArgb())
             assertEquals(0xff125699.toInt(), dark[180, 45].toArgb())
+        }
+
+    @Test fun inheritedPaintAppliesToChildrenWithoutOverridingThemeVariables() =
+        runDesktopComposeUiTest(width = 100, height = 50) {
+            val source = svg("""<g color="#126600">$rect<circle cx="60" cy="15" r="14" fill="var(--primary)"/></g>""")
+            setContent {
+                SampleTheme(ReaderThemeMode.LIGHT) {
+                    Image(checkNotNull(rememberSvgPainter(source)), "继承颜色", Modifier.size(80.dp, 30.dp))
+                }
+            }
+            val pixels = onNodeWithContentDescription("继承颜色").captureToImage().toPixelMap()
+            assertEquals(0xff126600.toInt(), pixels[20, 15].toArgb())
+            assertEquals(FlymeLightColors.accent.toArgb(), pixels[60, 15].toArgb())
         }
 
     @Test fun keepsTextAndLocalGradientWithValidatedDimensions() {
@@ -86,6 +102,11 @@ class NativeSvgTest {
         assertNull(parse(svg("""<circle r="3" fill="url(#missing)"/>""")))
         assertNull(parse(svg(rect).replace("80 30", "1e309 30")))
         assertNull(parse(svg(rect).replace("80 30", "80 0")))
+        assertNull(parse(svg(rect).replace("80 30", "1e-45 30")))
+        assertNull(parse(svg("""<path d="M1 0 L20,,10"/>""")))
+        assertNull(parse(svg("""<rect width="4px%" height="18"/>""")))
+        assertNull(parse(svg("""<rect x="10%px" width="8" height="8"/>""")))
+        assertNull(parse("""<svg width="1e-40" height="100000">$rect</svg>"""))
         assertNull(parse(svg("<g>".repeat(40) + rect + "</g>".repeat(40))))
         assertNull(parse(svg(rect.repeat(2001))))
         assertNull(parse(svg("<text>" + "x".repeat(131072) + "</text>")))
