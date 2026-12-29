@@ -62,7 +62,9 @@ internal suspend fun runHarmonyGeneration(
     }
     try {
         val status = withIsolatedJsvm(worker, "BiliScript-Generation", installExtra = { scope, js ->
-            HarmonyModelHttp(scope, authority, loopbackRoutes).also { it.install(js) }
+            val includeComments = settings["summaryIncludeComments"]?.jsonPrimitive?.boolean == true &&
+                context["isVideoContext"]?.jsonPrimitive?.boolean == true
+            HarmonyModelHttp(scope, authority, loopbackRoutes, includeComments = includeComments).also { it.install(js) }
         }) { js ->
             js.asyncFunction("__aiTakeSteers") { "[]" }
             js.asyncFunction("__aiWaitStop") { stop.await() }

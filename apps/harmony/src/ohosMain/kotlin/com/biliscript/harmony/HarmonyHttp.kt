@@ -1,5 +1,6 @@
 package com.biliscript.harmony
 
+import com.biliscript.mobile.core.BILI_API_ORIGIN
 import com.biliscript.mobile.core.BILI_LIBRARY_READ_PATHS
 import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.core.isBiliAllowedReadUrl
@@ -13,7 +14,13 @@ private const val redirected = "http://127.0.0.1:19272/target"
 private const val MAX_SESSION_RESPONSE_BYTES = 4 * 1024 * 1024
 private val publicPaths = setOf("/anonymous", "/advance", "/timeout", "/destroy")
 
-internal val readingPaths = setOf(
+internal val commentPaths = setOf("/x/v2/reply/main", "/x/v2/reply/reply")
+private val publicContentPaths = commentPaths + setOf(
+    "/x/web-interface/view/conclusion/get", "/x/article/view",
+    "/x/polymer/web-dynamic/v1/opus/detail", "/x/polymer/web-dynamic/v1/detail"
+)
+
+internal val readingPaths = publicContentPaths + setOf(
     "/x/web-interface/view", "/x/tag/archive/tags", "/x/player/wbi/v2", "/x/player/v2",
     "/x/v2/dm/view", "/pgc/view/web/season", "/pugv/view/web/season"
 )
@@ -105,11 +112,16 @@ internal class HarmonyHttp(
             } else {
                 require(isBiliAllowedReadUrl(url, method, allowedPaths) || url.startsWith("https://aisubtitle.hdslb.com/bfs/"))
             }
-            val activeSession = if (short) null else biliSession
+            val anonymous = short || url.substringBefore('?').removePrefix(BILI_API_ORIGIN) in publicContentPaths
+            val activeSession = if (anonymous) null else biliSession
             val cookie = activeSession?.cookieFor(url, method)
             val response = if (responses != null) {
                 val path = "/" + url.substringAfter("https://").substringAfter('/').substringBefore('?')
-                val key = if (path.startsWith("/x/player/")) "player/" + parseBiliEncodedQueryParams(url)["cid"] else path
+                val key = when {
+                    path.startsWith("/x/player/") -> "player/" + parseBiliEncodedQueryParams(url)["cid"]
+                    path == "/x/v2/reply/main" -> "comments/" + parseBiliEncodedQueryParams(url)["mode"]
+                    else -> path
+                }
                 val payload = responses.getValue(key).encodeToByteArray()
                 activeSession?.inspect(200, payload)
                 replies[id] = payload
@@ -126,10 +138,11 @@ internal class HarmonyHttp(
                     // 携带账号 Cookie 的请求严禁重定向。
                     require(head.status !in 300..399) { "redirect-denied" }
                 }
-                if (activeSession != null) {
+                if (biliSession != null && !short) {
                     val bytes = call.readSessionBody()
                     // 响应返回后再次核对过期、风控与账号退出状态，迟到结果一律丢弃。
-                    activeSession.inspect(head.status, bytes)
+                    activeSession?.inspect(head.status, bytes)
+                    biliSession.checkActive()
                     replies[id] = bytes
                 }
                 head

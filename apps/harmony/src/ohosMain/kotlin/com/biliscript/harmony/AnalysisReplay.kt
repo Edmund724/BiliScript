@@ -39,7 +39,7 @@ private fun pageForAnalysis(id: String, cues: List<ReaderCue>, offline: Boolean 
     val clip = PublicVideo(
         clipKey = sampleClip, title = "核实信息", author = "BiliScript",
         url = "https://www.bilibili.com/video/" + sampleClip.split('|')[1], coverUrl = "",
-        pageIndex = 1, pages = emptyList(), choices = listOf(track), duration = 80.0, offline = offline
+        pageIndex = 1, pages = emptyList(), choices = listOf(track), duration = 80.0, offline = offline, aid = "42"
     )
     return ReaderPage(clip, track, 0, emptySet())
 }
@@ -103,7 +103,9 @@ internal suspend fun replayAnalysis(worker: String, directory: String, bundle: S
         val archive = ArkVideoArchive(db)
         val store = HarmonyModelStore(db, "replay.analysis")
         val analysis = HarmonyAnalysis(
-            this, archive, store, { worker }, mapOf(ANALYSIS_PROVIDER to "$ANALYSIS_ENDPOINT/v1")
+            this, archive, store, { worker }, mapOf(
+                ANALYSIS_PROVIDER to "$ANALYSIS_ENDPOINT/v1", "https://api.bilibili.com/" to "$ANALYSIS_ENDPOINT/"
+            )
         )
         try {
             archive.deleteVideo(sampleClip)
@@ -120,7 +122,9 @@ internal suspend fun replayAnalysis(worker: String, directory: String, bundle: S
             checkNotNull(archive.visit(sampleClip, page.clip.title, page.clip.author, page.clip.url, ""))
             analysis.ready(page)
             analysis.verifyTranslation(page)
+            store.setIncludeComments(true)
             analysis.verifyOverview(page)
+            store.setIncludeComments(false)
             analysis.setAutomatic(page, true).join()
             check(analysis.state.value.automatic)
             val other = pageForAnalysis("en", english.take(10))

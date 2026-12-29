@@ -1,6 +1,8 @@
 package com.biliscript.harmony
 
 import com.biliscript.mobile.core.JsRuntimePort
+import com.biliscript.mobile.core.BILI_API_ORIGIN
+import com.biliscript.mobile.core.isBiliAllowedReadUrl
 import com.biliscript.mobile.settings.ProviderItem
 import com.biliscript.mobile.settings.SettingsOptions
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +46,8 @@ internal class HarmonyModelHttp(
     private val scope: CoroutineScope,
     private val authority: HarmonyModelAuthority,
     private val loopbackRoutes: Map<String, String> = emptyMap(),
-    private val approvedListUrl: String? = null
+    private val approvedListUrl: String? = null,
+    private val includeComments: Boolean = false
 ) : AutoCloseable {
     private var serial = 0
     private val calls = mutableMapOf<String, RcpCall>()
@@ -128,9 +131,14 @@ internal class HarmonyModelHttp(
         // RCP 的传输时限覆盖模型生成过程，流式回答可能在首块到达后继续输出数十秒。
         val timeout = options["timeoutMs"]?.jsonPrimitive?.int?.coerceIn(1000, 60000)
             ?: if (method == "POST") 90000 else 15000
-        require(isAllowedTarget(url, method)) { "route-denied" }
-        val credentialsMode = options["credentials"]?.jsonPrimitive?.content
-        val headers = buildOutboundHeaders(options["headers"]?.jsonObject, credentialsMode)
+        val headers = if (includeComments && body == null && isBiliAllowedReadUrl(url, method, commentPaths) &&
+            url.substringBefore('?').removePrefix(BILI_API_ORIGIN) in commentPaths
+        ) {
+            mapOf("Referer" to "https://www.bilibili.com/")
+        } else {
+            require(isAllowedTarget(url, method)) { "route-denied" }
+            buildOutboundHeaders(options["headers"]?.jsonObject, options["credentials"]?.jsonPrimitive?.content)
+        }
         val call = checkNotNull(calls[id])
         call.start(
             scope, resolveTransportUrl(url), method, headers, body, timeout.toUInt(),
