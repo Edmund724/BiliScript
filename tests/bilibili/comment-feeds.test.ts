@@ -41,6 +41,17 @@ describe("评论按热度与时间互补", () => {
     expect(tool).toContain('"publishedAt":1700086400');
   });
 
+  it("热评受限时保留最新流中的置顶，合并不同字段的重复项", async () => {
+    const result = await comments({ code: -352 }, {
+      code: 0, data: { upper: { top: pinned }, top: hot, replies: [pinned, recent] }
+    });
+    expect(result.comments).toMatchObject([
+      { message: "置顶说明", pinned: true },
+      { message: "大家都在问", pinned: true },
+      { message: "新版已失效", source: "latest" }
+    ]);
+  });
+
   it("热评受限时仅用最新，按发布时间降序，保留真实错误与评论区关闭的区别", async () => {
     const result = await comments({ code: -352 }, { code: 0, data: { replies: [hot, recent] } });
     expect(result.status).toBe("present");

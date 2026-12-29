@@ -132,22 +132,22 @@ function toSubReplyEntry(item: Record<string, unknown>, authorMid: string): HotC
   return m ? makeSubReply(asRecord(item.member)?.uname, m, Boolean(authorMid && replySenderMid(item) === authorMid), item.ctime) : null;
 }
 
+function pinnedReplies(data: Record<string, unknown> | null) {
+  const top = asRecord(data?.top);
+  return [
+    ...toReplyList(top?.upper),
+    ...toReplyList(asRecord(data?.upper)?.top),
+    ...(top && replyContentMessage(top) ? [top] : []),
+    ...toReplyList(data?.top_replies)
+  ];
+}
+
 function extractPartitionedReplyItems(payload: unknown, latestPayload?: unknown): {
   pinned: Record<string, unknown>[];
   replies: Record<string, unknown>[];
   latest: Record<string, unknown>[];
 } {
   const data = asRecord(asRecord(payload)?.data);
-  const top = asRecord(data?.top);
-  const upper = asRecord(data?.upper);
-  const directTop = top && replyContentMessage(top) ? [top] : [];
-
-  const rawPinned: Record<string, unknown>[] = [
-    ...toReplyList(top?.upper),
-    ...toReplyList(upper?.top),
-    ...directTop,
-    ...toReplyList(data?.top_replies)
-  ];
   const recent = asRecord(asRecord(latestPayload)?.data);
   const rawReplies = toReplyList(data?.replies);
 
@@ -186,9 +186,8 @@ function extractPartitionedReplyItems(payload: unknown, latestPayload?: unknown)
   const pinned: Record<string, unknown>[] = [];
   const replies: Record<string, unknown>[] = [];
   const latest: Record<string, unknown>[] = [];
-  collectDeduped(rawPinned, pinned);
-  collectDeduped(toReplyList(asRecord(recent?.top)?.upper), pinned);
-  collectDeduped(toReplyList(recent?.top_replies), pinned);
+  collectDeduped(pinnedReplies(data), pinned);
+  collectDeduped(pinnedReplies(recent), pinned);
   collectDeduped(rawReplies, replies);
   collectDeduped(toReplyList(recent?.replies), latest);
   return { pinned, replies, latest };
@@ -279,7 +278,12 @@ export function mergeHotCommentsFromPayload(
     const subReplies = enriched ? selectSubReplies(mergedEntries) : mergedEntries;
     const message = replyContentMessage(item);
     const uname = String(asRecord(item.member)?.uname || "匿名");
-    const messages = enriched ? subMessages?.slice(0, 3).map((m) => m.slice(0, hasOutlineTimestampLine(m) ? 720 : 240)) : subMessages;
+    const messages = enriched
+      ? [...new Set([
+          ...mergedEntries.map(entry => entry.message).filter(hasOutlineTimestampLine),
+          ...(subMessages ?? [])
+        ])].slice(0, 3).map(text => text.slice(0, hasOutlineTimestampLine(text) ? 1024 : 240))
+      : subMessages;
     return {
       uname: enriched ? uname.slice(0, 48) : uname,
       like: item.like || 0,
