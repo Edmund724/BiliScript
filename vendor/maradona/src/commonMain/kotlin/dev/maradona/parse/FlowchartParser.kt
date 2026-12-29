@@ -1,4 +1,4 @@
-// BiliScript: recognize compact edge syntax and reject malformed or excessive groups before layout.
+// BiliScript: support compact arrows, validate subgraphs, and bound class and edge expansion.
 package dev.maradona.parse
 
 import dev.maradona.model.ArrowHead
@@ -190,7 +190,8 @@ object FlowchartParser {
         val subgraphs = mutableListOf<Subgraph>()
         private val subgraphStack = ArrayDeque<String>()
         private val classDefs = HashMap<String, NodeStyle>()
-        private val nodeClasses = HashMap<String, MutableList<String>>()
+        private val nodeClasses = HashMap<String, MutableSet<String>>()
+        private val classes = ClassAssignments()
         private val explicitNodeStyles = HashMap<String, NodeStyle>()
         private val nodeActions = HashMap<String, NodeAction>()
         private var defaultLinkStyle: EdgeStyle? = null
@@ -207,7 +208,9 @@ object FlowchartParser {
                 lower.startsWith("subgraph") -> subgraph(stmt.substring("subgraph".length).trim(), lineNo)
                 lower.startsWith("direction") -> direction(stmt.substring("direction".length).trim(), lineNo)
                 lower.startsWith("classdef ") -> classDef(stmt.substring("classdef ".length).trim(), lineNo)
-                lower.startsWith("class ") -> classAssign(stmt.substring("class ".length).trim())
+                lower.startsWith("class ") -> classes.assign(stmt, lineNo) { id, names ->
+                    nodeClasses.getOrPut(id) { linkedSetOf() }.addAll(names)
+                }
                 lower.startsWith("linkstyle ") -> linkStyle(stmt.substring("linkstyle ".length).trim())
                 lower.startsWith("click ") || lower.startsWith("click\t") -> {
                     ClickDirectiveParser.parseClick(stmt.substring(5).trim())?.let { parsed ->
@@ -325,17 +328,6 @@ object FlowchartParser {
             }
         }
 
-        private fun classAssign(rest: String) {
-            val space = rest.indexOfFirst { it.isWhitespace() }
-            if (space < 0) return
-            val nodeIds = rest.substring(0, space).split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            val classNames = rest.substring(space + 1).removeSuffix(";").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            for (id in nodeIds) {
-                val list = nodeClasses.getOrPut(id) { mutableListOf() }
-                for (cls in classNames) if (cls !in list) list += cls
-            }
-        }
-
         private fun linkStyle(rest: String) {
             val space = rest.indexOfFirst { it.isWhitespace() }
             if (space < 0) return
@@ -429,8 +421,7 @@ object FlowchartParser {
                 explicitNodeIds += ref.id
             }
             if (ref.className != null) {
-                val list = nodeClasses.getOrPut(ref.id) { mutableListOf() }
-                if (ref.className !in list) list += ref.className
+                nodeClasses.getOrPut(ref.id) { linkedSetOf() }.add(ref.className)
             }
             val existing = nodes[ref.id]
             val currentSubgraph = subgraphStack.lastOrNull()
@@ -457,6 +448,24 @@ object FlowchartParser {
             while (i < s.length && s[i].isWhitespace()) i++
             return i
         }
+    }
+}
+
+// One short class directive can fan out to targets × names before diagram size checks.
+internal class ClassAssignments {
+    private var remaining = 512
+
+    fun assign(statement: String, lineNo: Int, apply: (String, Set<String>) -> Unit) {
+        val rest = statement.substring("class ".length).trim()
+        val space = rest.indexOfFirst { it.isWhitespace() }
+        if (space < 0) return
+        val targets = rest.substring(0, space).split(',').filter { it.isNotEmpty() }.toSet()
+        val names = rest.substring(space + 1).split(Regex("""[,\s]+""")).filter { it.isNotEmpty() }.toSet()
+        if (names.isEmpty()) return
+        val count = targets.size * names.size
+        if (count > remaining) throw MaradonaParseException(lineNo, "Too many class assignments")
+        remaining -= count
+        for (id in targets) apply(id, names)
     }
 }
 

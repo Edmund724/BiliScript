@@ -1,3 +1,4 @@
+// BiliScript: reject unmatched blocks and bound class expansion before layout.
 package dev.maradona.parse
 
 import dev.maradona.model.Direction
@@ -113,6 +114,7 @@ object StateParser {
         val transitions = mutableListOf<MutableTransition>()
         val notes = mutableListOf<StateNote>()
         val classDefs = HashMap<String, NodeStyle>()
+        val classes = ClassAssignments()
         var noteCounter = 0
 
         fun currentParentId(): String? = scopeStack.lastOrNull()?.stateId
@@ -209,7 +211,7 @@ object StateParser {
             return st.id
         }
 
-        for (rawLine in normalizedLines) {
+        for ((index, rawLine) in normalizedLines.withIndex()) {
             val stripped = stripLineComment(rawLine).trim()
             if (inAccDescrBlock) {
                 if (stripped == "}") {
@@ -257,10 +259,12 @@ object StateParser {
                 // Closing brace of composite state
                 if (line == "}") {
                     val finished = scopeStack.removeLastOrNull()
-                    if (finished != null) {
-                        states[finished.stateId]?.regionCount = finished.maxRegionIndex + 1
-                    }
+                        ?: throw MaradonaParseException(index + 1, "Unexpected '}'")
+                    states[finished.stateId]?.regionCount = finished.maxRegionIndex + 1
                     continue
+                }
+                if (lower == "end note") {
+                    throw MaradonaParseException(index + 1, "Unexpected 'end note'")
                 }
 
                 // Concurrent region separator inside a composite state (`--` or `---`)
@@ -331,15 +335,8 @@ object StateParser {
                     continue
                 }
                 if (lower.startsWith("class ")) {
-                    val rest = line.substring("class ".length).trim()
-                    val parts = rest.split(Regex("\\s+"))
-                    if (parts.size >= 2) {
-                        val targets = parts[0].split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                        val classNames = parts.drop(1).flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
-                        for (t in targets) {
-                            val st = ensureState(t, styleOnly = true)
-                            st.styleClasses += classNames
-                        }
+                    classes.assign(line, index + 1) { id, names ->
+                        ensureState(id, styleOnly = true).styleClasses += names
                     }
                     continue
                 }
@@ -487,6 +484,10 @@ object StateParser {
                 }
             }
         }
+
+        if (inNoteBlock) throw MaradonaParseException(rawLines.size, "Unclosed note")
+        if (inAccDescrBlock) throw MaradonaParseException(rawLines.size, "Unclosed accDescr")
+        if (scopeStack.isNotEmpty()) throw MaradonaParseException(rawLines.size, "Unclosed composite state")
 
         val finalStates = states.values.map { st ->
             val resolvedStyle = resolveStyle(st.styleClasses, st.inlineStyle, classDefs)

@@ -1,3 +1,4 @@
+// BiliScript: reject unterminated descriptions and bound class expansion before layout.
 package dev.maradona.parse
 
 import dev.maradona.model.MindmapDiagram
@@ -79,6 +80,7 @@ object MindmapParser {
         val usedIds = HashSet<String>()
         val indentStack = ArrayDeque<MutableMindmapNode>()
         val classDefs = HashMap<String, NodeStyle>()
+        val classes = ClassAssignments()
         val pendingClasses = HashMap<String, MutableList<String>>()
         val pendingStyles = HashMap<String, NodeStyle>()
         var nodeCounter = 0
@@ -93,7 +95,7 @@ object MindmapParser {
             return "${base}_$suffix"
         }
 
-        for (rawLine in joinedLines) {
+        for ((index, rawLine) in joinedLines.withIndex()) {
             val clean = stripLineComment(rawLine)
             val trimmed = clean.trim()
             if (inAccDescrBlock) {
@@ -146,16 +148,10 @@ object MindmapParser {
                 continue
             }
             if (lower.startsWith("class ")) {
-                val rest = trimmed.substring("class ".length).trim()
-                val parts = rest.split(Regex("\\s+"))
-                if (parts.size >= 2) {
-                    val targets = parts[0].split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                    val clsNames = parts.drop(1).flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
-                    for (t in targets) {
-                        val existing = nodes.firstOrNull { it.id == t || it.label == t }
-                        if (existing != null) existing.classes += clsNames
-                        else pendingClasses.getOrPut(t) { mutableListOf() }.addAll(clsNames)
-                    }
+                classes.assign(trimmed, index + 1) { id, names ->
+                    val existing = nodes.firstOrNull { it.id == id || it.label == id }
+                    if (existing != null) existing.classes += names
+                    else pendingClasses.getOrPut(id) { mutableListOf() }.addAll(names)
                 }
                 continue
             }
@@ -216,6 +212,8 @@ object MindmapParser {
             nodes += node
             indentStack.addLast(node)
         }
+
+        if (inAccDescrBlock) throw MaradonaParseException(rawLines.size, "Unclosed accDescr")
 
         val finalNodes = nodes.map { n ->
             MindmapNode(

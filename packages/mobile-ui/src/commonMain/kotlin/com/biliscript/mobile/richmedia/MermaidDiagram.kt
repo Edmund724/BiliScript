@@ -79,7 +79,7 @@ private fun prepareDiagram(
                 chart.subgraphs.size > MAX_NODES || chart.nodes.any { it.action != null }
             ) return null
             val layout = measureFlowchartLayoutForExport(chart, theme, LayoutOptions(), density, measurer)
-            diagram(layout.width, layout.height) {
+            diagram("流程图", layout.width, layout.height) {
                 MaradonaLayout(chart, theme, autoDirection = false)
             }
         }
@@ -87,14 +87,14 @@ private fun prepareDiagram(
             val chart = SequenceParser.parse(source)
             if (chart.participants.size !in 1..MAX_NODES || chart.participants.any { it.links.isNotEmpty() }) return null
             val layout = measureSequenceLayoutForExport(chart, theme, SequenceLayoutOptions(), density, measurer)
-            diagram(layout.width, layout.height) { MaradonaSequenceLayout(chart, theme) }
+            diagram("时序图", layout.width, layout.height) { MaradonaSequenceLayout(chart, theme) }
         }
         "mindmap" -> {
             val chart = MindmapParser.parse(source)
             if (chart.nodes.size !in 1..MAX_NODES) return null
             val options = LayoutOptions(nodeGap = 18f, layerGap = 54f)
             val layout = measureMindmapLayoutForExport(chart, theme, options, density, measurer)
-            diagram(layout.width, layout.height) { MaradonaMindmapLayout(chart, theme, layoutOptions = options) }
+            diagram("思维导图", layout.width, layout.height) { MaradonaMindmapLayout(chart, theme, layoutOptions = options) }
         }
         "statediagram", "statediagram-v2" -> {
             val chart = StateParser.parse(source)
@@ -103,7 +103,7 @@ private fun prepareDiagram(
             ) return null
             val options = LayoutOptions(nodeGap = 44f, layerGap = 48f)
             val layout = measureStateLayoutForExport(chart, theme, options, density, measurer)
-            diagram(layout.width, layout.height) {
+            diagram("状态图", layout.width, layout.height) {
                 MaradonaStateLayout(chart, theme, autoDirection = false, layoutOptions = options)
             }
         }
@@ -111,10 +111,10 @@ private fun prepareDiagram(
     }
 }
 
-private fun diagram(width: Float, height: Float, content: @Composable () -> Unit): NativeDiagram? {
+private fun diagram(label: String, width: Float, height: Float, content: @Composable () -> Unit): NativeDiagram? {
     // Compose 测量约束需要同时表示两个方向的像素尺寸。
     if (width !in 1f..16_000f || height !in 1f..16_000f) return null
-    return NativeDiagram(width / height) { modifier ->
+    return NativeDiagram(label, width / height) { modifier ->
         FitDiagram(modifier, content)
     }
 }
