@@ -89,7 +89,7 @@ bash apps/ios/verify-ios.sh
 
 脚本链接 `iosArm64` 调试框架，再依次新建专用 iPhone 和 iPad 模拟器。在 iPhone 上用共享 scheme `BiliScript` 跑 `ReaderTests`，并在同一模拟器执行 `iosSimulatorArm64Test`。iPad 复跑横竖屏、前后台和停止重试用例。脚本只清理本轮创建的设备。
 
-`apps/ios/build/reports/ios.*/` 下的 `Reader.xcresult`、`summary.json`、`xcodebuild.log`、`screenshots/` 分别记录测试结果、摘要、日志和截图。iPad 的同名结果位于 `ipad/`，Kotlin/Native 日志和 JUnit XML 位于报告根目录。脚本检查两个目标的设备族、KaTeX 字体、worker、图表脚本、设置索引、样本、阅读字体预览与许可。验收内容包括以下场景。
+`apps/ios/build/reports/ios.*/` 下的 `Reader.xcresult`、`summary.json`、`xcodebuild.log`、`screenshots/` 分别记录测试结果、摘要、日志和截图。iPad 的同名结果位于 `ipad/`，Kotlin/Native 日志和 JUnit XML 位于报告根目录。脚本检查两个目标的设备族、KaTeX 字体、worker、设置索引、样本、阅读字体预览与许可。验收内容包括以下场景。
 
 - 用合成数据在 Kotlin/Native 验证 MiSans 分段边界、重定向拒绝、取消、解压和摘要校验。用离线图片验证封面请求限制、解码和取消。把四字节字符分到两个传输块，核对 QuickJS 文本桥接和系统字素偏移。
 - `AppleWorkerReplayTest` 在模拟器读取 `prepareSample` 生成的 worker 和[固定应答](../../tests/fixtures/mobile-replay/stream.json)。与 JVM 执行[同一套断言](src/commonTest/kotlin/com/biliscript/reader/WorkerReplay.kt)，核对双语段数、字节切片、计时器、异常、首个事件后停止、迟到回调和重试。测试文件从仓库读取，不打入应用或分享扩展。
@@ -122,4 +122,4 @@ Set-Location apps/ios
 - `src/iosMain` 提供 Compose 控制器、URLSession、系统朗读、封面、字体、图表、系统分享和转写接线。
 - `iosApp` 包含 SwiftUI 应用壳、分享扩展、链接提取、SQLite、钥匙串、AVFoundation、启动图标与 XCTest。
 - `src/desktopMain` 补齐 JVM 的日期和摘要实现，`src/desktopTest` 验证 iOS 业务。共享的交互窗口、回放和界面测试在 [mobile-preview](../mobile-preview/README.md)。两个工程都提供 `desktopTest` 和 `previewReader`。
-- `prepare.mjs` 通过 [packages/mobile-core](../../packages/mobile-core/) 打包共享 QuickJS worker 与 `@biliscript/core` 的 WAV 编码器、离线图表脚本和页面，保留图标和公式渲染授权声明，并复制 `tests/fixtures/bilibili/bilingual-walkthrough` 下的合成样本和仓库图标。生成的 `sample/` 不提交。
+- `prepare.mjs` 通过 [packages/mobile-core](../../packages/mobile-core/) 打包共享 QuickJS worker 与 `@biliscript/core` 的 WAV 编码器，保留图标和公式渲染授权声明，并复制 `tests/fixtures/bilibili/bilingual-walkthrough` 下的合成样本和仓库图标。生成的 `sample/` 不提交。

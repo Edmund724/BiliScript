@@ -143,7 +143,7 @@ fonts = sorted(resources.rglob("*.ttf"))
 if not {"katex_main_regular.ttf", "katex_math_italic.ttf"} <= {font.name for font in fonts}:
     sys.exit("缺少 KaTeX 字体，请检查 prepareAppleFonts 的输出。")
 assets = [Path("sample") / name for name in (
-    "biliscript-core.js", "rich-media.html", "rich-media.js",
+    "biliscript-core.js",
     "compose_latex_license.txt", "provider_icons_license.txt", "third-party-notices.txt", "logo.png",
     "reading-font.json", "MiSans-LICENSE.pdf", "sample-15.webp", "sample-20.webp",
     "about.json", "settings-search-index.json",
@@ -161,12 +161,14 @@ for product in (app, app / "PlugIns/BiliScriptShare.appex"):
         sys.exit("分享扩展不应声明主应用的录音、相机和账号能力。")
     if not {1, 2} <= set(metadata.get("UIDeviceFamily", [])):
         sys.exit(f"{product.name} 未同时支持 iPhone 和 iPad，请检查构建目标。")
+    if any((product / "sample").glob("rich-media.*")):
+        sys.exit(f"{product.name} 含有图表沙箱资源，请清理构建产物。")
     for source, relative in expected:
         installed = product / relative
         if not source.is_file() or not source.stat().st_size or not installed.is_file():
             sys.exit(f"{product.name} 缺少 {relative}，请检查准备脚本和 Xcode 复制资源阶段。")
         if source.read_bytes() != installed.read_bytes():
             sys.exit(f"{product.name} 的 {relative} 与本次生成的资源不一致。")
-    print(f"{product.name} 已校验 {len(fonts)} 个字体文件、渲染页面、脚本及许可声明。")
+    print(f"{product.name} 已校验 {len(fonts)} 个字体文件、worker 及许可声明。")
 PY
 echo "验收完成，测试结果和截图在 $report"

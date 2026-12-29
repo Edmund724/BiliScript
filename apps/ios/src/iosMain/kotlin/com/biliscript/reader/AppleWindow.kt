@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.*
 import androidx.compose.ui.uikit.LocalUIViewController
+import androidx.compose.ui.window.DialogProperties
+import com.biliscript.mobile.richmedia.LatexRichMediaRenderer
 import com.biliscript.mobile.richmedia.LocalRichMediaRenderer
 import com.biliscript.mobile.theme.LocalInputPauseEffect
 import com.biliscript.mobile.theme.LocalPillEffects
@@ -18,6 +20,8 @@ import platform.UIKit.UIAccessibilityIsReduceTransparencyEnabled
 import platform.UIKit.UIAccessibilityReduceMotionStatusDidChangeNotification
 import platform.UIKit.UIAccessibilityReduceTransparencyStatusDidChangeNotification
 import platform.UIKit.UISceneWillDeactivateNotification
+
+private val mediaRenderer = LatexRichMediaRenderer(DialogProperties(usePlatformDefaultWidth = false))
 
 private fun visualPreferences() = VisualPreferences(
     reducedMotion = UIAccessibilityIsReduceMotionEnabled(),
@@ -76,7 +80,7 @@ internal fun AppleWindow(
         LocalDictation provides if (!mainApp) null else { chat, speech -> entry.rememberDictation(chat, speech) },
         LocalVisualPreferences provides rememberAppleVisualPreferences(),
         LocalPillEffects provides ApplePillEffects,
-        LocalRichMediaRenderer provides rememberAppleRichMediaRenderer(mainApp),
+        LocalRichMediaRenderer provides mediaRenderer,
         LocalWidgetReader provides rememberWidgetReader(::appleConfiguration),
         LocalInputPauseEffect provides { publish -> PublishBeforeDeactivation(publish) }
     ) {

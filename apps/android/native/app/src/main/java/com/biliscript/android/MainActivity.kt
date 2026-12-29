@@ -41,7 +41,6 @@ import com.biliscript.android.ui.reader.LocalReaderSessionObserver
 import com.biliscript.android.ui.reader.ReaderSessionState
 import com.biliscript.android.ui.reader.applyResponsiveOrientation
 import com.biliscript.android.ui.home.BiliCoverImageLoader
-import com.biliscript.android.ui.richmedia.RichMediaSandboxEngine
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import kotlinx.coroutines.Dispatchers
@@ -65,7 +64,6 @@ class ReaderApplication : Application() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        RichMediaSandboxEngine.onTrimMemory(level)
         BiliCoverImageLoader.onTrimMemory(level)
     }
 

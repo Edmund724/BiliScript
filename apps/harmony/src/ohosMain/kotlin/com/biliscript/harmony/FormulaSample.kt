@@ -40,18 +40,12 @@ private val diagrams = """
     ~~~
 """.trimIndent()
 
-private object FormulaRenderer : LatexRichMediaRenderer() {
-    override val fullscreenProperties = DialogProperties()
-
-    @Composable
-    override fun snapshot(spec: RichMediaBlockSpec, widthPx: Int, theme: RichMediaThemeSnapshot) =
-        RichMediaRenderState.Failed
-}
+private val formulaRenderer = LatexRichMediaRenderer(DialogProperties())
 
 @Composable
 internal fun FormulaSample(mode: ReaderThemeMode) {
     SampleTheme(mode = mode) {
-        CompositionLocalProvider(LocalRichMediaRenderer provides FormulaRenderer) {
+        CompositionLocalProvider(LocalRichMediaRenderer provides formulaRenderer) {
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
                 Column(
                     Modifier.padding(BiliScriptTheme.pageGutter).widthIn(max = 280.dp).fillMaxWidth(),
@@ -76,8 +70,8 @@ internal fun FormulaSample(mode: ReaderThemeMode) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val size = type.bodyLarge.fontSize * BiliType.MATH_SCALE
                         val color = colors.textPrimary
-                        val natural = FormulaRenderer.formulaMeasurer(size, color, false)(SERIES)?.placeholder
-                        val narrow = FormulaRenderer.formulaMeasurer(size, color, false, constraints.maxWidth)
+                        val natural = formulaRenderer.formulaMeasurer(size, color, false)(SERIES)?.placeholder
+                        val narrow = formulaRenderer.formulaMeasurer(size, color, false, constraints.maxWidth)
                         val wrapped = narrow(SERIES)?.placeholder
                         val fits = with(LocalDensity.current) {
                             natural != null && wrapped != null && natural.width.toPx() > constraints.maxWidth &&

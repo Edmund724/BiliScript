@@ -34,8 +34,8 @@ function packageInfo(workspace, name, expectedLicense) {
 
 function verifyDependencies(platform) {
   const workspaces = { "packages/core": [] };
-  if (platform !== "harmony") workspaces["packages/reader"] = [...mermaidPackages, "katex"];
   if (platform === "extension") {
+    workspaces["packages/reader"] = [...mermaidPackages, "katex"];
     workspaces["apps/extension"] = ["mediabunny", "onnxruntime-web", "qrcode-generator"];
   } else if (platform === "android") {
     workspaces["apps/android"] = [];
@@ -186,14 +186,16 @@ export async function buildNotices(platform, outputPath) {
     );
   }
   if (platform !== "harmony") {
+    const font = JSON.parse(text("packages/core/src/shared/reading-font.json"));
+    media.push(
+      "MiSans · 随包提供预览图和许可协议，字体按需下载。\n可在字体设置中查看随包协议。\n" + font.licenseUrl
+    );
+  }
+  if (platform === "extension") {
     const mermaid = mermaidPackages.map((name) => packageInfo("packages/reader", name, "MIT"));
     mit.push("Mermaid\n" + mermaid.map((item) => item.label).join("\n") + `\n${mermaid[0].url}\n` +
       [...new Set(mermaid.map((item) => credit(`${item.dir}/LICENSE`)))].join("\n"));
-    const font = JSON.parse(text("packages/core/src/shared/reading-font.json"));
-    media.push(
-      "MiSans · 随包提供预览图和许可协议，字体按需下载。\n可在字体设置中查看随包协议。\n" + font.licenseUrl,
-      text("packages/reader/node_modules/@mermaid-js/core/THIRD_PARTY_NOTICES")
-    );
+    media.push(text("packages/reader/node_modules/@mermaid-js/core/THIRD_PARTY_NOTICES"));
   }
   mit.push(credit(platform === "extension" ? `${icons}/provider-icons.LICENSE.txt` : `${androidResources}/provider_icons_license.txt`));
   const sections = [

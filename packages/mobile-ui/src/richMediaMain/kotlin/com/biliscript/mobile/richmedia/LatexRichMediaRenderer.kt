@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.window.DialogProperties
 import com.hrm.latex.parser.LatexParser
 import com.hrm.latex.parser.ParseDiagnostic
 import com.hrm.latex.renderer.measure.LatexMeasurerState
@@ -16,9 +17,9 @@ import com.hrm.latex.renderer.model.LatexTheme
 import com.hrm.latex.renderer.model.LineBreakingConfig
 import kotlinx.coroutines.CancellationException
 
-internal abstract class LatexRichMediaRenderer : RichMediaRenderer {
+internal class LatexRichMediaRenderer(override val fullscreenProperties: DialogProperties) : RichMediaRenderer {
     @Composable
-    final override fun formulaMeasurer(
+    override fun formulaMeasurer(
         fontSize: TextUnit,
         color: Color,
         inline: Boolean,

@@ -138,21 +138,23 @@ describe("Android 正式签名配置解析与 Release APK 守卫", () => {
     const valid = inspectApkEntries([
       "AndroidManifest.xml",
       "lib/arm64-v8a/libquickjs.so",
-      "assets/biliscript-core.js",
-      "assets/rich-media/index.html",
-      "assets/rich-media/main.js",
-      "assets/rich-media/styles.css"
+      "assets/biliscript-core.js"
     ]);
     expect(valid.ok).toBe(true);
     expect(valid.abis).toEqual(["arm64-v8a"]);
 
+    const staleMedia = inspectApkEntries([
+      "lib/arm64-v8a/libquickjs.so",
+      "assets/biliscript-core.js",
+      "assets/rich-media/main.js"
+    ]);
+    expect(staleMedia.ok).toBe(false);
+    expect(staleMedia.errors.join("\n")).toContain("assets/rich-media/main.js");
+
     const extraAbi = inspectApkEntries([
       "lib/arm64-v8a/libquickjs.so",
       "lib/x86_64/libquickjs.so",
-      "assets/biliscript-core.js",
-      "assets/rich-media/index.html",
-      "assets/rich-media/main.js",
-      "assets/rich-media/styles.css"
+      "assets/biliscript-core.js"
     ]);
     expect(extraAbi.ok).toBe(false);
     expect(extraAbi.errors.join("\n")).toContain("arm64-v8a");
@@ -160,9 +162,6 @@ describe("Android 正式签名配置解析与 Release APK 守卫", () => {
     const capacitorLeak = inspectApkEntries([
       "lib/arm64-v8a/libquickjs.so",
       "assets/biliscript-core.js",
-      "assets/rich-media/index.html",
-      "assets/rich-media/main.js",
-      "assets/rich-media/styles.css",
       "assets/capacitor.config.json"
     ]);
     expect(capacitorLeak.ok).toBe(false);

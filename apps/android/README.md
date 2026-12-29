@@ -21,7 +21,7 @@ node apps/android/scripts/init-signing.mjs
 pnpm --dir apps/android build:instrument
 ```
 
-Gradle Wrapper 9.8.2 使用 AGP 9.4.1 的内置 Kotlin 支持，Kotlin、Compose 编译器和序列化插件统一为 2.5.0。Java 和 Kotlin 均以 JVM 21 为目标。界面采用 Jetpack Compose（Compose BOM `2026.12.00`、Material 3、Activity Compose 1.13.1、Navigation 3 1.2.2、Lifecycle 2.11.1），局部富媒体沙箱使用 AndroidX WebKit 1.18.0。Compose UI 要求 `compileSdk` 为 37.1，应用的 `targetSdk` 为 37，`minSdk` 为 29。
+Gradle Wrapper 9.8.2 使用 AGP 9.4.1 的内置 Kotlin 支持，Kotlin、Compose 编译器和序列化插件统一为 2.5.0。Java 和 Kotlin 均以 JVM 21 为目标。界面采用 Jetpack Compose（Compose BOM `2026.12.00`、Material 3、Activity Compose 1.13.1、Navigation 3 1.2.2、Lifecycle 2.11.1）。Compose UI 要求 `compileSdk` 为 37.1，应用的 `targetSdk` 为 37，`minSdk` 为 29。
 
 `preBuild` 自动执行 `bundleAndroidAssets` 任务并运行 `pnpm build`。版本由根 `package.json` 单源派生（`pnpm version:check` 强校验五源一致），构建产物分工如下：
 
@@ -39,8 +39,7 @@ Gradle Wrapper 9.8.2 使用 AGP 9.4.1 的内置 Kotlin 支持，Kotlin、Compose
 - **主导航**由 `MainNavigator` 管理单一返回栈，`AppNavHost` 通过 `NavDisplay` 显示页面。「伴读」「对话」「我」共用首页。在收藏夹选择应用内阅读时，视频在「对话」中打开，再次进入收藏夹可恢复目录与搜索条件。分享浮层使用独立的 `InSheetNavigator`。
 - **QuickJS 核心 Worker**：通过 `packages/mobile-core/tsconfig.worker.json` 编译并打包 `packages/mobile-core/src/core-worker/` 与 `@biliscript/core`，输出 `native/app/src/main/assets/biliscript-core.js`。任务、事件与服务商契约定义在 `packages/mobile-core/src/core-worker/host-contracts.ts` 和 `packages/mobile-core/src/settings-contract.ts`。
 - **数学公式**由 Compose LaTeX 原生排版。行内公式随正文缩放，独立公式按可用宽度换行，超宽矩阵可横向滚动。解析失败时显示源码。
-- 共享 [Compose 图表](../../packages/mobile-ui/README.md#markdown-与图表)使用 Maradona 和 AndroidSVG 绘制 Mermaid 与白名单 SVG。卡片和全屏预览都在本地绘制，失败时可复制源码。构建仍打包 `native/app/src/main/assets/rich-media/` 并校验 CSP，沙箱仅由独立的仪器测试调用。
-- **静态构建守卫**：`packages/mobile-core/scripts/check-rich-media.mjs`（构建自动执行，亦可单独运行 `pnpm --dir apps/android check:rich-media`）按 esbuild 依赖图限制进入富媒体沙箱的最小模块白名单，校验 CSP 与零外部 URL，并拦截 `chrome`、宿主运行时符号及动态代码求值片段。新增网络、AI 或 ASR 能力均由原生宿主与 QuickJS 核心执行。
+- 共享 [Compose 图表](../../packages/mobile-ui/README.md#markdown-与图表)使用 Maradona 和 AndroidSVG 绘制 Mermaid 与白名单 SVG。卡片和全屏预览都在本地绘制，失败时可复制源码。
 
 凭据由本机 Android Keystore 密钥加密。SQLite 数据库不参与系统云备份或设备间迁移，同库的字幕高亮和会话历史也仅保留在本机。
 
@@ -78,7 +77,7 @@ Android 17 可能限制局域网访问。当前应用未申请 `ACCESS_LOCAL_NET
 
 **Android 17（API 37）用于日常开发和完整验收。** 已合入的功能用当前集成版本统一回归，后续功能在同一环境验收。完整验收包括以下三部分。
 
-- 运行全套仪器测试，覆盖原生运行时、存储、网络、音频解码、转写、流式对话、Compose 页面、富媒体沙箱与导出。
+- 运行全套仪器测试，覆盖原生运行时、存储、网络、音频解码、转写、流式对话、Compose 页面、原生图表与导出。
 - 单独运行前台服务与通知专项，验证拒绝通知权限、Activity 销毁后保存、并发取消、通知回跳和 `dataSync` 超时停服。
 - 在普通手机上检查首次引导、字幕阅读、分享浮层与划词返回、分 P 跳播、旋转设备后保持竖屏、软键盘与草稿恢复。涉及 B 站客户端、登录态或系统分享目标的功能，使用具备对应条件的设备验收。
 
@@ -161,7 +160,7 @@ pnpm --dir apps/android test:instrument -- --install
 仅重跑指定类时可省略 `--install` 复用已安装的包。脚本实时输出进度，默认连续 90 秒无测试进度时抓取 `logcat` 并退出。排队时间不计入此超时。
 
 ```powershell
-pnpm --dir apps/android test:instrument -- --classes 'SubtitleAndQuoteExportTest,RichMediaSandboxTest'
+pnpm --dir apps/android test:instrument -- --classes 'SubtitleAndQuoteExportTest,RichMediaTest'
 ```
 
 用与 iOS 相同的离线双语样本检查字幕分段、检索、字体缩放和分栏。以下命令会在测试通过后，将七张阅读器截图写到 `apps/android/native/app/build/reports/reader-screenshots/`。四套配色使用相同的 390dp 窗口，另有 320dp 大字、600dp 双栏检索和 840dp 英文轨。对照时使用相同的 AVD 和系统字体设置，注意输入光标和滚动条的显示时机。

@@ -7,16 +7,12 @@
     "node": "26.x"
   },
   "scripts": {
-    "build": "pnpm typecheck && node scripts/build-core-worker.mjs && pnpm build:rich-media",
-    "build:rich-media": "node scripts/build-rich-media.mjs",
-    "check:rich-media": "node scripts/check-rich-media.mjs",
+    "build": "pnpm typecheck && node scripts/build-core-worker.mjs",
     "build:instrument": "node scripts/build-instrument.mjs",
     "test:instrument": "node scripts/run-android-tests.mjs",
-    "typecheck": "tsc -p ../../packages/mobile-core/tsconfig.worker.json --noEmit && pnpm typecheck:rich-media",
-    "typecheck:rich-media": "tsc -p ../../packages/mobile-core/tsconfig.rich-media.json --noEmit"
+    "typecheck": "tsc -p ../../packages/mobile-core/tsconfig.worker.json --noEmit"
   },
   "dependencies": {
-    "@biliscript/core": "workspace:*",
-    "@biliscript/reader": "workspace:*"
+    "@biliscript/core": "workspace:*"
   }
 }

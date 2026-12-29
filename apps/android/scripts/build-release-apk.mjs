@@ -13,12 +13,9 @@ const EXPECTED_APPLICATION_ID = "com.biliscript.android";
 const EXPECTED_RELEASE_ABI = "arm64-v8a";
 const REQUIRED_APK_ENTRIES = [
   `lib/${EXPECTED_RELEASE_ABI}/libquickjs.so`,
-  "assets/biliscript-core.js",
-  "assets/rich-media/index.html",
-  "assets/rich-media/main.js",
-  "assets/rich-media/styles.css"
+  "assets/biliscript-core.js"
 ];
-const FORBIDDEN_APK_PREFIXES = ["assets/public/", "assets/capacitor.config.json"];
+const FORBIDDEN_APK_PREFIXES = ["assets/public/", "assets/capacitor.config.json", "assets/rich-media/"];
 
 export function listZipEntries(zipPath) {
   const buf = fs.readFileSync(zipPath);
@@ -172,7 +169,7 @@ function buildReleaseApk() {
     `[build:android] Version v${versionCheck.version} (versionCode=${versionCheck.expectedVersionCode}), signing source=${signing.source}, alias=${signing.keyAlias}`
   );
 
-  console.log("[build:android] Building QuickJS core worker & rich-media static assets ...");
+  console.log("[build:android] Building QuickJS core worker ...");
   const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
   runProcess(pnpmCmd, ["--dir", ANDROID_WORKSPACE_DIR, "build"], {
     cwd: REPO_ROOT,
