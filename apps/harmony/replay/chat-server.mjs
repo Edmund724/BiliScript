@@ -69,7 +69,6 @@ console.log(JSON.stringify({ source: server.address().port }));
 const commands = createInterface({ input: process.stdin });
 commands.on("line", command => {
   if (command === "retry") {
-    // 只有界面确认停止、在途连接关闭后才接收重试，避免传输超时自动重发碰巧命中下一段应答。
     retryAllowed = events.length === 7 && events[6].closed;
     console.log(JSON.stringify({ retryAllowed }));
     return;
