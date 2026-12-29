@@ -1,0 +1,139 @@
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { serveAudio } from "./audio-source.mjs";
+
+const bvid = "BV1mAam6tEL8";
+const attempts = ["short", "seed", "service", "audio", "resume", "restore"];
+const interrupted = new Set(["seed", "service", "audio"]);
+const counts = () => Object.fromEntries(attempts.map(name => [name, 0]));
+const playRequests = counts();
+const rangeRequests = counts();
+const uploads = counts();
+const accepted = counts();
+const first = new Map();
+const credentials = new Map();
+let hitsReuploaded = 0;
+let rejected = 0;
+
+function json(res, data, status = 200) {
+  res.writeHead(status, { "content-type": "application/json", connection: "close" });
+  res.end(JSON.stringify(data));
+}
+
+function invalid(res) {
+  rejected++;
+  json(res, { error: "invalid replay request" }, 400);
+}
+
+function fingerprint(data) {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+async function upload(req, res, name) {
+  const key = req.headers.authorization ?? "";
+  if (!key.startsWith("Bearer ") || !req.headers["content-type"]?.startsWith("multipart/form-data;")) {
+    return invalid(res);
+  }
+  const parts = [];
+  let size = 0;
+  for await (const block of req) {
+    size += block.length;
+    if (size > 4 * 1024 * 1024) return invalid(res);
+    parts.push(block);
+  }
+  const body = Buffer.concat(parts);
+  const start = body.indexOf("RIFF");
+  if (start < 0 || start + 44 >= size || !body.includes("whisper-1") ||
+      body.readUInt16LE(start + 22) !== 1 || body.readUInt32LE(start + 24) !== 16000 ||
+      body.readUInt16LE(start + 34) !== 16) return invalid(res);
+  const length = 8 + body.readUInt32LE(start + 4);
+  if (start + length > size) return invalid(res);
+  const signature = fingerprint(body.subarray(start, start + length));
+  uploads[name]++;
+  if (name === "resume" && signature === first.get("seed")) hitsReuploaded++;
+  if (interrupted.has(name) && uploads[name] > 1) {
+    // 只放行首片。其他请求由停止信号关闭，不会提前生成可复用结果。
+    return;
+  }
+  if (!first.has(name)) {
+    first.set(name, signature);
+    credentials.set(name, fingerprint(key));
+  }
+  accepted[name]++;
+  const text = "分段转写样本 " + accepted[name] + "。";
+  json(res, { text, segments: [{ start: 0.1, end: 1.5, text }] });
+}
+
+const server = createServer((req, res) => {
+  if (req.headers.cookie) return invalid(res);
+  if (serveAudio(req, res)) return;
+  const url = new URL(req.url, "http://127.0.0.1");
+  const name = url.pathname.split("/")[1];
+  if (!attempts.includes(name)) return invalid(res);
+  const path = url.pathname.slice(name.length + 1);
+  if (path === "/v1/audio/transcriptions" && req.method === "POST") {
+    upload(req, res, name).catch(() => {
+      if (!req.destroyed) invalid(res);
+    });
+    return;
+  }
+  if (req.method !== "GET" || req.headers.authorization) return invalid(res);
+  if (path.endsWith(".m4a")) {
+    req.url = path;
+    rangeRequests[name]++;
+    if (req.headers.range && serveAudio(req, res)) return;
+    return invalid(res);
+  }
+  switch (path) {
+    case "/x/web-interface/view":
+      return json(res, { code: 0, data: {
+        bvid, aid: 117370433574328, title: "转写样本", owner: { name: "BiliScript" },
+        pages: [
+          { cid: 42393338874, page: 1, part: "短音轨", duration: 8 },
+          { cid: 42393338875, page: 2, part: "长音轨", duration: 240 }
+        ]
+      } });
+    case "/x/web-interface/nav":
+      return json(res, { code: 0, data: {} });
+    case "/x/tag/archive/tags":
+      return json(res, { code: 0, data: [] });
+    case "/x/v2/dm/view":
+    case "/x/player/v2":
+    case "/x/player/wbi/v2":
+      return json(res, { code: 0, data: { subtitle: { subtitles: [] } } });
+    case "/x/player/playurl": {
+      const short = name === "short";
+      if (url.searchParams.get("cid") !== (short ? "42393338874" : "42393338875") ||
+          url.searchParams.get("bvid") !== bvid) return invalid(res);
+      playRequests[name]++;
+      const audio = short ? "short" : name === "audio" ? "other" : "long";
+      const baseUrl = "https://audio.bilivideo.com/" + audio + ".m4a";
+      return json(res, { code: 0, data: { dash: { audio: [{ id: 30216, baseUrl }] } } });
+    }
+    default:
+      return invalid(res);
+  }
+});
+
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+console.log(JSON.stringify({ port: server.address().port }));
+process.stdin.once("data", () => {
+  const changedService = credentials.get("service") !== credentials.get("seed") &&
+    first.get("service") === first.get("seed");
+  const changedAudio = credentials.get("audio") === credentials.get("seed") &&
+    first.get("audio") !== first.get("seed");
+  const restored = credentials.get("resume") === credentials.get("seed") &&
+    playRequests.restore === 0 && uploads.restore === 0;
+  const ok = rejected === 0 && hitsReuploaded === 0 && changedService && changedAudio && restored &&
+    accepted.short === 1 && accepted.resume > 0 && [...interrupted].every(name => accepted[name] === 1) &&
+    attempts.slice(0, -1).every(name => playRequests[name] === 1 && rangeRequests[name] > 0);
+  console.log(JSON.stringify({
+    ok, playRequests, rangeRequests, uploads, accepted, hitsReuploaded, changedService, changedAudio, restored, rejected
+  }));
+  process.exitCode = ok ? 0 : 1;
+  process.stdin.destroy();
+  server.close();
+  server.closeAllConnections();
+});
