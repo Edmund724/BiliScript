@@ -228,7 +228,7 @@ class AsrTaskTest {
     private suspend fun ReaderHost.cancel(clipKey: String, requestId: String) = dispatch("cancelTask",
         JSONArray().put(JSONObject().put("clipKey", clipKey).put("requestId", requestId)))
 
-    // 仪器进程结束会同时终止宿主。用显式指定的独立数据库跨两次启动验证未执行 finally 的路径。
+    // 仪器进程结束会同时终止宿主。跨进程复用同一独立数据库，验证未执行 finally 的路径。
     @Test
     fun processRestartProbe() = runBlocking {
         val args = InstrumentationRegistry.getArguments()
@@ -240,20 +240,25 @@ class AsrTaskTest {
     }
 
     private suspend fun runProcessProbe(name: String, stage: String) {
-        require(stage == "interrupt" || stage == "resume")
+        require(stage in setOf("interrupt", "interruptAgain", "resume", "resumeAgain"))
         if (stage == "interrupt") check(!context.getDatabasePath(name).exists())
         val reader = ReaderHost(context, NativeStorage(context, name), NativeHttp(server.client))
         var leaveRunning = false
         try {
             withTimeout(90_000) {
-                if (stage == "interrupt") {
-                    reader.configureAsr()
-                    reader.pauseAfterFirstChunk("tencent", "asr.cloud.tencent.com", Process.myPid().toString())
-                } else {
-                    reader.verifyProcessRestart()
+                when (stage) {
+                    "interrupt", "interruptAgain" -> {
+                        if (stage == "interrupt") reader.configureAsr()
+                        reader.pauseAfterUpload(
+                            "tencent", "asr.cloud.tencent.com", Process.myPid().toString(),
+                            completedChunks = if (stage == "interrupt") 1 else 2
+                        )
+                    }
+                    "resume" -> reader.verifyProcessRestart(1)
+                    "resumeAgain" -> reader.verifyProcessRestart(2)
                 }
             }
-            leaveRunning = stage == "interrupt"
+            leaveRunning = stage == "interrupt" || stage == "interruptAgain"
         } finally {
             if (!leaveRunning) {
                 reader.close()
@@ -262,11 +267,18 @@ class AsrTaskTest {
         }
     }
 
-    private suspend fun ReaderHost.verifyProcessRestart() = coroutineScope {
+    private suspend fun ReaderHost.verifyProcessRestart(expectedChunks: Int) = coroutineScope {
         val stale = JSONObject(checkNotNull(storage.readCacheEntry("asr-preview:$CLIP")))
         assertNotEquals(Process.myPid().toString(), stale.getString("requestId"))
         val completed = stale.getJSONObject("preview").getDouble("coveredDurationSec")
         assertTrue(completed > 0)
+        // 预览限频落盘，连续中断时可能落后于已完成分片。腾讯夹具的每条响应覆盖到该片末尾。
+        val chunks = storage.metadata().filter { it.family == "asr-chunk" && it.clipKey == CLIP }
+        assertEquals(expectedChunks, chunks.size)
+        val savedSeconds = chunks.sumOf {
+            JSONObject(checkNotNull(storage.readCacheEntry(it.key)))
+                .getJSONArray("segments").getJSONObject(0).getDouble("end")
+        }
         val snapshot = open(VIDEO).payload.getJSONObject("snapshot")
         assertEquals(0, snapshot.getJSONArray("activeTasks").length())
         assertTrue(snapshot.getBoolean("asrEligible"))
@@ -276,7 +288,8 @@ class AsrTaskTest {
         }
         start("tencent")
         assertEquals("asr-ready", terminal.await().type)
-        assertEquals(601.6, completed + server.uploads.sum(), 0.001)
+        if (expectedChunks == 1) assertEquals(601.6, completed + server.uploads.sum(), 0.001)
+        assertEquals(601.6, savedSeconds + server.uploads.sum(), 0.001)
         val body = JSONObject(loadSubtitles(CLIP)).getJSONArray("body")
         assertEquals(0.25, body.getJSONObject(0).getDouble("from"), 0.001)
         assertEquals(601.6, body.getJSONObject(body.length() - 1).getDouble("to"), 0.002)
@@ -362,20 +375,24 @@ class AsrTaskTest {
         assertEquals(601.6, server.uploads.sum(), 0.001)
     }
 
-    private suspend fun ReaderHost.pauseAfterFirstChunk(provider: String, host: String, requestId: String) {
+    private suspend fun ReaderHost.pauseAfterUpload(
+        provider: String, host: String, requestId: String, completedChunks: Int
+    ) {
         server.pauseHost = host
         server.requestsBeforePause.set(1)
         open(VIDEO)
         start(provider, requestId)
         server.paused.await()
-        subscribe(CLIP).first { it.payload.has("preview") }
+        subscribe(CLIP).first {
+            it.payload.optJSONObject("preview")?.getJSONArray("completedChunkIndices")?.length() == completedChunks
+        }
         assertEquals(1, server.uploads.size)
     }
 
     private suspend fun interruptAfterFirstChunk(provider: String, host: String) {
         val previous = ReaderHost(context, NativeStorage(context, database), NativeHttp(server.client))
         try {
-            previous.pauseAfterFirstChunk(provider, host, "interrupted")
+            previous.pauseAfterUpload(provider, host, "interrupted", 1)
         } finally {
             previous.close()
             server.pauseHost = null
@@ -403,7 +420,7 @@ class AsrTaskTest {
     @Test
     fun manualCancellationKeepsVadResultsForANewRequest() = exercise {
         server.seconds = 32
-        pauseAfterFirstChunk("router", "openrouter.ai", "cancel-me")
+        pauseAfterUpload("router", "openrouter.ai", "cancel-me", 1)
         coroutineScope {
             val cancelled = async(start = CoroutineStart.UNDISPATCHED) { events.first { it.type == "cancelled" } }
             cancel(CLIP, "cancel-me")
