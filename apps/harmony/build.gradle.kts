@@ -12,6 +12,18 @@ val prepareBilingualSample = tasks.register<Exec>("prepareBilingualSample") {
     commandLine("node", "prepare.mjs")
 }
 
+val prepareReplay = tasks.register<Exec>("prepareReplay") {
+    inputs.files("prepare-replay.mjs", "../../pnpm-lock.yaml", "../../packages/core/package.json")
+    inputs.files("../../packages/mobile-core/scripts/build-core-worker.mjs", "../../packages/mobile-core/scripts/prepare-replay.mjs")
+    inputs.dir("replay")
+    inputs.dir("../../packages/core/src")
+    inputs.dir("../../packages/mobile-core/src/core-worker")
+    inputs.dir("../../tests/fixtures/bilibili/bilingual-walkthrough")
+    inputs.file("../../tests/fixtures/mobile-replay/stream.json")
+    outputs.file("arkui/entry/src/main/resources/rawfile/replay.js")
+    commandLine("node", "prepare-replay.mjs")
+}
+
 kotlin {
     val targets = listOf(ohosArm64(), ohosX64())
     targets.forEach { target ->
@@ -49,6 +61,7 @@ kotlin {
 
 tasks.register("prepareHarmonyDebug") {
     group = "build"
+    dependsOn(prepareReplay)
     val artifacts = mapOf(
         file("../../assets/store/logo-300.png") to file("arkui/AppScope/resources/base/media/biliscript.png")
     ).toMutableMap()
@@ -63,4 +76,10 @@ tasks.register("prepareHarmonyDebug") {
     doLast {
         artifacts.forEach { (source, destination) -> source.copyTo(destination, overwrite = true) }
     }
+}
+
+tasks.register<Exec>("assembleUnsignedHap") {
+    group = "build"
+    dependsOn("prepareHarmonyDebug")
+    commandLine("node", "build-hap.mjs", libs.versions.kotlin.get())
 }

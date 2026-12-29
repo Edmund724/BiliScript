@@ -1,0 +1,148 @@
+import { advanceClock, checkIdle } from "./host.mjs";
+import meta from "../../../tests/fixtures/bilibili/bilingual-walkthrough/meta.json";
+import bundles from "../../../tests/fixtures/bilibili/bilingual-walkthrough/bundles.json";
+import bodies from "../../../tests/fixtures/bilibili/bilingual-walkthrough/bodies.json";
+import fixture from "../../../tests/fixtures/mobile-replay/stream.json";
+
+const { request, response, expected } = fixture;
+const { sampleBvid: bvid, sampleAid: aid, sampleCid: cid, sampleDuration: duration } = meta;
+const bundle = bundles[bvid];
+const calls = new Map();
+let serial = 0;
+let opened = 0;
+let late = 0;
+let current;
+let status = "pending";
+let changeReply = false;
+const replacement = "再核对。";
+
+function check(pass, message) {
+  if (!pass) throw new Error(message);
+}
+
+function videoResponse(path) {
+  if (path === "/x/web-interface/view") {
+    return { code: 0, data: {
+      aid, bvid, title: "AI 与幻觉的讨论", owner: { name: "BiliScript" },
+      pages: [{ cid, page: 1, part: "双语样本", duration }]
+    } };
+  }
+  if (path.startsWith("/x/player/")) return bundle;
+  if (path === "/x/tag/archive/tags") return { code: 0, data: [] };
+  if (path.includes("/walkthrough-fixture/")) return bodies[path.split("/").at(-1).replace(/\.json$/, "")];
+  return { code: -404 };
+}
+
+function stream(body, attempt) {
+  const payload = JSON.parse(new TextDecoder().decode(body));
+  check(payload.model === request.model && payload.stream && JSON.stringify(payload.messages.at(-1)).includes(request.question), "model-input");
+  const original = expected.retry[1].slice("delta:".length);
+  const sse = changeReply && attempt === 2 ? response.sse.replace(original, replacement) : response.sse;
+  const bytes = new TextEncoder().encode(sse);
+  const offsets = [0, ...response.cuts, bytes.length];
+  return offsets.slice(1).map((end, i) => bytes.subarray(offsets[i], end));
+}
+
+Object.assign(globalThis, {
+  __httpReserve: () => String(++serial),
+  async __httpOpen(id, raw, body) {
+    const { url } = JSON.parse(raw);
+    const model = url === request.endpoint;
+    if (model) opened++;
+    const chunks = model ? stream(body, opened) : [new TextEncoder().encode(JSON.stringify(videoResponse(new URL(url).pathname)))];
+    calls.set(id, { chunks, index: 0, cancel: model && opened === 1 });
+    return JSON.stringify({ url, status: 200, headers: { "content-type": model ? "text/event-stream" : "application/json" } });
+  },
+  async __httpRead(id) {
+    const call = calls.get(id);
+    const chunk = call.chunks[call.index++];
+    if (call.cancel && call.index === 3) {
+      check(current.events.length === 1, "missing-first-delta");
+      // 先等待 worker 取消 HTTP，再把已在途的下一块交回去。
+      await new Promise(resolve => {
+        call.closed = resolve;
+        biliscriptCore.abortGeneration();
+      });
+      late++;
+    }
+    return chunk ? __nativeEcho(chunk) : null;
+  },
+  __httpCancel(id) {
+    const call = calls.get(id);
+    calls.delete(id);
+    call?.closed?.();
+  },
+  __aiTakeSteers: async () => "[]",
+  __aiEvent(raw) {
+    const frame = JSON.parse(raw);
+    check(frame.requestId === current.id && frame.conversationId === current.conversation, "wrong-session");
+    const event = frame.event;
+    current.events.push(event.type === "token" ? "delta:" + event.data : event.type);
+  }
+});
+
+async function openVideo() {
+  const { reader } = biliscriptCore;
+  const session = await reader.prepareOpen("https://www.bilibili.com/video/" + bvid);
+  reader.finishOpen(session.clipKey);
+  check(session.clip.selectedSubtitleLang === "ai-" + request.track, "subtitle-track");
+  const zh = session.clip.subtitleBody;
+  const english = bundle.data.subtitle.subtitles.find(track => track.lan === "ai-en");
+  const en = await reader.loadSubtitles(session.clipKey, english.id_str);
+  check(zh.length === 69 && en.body.length === 51 && zh.filter(cue => cue.content.includes("AI")).length === 20, "subtitle-counts");
+  return session;
+}
+
+async function run(kind, round) {
+  const bytes = new Uint8Array([1, 0, 255, 127, 2]);
+  const copy = __nativeEcho(bytes.subarray(1, 4));
+  bytes.fill(0);
+  check(copy.join(",") === "0,255,127", "binary-ownership");
+  const video = kind === "video";
+  changeReply = video && round === 2;
+  const { clipKey, clip } = video ? await openVideo() : {
+    clipKey: biliscriptCore.GENERAL_CHAT_CONTEXT_KEY, clip: { isVideoContext: false }
+  };
+  const id = kind + "-" + round;
+  const conversation = __winterUuid();
+  const config = {
+    provider: { protocol: "openai", baseUrl: request.endpoint.replace(/\/chat\/completions$/, ""), model: request.model, requiresKey: false },
+    settings: { enableCostGuard: false, autoGenerateQuestions: false, webSearchEnabled: false }, searchProviders: []
+  };
+  async function generate(attempt) {
+    current = { id: id + "-" + attempt, conversation, events: [] };
+    try {
+      await biliscriptCore.generate({
+        kind: "chat", clipKey, requestId: current.id, conversationId: conversation,
+        messages: [{ role: "user", content: request.question }]
+      }, clip, config);
+    } catch (error) {
+      if (error.name !== "AbortError") throw error;
+      current.events.push("cancelled");
+    }
+    const wanted = expected[attempt].slice();
+    if (changeReply && attempt === "retry") wanted[1] = "delta:" + replacement;
+    check(JSON.stringify(current.events) === JSON.stringify(wanted), "events-" + attempt);
+    check(!calls.size, "open-http");
+  }
+  await generate("cancelled");
+  await generate("retry");
+  check(opened === 2 && late === 1, "http-order");
+  return "ok id=" + id + " batch=" + __replayBatch + (video ? " zh=69 en=51 ai=20" : "") +
+    " changed=" + Number(changeReply) + " late=1 retry=1 inflight=0 timers=0";
+}
+
+globalThis.startReplay = (kind, round) => {
+  __winterEvaluate(async () => {
+    await new Promise(resolve => setTimeout(resolve, 1));
+    return run(kind, round);
+  }).then(summary => {
+    checkIdle();
+    status = summary;
+  }).catch(error => { status = "fail " + error.message; });
+};
+
+globalThis.replayStatus = () => {
+  if (status === "pending") advanceClock();
+  return status;
+};

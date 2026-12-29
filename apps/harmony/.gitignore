@@ -5,12 +5,14 @@
 /local.properties
 /arkui/.idea/
 /arkui/.hvigor/
+/arkui/.ohpm/
 /arkui/local.properties
 /arkui/**/build/
 /arkui/**/.cxx/
 /arkui/**/oh_modules/
 /arkui/entry/libs/
 /arkui/entry/src/main/cpp/include/
+/arkui/entry/src/main/resources/rawfile/replay.js
 /arkui/AppScope/resources/base/media/biliscript.png
 *.p12
 *.cer

@@ -1,0 +1,71 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempDisposableSync, readFileSync, readdirSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+
+const arkui = resolve(import.meta.dirname, "arkui");
+const entry = join(arkui, "entry");
+const windows = process.platform === "win32";
+const platform = { win32: "mingw", darwin: "macos", linux: "linux" }[process.platform];
+const konan = process.env.KONAN_DATA_DIR || join(homedir(), ".konan");
+const version = process.argv[2];
+const [distribution] = readdirSync(konan).filter(name => name.startsWith("kotlin-native-prebuilt-") && name.endsWith("-" + version));
+if (!distribution) throw new Error("请先在当前 KONAN_DATA_DIR 编译两个 CPF 目标。");
+const properties = readFileSync(join(konan, distribution, "konan/konan.properties"), "utf8");
+
+function dependency(key) {
+  const name = properties.split(/\r?\n/).find(line => line.split("=")[0].trim() === key)?.split("=")[1].trim();
+  if (!name) throw new Error("CPF 工具链未声明 " + key);
+  return join(konan, "dependencies", name);
+}
+
+const llvm = dependency("llvmOhos." + platform + "_" + process.arch);
+const env = { ...process.env, PATH: join(llvm, "bin") + delimiter + process.env.PATH };
+const hms = dependency("additionalTargetSysRoot.ohos");
+
+function cli(name, ...args) {
+  const command = windows ? ["cmd.exe", "/d", "/c", name + ".bat"] : [name];
+  execFileSync(command[0], [...command.slice(1), ...args], { cwd: arkui, stdio: "inherit" });
+}
+
+function assemble() {
+  cli("ohpm", "--version");
+  cli("ohpm", "install", "--all");
+  cli("hvigorw", "--version");
+  cli("hvigorw", "--mode", "module", "-p", "module=entry@default", "-p", "product=default",
+    "-p", "buildMode=debug", "assembleHap", "--no-daemon");
+  return join(entry, "build/default/outputs/default/entry-default-unsigned.hap");
+}
+
+function check(hap) {
+  const raw = "resources/rawfile/replay.js";
+  const abis = { "arm64-v8a": "ohos_arm64", x86_64: "ohos_x64" };
+  const names = ["libentry.so", "libkn.so", "libskikobridge.so", "libc++_shared.so"];
+  const entries = execFileSync("jar", ["tf", hap], { encoding: "utf8" }).split(/\r?\n/);
+  const files = ["module.json", "ets/modules.abc", raw, ...Object.keys(abis).flatMap(abi => names.map(name => "libs/" + abi + "/" + name))];
+  for (const file of files) {
+    if (entries.filter(path => path === file).length !== 1) throw new Error("包内文件缺失或重复，检查 " + file);
+  }
+  using temp = mkdtempDisposableSync(join(tmpdir(), "biliscript-hap-"));
+  execFileSync("jar", ["xf", hap, ...files], { cwd: temp.path });
+  const { app } = JSON.parse(readFileSync(join(temp.path, "module.json"), "utf8"));
+  // HarmonyOS SDK 26 在 module.json 中将 5.0.5(17) 编码为 50005017。
+  if (app.bundleName !== "com.biliscript.harmony.sample" || app.compileSdkType !== "HarmonyOS" ||
+      !app.debug || app.minAPIVersion !== 50005017) {
+    throw new Error("请核对离线样本的包名、HarmonyOS debug 模式和最低兼容版本 5.0.5(17)。");
+  }
+  if (!readFileSync(join(temp.path, raw)).equals(readFileSync(join(entry, "src/main", raw)))) {
+    throw new Error("HAP 的回放脚本与本次构建不一致，请重新打包。");
+  }
+  for (const [abi, target] of Object.entries(abis)) {
+    execFileSync(process.execPath, [
+      join(import.meta.dirname, "verify-native.mjs"), join(temp.path, "libs", abi), dependency("targetSysRoot." + target), hms
+    ], { env, stdio: "inherit" });
+  }
+  const sha256 = createHash("sha256").update(readFileSync(hap)).digest("hex");
+  console.log(JSON.stringify({ hap, sha256, minAPIVersion: app.minAPIVersion, targetAPIVersion: app.targetAPIVersion,
+    compileSdk: app.compileSdkVersion, cpf: version }));
+}
+
+check(process.argv[3] ? resolve(process.argv[3]) : assemble());

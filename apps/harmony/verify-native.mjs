@@ -46,7 +46,7 @@ for (const [index, file] of packaged.entries()) {
   }
 }
 const [entry, kotlin] = packaged;
-for (const name of ["libkn.so", "libskikobridge.so"]) {
+for (const name of ["libkn.so", "libskikobridge.so", "libjsvm.so"]) {
   if (!entry.NeededLibraries.includes(name)) {
     throw new Error(`libentry.so 缺少 ${name}，请检查 CMake 的 --as-needed 和链接顺序。`);
   }
@@ -58,6 +58,14 @@ for (const name of ["MainArkUIViewController", "androidx_compose_ui_arkui_init"]
 
 const needed = new Set(packaged.flatMap(file => file.NeededLibraries));
 const system = inspect([...needed].filter(name => !modules.includes(name)).map(systemLibrary));
+const jsvm = system.find(file => file.FileSummary.LoadName === "libjsvm.so");
+const jsvmExports = new Set(jsvm && exported(jsvm));
+const jsvmImports = entry.DynamicSymbols.map(({ Symbol }) => Symbol)
+  .filter(symbol => symbol.Section.Value === 0 && symbol.Binding.Name === "Global")
+  .map(symbol => symbol.Name.Name.split("@")[0]).filter(name => name.startsWith("OH_JSVM_"));
+if (!jsvmImports.includes("OH_JSVM_RunScript") || !jsvmImports.every(name => jsvmExports.has(name))) {
+  throw new Error(`${abi} 的 JSVM 调用或系统导出不完整，请检查 libentry.so 和 libjsvm.so。`);
+}
 const providers = new Set([...packaged, ...system].flatMap(exported));
 const imports = new Set(packaged.flatMap(file => file.DynamicSymbols)
   .map(({ Symbol: symbol }) => symbol)
@@ -67,4 +75,4 @@ const missing = [...imports].filter(name => !providers.has(name));
 if (missing.length) {
   throw new Error(`${abi} 有 ${missing.length} 个强导入缺少提供方，请核实 CPF、Skiko、HAR 和系统库版本。\n${missing.join("\n")}`);
 }
-console.log(`${abi} 的 ${imports.size} 个强导入均有同名导出，N-API 入口和桥接依赖齐全。`);
+console.log(`${abi} 的 ${imports.size} 个强导入均有同名导出，其中 ${jsvmImports.length} 个来自 JSVM。`);
