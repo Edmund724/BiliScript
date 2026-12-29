@@ -12,7 +12,7 @@ pnpm 免逐次授权命令
 
 Android 在仓库根用 `pnpm --dir apps/android` 执行 `build:instrument` 和 `test:instrument -- --install`。同设备排队，禁绕锁安装、直调 `am instrument` 或 Gradle 连接测试。默认按名选 `test_phone_37`（自启随队列关机），禁按端口、顺序选机或回退 `medium_phone_37`。其他设备核实序列号后传 `--serial`。排障见 `android-testing`。
 
-需 Mac 时优先用 `ssh -i ~/.ssh/id_ed25519_devin_biliscript devin-<会话 ID>@ssh.devin.ai` 连 Devin，核对 Xcode，独立目录验收。
+macOS 首选 `ssh -i ~/.ssh/id_ed25519_devin_biliscript devin-7e48414cebfa4f99be159edb65c1f6b9@ssh.devin.ai`，查 Xcode，独立目录验收。
 
 测试前记录模拟器与进程。结束或中断仅清理本轮独占的模拟器、浏览器、服务、空闲编译守护进程，复查并报告遗留及原因。保留原有、指定或归属不明的资源，禁按进程名批量终止。手动关机前核实序列号、AVD、占用与排队，见 `docs/rules/verification.md`。
 
