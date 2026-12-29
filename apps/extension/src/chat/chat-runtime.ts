@@ -1981,6 +1981,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           ? rawAnchor
           : undefined;
 
+      const links = current.kind === "user" && page?.articleUrls
+        ? [...new Set([...biliVideos, ...page.articleUrls])] : biliVideos;
       const sessionApprovedTools = getSessionApprovedTools(current.conversationId);
       const mcpSelection = current.kind === "user" ? snapshot.mcpSelection : null;
       const noteExportTarget = deps.getNoteExportTarget?.();
@@ -1994,7 +1996,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         conversationId: chatSessionState.currentConversationId,
         thinkingLevel: snapshot.thinkingLevel,
         turnKind: current.kind,
-        ...(biliVideos.length ? { biliVideos } : {}),
+        ...(links.length ? { biliVideos: links } : {}),
         ...(requestedTranscriptMode ? { transcriptMode: requestedTranscriptMode } : {}),
         ...(effectiveSummaryAnchor ? { summaryAnchor: effectiveSummaryAnchor } : {}),
         webSearchEnabled,

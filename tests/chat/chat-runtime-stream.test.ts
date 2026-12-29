@@ -217,6 +217,19 @@ describe("sendMessage 建流与协议入口", () => {
     }));
   });
 
+  it("只识别本轮手动输入中完整的动态、图文和专栏链接，保留大整数并去除跟踪参数", async () => {
+    const deps = makeDeps();
+    const runtime = createChatRuntime(deps);
+    const links = [
+      "https://t.bilibili.com/1123456789012345678",
+      "https://www.bilibili.com/opus/1123456789012345679",
+      "https://www.bilibili.com/read/cv123"
+    ];
+    await runtime.sendManualTurn(links.join("?share=1 ") + " https://evil.t.bilibili.com/123 " +
+      "https://t.bilibili.com/123abc?bvid=BV17x411w7KC https://www.bilibili.com/opus/12x?aid=123");
+    expect(deps.ports[0].port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ biliVideos: links }));
+  });
+
   it("自动提示和模型推荐的问题即使带有链接也不会启动转写", async () => {
     const { session } = await makeRuntime("推荐问题 https://b23.tv/i1OMcn7");
     expect(session.port.postMessage.mock.calls[0][0]).not.toHaveProperty("biliVideos");

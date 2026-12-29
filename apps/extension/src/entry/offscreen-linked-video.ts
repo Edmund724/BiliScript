@@ -4,6 +4,7 @@ import {
   TRANSCRIPT_RANGE_MAX_CHARS,
   type ReadTranscriptRangeFn
 } from "@biliscript/core/ai/transcript-range-tool";
+import { fetchBiliArticle, formatBiliArticleForPrompt, parseBiliArticleTarget } from "@biliscript/core/bilibili/article";
 import { inspectBiliSubtitles } from "@biliscript/core/bilibili/subtitle-inspection";
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
@@ -56,7 +57,7 @@ async function resolveLink(input: string, signal: AbortSignal): Promise<string> 
   if (!await hasHostPermissionFromOffscreen(origin)) {
     signal.throwIfAborted();
     const grant = await sendRuntimeMessagePromise({ type: "request-provider-origins", baseUrls: [origin] });
-    if (!grant?.ok) throw new LinkedVideoError("未授权访问短链域名，请粘贴完整视频链接或 BV 号。");
+    if (!grant?.ok) throw new LinkedVideoError("未授权访问短链域名，请粘贴完整视频链接、图文链接或 BV 号。");
   }
   const response = await fetch(input, {
     credentials: "omit",
@@ -64,7 +65,9 @@ async function resolveLink(input: string, signal: AbortSignal): Promise<string> 
     signal: AbortSignal.any([signal, AbortSignal.timeout(12000)])
   });
   await response.body?.cancel();
-  if (!/^https:\/\/(?:(?:www|m)\.)?bilibili\.com\//i.test(response.url)) throw new Error("短链目标无效");
+  if (!/^https:\/\/(?:(?:www|m|t)\.)?bilibili\.com\//i.test(response.url)) {
+    throw new Error("短链目标无效");
+  }
   return response.url;
 }
 
@@ -122,17 +125,31 @@ export async function prepareLinkedBiliVideos(args: {
     ...options, signal: options?.signal ? AbortSignal.any([options.signal, signal]) : signal
   });
   const seen = new Set<string>();
+  const articles = new Set<string>();
   const videos = new Map<string, LinkedVideo>();
   const sections: string[] = [];
   const maxChars = Math.floor((TRANSCRIPT_RANGE_MAX_CHARS * 4) / inputs.length);
 
   for (const input of inputs) {
     signal.throwIfAborted();
-    let failure = "无法解析 B 站视频，请粘贴完整视频链接或 BV 号后重试。";
+    let failure = "无法解析 B 站链接，请粘贴完整视频链接、图文链接或 BV 号后重试。";
     try {
-      onNotice("正在读取 B 站视频字幕…");
-      const parsed = parseBiliTargetInput(await resolveLink(input, signal));
+      const resolved = await resolveLink(input, signal);
+      const article = parseBiliArticleTarget(resolved);
+      if (article) {
+        const key = article.kind + ":" + article.id;
+        if (articles.has(key)) continue;
+        articles.add(key);
+        onNotice("正在读取 B 站图文和评论…");
+        failure = "未能读取 B 站图文，请检查原文是否可访问后重试。";
+        const result = await fetchBiliArticle(transport, article, { signal });
+        signal.throwIfAborted();
+        sections.push(formatBiliArticleForPrompt(result));
+        continue;
+      }
+      const parsed = parseBiliTargetInput(resolved);
       if (!parsed.ok) throw new Error(failure);
+      onNotice("正在读取 B 站视频字幕…");
       const target = parsed.target;
       const pageIndex = target.kind === "ugc" || target.kind === "ugc-av" ? target.pageIndex ?? 1 : undefined;
       failure = "无法获取该视频或分 P 的信息，请检查链接和播放权限后重试。";

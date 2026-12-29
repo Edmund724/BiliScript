@@ -1,3 +1,4 @@
+import { parseBiliArticleTarget } from "@biliscript/core/bilibili/article";
 import { isRecord } from "@biliscript/core/shared/record";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { detectActiveAtMentionQuery, stripAtMentionToken } from "../chat/at-mentions.js";
@@ -33,7 +34,7 @@ async function sharingMode() {
   return "manual";
 }
 
-type ReadResult = { page: GeneralPage; url: string; body: PageText } | { error: string };
+type ReadResult = { page: GeneralPage; url: string; body: PageText; articleUrl?: string } | { error: string };
 
 export function createGeneralPages({ root, input, notice, onChange, addImage }: GeneralPageOptions) {
   let pages: GeneralPage[] = [];
@@ -42,6 +43,8 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
   let view = new AbortController();
   let picking = false;
   let capturing = false;
+  let currentTab = 0;
+  let article: GeneralPage | null = null;
 
   const bar = document.createElement("div");
   bar.className = "general-page-bar";
@@ -51,13 +54,37 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     void pick(null);
   }
 
+  async function startReading(target: GeneralPage) {
+    const { signal } = view;
+    const latest = await chrome.tabs.get(target.tabId).catch(() => null);
+    if (signal.aborted) return;
+    if (!latest || latest.pendingUrl || !matchesPage(target, latest, undefined)) {
+      notice("当前图文已变化，请重新选择。");
+      return;
+    }
+    paused.delete(target.tabId);
+    commit([...pages.filter(item => item.tabId !== target.tabId), target]);
+    input.focus();
+  }
+
   function draw() {
     bar.replaceChildren();
+    const candidate = article;
+    if (candidate && pages.length < PAGE_COUNT_LIMIT &&
+        !pages.some(page => page.tabId === candidate.tabId && !paused.has(page.tabId))) {
+      const chip = document.createElement("span");
+      chip.className = "general-page-chip";
+      const start = button("伴读本文和评论", "general-page-label", () => void startReading(candidate));
+      start.title = "发送消息时附上这篇 B 站图文的正文、配图链接和评论";
+      chip.append(start);
+      bar.append(chip);
+    }
     for (const page of pages) {
       const chip = document.createElement("span");
       chip.className = "general-page-chip";
       const reason = paused.get(page.tabId);
-      const label = button((reason ? "已暂停 · " : "") + page.title, "general-page-label", openPicker);
+      const prefix = parseBiliArticleTarget(page.url) ? "图文和评论 · " : "";
+      const label = button((reason ? "已暂停 · " : prefix) + page.title, "general-page-label", openPicker);
       label.title = [page.title, page.url, reason].filter(Boolean).join("\n");
       const remove = button("", "general-page-remove", () => {
         commit(pages.filter(item => item !== page));
@@ -129,13 +156,24 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     return answer === "auto" || answer === "once";
   }
 
-  async function addCurrent(tabId: number) {
-    const { signal } = view;
-    const tab = await chrome.tabs.get(tabId).catch(() => null);
+  function offerArticle(tab?: chrome.tabs.Tab) {
     const page = tab && pageFromTab(tab);
-    if (!page || page.origin === "file:" || pages.length || signal.aborted) return;
+    const next = page && parseBiliArticleTarget(page.url) ? page : null;
+    if (article?.url === next?.url && article?.title === next?.title) return;
+    article = next;
+    draw();
+  }
+
+  async function addCurrent(tabId: number, offerOnly = false) {
+    currentTab = tabId;
+    const { signal } = view;
+    const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+    if (signal.aborted || tabId !== currentTab) return;
+    offerArticle(tab);
+    const page = tab && pageFromTab(tab);
+    if (offerOnly || !page || page.origin === "file:" || pages.length) return;
     const mode = await sharingMode();
-    if (mode === "manual" || (mode === "prompt" && !await askSharing(signal, true))) return;
+    if (mode === "manual" || (mode === "prompt" && (article || !await askSharing(signal, true)))) return;
     if (signal.aborted || pages.length) return;
     const latest = await chrome.tabs.get(tabId).catch(() => null);
     if (!latest || !matchesPage(page, latest, undefined) || signal.aborted) return;
@@ -200,6 +238,11 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     if (!tab?.url) return { error: CLOSED };
     if (!matchesPage(page, tab, localPaths.get(page.tabId))) return { error: CHANGED };
     if (tab.pendingUrl || tab.discarded || tab.status === "loading") return { error: "请打开标签页并等待加载完成" };
+    const articleUrl = parseBiliArticleTarget(tab.url)?.url;
+    if (articleUrl) {
+      const text = "B 站图文资料见本轮链接 " + articleUrl;
+      return { page, url: tab.url, articleUrl, body: { text, length: text.length } };
+    }
     if (page.origin === "file:" && !await chrome.extension.isAllowedFileSchemeAccess()) return { error: FILE_ACCESS };
     if (signal.aborted) return { error: CHANGED };
     const [hit] = await chrome.scripting.executeScript({
@@ -240,9 +283,10 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
       ])) return null;
       if (signal.aborted) return null;
       if (results.some(r => "body" in r && paused.has(r.page.tabId))) continue;
-      if (!browser) return { prompt, sources };
-      const targets = results.flatMap(result => "page" in result && result.page.url ? [{ ...result.page, url: result.url }] : []);
-      return { prompt, sources, targets };
+      const articleUrls = results.flatMap(result => "articleUrl" in result && result.articleUrl ? [result.articleUrl] : []);
+      const targets = results.flatMap(result => "page" in result && !result.articleUrl && result.page.url
+        ? [{ ...result.page, url: result.url }] : []);
+      return { prompt, sources, ...(articleUrls.length ? { articleUrls } : {}), ...(browser ? { targets } : {}) };
     }
     return null;
   }
@@ -263,9 +307,15 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
   }
 
   const onUpdated = (id: number, change: { title?: string; status?: string; url?: string }, tab: chrome.tabs.Tab) => {
-    if (change.url || change.title !== undefined || change.status === "complete") update(id, tab);
+    if (change.url || change.title !== undefined || change.status === "complete") {
+      if (id === currentTab) offerArticle(tab);
+      update(id, tab);
+    }
   };
-  const onRemoved = (id: number) => update(id);
+  const onRemoved = (id: number) => {
+    if (id === currentTab) offerArticle();
+    update(id);
+  };
   const onInput = (event: Event) => {
     if (event instanceof InputEvent && event.isComposing) return;
     const token = detectActiveAtMentionQuery(input.value, input.selectionStart);

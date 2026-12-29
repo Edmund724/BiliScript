@@ -73,6 +73,42 @@ describe("网页共享", () => {
     pages.dispose();
   });
 
+  it("图文首次打开由用户选择伴读，后续追问只共享已选链接，不注入网页或请求全站权限", async () => {
+    const { pages, request, change, executeScript, get, input } = mount();
+    const url = "https://t.bilibili.com/1123456789012345678";
+    get.mockResolvedValue({ id: 6, title: "本篇动态", url: url + "?share=123" });
+    await pages.addCurrent(6);
+    expect(change).not.toHaveBeenCalled();
+    expect(await pages.prepare()).toEqual({ prompt: "", sources: [] });
+    const start = document.querySelector<HTMLButtonElement>(".general-page-bar button");
+    expect(start?.textContent).toBe("伴读本文和评论");
+    start?.click();
+    await vi.waitFor(() => expect(change).toHaveBeenCalledOnce());
+    expect(input.value).toBe("我的草稿");
+    expect(await pages.prepare(true)).toMatchObject({
+      sources: [{ title: "本篇动态", url }], articleUrls: [url], targets: []
+    });
+    expect((await pages.prepare())?.articleUrls).toEqual([url]);
+    expect(request).not.toHaveBeenCalled();
+    expect(executeScript).not.toHaveBeenCalled();
+    pages.dispose();
+  });
+
+  it("已授权自动共享时图文沿用选择，切换到同站另一篇须重新确认", async () => {
+    const { pages, get, executeScript } = mount();
+    await chrome.storage.local.set({ generalPageSharing: "auto" });
+    const url = "https://www.bilibili.com/opus/1123456789012345678";
+    get.mockResolvedValue({ id: 6, title: "原文", url });
+    await pages.addCurrent(6);
+    expect((await pages.prepare())?.articleUrls).toEqual([url]);
+    get.mockResolvedValue({ id: 6, title: "另一篇", url: "https://www.bilibili.com/opus/1123456789012345679" });
+    const pending = pages.prepare();
+    await choose("本次跳过");
+    expect(await pending).toEqual({ sources: [], prompt: "" });
+    expect(executeScript).not.toHaveBeenCalled();
+    pages.dispose();
+  });
+
   it("浏览器拒绝授权后不附上当前页，新对话也不重复申请", async () => {
     const { pages, request, change, executeScript } = mount();
     request.mockResolvedValue(false);
