@@ -2,8 +2,12 @@ import { isRecord } from "../shared/record.js";
 import { BILI_DM_VIEW_URL, type JsonTransport } from "./gateway-core.js";
 import { fetchSubtitleBundle, resolveBiliSubtitleAccessBlocker, type ResolvedBiliTargetUnit } from "./video-api.js";
 
+type InspectionTarget = Pick<ResolvedBiliTargetUnit, "isPreview" | "subtitleBundleParams"> & {
+  meta: Pick<ResolvedBiliTargetUnit["meta"], "upowerBlocked">;
+};
+
 export async function inspectBiliSubtitles(
-  unit: ResolvedBiliTargetUnit, transport: JsonTransport, onRetry?: (error: unknown) => void
+  unit: InspectionTarget, transport: JsonTransport, onRetry?: (error: unknown) => void
 ) {
   let anonymousLookup = false;
   let lastResponse: unknown;
@@ -15,9 +19,10 @@ export async function inspectBiliSubtitles(
   }, unit.subtitleBundleParams, onRetry).catch(() => null);
   const failed = !bundle || !isRecord(lastResponse) || lastResponse.code !== 0;
   const blocker = resolveBiliSubtitleAccessBlocker(unit.meta, bundle);
-  const canTranscribe = !blocker || (anonymousLookup && blocker === "bili-login-required");
+  const readable = !blocker || (anonymousLookup && blocker === "bili-login-required");
   const data = isRecord(lastResponse) ? lastResponse.data : null;
   const tracks = isRecord(data) && isRecord(data.subtitle) ? data.subtitle.subtitles : null;
-  const asrEligible = !unit.isPreview && canTranscribe && !failed && Array.isArray(tracks) && tracks.length === 0;
-  return { bundle, failed, blocker, asrEligible };
+  const empty = readable && !failed && Array.isArray(tracks) && tracks.length === 0;
+  const asrEligible = !unit.isPreview && empty;
+  return { bundle, failed, blocker, empty, asrEligible };
 }

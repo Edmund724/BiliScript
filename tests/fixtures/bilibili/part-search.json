@@ -1,0 +1,64 @@
+{
+  "video": {
+    "bvid": "BV1xx411c7mD",
+    "aid": 170001,
+    "title": "入门课程",
+    "duration": 150,
+    "pages": [
+      { "cid": 11, "page": 1, "part": "AI 导论", "duration": 10 },
+      { "cid": 12, "page": 2, "part": "AI 应用", "duration": 20 },
+      { "cid": 13, "page": 3, "part": "AI 练习", "duration": 30 },
+      { "cid": 14, "page": 4, "part": "答疑", "duration": 40 },
+      { "cid": 15, "page": 5, "part": "AI 进阶", "duration": 50 }
+    ]
+  },
+  "titleKeyword": "ai",
+  "keyword": "ReLU",
+  "bodies": {
+    "11": [
+      { "from": 0, "to": 2, "content": "激活函数" },
+      { "from": 2.5, "to": 5, "content": "举个 ReLU 的例子。" },
+      { "from": 5, "to": 8, "content": "负数返回零。" }
+    ],
+    "12": [
+      { "from": 10, "to": 13, "content": "换成 relu" },
+      { "from": 3, "to": 5, "content": "RELU 的输入" }
+    ],
+    "13": [],
+    "14": [{ "from": 1, "to": 2, "content": "ReLU" }],
+    "15": [{ "from": 1, "to": 8, "content": "归一化" }]
+  },
+  "expected": [
+    {
+      "entry": { "index": 1, "bvid": "BV1xx411c7mD", "aid": "170001", "cid": "11", "pageIndex": 1, "title": "AI 导论", "duration": 10 },
+      "status": "covered",
+      "source": "cache",
+      "hits": [
+        { "from": 2.5, "to": 5, "content": "举个 ReLU 的例子。", "before": "激活函数", "after": "负数返回零。" }
+      ]
+    },
+    {
+      "entry": { "index": 2, "bvid": "BV1xx411c7mD", "aid": "170001", "cid": "12", "pageIndex": 2, "title": "AI 应用", "duration": 20 },
+      "status": "covered",
+      "source": "native",
+      "hits": [
+        { "from": 3, "to": 5, "content": "RELU 的输入", "after": "换成 relu" },
+        { "from": 10, "to": 13, "content": "换成 relu", "before": "RELU 的输入" }
+      ]
+    },
+    {
+      "entry": { "index": 3, "bvid": "BV1xx411c7mD", "aid": "170001", "cid": "13", "pageIndex": 3, "title": "AI 练习", "duration": 30 },
+      "status": "no-subtitles"
+    },
+    {
+      "entry": { "index": 4, "bvid": "BV1xx411c7mD", "aid": "170001", "cid": "14", "pageIndex": 4, "title": "答疑", "duration": 40 },
+      "status": "filtered"
+    },
+    {
+      "entry": { "index": 5, "bvid": "BV1xx411c7mD", "aid": "170001", "cid": "15", "pageIndex": 5, "title": "AI 进阶", "duration": 50 },
+      "status": "covered",
+      "source": "cache",
+      "hits": []
+    }
+  ]
+}
