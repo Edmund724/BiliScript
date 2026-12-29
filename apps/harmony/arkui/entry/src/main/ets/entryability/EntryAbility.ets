@@ -74,7 +74,7 @@ export default class EntryAbility extends UIAbility {
     }
     for (const name of ['Analysis', 'Chat', 'Settings', 'Transcription']) {
       const phase = want.parameters?.[name.toLowerCase()]
-      if (phase === 'verify' || (name !== 'Analysis' && phase === 'seed')) {
+      if (typeof phase === 'string' && (phase === 'verify' || (name !== 'Analysis' && phase === 'seed'))) {
         this.readerScenario = name
         this.readerPhase = phase
         break
