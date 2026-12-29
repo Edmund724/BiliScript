@@ -1,6 +1,6 @@
 # HarmonyOS NEXT 离线阅读器
 
-ArkUI 承载 [共享阅读器](../../packages/mobile-ui/)。应用展示双语字幕、全文检索、选段和摘录，支持明暗模式、系统字号和可拖动双栏。窗口、页面可见性和系统返回由 ArkUI 处理。样本使用独立包名 `com.biliscript.harmony.sample`，不申请系统权限，也不包含 QuickJS、模型服务和录音功能。
+ArkUI 承载[共享阅读器](../../packages/mobile-ui/)，展示双语字幕、检索、选段和摘录。窗口、页面可见性和系统返回由 ArkUI 处理。离线样本的包名是 `com.biliscript.harmony.sample`，不申请系统权限。冷启动同时验证静态阅读界面和系统 JSVM 中的业务 worker。回放从内存读写测试数据，不访问外站或正式书架。
 
 ## 编译和链接
 
@@ -14,7 +14,9 @@ pnpm install --frozen-lockfile
 .\apps\harmony\gradlew.bat -p apps/harmony prepareHarmonyDebug
 ```
 
-`prepareBilingualSample` 用 [已有测试数据](../../tests/fixtures/bilibili/bilingual-walkthrough/) 和 `@biliscript/core` 的分段算法生成静态 Kotlin 输入，并检查中文 69 段、英文 51 段、AI 命中 20 段和英文第二段的时间与内容。两个编译任务只生成 KLIB。`prepareHarmonyDebug` 还会链接原生库、同步头文件和启动图标。
+`prepareBilingualSample` 用[双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/)和 `@biliscript/core` 生成静态 Kotlin 输入，检查中文 69 段、英文 51 段、AI 命中 20 段和英文第二段的时间与内容。两个编译任务只生成 KLIB。`prepareHarmonyDebug` 还会链接原生库、同步头文件和启动图标，并运行 `prepareReplay`。
+
+快速检查可以单独运行 `node apps/harmony/prepare-replay.mjs`。它把离线宿主与[桌面回放](../mobile-preview/README.md)使用的同一份 worker 写入 `rawfile/replay.js`，在 Node 的独立上下文中验证视频、普通对话和变更应答。系统 ICU、JSVM、N-API 和真实设备内存另行验收。
 
 | 目标 | 原生库 | C 头文件 |
 | --- | --- | --- |
@@ -25,9 +27,34 @@ pnpm install --frozen-lockfile
 
 ## 构建与运行 HAP
 
-在 DevEco Studio 打开 `apps/harmony/arkui`，安装项目所需的 HarmonyOS SDK 和构建工具，完成 OHPM 同步。工程的兼容级别是 API 17。选用 debug 构建，按本机环境配置签名，再用 Hvigor 构建 HAP。CMake 将 N-API 入口、同架构的 `libkn.so` 与 OHPM 提供的 `compose::skikobridge` 链接。签名材料留在本机。
+使用[官方 Command Line Tools](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-commandline-get) 中的 HarmonyOS SDK。将解压目录的 `bin` 与 JDK 17 的 `bin` 加入当前终端的 `PATH`，将 `DEVECO_SDK_HOME` 指向工具包的 `sdk` 目录。Windows 已验证工具包 26.0.1.450、SDK 26.0.1.130、Hvigor 6.26.22 与 OHPM 26.0.1.220。最低兼容版本为 5.0.5(17)，对应 SDK 26 在包内写入的 `minAPIVersion` 值 50005017。
 
-在 x86-64 模拟器和 ARM64 真机分别检查以下场景。
+```powershell
+.\apps\harmony\gradlew.bat -p apps/harmony assembleUnsignedHap
+```
+
+该任务先执行 `prepareHarmonyDebug`，再通过 OHPM 和 Hvigor 构建 debug 样本。[包检查](build-hap.mjs)用 JDK 的 `jar` 解包 `arkui/entry/build/default/outputs/default/entry-default-unsigned.hap`，核对清单、ArkTS 字节码、回放脚本和包内两种架构的原生库，输出包的 SHA-256。任何一步失败都返回非零退出码。未签名产物保留原样。
+
+## 云端验收
+
+1. 通过[云调试](https://developer.huawei.com/consumer/cn/doc/app/agc-help-clouddebug-debugapp-0000002289629821/)使用远程真机时，准备同一源码的独立签名调试包，记录设备来源、型号和系统版本。只上传签名后的安装包，证书私钥、Profile 配置和密码留在本地。也可通过已授权的 HDC 连接安装到云端设备。先核对目标，再执行命令。
+2. 冷启动默认跑两轮。每轮在一个 JSVM 中建立独立的视频与普通对话环境，验证 Promise、计时器、二进制往返和系统分词。[流式样本](../../tests/fixtures/mobile-replay/stream.json)在四字节字符中间切块。首个完整事件后取消，等 HTTP 收到取消才返回下一块。核对迟到块无输出、重试只完成一次、销毁后回调被丢弃。第二轮只改变视频重试的一条应答，普通对话保持原样。
+3. 在同一设备预热后，使用[云调试的 Shell 脚本](https://developer.huawei.com/consumer/cn/agconnect/cloud-adjust/)或本地 HDC 对样本冷启动 10 轮，再改为 50 轮。每次单独导出含 `BiliScript` 的 UTF-8 HiLog 文本。网页 Shell 只支持部分命令，无法执行时保留默认两轮结果并注明缺测项。
+
+```sh
+hdc shell aa force-stop com.biliscript.harmony.sample
+hdc shell aa start -b com.biliscript.harmony.sample -a EntryAbility --pi rounds 10
+```
+
+4. 在本机用实际安装的包核对最近一次启动的日志。校验器比对脚本指纹、轮次、会话标识、字幕数量、变更应答和资源计数，输出安装包哈希、API、ABI、每轮耗时和 RSS。对照预热后的趋势，进程 RSS 包含界面和系统缓存。保存脱敏结果，单独记录界面截图。
+
+```powershell
+node apps/harmony/verify-replay.mjs $signedHap $hiLog "远程真机 型号" > replay-result.json
+```
+
+## 界面验收
+
+记录本次实际运行的设备和架构。未提供的机型单独列为缺测。云端设备可完成以下检查。
 
 - 冷启动后中文显示 69 段。搜索 AI 有 20 个匹配，前进到第二处后调整窗口，核对当前位置和高亮。
 - 在 599、600 和 601 dp 可用宽度下检查单栏和双栏切换，在 840 dp 下拖动分隔条。切到英文后选中第二段，摘录显示 0:09 且含 EN-5。
@@ -44,4 +71,4 @@ node apps/harmony/verify-native.mjs "$libs/arm64-v8a" $ohos $hms
 node apps/harmony/verify-native.mjs "$libs/x86_64" $ohos $hms
 ```
 
-[原生库检查](verify-native.mjs) 读取 `libentry.so`、`libkn.so`、`libskikobridge.so` 和 `libc++_shared.so` 的架构、SONAME 和动态符号。入口的 `NEEDED` 应保留 Kotlin 库和桥接库。脚本按区分大小写的符号名核对强导入，提供方来自上述四个库和它们直接依赖的系统库，不校验符号版本。通过后仍需编译 ArkTS、加载 HAP 并验证实际页面。出现加载错误时保留设备系统版本、ABI、HiLog 和同批次原生库。
+[原生库检查](verify-native.mjs)读取 `libentry.so`、`libkn.so`、`libskikobridge.so` 和 `libc++_shared.so` 的架构、SONAME 和动态符号。入口应直接依赖 Kotlin 库、桥接库和 `libjsvm.so`。脚本按区分大小写的符号名核对强导入，提供方来自上述四个库和它们直接依赖的系统库，不校验符号版本。出现加载错误时保留设备系统版本、ABI、HiLog 和同批次原生库。

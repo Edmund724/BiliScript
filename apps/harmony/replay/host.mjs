@@ -1,4 +1,3 @@
-// 只实现离线样本用到的宿主能力。所有数据按 JSVM 环境隔离。
 const tables = new Map();
 const holds = new Map();
 let locks = 0;
@@ -34,7 +33,6 @@ const storage = {
   touch(key, time) { table("cache").get(key).lastUsedAtMs = time; }
 };
 
-// 固定样本只有合法 UTF-8。把跨块码点的尾部长度交还给 worker 的 TextDecoder。
 function decode(bytes, _fatal, stream) {
   let end = bytes.length;
   if (stream && end) {

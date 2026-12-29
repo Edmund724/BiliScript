@@ -11,7 +11,7 @@
 | [chat](src/commonMain/kotlin/com/biliscript/mobile/chat/) | 消息列表、流式展示、思考过程、工具步骤、引用、输入栏、历史记录和模型入口 | Android 保留对话控制器与多模态操作，iOS 由视频和普通对话接入 |
 | [markdown](src/commonMain/kotlin/com/biliscript/mobile/markdown/)、[richmedia](src/commonMain/kotlin/com/biliscript/mobile/richmedia/)、[widgets](src/commonMain/kotlin/com/biliscript/mobile/widgets/) | Markdown、公式与图表的展示、选择、回退和互动卡片 | 渲染、剪贴板、导出和文件操作由宿主提供 |
 | [navigation](src/commonMain/kotlin/com/biliscript/mobile/navigation/)、[home](src/commonMain/kotlin/com/biliscript/mobile/home/)、[me](src/commonMain/kotlin/com/biliscript/mobile/me/)、[settings](src/commonMain/kotlin/com/biliscript/mobile/settings/) | 主标签、伴读、书架、个人中心、设置分栏与检索、模型表单 | 宿主提供可用设置、路由、账户与持久化 |
-| [materialMain](src/materialMain/kotlin/com/biliscript/mobile/theme/MaterialSlider.kt) | Material 3 滑块接线 | Android 和 iOS 工程。CPF 使用[适配的 SliderState](../../apps/harmony/src/commonMain/kotlin/com/biliscript/mobile/theme/MaterialSlider.kt) |
+| [materialMain](src/materialMain/kotlin/com/biliscript/mobile/theme/) | Material 3 滑块和只读分组行 | Android、iOS 和桌面预览。鸿蒙的 [CPF 适配](../../apps/harmony/src/commonMain/kotlin/com/biliscript/mobile/theme/)用静态轮廓裁切只读账号行，保留无点击语义 |
 | [richMediaMain](src/richMediaMain/kotlin/com/biliscript/mobile/richmedia/) | 原生 LaTeX 排版和富媒体内容解析 | Android 正式包、iOS 原生目标 |
 | [sampleMain](src/sampleMain/kotlin/com/biliscript/mobile/sample/) | 以 `ReaderWorkspace` 组合字幕轨、顶栏与伴读内容 | iOS 正式阅读和离线回放、鸿蒙样本。Android 在自己的导航中组合工作区 |
 
@@ -24,6 +24,6 @@
 ## 验收
 
 1. 按 [Android 仪器测试](../../apps/android/README.md#仪器测试)运行 `BilingualReaderTest` 并传入 `--arg readerScreenshots=1`。从[离线双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/)驱动正式阅读器，在 `apps/android/native/app/build/reports/reader-screenshots/` 查看结果。
-2. 按 [iOS 构建说明](../../apps/ios/README.md)运行 `desktopTest`。在 `apps/ios/build/reports/reader-screenshots/` 对照同名场景，检查四种配色、字号、分栏、检索命中和触控范围。JVM 预览与设备存在字体和像素密度差异。
+2. 按[共享桌面预览](../../apps/mobile-preview/README.md)运行 `desktopTest`。在 `apps/mobile-preview/build/reports/reader-screenshots/` 对照同名场景，检查四种配色、字号、分栏、检索命中和触控范围。JVM 预览与设备存在字体和像素密度差异。
 3. 在 Apple Silicon Mac 上运行 `bash apps/ios/verify-ios.sh`，检查 iPhone、iPad 两份 xcresult 和 Kotlin/Native 测试。另用真机验证签名、分享扩展和钥匙串访问组。
 4. [鸿蒙构建说明](../../apps/harmony/README.md)区分 Kotlin 编译、双架构链接、HAP 打包和设备加载。每个目标单独记录结果。

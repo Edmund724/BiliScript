@@ -58,7 +58,6 @@ Object.assign(globalThis, {
     const chunk = call.chunks[call.index++];
     if (call.cancel && call.index === 3) {
       check(current.events.length === 1, "missing-first-delta");
-      // 先等待 worker 取消 HTTP，再把已在途的下一块交回去。
       await new Promise(resolve => {
         call.closed = resolve;
         biliscriptCore.abortGeneration();

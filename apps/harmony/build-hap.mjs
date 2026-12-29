@@ -50,7 +50,6 @@ function check(hap) {
   using temp = mkdtempDisposableSync(join(tmpdir(), "biliscript-hap-"));
   execFileSync("jar", ["xf", hap, ...files], { cwd: temp.path });
   const { app } = JSON.parse(readFileSync(join(temp.path, "module.json"), "utf8"));
-  // HarmonyOS SDK 26 在 module.json 中将 5.0.5(17) 编码为 50005017。
   if (app.bundleName !== "com.biliscript.harmony.sample" || app.compileSdkType !== "HarmonyOS" ||
       !app.debug || app.minAPIVersion !== 50005017) {
     throw new Error("请核对离线样本的包名、HarmonyOS debug 模式和最低兼容版本 5.0.5(17)。");

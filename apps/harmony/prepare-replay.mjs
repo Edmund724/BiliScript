@@ -16,7 +16,6 @@ const program = host.outputFiles[0].text + "\n" + worker.text;
 const batch = createHash("sha256").update(program).digest("hex").slice(0, 16);
 const source = `globalThis.__replayBatch = "${batch}";\n` + program;
 
-// 打包前只检查离线脚本及业务结果。JSVM 的实际字节传递和生命周期由设备验收。
 const script = new Script(source);
 function start(kind, round) {
   const context = createContext({

@@ -24,10 +24,13 @@ export const EXCLUDED_PREFIXES = [
   "apps/harmony/arkui/entry/oh_modules/",
   "apps/ios/build/",
   "apps/ios/sample/",
+  "apps/mobile-preview/build/",
+  "apps/mobile-preview/sample/",
   "eval/out/"
 ];
 
 export const EXCLUDED_FILES = new Set([
+  "apps/harmony/arkui/entry/src/main/resources/rawfile/replay.js",
   "eval/run.mjs",
   "eval/sweep.mjs"
 ]);
