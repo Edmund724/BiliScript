@@ -3,6 +3,7 @@ package com.biliscript.reader
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.settings.VideoOpenMode
 import java.io.IOException
@@ -169,5 +170,48 @@ class VideoSwitchTest {
         assertTrue(reader.page.scope.isActive)
         assertTrue(reader.chat.busy)
         onNodeWithText("停止并切换").assertDoesNotExist()
+    }
+
+    @Test fun generatingWithoutAssignedOperationDoesNotOpenConfirmationDialog() {
+        DesktopSession { yield() }.use { host ->
+            val clip = runBlocking { host.reader.open() }
+            val target = clip.copy(clipKey = "other")
+            runDesktopComposeUiTest(width = 430, height = 900) {
+                val switch = VideoSwitch()
+                lateinit var page: ReaderSessionState
+                lateinit var chat: ChatState
+                var opened: Video? = null
+                var checkedDuringStart = false
+                setContent {
+                    val scope = rememberCoroutineScope()
+                    val probeReader = remember(host) {
+                        object : Reader by host.reader {
+                            override suspend fun summarize(
+                                track: Transcript, forceRefresh: Boolean, deep: Boolean, emit: (OverviewFrame) -> Unit
+                            ): Overview? {
+                                assertTrue(chat.generating)
+                                assertNull(page.activeSessionTask())
+                                checkedDuringStart = true
+                                switch.open(page, VideoOpenMode.READER, { true }, { target }) { opened = it }
+                                return null
+                            }
+                        }
+                    }
+                    page = remember {
+                        ReaderSessionState(clip, null, scope + SupervisorJob(scope.coroutineContext.job))
+                    }
+                    chat = remember(page) {
+                        ChatState(probeReader, page.scope, clip.tracks.first(), null, System::currentTimeMillis).also {
+                            page.chats[it.track.code] = it
+                        }
+                    }
+                    SampleTheme { switch.Dialog() }
+                }
+                runOnIdle { chat.summarize() }
+                waitUntil(timeoutMillis = 15_000) { checkedDuringStart && opened === target && !chat.generating }
+                assertFalse(switch.confirming)
+                onNodeWithText("停止并切换").assertDoesNotExist()
+            }
+        }
     }
 }

@@ -24,41 +24,56 @@ internal fun formatNoSubtitleReason(reason: String?): String = when (reason?.tri
 
 @Immutable
 internal class SubtitleAccess(
-    private val noSubtitleReason: String?,
-    private val subtitleFetchState: String?,
-    private val hasCues: Boolean,
-    private val asrEligible: Boolean,
-    val loggedIn: Boolean,
-    private val loading: Boolean,
-    transcribing: Boolean
+    private val availability: SubtitleAvailability
 ) {
-    private val upowerExclusive = noSubtitleReason?.trim() == "upower-exclusive"
-    private val previewOnly = noSubtitleReason == "bili-preview-only"
-    private val fetchFailed = subtitleFetchState == "error" && !hasCues
-    val loginRequired = noSubtitleReason?.trim() == "bili-login-required" || subtitleFetchState == "bili-login-required"
-    val showLoginAction = loginRequired && !loading && !transcribing
-    val offerRecognition = asrEligible && !transcribing && !loading && !fetchFailed && !hasCues
-    val retryFetch = fetchFailed && !loading && !(loginRequired && loggedIn)
+    constructor(
+        noSubtitleReason: String?,
+        subtitleFetchState: String?,
+        hasCues: Boolean,
+        asrEligible: Boolean,
+        loggedIn: Boolean,
+        loading: Boolean,
+        transcribing: Boolean
+    ) : this(
+        SubtitleAvailability(
+            noSubtitleReason = noSubtitleReason,
+            subtitleFetchState = subtitleFetchState,
+            hasCues = hasCues,
+            asrEligible = asrEligible,
+            loggedIn = loggedIn,
+            loading = loading,
+            transcribing = transcribing
+        )
+    )
+
+    val loggedIn: Boolean get() = availability.loggedIn
+    private val upowerExclusive = availability.noSubtitleReason?.trim() == "upower-exclusive"
+    private val previewOnly = availability.noSubtitleReason == "bili-preview-only"
+    private val fetchFailed = availability.fetchFailed
+    val loginRequired = availability.loginRequired
+    val showLoginAction = availability.showLoginAction
+    val offerRecognition = availability.offerRecognition
+    val retryFetch = availability.retryFetch
 
     fun status(searchStatus: String?, trackCount: Int): Pair<String, BiliStatusTone>? = when {
-        loading -> "正在获取字幕" to BiliStatusTone.ACCENT
-        upowerExclusive || previewOnly -> formatNoSubtitleReason(noSubtitleReason) to BiliStatusTone.WARN
+        availability.loading -> "正在获取字幕" to BiliStatusTone.ACCENT
+        upowerExclusive || previewOnly -> formatNoSubtitleReason(availability.noSubtitleReason) to BiliStatusTone.WARN
         fetchFailed -> "字幕加载失败" to BiliStatusTone.WARN
-        loginRequired && (asrEligible || loggedIn) -> "可重新获取 B 站字幕" to BiliStatusTone.NEUTRAL
+        loginRequired && (availability.asrEligible || loggedIn) -> "可重新获取 B 站字幕" to BiliStatusTone.NEUTRAL
         loginRequired -> formatNoSubtitleReason("bili-login-required") to BiliStatusTone.WARN
-        hasCues && searchStatus != null -> searchStatus to BiliStatusTone.NEUTRAL
-        hasCues -> null
-        subtitleFetchState != "empty" && trackCount > 0 -> "检测到 $trackCount 条字幕轨" to BiliStatusTone.ACCENT
-        else -> formatNoSubtitleReason(noSubtitleReason) to BiliStatusTone.NEUTRAL
+        availability.hasCues && searchStatus != null -> searchStatus to BiliStatusTone.NEUTRAL
+        availability.hasCues -> null
+        availability.subtitleFetchState != "empty" && trackCount > 0 -> "检测到 $trackCount 条字幕轨" to BiliStatusTone.ACCENT
+        else -> formatNoSubtitleReason(availability.noSubtitleReason) to BiliStatusTone.NEUTRAL
     }
 
     val emptyMessage = when {
-        loading -> "正在加载字幕内容..."
-        transcribing -> "正在解析音频并等待首个转写片段..."
+        availability.loading -> "正在加载字幕内容..."
+        availability.transcribing -> "正在解析音频并等待首个转写片段..."
         upowerExclusive -> "该视频为充电专属内容，请在 B 站确认观看权限后重试。"
         previewOnly -> "试看内容无法转写，请在 B 站取得完整播放权限后重试。"
         fetchFailed -> "字幕请求失败，请检查网络连接后重试。"
-        asrEligible -> "未找到公开字幕。转写会将音频发送给所选平台，可能产生费用。"
+        availability.asrEligible -> "未找到公开字幕。转写会将音频发送给所选平台，可能产生费用。"
         loginRequired && loggedIn -> "请重新获取当前视频的字幕。"
         loginRequired -> "请登录 B 站后重新获取该视频的字幕。"
         else -> "该视频暂未提供字幕内容。"

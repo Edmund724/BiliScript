@@ -13,7 +13,6 @@ import com.biliscript.mobile.reader.OverviewChapter
 import com.biliscript.mobile.reader.OverviewContent
 import com.biliscript.mobile.reader.ReaderCue
 import com.biliscript.mobile.reader.ReadingSubtitleUnavailable
-import com.biliscript.mobile.reader.SubtitleAccess
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.*
@@ -99,12 +98,7 @@ internal class SubtitleUnavailable(
     asrEligible: Boolean = false,
     reason: String? = null,
     fetchState: String? = null
-) : ReadingSubtitleUnavailable(message, asrEligible, reason, fetchState) {
-    fun access(loggedIn: Boolean) = SubtitleAccess(
-        noSubtitleReason = reason, subtitleFetchState = fetchState, hasCues = false,
-        asrEligible = asrEligible, loggedIn = loggedIn, loading = false, transcribing = false
-    )
-}
+) : ReadingSubtitleUnavailable(message, asrEligible, reason, fetchState)
 
 internal fun List<Cue>.matching(query: String): List<IndexedValue<Cue>> {
     val term = query.trim()

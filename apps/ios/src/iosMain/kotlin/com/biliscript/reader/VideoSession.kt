@@ -1,7 +1,6 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.reader.ActiveSessionTask
-import com.biliscript.mobile.reader.ReaderDestination
 import com.biliscript.mobile.reader.ReadingClip
 import com.biliscript.mobile.reader.ReadingFlow
 import com.biliscript.mobile.reader.ReadingFlowHost
@@ -146,7 +145,6 @@ private class VideoClip(val video: Video) : ReadingClip {
 
 private fun ReaderVisit.toVisitRequest() = ReadingVisitRequest(
     track = track,
-    openConversation = destination == ReaderDestination.CHAT,
     payload = this
 )
 
@@ -245,19 +243,7 @@ internal class VideoFlow(
     val transcriptionDestination: VideoOpenMode? get() = state.transcriptionDestination
 
     val subtitleAccess: SubtitleAccess?
-        get() {
-            if (state.loading) return null
-            val availability = shared.subtitleAvailability(loggedIn = account?.videoSession() != null) ?: return null
-            return SubtitleAccess(
-                noSubtitleReason = availability.noSubtitleReason,
-                subtitleFetchState = availability.subtitleFetchState,
-                hasCues = availability.hasCues,
-                asrEligible = availability.asrEligible,
-                loggedIn = availability.loggedIn,
-                loading = availability.loading,
-                transcribing = availability.transcribing
-            )
-        }
+        get() = state.subtitleAvailability(loggedIn = account?.videoSession() != null)?.let(::SubtitleAccess)
     val canTranscribe: Boolean get() = subtitleAccess?.offerRecognition == true
 
     private fun VideoSession.reloadServices() {

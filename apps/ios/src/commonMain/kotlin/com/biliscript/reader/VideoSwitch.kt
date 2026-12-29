@@ -18,15 +18,14 @@ private val ChatState.operation: Job? get() = when {
 
 internal fun ReaderSessionState.activeSessionTask(): ActiveSessionTask? {
     val chat = chats.values.firstOrNull { it.generating } ?: return null
-    val task = chat.operation
+    val task = chat.operation ?: return null
     return object : ActiveSessionTask {
-        override val identity: Any = task ?: Any()
+        override val identity: Any = task
         override fun stop() {
-            if (task == null) return
             if (chat.translation.running) chat.translation.stop() else chat.stop()
         }
         override suspend fun join() {
-            task?.join()
+            task.join()
         }
     }
 }

@@ -85,11 +85,14 @@ internal class TrackPositionTracker(
     private val author: String,
     private val url: String,
     private val coverUrl: String,
-    requestedTrack: String? = null
+    requestedTrack: String? = null,
+    private val onPositionChanged: (trackCode: String, cueIndex: Int) -> Unit = { _, _ -> }
 ) {
     private val positions: MutableMap<String, Double> = parsePositions(recordVisit()).toMutableMap()
     val opensConversation: Boolean = requestedTrack != null
     val preferredTrack: String? = requestedTrack ?: positions.keys.firstOrNull()
+    var currentTrack: String? = null
+        private set
 
     fun recordVisit(): String? = archive?.visit(clipKey, title, author, url, coverUrl)
 
@@ -102,18 +105,20 @@ internal class TrackPositionTracker(
     }
 
     fun activate(trackCode: String, cueStarts: List<Double>) {
+        currentTrack = trackCode
         // 切轨只更新最近使用顺序，缺段时保留原始进度。
-        val time = positions[trackCode] ?: cueStarts.firstOrNull() ?: return
-        archive?.select(clipKey, trackCode, time)
+        val time = positions[trackCode] ?: cueStarts.firstOrNull()
+        if (time != null) archive?.select(clipKey, trackCode, time)
+        onPositionChanged(trackCode, selectedIndex(trackCode, cueStarts))
     }
 
     fun select(trackCode: String, cueStarts: List<Double>, index: Int) {
         val time = cueStarts.getOrNull(index) ?: return
+        currentTrack = trackCode
         positions[trackCode] = time
         archive?.select(clipKey, trackCode, time)
+        onPositionChanged(trackCode, index)
     }
-
-    fun snapshotPositions(): Map<String, Double> = positions.toMap()
 
     companion object {
         internal fun parsePositions(data: String?): Map<String, Double> {
@@ -270,17 +275,6 @@ internal class LinkedTranscriptionCoordinator {
             running.result.complete(data)
         }
     }
-
-    suspend fun runOrJoin(
-        key: String,
-        stop: Deferred<*>,
-        onCancel: () -> Unit,
-        onRefresh: () -> Unit = {},
-        execute: suspend () -> String?
-    ): String? = when (val turn = awaitTurn(key, stop)) {
-        is Turn.Resolved -> turn.data
-        Turn.Ready -> runActive(key, onCancel, onRefresh, execute)
-    }
 }
 
 internal interface ReadingClip {
@@ -327,7 +321,6 @@ internal interface ReadingFlowHost {
 
 internal data class ReadingVisitRequest(
     val track: String? = null,
-    val openConversation: Boolean = false,
     val payload: Any? = null
 )
 
@@ -353,6 +346,16 @@ internal data class ReadingFlowState(
     val transcriptionDestination: VideoOpenMode? get() = if (progress != null) pending?.destination else null
     val confirmingSwitch: Boolean get() = switchPrompt != null
     val switchConfirmationMessage: String? get() = switchPrompt?.message
+
+    fun subtitleAvailability(loggedIn: Boolean): SubtitleAvailability? {
+        if (loading) return null
+        val pendingCause = pending?.cause ?: return null
+        return pendingCause.availability(
+            loggedIn = loggedIn,
+            loading = false,
+            transcribing = progress != null
+        )
+    }
 }
 
 internal class ReadingFlow(
@@ -378,23 +381,13 @@ internal class ReadingFlow(
     private var requestedVisit: ReadingVisitRequest? = null
     private var request: Job? = null
 
-    val currentTracker: TrackPositionTracker? get() = tracker
-
     private fun updateState(transform: (ReadingFlowState) -> ReadingFlowState) {
         val next = _state.updateAndGet(transform)
         onStateChanged(next)
     }
 
-    fun subtitleAvailability(loggedIn: Boolean = host.currentPermit(_state.value.session?.link) != null): SubtitleAvailability? {
-        val current = _state.value
-        if (current.loading) return null
-        val pending = current.pending ?: return null
-        return pending.cause.availability(
-            loggedIn = loggedIn,
-            loading = false,
-            transcribing = current.progress != null
-        )
-    }
+    fun subtitleAvailability(loggedIn: Boolean = host.currentPermit(_state.value.session?.link) != null): SubtitleAvailability? =
+        _state.value.subtitleAvailability(loggedIn)
 
     val canTranscribe: Boolean get() = subtitleAvailability()?.offerRecognition == true
 
@@ -528,7 +521,7 @@ internal class ReadingFlow(
         val destination = currentState.pending?.destination ?: return null
         if (!canTranscribe || currentState.loading || host.archive == null) return null
         updateState { it.copy(loading = true, progress = initialProgress, error = null) }
-        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             val operation = coroutineContext.job
             var outcome = TranscriptionOutcome.CANCELLED
             try {
@@ -568,7 +561,8 @@ internal class ReadingFlow(
                 onFinished(current, destination, outcome)
             }
         }
-        if (job.isActive) request = job
+        request = job
+        job.start()
         return job
     }
 
@@ -649,8 +643,6 @@ internal class ReadingFlow(
         val track = clip.tracks.firstOrNull { it.code == trackCode } ?: return
         val activeTracker = tracker ?: return
         activeTracker.activate(track.code, track.cueStarts)
-        val restored = activeTracker.selectedIndex(track.code, track.cueStarts)
-        updateState { it.copy(activeTrack = track.code, selectedCueIndex = restored) }
     }
 
     fun selectCue(index: Int) {
@@ -660,14 +652,11 @@ internal class ReadingFlow(
         val track = clip.tracks.firstOrNull { it.code == trackCode } ?: return
         if (index !in track.cueStarts.indices) return
         tracker?.select(track.code, track.cueStarts, index)
-        updateState { it.copy(selectedCueIndex = index) }
     }
 
     fun confirmSwitch() = switch.confirm()
 
     fun dismissSwitch() = switch.dismiss()
-
-    fun presentReady(destination: VideoOpenMode, clip: ReadingClip): Boolean = present(destination, clip)
 
     private fun present(destination: VideoOpenMode, clip: ReadingClip): Boolean {
         return when (destination) {
@@ -709,6 +698,7 @@ internal class ReadingFlow(
         clip: ReadingClip,
         visit: ReadingVisitRequest?
     ): Pair<String?, Int> {
+        val current = _state.value
         val existing = tracker?.takeIf { session.entered && it.clipKey == clip.clipKey }
         val activeTracker = if (existing != null) {
             existing.recordVisit()
@@ -722,7 +712,19 @@ internal class ReadingFlow(
                 author = clip.author,
                 url = clip.url,
                 coverUrl = clip.coverUrl,
-                requestedTrack = visit?.track
+                requestedTrack = visit?.track,
+                onPositionChanged = { trackCode, cueIndex ->
+                    updateState { state ->
+                        if (state.session === session &&
+                            state.activeClip?.clipKey == clip.clipKey &&
+                            (state.activeTrack != trackCode || state.selectedCueIndex != cueIndex)
+                        ) {
+                            state.copy(activeTrack = trackCode, selectedCueIndex = cueIndex)
+                        } else {
+                            state
+                        }
+                    }
+                }
             ).also { tracker = it }
             if (archive != null) {
                 session.transcriptionData?.let { data -> archive.cacheTranscription(clip.clipKey, data) }
@@ -730,7 +732,11 @@ internal class ReadingFlow(
             created
         }
         session.enter(clip, activeTracker, visit)
-        val preferred = visit?.track ?: activeTracker.preferredTrack
+        val preferred = if (existing != null) {
+            visit?.track ?: current.activeTrack ?: activeTracker.currentTrack ?: activeTracker.preferredTrack
+        } else {
+            visit?.track ?: activeTracker.preferredTrack
+        }
         val selectedTrack = clip.tracks.firstOrNull { it.code == preferred } ?: clip.tracks.firstOrNull()
         val cueIndex = selectedTrack?.let { activeTracker.selectedIndex(it.code, it.cueStarts) } ?: 0
         return selectedTrack?.code to cueIndex
@@ -746,10 +752,6 @@ internal class ReadingFlow(
 
     fun setDeleting(deleting: Boolean) {
         updateState { it.copy(deleting = deleting) }
-    }
-
-    fun setProgress(progress: String?) {
-        updateState { it.copy(progress = progress) }
     }
 
     fun setError(error: String?) {
