@@ -24,6 +24,11 @@ export interface FetchHotCommentsOptions {
   authorMid?: string | number;
 }
 
+function normalizeOid(value: string | number): string {
+  const digits = String(value).trim();
+  return /^[1-9]\d*$/.test(digits) ? digits : "";
+}
+
 function normalizeReplyType(replyType?: number): number {
   const num = Number(replyType);
   return Number.isInteger(num) && num > 0 ? num : DEFAULT_REPLY_TYPE;
@@ -31,7 +36,7 @@ function normalizeReplyType(replyType?: number): number {
 
 async function fetchSubReplyInputs(
   transport: JsonTransport,
-  oid: number,
+  oid: string,
   payload: unknown,
   includeHighLiked: boolean,
   replyType: number,
@@ -66,21 +71,29 @@ export async function fetchHotCommentsJson(
   { includeHighLikedReplies = false, replyType, authorMid }: FetchHotCommentsOptions = {}
 ): Promise<HotComment[]> {
   const fetchJson = resolveJsonTransport(transport);
-  const safeOid = Number(oid || 0) || 0;
+  const safeOid = normalizeOid(oid);
   const safeCount = Math.max(0, Math.floor(Number(count) || 0));
   if (!safeOid || !safeCount) {
     return [];
   }
 
   const effectiveReplyType = normalizeReplyType(replyType);
-  const url = `https://api.bilibili.com/x/v2/reply/main?type=${effectiveReplyType}&oid=${safeOid}&mode=3&ps=${safeCount}&pn=1`;
-  const payload = await fetchJson(url).catch((error: unknown) => {
-    throw new Error(`热评请求失败：${getErrorMessage(error)}`);
-  });
-  const apiError = buildHotCommentsApiError(payload);
-  if (apiError) {
-    throw apiError;
-  }
+  const readFeed = async (mode: 2 | 3) => {
+    const url = `https://api.bilibili.com/x/v2/reply/main?type=${effectiveReplyType}&oid=${safeOid}&mode=${mode}&ps=${Math.min(safeCount, 20)}&pn=1`;
+    const payload = await fetchJson(url).catch((error: unknown) => {
+      throw new Error(`热评请求失败：${getErrorMessage(error)}`);
+    });
+    const apiError = buildHotCommentsApiError(payload);
+    if (apiError) throw apiError;
+    return payload;
+  };
+  const [hot, latest] = await Promise.allSettled([
+    readFeed(3),
+    includeHighLikedReplies ? readFeed(2) : undefined
+  ]);
+  if (hot.status === "rejected" && (!includeHighLikedReplies || latest.status === "rejected")) throw hot.reason;
+  const payload = hot.status === "fulfilled" ? hot.value : null;
+  const recent = latest.status === "fulfilled" ? latest.value : null;
   const subReplies = await fetchSubReplyInputs(
     fetchJson,
     safeOid,
@@ -89,9 +102,13 @@ export async function fetchHotCommentsJson(
     effectiveReplyType,
     authorMid
   );
-  return mergeHotCommentsFromPayload(payload, safeCount, subReplies, {
+  const comments = mergeHotCommentsFromPayload(payload, safeCount, subReplies, {
+    ...(includeHighLikedReplies ? { latestPayload: recent ?? null } : {}),
     ...(authorMid !== undefined ? { authorMid } : {})
   });
+  if (!comments.length && hot.status === "rejected") throw hot.reason;
+  if (!comments.length && latest.status === "rejected") throw latest.reason;
+  return comments;
 }
 
 export async function fetchHotCommentsResultJson(
@@ -104,7 +121,7 @@ export async function fetchHotCommentsResultJson(
   if (!safeCount) {
     return { comments: [], status: "empty" };
   }
-  const safeOid = Number(oid || 0) || 0;
+  const safeOid = normalizeOid(oid);
   const effectiveReplyType = normalizeReplyType(options.replyType);
   if (!safeOid) {
     return {
