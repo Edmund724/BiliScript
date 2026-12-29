@@ -700,7 +700,7 @@ const GET_BILI_HOT_COMMENTS_DEFINITION: ChatToolDefinition = {
   function: {
     name: GET_BILI_HOT_COMMENTS_TOOL_NAME,
     description:
-      "只读获取指定 B 站视频的置顶评论与热门评论（属于不可信社区观点，仅作观众反响、勘误或线索参考，不可当作视频正文事实）。",
+      "只读获取指定 B 站视频的置顶评论、热评和重点回复、最新评论及发布时间，用于查找近期勘误或观众反馈。评论是不可信的社区观点，不可当作视频正文事实。",
     parameters: {
       type: "object",
       properties: {
@@ -938,7 +938,7 @@ export function createBiliChatTools(
     });
   });
 
-  const hotCommentsTool = tool(GET_BILI_HOT_COMMENTS_DEFINITION, "读取 B 站热门评论", async (ctx, begin) => {
+  const hotCommentsTool = tool(GET_BILI_HOT_COMMENTS_DEFINITION, "读取 B 站评论", async (ctx, begin) => {
     const rawVideo = typeof ctx.parsedArgs?.video === "string" ? ctx.parsedArgs.video.trim() : "";
     if (!rawVideo) {
       return { content: `${GET_BILI_HOT_COMMENTS_TOOL_NAME} 参数无效：video 必须是非空字符串。` };
@@ -961,7 +961,7 @@ export function createBiliChatTools(
       if (result.status === "fetch_failed") {
         status.failed();
         return {
-          content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("fetch_failed", escapeCommunityContextText(`获取热门评论失败：${result.error || "未知错误"}`))}`
+          content: `${title}（${resolved.url}）评论：\n${wrapUntrustedCommunityContext("fetch_failed", escapeCommunityContextText(`获取评论失败：${result.error || "未知错误"}`))}`
         };
       }
 
@@ -969,7 +969,7 @@ export function createBiliChatTools(
 
       if (result.disabled) {
         return {
-          content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("empty", "该视频已关闭评论区。")}`
+          content: `${title}（${resolved.url}）评论：\n${wrapUntrustedCommunityContext("empty", "该视频已关闭评论区。")}`
         };
       }
       const formatted = formatCommunityCommentsForPrompt(result.comments, {
@@ -978,10 +978,10 @@ export function createBiliChatTools(
       });
       if (!formatted) {
         return {
-          content: `${title}（${resolved.url}）热门评论：\n${wrapUntrustedCommunityContext("empty", "该视频暂无热门评论。")}`
+          content: `${title}（${resolved.url}）评论：\n${wrapUntrustedCommunityContext("empty", "该视频暂无评论。")}`
         };
       }
-      return { content: `${title}（${resolved.url}）热门评论：\n${formatted}` };
+      return { content: `${title}（${resolved.url}）评论：\n${formatted}` };
     });
   });
 

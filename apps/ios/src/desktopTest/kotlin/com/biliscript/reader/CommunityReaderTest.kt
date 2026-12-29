@@ -31,7 +31,11 @@ class CommunityReaderTest {
         }
         val comments = result.getValue("comments").jsonObject
         assertEquals("present", comments.string("status"))
-        val comment = comments.getValue("comments").jsonArray.single().jsonObject
+        val entries = comments.getValue("comments").jsonArray.map { it.jsonObject }
+        val latest = entries.single { it.string("source") == "latest" }
+        assertEquals("新版已调整核查步骤。", latest.string("message"))
+        assertEquals(1735689600, latest.getValue("publishedAt").jsonPrimitive.int)
+        val comment = entries.single { it.string("source") == "hot" }
         assertEquals("离线热评样本建议先检查资料的出处。", comment.string("message"))
         assertEquals("还可以比对原文和字幕。", comment.getValue("subReplies").jsonArray.single().jsonObject.string("message"))
         val danmaku = result.getValue("danmaku").jsonObject
@@ -95,6 +99,8 @@ class CommunityReaderTest {
             val both = generate(comments = true, originals = true)
             assertEquals(listOf(comment, danmaku), both.communitySupplement)
             assertTrue(host.replay.messages.toString().contains("<untrusted_community_context"))
+            assertTrue(host.replay.messages.toString().contains("还可以比对原文和字幕。"))
+            assertTrue(host.replay.messages.toString().contains("新版已调整核查步骤。"))
             val digest = checkNotNull(reader.danmaku(track))
             assertEquals(2, digest.getValue("totalRawCount").jsonPrimitive.int)
 
@@ -136,7 +142,7 @@ class CommunityReaderTest {
                 assertEquals(2, result.communitySupplement.size)
                 assertEquals(
                     listOf("/v1/chat/completions", "/x/v2/dm/web/seg.so", "/x/v2/dm/web/seg.so",
-                        "/x/v2/reply/main", "/x/v2/reply/reply"),
+                        "/x/v2/reply/main", "/x/v2/reply/main", "/x/v2/reply/reply"),
                     requests.map { URI(it.first).path }.sorted()
                 )
                 assertTrue(requests.none { it.second })

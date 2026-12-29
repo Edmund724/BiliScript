@@ -22,6 +22,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +48,7 @@ import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.LocalVisualPreferences
 import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.tabularNumberStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 
 private const val SUMMARY_LINES = 3
@@ -64,6 +67,22 @@ internal fun isAiConfigMissingError(error: String?): Boolean {
 }
 
 @Composable
+internal fun rememberOfficialSummary(clipKey: String?, load: suspend () -> OfficialSummary?): OfficialSummary? {
+    if (clipKey.isNullOrBlank()) return null
+    return key(clipKey) {
+        produceState<OfficialSummary?>(null) {
+            value = try {
+                load()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }.value
+    }
+}
+
+@Composable
 internal fun OverviewPanel(
     overview: OverviewContent?,
     activeOverviewTask: ActiveTaskItem?,
@@ -79,6 +98,7 @@ internal fun OverviewPanel(
     onJumpToChapter: ((OverviewChapter) -> Unit)? = null,
     videoDurationSec: Double = 0.0,
     sourceChapters: List<OverviewChapter> = emptyList(),
+    officialSummary: OfficialSummary? = null,
     waitingForChat: Boolean = false,
     activeSubtitleTask: ActiveTaskItem? = null,
     chainingAsrForOverview: Boolean = false,
@@ -122,6 +142,7 @@ internal fun OverviewPanel(
     val missingAiConfig = !aiProviderConfigured || isAiConfigMissingError(errorMessage)
     val resize = if (LocalVisualPreferences.current.reducedMotion) Modifier else Modifier.animateContentSize(tween(200))
     val canGenerate = hasSubtitles || asrEligible
+    val jumpToChapter = onJumpToChapter ?: { chapter: OverviewChapter -> onJumpToBilibili(chapter.timeSec) }
     val typography = MaterialTheme.typography
     val chapterStyle = typography.bodyMedium.copy(lineHeight = typography.bodyLarge.lineHeight)
     val summaryHeight = with(LocalDensity.current) { typography.bodyLarge.lineHeight.toDp() * SUMMARY_LINES }
@@ -145,7 +166,7 @@ internal fun OverviewPanel(
             }
 
             if (missingAiConfig) {
-                val empty = overview == null && sourceChapters.isEmpty()
+                val empty = overview == null && sourceChapters.isEmpty() && officialSummary == null
                 AiSetupPrompt(
                     onOpenSettings = onOpenAiSettings,
                     modifier = (if (empty) emptyModifier else Modifier).testTag("reader_overview_missing_ai_config"),
@@ -166,8 +187,8 @@ internal fun OverviewPanel(
                 val description = when {
                     !hasSubtitles && asrEligible -> "没有可用字幕。转写会将音频发送给所选平台，可能产生费用。"
                     !hasSubtitles -> "暂时无法获取字幕，请在「字幕」页查看原因。"
-                    summaryIncludeComments && summaryIncludeDanmaku -> "概览将参考字幕、热门评论和弹幕。"
-                    summaryIncludeComments -> "概览将参考字幕和热门评论。"
+                    summaryIncludeComments && summaryIncludeDanmaku -> "概览将参考字幕、评论和弹幕。"
+                    summaryIncludeComments -> "概览将参考字幕和评论。"
                     summaryIncludeDanmaku -> "概览将参考字幕和弹幕。"
                     else -> null
                 }
@@ -205,6 +226,12 @@ internal fun OverviewPanel(
             }
         }
         if (chapters.isNotEmpty()) {
+            if (overview == null && !isBusy) {
+                when (chapters.first().source) {
+                    "description" -> BiliSectionHeader(title = "简介时间轴")
+                    "native" -> BiliSectionHeader(title = "B 站章节")
+                }
+            }
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("reader_overview_chapters_section"),
                 verticalArrangement = Arrangement.spacedBy(
@@ -222,9 +249,7 @@ internal fun OverviewPanel(
                         ) {
                             OverviewTime(
                                 chapter.timeSec,
-                                onJump = { seconds ->
-                                    if (onJumpToChapter == null) onJumpToBilibili(seconds) else onJumpToChapter(chapter)
-                                },
+                                onJump = { jumpToChapter(chapter) },
                                 modifier = Modifier.testTag("reader_overview_chapter_jump_$index")
                             )
                             Text(
@@ -255,7 +280,33 @@ internal fun OverviewPanel(
                 }
             }
         }
-        if (overview == null) return@Column
+        if (overview == null) {
+            if (!isBusy && officialSummary != null) {
+                BiliSectionHeader(title = "B 站 AI 总结")
+                if (officialSummary.summary.isNotBlank()) {
+                    Text(officialSummary.summary, style = typography.bodyMedium, color = colors.textPrimary)
+                }
+                officialSummary.chapters.forEachIndexed { index, chapter ->
+                    Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                        ) {
+                            OverviewTime(
+                                chapter.timeSec,
+                                onJump = { jumpToChapter(chapter) },
+                                modifier = Modifier.testTag("reader_official_chapter_jump_$index")
+                            )
+                            Text(chapter.title, style = BiliScriptTheme.typography.strongTitle, color = colors.textPrimary)
+                        }
+                        if (chapter.summary.isNotBlank()) {
+                            Text(chapter.summary, style = chapterStyle, color = colors.textSecondary)
+                        }
+                    }
+                }
+            }
+            return@Column
+        }
         if (overview.communitySupplement.isNotEmpty()) {
             BiliSectionHeader(
                 title = "社区补充",

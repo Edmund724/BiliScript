@@ -20,12 +20,34 @@ function check(pass, message) {
   if (!pass) throw new Error(message);
 }
 
-function videoResponse(path) {
+function videoResponse({ pathname: path, searchParams }) {
   if (path === "/x/web-interface/view") {
     return { code: 0, data: {
-      aid, bvid, title: "AI 与幻觉的讨论", owner: { name: "BiliScript" },
+      aid, bvid, title: "AI 与幻觉的讨论", owner: { name: "BiliScript", mid: 42 },
       pages: [{ cid, page: 1, part: "双语样本", duration }]
     } };
+  }
+  if (path === "/x/web-interface/nav") {
+    return { code: 0, data: { wbi_img: {
+      img_url: "https://i0.hdslb.com/bfs/wbi/0123456789abcdef0123456789abcdef.png",
+      sub_url: "https://i0.hdslb.com/bfs/wbi/fedcba9876543210fedcba9876543210.png"
+    } } };
+  }
+  if (path === "/x/web-interface/view/conclusion/get" && searchParams.get("w_rid") && searchParams.get("up_mid") === "42") {
+    return { code: 0, data: { code: 0, model_result: {
+      result_type: 2, summary: "核实信息来源。",
+      outline: [{ title: "原始资料", timestamp: 13, part_outline: [{ timestamp: 14, content: "核对原文" }] }]
+    } } };
+  }
+  if (path === "/x/v2/reply/main") {
+    const latest = searchParams.get("mode") === "2";
+    return { code: 0, data: { replies: [latest
+      ? { rpid: 2, ctime: 1735689600, content: { message: "近期勘误" } }
+      : { rpid: 1, like: 28, content: { message: "查看原始资料" } }
+    ] } };
+  }
+  if (path === "/x/v2/reply/reply") {
+    return { code: 0, data: { replies: [{ mid: 42, ctime: 1735603200, content: { message: "作者回复" } }] } };
   }
   if (path.startsWith("/x/player/")) return bundle;
   if (path === "/x/tag/archive/tags") return { code: 0, data: [] };
@@ -49,7 +71,7 @@ Object.assign(globalThis, {
     const { url } = JSON.parse(raw);
     const model = url === request.endpoint;
     if (model) opened++;
-    const chunks = model ? stream(body, opened) : [new TextEncoder().encode(JSON.stringify(videoResponse(new URL(url).pathname)))];
+    const chunks = model ? stream(body, opened) : [new TextEncoder().encode(JSON.stringify(videoResponse(new URL(url))))];
     calls.set(id, { chunks, index: 0, cancel: model && opened === 1 });
     return JSON.stringify({ url, status: 200, headers: { "content-type": model ? "text/event-stream" : "application/json" } });
   },
@@ -86,6 +108,11 @@ async function openVideo() {
   const session = await reader.prepareOpen("https://www.bilibili.com/video/" + bvid);
   reader.finishOpen(session.clipKey);
   check(session.clip.selectedSubtitleLang === "ai-" + request.track, "subtitle-track");
+  const summary = await reader.loadOfficialSummary(session.clipKey);
+  check(summary?.summary === "核实信息来源。" && summary.chapters[0]?.from === 13 && opened === 0, "official-summary");
+  const { comments } = await biliscriptCore.loadCommunity(session.clip);
+  check(comments.comments.some(c => c.source === "latest" && c.publishedAt === 1735689600), "latest-comment");
+  check(comments.comments.some(c => c.source === "hot" && c.subReplies?.[0]?.isAuthor), "hot-reply");
   const zh = session.clip.subtitleBody;
   const english = bundle.data.subtitle.subtitles.find(track => track.lan === "ai-en");
   const en = await reader.loadSubtitles(session.clipKey, english.id_str);

@@ -21,7 +21,9 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.toJson
+import com.biliscript.mobile.core.decodeOfficialSummary
 import com.biliscript.mobile.reader.HighlightItem
+import com.biliscript.mobile.reader.OfficialSummary
 import com.biliscript.android.model.HistoryItem
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.OverviewAnalysisModel
@@ -399,6 +401,10 @@ internal class ReaderStore(
         val raw = host.dispatch("loadCommunity", JSONArray().put(clipKey)).trim()
         if (raw.isEmpty() || raw == "null") JSONObject() else JSONObject(raw)
     }
+
+    suspend fun loadOfficialSummary(clipKey: String): OfficialSummary? = safeCall {
+        decodeOfficialSummary(host.dispatch("loadOfficialSummary", JSONArray().put(clipKey)))
+    }.getOrNull()
 
     suspend fun loadOverview(clipKey: String): Result<OverviewAnalysisModel?> = safeCall {
         val raw = host.dispatch("loadOverview", JSONArray().put(clipKey)).trim()

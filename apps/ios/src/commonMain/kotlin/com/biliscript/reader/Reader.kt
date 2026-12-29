@@ -9,6 +9,7 @@ import com.biliscript.mobile.settings.TextAttachmentLimits
 import com.biliscript.mobile.settings.MobileSettings
 import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.chat.OverviewFrame
+import com.biliscript.mobile.reader.OfficialSummary
 import com.biliscript.mobile.reader.OverviewChapter
 import com.biliscript.mobile.reader.OverviewContent
 import com.biliscript.mobile.reader.ReaderCue
@@ -146,6 +147,7 @@ internal interface Reader {
     suspend fun readTextAttachment(name: String, mime: String, bytes: ByteArray, existingCount: Int): ChatTextAttachment
     suspend fun ankiFile(cards: JsonObject, title: String): ReaderFile
     suspend fun parseWidgetPayload(kind: String, source: String): String
+    suspend fun loadOfficialSummary(): OfficialSummary?
     suspend fun loadTrack(track: Transcript): Transcript
     suspend fun summarize(
         track: Transcript, forceRefresh: Boolean = true, deep: Boolean = false, emit: (OverviewFrame) -> Unit
