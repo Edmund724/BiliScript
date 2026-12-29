@@ -24,7 +24,8 @@ internal class PublicVideo(
     override val pageIndex: Int,
     override val pages: List<VideoPageItem>,
     val choices: List<VideoTrack>,
-    val uploadDate: String = ""
+    val uploadDate: String = "",
+    val offline: Boolean = false
 ) : ReadingClip {
     private val loaded = choices.associateByTo(mutableMapOf()) { it.id }
     override val tracks get() = loaded.values.map(VideoTrack::snapshot)
@@ -102,7 +103,8 @@ private fun JsonObject.video(): PublicVideo {
         url = getValue("url").jsonPrimitive.content,
         coverUrl = optRawString("cover").orEmpty().substringBefore('?').substringBefore('#'),
         pageIndex = page, pages = pages, choices = choices,
-        uploadDate = optRawString("uploadDate").orEmpty()
+        uploadDate = optRawString("uploadDate").orEmpty(),
+        offline = this["offline"]?.jsonPrimitive?.booleanOrNull == true
     )
 }
 
@@ -152,7 +154,8 @@ internal class PublicReadingSession(
     private val vm: ReaderVm,
     private val segments: COpaquePointer,
     fixture: Boolean,
-    scope: CoroutineScope
+    scope: CoroutineScope,
+    cache: ArkVideoArchive? = null
 ) : ReadingSession {
     override var video: PublicVideo? = null
         private set
@@ -167,8 +170,12 @@ internal class PublicReadingSession(
     override fun stopIfRecognitionChanged() = Unit
     override fun stop() = Unit
 
-    private val storage = MemoryStorage()
-    private val http = HarmonyHttp(scope, null, if (fixture) readingResponses else null)
+    private val storage = MemoryStorage(cache = cache, deferCacheWrites = true)
+    private val http = HarmonyHttp(scope, null, when {
+        !fixture -> null
+        cache?.videos?.any { it.url == link } == true -> emptyMap()
+        else -> readingResponses
+    })
     private var js: JsvmRuntime? = null
     private var input = ""
     private var output: String? = null
@@ -224,9 +231,9 @@ internal class PublicReadingSession(
     override suspend fun prepare(readCachedTranscript: suspend (String) -> String?): PublicVideo {
         video?.let { return it }
         val result = run(link, """
-            const {clipKey, clip, pages} = await reader.open(input);
+            const {clipKey, clip, pages, offline} = await reader.open(input);
             return JSON.stringify({
-                clipKey, pages, title:clip.title, author:clip.author, url:clip.url, cover:clip.coverUrl,
+                clipKey, pages, offline, title:clip.title, author:clip.author, url:clip.url, cover:clip.coverUrl,
                 uploadDate:clip.uploadDate || "",
                 page:clip.pageIndex, options:clip.subtitleOptions, selected:clip.selectedSubtitleId,
                 body:clip.subtitleBody, state:clip.subtitleFetchState, reason:clip.noSubtitleReason
@@ -249,6 +256,7 @@ internal class PublicReadingSession(
     }
 
     override fun enter(clip: ReadingClip, tracker: TrackPositionTracker, visit: ReadingVisitRequest?) {
+        if (!entered) storage.flushDerived()
         entered = true
     }
 

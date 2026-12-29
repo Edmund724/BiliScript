@@ -3,6 +3,7 @@
 package com.biliscript.harmony
 
 import com.biliscript.mobile.core.buildChatModelPicker
+import com.biliscript.mobile.settings.VideoOpenMode
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.coroutines.*
 
@@ -43,6 +44,9 @@ private fun assertEmptyPicker(store: HarmonyModelStore) {
 private suspend fun seedModels(workerSource: String, store: HarmonyModelStore): String {
     store.clearAllProviders()
     assertEmptyPicker(store)
+    store.setCostGuard(true)
+    store.setSubtitlePrefs(HarmonySubtitlePrefs("vtt", includeDateInFilename = false, includeTimestampInBody = false))
+    store.setVideoOpenMode(VideoOpenMode.COPY)
 
     // 1. 添加平台 A（alpha），拉取模型列表并测试连接
     val alphaDraft = HarmonyProviderInput(
@@ -92,6 +96,8 @@ private suspend fun seedModels(workerSource: String, store: HarmonyModelStore): 
 private suspend fun verifyModels(workerSource: String, store: HarmonyModelStore): String {
     // 1. 冷启动核对重启恢复
     val restored = store.readSnapshot()
+    check(restored.enableCostGuard && store.readVideoOpenMode() == VideoOpenMode.COPY) { "模型 重启费用保护与打开方式" }
+    check(store.readSubtitlePrefs() == HarmonySubtitlePrefs("vtt", false, false)) { "模型 重启导出设置" }
     check(restored.items.size == 2) { "模型 重启恢复数量异常 ${restored.items.size}" }
     check(restored.selected?.id == "alpha" && restored.selectedModel == "alpha-chat") { "模型 重启选择异常" }
     val restoredPicker = buildChatModelPicker(
@@ -236,6 +242,9 @@ fun replayModel(
             } finally {
                 if (phase == "verify") {
                     runCatching { store.clearAllProviders() }
+                    store.setCostGuard(false)
+                    store.setVideoOpenMode(VideoOpenMode.READER)
+                    store.setSubtitlePrefs(HarmonySubtitlePrefs())
                 }
             }
         }

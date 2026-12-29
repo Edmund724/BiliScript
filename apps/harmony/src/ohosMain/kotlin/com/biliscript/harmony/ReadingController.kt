@@ -24,7 +24,7 @@ internal data class LibraryState(
 )
 
 internal class ReadingController(
-    override val archive: VideoArchive,
+    override val archive: ArkVideoArchive,
     private val segments: COpaquePointer,
     private val fixture: Boolean,
     private val scope: CoroutineScope,
@@ -45,7 +45,7 @@ internal class ReadingController(
     override fun defaultOpenMode() = settingsStore?.readVideoOpenMode() ?: VideoOpenMode.READER
     override fun hasRecognitionService() = false
     override fun createSession(link: String?, permit: Any?) =
-        PublicReadingSession(checkNotNull(link), vm.value, segments, fixture, scope)
+        PublicReadingSession(checkNotNull(link), vm.value, segments, fixture, scope, archive.takeIf { permit == null })
 
     override fun copySummary(text: String) {
         scope.launch {
@@ -153,7 +153,10 @@ internal class ReadingController(
                 flow.selectTrack(track.id)
                 val index = flow.state.value.selectedCueIndex
                 val marks = readMarks(video.clipKey, track)
-                state.value = state.value.copy(page = ReaderPage(video, track, index, marks))
+                state.value = state.value.copy(
+                    page = ReaderPage(video, track, index, marks),
+                    notice = if (video.offline) "网络不可用，正在阅读已保存的字幕" else null
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ReadingSubtitleUnavailable) {

@@ -1,6 +1,6 @@
 # HarmonyOS NEXT 阅读器
 
-普通启动进入伴读首页。粘贴 B 站 HTTPS 视频链接、短链或 BV 号，打开后可检索字幕、切换语言和分 P、选段高亮和引用。摘录与对话页可输入草稿，当前不发送模型请求。最近和收藏支持检索、移除最近和删除视频。重新打开视频时联网读取公开字幕，按分 P 和字幕轨恢复阅读位置与高亮。
+普通启动进入伴读首页。粘贴 B 站 HTTPS 视频链接、短链或 BV 号，打开后可检索字幕、切换语言和分 P、选段高亮和引用。摘录与对话页可输入草稿，当前不发送模型请求。最近和收藏支持检索、移除最近和删除视频。重新打开时按分 P 和字幕轨恢复阅读位置与高亮。匿名阅读已缓存的公开投稿时，若视频元数据请求因网络故障失败，可离线阅读已保存的字幕轨。界面会提示正在使用本地字幕。
 
 ArkUI 承载[共享界面](../../packages/mobile-ui/)并转交窗口、页面可见性和系统返回。JSVM 在阅读线程调用移动端 worker，RCP 只发送匿名 GET 请求。短链重定向交回核心重新校验。公开字幕、登录限制、试看、无字幕和请求失败按核心结果显示，打开视频和切换分 P 都不启动语音转写。正式书架使用 `library.db`。首页的离线双语样本直接读取包内字幕，不访问站点，不写入书架。
 
@@ -66,16 +66,18 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 
 1. `--ps reader fixture` 使用独立的 `reader-replay.db`，清空该样本库的阅读记录，预填双语样本的 BV 号与检索词 AI。阅读与正式入口共用 JSVM、请求路径校验、`ReadingFlow` 和 ArkData。固定响应替代网络，第一集按登录提示回落匿名字幕接口，第二集直接返回字幕，第三集无字幕，第四集请求失败。输入 `https://www.bilibili.com/bangumi/play/ep1` 可检查试看提示。
 2. 在同一进程通过 `aa start` 传 `--ps orientation landscape` 或 `--ps orientation portrait` 切换方向。横屏时验收脚本从布局树测量 Compose 容器与内容的宽度差，传入 `--pi readerInset <像素差>` 和 `--pi readerWidth <目标宽度>`，分别检查 599、600、601 vp 的栏数、检索位置和草稿。传 `--pi readerWidth 0` 恢复窗口宽度。容器尺寸写入 `reader-vp.log`，内容像素宽度及换算结果见 `summary.json` 的 `reading.widths`。正式入口不响应这些参数。
-3. 冷启动 `--ps reader restore`，点击书架中的第一集，核对英文第二段与高亮。此模式复用测试库和固定响应，输入框预填试看链接。设备报告保留字幕检索、摘录和书架截图。容器边界与模拟器旋转单独记录，远程真机仍需按实际形态验证。
+3. 冷启动 `--ps reader restore`，点击书架中的第一集。回放对已归档链接禁用全部网络响应，核对离线提示、英文第二段与高亮；其他分 P 仍用固定响应。输入框预填试看链接。设备报告保留字幕检索、摘录和书架截图。容器边界与模拟器旋转单独记录，远程真机仍需按实际形态验证。
 
 ### 离线书架
 
 [ArkVideoArchive](src/ohosMain/kotlin/com/biliscript/harmony/ArkVideoArchive.kt) 通过 [ArkData RDB](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/capi-relational-store-h/) 实现共享 `VideoArchive`。每个会话在串行后台线程使用自己的归档实例。`visit` 和 `prepareChatTranscription` 记录本次分 P 的存档标识。写入时在事务内核对该标识，删除后重新打开同一分 P 仍会拒绝旧会话的写入。
 
+共享 Kotlin 管理可淘汰的字幕和分析缓存。阅读会话先读取旧缓存，进入阅读页建档后才向 `derived_cache` 写入。移除最近记录保留缓存，删除视频会在同一事务内清理关联缓存。历史位置、对话、高亮和转写成稿独立存放，不参与缓存淘汰。
+
 `pnpm test:harmony` 用独立的 `archive-replay.db` 连续执行三次冷启动。普通阅读、公式及网络回放不打开该库。三个进程号和开始时间记录在 `summary.json` 的 `archive` 字段，各步保留 `archive-<阶段>.log`。
 
 1. `--ps archive seed` 保存两集的分轨位置、收藏、高亮、视频对话、概览、译文、转写成稿与临时分片。第一集从最近移除。普通对话写入单独的资产表。
-2. `--ps archive delete` 核对恢复的内容、最近使用的字幕轨、概览修订值和另一集的独立进度。彻底删除第一集，投递删除前的进度、视频对话、概览、译文、成稿与分片写入。
+2. `--ps archive delete` 核对恢复的内容、最近使用的字幕轨、概览修订值、分析索引的访问时间和另一集的独立进度。彻底删除第一集，投递删除前的进度、视频对话、概览、译文、成稿、分片和索引写入。拒收迟到索引时核对同一批次未淘汰第二集缓存。
 3. `--ps archive verify` 核对第一集和关联内容未恢复，第二集与普通对话仍存在。重新访问第一集，复核没有旧进度，再独立验证删除并重建后旧会话不能写入，最后清理样本记录。
 
 ### 网络与凭据
