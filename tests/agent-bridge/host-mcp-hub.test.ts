@@ -546,6 +546,9 @@ describe("宿主机 Agent Bridge 外部 mcpServers 聚合与双模客户端端�
     const read = (path: string) => ext.hostRpc("bili.publicJson", { url: "https://api.bilibili.com/" + path }).response;
     expect(await read("x/web-interface/view?aid=1&w_rid=fake")).toMatchObject({ ok: false });
     expect(await read("x/web-interface/nav")).toMatchObject({ ok: false });
+    expect(await read("x/polymer/web-dynamic/v1/opus/detail?id=13&features=onlyfansAssetsV2")).toMatchObject({ ok: false });
+    expect(await read("x/polymer/web-dynamic/v1/detail?id=13&features=htmlNewStyle")).toMatchObject({ ok: false });
+    expect(await read("x/polymer/web-dynamic/v1/detail?id=13&features=onlyfansAssetsV2&w_rid=fake")).toMatchObject({ ok: false });
     expect(await read("x/web-interface/view?aid=1")).toMatchObject({ ok: false, error: expect.stringContaining("公开读取地址") });
     expect(fetched).toEqual(["/x/web-interface/view"]);
   });

@@ -1,16 +1,23 @@
-import { isBridgePublicBiliUrl } from "@biliscript/core/bilibili/bridge-public";
+import { mapSubtitleTracks } from "@biliscript/core/bilibili/native-payload";
+import { isBridgePublicBiliUrl, isBridgePublicSubtitleUrl } from "@biliscript/core/bilibili/bridge-public";
 import { isRecord } from "@biliscript/core/shared/record";
 import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
 import type { AgentBridgeHostCallOptions } from "./host-protocol.js";
 
 function needsBrowserSession(url: string, payload: unknown): boolean {
   if (!isRecord(payload)) return true;
-  if (payload.code === -101 || payload.code === -403 || payload.code === -404) return true;
+  if (payload.code === -404) return new URL(url).pathname !== "/x/polymer/web-dynamic/v1/opus/detail";
+  if (payload.code === -101 || payload.code === -403) return true;
   const data = payload.data;
   if (isRecord(data) && data.is_upower_exclusive) return true;
   if (!url.startsWith("https://api.bilibili.com/x/player/")) return false;
   const tracks = isRecord(data) && isRecord(data.subtitle) ? data.subtitle.subtitles : undefined;
-  return !Array.isArray(tracks) || !tracks.some(track => isRecord(track) && track.subtitle_url);
+  if (!Array.isArray(tracks) || !tracks.length) return true;
+  const normalized = mapSubtitleTracks(tracks);
+  if (normalized.length !== tracks.length || normalized.some(track => !isBridgePublicSubtitleUrl(track.subtitleUrl))) {
+    throw new Error("宿主机返回的公开字幕地址无效，请在 B 站打开视频后重试。");
+  }
+  return false;
 }
 
 export function createPublicBiliTransport(
