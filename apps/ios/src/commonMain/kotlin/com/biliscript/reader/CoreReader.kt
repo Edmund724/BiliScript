@@ -12,9 +12,7 @@ import com.biliscript.mobile.settings.TextAttachmentLimits
 import kotlin.io.encoding.Base64
 import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.reader.formatNoSubtitleReason
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.selects.select
@@ -33,7 +31,7 @@ internal interface ReaderSource {
     fun permits(previous: ChatModel) = previous.matches(if (previous.forSubtitles) translator else model)
     val idle: Boolean
     fun loadSource(): String
-    fun bind(js: QuickJs, generationModel: () -> ChatModel)
+    fun bind(js: JsRuntimePort, generationModel: () -> ChatModel)
 }
 
 internal interface AccountAwareSource : ReaderSource {
@@ -55,7 +53,7 @@ private const val VIDEO_METADATA = """
 internal class CoreReader(
     private val dispatcher: CoroutineDispatcher,
     private val source: ReaderSource,
-    private val platform: (QuickJs) -> Unit,
+    private val platform: (JsRuntimePort) -> Unit,
     private val generalArchive: GeneralChatArchive? = null
 ) : Reader {
     override val sample get() = source is Replay
@@ -93,12 +91,12 @@ internal class CoreReader(
     private var progress: ((JsonObject) -> Unit)? = null
     private var receive: ((JsonObject) -> Unit)? = null
     private var translationProgress: (() -> Unit)? = null
-    private var runtime: QuickJs? = null
+    private var runtime: JsRuntimePort? = null
     private var input = ""
     private var output: String? = null
     private var failure: String? = null
 
-    private fun install(js: QuickJs) {
+    private fun install(js: JsRuntimePort) {
         val start = TimeSource.Monotonic.markNow()
         var generation = 0
         var wake: Job? = null
@@ -215,24 +213,29 @@ internal class CoreReader(
     }
 
     private suspend fun evaluate(payload: JsonObject, expression: String): String {
-        val js = runtime ?: QuickJs.create(dispatcher).also {
-            runtime = it
-            install(it)
-            it.evaluate<Any?>(source.loadSource(), filename = "biliscript-core.js")
+        val js = runtime ?: createJsRuntime(dispatcher).also { created ->
+            try {
+                install(created)
+                created.evaluate(source.loadSource(), "biliscript-core.js")
+                runtime = created
+            } catch (error: Throwable) {
+                created.close()
+                throw error
+            }
         }
         input = payload.toString()
         output = null
         failure = null
-        js.evaluate<Any?>("""
+        js.evaluate("""
             void __winterEvaluate(async () => {
                 const input = JSON.parse(__winterInput());
                 $expression
             }).then(__winterResolve, e => __winterReject(String(e) + "\n" + e?.stack))
-        """)
+        """, "reader.js")
         failure?.let { error(it) }
         storage.assertIdle()
         check(source.idle) { "仍有未关闭的请求" }
-        return checkNotNull(output) { "QuickJS 未返回结果" }
+        return checkNotNull(output) { "阅读脚本未返回结果" }
     }
 
     // 页面可能在结果交回前暂停。引擎任务完成时就释放锁，关闭会话不应依赖页面继续调度。
@@ -834,7 +837,8 @@ internal class CoreReader(
         try {
             return onWorker {
                 var received = 0
-                translationProgress = { progress(++received) }
+                // 同一块可同步解析出多条译文，JS 处理取消信号前还会继续回调。
+                translationProgress = { if (!generation.stop.isCompleted) progress(++received) }
                 val result = evaluate(buildJsonObject {
                     put("provider", model.workerProvider())
                     put("track", track.code)

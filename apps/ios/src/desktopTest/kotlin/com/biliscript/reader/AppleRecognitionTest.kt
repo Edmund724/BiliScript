@@ -1,11 +1,7 @@
-@file:OptIn(ExperimentalUnsignedTypes::class)
-
 package com.biliscript.reader
 
 import com.biliscript.mobile.chat.DictationNotice
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -38,10 +34,10 @@ class AppleRecognitionTest {
         private val open = mutableMapOf<String, ByteArray?>()
         override val idle get() = open.isEmpty()
 
-        override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
+        override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
             js.bindRecognitionHmac { route.tencent }
             js.function("__winterSha256") {
-                MessageDigest.getInstance("SHA-256").digest((it.single() as UByteArray).asByteArray()).asUByteArray()
+                MessageDigest.getInstance("SHA-256").digest(it.single() as ByteArray)
             }
             js.function("__httpReserve") { sent.size.toString() }
             js.asyncFunction("__httpOpen") { args ->
@@ -63,7 +59,7 @@ class AppleRecognitionTest {
             }
             js.asyncFunction("__httpRead") { args ->
                 val id = args[0] as String
-                open[id]?.asUByteArray().also { open[id] = null }
+                open[id].also { open[id] = null }
             }
             js.function("__httpCancel") { args -> open.remove(args[0] as String); Unit }
         }

@@ -1,10 +1,8 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, ExperimentalUnsignedTypes::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 
 package com.biliscript.reader
 
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.*
@@ -37,10 +35,10 @@ internal class Transcription(val snapshot: RecognitionSnapshot, val audio: Audio
         }
     }
 
-    fun take() = checkNotNull(pending).also { pending = null }.asUByteArray()
+    fun take() = checkNotNull(pending).also { pending = null }
 }
 
-internal fun QuickJs.installAudio(current: () -> Transcription) {
+internal fun JsRuntimePort.installAudio(current: () -> Transcription) {
     asyncFunction("__audioOpen") { args ->
         val urls = Json.parseToJsonElement(args.single() as String).jsonArray.map { it.jsonPrimitive.content }
         val ready = CompletableDeferred<Boolean>()
@@ -53,6 +51,6 @@ internal fun QuickJs.installAudio(current: () -> Transcription) {
     function("__audioClose") { current().audio.close() }
     // Android 的分片缓存对配置和 WAV 内容分别求摘要。
     function("__winterSha256") { args ->
-        (args.single() as UByteArray).asByteArray().appleSha256().asUByteArray()
+        (args.single() as ByteArray).appleSha256()
     }
 }

@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalUnsignedTypes::class)
-
 package com.biliscript.reader
 
 import androidx.compose.foundation.layout.Column
@@ -12,9 +10,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.*
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -130,7 +126,7 @@ class AppleSubtitleSettingsTest {
         var endpoint = ""
         private var inUse = false
         private var body: ByteArray? = null
-        override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
+        override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
             js.function("__httpReserve") { "index" }
             js.asyncFunction("__httpOpen") { args ->
                 val options = (args[1] as String).asObject()
@@ -140,7 +136,7 @@ class AppleSubtitleSettingsTest {
                 headers = generationModel().requestHeaders(
                     ModelRequest.GENERATE, endpoint, options.string("method"), options.getValue("headers").jsonObject
                 )
-                val request = (args[2] as UByteArray).asByteArray().decodeToString().asObject()
+                val request = (args[2] as ByteArray).decodeToString().asObject()
                 check(request.string("model") == translator.name)
                 val data = """data: {"choices":[{"delta":{"content":"[{\"id\":\"0\",\"translation\":\"公開字幕\"}]"}}]}"""
                 body = "$data\n\ndata: [DONE]\n\n".encodeToByteArray()
@@ -150,7 +146,7 @@ class AppleSubtitleSettingsTest {
                     putJsonObject("headers") { put("content-type", "text/event-stream") }
                 }.toString()
             }
-            js.asyncFunction("__httpRead") { body?.asUByteArray().also { body = null } }
+            js.asyncFunction("__httpRead") { body.also { body = null } }
             js.function("__httpCancel") { inUse = false }
         }
     }

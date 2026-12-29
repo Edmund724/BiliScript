@@ -1,10 +1,6 @@
-@file:OptIn(ExperimentalUnsignedTypes::class)
-
 package com.biliscript.reader
 
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -36,20 +32,20 @@ internal class SpeechService(
     private var task: Job? = null
     private var audio: ByteArray? = null
 
-    fun bind(js: QuickJs, sambert: suspend (SambertSpeech) -> ByteArray) {
+    fun bind(js: JsRuntimePort, sambert: suspend (SambertSpeech) -> ByteArray) {
         js.asyncFunction("__sambert") { args ->
             val input = (args.single() as String).asObject()
             val task = SambertSpeech(
                 request(input.string("url"), "GET", input.getValue("headers").jsonObject),
                 input.string("body")
             )
-            sambert(task).asUByteArray()
+            sambert(task)
         }
         js.function("__speechAudio") { args ->
             check(route != null && audio == null)
-            val bytes = args.single() as UByteArray
+            val bytes = args.single() as ByteArray
             require(bytes.size in 1..MAX_SPEECH_BYTES)
-            audio = bytes.asByteArray()
+            audio = bytes
             Unit
         }
     }

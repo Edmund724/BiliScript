@@ -1,7 +1,6 @@
 package com.biliscript.reader
 
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.define
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.serialization.json.*
 
 // 只有正在处理的分 P 能写入可恢复的转写分片。
@@ -52,7 +51,7 @@ internal class MemoryStorage(private val chat: GeneralChatArchive? = null) {
         check(held.isEmpty() && locks == 0) { "未释放阅读或缓存锁" }
     }
 
-    fun bind(js: QuickJs) {
+    fun bind(js: JsRuntimePort) {
         js.define("__bsStorage") {
             function("lockCache") { locks++ }
             function("unlockCache") { check(locks > 0); locks-- }

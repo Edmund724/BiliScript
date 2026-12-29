@@ -112,8 +112,12 @@ tasks.matching { it.name == 'embedAndSignAppleFrameworkForXcode' }.configureEach
 
 // Xcode 和 Kotlin/Native 在同一个已启动的专用模拟器验收，设备清理由验收脚本负责。
 def verificationDevice = providers.gradleProperty('iosVerificationDevice')
-if (verificationDevice.isPresent()) {
-    tasks.named('iosSimulatorArm64Test') {
+tasks.named('iosSimulatorArm64Test') {
+    dependsOn prepareSample
+    inputs.files(file('sample'), file('../../tests/fixtures/mobile-replay/stream.json'))
+    // simctl spawn 运行独立的测试二进制，主应用 Bundle 中的样本不可用。
+    environment 'SIMCTL_CHILD_BILISCRIPT_IOS_DIR', projectDir.absolutePath
+    if (verificationDevice.isPresent()) {
         device.set(verificationDevice)
         standalone.set(false)
     }

@@ -1,10 +1,6 @@
-@file:OptIn(ExperimentalUnsignedTypes::class)
-
 package com.biliscript.reader
 
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
@@ -33,7 +29,7 @@ class SpeechServiceTest {
         private val open = mutableMapOf<String, ByteArray?>()
         override val idle get() = open.isEmpty()
 
-        override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
+        override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
             service.bind(js) { task ->
                 sent += task.request
                 bodies += task.body
@@ -50,7 +46,7 @@ class SpeechServiceTest {
                 val url = options.string("url")
                 val request = service.request(url, options.string("method"), options.getValue("headers").jsonObject)
                 sent += request
-                bodies += (args[2] as UByteArray).asByteArray().decodeToString()
+                bodies += (args[2] as ByteArray).decodeToString()
                 val encoded = Base64.encode(sound)
                 open[args[0] as String] = when {
                     url.contains("googleapis") ->
@@ -68,7 +64,7 @@ class SpeechServiceTest {
             js.asyncFunction("__httpRead") { args ->
                 beforeRead()
                 val id = args[0] as String
-                open[id]?.asUByteArray().also { open[id] = null }
+                open[id].also { open[id] = null }
             }
             js.function("__httpCancel") { args -> open.remove(args[0] as String); Unit }
         }

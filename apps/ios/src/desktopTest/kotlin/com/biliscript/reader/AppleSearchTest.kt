@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalUnsignedTypes::class)
-
 package com.biliscript.reader
 
 import androidx.compose.ui.Modifier
@@ -10,9 +8,7 @@ import com.biliscript.mobile.settings.OverviewChatSettingsPanel
 import com.biliscript.mobile.settings.ProviderFamily
 import com.biliscript.mobile.theme.ReaderThemeMode
 import com.biliscript.mobile.theme.biliVerticalScroll
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import java.util.concurrent.Executors
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -94,13 +90,13 @@ class AppleSearchTest {
         var request: NativeRequest? = null
         override var idle = true
         private var body: ByteArray? = null
-        override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
+        override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
             js.function("__httpReserve") { "probe" }
             js.asyncFunction("__httpOpen") { args ->
                 check(idle && request == null)
                 idle = false
                 val options = (args[1] as String).asObject()
-                val data = (args[2] as UByteArray).asByteArray().decodeToString()
+                val data = (args[2] as ByteArray).decodeToString()
                 check(!options.toString().contains("device-only") && !data.contains("device-only"))
                 check(data.asObject().string("query") == "联网搜索测试")
                 val url = options.string("url")
@@ -108,7 +104,7 @@ class AppleSearchTest {
                 body = reply.encodeToByteArray()
                 buildJsonObject { put("url", url); put("status", 200); putJsonObject("headers") {} }.toString()
             }
-            js.asyncFunction("__httpRead") { body?.asUByteArray().also { body = null } }
+            js.asyncFunction("__httpRead") { body.also { body = null } }
             js.function("__httpCancel") { idle = true }
         }
     }

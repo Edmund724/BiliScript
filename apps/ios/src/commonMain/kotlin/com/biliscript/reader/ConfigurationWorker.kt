@@ -1,7 +1,7 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.settings.ProviderFamily
-import com.dokar.quickjs.QuickJs
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
@@ -10,14 +10,14 @@ internal const val BACKUP_BYTES = 1024 * 1024
 // 配置预览独占内存存储。既不绑定网络，也不接入阅读会话、对话记录或登录账号。
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 internal suspend fun <T> withConfigurationWorker(
-    load: () -> String, platform: (QuickJs) -> Unit, block: suspend CoreReader.() -> T
+    load: () -> String, platform: (JsRuntimePort) -> Unit, block: suspend CoreReader.() -> T
 ): T {
     val source = object : ReaderSource {
         override val link: String? = null
         override val model: ChatModel? = null
         override val idle = true
         override fun loadSource() = load()
-        override fun bind(js: QuickJs, generationModel: () -> ChatModel) = Unit
+        override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) = Unit
     }
     val thread = newSingleThreadContext("BiliScript-Configuration")
     try {

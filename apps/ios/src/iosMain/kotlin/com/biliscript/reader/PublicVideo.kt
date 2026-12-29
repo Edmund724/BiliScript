@@ -1,13 +1,11 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class, ExperimentalUnsignedTypes::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
 
 package com.biliscript.reader
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
@@ -97,15 +95,15 @@ private class Call : NSObject(), NSURLSessionDataDelegateProtocol {
         checkedBody = body.takeIf { it.isNotEmpty() }
     }
 
-    suspend fun read(): UByteArray? {
+    suspend fun read(): ByteArray? {
         val session = account
         if (session != null) {
             session.checkActive()
-            return checkedBody?.asUByteArray().also { checkedBody = null }
+            return checkedBody.also { checkedBody = null }
         }
         val next = chunks.receiveCatching()
         next.exceptionOrNull()?.let { throw it }
-        return next.getOrNull()?.contents()?.asUByteArray()
+        return next.getOrNull()?.contents()
     }
 
     fun cancel() {
@@ -185,7 +183,7 @@ internal class PublicVideo(
 
     override fun loadSource() = sampleBytes("biliscript-core.js").decodeToString()
 
-    private fun serviceRequest(target: NativeRequest, method: String, body: UByteArray?): NSURLRequest {
+    private fun serviceRequest(target: NativeRequest, method: String, body: ByteArray?): NSURLRequest {
         val url = requireNotNull(NSURL.URLWithString(target.url))
         require(url.scheme == "https" && url.user == null && url.password == null && !url.host.isNullOrEmpty() &&
             url.fragment == null && url.absoluteString == target.url)
@@ -206,7 +204,7 @@ internal class PublicVideo(
     }
 
     private fun request(
-        call: Call, options: JsonObject, body: UByteArray?, generationModel: () -> ChatModel
+        call: Call, options: JsonObject, body: ByteArray?, generationModel: () -> ChatModel
     ): NSURLRequest {
         val address = options.string("url")
         val url = requireNotNull(NSURL.URLWithString(address))
@@ -276,7 +274,7 @@ internal class PublicVideo(
         return request
     }
 
-    override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
+    override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
         js.installAudio { checkNotNull(transcription) }
         js.bindRecognitionHmac { recognition?.tencent }
         js.function("__httpReserve") {
@@ -287,7 +285,7 @@ internal class PublicVideo(
         js.asyncFunction("__httpOpen") { args ->
             val call = calls.getValue(args[0] as String)
             val options = (args[1] as String).asObject()
-            val request = request(call, options, args[2] as? UByteArray, generationModel)
+            val request = request(call, options, args[2] as? ByteArray, generationModel)
             val task = session.dataTaskWithRequest(request)
             call.task = task
             task.delegate = call

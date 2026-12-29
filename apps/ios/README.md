@@ -92,6 +92,7 @@ bash apps/ios/verify-ios.sh
 `apps/ios/build/reports/ios.*/` 下的 `Reader.xcresult`、`summary.json`、`xcodebuild.log`、`screenshots/` 分别记录测试结果、摘要、日志和截图。iPad 的同名结果位于 `ipad/`，Kotlin/Native 日志和 JUnit XML 位于报告根目录。脚本检查两个目标的设备族、KaTeX 字体、worker、图表脚本、设置索引、样本、阅读字体预览与许可。验收内容包括以下场景。
 
 - 用合成数据在 Kotlin/Native 验证 MiSans 分段边界、重定向拒绝、取消、解压和摘要校验。用离线图片验证封面请求限制、解码和取消。把四字节字符分到两个传输块，核对 QuickJS 文本桥接和系统字素偏移。
+- `AppleWorkerReplayTest` 在模拟器读取 `prepareSample` 生成的 worker 和[固定应答](../../tests/fixtures/mobile-replay/stream.json)。与 JVM 执行[同一套断言](src/commonTest/kotlin/com/biliscript/reader/WorkerReplay.kt)，核对双语段数、字节切片、计时器、异常、首个事件后停止、迟到回调和重试。测试文件从仓库读取，不打入应用或分享扩展。
 - 在测试进程本地生成双声道 AAC，用应用的 AVFoundation 解码器读取 16 kHz 单声道 PCM。无需麦克风或网络。
 - 用独立临时 SQLite 书架验证重启后保留分片、清除过期分片、按分 P 隔离、完整转写入库和删除。验证重访会恢复最近记录，收藏与概览标记仍在，删除后迟到的写入不能恢复旧记录。
 - 普通对话与视频内容分开保存。切换标签再返回时保留普通对话回答和未发草稿。设备横屏进入双栏，切到后台后再返回，仍能停止并重试原任务。

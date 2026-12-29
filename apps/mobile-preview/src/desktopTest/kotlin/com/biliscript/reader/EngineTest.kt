@@ -165,9 +165,16 @@ class EngineTest {
                 assertNull(stale.await())
                 assertTrue(host.replay.messages.isEmpty())
                 host.replay.model = guarded
-                val stopped = async { reader.translate(track, "en") { reader.stop() } }
+                val progress = mutableListOf<Int>()
+                val stopped = async {
+                    reader.translate(track, "en") {
+                        progress += it
+                        reader.stop()
+                    }
+                }
                 prompt().decision.complete(true)
                 assertNull(stopped.await())
+                assertEquals(listOf(1), progress)
                 assertTrue(host.replay.idle)
                 val retry = async { reader.translate(track, "en") {} }
                 prompt().decision.complete(true)

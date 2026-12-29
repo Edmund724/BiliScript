@@ -1,7 +1,6 @@
 package com.biliscript.reader
 
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
 import kotlin.uuid.Uuid
@@ -108,13 +107,12 @@ internal class TencentRecognition(private val account: ChatModel, private val hm
     }
 }
 
-@OptIn(ExperimentalUnsignedTypes::class)
-internal fun QuickJs.bindRecognitionHmac(active: () -> TencentRecognition?) {
+internal fun JsRuntimePort.bindRecognitionHmac(active: () -> TencentRecognition?) {
     fun bind(name: String, sha1: Boolean) {
         function(name) { args ->
-            val key = (args[0] as UByteArray).asByteArray()
-            val data = (args[1] as UByteArray).asByteArray()
-            checkNotNull(active()).sign(sha1, key, data).asUByteArray()
+            val key = args[0] as ByteArray
+            val data = args[1] as ByteArray
+            checkNotNull(active()).sign(sha1, key, data)
         }
     }
     bind("__winterHmac", false)

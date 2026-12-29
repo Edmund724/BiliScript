@@ -8,6 +8,7 @@ apply from: 'desktop.gradle'
 // 复用 Reader 流程和 JVM 宿主适配，Apple 原生实现仅在 iOS 工程编译。
 kotlin.sourceSets {
     commonMain.kotlin.srcDir('../ios/src/commonMain/kotlin')
+    commonTest.kotlin.srcDir('../ios/src/commonTest/kotlin')
     desktopMain.kotlin.srcDir('../ios/src/desktopMain/kotlin')
 }
 

@@ -3,8 +3,7 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.chat.StreamBoundaries
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.cinterop.*
 import kotlinx.serialization.json.*
 import platform.Foundation.*
@@ -78,7 +77,7 @@ internal fun appleStreamBoundaries() = StreamBoundaries { text, offset ->
         .useContents { (location + length).toInt() }
 }
 
-internal fun installAppleBindings(js: QuickJs) {
+internal fun installAppleBindings(js: JsRuntimePort) {
     js.function("__winterUrl") { urlParts(it[0] as String, it[1] as String) }
     js.function("__winterSegments") { segments(it[0] as String, it[1] as String, it[2] as String) }
 }

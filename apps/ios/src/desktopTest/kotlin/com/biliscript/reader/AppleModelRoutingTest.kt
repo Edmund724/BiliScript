@@ -1,10 +1,6 @@
-@file:OptIn(ExperimentalUnsignedTypes::class)
-
 package com.biliscript.reader
 
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import java.util.concurrent.Executors
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -28,12 +24,12 @@ class AppleModelRoutingTest {
         val urls = mutableListOf<String>()
         val sent = mutableListOf<Map<String, String>>()
 
-        override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
+        override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
             js.function("__httpReserve") { urls.size.toString() }
             js.asyncFunction("__httpOpen") { args ->
                 val options = (args[1] as String).asObject()
                 check(!options.toString().contains(model.apiKey))
-                val body = (args[2] as? UByteArray)?.asByteArray()?.decodeToString().orEmpty()
+                val body = (args[2] as? ByteArray)?.decodeToString().orEmpty()
                 check(!body.contains(model.apiKey))
                 val url = options.string("url")
                 val headers = generationModel().requestHeaders(
@@ -50,7 +46,7 @@ class AppleModelRoutingTest {
             }
             js.asyncFunction("__httpRead") { args ->
                 val id = args[0] as String
-                data[id]?.asUByteArray().also { data[id] = null }
+                data[id].also { data[id] = null }
             }
             js.function("__httpCancel") { args -> data.remove(args[0] as String); Unit }
         }

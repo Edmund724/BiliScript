@@ -1,10 +1,8 @@
-@file:OptIn(ExperimentalUnsignedTypes::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.DelicateCoroutinesApi::class)
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.DelicateCoroutinesApi::class)
 
 package com.biliscript.reader
 
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import java.security.MessageDigest
 import kotlinx.coroutines.*
@@ -70,7 +68,7 @@ class TranscriptionTest {
 
         val source: ReaderSource = object : ReaderSource by replay, AccountAwareSource {
             override fun allowBiliSessionWhen(check: (String) -> Boolean) { permitted = check }
-            override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
+            override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
                 replay.bind(js, generationModel)
                 var consumed = false
                 js.asyncFunction("__audioOpen") {
@@ -92,11 +90,11 @@ class TranscriptionTest {
                 js.function("__audioTake") {
                     val samples = if (consumed) 0 else 16000
                     consumed = true
-                    UByteArray(samples * 4) { if (it % 4 == 3) 62u else 0u }
+                    ByteArray(samples * 4) { if (it % 4 == 3) 62 else 0 }
                 }
                 js.function("__audioPeak") { 0.125 }
                 js.function("__winterSha256") {
-                    MessageDigest.getInstance("SHA-256").digest((it.single() as UByteArray).asByteArray()).asUByteArray()
+                    MessageDigest.getInstance("SHA-256").digest(it.single() as ByteArray)
                 }
             }
         }

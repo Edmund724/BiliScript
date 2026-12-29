@@ -16,6 +16,7 @@ pnpm install --frozen-lockfile
 
 - [准备脚本](../../packages/mobile-core/scripts/prepare-replay.mjs)调用正式 worker 打包函数，把脚本和[双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/)写入本工程的 `sample/`。中文 197 条原始字幕生成 69 段，英文 188 条生成 51 段，中文搜索 AI 命中 20 段。
 - [流式样本](../../tests/fixtures/mobile-replay/stream.json)的 `request` 固定问题、字幕轨、模型和接口。`response.cuts` 是 `response.sse` 按 UTF-8 编码后的绝对字节偏移。第一个切点位于四字节字符中间，第二个切点结束首个完整事件。QuickJS 和 JSVM 可分别对照 `expected.cancelled` 和 `expected.retry`。首个事件抵达后取消，在途的下一块等 HTTP 层收到取消再返回。重试必须得到完整应答。
+- [JVM 和 Apple 共用的回放](../ios/src/commonTest/kotlin/com/biliscript/reader/WorkerReplay.kt)通过 `JsRuntimePort` 绑定同步与异步函数，核对字节所有权、计时器取消、异常传播与失败后再次执行。JVM 还验证阻塞读取时关闭、加载失败后重试和同一块内停止翻译。快速复测可运行 `.\apps\ios\gradlew.bat -p apps/mobile-preview desktopTest --tests '*WorkerReplayTest' --tests '*EngineTest.translationConsentStopAndAccountChanges*'`。
 - [交互测试](src/desktopTest/kotlin/com/biliscript/reader/)覆盖首页、双栏与分轨草稿、普通对话重开、设置检索、Markdown 和登录引导。使用共享 Compose 控件，复用 [Reader 协调器](../ios/src/commonMain/kotlin/com/biliscript/reader/)和两个 [JVM 适配](../ios/src/desktopMain/kotlin/com/biliscript/reader/)。桌面工程不配置 Apple 原生目标。iOS 自己的 `desktopTest` 同时执行这些场景和宿主专属用例。
 
 ## 结果与对照

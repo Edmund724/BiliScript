@@ -39,6 +39,8 @@
 
 - [构建脚本](../../apps/ios/build.gradle)按目标生成静态 `BiliScriptKit`。Xcode 主应用与分享扩展都包含 [prepare.mjs](../../apps/ios/prepare.mjs) 生成的 worker、离线样本、设置索引与局部图表脚本，并复制公式字体。部署版本由 [Deployment.xcconfig](../../apps/ios/iosApp/Deployment.xcconfig) 统一提供。
 - `VideoFlow` 协调公开视频、字幕、转写、直接分享和阅读。`AppleChatSession` 管理普通对话。每个会话在自己的线程串行访问 QuickJS。网络、音频、朗读、钥匙串和 SQLite 通过宿主连接。共用 `@biliscript/core` 中的字幕处理、模型协议与转写调度。
+- `CoreReader` 和宿主绑定使用 [JsRuntimePort](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/core/JsRuntimePort.kt)。JVM 和 Apple 复用 [QuickJS 适配器](../../apps/ios/src/commonMain/kotlin/com/biliscript/reader/QuickJsRuntime.kt)。宿主传 `ByteArray`，JS 传 `Uint8Array`，跨堆只复制视图内的字节。同步函数直接返回，异步函数在会话线程恢复并完成 Promise。脚本加载成功后才复用引擎，加载失败立即关闭。执行失败将异常交回当前调用。
+- 计时器由 worker 排序，会话只为当前调度编号唤醒一次。停止任务通过 `__aiWaitStop` 通知 worker 取消请求。同一块内的译文在交付进度前检查停止状态。关闭会话先停止任务，等待本次执行退出，再在会话线程取消计时器并释放引擎。
 - `sampleMain` 中的 `BilingualReader` 组合共享的工作区、顶栏、检索和字幕列表。iOS 正式阅读与离线样本都使用它。在线能力由宿主传入，离线回放只使用合成字幕与预置应答。鸿蒙样本向伴读区域传入选段摘录。
 
 ## TypeScript 编译隔离边界

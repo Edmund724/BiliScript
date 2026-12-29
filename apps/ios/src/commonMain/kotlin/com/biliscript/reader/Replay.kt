@@ -1,11 +1,7 @@
-@file:OptIn(ExperimentalUnsignedTypes::class)
-
 package com.biliscript.reader
 
 import com.biliscript.mobile.reader.formatTimestampSeconds
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -242,11 +238,11 @@ internal class Replay(
 
     private fun jsonResponse(data: String) = Response(ArrayDeque(listOf(data.encodeToByteArray())), null)
 
-    override fun bind(js: QuickJs, generationModel: () -> ChatModel) {
+    override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
         js.function("__httpReserve") { (++serial).toString() }
         js.asyncFunction("__httpOpen") { args ->
             val url = (args[1] as String).asObject().string("url")
-            val replay = fixture?.invoke(url, (args[2] as? UByteArray)?.asByteArray())
+            val replay = fixture?.invoke(url, args[2] as? ByteArray)
             val reply = if (replay?.startsWith("data: ") == true) {
                 Response(splitStream(replay), ++replyNumber)
             } else if (replay != null) {
@@ -256,7 +252,7 @@ internal class Replay(
                 jsonResponse("""{"data":[{"id":"model-a"},{"id":"model-b"},{"id":"fixture-secret"}]}""")
             } else if (url.startsWith("https://service.test/")) {
                 check(url == generationModel().baseUrl + "/chat/completions")
-                model((args[2] as UByteArray).asByteArray())
+                model(args[2] as ByteArray)
             } else video(url)
             requests[args[0] as String] = reply
             buildJsonObject {
@@ -273,7 +269,7 @@ internal class Replay(
                 pacing.join()
                 signal.cancel()
             }
-            if (call.closed.isCompleted) null else call.chunks.removeFirstOrNull()?.asUByteArray()
+            if (call.closed.isCompleted) null else call.chunks.removeFirstOrNull()
         }
         js.function("__httpCancel") { args ->
             val call = requests.remove(args[0] as String)

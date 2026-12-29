@@ -1,7 +1,6 @@
 package com.biliscript.reader
 
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import java.io.File
 import java.net.URI
 import java.text.BreakIterator
@@ -28,7 +27,7 @@ internal class DesktopSession(val replay: Replay) : AutoCloseable {
     }
 }
 
-internal fun installPlatform(js: QuickJs) {
+internal fun installPlatform(js: JsRuntimePort) {
     js.function("__winterSegments") { args ->
         val text = args[0] as String
         val locale = Locale.forLanguageTag(args[1] as String)
