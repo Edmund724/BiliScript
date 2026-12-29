@@ -23,7 +23,7 @@ interface TranscriptionChunks {
     fun removeChunk(key: String)
 }
 
-// 与 worker 的 __bsStorage 一致。rows 为 [{key, json}]，keys 为 JSON 字符串数组。
+// rows 为 [{key, json}]，keys 为 JSON 字符串数组。
 interface GeneralChatArchive {
     fun chatAssetKeys(): String?
     fun readChatAsset(key: String): String?

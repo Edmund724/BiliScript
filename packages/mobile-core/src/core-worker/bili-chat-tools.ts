@@ -34,7 +34,6 @@ import {
   type BiliResolvedTarget
 } from "@biliscript/core/bilibili/video-id-shared";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
-import type { StoragePort } from "@biliscript/core/ports/storage";
 import { isCid } from "@biliscript/core/shared/brand";
 import { formatClock, shouldUseHours, shouldUseHoursForRange } from "@biliscript/core/shared/clock-text";
 import {
@@ -46,7 +45,8 @@ import {
   formatCommunityDanmakuForPrompt
 } from "@biliscript/core/shared/community-prompt";
 import { formatDanmakuCoverageNotice } from "@biliscript/core/shared/community-notice";
-import { compactDanmakuDigest, createDanmakuDigestCache } from "@biliscript/core/shared/danmaku-digest";
+import { clipLocks, danmakuCache } from "./storage";
+import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { isAbortedMarkerError, isAbortNamedError } from "@biliscript/core/shared/error-helpers";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 import { buildBilingualVideoKey } from "@biliscript/core/subtitle/bilingual-policy";
@@ -83,7 +83,6 @@ export interface BiliChatToolsAuthPort {
 
 export interface CreateBiliChatToolsDeps {
   http: BiliChatToolsHttpPort;
-  storage: StoragePort;
   auth?: BiliChatToolsAuthPort;
   signal: AbortSignal;
   transcript?: (video: ResolvedVideoContext, mode: "cached" | "transcribe") => Promise<ChatTranscript | null>;
@@ -275,7 +274,7 @@ async function findChatSubtitles(
   const { unit } = resolved;
   const cached = !unit.isPreview && (deps.transcript
     ? await deps.transcript(resolved, "cached")
-    : await readGenerated(deps.storage, resolved));
+    : await readGenerated(resolved));
   deps.signal.throwIfAborted();
   if (cached) return { generated: cached };
   const { bundle, failed, blocker, asrEligible } = await inspectSubtitles(resolved, deps.auth?.signUrl.bind(deps.auth));
@@ -296,7 +295,7 @@ async function findChatSubtitles(
 }
 
 async function readSubtitleWindow(
-  storage: StoragePort, resolved: ResolvedVideoContext, subtitles: ChatSubtitleSource,
+  resolved: ResolvedVideoContext, subtitles: ChatSubtitleSource,
   from?: number, to?: number
 ) {
   const { unit, url } = resolved;
@@ -310,7 +309,7 @@ async function readSubtitleWindow(
       ...window, source: "语音转写", body: subtitles.generated.body, trackLabel: subtitles.generated.language
     });
   }
-  const loaded = await loadNativeSubtitles(storage, resolved, subtitles.tracks);
+  const loaded = await loadNativeSubtitles(resolved, subtitles.tracks);
   if (!loaded?.body.length) {
     return { content: `视频「${title}」的字幕轨道没有可读取的内容，请重试获取字幕。`, returnedCount: 0 };
   }
@@ -794,7 +793,6 @@ export function createBiliChatTools(
   deps: CreateBiliChatToolsDeps
 ) {
   const abortableHttp = createAbortableHttp(deps.http, deps.signal);
-  const danmakuCache = createDanmakuDigestCache(deps.storage);
 
   const sources = new Map<string, Promise<ChatSubtitleSource>>();
   function subtitlesFor(resolved: ResolvedVideoContext, fromUserInput: boolean) {
@@ -826,7 +824,7 @@ export function createBiliChatTools(
         if (seen.has(resolved.clipKey)) continue;
         seen.add(resolved.clipKey);
         const source = await subtitlesFor(resolved, true);
-        const window = await readSubtitleWindow(deps.storage, resolved, source);
+        const window = await readSubtitleWindow(resolved, source);
         contexts.push(window.content);
       } catch (error) {
         deps.signal.throwIfAborted();
@@ -916,7 +914,7 @@ export function createBiliChatTools(
     return status.run(async () => {
       const resolved = await resolveVideoContext(deps, rawVideo, page);
       const formatted = await readSubtitleWindow(
-        deps.storage, resolved, await subtitlesFor(resolved, false), from ?? undefined, to ?? undefined
+        resolved, await subtitlesFor(resolved, false), from ?? undefined, to ?? undefined
       );
       status.done(formatted.returnedCount);
       return { content: formatted.content };
@@ -998,7 +996,7 @@ export function createBiliChatTools(
         } else if (result.status === "present" && result.digest) {
           compact = compactDanmakuDigest(result.digest);
           if (compact && !resolved.unit.isPreview) {
-            const lease = deps.storage.acquireActiveClipLock(resolved.clipKey);
+            const lease = clipLocks.acquireActiveClipLock(resolved.clipKey);
             try {
               await danmakuCache.save(resolved.clipKey, compact).catch(() => {});
             } finally {
