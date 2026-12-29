@@ -68,17 +68,8 @@ private fun seedAsr(store: HarmonyAsrStore, modelStore: HarmonyModelStore): Stri
     // 1. 验证无有效服务时的设置引导入口、上传去向与费用说明
     val empty = store.readSnapshot(modelStore.readSnapshot())
     check(!empty.hasUsableService && !empty.canAutoTranscribe) { "ASR 空态可用性异常" }
-    val emptyDisclosure = empty.disclosure()
-    check(emptyDisclosure.receiverSummary.contains("添加并启用语音识别平台")) {
-        "ASR 缺少无有效服务设置引导"
-    }
-    check(
-        emptyDisclosure.usageScene.contains("转写") &&
-            emptyDisclosure.usageScene.contains("听写") &&
-            emptyDisclosure.usageScene.contains("不会上传")
-    ) { "ASR 使用场景说明缺失" }
-    check(emptyDisclosure.receiverSummary.contains("未配置") && emptyDisclosure.billingSummary.contains("¥0.000168/秒")) {
-        "ASR 空态接收服务或费用说明缺失"
+    check("转写与听写共用" in empty.uploadNotice && "可能产生费用" in empty.uploadNotice) {
+        "ASR 空态上传说明缺失"
     }
 
     // 2. 添加硅基流动付费 XingChenAGI 模型，验证沿用特定平台计费限制
@@ -100,9 +91,8 @@ private fun seedAsr(store: HarmonyAsrStore, modelStore: HarmonyModelStore): Stri
     check(afterSfPaid.hasUsableService && afterSfPaid.requiresBillingConfirm && !afterSfPaid.canAutoTranscribe) {
         "ASR 硅基流动付费模型未触发计费限制"
     }
-    check(afterSfPaid.disclosure().billingSummary.contains("¥0.000168/秒")) { "ASR 计费提示缺失" }
+    check(afterSfPaid.billingNotice.contains("¥0.000168/秒")) { "ASR 计费提示缺失" }
 
-    check("指定" in afterSfPaid.disclosure().billingSummary) { "自动选择付费平台时缺少指定平台提示" }
     store.setSiliconFlowPaidConfirmed(true)
     check(!store.readSnapshot().siliconFlowPaidConfirmed) { "自动选择时错误保存了付费确认" }
     check(store.setActiveProvider(SILICONFLOW_ASR_PRESET_ID)) { "ASR 指定硅基流动失败" }
@@ -121,8 +111,8 @@ private fun seedAsr(store: HarmonyAsrStore, modelStore: HarmonyModelStore): Stri
         "ASR 免费模型状态异常"
     }
     check(
-        afterSfFree.disclosure().receiverSummary.contains("api.siliconflow.cn") &&
-            afterSfFree.disclosure().billingSummary.contains("免费")
+        afterSfFree.uploadNotice.contains("api.siliconflow.cn") &&
+            afterSfFree.uploadNotice.contains("免费")
     ) { "ASR 接收服务与免费说明异常" }
 
     // 3. 添加自定义 OpenAI 兼容平台与腾讯云平台（验证修改地址禁止复用旧密钥）
@@ -229,8 +219,7 @@ private fun verifyAsr(store: HarmonyAsrStore): String {
     check(shared.providerId == "custom-asr" && shared.receiverHost == "asr-two.replay.test" && shared.canAutoTranscribe) {
         "ASR 重启共用配置不一致"
     }
-    val disclosure = restored.disclosure()
-    check(disclosure.receiverSummary.contains("asr-two.replay.test") && disclosure.billingSummary.contains("asr-two.replay.test")) {
+    check(restored.uploadNotice.contains("asr-two.replay.test") && restored.uploadNotice.contains("可能产生费用")) {
         "ASR 重启披露信息不一致"
     }
 
@@ -255,7 +244,7 @@ private fun verifyAsr(store: HarmonyAsrStore): String {
 
     val finalSnap = store.readSnapshot()
     check(!finalSnap.hasUsableService && !finalSnap.canAutoTranscribe) { "ASR 清空后仍显示有可用服务" }
-    check(finalSnap.disclosure().receiverSummary.contains("添加并启用语音识别平台")) { "ASR 清空后缺少设置引导" }
+    check("asr-two.replay.test" !in finalSnap.uploadNotice) { "ASR 清空后仍显示旧服务地址" }
 
     return "ok verify restored=1 billing_guard=1 shared_config=1 fallback=1 deleted=1 zero_upload=1"
 }

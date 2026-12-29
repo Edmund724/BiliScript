@@ -295,7 +295,7 @@ function Invoke-Reading {
     Press-Reader '无字幕'
     $empty = Save-Reader 'empty' @('当前视频暂无可用字幕', '配置语音识别', 'AI 与幻觉的讨论 · P2')
     Press-Reader '配置语音识别'
-    $setup = Save-Reader 'asr-setup' @('按需上传与费用说明')
+    $setup = Save-Reader 'asr-setup' @('字幕识别', '无字幕时按需上传音频到所选平台，转写与听写共用，可能产生费用。')
     Press-Reader '返回'
     $null = Save-Reader 'settings-directory' @('设置', '字幕识别')
     Press-Reader '返回'

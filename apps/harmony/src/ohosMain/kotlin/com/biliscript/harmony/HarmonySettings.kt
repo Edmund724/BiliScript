@@ -318,7 +318,6 @@ internal fun HarmonySettingsDialog(
                 }
                 if (asrStore != null) {
                     put(SettingsSection.SUBTITLE_RECOGNITION) {
-                        val disclosure = remember(asrSnapshot) { asrSnapshot.disclosure() }
                         val asrLanguages = remember(currentCatalog) {
                             currentCatalog?.options?.asrLanguages?.takeIf { it.isNotEmpty() } ?: fallbackAsrLanguages
                         }
@@ -342,7 +341,7 @@ internal fun HarmonySettingsDialog(
                                     asrPresets = currentCatalog.editableAsrPresets,
                                     providerActions = providerActions,
                                     selectedProviderId = asrSnapshot.activeProviderId,
-                                    uploadNotice = disclosure.usageScene,
+                                    uploadNotice = asrSnapshot.uploadNotice,
                                     onProviderChange = { nextId ->
                                         if (asrStore.setActiveProvider(nextId, snapshot)) {
                                             settingsError = null
@@ -357,14 +356,15 @@ internal fun HarmonySettingsDialog(
                                     }
                                 )
                             }
-                            HarmonyAsrDisclosureCard(
-                                snapshot = asrSnapshot,
-                                disclosure = disclosure,
-                                onConfirmSiliconFlowPaid = {
-                                    asrStore.setSiliconFlowPaidConfirmed(true)
-                                    onRefresh()
-                                }
-                            )
+                            if (asrSnapshot.requiresBillingConfirm) {
+                                HarmonyAsrBillingConfirmCard(
+                                    snapshot = asrSnapshot,
+                                    onConfirmSiliconFlowPaid = {
+                                        asrStore.setSiliconFlowPaidConfirmed(true)
+                                        onRefresh()
+                                    }
+                                )
+                            }
                             settingsError?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = BiliScriptTheme.colors.danger)
                             }
@@ -409,36 +409,31 @@ internal fun HarmonySettingsDialog(
 }
 
 @Composable
-private fun HarmonyAsrDisclosureCard(
+private fun HarmonyAsrBillingConfirmCard(
     snapshot: HarmonyAsrSnapshot,
-    disclosure: HarmonyAsrDisclosure,
     onConfirmSiliconFlowPaid: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
-    SettingsGroupCard(title = "按需上传与费用说明") {
+    SettingsGroupCard(title = "按量计费确认") {
         Column(
-            modifier = Modifier.fillMaxWidth().testTag("settings_asr_disclosure"),
+            modifier = Modifier.fillMaxWidth().testTag("settings_asr_billing_confirm"),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
-            Text(
-                text = disclosure.receiverSummary,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textPrimary,
-                modifier = Modifier.testTag("settings_asr_receiver")
+            BiliStatusDot(
+                label = if (snapshot.automaticSelection) "请先在默认语音转写平台中指定硅基流动" else "需确认按量计费后才能转写",
+                tone = BiliStatusTone.WARN
             )
             Text(
-                text = disclosure.billingSummary,
+                text = snapshot.billingNotice,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary,
                 modifier = Modifier.testTag("settings_asr_billing")
             )
-            if (snapshot.requiresBillingConfirm && snapshot.activeProviderId == snapshot.effectiveProvider?.id) {
-                BiliSecondaryButton(
-                    text = "确认使用硅基流动按量计费",
-                    onClick = onConfirmSiliconFlowPaid,
-                    modifier = Modifier.fillMaxWidth().testTag("settings_asr_confirm_siliconflow_paid")
-                )
-            }
+            if (!snapshot.automaticSelection) BiliSecondaryButton(
+                text = "确认使用硅基流动按量计费",
+                onClick = onConfirmSiliconFlowPaid,
+                modifier = Modifier.fillMaxWidth().testTag("settings_asr_confirm_siliconflow_paid")
+            )
         }
     }
 }
@@ -705,7 +700,7 @@ private fun HarmonyAsrEditorDialog(
                     }
                 },
                 extraFields = {
-                    SettingsGroupCard(title = "识别语种与按需上传") {
+                    SettingsGroupCard(title = "识别语种") {
                         SettingsSegmentedField(
                             title = "语音识别语种",
                             selected = language,
@@ -713,12 +708,6 @@ private fun HarmonyAsrEditorDialog(
                             options = filteredOptions.asrLanguages.map { BiliSegmentOption(it.value, it.label) },
                             enabled = !saving,
                             testTag = "editor_asr_language_segment"
-                        )
-                        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
-                        Text(
-                            text = ASR_UPLOAD_NOTICE,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = BiliScriptTheme.colors.textSecondary
                         )
                     }
                     if (existing != null) {
