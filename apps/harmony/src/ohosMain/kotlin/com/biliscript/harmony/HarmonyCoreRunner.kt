@@ -28,6 +28,7 @@ internal suspend fun <T> withIsolatedJsvm(
     workerSource: String,
     name: String = "BiliScript-Jsvm",
     installExtra: (CoroutineScope, JsvmRuntime) -> AutoCloseable? = { _, _ -> null },
+    storage: MemoryStorage = MemoryStorage(),
     block: suspend (JsvmRuntime) -> T
 ): T {
     val thread = newSingleThreadContext(name)
@@ -35,7 +36,6 @@ internal suspend fun <T> withIsolatedJsvm(
         withContext(thread) {
             ReaderVm().use { vm ->
                 val js = vm.session()
-                val storage = MemoryStorage()
                 var extra: AutoCloseable? = null
                 try {
                     js.bindClock()

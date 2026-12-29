@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.biliscript.harmony
 
 import androidx.compose.foundation.layout.*
@@ -6,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -30,10 +33,10 @@ private val defaultExportFormats = listOf(
 private val fallbackAsrLanguages = listOf(
     Choice("auto", "自动"),
     Choice("zh", "中文"),
-    Choice("en", "英文"),
-    Choice("ja", "日文"),
-    Choice("ko", "韩文")
+    Choice("en", "英文")
 )
+
+private const val ASR_UPLOAD_NOTICE = "点击转写会将音频上传到所选识别服务。修改设置、切换平台或仅进入阅读页不会上传音频。"
 
 private val fallbackAsrTypes = listOf(
     Choice("openai-transcriptions", "OpenAI 兼容"),
@@ -261,18 +264,29 @@ internal fun HarmonySettingsDialog(
                 )
             }
 
+            val scope = rememberCoroutineScope()
+            val transfer = remember(store, asrStore, workerSource) {
+                workerSource?.takeIf { it.isNotBlank() }?.let { HarmonyTransfer(store, asrStore, it, scope) }
+            }
+            val entries = remember(asrStore, transfer) {
+                harmonySettingsSearch(asrStore != null, transfer != null)
+            }
             SettingsDirectory(
                 statuses = statuses,
                 onBack = onClose,
-                searchEntries = emptyList(),
-                backHandler = { _, _ -> },
+                searchEntries = entries,
+                backHandler = { enabled, action -> BackHandler(enabled, action) },
                 selection = selection,
+                transferStep = transfer?.step,
+                onTransferInactive = { transfer?.cancel() },
                 providerEditor = editingTarget,
                 sectionSubtitles = mapOf(
                     SettingsSection.AI_PROVIDERS to "OpenAI 兼容 · 模型列表与连接测试",
                     SettingsSection.SUBTITLE_RECOGNITION to "语音转写与听写共用 · 平台与语种",
                     SettingsSection.SUBTITLE to "SRT / VTT / TXT · 日期与时间戳",
-                    SettingsSection.OVERVIEW_CHAT to "系统分享打开方式"
+                    SettingsSection.OVERVIEW_CHAT to "系统分享打开方式",
+                    SettingsSection.APPEARANCE to "主题 · 色板 · 阅读字体与字号",
+                    SettingsSection.STORAGE to "分享或保存脱敏配置"
                 )
             ) {
                 put(SettingsSection.AI_PROVIDERS) {
@@ -330,7 +344,7 @@ internal fun HarmonySettingsDialog(
                                     asrPresets = currentCatalog.editableAsrPresets,
                                     providerActions = providerActions,
                                     selectedProviderId = asrSnapshot.activeProviderId,
-                                    uploadNotice = "无可用字幕时，提问、请求总结、发送视频链接、复制或分享字幕会自动上传音频至所选服务，不新增逐次上传确认；转写与听写共用此配置。仅修改配置或切换平台不会上传音频。",
+                                    uploadNotice = ASR_UPLOAD_NOTICE,
                                     onProviderChange = { nextId ->
                                         if (asrStore.setActiveProvider(nextId, snapshot)) {
                                             settingsError = null
@@ -358,6 +372,11 @@ internal fun HarmonySettingsDialog(
                             }
                         }
                     }
+                }
+                put(SettingsSection.APPEARANCE) { HarmonyAppearancePanel(store) }
+                if (transfer != null) {
+                    put(SettingsSection.TRANSFER) { HarmonyTransferPanel(transfer, onRefresh) }
+                    put(SettingsSection.STORAGE) { HarmonyBackupPanel(store, asrStore, checkNotNull(workerSource)) }
                 }
                 put(SettingsSection.SUBTITLE) {
                     HarmonySubtitleExportSettingsPanel(
@@ -440,7 +459,7 @@ private fun HarmonyAsrDisclosureCard(
                     modifier = Modifier.testTag("settings_asr_setup_guide")
                 )
             }
-            if (snapshot.requiresBillingConfirm) {
+            if (snapshot.requiresBillingConfirm && snapshot.activeProviderId == snapshot.effectiveProvider?.id) {
                 BiliSecondaryButton(
                     text = "确认使用硅基流动按量计费",
                     onClick = onConfirmSiliconFlowPaid,
@@ -472,7 +491,7 @@ private fun HarmonySubtitleExportSettingsPanel(
                 options = defaultExportFormats,
                 selected = prefs.exportFormat,
                 onSelect = { onChange(prefs.copy(exportFormat = it)) },
-                modifier = Modifier.testTag("settings_subtitle_export_format_segment")
+                modifier = Modifier.testTag("settings_subtitle_export_format_segment").settingsSearchAnchor("subtitle.exportFormat")
             )
             HorizontalDivider(
                 color = colors.border,
@@ -483,14 +502,16 @@ private fun HarmonySubtitleExportSettingsPanel(
                 title = "导出文件名包含日期",
                 checked = prefs.includeDateInFilename,
                 onCheckedChange = { onChange(prefs.copy(includeDateInFilename = it)) },
-                testTag = "settings_subtitle_include_date"
+                testTag = "settings_subtitle_include_date",
+                searchKey = "subtitle.exportIncludeDate"
             )
             SettingsDivider()
             SettingsToggleRow(
                 title = "纯文本字幕保留时间戳",
                 checked = prefs.includeTimestampInBody,
                 onCheckedChange = { onChange(prefs.copy(includeTimestampInBody = it)) },
-                testTag = "settings_subtitle_include_timestamp"
+                testTag = "settings_subtitle_include_timestamp",
+                searchKey = "subtitle.includeTimestamp"
             )
         }
     }
@@ -722,7 +743,7 @@ private fun HarmonyAsrEditorDialog(
                         )
                         Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                         Text(
-                            text = "保存或切换配置不会上传音频；仅在无字幕且执行提问、总结、复制或分享字幕，以及使用听写时按需上传至所选服务。",
+                            text = ASR_UPLOAD_NOTICE,
                             style = MaterialTheme.typography.bodySmall,
                             color = BiliScriptTheme.colors.textSecondary
                         )

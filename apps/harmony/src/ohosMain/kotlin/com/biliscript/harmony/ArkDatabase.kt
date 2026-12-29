@@ -7,6 +7,10 @@ import platform.ArkData.RDB.*
 
 private fun Int.checkRdb() = check(this == RDB_OK) { "ArkData $this" }
 
+// 仅同步批量导入复用所在线程的事务，其他连接仍各自开事务。
+@kotlin.native.concurrent.ThreadLocal
+private var importConnection: ArkDatabase? = null
+
 // API 17 的 SQL 执行入口不接受绑定参数。变量通过原生值桶和谓词传入。
 internal class ArkDatabase(directory: String, bundle: String, name: String) : AutoCloseable {
     private val store = memScoped {
@@ -28,7 +32,18 @@ internal class ArkDatabase(directory: String, bundle: String, name: String) : Au
 
     fun execute(sql: String) = OH_Rdb_Execute(store, sql).checkRdb()
 
+    fun importBatch(block: () -> Unit) = transaction {
+        check(importConnection == null)
+        importConnection = this
+        try {
+            block()
+        } finally {
+            importConnection = null
+        }
+    }
+
     fun <T> transaction(block: () -> T): T {
+        if (importConnection === this) return block()
         OH_Rdb_BeginTransaction(store).checkRdb()
         try {
             val result = block()
