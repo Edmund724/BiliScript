@@ -202,7 +202,7 @@ const PREVIEW_MAX_CHARS = 3600;
 const PREVIEW_MAX_LINES = 45;
 const TEMP_TAB_DEFAULT_TIMEOUT_MS = 22_000;
 
-function pickBestPageTrack(page: CrossVideoSubtitlePageRecord, strategy?: string): SubtitleBodyItem[] {
+export function pickBestPageTrack(page: CrossVideoSubtitlePageRecord, strategy?: string): SubtitleBodyItem[] {
   if (String(strategy ?? "").trim().toLowerCase() !== "off") {
     const segmented = Object.values(page.segmentedTracks || {})
       .filter((t) => Array.isArray(t?.items) && t.items.length > 0)

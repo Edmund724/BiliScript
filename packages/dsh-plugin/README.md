@@ -4,9 +4,10 @@ DeepSeek Harness (DSH) native Host plugin for the [BiliScript](https://github.co
 
 ## Capabilities
 
-- **9 native tools (7 read-only + 1 on-demand ASR transcription + 1 controlled video opener)**:
+- **11 native tools (9 read-only + 1 on-demand ASR transcription + 1 controlled video opener)**:
   - `biliscript_status`: Inspect local bridge and browser extension status.
   - `biliscript_tabs`: List open Bilibili and YouTube video tabs across connected browsers.
+  - `biliscript_parts` lists video parts, collections and series. `biliscript_search_parts` finds `keyword` in subtitles and returns quotes, playback links and coverage without starting transcription.
   - `biliscript_collections`: Read-only access to the signed-in browser's Bilibili Watch Later queue, created folders, subscribed folders, and UGC seasons (supports folder listing, one-step title lookup, full `favlist`/watchlater URLs including public folders, `source: "all"` cross-source search, sorting, pagination up to 50, and invalid-item filtering; no credentials stored locally).
   - `biliscript_fetch`: Fetch video metadata (including Bilibili real upload tags), pages, chapters, subtitles (auto-windowed above 24 KiB), ranked top comments (UP-pinned + high-signal prioritized and isolated in `<untrusted_community_context>`), and top-level `provenance` in one round-trip.
   - `biliscript_subtitles`: Read subtitles for a video or specific `[from, to]` time range (up to 48 KiB per call with `nextFrom` cursor) along with `provenance`.

@@ -283,7 +283,9 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
       "biliscript_comments",
       "biliscript_frame",
       "biliscript_collections",
-      "biliscript_open"
+      "biliscript_open",
+      "biliscript_parts",
+      "biliscript_search_parts"
     ]);
     for (const tool of registeredTools.values()) {
       assertSupportedDshSchema(tool.parameters, `${tool.name}.parameters`);

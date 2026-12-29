@@ -15,6 +15,7 @@ export interface BiliPartSearch {
   keyword: string;
   titleKeyword?: string;
   readCached: (bvid: string, cid: string, signal?: AbortSignal) => Promise<readonly SubtitleBodyItem[] | null | undefined>;
+  readPublicTrack?: (aid: string, cid: string, trackPath: string) => Promise<unknown>;
   signal?: AbortSignal;
 }
 
@@ -50,7 +51,7 @@ function validatedBody(raw: unknown, duration: number) {
 }
 
 async function searchPart(
-  entry: BiliDirectoryPart, keyword: string, get: JsonTransport, { readCached, signal }: BiliPartSearch
+  entry: BiliDirectoryPart, keyword: string, get: JsonTransport, { readCached, readPublicTrack, signal }: BiliPartSearch
 ): Promise<BiliPartSearchResult> {
   signal?.throwIfAborted();
   if (entry.blocked) return { entry, status: "blocked" };
@@ -70,7 +71,10 @@ async function searchPart(
   for (const track of normalizeSubtitleTracks(bundle.tracks)) {
     const url = track.subtitleUrl.replace(/^http:\/\//i, "https://");
     if (!url.startsWith(BILI_SUBTITLE_CDN)) continue;
-    const raw = await fetchSubtitleBodyJson(get, url).catch(() => null);
+    const load = readPublicTrack && track.source === "dm-view"
+      ? () => readPublicTrack(aid, cid, new URL(url).pathname)
+      : get;
+    const raw = await fetchSubtitleBodyJson(load, url).catch(() => null);
     signal?.throwIfAborted();
     const body = validatedBody(raw, duration);
     if (body) return { entry, status: "covered", source: "native", hits: match(body, keyword) };

@@ -375,13 +375,17 @@ describe("MCP stdio 协议栈端到端", () => {
       "biliscript_comments",
       "biliscript_frame",
       "biliscript_collections",
-      "biliscript_open"
+      "biliscript_open",
+      "biliscript_parts",
+      "biliscript_search_parts"
     ]);
     expect(tools.every((tool) => tool.inputSchema.additionalProperties === false)).toBe(true);
     const localReadOnlyTools = tools.filter(
       (tool) =>
         tool.name !== "biliscript_transcribe" &&
         tool.name !== "biliscript_collections" &&
+        tool.name !== "biliscript_parts" &&
+        tool.name !== "biliscript_search_parts" &&
         tool.name !== "biliscript_open"
     );
     expect(localReadOnlyTools.every((tool) => (

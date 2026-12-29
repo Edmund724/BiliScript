@@ -34,6 +34,7 @@ import type {
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { encodeVideoStorageBvid, YOUTUBE_UNIT_CID } from "@biliscript/reader/shared/site";
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
+import sample from "../fixtures/bilibili/part-search.json";
 
 function makePageRecord(
   bvid: string,
@@ -182,6 +183,48 @@ describe("跨视频目标解析与深链构造", () => {
     expect(res.truncated).toBe(true);
     expect(res.content).toContain("视频「对比视频A」逐字稿");
     expect(res.content).toContain('video="BV1xx411c7mD"');
+  });
+});
+
+describe("search_part_subtitles 全集定位", () => {
+  const { video, keyword, bodies } = sample;
+
+  function searchWith(get: JsonTransport, signal?: AbortSignal) {
+    const runtime = createCrossVideoToolRuntime({
+      store: makeMemoryStore({ pages: [makePageRecord(video.bvid, "12", bodies["12"])] }),
+      biliTransport: get, tabBridge: makeEmptyTabBridge(), currentSite: "bilibili", currentBvid: video.bvid,
+      ...(signal ? { signal } : {})
+    });
+    const tool = runtime.descriptors.find(t => t.name === "search_part_subtitles")!;
+    const parsedArgs = { keyword, scope: "video", titleKeyword: "应用" };
+    const rawArguments = JSON.stringify(parsedArgs);
+    return async () => tool.execute({
+      call: { id: "parts", type: "function", function: { name: tool.name, arguments: rawArguments } },
+      parsedArgs, rawArguments, hopIndex: 0, emitStatus() {}, emitNotice() {}
+    });
+  }
+
+  it("按 BV 和 cid 复用缓存，引用可点击时间点，单轮不重复扫描", async () => {
+    const requests: string[] = [];
+    const search = searchWith(async url => {
+      requests.push(url);
+      return { code: 0, data: video };
+    });
+    const result = await search();
+    expect(result.content).toContain(`[P2 · 0:03](https://www.bilibili.com/video/${video.bvid}/?p=2&t=3)`);
+    expect(result.content).toContain("RELU 的输入");
+    expect(result.content).toContain('"untrusted_content":true');
+    expect((await search()).content).toContain("本轮已搜索");
+    expect(requests).toEqual(["https://api.bilibili.com/x/web-interface/view?bvid=" + video.bvid]);
+  });
+
+  it("停止对话后未完成的目录请求不能交付结果", async () => {
+    const controller = new AbortController();
+    const search = searchWith(async () => {
+      controller.abort();
+      return { code: 0, data: video };
+    }, controller.signal);
+    await expect(search()).rejects.toMatchObject({ name: "AbortError" });
   });
 });
 

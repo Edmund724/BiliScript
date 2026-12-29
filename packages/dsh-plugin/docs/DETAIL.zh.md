@@ -4,9 +4,10 @@ DeepSeek Harness（DSH）原生插件，直接连接本机 [BiliScript](https://
 
 ## 核心能力
 
-- **9 个原生工具（7 个只读 + 1 个按需语音转写 + 1 个受控视频打开）**：
+- **11 个原生工具（9 个只读 + 1 个按需语音转写 + 1 个受控视频打开）**：
   - `biliscript_status`：检查本机桥接服务与浏览器扩展的连接状态。
   - `biliscript_tabs`：列出已连接浏览器中打开的 B 站与 YouTube 视频标签页。
+  - `biliscript_parts` 读取分 P、合集或系列目录。`biliscript_search_parts` 按 `keyword` 搜字幕，返回命中原句、跳播链接与覆盖情况，不触发转写。
   - `biliscript_collections`：通过已登录 B 站的浏览器扩展只读检索稍后再看、自建收藏夹、订阅收藏夹与 UP 主 UGC 合集（支持目录列举、标题一步直达、完整 `favlist`/稍后再看链接直解含他人公开夹、`source: "all"` 跨源并发搜索、排序、上限 50 分页与失效视频过滤；零本机凭据落盘）。
   - `biliscript_fetch`：单次获取视频元信息（含 B 站真实投稿标签）、分 P、章节、字幕（超过 24 KiB 自动返回目录与开头预览）、重排热评（提取 UP 主置顶与高信号评论并包裹于 `<untrusted_community_context>`）以及顶层证据溯源（`provenance`）。
   - `biliscript_subtitles`：读取完整字幕或指定 `[from, to]` 时间区间（单次上限 48 KiB，支持 `nextFrom` 分段续读）并返回 `provenance`。
