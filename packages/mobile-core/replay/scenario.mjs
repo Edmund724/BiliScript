@@ -1,4 +1,4 @@
-import { advanceClock, checkIdle } from "./host.mjs";
+import { checkIdle } from "./host.mjs";
 import meta from "../../../tests/fixtures/bilibili/bilingual-walkthrough/meta.json";
 import bundles from "../../../tests/fixtures/bilibili/bilingual-walkthrough/bundles.json";
 import bodies from "../../../tests/fixtures/bilibili/bilingual-walkthrough/bodies.json";
@@ -12,9 +12,9 @@ let serial = 0;
 let opened = 0;
 let late = 0;
 let current;
-let status = "pending";
+const trace = [];
 let changeReply = false;
-const replacement = "再核对。";
+const replacement = response.alternateDelta;
 
 function check(pass, message) {
   if (!pass) throw new Error(message);
@@ -58,18 +58,19 @@ Object.assign(globalThis, {
     const chunk = call.chunks[call.index++];
     if (call.cancel && call.index === 3) {
       check(current.events.length === 1, "missing-first-delta");
-      await new Promise(resolve => {
-        call.closed = resolve;
-        biliscriptCore.abortGeneration();
-      });
+      const pending = __replayRead(id, chunk, true);
+      await __replayBlocked();
+      biliscriptCore.abortGeneration();
+      const result = await pending;
       late++;
+      return result;
     }
-    return chunk ? __nativeEcho(chunk) : null;
+    return chunk ? __replayRead(id, chunk, false) : null;
   },
   __httpCancel(id) {
     const call = calls.get(id);
     calls.delete(id);
-    call?.closed?.();
+    if (call?.cancel) __replay.cancel(id);
   },
   __aiTakeSteers: async () => "[]",
   __aiEvent(raw) {
@@ -94,7 +95,7 @@ async function openVideo() {
 
 async function run(kind, round) {
   const bytes = new Uint8Array([1, 0, 255, 127, 2]);
-  const copy = __nativeEcho(bytes.subarray(1, 4));
+  const copy = __replay.echo(bytes.subarray(1, 4));
   bytes.fill(0);
   check(copy.join(",") === "0,255,127", "binary-ownership");
   const video = kind === "video";
@@ -103,6 +104,7 @@ async function run(kind, round) {
     clipKey: biliscriptCore.GENERAL_CHAT_CONTEXT_KEY, clip: { isVideoContext: false }
   };
   const id = kind + "-" + round;
+  check(__replay.id() === id, "session-id");
   const conversation = __winterUuid();
   const config = {
     provider: { protocol: "openai", baseUrl: request.endpoint.replace(/\/chat\/completions$/, ""), model: request.model, requiresKey: false },
@@ -122,26 +124,21 @@ async function run(kind, round) {
     const wanted = expected[attempt].slice();
     if (changeReply && attempt === "retry") wanted[1] = "delta:" + replacement;
     check(JSON.stringify(current.events) === JSON.stringify(wanted), "events-" + attempt);
+    trace.push(current.events.join(","));
     check(!calls.size, "open-http");
   }
   await generate("cancelled");
   await generate("retry");
   check(opened === 2 && late === 1, "http-order");
+  checkIdle();
   return "ok id=" + id + " batch=" + __replayBatch + (video ? " zh=69 en=51 ai=20" : "") +
-    " changed=" + Number(changeReply) + " late=1 retry=1 inflight=0 timers=0";
+    " changed=" + Number(changeReply) + " late=" + late + " retry=1 inflight=" + calls.size +
+    " events=" + trace.join("|");
 }
 
-globalThis.startReplay = (kind, round) => {
-  __winterEvaluate(async () => {
-    await new Promise(resolve => setTimeout(resolve, 1));
-    return run(kind, round);
-  }).then(summary => {
-    checkIdle();
-    status = summary;
-  }).catch(error => { status = "fail " + error.message; });
-};
-
-globalThis.replayStatus = () => {
-  if (status === "pending") advanceClock();
-  return status;
+globalThis.startReplay = async (kind, round) => {
+  const cancelled = setTimeout(() => { throw new Error("cancelled-timer"); }, 0);
+  clearTimeout(cancelled);
+  await new Promise(resolve => setTimeout(resolve, 1));
+  return run(kind, round);
 };

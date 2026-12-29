@@ -1,22 +1,12 @@
-import { build } from "esbuild";
-import { readFile, writeFile, copyFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { prepareSettingsAssets } from "../../packages/mobile-core/scripts/prepare-assets.mjs";
 import { prepareReplay } from "../../packages/mobile-core/scripts/prepare-replay.mjs";
 import { buildRichMedia } from "../../packages/mobile-core/scripts/build-rich-media.mjs";
-import { buildNotices } from "../../scripts/build-notices.mjs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
-const root = resolve(import.meta.dirname, "../..");
 const data = resolve(import.meta.dirname, "sample");
 await prepareReplay(data);
-await copyFile(resolve(root, "packages/core/src/shared/reading-font.json"), resolve(data, "reading-font.json"));
-for (const name of ["MiSans-LICENSE.pdf", "sample-15.webp", "sample-20.webp"]) {
-  await copyFile(resolve(root, "packages/reader/assets/reading-font", name), resolve(data, name));
-}
-const android = resolve(root, "apps/android");
-for (const name of ["provider_icons_license.txt", "compose_latex_license.txt"]) {
-  await copyFile(resolve(android, "native/app/src/main/resources/META-INF", name), resolve(data, name));
-}
+await prepareSettingsAssets("ios", data);
 const { result, css: styles } = await buildRichMedia({ write: false });
 const page = `<!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8">
@@ -25,34 +15,3 @@ const page = `<!doctype html><html lang="zh-CN"><head>
 <style>${styles}</style></head><body><main id="stage" aria-live="off"></main></body></html>`;
 await writeFile(resolve(data, "rich-media.html"), page);
 await writeFile(resolve(data, "rich-media.js"), result.outputFiles[0].contents);
-const aboutModule = resolve(import.meta.dirname, "build/about.mjs");
-await build({
-  absWorkingDir: root, entryPoints: ["@biliscript/core/shared/about"], outfile: aboutModule,
-  platform: "node", format: "esm", bundle: true
-});
-const { getAboutPayload } = await import(pathToFileURL(aboutModule).href);
-await writeFile(resolve(data, "about.json"), JSON.stringify(getAboutPayload("ios")));
-
-const search = JSON.parse(await readFile(resolve(root, "packages/core/src/settings/search-index.json"), "utf8"));
-const anchoredSettingIds = new Set([
-  "ai.addProvider", "ai.costGuard", "asr.addProvider", "asr.defaultProvider", "asr.language",
-  "appearance.theme", "appearance.palette", "appearance.fontSizeScale",
-  "appearance.readingFont", "tts.platform", "tts.voice", "tts.rate", "tts.volume", "tts.preview", "tts.addProvider",
-  "overview.videoOpenMode", "overview.summaryMode", "overview.autoGenerate", "overview.includeComments", "overview.includeDanmaku",
-  "chat.autoGenerateQuestions", "chat.followUpMode", "chat.sendOnEnter",
-  "search.enabled", "search.defaultProvider", "search.allowPaid", "search.addProvider",
-  "subtitle.translateSource", "subtitle.translateModel", "subtitle.targetLang", "subtitle.exportFormat",
-  "subtitle.exportIncludeDate", "subtitle.includeTimestamp",
-  "storage.cacheMax", "storage.chatHistoryMax", "storage.clearCache",
-  "backup.share", "backup.saveLocal", "backup.import", "transfer.receive", "about.copyVersion", "about.license"
-]);
-const items = search.items.filter(item => anchoredSettingIds.has(item.id)).map(({ platforms, ...item }) => {
-  const meta = platforms.android;
-  if (!meta?.section || meta.capability) throw new Error(`请核对 iOS 设置入口 ${item.id}`);
-  const ios = item.id === "storage.chatHistoryMax" ? { ...meta, title: "普通对话保留上限" } : meta;
-  return { ...item, platforms: { ios } };
-});
-if (items.length !== anchoredSettingIds.size) throw new Error("iOS 设置索引缺少条目");
-await writeFile(resolve(data, "settings-search-index.json"), JSON.stringify({ version: search.version, items }));
-
-await buildNotices("ios", resolve(data, "third-party-notices.txt"));

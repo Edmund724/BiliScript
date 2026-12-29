@@ -22,8 +22,9 @@ export default class EntryAbility extends UIAbility {
   private async runReplay(): Promise<void> {
     hilog.info(0, 'BiliScript', 'JSVM begin rounds=%{public}d api=%{public}d', this.rounds, deviceInfo.sdkApiVersion)
     try {
-      const source = await this.context.resourceManager.getRawFileContent('replay.js')
-      const result = await nativeApi.runReplay(source, this.rounds)
+      const worker = await this.context.resourceManager.getRawFileContent('biliscript-core.js')
+      const scenario = await this.context.resourceManager.getRawFileContent('replay.js')
+      const result = await nativeApi.runReplay(worker, scenario, this.rounds)
       hilog.info(0, 'BiliScript', 'JSVM end %{public}s', result)
     } catch (error) {
       hilog.error(0, 'BiliScript', 'JSVM failed %{public}s', (error as Error).message)

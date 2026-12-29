@@ -52,7 +52,8 @@ for (const name of ["libkn.so", "libskikobridge.so", "libjsvm.so"]) {
   }
 }
 const api = new Set(exported(kotlin));
-for (const name of ["MainArkUIViewController", "androidx_compose_ui_arkui_init"]) {
+if (!kotlin.NeededLibraries.includes("libjsvm.so")) throw new Error("libkn.so 未链接 JSVM，请检查 CPF 适配器。");
+for (const name of ["MainArkUIViewController", "ReplayMobileProtocols", "ReplayWorkerRound", "androidx_compose_ui_arkui_init"]) {
   if (!api.has(name)) throw new Error(`libkn.so 未导出 ${name}，请重新生成库与头文件。`);
 }
 
@@ -60,12 +61,18 @@ const needed = new Set(packaged.flatMap(file => file.NeededLibraries));
 const system = inspect([...needed].filter(name => !modules.includes(name)).map(systemLibrary));
 const jsvm = system.find(file => file.FileSummary.LoadName === "libjsvm.so");
 const jsvmExports = new Set(jsvm && exported(jsvm));
-const jsvmImports = entry.DynamicSymbols.map(({ Symbol }) => Symbol)
-  .filter(symbol => symbol.Section.Value === 0 && symbol.Binding.Name === "Global")
-  .map(symbol => symbol.Name.Name.split("@")[0]).filter(name => name.startsWith("OH_JSVM_"));
-if (!jsvmImports.includes("OH_JSVM_RunScript") || !jsvmImports.every(name => jsvmExports.has(name))) {
-  throw new Error(`${abi} 的 JSVM 调用或系统导出不完整，请检查 libentry.so 和 libjsvm.so。`);
+function jsvmCalls(file) {
+  return file.DynamicSymbols.map(({ Symbol }) => Symbol)
+    .filter(symbol => symbol.Section.Value === 0 && ["Global", "Weak"].includes(symbol.Binding.Name))
+    .map(symbol => symbol.Name.Name.split("@")[0]).filter(name => name.startsWith("OH_JSVM_"));
 }
+const adapter = jsvmCalls(kotlin);
+const absent = ["RunScript", "CreateFunction", "CreatePromise", "ResolveDeferred", "RejectDeferred", "DestroyEnv"]
+  .map(name => "OH_JSVM_" + name).filter(name => !adapter.includes(name));
+if (absent.length) throw new Error(`${abi} 的 libkn.so 未调用 ${absent.join("、")}，请核对适配器。`);
+const jsvmImports = new Set([...jsvmCalls(entry), ...adapter]);
+const unavailable = [...jsvmImports].filter(name => !jsvmExports.has(name));
+if (unavailable.length) throw new Error(`${abi} 的 libjsvm.so 缺少导出 ${unavailable.join("、")}，请核对系统库。`);
 const providers = new Set([...packaged, ...system].flatMap(exported));
 const imports = new Set(packaged.flatMap(file => file.DynamicSymbols)
   .map(({ Symbol: symbol }) => symbol)
@@ -75,4 +82,4 @@ const missing = [...imports].filter(name => !providers.has(name));
 if (missing.length) {
   throw new Error(`${abi} 有 ${missing.length} 个强导入缺少提供方，请核实 CPF、Skiko、HAR 和系统库版本。\n${missing.join("\n")}`);
 }
-console.log(`${abi} 的 ${imports.size} 个强导入均有同名导出，其中 ${jsvmImports.length} 个来自 JSVM。`);
+console.log(`${abi} 的 ${imports.size} 个强导入均有同名导出。JSVM 的 ${jsvmImports.size} 个强弱导入均由系统库导出。`);

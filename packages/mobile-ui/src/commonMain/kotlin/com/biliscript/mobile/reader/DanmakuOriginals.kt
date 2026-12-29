@@ -25,20 +25,12 @@ import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.ReaderIcons
 
-internal class DanmakuOriginal(val seconds: Double, val text: String)
-
-internal class MergedDanmaku(
-    isUp: Boolean,
-    count: Int,
-    likes: Int?,
-    val originals: List<DanmakuOriginal>
-) {
-    val label = buildString {
+private val MergedDanmaku.label: String
+    get() = buildString {
         if (isUp) append("UP 主 · ")
         append("合并 $count 条")
         likes?.let { append(" · 合计 $it 赞") }
     }
-}
 
 @Composable
 internal fun DanmakuOriginals(groups: List<MergedDanmaku>, onJumpToBilibili: (Double) -> Unit) {

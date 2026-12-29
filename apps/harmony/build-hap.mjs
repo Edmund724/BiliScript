@@ -43,11 +43,12 @@ function assemble() {
 }
 
 function check(hap) {
-  const raw = "resources/rawfile/replay.js";
+  const raw = ["biliscript-core.js", "replay.js", "about.json", "settings-search-index.json", "third-party-notices.txt"]
+    .map(name => "resources/rawfile/" + name);
   const abis = { "arm64-v8a": "ohos_arm64", x86_64: "ohos_x64" };
   const names = ["libentry.so", "libkn.so", "libskikobridge.so", "libc++_shared.so"];
   const entries = execFileSync("jar", ["tf", hap], { encoding: "utf8" }).split(/\r?\n/);
-  const files = ["module.json", "ets/modules.abc", raw, ...Object.keys(abis).flatMap(abi => names.map(name => "libs/" + abi + "/" + name))];
+  const files = ["module.json", "ets/modules.abc", ...raw, ...Object.keys(abis).flatMap(abi => names.map(name => "libs/" + abi + "/" + name))];
   for (const file of files) {
     if (entries.filter(path => path === file).length !== 1) throw new Error("包内文件缺失或重复，检查 " + file);
   }
@@ -58,8 +59,11 @@ function check(hap) {
       !app.debug || app.minAPIVersion !== 50005017) {
     throw new Error("请核对离线样本的包名、HarmonyOS debug 模式和最低兼容版本 5.0.5(17)。");
   }
-  if (!readFileSync(join(temp.path, raw)).equals(readFileSync(join(entry, "src/main", raw)))) {
-    throw new Error("HAP 的回放脚本与本次构建不一致，请重新打包。");
+  for (const path of raw) {
+    const packed = readFileSync(join(temp.path, path));
+    if (!packed.length || !packed.equals(readFileSync(join(entry, "src/main", path)))) {
+      throw new Error(`HAP 中的 ${path} 为空或与本次构建不一致，请重新打包。`);
+    }
   }
   for (const [abi, target] of Object.entries(abis)) {
     execFileSync(process.execPath, [

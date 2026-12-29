@@ -33,10 +33,8 @@ function packageInfo(workspace, name, expectedLicense) {
 }
 
 function verifyDependencies(platform) {
-  const workspaces = {
-    "packages/core": [],
-    "packages/reader": [...mermaidPackages, "katex"]
-  };
+  const workspaces = { "packages/core": [] };
+  if (platform !== "harmony") workspaces["packages/reader"] = [...mermaidPackages, "katex"];
   if (platform === "extension") {
     workspaces["apps/extension"] = ["mediabunny", "onnxruntime-web", "qrcode-generator"];
   } else if (platform === "android") {
@@ -67,6 +65,31 @@ function verifyModuleList(file, envName, configurationLabel) {
   return modules;
 }
 
+function materialSymbols() {
+  return [
+    "Google Material Symbols Outlined · Apache-2.0\nhttps://github.com/google/material-design-icons\n图标着色与镜像已适配 BiliScript。",
+    text("vendor/material-symbols.LICENSE.txt")
+  ];
+}
+
+function skiko(host) {
+  return "Skiko / Skia · Apache-2.0 / BSD-3-Clause\nhttps://github.com/JetBrains/skiko\n" +
+    host + " 通过 Skiko（Apache-2.0）使用 Skia（BSD-3-Clause，Copyright (c) 2011 Google Inc.）。";
+}
+
+function harmonyNotices() {
+  const modules = process.env.BILISCRIPT_HARMONY_MODULES?.trim();
+  if (!modules) throw new Error("缺少鸿蒙双目标编译依赖，请通过 Gradle 执行 prepareHarmonyDebug。");
+  return {
+    mit: [],
+    other: [
+      "鸿蒙双目标编译依赖（含版本管理元数据）\n" + modules,
+      skiko("鸿蒙离线阅读器"),
+      ...materialSymbols()
+    ]
+  };
+}
+
 function androidNotices() {
   return {
     mit: [text(`${notices}/android-mit.txt`)],
@@ -76,8 +99,7 @@ function androidNotices() {
         verifyModuleList(`${notices}/android-modules.txt`, "BILISCRIPT_ANDROID_MODULES", "Android releaseRuntimeClasspath"),
       "CameraX · libyuv (BSD-3-Clause)\n" + text(`${notices}/libyuv.LICENSE.txt`),
       text(`${notices}/jakarta.inject.NOTICE.md`),
-      "Google Material Symbols Outlined · Apache-2.0\nhttps://github.com/google/material-design-icons\n图标着色与镜像已适配 BiliScript。",
-      text("vendor/material-symbols.LICENSE.txt")
+      ...materialSymbols()
     ]
   };
 }
@@ -89,10 +111,8 @@ function iosNotices() {
       text(`${androidResources}/compose_latex_license.txt`),
       "iOS 运行依赖（含版本管理元数据）\n" +
         verifyModuleList(`${notices}/ios-modules.txt`, "BILISCRIPT_IOS_MODULES", "iOS iosArm64CompileKlibraries"),
-      "Skiko / Skia · Apache-2.0 / BSD-3-Clause\nhttps://github.com/JetBrains/skiko\n" +
-        "Compose Multiplatform iOS 通过 Skiko（Apache-2.0）使用 Skia（BSD-3-Clause，Copyright (c) 2011 Google Inc.）。",
-      "Google Material Symbols Outlined · Apache-2.0\nhttps://github.com/google/material-design-icons\n图标着色与镜像已适配 BiliScript。",
-      text("vendor/material-symbols.LICENSE.txt"),
+      skiko("Compose Multiplatform iOS"),
+      ...materialSymbols(),
       "Apple 宿主工程（SwiftUI / UIKit / WebKit / AVFoundation）仅链接 Apple 系统框架与上述静态框架，不引入 CocoaPods 或 Swift Package Manager 外部依赖。"
     ]
   };
@@ -129,7 +149,13 @@ function extensionNotices(credit) {
 }
 
 export async function buildNotices(platform, outputPath) {
-  if (platform !== "extension" && platform !== "android" && platform !== "ios") {
+  const hosts = {
+    android: ["Android", androidNotices],
+    ios: ["iOS", iosNotices],
+    harmony: ["鸿蒙离线样本", harmonyNotices],
+    extension: ["浏览器扩展", extensionNotices]
+  };
+  if (!Object.hasOwn(hosts, platform)) {
     throw new Error(`未知的许可清单平台 ${platform}`);
   }
   verifyDependencies(platform);
@@ -145,18 +171,22 @@ export async function buildNotices(platform, outputPath) {
     return full.slice(0, -terms.length).trimEnd();
   }
 
-  const extension = platform === "extension";
-  const platformLabel = extension ? "浏览器扩展" : platform === "android" ? "Android" : "iOS";
-  const mermaid = mermaidPackages.map((name) => packageInfo("packages/reader", name, "MIT"));
+  const [platformLabel, extraNotices] = hosts[platform];
+  const extra = extraNotices(credit);
   const simpleIcons = packageInfo(".", "simple-icons", "CC0-1.0");
-  const font = JSON.parse(text("packages/core/src/shared/reading-font.json"));
-  const extra = extension ? extensionNotices(credit) : platform === "android" ? androidNotices() : iosNotices();
-  const mit = [
-    "models.dev · 模型能力数据\nhttps://github.com/anomalyco/models.dev\nCopyright (c) 2025 models.dev",
-    "Mermaid\n" + mermaid.map((item) => item.label).join("\n") + `\n${mermaid[0].url}\n` +
-      [...new Set(mermaid.map((item) => credit(`${item.dir}/LICENSE`)))].join("\n"),
-    credit(extension ? `${icons}/provider-icons.LICENSE.txt` : `${androidResources}/provider_icons_license.txt`)
-  ];
+  const mit = ["models.dev · 模型能力数据\nhttps://github.com/anomalyco/models.dev\nCopyright (c) 2025 models.dev"];
+  const media = [];
+  if (platform !== "harmony") {
+    const mermaid = mermaidPackages.map((name) => packageInfo("packages/reader", name, "MIT"));
+    mit.push("Mermaid\n" + mermaid.map((item) => item.label).join("\n") + `\n${mermaid[0].url}\n` +
+      [...new Set(mermaid.map((item) => credit(`${item.dir}/LICENSE`)))].join("\n"));
+    const font = JSON.parse(text("packages/core/src/shared/reading-font.json"));
+    media.push(
+      "MiSans · 随包提供预览图和许可协议，字体按需下载。\n可在字体设置中查看随包协议。\n" + font.licenseUrl,
+      text("packages/reader/node_modules/@mermaid-js/core/THIRD_PARTY_NOTICES")
+    );
+  }
+  mit.push(credit(platform === "extension" ? `${icons}/provider-icons.LICENSE.txt` : `${androidResources}/provider_icons_license.txt`));
   const sections = [
     `BiliScript · ${platformLabel} · 第三方许可与声明`,
     "Bilibili-Obsidian-Clipper\nhttps://github.com/haixiong1997/Bilibili-Obsidian-Clipper",
@@ -165,8 +195,7 @@ export async function buildNotices(platform, outputPath) {
     ...mit,
     ...extra.mit,
     terms,
-    "MiSans · 随包提供预览图和许可协议，字体按需下载。\n可在字体设置中查看随包协议。\n" + font.licenseUrl,
-    text("packages/reader/node_modules/@mermaid-js/core/THIRD_PARTY_NOTICES"),
+    ...media,
     `${simpleIcons.title}\n` +
       "来源站点图标中 openai、anthropic、bilibili 复用上方 @lobehub/icons-static-svg（MIT），其余 17 项取自 simple-icons（CC0-1.0）。\n" +
       "CC0 与 MIT 不涉及品牌商标权利；各品牌名称与图标商标归原权利人所有，品牌使用指引见：\n" +

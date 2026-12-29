@@ -12,6 +12,7 @@ kotlin {
     jvmToolchain(21)
     jvm('desktop')
     sourceSets {
+        commonTest.kotlin.srcDir('../../packages/mobile-core/src/protocolTest/kotlin')
         commonMain.kotlin.srcDir('../../packages/mobile-core/src/commonMain/kotlin')
         commonMain.kotlin.srcDir('../../packages/mobile-ui/src/commonMain/kotlin')
         commonMain.kotlin.srcDir('../../packages/mobile-ui/src/materialMain/kotlin')
@@ -31,11 +32,17 @@ kotlin {
             implementation "org.jetbrains.compose.ui:ui-test:$composeVersion"
             implementation 'junit:junit:4.13.2'
         }
+        desktopTest.kotlin.srcDir('../../packages/mobile-core/src/replayMain/kotlin')
     }
 }
 
-tasks.named('desktopTest') {
+def prepareEngineReplay = tasks.register('prepareEngineReplay', Exec) {
     dependsOn 'prepareSample'
+    commandLine 'node', '../mobile-preview/prepare-engine-replay.mjs'
+}
+
+tasks.named('desktopTest') {
+    dependsOn prepareEngineReplay
     jvmArgs '-Xss4m', '-Dfile.encoding=UTF-8', '-Djava.awt.headless=true',
             "-Duser.home=${temporaryDir}", "-Djava.io.tmpdir=${temporaryDir}"
     testLogging {

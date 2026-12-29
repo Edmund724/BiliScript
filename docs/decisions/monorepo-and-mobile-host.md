@@ -8,11 +8,12 @@
 - **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、原生互动组件数据解析与 Anki 导出、设置合并、LRU 缓存算法与显式宿主端口契约。
 - **`packages/reader`（`@biliscript/reader`）**：跨端阅读器视图组件、Markdown 与富媒体渲染器（KaTeX MathML、Mermaid、SVG 清洗、原生微件渲染）、交互原语及桌面扩展共享样式。仅通过细粒度子路径（`./ui/*`、`./views/*`、`./chat/*`、`./notes/*`、`./subtitle/*`、`./state/*`、`./shared/*`、`./styles/*`）暴露模块，不设顶层 `"."` 入口，不承载独立整页 DOM 挂载层或宿主壳契约。
 - **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动，Gradle 工程与原生源码位于 `native/`，`scripts/` 调用 [`packages/mobile-core`](../../packages/mobile-core/) 生成 QuickJS 核心包 `assets/biliscript-core.js` 与局部富媒体沙箱 `assets/rich-media/`。
-- [`packages/mobile-core`](../../packages/mobile-core/) 保存移动端非界面核心，无 `package.json` 与独立 Gradle 工程。`src/core-worker/` 与 `src/rich-media/` 承载 TypeScript worker 与富媒体沙箱源码。`scripts/` 提供打包与白名单守卫，桌面、iOS 和鸿蒙样本用 `buildReplayWorker` 生成同一份回放 worker。`src/commonMain/kotlin` 提供纯 Kotlin 协议、风控策略、二维码轮询状态机、索引与语音设置映射、模型选择空态策略、事件帧、附件、ASR 预览、微件编解码与流式文本工具。Android、iOS 和桌面预览通过 Gradle 源集引入这些 Kotlin 文件。
+- [`packages/mobile-core`](../../packages/mobile-core/) 保存移动端非界面核心，无 `package.json` 与独立 Gradle 工程。`src/core-worker/` 与 `src/rich-media/` 承载 TypeScript worker 与富媒体沙箱源码。桌面、iOS 和鸿蒙用 `buildReplayWorker` 生成回放 worker。Android、iOS 和鸿蒙用 `prepareSettingsAssets` 按各自入口准备索引和资源。依赖与版本检查由各宿主构建及分发流程执行。
+- 各宿主通过 Gradle 源集编译 `mobile-core/src/commonMain/kotlin`。个人库、历史页、弹幕分组和富媒体 JSON 只依赖纯数据模型与 Kotlin 序列化库。界面负责状态记忆、标签、颜色和字号转换。Android 仪器测试、iOS 原生测试、JVM 和鸿蒙样本共用 [协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)。CPF 的序列化库与编译插件只在鸿蒙工程解析。
 - [`packages/mobile-ui`](../../packages/mobile-ui/) 保存共享 Compose 源码。每个宿主从自己的 Gradle 工程引入 `commonMain`，按目标添加 `materialMain`、`richMediaMain` 或 `sampleMain`。插件、编译器和原生依赖在各宿主内解析。
 - [`apps/ios`](../../apps/ios/) 用 SwiftUI 和 UIKit 承载 `ComposeUIViewController`。主应用和分享扩展使用共享组件，通过 QuickJS 调用与 Android 同源的 TypeScript worker。Windows 的 JVM 回归与 Apple 目标共用离线测试数据和流式回放。
 - [`apps/mobile-preview`](../../apps/mobile-preview/) 提供独立的 JVM 预览和回放测试。它与 iOS 的桌面目标共用 Compose 界面、QuickJS、阅读器协调器和离线数据，单独解析当前桌面平台的依赖。
-- [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载离线阅读器。界面展示构建时生成的双语样本。独立的 JSVM 验收在后台线程为视频和普通对话各建一个环境，运行随包分发的 worker，以内存存储与离线响应验证流式处理、取消、重试和释放。两条路径分开验收。CPF 编译器与依赖仅在鸿蒙工程解析。
+- [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载离线阅读器。界面展示构建时生成的双语样本。[JSVM 适配器](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/JsvmRuntime.kt)实现 `JsRuntimePort`，在后台线程为视频和普通对话各建一个环境。它与 JVM QuickJS 共用[会话回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/EngineReplay.kt)、worker 入口和离线应答。界面与引擎分开验收。CPF 编译器与依赖仅在鸿蒙工程解析。
 - **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core` 与 `@biliscript/reader`，原生依赖统一由 Gradle 管理。
 
 ## 阅读器源码分工

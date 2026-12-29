@@ -13,6 +13,10 @@
 /arkui/entry/libs/
 /arkui/entry/src/main/cpp/include/
 /arkui/entry/src/main/resources/rawfile/replay.js
+/arkui/entry/src/main/resources/rawfile/biliscript-core.js
+/arkui/entry/src/main/resources/rawfile/about.json
+/arkui/entry/src/main/resources/rawfile/settings-search-index.json
+/arkui/entry/src/main/resources/rawfile/third-party-notices.txt
 /arkui/AppScope/resources/base/media/biliscript.png
 *.p12
 *.cer
