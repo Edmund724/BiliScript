@@ -27,21 +27,6 @@ enum class RichMediaKind {
     }
 }
 
-@Immutable
-data class RichMediaThemeSnapshot(
-    val isDark: Boolean,
-    val isEditorial: Boolean,
-    val canvasHex: String,
-    val cardHex: String,
-    val textPrimaryHex: String,
-    val textSecondaryHex: String,
-    val borderHex: String,
-    val accentHex: String,
-    val bodySize: Float,
-    val bodyLineHeight: Float,
-    val captionSize: Float
-)
-
 fun Color.toCssHex(): String {
     val argb = toArgb()
     val alpha = argb ushr 24
