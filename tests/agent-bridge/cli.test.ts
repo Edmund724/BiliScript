@@ -1057,6 +1057,35 @@ describe("桌面 Agent CLI 端到端", () => {
       pageSize: 20,
       hasMore: false
     });
+
+    const foldersPayload = {
+      ok: true,
+      command: "collections",
+      source: "folders",
+      folders: [{ id: "1001", title: "默认收藏夹", kind: "created_folder", mediaCount: 45, isPrivate: false }],
+      items: [],
+      page: 1,
+      pageSize: 20,
+      hasMore: false,
+      hint: "请选择目录"
+    };
+    expect(projectBridgeCollectionsEnvelope(foldersPayload, { source: "folders", page: 2 })).toEqual(foldersPayload);
+
+    const candidatesPayload = {
+      ok: true,
+      command: "collections",
+      source: "folder",
+      candidates: [
+        { id: "1001", title: "技术A", kind: "created_folder", mediaCount: 10 },
+        { id: "1002", title: "技术B", kind: "created_folder", mediaCount: 20 }
+      ],
+      items: [],
+      page: 1,
+      pageSize: 20,
+      hasMore: false,
+      hint: "匹配到多个目录"
+    };
+    expect(projectBridgeCollectionsEnvelope(candidatesPayload, { source: "folder", page: 2 })).toEqual(candidatesPayload);
   });
 
   it("formatBridgeProvenancePayload 覆盖 fetch/subtitles/comments 与跨站点状态归一化并保留扩展字段", () => {

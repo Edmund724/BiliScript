@@ -789,7 +789,17 @@ export function isSubtitleContinuationRequest(requestOptions = {}) {
 }
 
 export function isCollectionsContinuationRequest(result, requestOptions = {}) {
-  const rawPage = requestOptions?.page ?? result?.page;
+  if (isPlainRecord(result)) {
+    if (result.source === "folders") return false;
+    if (Array.isArray(result.candidates) && result.candidates.length > 0) return false;
+    const hasItems = Array.isArray(result.items) && result.items.length > 0;
+    if (!hasItems && Array.isArray(result.folders) && result.folders.length > 0) return false;
+  }
+  const resultPage = isPlainRecord(result) ? result.page : undefined;
+  const rawPage =
+    resultPage !== undefined && resultPage !== null && resultPage !== ""
+      ? resultPage
+      : requestOptions?.page;
   if (rawPage === undefined || rawPage === null || rawPage === "") return false;
   const numeric = Number(rawPage);
   return Number.isFinite(numeric) && numeric > 1;

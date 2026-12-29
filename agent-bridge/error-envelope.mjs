@@ -48,7 +48,7 @@ export function defaultRepairHintForCode(errorCode, message = "") {
       if (/大会员|付费购买|充电专属|仅可试看/.test(text)) {
         return "当前账号无权访问完整内容，请切换已开通大会员、已购买或已充电的 B 站账号后重试。";
       }
-      if (/未登录|登录 B 站|登录凭据|登录状态|bili_jct/.test(text)) {
+      if (/未登录|登录 B 站|登录凭据|登录状态|(?:缺少|缺失|无效)[^\n]*bili_jct|bili_jct\s*(?:缺失|无效|为空)/i.test(text)) {
         return "请在已连接 BiliScript 扩展的浏览器中登录 B 站账号后重试。";
       }
       if (/扩展实例已断开|扩展连接已断开/.test(text)) {
@@ -71,10 +71,10 @@ export function defaultRepairHintForCode(errorCode, message = "") {
       }
       return "该视频无可用原生字幕，请调用 biliscript_transcribe（CLI: transcribe）按需语音转写，或在扩展「设置 → 语音识别」配置转写平台，勿盲目重复调用字幕读取。";
     case BRIDGE_ERROR_CODES.INVALID_URL:
-      if (/未在浏览器标签页/.test(text)) {
+      if (/未在(?:浏览器)?标签页/.test(text)) {
         return "请先在已连接的浏览器中打开该视频标签页后重试，或先调用 biliscript_tabs（CLI: tabs）查看在线标签页。";
       }
-      if (/裸\s*(?:ep|ss)|bangumi:|cheese:/i.test(text)) {
+      if (/裸\s*(?:ep|ss)|存在歧义/i.test(text)) {
         return "裸 ep/ss 编号存在歧义，请改传完整播放页链接或带 bangumi:/cheese: 前缀的目标标识后重试。";
       }
       if (/medialist/i.test(text)) {
@@ -94,7 +94,7 @@ export function defaultRepairHintForCode(errorCode, message = "") {
       if (/版权地区限制/.test(text)) {
         return "该视频受版权地区限制，当前账号或网络地区无法访问完整内容。";
       }
-      if (/本地 Bridge 连接已断开|ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|fetch failed|HTTP 5\d\d|HTTP 429/i.test(text)) {
+      if (/本地\s*Bridge\s*(?:连接已断开|已关闭)|ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|fetch failed|HTTP 5\d\d|HTTP 429/i.test(text)) {
         return "发生瞬态网络或本地桥接连接波动，请稍后重试。";
       }
       return "发生内部异常，请先检查 biliscript_status（CLI: status）与扩展运行状态后再决定是否重试。";
@@ -104,10 +104,10 @@ export function defaultRepairHintForCode(errorCode, message = "") {
 const BILI_RISK_352_RE = /(?:^|[^\d])-352(?:[^\d]|$)|风控[^\n]*352/;
 const BILI_412_RE = /\bHTTP\s*412\b|状态码\s*412|风控[^\n]*412|\b412\s+Precondition\b|(?:^|[^\d])-412(?:[^\d]|$)/i;
 const TIMEOUT_RE = /超时|\btimeout\b|\btimed\s*out\b|\bETIMEDOUT\b/i;
-const AUTH_REQUIRED_RE = /未登录|登录\s*B\s*站|登录凭据|登录状态校验失败|bili_jct|大会员|付费购买|充电专属|仅可试看|扩展未连接|未配对|配对凭据|token-mismatch|扩展实例已断开|扩展连接已断开/i;
+const AUTH_REQUIRED_RE = /未登录|登录\s*B\s*站|登录凭据|登录状态校验失败|(?:缺少|缺失|无效)[^\n]*bili_jct|bili_jct\s*(?:缺失|无效|为空)|大会员|付费购买|充电专属|仅可试看|扩展未连接|未配对|配对凭据|token-mismatch|扩展实例已断开|扩展连接已断开/i;
 const NO_SUBTITLE_RE = /无可用字幕|没有可用字幕|字幕文件为空|未识别到语音内容|无字幕自动语音转写|语音识别平台|按量计费[^\n]*静默扣费|请配置\s*ASR|asr-disabled|no-asr-config|asr-siliconflow-paid-blocked/i;
-const INVALID_URL_RE = /仅支持\s*B\s*站与\s*YouTube\s*视频页|不是支持的视频页|不是\s*B\s*站视频页|不是有效的\s*YouTube\s*视频页|当前站点不支持\s*Agent\s*桥接|未在浏览器标签页|未知工具|未知命令|不支持的桥接命令|不支持未知参数|不能同时传入|不能重复|只能指定一个|参数必须是|必须是非空|必须是正整数|必须是布尔值|必须是字符串|必须是有限|必须是非负|必须是大于等于|必须是\s*0\s*到|必须是\s*1\s*到|必须是包含|必须是\s*"|不是有效时间|格式无效|不能小于|必须同时提供|截帧上限|单次截帧最多支持|目标时间点列表不能为空|离屏截帧必须指定|未找到标签页|收藏目录编号无效|未找到名称匹配|需提供\s*folder|裸\s*(?:ep|ss)|bangumi:|cheese:|用法：|BILISCRIPT_BRIDGE_(?:PORT|GRACE_MS)\s*无效|视频信息缺少|medialist|不支持该链接|链接无效|URL\s*无效/i;
-const TRANSIENT_INTERNAL_RE = /本地\s*Bridge\s*连接已断开|ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|fetch failed|HTTP\s*5\d\d|HTTP\s*429/i;
+const INVALID_URL_RE = /仅支持\s*B\s*站与\s*YouTube\s*视频页|不是支持的视频页|不是\s*B\s*站视频页|不是有效的\s*YouTube\s*视频页|当前站点不支持\s*Agent\s*桥接|未在(?:浏览器)?标签页|未知工具|未知命令|不支持的桥接命令|不支持未知参数|不能同时传入|不能重复|只能指定一个|参数必须是|必须是非空|必须是正整数|必须是布尔值|必须是字符串|必须是有限|必须是非负|必须是大于等于|必须是\s*0\s*到|必须是\s*1\s*到|必须是包含|必须是\s*"|不是有效时间|格式无效|不能小于|必须同时提供|截帧上限|单次截帧最多支持|目标时间点列表不能为空|离屏截帧必须指定|未找到标签页|收藏目录编号无效|未找到名称匹配|需提供\s*folder|请传入有效的\s*BV\s*号|裸\s*(?:ep|ss)|用法：|BILISCRIPT_BRIDGE_(?:PORT|GRACE_MS)\s*无效|视频信息缺少|medialist|不支持该链接|链接无效|URL\s*无效/i;
+const TRANSIENT_INTERNAL_RE = /本地\s*Bridge\s*(?:连接已断开|已关闭)|ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|fetch failed|HTTP\s*5\d\d|HTTP\s*429/i;
 
 function extractRawMessage(error, fallbackMessage) {
   if (typeof error === "string") {
@@ -151,16 +151,16 @@ export function classifyBridgeError(
     };
   }
 
-  if (isValidBridgeErrorCode(obj?.error_code)) {
-    const errorCode = obj.error_code;
+  const explicitErrorCode = isValidBridgeErrorCode(obj?.error_code) ? obj.error_code : null;
+  if (explicitErrorCode && explicitErrorCode !== BRIDGE_ERROR_CODES.INTERNAL_ERROR) {
     const retryable = typeof obj.retryable === "boolean"
       ? obj.retryable
-      : defaultRetryableForCode(errorCode);
+      : defaultRetryableForCode(explicitErrorCode);
     const repairHint = typeof obj.repair_hint === "string" && obj.repair_hint.trim()
       ? obj.repair_hint.trim()
-      : defaultRepairHintForCode(errorCode, message);
+      : defaultRepairHintForCode(explicitErrorCode, message);
     return {
-      error_code: errorCode,
+      error_code: explicitErrorCode,
       retryable,
       error: message,
       repair_hint: repairHint
@@ -236,16 +236,24 @@ export function classifyBridgeError(
       errorCode = BRIDGE_ERROR_CODES.INTERNAL_ERROR;
       retryable = true;
     } else {
-      errorCode = isValidBridgeErrorCode(defaultCode) ? defaultCode : BRIDGE_ERROR_CODES.INTERNAL_ERROR;
-      retryable = defaultRetryableForCode(errorCode);
+      errorCode = explicitErrorCode ?? (isValidBridgeErrorCode(defaultCode) ? defaultCode : BRIDGE_ERROR_CODES.INTERNAL_ERROR);
+      retryable =
+        explicitErrorCode && typeof obj?.retryable === "boolean"
+          ? obj.retryable
+          : defaultRetryableForCode(errorCode);
     }
   }
+
+  const preserveExplicitHint =
+    explicitErrorCode === errorCode &&
+    typeof obj?.repair_hint === "string" &&
+    obj.repair_hint.trim().length > 0;
 
   return {
     error_code: errorCode,
     retryable: typeof retryable === "boolean" ? retryable : defaultRetryableForCode(errorCode),
     error: message,
-    repair_hint: defaultRepairHintForCode(errorCode, message)
+    repair_hint: preserveExplicitHint ? obj.repair_hint.trim() : defaultRepairHintForCode(errorCode, message)
   };
 }
 
@@ -267,6 +275,28 @@ export function attachBridgeErrorMeta(error, meta = {}) {
     error.extensionOnline = false;
   }
   return error;
+}
+
+function sanitizeExtraValue(value, redact) {
+  if (typeof value === "string") {
+    return sanitizeErrorText(value, redact);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeExtraValue(item, redact));
+  }
+  if (value && typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      const out = {};
+      for (const [k, v] of Object.entries(value)) {
+        if (v !== undefined) {
+          out[k] = sanitizeExtraValue(v, redact);
+        }
+      }
+      return out;
+    }
+  }
+  return value;
 }
 
 export function buildBridgeErrorEnvelope(
@@ -299,7 +329,7 @@ export function buildBridgeErrorEnvelope(
       if (key === "ok" || key === "error_code" || key === "retryable" || key === "error" || key === "repair_hint") {
         continue;
       }
-      sanitizedExtra[key] = typeof value === "string" ? sanitizeErrorText(value, redact) : value;
+      sanitizedExtra[key] = sanitizeExtraValue(value, redact);
     }
   }
 

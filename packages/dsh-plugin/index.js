@@ -860,7 +860,14 @@ function isSubtitleContinuationRequest(requestOptions = {}) {
   return Number.isFinite(numeric) && numeric > 0;
 }
 function isCollectionsContinuationRequest(result, requestOptions = {}) {
-  const rawPage = requestOptions?.page ?? result?.page;
+  if (isPlainRecord(result)) {
+    if (result.source === "folders") return false;
+    if (Array.isArray(result.candidates) && result.candidates.length > 0) return false;
+    const hasItems = Array.isArray(result.items) && result.items.length > 0;
+    if (!hasItems && Array.isArray(result.folders) && result.folders.length > 0) return false;
+  }
+  const resultPage = isPlainRecord(result) ? result.page : void 0;
+  const rawPage = resultPage !== void 0 && resultPage !== null && resultPage !== "" ? resultPage : requestOptions?.page;
   if (rawPage === void 0 || rawPage === null || rawPage === "") return false;
   const numeric = Number(rawPage);
   return Number.isFinite(numeric) && numeric > 1;
@@ -1112,7 +1119,7 @@ function defaultRepairHintForCode(errorCode, message = "") {
       if (/大会员|付费购买|充电专属|仅可试看/.test(text)) {
         return "\u5F53\u524D\u8D26\u53F7\u65E0\u6743\u8BBF\u95EE\u5B8C\u6574\u5185\u5BB9\uFF0C\u8BF7\u5207\u6362\u5DF2\u5F00\u901A\u5927\u4F1A\u5458\u3001\u5DF2\u8D2D\u4E70\u6216\u5DF2\u5145\u7535\u7684 B \u7AD9\u8D26\u53F7\u540E\u91CD\u8BD5\u3002";
       }
-      if (/未登录|登录 B 站|登录凭据|登录状态|bili_jct/.test(text)) {
+      if (/未登录|登录 B 站|登录凭据|登录状态|(?:缺少|缺失|无效)[^\n]*bili_jct|bili_jct\s*(?:缺失|无效|为空)/i.test(text)) {
         return "\u8BF7\u5728\u5DF2\u8FDE\u63A5 BiliScript \u6269\u5C55\u7684\u6D4F\u89C8\u5668\u4E2D\u767B\u5F55 B \u7AD9\u8D26\u53F7\u540E\u91CD\u8BD5\u3002";
       }
       if (/扩展实例已断开|扩展连接已断开/.test(text)) {
@@ -1135,10 +1142,10 @@ function defaultRepairHintForCode(errorCode, message = "") {
       }
       return "\u8BE5\u89C6\u9891\u65E0\u53EF\u7528\u539F\u751F\u5B57\u5E55\uFF0C\u8BF7\u8C03\u7528 biliscript_transcribe\uFF08CLI: transcribe\uFF09\u6309\u9700\u8BED\u97F3\u8F6C\u5199\uFF0C\u6216\u5728\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u8BED\u97F3\u8BC6\u522B\u300D\u914D\u7F6E\u8F6C\u5199\u5E73\u53F0\uFF0C\u52FF\u76F2\u76EE\u91CD\u590D\u8C03\u7528\u5B57\u5E55\u8BFB\u53D6\u3002";
     case BRIDGE_ERROR_CODES.INVALID_URL:
-      if (/未在浏览器标签页/.test(text)) {
+      if (/未在(?:浏览器)?标签页/.test(text)) {
         return "\u8BF7\u5148\u5728\u5DF2\u8FDE\u63A5\u7684\u6D4F\u89C8\u5668\u4E2D\u6253\u5F00\u8BE5\u89C6\u9891\u6807\u7B7E\u9875\u540E\u91CD\u8BD5\uFF0C\u6216\u5148\u8C03\u7528 biliscript_tabs\uFF08CLI: tabs\uFF09\u67E5\u770B\u5728\u7EBF\u6807\u7B7E\u9875\u3002";
       }
-      if (/裸\s*(?:ep|ss)|bangumi:|cheese:/i.test(text)) {
+      if (/裸\s*(?:ep|ss)|存在歧义/i.test(text)) {
         return "\u88F8 ep/ss \u7F16\u53F7\u5B58\u5728\u6B67\u4E49\uFF0C\u8BF7\u6539\u4F20\u5B8C\u6574\u64AD\u653E\u9875\u94FE\u63A5\u6216\u5E26 bangumi:/cheese: \u524D\u7F00\u7684\u76EE\u6807\u6807\u8BC6\u540E\u91CD\u8BD5\u3002";
       }
       if (/medialist/i.test(text)) {
@@ -1158,7 +1165,7 @@ function defaultRepairHintForCode(errorCode, message = "") {
       if (/版权地区限制/.test(text)) {
         return "\u8BE5\u89C6\u9891\u53D7\u7248\u6743\u5730\u533A\u9650\u5236\uFF0C\u5F53\u524D\u8D26\u53F7\u6216\u7F51\u7EDC\u5730\u533A\u65E0\u6CD5\u8BBF\u95EE\u5B8C\u6574\u5185\u5BB9\u3002";
       }
-      if (/本地 Bridge 连接已断开|ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|fetch failed|HTTP 5\d\d|HTTP 429/i.test(text)) {
+      if (/本地\s*Bridge\s*(?:连接已断开|已关闭)|ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|fetch failed|HTTP 5\d\d|HTTP 429/i.test(text)) {
         return "\u53D1\u751F\u77AC\u6001\u7F51\u7EDC\u6216\u672C\u5730\u6865\u63A5\u8FDE\u63A5\u6CE2\u52A8\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002";
       }
       return "\u53D1\u751F\u5185\u90E8\u5F02\u5E38\uFF0C\u8BF7\u5148\u68C0\u67E5 biliscript_status\uFF08CLI: status\uFF09\u4E0E\u6269\u5C55\u8FD0\u884C\u72B6\u6001\u540E\u518D\u51B3\u5B9A\u662F\u5426\u91CD\u8BD5\u3002";
@@ -1167,10 +1174,10 @@ function defaultRepairHintForCode(errorCode, message = "") {
 var BILI_RISK_352_RE = /(?:^|[^\d])-352(?:[^\d]|$)|风控[^\n]*352/;
 var BILI_412_RE = /\bHTTP\s*412\b|状态码\s*412|风控[^\n]*412|\b412\s+Precondition\b|(?:^|[^\d])-412(?:[^\d]|$)/i;
 var TIMEOUT_RE = /超时|\btimeout\b|\btimed\s*out\b|\bETIMEDOUT\b/i;
-var AUTH_REQUIRED_RE = /未登录|登录\s*B\s*站|登录凭据|登录状态校验失败|bili_jct|大会员|付费购买|充电专属|仅可试看|扩展未连接|未配对|配对凭据|token-mismatch|扩展实例已断开|扩展连接已断开/i;
+var AUTH_REQUIRED_RE = /未登录|登录\s*B\s*站|登录凭据|登录状态校验失败|(?:缺少|缺失|无效)[^\n]*bili_jct|bili_jct\s*(?:缺失|无效|为空)|大会员|付费购买|充电专属|仅可试看|扩展未连接|未配对|配对凭据|token-mismatch|扩展实例已断开|扩展连接已断开/i;
 var NO_SUBTITLE_RE = /无可用字幕|没有可用字幕|字幕文件为空|未识别到语音内容|无字幕自动语音转写|语音识别平台|按量计费[^\n]*静默扣费|请配置\s*ASR|asr-disabled|no-asr-config|asr-siliconflow-paid-blocked/i;
-var INVALID_URL_RE = /仅支持\s*B\s*站与\s*YouTube\s*视频页|不是支持的视频页|不是\s*B\s*站视频页|不是有效的\s*YouTube\s*视频页|当前站点不支持\s*Agent\s*桥接|未在浏览器标签页|未知工具|未知命令|不支持的桥接命令|不支持未知参数|不能同时传入|不能重复|只能指定一个|参数必须是|必须是非空|必须是正整数|必须是布尔值|必须是字符串|必须是有限|必须是非负|必须是大于等于|必须是\s*0\s*到|必须是\s*1\s*到|必须是包含|必须是\s*"|不是有效时间|格式无效|不能小于|必须同时提供|截帧上限|单次截帧最多支持|目标时间点列表不能为空|离屏截帧必须指定|未找到标签页|收藏目录编号无效|未找到名称匹配|需提供\s*folder|裸\s*(?:ep|ss)|bangumi:|cheese:|用法：|BILISCRIPT_BRIDGE_(?:PORT|GRACE_MS)\s*无效|视频信息缺少|medialist|不支持该链接|链接无效|URL\s*无效/i;
-var TRANSIENT_INTERNAL_RE = /本地\s*Bridge\s*连接已断开|ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|fetch failed|HTTP\s*5\d\d|HTTP\s*429/i;
+var INVALID_URL_RE = /仅支持\s*B\s*站与\s*YouTube\s*视频页|不是支持的视频页|不是\s*B\s*站视频页|不是有效的\s*YouTube\s*视频页|当前站点不支持\s*Agent\s*桥接|未在(?:浏览器)?标签页|未知工具|未知命令|不支持的桥接命令|不支持未知参数|不能同时传入|不能重复|只能指定一个|参数必须是|必须是非空|必须是正整数|必须是布尔值|必须是字符串|必须是有限|必须是非负|必须是大于等于|必须是\s*0\s*到|必须是\s*1\s*到|必须是包含|必须是\s*"|不是有效时间|格式无效|不能小于|必须同时提供|截帧上限|单次截帧最多支持|目标时间点列表不能为空|离屏截帧必须指定|未找到标签页|收藏目录编号无效|未找到名称匹配|需提供\s*folder|请传入有效的\s*BV\s*号|裸\s*(?:ep|ss)|用法：|BILISCRIPT_BRIDGE_(?:PORT|GRACE_MS)\s*无效|视频信息缺少|medialist|不支持该链接|链接无效|URL\s*无效/i;
+var TRANSIENT_INTERNAL_RE = /本地\s*Bridge\s*(?:连接已断开|已关闭)|ECONNRESET|ECONNREFUSED|EPIPE|ENOTFOUND|EAI_AGAIN|fetch failed|HTTP\s*5\d\d|HTTP\s*429/i;
 function extractRawMessage(error, fallbackMessage) {
   if (typeof error === "string") {
     return error.trim() || fallbackMessage;
@@ -1198,12 +1205,12 @@ function classifyBridgeError(error, {
       repair_hint: explicitHint || defaultRepairHintForCode(BRIDGE_ERROR_CODES.AUTH_REQUIRED, message)
     };
   }
-  if (isValidBridgeErrorCode(obj?.error_code)) {
-    const errorCode2 = obj.error_code;
-    const retryable2 = typeof obj.retryable === "boolean" ? obj.retryable : defaultRetryableForCode(errorCode2);
-    const repairHint = typeof obj.repair_hint === "string" && obj.repair_hint.trim() ? obj.repair_hint.trim() : defaultRepairHintForCode(errorCode2, message);
+  const explicitErrorCode = isValidBridgeErrorCode(obj?.error_code) ? obj.error_code : null;
+  if (explicitErrorCode && explicitErrorCode !== BRIDGE_ERROR_CODES.INTERNAL_ERROR) {
+    const retryable2 = typeof obj.retryable === "boolean" ? obj.retryable : defaultRetryableForCode(explicitErrorCode);
+    const repairHint = typeof obj.repair_hint === "string" && obj.repair_hint.trim() ? obj.repair_hint.trim() : defaultRepairHintForCode(explicitErrorCode, message);
     return {
-      error_code: errorCode2,
+      error_code: explicitErrorCode,
       retryable: retryable2,
       error: message,
       repair_hint: repairHint
@@ -1259,15 +1266,16 @@ function classifyBridgeError(error, {
       errorCode = BRIDGE_ERROR_CODES.INTERNAL_ERROR;
       retryable = true;
     } else {
-      errorCode = isValidBridgeErrorCode(defaultCode) ? defaultCode : BRIDGE_ERROR_CODES.INTERNAL_ERROR;
-      retryable = defaultRetryableForCode(errorCode);
+      errorCode = explicitErrorCode ?? (isValidBridgeErrorCode(defaultCode) ? defaultCode : BRIDGE_ERROR_CODES.INTERNAL_ERROR);
+      retryable = explicitErrorCode && typeof obj?.retryable === "boolean" ? obj.retryable : defaultRetryableForCode(errorCode);
     }
   }
+  const preserveExplicitHint = explicitErrorCode === errorCode && typeof obj?.repair_hint === "string" && obj.repair_hint.trim().length > 0;
   return {
     error_code: errorCode,
     retryable: typeof retryable === "boolean" ? retryable : defaultRetryableForCode(errorCode),
     error: message,
-    repair_hint: defaultRepairHintForCode(errorCode, message)
+    repair_hint: preserveExplicitHint ? obj.repair_hint.trim() : defaultRepairHintForCode(errorCode, message)
   };
 }
 function attachBridgeErrorMeta(error, meta = {}) {
@@ -1288,6 +1296,27 @@ function attachBridgeErrorMeta(error, meta = {}) {
     error.extensionOnline = false;
   }
   return error;
+}
+function sanitizeExtraValue(value, redact) {
+  if (typeof value === "string") {
+    return sanitizeErrorText(value, redact);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeExtraValue(item, redact));
+  }
+  if (value && typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      const out = {};
+      for (const [k, v] of Object.entries(value)) {
+        if (v !== void 0) {
+          out[k] = sanitizeExtraValue(v, redact);
+        }
+      }
+      return out;
+    }
+  }
+  return value;
 }
 function buildBridgeErrorEnvelope(error, {
   fallbackMessage = "\u6865\u63A5\u547D\u4EE4\u6267\u884C\u5931\u8D25",
@@ -1312,7 +1341,7 @@ function buildBridgeErrorEnvelope(error, {
       if (key === "ok" || key === "error_code" || key === "retryable" || key === "error" || key === "repair_hint") {
         continue;
       }
-      sanitizedExtra[key] = typeof value === "string" ? sanitizeErrorText(value, redact) : value;
+      sanitizedExtra[key] = sanitizeExtraValue(value, redact);
     }
   }
   return compactBridgePayload({
@@ -5463,7 +5492,7 @@ async function createDaemon({
     const envelope = buildBridgeErrorEnvelope(message, {
       defaultCode: isOffline ? BRIDGE_ERROR_CODES.AUTH_REQUIRED : BRIDGE_ERROR_CODES.INTERNAL_ERROR,
       extensionOnline: isOffline ? false : void 0,
-      extra: { extensionOnline: false }
+      extra: isOffline ? { extensionOnline: false } : void 0
     });
     const queued = waitingRequests.splice(0, waitingRequests.length);
     for (const item of queued) {

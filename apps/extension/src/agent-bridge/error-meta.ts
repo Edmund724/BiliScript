@@ -64,11 +64,17 @@ export function defaultRepairHintForCode(code: AgentBridgeErrorCode, message = "
       }
       return "该视频无可用原生字幕，请调用 biliscript_transcribe（CLI: transcribe）按需语音转写，或在扩展「设置 → 语音识别」配置转写平台，勿盲目重复调用字幕读取。";
     case "INVALID_URL":
-      if (/未在浏览器标签页/.test(message)) {
+      if (/未在(?:浏览器)?标签页/.test(message)) {
         return "请先在已连接的浏览器中打开该视频标签页后重试，或先调用 biliscript_tabs（CLI: tabs）查看在线标签页。";
       }
-      if (/裸\s*(?:ep|ss)|bangumi:|cheese:/i.test(message)) {
+      if (/裸\s*(?:ep|ss)|存在歧义/i.test(message)) {
         return "裸 ep/ss 编号存在歧义，请改传完整播放页链接或带 bangumi:/cheese: 前缀的目标标识后重试。";
+      }
+      if (/medialist/i.test(message)) {
+        return "单视频命令需传入具体视频链接或带 bvid/oid 的播单链接；若要检索片单请改用 biliscript_collections（CLI: collections）。";
+      }
+      if (/未找到标签页/.test(message)) {
+        return "请先调用 biliscript_tabs（CLI: tabs）查看当前在线标签页 ID，再使用有效 tabId 重试。";
       }
       return "请检查视频链接、BV/av 号或工具参数格式，仅支持 B 站与 YouTube 标准视频目标及合法参数范围。";
     case "TIMEOUT":
@@ -162,6 +168,9 @@ export function classifyExtensionBridgeError(error: unknown): AgentBridgeErrorMe
   } else if (code === -101 || code === "-101") {
     errorCode = "AUTH_REQUIRED";
     retryable = false;
+  } else if (code === "ETIMEDOUT") {
+    errorCode = "TIMEOUT";
+    retryable = true;
   } else if (reason === "asr-disabled" || reason === "asr-siliconflow-paid-blocked" || reason === "no-asr-config") {
     errorCode = "NO_SUBTITLE";
     retryable = false;
@@ -179,20 +188,20 @@ export function classifyExtensionBridgeError(error: unknown): AgentBridgeErrorMe
     if (/(?:^|[^\d])-352(?:[^\d]|$)|风控[^\n]*352/.test(message)) {
       errorCode = "BILI_RISK_352";
       retryable = true;
-    } else if (/\bHTTP\s*412\b|状态码\s*412|风控[^\n]*412|(?:^|[^\d])-412(?:[^\d]|$)/i.test(message)) {
+    } else if (/\bHTTP\s*412\b|状态码\s*412|风控[^\n]*412|\b412\s+Precondition\b|(?:^|[^\d])-412(?:[^\d]|$)/i.test(message)) {
       errorCode = "BILI_412";
       retryable = true;
-    } else if (/超时|\btimeout\b|\btimed\s*out\b/i.test(message)) {
+    } else if (/超时|\btimeout\b|\btimed\s*out\b|\bETIMEDOUT\b/i.test(message)) {
       errorCode = "TIMEOUT";
       retryable = true;
-    } else if (/未登录|登录\s*B\s*站|登录凭据|登录状态校验失败|大会员|付费购买|充电专属|仅可试看/.test(message)) {
+    } else if (/未登录|登录\s*B\s*站|登录凭据|登录状态校验失败|(?:缺少|缺失|无效)[^\n]*bili_jct|bili_jct\s*(?:缺失|无效|为空)|大会员|付费购买|充电专属|仅可试看/i.test(message)) {
       errorCode = "AUTH_REQUIRED";
       retryable = false;
     } else if (/无可用字幕|没有可用字幕|字幕文件为空|未识别到语音内容|无字幕自动语音转写|语音识别平台|按量计费[^\n]*静默扣费/.test(message)) {
       errorCode = "NO_SUBTITLE";
       retryable = false;
     } else if (
-      /仅支持\s*B\s*站与\s*YouTube\s*视频页|不是支持的视频页|不是有效的\s*YouTube\s*视频页|当前站点不支持\s*Agent\s*桥接|未在浏览器标签页|不支持的桥接命令|格式无效|必须是|不能小于|不能为空|最多支持|裸\s*(?:ep|ss)|bangumi:|cheese:|收藏目录编号无效|未找到名称匹配|需提供\s*folder|视频信息缺少/i.test(
+      /仅支持\s*B\s*站与\s*YouTube\s*视频页|不是支持的视频页|不是有效的\s*YouTube\s*视频页|当前站点不支持\s*Agent\s*桥接|未在(?:浏览器)?标签页|未找到标签页|不支持的桥接命令|请传入有效的\s*BV\s*号|格式无效|必须是|不能小于|不能为空|最多支持|裸\s*(?:ep|ss)|medialist|收藏目录编号无效|未找到名称匹配|需提供\s*folder|视频信息缺少/i.test(
         message
       )
     ) {

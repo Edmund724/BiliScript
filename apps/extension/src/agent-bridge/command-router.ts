@@ -222,17 +222,27 @@ function parseTargetInput(value: unknown): ParsedTarget {
       pageIndex
     };
   }
-  if (
-    parsedBili.code === "ambiguous-episode-id" ||
-    parsedBili.code === "medialist-requires-item"
-  ) {
-    throw new Error(parsedBili.message);
+  if (parsedBili.code === "ambiguous-episode-id") {
+    throw createBridgeError(parsedBili.message, "INVALID_URL", {
+      repair_hint: "裸 ep/ss 编号存在歧义，请改传完整播放页链接或带 bangumi:/cheese: 前缀的目标标识后重试。"
+    });
+  }
+  if (parsedBili.code === "medialist-requires-item") {
+    throw createBridgeError(parsedBili.message, "INVALID_URL", {
+      repair_hint: "单视频命令需传入具体视频链接或带 bvid/oid 的播单链接；若要检索片单请改用 biliscript_collections（CLI: collections）。"
+    });
   }
   const youtubeRef = createYoutubeVideoRef(extractYoutubeVideoIdFromTarget(input) ?? "");
   if (youtubeRef) {
     return { site: "youtube", ref: youtubeRef, pageIndex: 1 };
   }
-  throw new Error("请传入有效的 BV 号、av 号、bangumi:ep|ss<id>、cheese:ep|ss<id>、YouTube 视频 ID 或视频链接");
+  throw createBridgeError(
+    "请传入有效的 BV 号、av 号、bangumi:ep|ss<id>、cheese:ep|ss<id>、YouTube 视频 ID 或视频链接",
+    "INVALID_URL",
+    {
+      repair_hint: "请检查视频链接、BV/av 号或工具参数格式，仅支持 B 站与 YouTube 标准视频目标及合法参数范围。"
+    }
+  );
 }
 
 function tabMatchesBiliTarget(
@@ -798,7 +808,13 @@ export function createAgentBridgeCommandRouter(
     const historical = normalizeHistoricalFrameRequest(target);
     if (!historical) {
       if (!target.tabId) {
-        throw new Error("目标视频未在标签页中打开；未打开视频请使用 --time <sec> 截取历史帧");
+        throw createBridgeError(
+          "目标视频未在标签页中打开；未打开视频请使用 --time <sec> 截取历史帧",
+          "INVALID_URL",
+          {
+            repair_hint: "请先在已连接的浏览器中打开该视频标签页，或传入 --time <sec> / --times <t1,t2,...> 截取历史帧。"
+          }
+        );
       }
       let framePair: { bvid: string; cid: string };
       switch (target.site) {

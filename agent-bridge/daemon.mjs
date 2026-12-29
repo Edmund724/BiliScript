@@ -261,7 +261,7 @@ export async function createDaemon({
     const envelope = buildBridgeErrorEnvelope(message, {
       defaultCode: isOffline ? BRIDGE_ERROR_CODES.AUTH_REQUIRED : BRIDGE_ERROR_CODES.INTERNAL_ERROR,
       extensionOnline: isOffline ? false : undefined,
-      extra: { extensionOnline: false }
+      extra: isOffline ? { extensionOnline: false } : undefined
     });
     const queued = waitingRequests.splice(0, waitingRequests.length);
     for (const item of queued) {

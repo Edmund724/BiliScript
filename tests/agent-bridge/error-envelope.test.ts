@@ -191,4 +191,70 @@ describe("agent-bridge 统一结构化错误信封分类与归一化", () => {
       retryable: true
     });
   });
+
+  it("真实 command-router 错误文案与兜底 INTERNAL_ERROR 不会误分类或给错 repair_hint", () => {
+    const invalidTargetMsg = "请传入有效的 BV 号、av 号、bangumi:ep|ss<id>、cheese:ep|ss<id>、YouTube 视频 ID 或视频链接";
+    const invalidTargetEnvelope = buildBridgeErrorEnvelope(new Error(invalidTargetMsg));
+    expect(invalidTargetEnvelope).toMatchObject({
+      ok: false,
+      error_code: "INVALID_URL",
+      retryable: false
+    });
+    expect(invalidTargetEnvelope.repair_hint).not.toContain("裸 ep/ss");
+
+    const unopenedFrameEnvelope = buildBridgeErrorEnvelope(
+      new Error("目标视频未在标签页中打开；未打开视频请使用 --time <sec> 截取历史帧")
+    );
+    expect(unopenedFrameEnvelope).toMatchObject({
+      ok: false,
+      error_code: "INVALID_URL",
+      retryable: false
+    });
+
+    const extFallbackPrecondition = buildBridgeErrorEnvelope({
+      error: "412 Precondition Failed",
+      error_code: "INTERNAL_ERROR",
+      retryable: false,
+      repair_hint: "扩展执行遇到内部异常"
+    });
+    expect(extFallbackPrecondition).toMatchObject({
+      ok: false,
+      error_code: "BILI_412",
+      retryable: true
+    });
+
+    const extFallbackMedialist = serializeBridgeErrorFields(
+      new Error("medialist 播单链接需包含具体 bvid 或 oid")
+    );
+    expect(extFallbackMedialist).toMatchObject({
+      error_code: "INVALID_URL",
+      retryable: false
+    });
+    expect(extFallbackMedialist.repair_hint).toContain("biliscript_collections");
+
+    const bridgeClosed = buildBridgeErrorEnvelope("本地 Bridge 已关闭");
+    expect(bridgeClosed).toMatchObject({
+      ok: false,
+      error_code: "INTERNAL_ERROR",
+      retryable: true
+    });
+    expect(bridgeClosed.extensionOnline).toBeUndefined();
+  });
+
+  it("递归脱敏 extra 中的嵌套对象与数组凭据", () => {
+    const customSecret = "nested-secret-998877665544";
+    const envelope = buildBridgeErrorEnvelope(new Error("请求异常"), {
+      redact: (text: string) => text.replaceAll(customSecret, "[redacted]"),
+      extra: {
+        detail: {
+          header: `Bearer eyJhbGciOiJIUzI1NiJ9.nested.sig`,
+          items: [`sk-nestedSecretKey1234567890`, `token=${customSecret}`]
+        }
+      }
+    });
+    const serialized = JSON.stringify(envelope);
+    expect(serialized).not.toContain("eyJhbGciOiJIUzI1NiJ9");
+    expect(serialized).not.toContain("sk-nestedSecretKey1234567890");
+    expect(serialized).not.toContain(customSecret);
+  });
 });
