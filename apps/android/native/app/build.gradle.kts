@@ -14,6 +14,7 @@ val mobileCoreKotlin = workspace.resolve("packages/mobile-core/src/commonMain/ko
 val mobileUi = workspace.resolve("packages/mobile-ui/src/commonMain/kotlin")
 val mobileMaterial = workspace.resolve("packages/mobile-ui/src/materialMain/kotlin")
 val mobileRichMedia = workspace.resolve("packages/mobile-ui/src/richMediaMain/kotlin")
+val settingsAssets = layout.buildDirectory.dir("generated/settingsSearchAssets")
 val appVersion = (JsonSlurper().parse(workspace.resolve("package.json")) as Map<*, *>)["version"] as String
 val (major, minor, patch) = appVersion.split('.').map(String::toInt)
 
@@ -81,13 +82,12 @@ android {
     sourceSets.getByName("main").kotlin.directories.add(mobileUi.path)
     sourceSets.getByName("main").kotlin.directories.add(mobileMaterial.path)
     sourceSets.getByName("main").kotlin.directories.add(mobileRichMedia.path)
+    sourceSets.getByName("androidTest").kotlin.directories.add(workspace.resolve("packages/mobile-core/src/protocolTest/kotlin").path)
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/native-widgets").path)
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/cross-platform").path)
     sourceSets.getByName("androidTest").assets.directories.add(workspace.resolve("tests/fixtures/bilibili/bilingual-walkthrough").path)
 
-    sourceSets.getByName("main").assets.directories.add(
-        layout.buildDirectory.dir("generated/settingsSearchAssets").get().asFile.path
-    )
+    sourceSets.getByName("main").assets.directories.add(settingsAssets.get().asFile.path)
     defaultConfig {
         applicationId = "com.biliscript.android"
         minSdk = 29
@@ -203,7 +203,8 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
     outputs.dir("src/main/assets")
 }
 
-val checkTypography = tasks.register("checkTypography") {
+apply(from = workspace.resolve("packages/mobile-ui/check-typography.gradle"))
+val checkTypography = tasks.named("checkTypography") {
     val sources = fileTree("src/main/java/com/biliscript/android") {
         include("**/*.kt")
         exclude("ui/theme/BiliScriptTypography.kt")
@@ -218,30 +219,19 @@ val checkTypography = tasks.register("checkTypography") {
         include("**/*.kt")
     }
     inputs.files(sources)
-    doLast {
-        val rawType = Regex("""\.(sp|em)\b|\b(FontWeight|FontFamily)\s*[.(]""")
-        val violations = sources.flatMap { file ->
-            file.readLines().mapIndexedNotNull { index, line ->
-                val code = line.substringBefore("//").trimStart()
-                if (code.startsWith("*") || !rawType.containsMatchIn(code)) null
-                else "${file.name}:${index + 1}"
-            }
-        }
-        check(violations.isEmpty()) {
-            "请在 BiliScriptTypography.kt 定义排版样式，以下位置直接使用了字体、字重或排版单位：${violations.joinToString()}"
-        }
-    }
 }
 
-val syncSettingsSearchIndex = tasks.register<Sync>("syncSettingsSearchIndex") {
-    from(workspace.resolve("packages/core/src/settings/search-index.json")) {
-        rename { "settings-search-index.json" }
-    }
-    into("reading-font") {
-        from(workspace.resolve("packages/core/src/shared/reading-font.json"))
-        from(workspace.resolve("packages/reader/assets/reading-font"))
-    }
-    into(layout.buildDirectory.dir("generated/settingsSearchAssets"))
+val syncSettingsSearchIndex = tasks.register<Exec>("syncSettingsSearchIndex") {
+    val script = rootDir.parentFile.resolve("scripts/prepare-settings.mjs")
+    inputs.files(
+        script,
+        workspace.resolve("packages/mobile-core/scripts/prepare-assets.mjs"),
+        workspace.resolve("packages/core/src/settings/search-index.json"),
+        workspace.resolve("packages/core/src/shared/reading-font.json"),
+        workspace.resolve("packages/reader/assets/reading-font")
+    )
+    outputs.dir(settingsAssets)
+    commandLine("node", script.absolutePath, settingsAssets.get().asFile.absolutePath)
 }
 
 tasks.named("preBuild") {

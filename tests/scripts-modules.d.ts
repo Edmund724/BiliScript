@@ -845,7 +845,11 @@ declare module "*/apps/android/scripts/run-android-tests.mjs" {
 }
 
 declare module "*/scripts/build-notices.mjs" {
-  export function buildNotices(platform: "android" | "extension", outputPath: string): Promise<void>;
+  export function buildNotices(platform: "android" | "ios" | "harmony" | "extension", outputPath: string): Promise<void>;
+}
+
+declare module "*/scripts/prepare-assets.mjs" {
+  export function prepareSettingsAssets(platform: "android" | "ios" | "harmony", out: string): Promise<void>;
 }
 
 declare module "*/scripts/check-version-sync.mjs" {
