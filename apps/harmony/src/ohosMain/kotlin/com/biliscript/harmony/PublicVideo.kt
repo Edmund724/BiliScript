@@ -155,27 +155,42 @@ internal class PublicReadingSession(
     private val segments: COpaquePointer,
     fixture: Boolean,
     scope: CoroutineScope,
-    cache: ArkVideoArchive? = null
+    archive: ArkVideoArchive,
+    private val biliSession: HarmonyBiliRequestSession? = null,
+    private val loopbackRoutes: Map<String, String> = emptyMap()
 ) : ReadingSession {
     override var video: PublicVideo? = null
         private set
     override var entered = false
         private set
+    var cacheError: String? = null
+        private set
     override val clipKey get() = video?.clipKey.orEmpty()
     override val sample = false
     override val transcriptionData: String? = null
-    override fun matches(target: String?, permit: Any?) = link == target
+    override fun matches(target: String?, permit: Any?) = link == target && biliSession === permit
     override fun activeTask(): ActiveSessionTask? = null
     override fun reloadServices() = Unit
     override fun stopIfRecognitionChanged() = Unit
     override fun stop() = Unit
 
-    private val storage = MemoryStorage(cache = cache, deferCacheWrites = true)
-    private val http = HarmonyHttp(scope, null, when {
-        !fixture -> null
-        cache?.videos?.any { it.url == link } == true -> emptyMap()
-        else -> readingResponses
-    })
+    private val storage = MemoryStorage(
+        cache = archive.takeIf { biliSession == null },
+        deferCacheWrites = true,
+        invalidation = archive
+    )
+    private val http = HarmonyHttp(
+        scope = scope,
+        asset = null,
+        responses = when {
+            !fixture -> null
+            archive.videos.any { it.url == link } -> emptyMap()
+            else -> readingResponses
+        },
+        biliSession = biliSession,
+        allowedPaths = readingPaths,
+        loopbackRoutes = loopbackRoutes
+    )
     private var js: JsvmRuntime? = null
     private var input = ""
     private var output: String? = null
@@ -229,6 +244,7 @@ internal class PublicReadingSession(
     }
 
     override suspend fun prepare(readCachedTranscript: suspend (String) -> String?): PublicVideo {
+        biliSession?.checkActive()
         video?.let { return it }
         val result = run(link, """
             const {clipKey, clip, pages, offline} = await reader.open(input);
@@ -239,10 +255,12 @@ internal class PublicReadingSession(
                 body:clip.subtitleBody, state:clip.subtitleFetchState, reason:clip.noSubtitleReason
             });
         """)
+        biliSession?.checkActive()
         return result.jsonObject.video().also { video = it }
     }
 
     suspend fun loadTrack(id: String): VideoTrack {
+        biliSession?.checkActive()
         val clip = checkNotNull(video)
         val track = clip.track(id)
         if (track.cues.isNotEmpty()) return track
@@ -251,12 +269,18 @@ internal class PublicReadingSession(
             const [clipKey, id] = JSON.parse(input);
             return JSON.stringify((await reader.loadSubtitles(clipKey, id)).body);
         """).cues()
+        biliSession?.checkActive()
         check(loaded.isNotEmpty())
         return track.copy(cues = loaded).also(clip::store)
     }
 
     override fun enter(clip: ReadingClip, tracker: TrackPositionTracker, visit: ReadingVisitRequest?) {
-        if (!entered) storage.flushDerived()
+        if (entered) return
+        try {
+            storage.flushDerived()
+        } catch (_: IllegalStateException) {
+            cacheError = "本次字幕未能保存，请检查设备存储后重新打开。"
+        }
         entered = true
     }
 

@@ -11,6 +11,8 @@ export default class EntryAbility extends UIAbility {
   private archive: string = ''
   private modelReplay: string = ''
   private shareReplay: boolean = false
+  private authReplay: string = ''
+  private asrReplay: string = ''
   private bridgeRegistered: boolean = false
   private pendingShareWant: Want | undefined = undefined
 
@@ -62,6 +64,14 @@ export default class EntryAbility extends UIAbility {
     if (share === 'verify' || share === true) {
       this.shareReplay = true
     }
+    const auth = want.parameters?.['auth']
+    if (typeof auth === 'string' && (auth === 'seed' || auth === 'verify')) {
+      this.authReplay = auth
+    }
+    const asr = want.parameters?.['asr']
+    if (typeof asr === 'string' && (asr === 'seed' || asr === 'verify')) {
+      this.asrReplay = asr
+    }
     try {
       this.context.getApplicationContext().setColorMode(mode === 'dark' ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK :
         mode === 'light' ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT : ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET)
@@ -73,7 +83,7 @@ export default class EntryAbility extends UIAbility {
       this.rounds = requested
     }
     const replay = this.rounds > 0 || this.network !== '' || this.archive !== '' ||
-      this.modelReplay !== '' || this.shareReplay
+      this.modelReplay !== '' || this.shareReplay || this.authReplay !== '' || this.asrReplay !== ''
     const reader = want.parameters?.['reader']
     const page = reader === 'fixture' || reader === 'restore' ? reader : 'home'
     AppStorage.setOrCreate('readerMode', mode || (replay ? 'sample' : page))
@@ -158,6 +168,36 @@ export default class EntryAbility extends UIAbility {
       }
       return
     }
+    if (this.authReplay) {
+      hilog.info(0, 'BiliScript', 'Auth begin %{public}s api=%{public}d', this.authReplay, deviceInfo.sdkApiVersion)
+      try {
+        const worker = await this.context.resourceManager.getRawFileContent('biliscript-core.js')
+        const result = await nativeApi.runAuthReplay(
+          worker,
+          this.context.databaseDir,
+          this.context.applicationInfo.name,
+          this.authReplay
+        )
+        hilog.info(0, 'BiliScript', 'Auth end %{public}s', result)
+      } catch (error) {
+        hilog.error(0, 'BiliScript', 'Auth failed %{public}s', (error as Error).message)
+      }
+      return
+    }
+    if (this.asrReplay) {
+      hilog.info(0, 'BiliScript', 'Asr begin %{public}s api=%{public}d', this.asrReplay, deviceInfo.sdkApiVersion)
+      try {
+        const result = await nativeApi.runAsrReplay(
+          this.context.databaseDir,
+          this.context.applicationInfo.name,
+          this.asrReplay
+        )
+        hilog.info(0, 'BiliScript', 'Asr end %{public}s', result)
+      } catch (error) {
+        hilog.error(0, 'BiliScript', 'Asr failed %{public}s', (error as Error).message)
+      }
+      return
+    }
     const tag = this.network ? 'Network' : 'JSVM'
     if (this.network) {
       hilog.info(0, 'BiliScript', 'Network begin %{public}s api=%{public}d', this.network, deviceInfo.sdkApiVersion)
@@ -187,7 +227,8 @@ export default class EntryAbility extends UIAbility {
       this.pendingShareWant = undefined
       await this.dispatchIncomingShare(want)
     }
-    if (this.rounds > 0 || this.network || this.archive || this.modelReplay || this.shareReplay) {
+    if (this.rounds > 0 || this.network || this.archive || this.modelReplay || this.shareReplay ||
+      this.authReplay || this.asrReplay) {
       await this.runReplay()
     }
   }

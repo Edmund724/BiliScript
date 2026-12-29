@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.biliscript.mobile.core.encodeTencentCredentialsJson
 import com.biliscript.mobile.core.extractHttpsHost
 import com.biliscript.mobile.core.isValidHttpsBaseUrl
 import com.biliscript.mobile.settings.*
@@ -26,6 +27,95 @@ private val defaultExportFormats = listOf(
     BiliSegmentOption("txt", "TXT")
 )
 
+private val fallbackAsrLanguages = listOf(
+    Choice("auto", "自动"),
+    Choice("zh", "中文"),
+    Choice("en", "英文"),
+    Choice("ja", "日文"),
+    Choice("ko", "韩文")
+)
+
+private val fallbackAsrTypes = listOf(
+    Choice("openai-transcriptions", "OpenAI 兼容"),
+    Choice("dashscope-paraformer", "阿里云百炼"),
+    Choice("tencent-asr", "腾讯云 ASR"),
+    Choice("deepseek-asr", "DeepSeek"),
+    Choice("bcut-asr", "必剪云端")
+)
+
+private fun fallbackCatalog(): HarmonyAiCatalog = HarmonyAiCatalog(
+    options = SettingsOptions(
+        aiProtocols = listOf(Choice("openai", "OpenAI 兼容")),
+        asrLanguages = fallbackAsrLanguages,
+        asrTypes = fallbackAsrTypes,
+        subtitleExportFormats = listOf(
+            Choice("srt", "SRT"),
+            Choice("vtt", "VTT"),
+            Choice("txt", "TXT")
+        )
+    ),
+    presets = listOf(
+        ProviderItem(
+            id = "custom",
+            name = "自定义 OpenAI 兼容",
+            baseUrl = "https://api.openai.com/v1",
+            presetId = "custom",
+            protocol = "openai",
+            models = listOf("gpt-4o-mini"),
+            enabled = true,
+            requiresKey = true
+        )
+    ),
+    asrPresets = listOf(
+        ProviderItem(
+            id = SILICONFLOW_ASR_PRESET_ID,
+            name = "硅基流动",
+            baseUrl = "https://api.siliconflow.cn/v1",
+            presetId = SILICONFLOW_ASR_PRESET_ID,
+            type = "openai-transcriptions",
+            model = SILICONFLOW_SENSEVOICE_MODEL_ID,
+            models = listOf(SILICONFLOW_SENSEVOICE_MODEL_ID, "XingChenAGI/XingChenASR-V3.2"),
+            enabled = true,
+            requiresKey = true,
+            supportsTimestamps = false
+        ),
+        ProviderItem(
+            id = "bcut-asr",
+            name = "必剪云端",
+            baseUrl = HARMONY_BCUT_ASR_BASE,
+            presetId = "bcut-asr",
+            type = "bcut-asr",
+            model = "bcut-asr",
+            enabled = true,
+            requiresKey = false,
+            supportsTimestamps = true
+        ),
+        ProviderItem(
+            id = "tencent-asr",
+            name = "腾讯云 ASR",
+            baseUrl = HARMONY_TENCENT_ASR_BASE,
+            presetId = "tencent-asr",
+            type = "tencent-asr",
+            model = "auto",
+            models = listOf("auto", "16k_zh", "16k_en"),
+            enabled = true,
+            requiresKey = true,
+            supportsTimestamps = true
+        ),
+        ProviderItem(
+            id = "custom",
+            name = "自定义 HTTPS",
+            baseUrl = "https://api.openai.com/v1",
+            presetId = "custom",
+            type = "openai-transcriptions",
+            model = "whisper-1",
+            enabled = true,
+            requiresKey = true,
+            supportsTimestamps = true
+        )
+    )
+)
+
 private fun String.displayHost(): String =
     extractHttpsHost(this) ?: removePrefix("https://").removePrefix("http://").substringBefore('/')
 
@@ -33,6 +123,8 @@ private fun String.displayHost(): String =
 internal fun HarmonySettingsDialog(
     store: HarmonyModelStore,
     snapshot: HarmonyModelSnapshot,
+    asrStore: HarmonyAsrStore?,
+    asrSnapshot: HarmonyAsrSnapshot,
     subtitlePrefs: HarmonySubtitlePrefs,
     openMode: VideoOpenMode,
     workerSource: String?,
@@ -42,7 +134,6 @@ internal fun HarmonySettingsDialog(
     onOpenModeChange: (VideoOpenMode) -> Unit,
     onClose: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<HarmonyAiCatalog?>(null) }
     var catalogError by remember { mutableStateOf<String?>(null) }
     var editingTarget by remember { mutableStateOf<ProviderEditorTarget?>(null) }
@@ -50,55 +141,57 @@ internal fun HarmonySettingsDialog(
     val selection = rememberSettingsSelection(initialSection?.wireKey)
 
     LaunchedEffect(workerSource) {
-        if (workerSource.isNullOrBlank()) return@LaunchedEffect
+        if (workerSource.isNullOrBlank()) {
+            catalog = fallbackCatalog()
+            return@LaunchedEffect
+        }
         try {
             catalog = readHarmonyAiCatalog(workerSource)
             catalogError = null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            catalogError = "无法加载平台预设，仍可手动配置 OpenAI 兼容平台。"
-            catalog = HarmonyAiCatalog(
-                options = SettingsOptions(
-                    aiProtocols = listOf(Choice("openai", "OpenAI 兼容")),
-                    subtitleExportFormats = listOf(
-                        Choice("srt", "SRT"),
-                        Choice("vtt", "VTT"),
-                        Choice("txt", "TXT")
-                    )
-                ),
-                presets = listOf(
-                    ProviderItem(
-                        id = "custom",
-                        name = "自定义 OpenAI 兼容",
-                        baseUrl = "https://api.openai.com/v1",
-                        presetId = "custom",
-                        protocol = "openai",
-                        models = listOf("gpt-4o-mini"),
-                        enabled = true,
-                        requiresKey = true
-                    )
-                )
-            )
+            catalogError = "无法加载平台预设，已切换为内置预设列表。"
+            catalog = fallbackCatalog()
         }
     }
 
     val currentCatalog = catalog
     val editorTarget = editingTarget
     if (editorTarget != null && currentCatalog != null) {
-        HarmonyProviderEditorDialog(
-            store = store,
-            snapshot = snapshot,
-            catalog = currentCatalog,
-            target = editorTarget,
-            workerSource = workerSource,
-            onSaved = {
+        when (editorTarget.family) {
+            ProviderFamily.AI -> HarmonyProviderEditorDialog(
+                store = store,
+                snapshot = snapshot,
+                catalog = currentCatalog,
+                target = editorTarget,
+                workerSource = workerSource,
+                onSaved = {
+                    editingTarget = null
+                    settingsError = null
+                    onRefresh()
+                },
+                onClose = { editingTarget = null }
+            )
+            ProviderFamily.ASR -> if (asrStore != null) {
+                HarmonyAsrEditorDialog(
+                    asrStore = asrStore,
+                    aiSnapshot = snapshot,
+                    asrSnapshot = asrSnapshot,
+                    catalog = currentCatalog,
+                    target = editorTarget,
+                    onSaved = {
+                        editingTarget = null
+                        settingsError = null
+                        onRefresh()
+                    },
+                    onClose = { editingTarget = null }
+                )
+            } else {
                 editingTarget = null
-                settingsError = null
-                onRefresh()
-            },
-            onClose = { editingTarget = null }
-        )
+            }
+            ProviderFamily.SEARCH -> editingTarget = null
+        }
         return
     }
 
@@ -111,30 +204,54 @@ internal fun HarmonySettingsDialog(
             color = BiliScriptTheme.colors.canvas
         ) {
             val providerItems = remember(snapshot) { snapshot.providerItems }
-            val statuses = remember(providerItems) {
+            val asrProviderItems = remember(asrSnapshot) { asrSnapshot.providerItems }
+            val statuses = remember(providerItems, asrProviderItems) {
                 deriveSettingsSectionStatuses(
                     aiProviders = providerItems,
-                    asrProviders = emptyList<ProviderItem>(),
+                    asrProviders = asrProviderItems,
                     versionName = "Harmony",
-                    enabled = { it.chatAvailable }
+                    enabled = { it.chatAvailable || (it.type != null && it.enabled && (!it.requiresKey || it.hasSavedKey)) }
                 )
             }
-            val providerActions = remember(store, snapshot) {
+            val providerActions = remember(store, asrStore, snapshot, asrSnapshot) {
                 ProviderActions(
                     providerHost = { it.displayHost() },
-                    onToggleEnabled = { _, item, enabled ->
-                        if (enabled && item.requiresKey && !item.hasSavedKey) {
-                            editingTarget = ProviderEditorTarget.Existing(ProviderFamily.AI, item.id)
-                        } else if (!store.setProviderEnabled(item.id, enabled)) {
-                            settingsError = "无法切换平台状态，请检查配置与密钥。"
-                        } else {
-                            settingsError = null
-                            onRefresh()
+                    onToggleEnabled = { family, item, enabled ->
+                        when (family) {
+                            ProviderFamily.AI -> {
+                                if (enabled && item.requiresKey && !item.hasSavedKey) {
+                                    editingTarget = ProviderEditorTarget.Existing(ProviderFamily.AI, item.id)
+                                } else if (!store.setProviderEnabled(item.id, enabled)) {
+                                    settingsError = "无法切换平台状态，请检查配置与密钥。"
+                                } else {
+                                    settingsError = null
+                                    onRefresh()
+                                }
+                            }
+                            ProviderFamily.ASR -> {
+                                val targetStore = asrStore
+                                if (targetStore == null) {
+                                    settingsError = "语音识别存储未就绪。"
+                                } else if (enabled && item.requiresKey && !item.hasSavedKey) {
+                                    editingTarget = ProviderEditorTarget.Existing(ProviderFamily.ASR, item.id)
+                                } else if (!targetStore.setProviderEnabled(item.id, enabled, snapshot)) {
+                                    settingsError = "无法切换语音识别平台状态，请检查配置与密钥。"
+                                } else {
+                                    settingsError = null
+                                    onRefresh()
+                                }
+                            }
+                            ProviderFamily.SEARCH -> Unit
                         }
                     },
                     onOpenEditor = { target -> editingTarget = target },
-                    onDeleteProvider = { _, item ->
-                        if (store.deleteProvider(item.id)) {
+                    onDeleteProvider = { family, item ->
+                        val ok = when (family) {
+                            ProviderFamily.AI -> store.deleteProvider(item.id)
+                            ProviderFamily.ASR -> asrStore?.deleteProvider(item.id, snapshot) == true
+                            ProviderFamily.SEARCH -> false
+                        }
+                        if (ok) {
                             settingsError = null
                             onRefresh()
                         } else {
@@ -153,6 +270,7 @@ internal fun HarmonySettingsDialog(
                 providerEditor = editingTarget,
                 sectionSubtitles = mapOf(
                     SettingsSection.AI_PROVIDERS to "OpenAI 兼容 · 模型列表与连接测试",
+                    SettingsSection.SUBTITLE_RECOGNITION to "语音转写与听写共用 · 平台与语种",
                     SettingsSection.SUBTITLE to "SRT / VTT / TXT · 日期与时间戳",
                     SettingsSection.OVERVIEW_CHAT to "系统分享打开方式"
                 )
@@ -186,6 +304,61 @@ internal fun HarmonySettingsDialog(
                         }
                     }
                 }
+                if (asrStore != null) {
+                    put(SettingsSection.SUBTITLE_RECOGNITION) {
+                        val disclosure = remember(asrSnapshot) { asrSnapshot.disclosure() }
+                        val asrLanguages = remember(currentCatalog) {
+                            currentCatalog?.options?.asrLanguages?.takeIf { it.isNotEmpty() } ?: fallbackAsrLanguages
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)) {
+                            if (currentCatalog == null) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = BiliScriptSpacing.group),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator()
+                                }
+                            } else {
+                                SubtitleRecognitionSettingsPanel(
+                                    settings = MobileSettings(
+                                        activeAsrProviderId = asrSnapshot.activeProviderId,
+                                        asrLanguage = asrSnapshot.language,
+                                        asrSiliconFlowPaidConfirmed = asrSnapshot.siliconFlowPaidConfirmed,
+                                        options = currentCatalog.options.copy(asrLanguages = asrLanguages)
+                                    ),
+                                    asrProviders = asrProviderItems,
+                                    asrPresets = currentCatalog.editableAsrPresets,
+                                    providerActions = providerActions,
+                                    selectedProviderId = asrSnapshot.activeProviderId,
+                                    uploadNotice = "无可用字幕时，提问、请求总结、发送视频链接、复制或分享字幕会自动上传音频至所选服务，不新增逐次上传确认；转写与听写共用此配置。仅修改配置或切换平台不会上传音频。",
+                                    onProviderChange = { nextId ->
+                                        if (asrStore.setActiveProvider(nextId, snapshot)) {
+                                            settingsError = null
+                                            onRefresh()
+                                        }
+                                    },
+                                    onLanguageChange = { nextLang ->
+                                        if (asrStore.setLanguage(nextLang)) {
+                                            settingsError = null
+                                            onRefresh()
+                                        }
+                                    }
+                                )
+                            }
+                            HarmonyAsrDisclosureCard(
+                                snapshot = asrSnapshot,
+                                disclosure = disclosure,
+                                onConfirmSiliconFlowPaid = {
+                                    asrStore.setSiliconFlowPaidConfirmed(true)
+                                    onRefresh()
+                                }
+                            )
+                            settingsError?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = BiliScriptTheme.colors.danger)
+                            }
+                        }
+                    }
+                }
                 put(SettingsSection.SUBTITLE) {
                     HarmonySubtitleExportSettingsPanel(
                         prefs = subtitlePrefs,
@@ -213,6 +386,66 @@ internal fun HarmonySettingsDialog(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HarmonyAsrDisclosureCard(
+    snapshot: HarmonyAsrSnapshot,
+    disclosure: HarmonyAsrDisclosure,
+    onConfirmSiliconFlowPaid: () -> Unit
+) {
+    val colors = BiliScriptTheme.colors
+    SettingsGroupCard(title = "按需上传与费用说明") {
+        Column(
+            modifier = Modifier.fillMaxWidth().testTag("settings_asr_disclosure"),
+            verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+        ) {
+            BiliStatusDot(
+                label = when {
+                    !snapshot.hasUsableService -> "未配置可用的语音识别服务"
+                    snapshot.requiresBillingConfirm -> "硅基流动付费模型已触发计费限制，等待确认"
+                    else -> "语音转写与听写已共用 ${snapshot.effectiveProvider?.name ?: ""}"
+                },
+                tone = when {
+                    !snapshot.hasUsableService -> BiliStatusTone.WARN
+                    snapshot.requiresBillingConfirm -> BiliStatusTone.WARN
+                    else -> BiliStatusTone.SUCCESS
+                }
+            )
+            Text(
+                text = disclosure.usageScene,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+            Text(
+                text = disclosure.receiverSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textPrimary,
+                modifier = Modifier.testTag("settings_asr_receiver")
+            )
+            Text(
+                text = disclosure.billingSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                modifier = Modifier.testTag("settings_asr_billing")
+            )
+            disclosure.setupGuidance?.let { guide ->
+                Text(
+                    text = guide,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.warn,
+                    modifier = Modifier.testTag("settings_asr_setup_guide")
+                )
+            }
+            if (snapshot.requiresBillingConfirm) {
+                BiliSecondaryButton(
+                    text = "确认使用硅基流动按量计费",
+                    onClick = onConfirmSiliconFlowPaid,
+                    modifier = Modifier.fillMaxWidth().testTag("settings_asr_confirm_siliconflow_paid")
+                )
             }
         }
     }
@@ -260,6 +493,335 @@ private fun HarmonySubtitleExportSettingsPanel(
                 testTag = "settings_subtitle_include_timestamp"
             )
         }
+    }
+}
+
+@Composable
+private fun HarmonyAsrEditorDialog(
+    asrStore: HarmonyAsrStore,
+    aiSnapshot: HarmonyModelSnapshot,
+    asrSnapshot: HarmonyAsrSnapshot,
+    catalog: HarmonyAiCatalog,
+    target: ProviderEditorTarget,
+    onSaved: () -> Unit,
+    onClose: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val presets = remember(catalog) { catalog.editableAsrPresets }
+    val existingIds = remember(asrSnapshot) { asrSnapshot.items.mapTo(mutableSetOf()) { it.id } }
+    val existing = remember(asrSnapshot, target) {
+        when (target) {
+            is ProviderEditorTarget.Existing -> asrSnapshot.items.firstOrNull { it.id == target.providerId }
+            is ProviderEditorTarget.New -> null
+        }
+    }
+    var seed by remember(target, existing) {
+        val draft = existing?.toForm() ?: run {
+            val presetId = (target as? ProviderEditorTarget.New)?.presetId ?: presets.firstOrNull()?.id ?: "custom"
+            val preset = presets.firstOrNull { it.id == presetId }
+            newProviderForm(ProviderFamily.ASR, preset, existingIds).let { base ->
+                if (presetId == "custom" && base.model.isBlank()) base.copy(model = "whisper-1") else base
+            }
+        }
+        mutableStateOf(draft)
+    }
+    var form by remember(seed) { mutableStateOf(seed) }
+    var language by remember(asrSnapshot.language) { mutableStateOf(asrSnapshot.language) }
+
+    val isTencent = form.type == "tencent-asr"
+    val isDeepSeek = form.type == "deepseek-asr"
+    val isBcut = form.type == "bcut-asr"
+    val reservedConflict = form.id.trim() == "deepseek-asr" && !isDeepSeek
+    val deepSeekReady = remember(aiSnapshot) { aiSnapshot.items.any(::isHarmonyOfficialDeepSeekAi) }
+
+    val changedAddress = existing != null && (
+        seed.baseUrl.trimEnd('/') != form.baseUrl.trim().trimEnd('/') ||
+            seed.type != form.type ||
+            seed.presetId != form.presetId
+        )
+    val apiKeyState = remember(target, form.baseUrl, form.type, form.presetId) { TextFieldState() }
+    val secretIdState = remember(target, form.baseUrl, form.type, form.presetId) { TextFieldState() }
+    val secretKeyState = remember(target, form.baseUrl, form.type, form.presetId) { TextFieldState() }
+    val appIdState = remember(target, form.baseUrl, form.type, form.presetId) { TextFieldState() }
+    var clearSavedKey by remember(target, form.baseUrl, form.type, form.presetId) { mutableStateOf(false) }
+
+    val hasKey = existing?.hasSavedKey == true
+    val mayReuseKey = hasKey && !changedAddress && !clearSavedKey && !reservedConflict
+    val secretInput = if (isTencent) {
+        encodeTencentCredentialsJson(
+            secretId = secretIdState.text.toString(),
+            secretKey = secretKeyState.text.toString(),
+            appId = appIdState.text.toString()
+        )
+    } else {
+        apiKeyState.text.toString().trim()
+    }
+    val keyProvided = if (isTencent) {
+        secretIdState.text.toString().trim().isNotEmpty() && secretKeyState.text.toString().trim().isNotEmpty()
+    } else {
+        secretInput.isNotEmpty()
+    }
+
+    val endpointError = when {
+        isBcut -> null
+        !isValidHttpsBaseUrl(form.baseUrl.trim(), requireLowercaseScheme = true) -> "请输入不含凭据和查询参数的 HTTPS 地址。"
+        isTencent && form.baseUrl.trim().trimEnd('/') != HARMONY_TENCENT_ASR_BASE -> "腾讯云签名仅支持官方语音识别地址。"
+        isDeepSeek && form.baseUrl.trim().trimEnd('/') != HARMONY_DEEPSEEK_ASR_BASE -> "仅支持官方 DeepSeek 语音识别地址。"
+        else -> null
+    }
+    val idError = when {
+        form.id.isBlank() -> "请填写平台标识。"
+        form.id.any { it.isWhitespace() || it.isISOControl() } -> "平台标识不能包含空白或控制字符。"
+        reservedConflict -> "此标识仅适用于 DeepSeek 语音识别，请填写其他标识。"
+        existing == null && form.id.trim() in existingIds -> "平台标识重复，请修改后重试。"
+        else -> null
+    }
+    val modelMissing = !isBcut && !isDeepSeek && form.model.isBlank()
+    val keyReady = when {
+        isBcut -> true
+        isDeepSeek -> deepSeekReady || !form.enabled
+        !form.requiresKey -> true
+        !form.enabled -> true
+        else -> keyProvided || mayReuseKey
+    }
+
+    var saving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
+    var confirmClearKey by remember { mutableStateOf(false) }
+
+    val dirty = form != seed || keyProvided || clearSavedKey || language != asrSnapshot.language
+    val canSave = !saving && endpointError == null && idError == null && (!form.enabled || !modelMissing) && keyReady
+
+    fun finishEditing() {
+        focus.clearFocus()
+        keyboard?.hide()
+    }
+
+    fun performSave() {
+        if (!canSave) return
+        finishEditing()
+        saving = true
+        saveError = null
+        val input = HarmonyAsrInput(
+            id = form.id.trim(),
+            name = form.name.trim(),
+            presetId = form.presetId,
+            type = form.type.ifBlank { "openai-transcriptions" },
+            baseUrl = when {
+                isBcut -> HARMONY_BCUT_ASR_BASE
+                isDeepSeek -> HARMONY_DEEPSEEK_ASR_BASE
+                else -> form.baseUrl.trim()
+            },
+            model = form.model.trim(),
+            models = form.models,
+            enabled = if (clearSavedKey && form.requiresKey) false else form.enabled,
+            requiresKey = if (isBcut) false else form.requiresKey,
+            supportsTimestamps = form.supportsTimestamps,
+            replacementKey = if (clearSavedKey) "" else secretInput,
+            clearSavedKey = clearSavedKey
+        )
+        // 保存配置仅写入本地数据库和 AssetStoreKit，绝不发起音频上传或识别请求。
+        val ok = asrStore.saveProvider(input, editingId = existing?.id, aiSnapshot = aiSnapshot)
+        if (ok) {
+            asrStore.setLanguage(language)
+            saving = false
+            onSaved()
+        } else {
+            saving = false
+            saveError = "无法保存该语音识别平台，请检查地址、模型和凭据。"
+        }
+    }
+
+    val filteredOptions = remember(catalog, presets) {
+        val asrLanguages = catalog.options.asrLanguages.takeIf { it.isNotEmpty() } ?: fallbackAsrLanguages
+        val asrTypes = catalog.options.asrTypes.filter { it.value != "custom-streaming" }
+            .takeIf { it.isNotEmpty() } ?: fallbackAsrTypes
+        catalog.options.copy(asrLanguages = asrLanguages, asrTypes = asrTypes)
+    }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = BiliScriptTheme.colors.canvas
+        ) {
+            ProviderEditor(
+                options = filteredOptions,
+                family = ProviderFamily.ASR,
+                presets = presets,
+                draft = form,
+                initialDraft = seed,
+                status = ProviderEditorStatus(
+                    loading = false,
+                    loadError = null,
+                    isEditing = existing != null,
+                    isDirty = dirty,
+                    hasSavedKey = if (isDeepSeek) deepSeekReady else mayReuseKey,
+                    isTencent = isTencent,
+                    baseUrlError = endpointError.takeIf { form.baseUrl.isNotBlank() },
+                    baseUrlChangedWithSavedKey = changedAddress && hasKey,
+                    idError = idError,
+                    modelMissing = modelMissing,
+                    testing = false,
+                    testPassed = false,
+                    testFailure = null,
+                    canTest = false,
+                    fetchingModels = false,
+                    remoteModelsFailure = null,
+                    saving = saving,
+                    saveError = saveError,
+                    canSave = canSave
+                ),
+                remoteModels = emptyList(),
+                providerHost = { it.displayHost() },
+                onDraftChange = { next ->
+                    if (!saving) {
+                        saveError = null
+                        form = next
+                    }
+                },
+                onSelectPresetForCreate = { preset ->
+                    saveError = null
+                    val fresh = newProviderForm(ProviderFamily.ASR, preset, existingIds).let {
+                        if (preset.id == "custom" && it.model.isBlank()) it.copy(model = "whisper-1") else it
+                    }
+                    seed = fresh
+                    form = fresh
+                },
+                onTestConnection = {},
+                onFetchRemoteModels = {},
+                onSave = {
+                    if (clearSavedKey) {
+                        finishEditing()
+                        confirmClearKey = true
+                    } else {
+                        performSave()
+                    }
+                },
+                onBack = onClose,
+                beforeDiscard = ::finishEditing,
+                onOpenKeyPage = { url ->
+                    scope.launch {
+                        val res = HarmonyHostBridge.openUrl(url)
+                        if (!res.ok) saveError = res.error ?: "无法打开密钥页面"
+                    }
+                },
+                extraFields = {
+                    SettingsGroupCard(title = "识别语种与按需上传") {
+                        SettingsSegmentedField(
+                            title = "语音识别语种",
+                            selected = language,
+                            onSelect = { language = it },
+                            options = filteredOptions.asrLanguages.map { BiliSegmentOption(it.value, it.label) },
+                            enabled = !saving,
+                            testTag = "editor_asr_language_segment"
+                        )
+                        Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
+                        Text(
+                            text = "保存或切换配置不会上传音频；仅在无字幕且执行提问、总结、复制或分享字幕，以及使用听写时按需上传至所选服务。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BiliScriptTheme.colors.textSecondary
+                        )
+                    }
+                    if (existing != null) {
+                        ModelDeleteButton(existing.name.ifBlank { existing.id }, !saving) {
+                            if (asrStore.deleteProvider(existing.id, aiSnapshot)) onSaved()
+                            else saveError = "删除语音识别平台失败，请重试。"
+                        }
+                    }
+                },
+                credentials = {
+                    val editable = !saving && !clearSavedKey
+                    if (hasKey && !changedAddress) {
+                        BiliStatusDot(
+                            label = if (clearSavedKey) "保存后将清除已保存密钥" else "已保存凭据",
+                            tone = if (clearSavedKey) BiliStatusTone.WARN else BiliStatusTone.SUCCESS
+                        )
+                        Spacer(Modifier.height(BiliScriptSpacing.related))
+                    }
+                    if (isTencent) {
+                        SettingsSecretField(
+                            label = "SecretId",
+                            state = secretIdState,
+                            enabled = editable,
+                            monospace = true,
+                            placeholder = if (mayReuseKey) "留空保留原凭据" else "输入腾讯云 SecretId",
+                            fieldTestTag = "asr_tencent_secret_id"
+                        )
+                        Spacer(Modifier.height(BiliScriptSpacing.related))
+                        SettingsSecretField(
+                            label = "SecretKey",
+                            state = secretKeyState,
+                            enabled = editable,
+                            monospace = true,
+                            placeholder = if (mayReuseKey) "留空保留原凭据" else "输入腾讯云 SecretKey",
+                            fieldTestTag = "asr_tencent_secret_key"
+                        )
+                        Spacer(Modifier.height(BiliScriptSpacing.related))
+                        SettingsSecretField(
+                            label = "AppID（可选）",
+                            state = appIdState,
+                            enabled = editable,
+                            monospace = true,
+                            placeholder = "实时识别时填写，批量转写可留空",
+                            fieldTestTag = "asr_tencent_app_id"
+                        )
+                    } else {
+                        SettingsSecretField(
+                            label = if (form.requiresKey) "API Key" else "API Key（可选）",
+                            state = apiKeyState,
+                            enabled = editable,
+                            monospace = true,
+                            placeholder = if (mayReuseKey) "留空保留原密钥" else "输入 API Key",
+                            supportingText = "服务地址或接口类型已修改，请重新填写密钥，旧密钥不会发往新地址。".takeIf {
+                                changedAddress && hasKey
+                            },
+                            fieldTestTag = "asr_api_key"
+                        )
+                    }
+                    if (hasKey && !changedAddress) {
+                        SettingsDivider()
+                        SettingsToggleRow(
+                            title = "清除已保存密钥",
+                            checked = clearSavedKey,
+                            onCheckedChange = { clear ->
+                                clearSavedKey = clear
+                                if (clear) {
+                                    apiKeyState.edit { replace(0, length, "") }
+                                    secretIdState.edit { replace(0, length, "") }
+                                    secretKeyState.edit { replace(0, length, "") }
+                                    appIdState.edit { replace(0, length, "") }
+                                }
+                            },
+                            enabled = !saving,
+                            testTag = "asr_clear_saved_key"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    if (confirmClearKey && existing != null) {
+        BiliConfirmDialog(
+            title = "清除已保存密钥？",
+            message = "清除后将停用 ${existing.name.ifBlank { existing.id }}，不再用于语音转写和听写。",
+            confirmLabel = "清除并保存",
+            destructive = true,
+            confirmModifier = Modifier.testTag("asr_confirm_clear_key"),
+            onConfirm = {
+                confirmClearKey = false
+                performSave()
+            },
+            onDismiss = {
+                confirmClearKey = false
+                clearSavedKey = false
+            }
+        )
     }
 }
 

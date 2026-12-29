@@ -158,7 +158,9 @@ static napi_value Init(napi_env env, napi_value exports) {
         {"runReplay", nullptr, RunReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runArchiveReplay", nullptr, RunArchiveReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runModelReplay", nullptr, RunModelReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"runShareReplay", nullptr, RunShareReplay, nullptr, nullptr, nullptr, napi_default, nullptr}
+        {"runShareReplay", nullptr, RunShareReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"runAuthReplay", nullptr, RunAuthReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"runAsrReplay", nullptr, RunAsrReplay, nullptr, nullptr, nullptr, napi_default, nullptr}
     };
     if (napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods) != napi_ok) {
         napi_throw_error(env, nullptr, "无法注册阅读器或回放入口");

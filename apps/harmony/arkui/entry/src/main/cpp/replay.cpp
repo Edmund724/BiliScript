@@ -88,7 +88,7 @@ JSVM_Value Segments(JSVM_Env env, JSVM_CallbackInfo info) {
 
 JSVM_CallbackStruct segments{Segments, nullptr};
 
-enum class ReplayKind { WORKER, ARCHIVE, MODEL, SHARE };
+enum class ReplayKind { WORKER, ARCHIVE, MODEL, SHARE, AUTH, ASR };
 
 struct Replay {
     ReplayKind kind = ReplayKind::WORKER;
@@ -149,6 +149,22 @@ void Execute(napi_env, void* data) {
             ReplayShare(&segments, job.worker.c_str(), job.cacheDir.c_str(), job.directory.c_str(), job.bundle.c_str()),
             libkn_symbols()->DisposeString);
         job.result = result ? result.get() : "分享回放未返回结果";
+        job.passed = job.result.rfind("ok ", 0) == 0;
+        return;
+    }
+    if (job.kind == ReplayKind::AUTH) {
+        const std::unique_ptr<const char, void (*)(const char*)> result(
+            ReplayAuth(&segments, job.worker.c_str(), job.directory.c_str(), job.bundle.c_str(), job.phase.c_str()),
+            libkn_symbols()->DisposeString);
+        job.result = result ? result.get() : "账号回放未返回结果";
+        job.passed = job.result.rfind("ok ", 0) == 0;
+        return;
+    }
+    if (job.kind == ReplayKind::ASR) {
+        const std::unique_ptr<const char, void (*)(const char*)> result(
+            ReplayAsr(&segments, job.directory.c_str(), job.bundle.c_str(), job.phase.c_str()),
+            libkn_symbols()->DisposeString);
+        job.result = result ? result.get() : "语音识别配置回放未返回结果";
         job.passed = job.result.rfind("ok ", 0) == 0;
         return;
     }
@@ -290,6 +306,37 @@ napi_value RunShareReplay(napi_env env, napi_callback_info info) {
         !ReadRequiredText(env, args[2], job->directory) ||
         !ReadRequiredText(env, args[3], job->bundle)) {
         napi_throw_type_error(env, nullptr, "分享回放需要 worker、缓存目录、数据库目录与包名");
+        return nullptr;
+    }
+    return Queue(env, std::move(job));
+}
+
+napi_value RunAuthReplay(napi_env env, napi_callback_info info) {
+    napi_value args[4];
+    size_t count = 4;
+    auto job = std::make_unique<Replay>();
+    job->kind = ReplayKind::AUTH;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 4 ||
+        !ReadUint8Text(env, args[0], job->worker) ||
+        !ReadRequiredText(env, args[1], job->directory) ||
+        !ReadRequiredText(env, args[2], job->bundle) ||
+        !ReadRequiredText(env, args[3], job->phase)) {
+        napi_throw_type_error(env, nullptr, "账号回放需要 worker、数据库目录、包名与阶段");
+        return nullptr;
+    }
+    return Queue(env, std::move(job));
+}
+
+napi_value RunAsrReplay(napi_env env, napi_callback_info info) {
+    napi_value args[3];
+    size_t count = 3;
+    auto job = std::make_unique<Replay>();
+    job->kind = ReplayKind::ASR;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+        !ReadRequiredText(env, args[0], job->directory) ||
+        !ReadRequiredText(env, args[1], job->bundle) ||
+        !ReadRequiredText(env, args[2], job->phase)) {
+        napi_throw_type_error(env, nullptr, "语音识别回放需要数据库目录、包名与阶段");
         return nullptr;
     }
     return Queue(env, std::move(job));

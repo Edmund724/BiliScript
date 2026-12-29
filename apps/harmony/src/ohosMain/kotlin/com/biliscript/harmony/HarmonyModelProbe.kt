@@ -10,11 +10,17 @@ import kotlinx.serialization.json.*
 @Serializable
 internal data class HarmonyAiCatalog(
     val options: SettingsOptions = SettingsOptions(),
-    val presets: List<ProviderItem> = emptyList()
+    val presets: List<ProviderItem> = emptyList(),
+    val asrPresets: List<ProviderItem> = emptyList()
 ) {
     val editablePresets: List<ProviderItem>
         get() = presets.filterNot {
             it.id == options.siliconFlowTranslateProviderId || it.type == "custom-streaming"
+        }
+
+    val editableAsrPresets: List<ProviderItem>
+        get() = asrPresets.filterNot {
+            it.type == "custom-streaming" || it.type == "builtin-offline"
         }
 }
 
@@ -182,7 +188,8 @@ internal suspend fun readHarmonyAiCatalog(workerSource: String): HarmonyAiCatalo
             const {settings} = biliscriptCore;
             const options = await settings.getSettingsOptions();
             const presets = await settings.listPresets("ai");
-            return JSON.stringify({options, presets});
+            const asrPresets = await settings.listPresets("asr");
+            return JSON.stringify({options, presets, asrPresets});
             """.trimIndent()
         )
         probeJson.decodeFromString<HarmonyAiCatalog>(raw)
