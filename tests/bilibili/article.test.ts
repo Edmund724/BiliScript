@@ -4,6 +4,7 @@ import {
   formatBiliArticleForPrompt,
   parseBiliArticleTarget
 } from "@biliscript/core/bilibili/article";
+import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import type { JsonRequestOptions, JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 
 const id = "1056353752004427792";
@@ -19,6 +20,12 @@ const opusPath = "/x/polymer/web-dynamic/v1/opus/detail";
 const dynamicPath = "/x/polymer/web-dynamic/v1/detail";
 const columnPath = "/x/article/view";
 const content = { module_content: { paragraphs: [{ text: { nodes: [{ word: { words: "正文" } }] } }] } };
+
+it("图文地址中的视频参数不能触发视频读取", () => {
+  expect(parseBiliTargetInput(dynamic + "?bvid=BV17x411w7KC").ok).toBe(false);
+  expect(parseBiliTargetInput(column + "?aid=123").ok).toBe(false);
+  expect(parseBiliTargetInput("https://www.bilibili.com/opus/invalid?bvid=BV17x411w7KC").ok).toBe(false);
+});
 
 function target(url: string) {
   const parsed = parseBiliArticleTarget(url);

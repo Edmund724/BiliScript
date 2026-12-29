@@ -152,7 +152,9 @@ export function extractAid(url: string): string {
 export function parseBiliUrlTarget(url: string): BiliResolvedTarget | null {
   const safe = String(url || "").trim();
   if (!safe) return null;
-  const play = matchPlayPath(parseBiliUrl(safe));
+  const parsed = tryUrl(safe);
+  if (parsed?.hostname === "t.bilibili.com" || /^\/(?:opus|read)(?:\/|$)/i.test(parsed?.pathname ?? "")) return null;
+  const play = matchPlayPath(parsed?.hostname === BILI_HOST ? parsed : null);
   if (play?.[1] && play[2] && play[3]) {
     return {
       kind: play[1].toLowerCase() === "bangumi" ? "bangumi" : "cheese",
