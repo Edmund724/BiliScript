@@ -47,14 +47,10 @@ export default class EntryAbility extends UIAbility {
       return
     }
     const orientation = want.parameters?.['orientation']
+    const inset = want.parameters?.['readerInset']
     try {
       const main = await window.getLastWindow(this.context)
-      if (width === 599 || width === 600 || width === 601) {
-        // ReaderWorkspace 使用安全区内宽度。横屏时前摄开孔可能占用左侧或右侧。
-        const cutout = main.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT)
-        const system = main.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM)
-        const inset = Math.max(cutout.leftRect.width, system.leftRect.width) +
-          Math.max(cutout.rightRect.width, system.rightRect.width)
+      if ((width === 599 || width === 600 || width === 601) && typeof inset === 'number' && inset >= 0) {
         const padding = main.getUIContext().px2vp(inset)
         AppStorage.setOrCreate('readerWidth', width + padding)
         hilog.info(0, 'BiliScript', 'Reader target=%{public}d inset=%{public}s', width, padding.toString())
