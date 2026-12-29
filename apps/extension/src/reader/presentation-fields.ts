@@ -155,6 +155,7 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "customPanelWidthEnabled",
   "customPanelWidth",
   "readerSplitLayout",
+  "generalChatMode",
   "showReaderThemeButton",
   "showReaderDetachButton",
   "detachedWindowMode",

@@ -444,7 +444,7 @@ try {
     }));
     await cdp.send("Page.navigate", { url: source });
     await waitFor("载入普通网页", () => cdp.evaluate("!!document.querySelector('#article')"));
-    await worker.evaluate(`chrome.storage.sync.set({ webSearchEnabled:false, aiProviders: [{
+    await worker.evaluate(`chrome.storage.sync.set({ generalChatMode:"window", webSearchEnabled:false, aiProviders: [{
       id: "page-test", presetId: "custom", name: "本地测试", baseUrl: "https://api.openai.com/v1",
       enabled: true, requiresKey: false, protocol: "openai", models: ["article-test"]
     }], defaultAiModel:"page-test::article-test" })`);

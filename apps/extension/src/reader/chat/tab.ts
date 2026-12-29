@@ -1183,6 +1183,10 @@ const batchUi = createChatBatchUi({
 
 async function openGeneralChat(conversationId?: string): Promise<void> {
   surfaceStack.close("more");
+  if (state.settings.generalChatMode === "off") {
+    messagesNotice.show("通用对话已关闭，请在「外观与阅读」中开启。", 6000);
+    return;
+  }
   const tabId = getSidePanelBridgeRuntime()?.tabId;
   const windowId = tabId ? (await chrome.windows.getCurrent()).id : undefined;
   const result = await chrome.runtime.sendMessage({ type: "open-general-chat", tabId, windowId, conversationId }).catch(() => null);
@@ -1270,6 +1274,8 @@ surfaceStack.register({
   element: els.moreMenu,
   trigger: els.moreBtn,
   onOpen: () => {
+    const generalButton = activeById(ids.chatGeneralBtn, "button");
+    if (generalButton) generalButton.hidden = state.settings.generalChatMode === "off";
     if (els.compactChatBtn) els.compactChatBtn.disabled = !chatDomain.canCompactConversation();
   },
   triggerActiveClass: "is-active",

@@ -163,8 +163,10 @@ declare namespace chrome {
       id: string;
       title: string;
       contexts: ("action" | "selection")[];
+      visible?: boolean;
       documentUrlPatterns?: string[];
     }): number | string;
+    function update(id: string, properties: { visible: boolean }): Promise<void>;
     const onClicked: {
       addListener(listener: (info: OnClickData, tab?: tabs.Tab) => void): void;
     };

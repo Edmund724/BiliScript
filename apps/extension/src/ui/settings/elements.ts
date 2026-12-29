@@ -132,6 +132,7 @@ export function collectElements(host: HTMLElement) {
     chatInputGlow: byIdIn<HTMLInputElement>(dom.chatInputGlow),
     reduceTransparency: byIdIn<HTMLInputElement>(dom.reduceTransparency),
     readerSplitLayout: byIdIn<HTMLInputElement>(dom.readerSplitLayout),
+    generalChatMode: byIdIn<HTMLElement>(dom.generalChatMode),
     sidePanelOverlayOnlyHint: byIdIn<HTMLElement>(dom.sidePanelOverlayOnlyHint),
     showReaderThemeButton: byIdIn<HTMLInputElement>(dom.showReaderThemeButton),
     showReaderDetachButton: byIdIn<HTMLInputElement>(dom.showReaderDetachButton),

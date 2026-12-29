@@ -14,6 +14,7 @@ const RECONCILE_SETTLE_DELAY_MS = 450;
 interface SidePanelPageStateSlot {
   readerSplitLayout: boolean;
   sidePanelOpen: boolean;
+  restoreAfterFullscreen: boolean;
   preferenceKnown: boolean;
   initialized: boolean;
   preferenceGeneration: number;
@@ -31,6 +32,7 @@ function getSlot(): SidePanelPageStateSlot {
     slot = {
       readerSplitLayout: Boolean(DEFAULT_SETTINGS.readerSplitLayout),
       sidePanelOpen: false,
+      restoreAfterFullscreen: false,
       preferenceKnown: false,
       initialized: false,
       preferenceGeneration: 0,
@@ -68,8 +70,7 @@ function reconcileSidePanelStateFromBackground(slot: SidePanelPageStateSlot): vo
       if (typeof resp.open === "boolean") {
         const nextOpen = resp.open && slot.readerSplitLayout;
         if (slot.sidePanelOpen !== nextOpen) {
-          slot.sidePanelOpen = nextOpen;
-          slot.syncOpenReconcileListeners?.();
+          setSidePanelOpenForTab(nextOpen);
           contentEventBus.emit("side-panel:state-changed", { open: nextOpen });
         }
       }
@@ -93,6 +94,7 @@ export function syncSidePanelModePreference(enabled: boolean): void {
   slot.readerSplitLayout = next;
   slot.preferenceKnown = true;
   slot.preferenceGeneration += 1;
+  if (!next) slot.restoreAfterFullscreen = false;
   if (!next && wasOpen) {
     clearPendingReconcile(slot);
     slot.sidePanelOpen = false;
@@ -104,6 +106,12 @@ export function syncSidePanelModePreference(enabled: boolean): void {
 export function setSidePanelOpenForTab(open: boolean): void {
   const slot = getSlot();
   clearPendingReconcile(slot);
+  if (open) {
+    slot.restoreAfterFullscreen = false;
+  } else if (slot.sidePanelOpen && slot.readerSplitLayout && !isFirefoxRuntime()) {
+    const host = document.fullscreenElement;
+    slot.restoreAfterFullscreen = !!host && (host.matches("video") || !!host.querySelector("video"));
+  }
   slot.sidePanelOpen = Boolean(open);
   slot.syncOpenReconcileListeners?.();
 }
@@ -168,6 +176,7 @@ export function initSidePanelPageState(): void {
     detachOpenReconcileListeners();
     if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
       window.removeEventListener("pageshow", onPageShow);
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
     }
   };
 
@@ -201,6 +210,13 @@ export function initSidePanelPageState(): void {
     if (event.persisted && slot.readerSplitLayout) {
       reconcileSidePanelStateFromBackground(slot);
     }
+  };
+
+  const onFullscreenChange = () => {
+    if (!slot.restoreAfterFullscreen || document.fullscreenElement) return;
+    slot.restoreAfterFullscreen = false;
+    if (isSlotStale() || document.hidden || !slot.readerSplitLayout || slot.sidePanelOpen) return;
+    void sendRuntimeMessage({ type: "side-panel-open-request" }).catch(() => {});
   };
 
   const onVisibilityChange = () => {
@@ -238,11 +254,7 @@ export function initSidePanelPageState(): void {
 
   slot.syncOpenReconcileListeners = syncOpenReconcileListeners;
 
-  contentEventBus.on("side-panel:state-changed", ({ open }) => {
-    clearPendingReconcile(slot);
-    slot.sidePanelOpen = Boolean(open);
-    syncOpenReconcileListeners();
-  });
+  contentEventBus.on("side-panel:state-changed", ({ open }) => setSidePanelOpenForTab(open));
 
   watchStorageKeys(
     (changes) => {
@@ -273,6 +285,7 @@ export function initSidePanelPageState(): void {
 
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("pageshow", onPageShow);
+    document.addEventListener("fullscreenchange", onFullscreenChange);
   }
   syncOpenReconcileListeners();
   reconcileSidePanelStateFromBackground(slot);

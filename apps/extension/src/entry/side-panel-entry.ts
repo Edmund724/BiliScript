@@ -7,6 +7,10 @@ installSidePanelChunkLoader();
 function launchSidePanel(root: HTMLElement): void {
   const query = new URLSearchParams(location.search);
   const general = query.get("general");
+  if (general === "inactive") {
+    root.textContent = "当前标签页未打开侧栏内容。请点击工具栏中的 BiliScript 图标。";
+    return;
+  }
   const isGeneral = general === "1" || (__BILISCRIPT_TARGET__ === "firefox" && !query.has("tabId"));
   const start = general === "chat" && window.parent !== window
     ? startGeneralReader()

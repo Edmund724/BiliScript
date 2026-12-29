@@ -28,7 +28,7 @@ describe("工具栏与视频快捷键在不同页面的入口", () => {
   >;
   const actionOnClickedAddListener = vi.fn();
   const commandAddListener = vi.fn();
-  const open = vi.fn(async (_target: { windowId: number }) => {});
+  const open = vi.fn(async (_target: chrome.sidePanel.OpenOptions) => {});
   let onCommand: (command: string, tab: chrome.tabs.Tab) => void;
   const videoCommand = (tab: chrome.tabs.Tab) => onCommand("toggle-reader", tab);
   const tabsOnUpdatedAddListener = vi.fn();
@@ -111,9 +111,9 @@ describe("工具栏与视频快捷键在不同页面的入口", () => {
   });
 
   it.each(["https://www.bilibili.com/", "https://example.org/", "https://www.youtube.com/"])(
-    "普通网页 %s 从工具栏打开通用窗口侧栏，不注入脚本", async url => {
+    "普通网页 %s 从工具栏默认只在当前标签页打开通用对话，不注入脚本", async url => {
       onClickedListener({ id: 9, windowId: 3, url });
-      await vi.waitFor(() => expect(open).toHaveBeenCalledWith({ windowId: 3 }));
+      await vi.waitFor(() => expect(open).toHaveBeenCalledWith({ tabId: 9 }));
       expect(executeScript).not.toHaveBeenCalled();
       expect(setBadgeText).not.toHaveBeenCalledWith({ tabId: 9, text: "!" });
     }

@@ -28,11 +28,15 @@ async function check(label, condition) {
   log("PASS " + label);
 }
 
-async function loadVideo(page, record) {
+async function loadVideo(page, record, worker) {
   await page.send("Page.enable");
   await page.send("Page.bringToFront");
   const html = `<!doctype html><meta charset="utf-8"><title>${record.title}</title>
-    <div class="bpx-player-container"><video muted></video></div>
+    <div class="bpx-player-container"><video muted></video>
+      <button id="fullscreen" onclick="document.fullscreenElement ? document.exitFullscreen() : this.parentElement.requestFullscreen()">全屏</button>
+    </div>
+    <script>document.onfullscreenchange = () => document.querySelector("#fullscreen").textContent = document.fullscreenElement ? "退出全屏" : "全屏";</script>
+    <button id="toggle">切换侧栏</button>
     <div id="arc_toolbar_report" class="video-toolbar-container">
       <div class="video-toolbar-right"><span class="video-complaint">稿件举报</span></div>
     </div>`;
@@ -44,17 +48,21 @@ async function loadVideo(page, record) {
   }));
   await page.send("Page.navigate", { url: record.contextUrl });
   await waitFor("视频页载入", () => page.evaluate('document.readyState === "complete" && !!document.querySelector("#arc_toolbar_report")'), timeout);
+  await worker.evaluate(`(async () => {
+    const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        document.querySelector("#toggle").addEventListener("click", () =>
+          chrome.runtime.sendMessage({ type: "side-panel-toggle-request" }));
+      }
+    });
+  })()`);
 }
 
-async function toggle(page) {
-  const key = { modifiers: 1, key: "b", code: "KeyB", windowsVirtualKeyCode: 66 };
-  await page.send("Input.dispatchKeyEvent", { ...key, type: "rawKeyDown" });
-  await page.send("Input.dispatchKeyEvent", { ...key, type: "keyUp" });
-}
-
-async function click(panel, selector) {
+async function click(panel, selector, scope = 'body[data-biliscript-reader-mode="1"] ') {
   const point = await waitFor("可点击 " + selector, () => panel.evaluate(`(() => {
-    const el = document.querySelector('body[data-biliscript-reader-mode="1"] ' + ${JSON.stringify(selector)});
+    const el = document.querySelector(${JSON.stringify(scope + selector)});
     if (!el) return null;
     const rect = el.getBoundingClientRect();
     const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
@@ -146,7 +154,7 @@ try {
         { timeoutMs: waitForIdle ? 90000 : 6000, intervalMs: 80 });
     }
 
-    await loadVideo(page, first);
+    await loadVideo(page, first, worker);
     await waitFor("视频页文摘入口", () => page.evaluate("!!document.querySelector('#biliscript-script-button')"), timeout);
     const [setup] = await worker.evaluate(`(async () => {
       const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
@@ -160,10 +168,18 @@ try {
       });
     })()`);
     assert.equal(setup.result, true);
-    await toggle(page);
-    const original = await attach("打开文摘", t => t.url === panelUrl);
+    await click(page, "#biliscript-script-button", "");
+    const initial = await attach("打开文摘", t => t.url === panelUrl);
+    await check("文摘已打开", () => initial.cdp.evaluate('!!document.querySelector("#biliscript-reading-view.open")'));
+    await page.send("Page.bringToFront");
+    await click(page, "#fullscreen", "");
+    await check("播放器进入全屏", () => page.evaluate('!!document.fullscreenElement && document.querySelector("#fullscreen").textContent === "退出全屏"'));
+    await check("视频全屏时收起文摘", async () => !(await panels()).length);
+    await click(page, "#fullscreen", "");
+    await check("播放器退出全屏", () => page.evaluate("!document.fullscreenElement"));
+    const original = await attach("退出全屏展开文摘", t => t.url === panelUrl);
     await click(original.cdp, "#biliscript-reading-tab-chat");
-    await check("首个标签页显示视频甲的对话", () => showsChat(original.cdp, first));
+    await check("退出全屏后文摘仍显示视频甲的对话", () => showsChat(original.cdp, first));
     await searchHistory(original.cdp);
     await page.send("Page.bringToFront");
     await stopWorker(idle);
@@ -172,14 +188,32 @@ try {
 
     const { targetId } = await page.send("Target.createTarget", { url: "about:blank" });
     const { cdp: next } = await attach("第二个标签页", t => t.id === targetId);
-    await loadVideo(next, other);
+    await check("切到普通标签页时不展开通用对话", async () => {
+      const hidden = await original.cdp.evaluate("document.hidden");
+      return hidden && !(await targets()).some(t => t.url.startsWith(panelUrl + "?general=1"));
+    });
+    await loadVideo(next, other, worker);
+    await click(next, "#biliscript-script-button", "");
     const extra = await attach("第二个文摘", t => t.url === panelUrl && t.id !== original.id);
     await click(extra.cdp, "#biliscript-reading-tab-chat");
     await check("第二个标签页独立显示视频丙的对话", () => showsChat(extra.cdp, other));
+    await click(extra.cdp, "#biliscript-reading-settings-btn");
+    await click(extra.cdp, "#openAppearanceBtn");
+    await check("通用对话默认仅当前标签页", () => extra.cdp.evaluate(`
+      document.querySelector('#generalChatMode [aria-selected="true"]')?.dataset.value === "tab"`));
+    await extra.cdp.evaluate('document.querySelector("#generalChatMode").scrollIntoView({block:"center",behavior:"instant"})');
+    await click(extra.cdp, '#generalChatMode [data-value="window"]');
+    await check("切换跨标签页后启用窗口侧栏", () => worker.evaluate('chrome.sidePanel.getOptions({}).then(o=>o.enabled)'));
+    await screenshot(extra.cdp, artifactDir("scenarios/side-panel-navigation/settings.png"));
+    await click(extra.cdp, '#generalChatMode [data-value="off"]');
+    await check("关闭通用对话后仍可使用文摘", async () =>
+      await worker.evaluate('chrome.storage.sync.get("generalChatMode").then(s=>s.generalChatMode==="off")') &&
+      !await worker.evaluate('chrome.sidePanel.getOptions({}).then(o=>o.enabled)') &&
+      await extra.cdp.evaluate('!document.hidden && !!document.querySelector("#biliscript-reading-view.open")'));
     await next.send("Page.bringToFront");
     await stopWorker(false);
-    await toggle(next);
-    await check("后台由快捷键唤醒时一次只收起当前文摘", async () => {
+    await click(next, "#toggle", "");
+    await check("后台由切换请求唤醒时一次只收起当前文摘", async () => {
       const remaining = await panels();
       return remaining.length === 1 && remaining[0].id === original.id;
     });
@@ -187,8 +221,13 @@ try {
     await switchVideo(page, first);
     await page.send("Page.bringToFront");
     await check("切回首个标签页后补回隐藏期间的换片", () => showsChat(original.cdp, first));
-    await toggle(page);
-    await check("Alt+B 收起首个标签页的文摘", async () => !(await panels()).length);
+    await click(page, "#toggle", "");
+    await check("收起首个标签页的文摘", async () => !(await panels()).length);
+    await click(page, "#fullscreen", "");
+    await check("收起文摘后进入全屏", () => page.evaluate('document.querySelector("#fullscreen").textContent === "退出全屏"'));
+    await click(page, "#fullscreen", "");
+    await check("退出全屏后文摘保持关闭", async () =>
+      await page.evaluate('document.querySelector("#fullscreen").textContent === "全屏"') && !(await panels()).length);
   });
 } finally {
   await writeEvidence(artifactDir("scenarios/side-panel-navigation"), evidence,

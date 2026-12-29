@@ -18,6 +18,7 @@ import {
   type ChatFollowUpMode,
   type ChatHistoryMaxCount,
   type DetachedWindowMode,
+  type GeneralChatMode,
   type DownloadFormat,
   type NoteExportTarget,
   type NotePromptPreset,
@@ -428,6 +429,10 @@ export const normalizeCustomPanelWidth = clampedIntField({
 });
 
 export const normalizeReaderSplitLayout = BOOL_FALSE;
+
+export function normalizeGeneralChatMode(value: unknown): GeneralChatMode {
+  return value === "window" || value === "off" ? value : DEFAULT_SETTINGS.generalChatMode;
+}
 
 export function normalizeDetachedWindowMode(value: unknown): DetachedWindowMode {
   return value === "popup" ? "popup" : "pip";

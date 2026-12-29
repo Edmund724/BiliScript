@@ -101,6 +101,17 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             </label>
           </div>
 
+          ${renderSettingsSegmented({
+            id: ids.generalChatMode,
+            label: "通用对话",
+            settingKey: "appearance.generalChat",
+            items: [
+              { value: "tab", label: "仅当前标签页" },
+              { value: "window", label: "跨标签页" },
+              { value: "off", label: "关闭" }
+            ]
+          })}
+
           <div class="biliscript-set-row biliscript-set-row-wrap" role="group" aria-label="右上角按钮">
             <span class="biliscript-set-label">右上角按钮</span>
             <div class="biliscript-setting-chips">

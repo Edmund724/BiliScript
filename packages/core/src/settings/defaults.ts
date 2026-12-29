@@ -22,6 +22,7 @@ export const SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS: ReadonlyArray<{
 ];
 
 export type DetachedWindowMode = "pip" | "popup";
+export type GeneralChatMode = "tab" | "window" | "off";
 export const READER_CONTENT_WIDTH_OPTIONS = ["standard", "fill"] as const;
 export type ReaderContentWidth = (typeof READER_CONTENT_WIDTH_OPTIONS)[number];
 export const READER_TABLE_DISPLAY_OPTIONS = ["auto", "wrap", "scroll"] as const;
@@ -125,6 +126,7 @@ export interface KnownSettings {
   customPanelWidthEnabled: boolean;
   customPanelWidth: number;
   readerSplitLayout: boolean;
+  generalChatMode: GeneralChatMode;
   showReaderThemeButton: boolean;
   showReaderDetachButton: boolean;
   detachedWindowMode: DetachedWindowMode;
@@ -236,6 +238,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customPanelWidthEnabled: false,
   customPanelWidth: 540,
   readerSplitLayout: false,
+  generalChatMode: "tab",
   showReaderThemeButton: true,
   showReaderDetachButton: true,
   detachedWindowMode: "pip",

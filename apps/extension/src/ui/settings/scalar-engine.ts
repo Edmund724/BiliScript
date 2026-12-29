@@ -733,6 +733,11 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     watchSync: true,
     persist: persistReaderSplitLayoutField
   },
+  defineSegmentedBinding({
+    key: "generalChatMode",
+    getElement: (el) => el.generalChatMode,
+    watchSync: true
+  }),
   {
     kind: "toggle",
     key: "showReaderThemeButton",
