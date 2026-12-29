@@ -228,8 +228,8 @@ internal class ReaderStore(
 
     suspend fun readForShare(input: String): Result<VideoClip> = safeCall { host.readForShare(input) }
 
-    suspend fun openVideo(input: String): Result<ReaderSnapshotModel> = safeCall {
-        val opened = host.open(input).snapshotModel ?: error("无法解析视频快照，请重试。")
+    suspend fun openVideo(input: String, expectedClip: String? = null): Result<ReaderSnapshotModel> = safeCall {
+        val opened = host.open(input, expectedClip).snapshotModel ?: error("无法解析视频快照，请重试。")
         syncSnapshot()
         opened
     }

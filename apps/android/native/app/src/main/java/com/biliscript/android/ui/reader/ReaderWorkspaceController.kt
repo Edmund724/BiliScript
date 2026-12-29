@@ -18,6 +18,11 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.model.TranslationLanguageView
 import com.biliscript.android.model.SubtitleCue
+import com.biliscript.android.model.VideoClip
+import com.biliscript.mobile.core.findCueIndexAt
+import com.biliscript.mobile.reader.PartSearchActions
+import com.biliscript.mobile.reader.PartSearchTarget
+import com.biliscript.mobile.reader.ReaderJump
 import com.biliscript.mobile.reader.VideoPageItem
 import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.store.ReaderStore
@@ -87,6 +92,7 @@ internal data class ReaderWorkspaceUiState(
     val playerError: String? = null,
     val subtitleLoading: Boolean = false,
     val subtitleSearchQuery: String = "",
+    val partJump: ReaderJump? = null,
     val effectiveSubtitles: List<SubtitleCue> = emptyList(),
     val effectiveSecondary: List<SubtitleCue> = emptyList(),
     val secondaryLang: String? = null,
@@ -160,6 +166,7 @@ internal class ReaderWorkspaceController(
     private var loadError: String? = null
     private var playerError: String? = null
     private var subtitleLoading: Boolean = false
+    private var partJump: ReaderJump? = null
     private val subtitleSearchQuery: String
         get() = drafts.subtitleQueries[activeDraftClipKey()].orEmpty()
 
@@ -385,8 +392,44 @@ internal class ReaderWorkspaceController(
         }
     }
 
-    fun selectVideoPage(page: VideoPageItem) {
-        if (page.input.isBlank()) return
+    fun partSearch(clip: VideoClip): PartSearchActions? {
+        if (clip.site != "bilibili" || !clip.bvid.startsWith("BV")) return null
+        val multi = clip.totalPages > 1
+        val season = clip.rawClipJson.optString("seasonId").isNotBlank()
+        if (!multi && !season) return null
+        return PartSearchActions(
+            multi = multi,
+            season = season,
+            search = { request -> store.host.searchParts(clip.clipKey, request) },
+            onJump = jump@ { target ->
+                val current = currentMatchedSnapshot() ?: return@jump
+                if (loadingVideo || current.clipKey != clip.clipKey) return@jump
+                if (target.clipKey == current.clipKey && effectiveSubtitles(current).isNotEmpty()) {
+                    locateHit(current, target)
+                    publishState()
+                } else {
+                    openPage(target.url, target)
+                }
+            }
+        )
+    }
+
+    private fun locateHit(snapshot: ReaderSnapshotModel, target: PartSearchTarget) {
+        drafts.subtitleQueries.remove(snapshot.clipKey)
+        showTranslatedSubtitles = false
+        partJump = ReaderJump(findCueIndexAt(effectiveSubtitles(snapshot), target.seconds))
+    }
+
+    fun consumePartJump(jump: ReaderJump) {
+        if (partJump !== jump) return
+        partJump = null
+        publishState()
+    }
+
+    fun selectVideoPage(page: VideoPageItem) = openPage(page.input, null)
+
+    private fun openPage(input: String, target: PartSearchTarget?) {
+        if (input.isBlank()) return
         pendingTranscription = null
         openVideoJob?.cancel()
         openVideoJob = scope.launch {
@@ -394,7 +437,7 @@ internal class ReaderWorkspaceController(
             loadError = null
             playerError = null
             publishState()
-            store.openVideo(page.input)
+            store.openVideo(input, target?.clipKey)
                 .onSuccess { opened ->
                     resetClipScopedState()
                     latestSnapshot = opened
@@ -404,7 +447,7 @@ internal class ReaderWorkspaceController(
                     liveOverview = opened.overview
                     highlights = opened.highlights
                     session = session.copy(
-                        input = page.input,
+                        input = input,
                         clipKey = opened.clipKey,
                         conversationId = "",
                         isNewConversation = false
@@ -413,13 +456,15 @@ internal class ReaderWorkspaceController(
                     syncFromMatchedSnapshot(opened, switchedClip = true)
                     ensureClipEventSubscription(opened.clipKey)
                     ensureSubtitlesLoaded(opened)
+                    if (target != null) locateHit(opened, target)
                     ensureConversationLoaded()
                     evaluateAutoPolicies()
                 }
                 .onFailure { error ->
                     if (error is CancellationException) throw error
-                    loadError = error.message?.takeIf { it.isNotBlank() }
+                    val message = error.message?.takeIf { it.isNotBlank() }
                         ?: "切换分 P 失败，请检查网络连接后重试。"
+                    if (target == null) loadError = message else playerError = message
                 }
             loadingVideo = false
             publishState()
@@ -1396,6 +1441,7 @@ internal class ReaderWorkspaceController(
     }
 
     private fun resetClipScopedState() {
+        partJump = null
         clipEventsJob?.cancel()
         subtitleLoadJob?.cancel()
         conversationLoadJob?.cancel()
@@ -1480,6 +1526,7 @@ internal class ReaderWorkspaceController(
             playerError = playerError,
             subtitleLoading = subtitleLoading,
             subtitleSearchQuery = subtitleSearchQuery,
+            partJump = partJump,
             effectiveSubtitles = subtitles,
             effectiveSecondary = secondary,
             secondaryLang = secondaryLang ?: matched?.secondaryLang,
