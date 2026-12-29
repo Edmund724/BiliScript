@@ -103,6 +103,27 @@ class NativeStorageTest {
     }
 
     @Test
+    fun alternatingSettingsEditsAcrossWorkersPreserveBothChangesAfterReopen() {
+        withStorage { first ->
+            val second = CoreRuntime(context, this)
+            try {
+                second.evaluate("biliscriptCore.settings.saveSettings({readerTheme:'dark'}).then(() => '')")
+                first.evaluate("biliscriptCore.settings.saveSettings({readerPalette:'editorial'}).then(() => '')")
+                val current = JSONObject(second.evaluate("biliscriptCore.settings.getSettings().then(JSON.stringify)"))
+                assertEquals("dark", current.getString("readerTheme"))
+                assertEquals("editorial", current.getString("readerPalette"))
+            } finally {
+                second.close()
+            }
+        }
+        withStorage { runtime ->
+            val restored = JSONObject(runtime.evaluate("biliscriptCore.settings.getSettings().then(JSON.stringify)"))
+            assertEquals("dark", restored.getString("readerTheme"))
+            assertEquals("editorial", restored.getString("readerPalette"))
+        }
+    }
+
+    @Test
     fun conversationLimitKeepsTheCurrentRecordEvenWithAnOlderTimestamp() {
         withStorage { runtime ->
             val before = runtime.evaluate("""(async () => {

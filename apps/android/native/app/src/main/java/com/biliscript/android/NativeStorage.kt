@@ -136,6 +136,12 @@ internal class NativeStorage(
         for (key in keys) delete(table, "name = ?", arrayOf(key))
     }
 
+    override fun matchesArtifact(key: String, family: String, clip: String): Boolean =
+        db.rawQuery(
+            "SELECT 1 FROM cache WHERE name = ? AND family = ? AND clipKey = ?",
+            arrayOf(key, family, clip)
+        ).use { it.moveToFirst() }
+
     override fun metadata() = buildList {
         db.rawQuery("SELECT name, family, clipKey, bytes, updatedAtMs, lastUsedAtMs FROM cache", null)
             .use { cursor ->
