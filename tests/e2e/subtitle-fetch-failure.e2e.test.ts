@@ -91,17 +91,17 @@ describe("① 风控 -352（真 x/v2/reply/main 报文）→ 出声，不静默�
   });
 
   it("refreshHotComments：真 -352 经真 fetch-json 跳板落到 clip 失败字段（热评清空 + 病因文案）", async () => {
-    const stub = stubChrome((url) => {
-      if (url === FIXTURE.risk352._provenance.source) return FIXTURE.risk352;
-      throw new Error(`unexpected fetch-json url: ${url}`);
-    });
+    const hot = FIXTURE.risk352._provenance.source;
+    const latest = new URL(hot);
+    latest.searchParams.set("mode", "2");
+    const stub = stubChrome(() => FIXTURE.risk352);
     core.clipState.setAid(String(AID));
     core.clipState.setHotComments([]);
     core.clipState.setHotCommentsNotice("");
 
     await subtitleCore.refreshHotComments();
 
-    expect(stub.sentUrls).toEqual([FIXTURE.risk352._provenance.source]);
+    expect(stub.sentUrls).toEqual([hot, latest.href]);
     expect(core.clipState.hotComments).toEqual([]);
     expect(core.clipState.hotCommentsNotice).toBe(
       "评论区获取失败（B 站风控校验失败（-352），拿不到热评目录 (code: -352)）"
