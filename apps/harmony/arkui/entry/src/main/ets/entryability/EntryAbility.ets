@@ -40,7 +40,8 @@ export default class EntryAbility extends UIAbility {
     if (AppStorage.get<string>('readerMode') !== 'fixture') {
       return
     }
-    const width = want.parameters?.['readerWidth']
+    const requested = want.parameters?.['readerWidth']
+    const width: number | undefined = typeof requested === 'number' ? requested : undefined
     if (width === 0) {
       AppStorage.setOrCreate('readerWidth', 0)
       return
