@@ -64,6 +64,11 @@ class NativeDiagramTest {
             onNodeWithTag(TAG_FULLSCREEN_RICH_MEDIA_RESET).performClick()
             onNodeWithText("100%").assertIsDisplayed()
             onNodeWithTag(TAG_FULLSCREEN_RICH_MEDIA_CLOSE).performClick()
+            runOnIdle { reply = "~~~mermaid\nsequenceDiagram\n甲->>乙: 发送\n~~~" }
+            onNodeWithContentDescription("时序图").assertIsDisplayed()
+            onNodeWithTag(TAG_RICH_MEDIA_EXPAND).performClick()
+            onNodeWithText("时序图").assertIsDisplayed()
+            onNodeWithTag(TAG_FULLSCREEN_RICH_MEDIA_CLOSE).performClick()
             runOnIdle { reply = """~~~svg
                 |<svg viewBox="0 0 240 120"><circle cx="120" cy="60" r="45" fill="#309ac4"/></svg>
                 |~~~""".trimMargin() }

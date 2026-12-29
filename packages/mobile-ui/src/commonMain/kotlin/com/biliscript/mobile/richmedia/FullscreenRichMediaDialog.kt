@@ -71,7 +71,6 @@ internal fun clampFullscreenPanOffset(
 @Composable
 internal fun FullscreenRichMediaDialog(
     diagram: NativeDiagram,
-    title: String,
     onDismiss: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -110,7 +109,7 @@ internal fun FullscreenRichMediaDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = title,
+                        text = diagram.label,
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                         maxLines = 1,

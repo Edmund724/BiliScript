@@ -47,7 +47,11 @@ const val TAG_RICH_MEDIA_IMAGE = "rich_media_image"
 const val TAG_RICH_MEDIA_EXPAND = "rich_media_expand"
 const val TAG_RICH_MEDIA_FALLBACK = "rich_media_fallback"
 
-internal class NativeDiagram(val aspectRatio: Float, val content: @Composable (Modifier) -> Unit)
+internal class NativeDiagram(
+    val label: String,
+    val aspectRatio: Float,
+    val content: @Composable (Modifier) -> Unit
+)
 
 @Composable
 fun RichMediaBlockCard(spec: RichMediaBlockSpec, modifier: Modifier = Modifier) {
@@ -73,13 +77,12 @@ fun RichMediaBlockCard(spec: RichMediaBlockSpec, modifier: Modifier = Modifier) 
         !spec.closed -> null
         spec.kind == RichMediaKind.MERMAID -> rememberMermaidDiagram(spec.source)
         else -> rememberSvgPainter(spec.source)?.let { painter ->
-            NativeDiagram(painter.intrinsicSize.width / painter.intrinsicSize.height) {
+            NativeDiagram("矢量图", painter.intrinsicSize.width / painter.intrinsicSize.height) {
                 Image(painter, contentDescription = null, modifier = it)
             }
         }
     }
     val format = if (spec.kind == RichMediaKind.MERMAID) "Mermaid" else "SVG"
-    val label = spec.kind.displayLabel()
     var fullscreen by remember(spec) { mutableStateOf(false) }
     Surface(
         modifier = modifier
@@ -109,7 +112,7 @@ fun RichMediaBlockCard(spec: RichMediaBlockSpec, modifier: Modifier = Modifier) 
                 if (diagram != null) {
                     BiliTouchIconButton(
                         onClick = { fullscreen = true },
-                        contentDescription = "全屏查看$label",
+                        contentDescription = "全屏查看${diagram.label}",
                         tint = colors.textSecondary,
                         modifier = Modifier.testTag(TAG_RICH_MEDIA_EXPAND)
                     ) {
@@ -133,8 +136,8 @@ fun RichMediaBlockCard(spec: RichMediaBlockSpec, modifier: Modifier = Modifier) 
                     Modifier.fillMaxWidth()
                         .heightIn(max = 360.dp)
                         .aspectRatio(diagram.aspectRatio.coerceIn(0.2f, 8f))
-                        .clickable(role = Role.Button, onClickLabel = "全屏查看$label") { fullscreen = true }
-                        .semantics { contentDescription = label }
+                        .clickable(role = Role.Button, onClickLabel = "全屏查看${diagram.label}") { fullscreen = true }
+                        .semantics { contentDescription = diagram.label }
                         .testTag(TAG_RICH_MEDIA_IMAGE)
                 ) {
                     diagram.content(Modifier.fillMaxSize())
@@ -143,6 +146,6 @@ fun RichMediaBlockCard(spec: RichMediaBlockSpec, modifier: Modifier = Modifier) 
         }
     }
     if (fullscreen && diagram != null) {
-        FullscreenRichMediaDialog(diagram, label, onDismiss = { fullscreen = false })
+        FullscreenRichMediaDialog(diagram, onDismiss = { fullscreen = false })
     }
 }
