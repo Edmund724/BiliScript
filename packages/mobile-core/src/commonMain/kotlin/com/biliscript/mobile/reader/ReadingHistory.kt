@@ -14,20 +14,40 @@ internal class ReadingHistory(private val store: MobileStorage) {
 
     private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
 
-    fun visit(clip: String, title: String, input: String, author: String, coverUrl: String) = store.serialized {
+    fun visit(clip: String, title: String, input: String, author: String, coverUrl: String) {
         val data = buildJsonObject {
             put("input", input)
             put("title", title)
             put("author", author)
             if (coverUrl.isNotEmpty()) put("coverUrl", coverUrl)
         }.toString()
+        saveCache(HISTORY, clip, data)
+    }
+
+    private fun saveCache(family: String, clip: String, data: String) = store.serialized {
         val now = Clock.System.now().toEpochMilliseconds()
-        val meta = CacheMetadata(HISTORY + clip, HISTORY, clip, data.encodeToByteArray().size.toLong(), now, now)
+        val meta = CacheMetadata(family + clip, family, clip, data.encodeToByteArray().size.toLong(), now, now)
         store.persist("cache", listOf(LocalRecord(meta.key, data, meta)))
         Unit
     }
 
+    fun saveOverview(clip: String, data: String) = saveCache(OVERVIEW, clip, data)
+
     fun overview(clip: String) = store.serialized { store.read("cache", OVERVIEW + clip) }
+
+    fun saveConversation(key: String, data: String, limit: Int): List<String> {
+        require(key.startsWith(CONVERSATION))
+        store.persist(ASSETS, listOf(LocalRecord(key, data)))
+        if (limit <= 0) return emptyList()
+        val other = store.keys(ASSETS).filter { it != key && it.startsWith(CONVERSATION) }
+        if (other.size < limit) return emptyList()
+        val removed = other.map { name ->
+            val record = store.read(ASSETS, name)?.let { Json.parseToJsonElement(it) as? JsonObject }
+            name to ((record?.get("updatedAt") as? JsonPrimitive)?.longOrNull ?: 0L)
+        }.sortedByDescending { it.second }.drop(limit - 1).map { it.first }
+        store.remove(ASSETS, removed)
+        return removed
+    }
 
     fun latestConversation(clip: String): String? = store.serialized {
         val prefix = "$CONVERSATION$clip:"

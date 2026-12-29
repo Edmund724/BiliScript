@@ -22,6 +22,7 @@ internal abstract class MobileStorage {
     }
     private val tasks = mutableMapOf<Any, MutableMap<Task, String>>()
     private var allowedBudgets = emptyList<Int>()
+    private var historyLimits = emptyList<Int>()
     private var defaultBudget = 0
     protected var budget: Long? = null
 
@@ -35,11 +36,15 @@ internal abstract class MobileStorage {
     internal abstract fun touch(key: String, nowMs: Long)
     abstract fun getCacheTotalBytes(): Long
 
-    private fun cacheBudget(): Long {
-        budget?.let { return it }
+    private fun setting(name: String): Int? {
         val config = read("local", CONFIG)?.let { Json.parseToJsonElement(it) as? JsonObject }
         val settings = config?.get("settings") as? JsonObject
-        val saved = (settings?.get("videoCacheMaxMb") as? JsonPrimitive)?.intOrNull
+        return (settings?.get(name) as? JsonPrimitive)?.intOrNull
+    }
+
+    private fun cacheBudget(): Long {
+        budget?.let { return it }
+        val saved = setting("videoCacheMaxMb")
         val mb = saved?.takeIf { it in allowedBudgets } ?: defaultBudget
         check(mb > 0)
         return (mb * 1024L * 1024L).also { budget = it }
@@ -120,24 +125,33 @@ internal abstract class MobileStorage {
 
     fun assertIdle() { check(active().isEmpty()) { "未释放阅读或缓存锁" } }
 
+    fun acquire(owner: Any, clip: String) = serialized {
+        leases.getOrPut(owner) { mutableListOf() } += clip
+    }
+
+    fun release(owner: Any, clip: String) = serialized {
+        val held = leases.getValue(owner)
+        check(held.remove(clip))
+        if (held.isEmpty()) leases.remove(owner)
+        trim()
+    }
+
     protected fun install(owner: Any, host: JsFunctions) = with(host) {
         function("configure") { args ->
             serialized {
                 defaultBudget = (args[0] as Number).toInt()
                 allowedBudgets = Json.decodeFromString<List<Int>>(args[1] as String)
+                historyLimits = Json.decodeFromString<List<Int>>(args[2] as String)
                 trim()
             }
         }
         function("assertIdle") { assertIdle() }
-        function("acquireClip") { args ->
-            serialized { leases.getOrPut(owner) { mutableListOf() } += args[0] as String }
-        }
-        function("releaseClip") { args ->
-            serialized {
-                val held = leases.getValue(owner)
-                check(held.remove(args[0] as String))
-                if (held.isEmpty()) leases.remove(owner)
-                trim()
+        function("acquireClip") { args -> acquire(owner, args[0] as String) }
+        function("releaseClip") { args -> release(owner, args[0] as String) }
+        function("saveConversation") { args ->
+            mutation {
+                val limit = setting("chatHistoryMaxCount")?.takeIf { it in historyLimits } ?: 0
+                history.saveConversation(args[0] as String, args[1] as String, limit)
             }
         }
         function("activeClips") { serialized { Json.encodeToString(active()) } }

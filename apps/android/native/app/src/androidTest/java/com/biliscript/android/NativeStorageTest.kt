@@ -100,6 +100,32 @@ class NativeStorageTest {
     }
 
     @Test
+    fun conversationLimitKeepsTheCurrentRecordEvenWithAnOlderTimestamp() {
+        val before = evaluate(
+            """
+            const history = biliscriptCore.reader.history;
+            const write = (i, updatedAt) => history.saveConversation("clip", {
+              id: "conv-" + i, kind: "chat", contextKey: "clip", title: "问题 " + i,
+              messages: [{ role: "user", content: "问题 " + i }], createdAt: i, updatedAt
+            });
+            await Promise.all(Array.from({length:22}, (_, i) => write(i + 1, i + 1)));
+            const size = (await history.listConversations("clip")).length;
+            await biliscriptCore.settings.saveSettings({chatHistoryMaxCount:20});
+            await write(23, 0);
+            return String(size);
+            """
+        )
+        assertEquals("22", before)
+        val after = evaluate(
+            """
+            const rows = await biliscriptCore.reader.history.listConversations("clip");
+            return JSON.stringify([rows.length, rows[0].id, rows.at(-2).id, rows.at(-1).id]);
+            """
+        )
+        assertEquals("""[20,"conv-22","conv-4","conv-23"]""", after)
+    }
+
+    @Test
     fun changingAndImportingCacheBudgetProtectsLeasesAndPersistsAcrossReopen() {
         val before = evaluate(
             """

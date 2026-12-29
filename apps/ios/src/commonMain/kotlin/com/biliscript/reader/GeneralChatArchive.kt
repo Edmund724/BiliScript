@@ -48,17 +48,14 @@ internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory): Set
         put("messages", turns.generalMessages(id))
     }, """
         const prefix = biliscriptCore.conversationPrefix(key);
-        const keys = () => biliscriptCore.storage.listKeys("user-asset", prefix);
-        const before = input.limit > 0 ? await keys() : [];
+        let removed = [];
         const assistant = input.messages.pop();
         await history.begin({
             kind:"chat", requestId:__winterUuid(), clipKey:key,
             conversationId:input.id, messages:input.messages
         }, {isVideoContext:false});
-        await history.finish(key, "chat", assistant);
-        if (before.length < input.limit || !before.length) return "[]";
-        const remaining = new Set(await keys());
-        return JSON.stringify(before.filter(k => !remaining.has(k)).map(k => k.slice(prefix.length)));
+        await history.finish(key, "chat", assistant, undefined, undefined, keys => { removed = keys; });
+        return JSON.stringify(removed.filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length)));
     """)
     return Json.decodeFromString<Set<String>>(removed)
 }
