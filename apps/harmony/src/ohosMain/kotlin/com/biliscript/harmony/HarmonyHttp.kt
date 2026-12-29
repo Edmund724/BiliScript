@@ -27,7 +27,8 @@ internal class HarmonyHttp(
     private val responses: Map<String, String>?,
     private val biliSession: HarmonyBiliRequestSession? = null,
     private val allowedPaths: Set<String> = readingPaths,
-    private val loopbackRoutes: Map<String, String> = emptyMap()
+    private val loopbackRoutes: Map<String, String> = emptyMap(),
+    private val observeRequest: ((method: String, hasBody: Boolean) -> Unit)? = null
 ) {
     private var serial = 0
     private val calls = mutableMapOf<String, RcpCall>()
@@ -88,6 +89,7 @@ internal class HarmonyHttp(
     private suspend fun open(id: String, options: JsonObject, body: ByteArray?): String {
         var url = options.getValue("url").jsonPrimitive.content
         val method = options["method"]?.jsonPrimitive?.content ?: "GET"
+        observeRequest?.invoke(method, body != null)
         val timeout = options["timeoutMs"]?.jsonPrimitive?.int ?: 10000
         require(timeout > 0)
         val call = checkNotNull(calls[id])
