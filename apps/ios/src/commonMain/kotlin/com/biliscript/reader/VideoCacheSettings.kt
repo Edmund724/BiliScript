@@ -83,9 +83,9 @@ internal fun VideoCacheSettings(
         cacheDescription = when {
             transcribing -> "转写结束后可以清理临时分片。"
             size == -1L -> "无法读取缓存，请重新打开设置。"
-            else -> "仅统计未完成转写的临时分片。"
+            else -> "包括离线阅读、AI 分析缓存和未完成的转写分片。"
         },
-        clearDescription = "将清理未完成的转写分片，下次转写需重新处理这些片段。保留书架、阅读进度、标记、已完成的转写、译文、总结和对话。",
+        clearDescription = "将清理离线阅读、AI 分析缓存和未完成的转写分片。再次打开视频需要联网，转写需重新处理这些片段。保留书架、阅读进度、标记、已完成的转写、译文、总结和对话。",
         onClearDerivedCache = { applyChange(cache::clearVideoCache) }
     ) {
         if (options != null) {

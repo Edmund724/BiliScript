@@ -1,6 +1,8 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.reader.ActiveSessionTask
+import com.biliscript.mobile.reader.DerivedCacheArchive
+import com.biliscript.mobile.reader.MemoryStorage
 import com.biliscript.mobile.reader.ReadingClip
 import com.biliscript.mobile.reader.ReadingFlow
 import com.biliscript.mobile.reader.ReadingFlowHost
@@ -23,10 +25,18 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.*
 import platform.Foundation.NSProcessInfo
 
+interface AppleCacheStore {
+    fun sessionCache(): AppleSessionCache
+}
+
+interface AppleSessionCache : DerivedCacheArchive {
+    fun enterVideo(clip: String)
+}
+
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 internal class VideoSession(
     val link: String?, parent: CoroutineScope, private val drafts: ReaderDrafts,
-    private val authorization: BiliRequestSession?, entry: VideoEntry
+    private val authorization: BiliRequestSession?, entry: VideoEntry, cache: AppleCacheStore? = null
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     var page: ReaderSessionState? = null
@@ -42,7 +52,9 @@ internal class VideoSession(
         }
     )
     private val thread = newSingleThreadContext("BiliScript-QuickJS")
-    val reader = CoreReader(thread, source, ::installAppleBindings)
+    private val sessionCache = if (link != null) cache?.sessionCache() else null
+    private val storage = MemoryStorage(cache = sessionCache, deferCacheWrites = sessionCache != null)
+    val reader = CoreReader(thread, source, ::installAppleBindings, storage = storage)
     var video: Video? = null
         private set
 
@@ -117,7 +129,11 @@ internal class VideoSession(
         val reading = if (archive == null || reader.sample) null else {
             ReadingState(archive, clip, visit?.track, tracker)
         }
-        if (reading != null) reader.translations = TranslationStore(checkNotNull(archive), clip.clipKey, ::saveAppleTranslationLanguage)
+        if (reading != null) {
+            sessionCache?.enterVideo(clip.clipKey)
+            storage.flushDerived()
+            reader.translations = TranslationStore(checkNotNull(archive), clip.clipKey, ::saveAppleTranslationLanguage)
+        }
         page = ReaderSessionState(clip, reading, scope, if (reading != null) drafts else null, visit)
     }
 
@@ -229,7 +245,7 @@ internal class VideoFlow(
         override fun hasRecognitionService(): Boolean = entry.recognitionSnapshot().service != null
 
         override fun createSession(link: String?, permit: Any?): ReadingSession =
-            ManagedSession(VideoSession(link, scope, drafts, permit as? BiliRequestSession, entry))
+            ManagedSession(VideoSession(link, scope, drafts, permit as? BiliRequestSession, entry, archive as? AppleCacheStore))
 
         override fun copySummary(text: String) = copySummary.invoke(text)
 

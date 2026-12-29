@@ -47,7 +47,6 @@ internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory): Set
         put("id", id)
         put("messages", turns.generalMessages(id))
     }, """
-        const prefix = biliscriptCore.conversationPrefix(key);
         let removed = [];
         const assistant = input.messages.pop();
         await history.begin({
@@ -55,7 +54,7 @@ internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory): Set
             conversationId:input.id, messages:input.messages
         }, {isVideoContext:false});
         await history.finish(key, "chat", assistant, undefined, undefined, keys => { removed = keys; });
-        return JSON.stringify(removed.filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length)));
+        return JSON.stringify(removed);
     """)
     return Json.decodeFromString<Set<String>>(removed)
 }

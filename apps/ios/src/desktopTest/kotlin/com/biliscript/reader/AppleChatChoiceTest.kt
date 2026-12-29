@@ -3,11 +3,11 @@ package com.biliscript.reader
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import com.biliscript.mobile.reader.MemoryStorage
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.ReaderThemeMode
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
-import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -28,13 +28,10 @@ class AppleChatChoiceTest {
     private val existing = account()
 
     @Test fun workerFiltersChoicesAndRestoresTheReaderConfiguration() = runBlocking {
-        DesktopSession { yield() }.use { session ->
-            val reader = session.reader
-            val before = reader.evaluateWorker(buildJsonObject {}, """
-                const original = { settings:{readerTheme:"dark"}, search:[], asr:[], ai:[], untouched:"kept" };
-                await biliscriptCore.storage.set("local", "androidConfig", original);
-                return JSON.stringify(original);
-            """)
+        val storage = MemoryStorage()
+        val before = """{"settings":{"readerTheme":"dark"},"search":[],"asr":[],"ai":[],"untouched":"kept"}""".asObject()
+        storage.replaceSettings(before, null)
+        withAppleReaderStorage(storage) { reader ->
             val rows = listOf(
                 existing, alternate, account(id = "disabled", enabled = false),
                 account(id = "missing", key = ""), account(id = "siliconflow-translate")
@@ -51,10 +48,7 @@ class AppleChatChoiceTest {
             assertTrue(entries.single { it.level == "default" }.effective)
             assertFalse(entries.single { it.level == "default" }.writesPreference)
             assertTrue(entries.single { it.level == "high" }.writesPreference)
-            val after = reader.evaluateWorker(buildJsonObject {}, """
-                return JSON.stringify(await biliscriptCore.storage.get("local", "androidConfig"));
-            """)
-            assertEquals(before.asObject(), after.asObject())
+            assertEquals(before, storage.configuration())
         }
     }
 

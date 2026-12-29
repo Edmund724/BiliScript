@@ -249,6 +249,44 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(original.clipsMatchingOverview(keyword: "SEARCHABLE"), [])
     }
 
+    func testDerivedCacheSurvivesRestartAndRejectsWritesToRecreatedVideo() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = Library(directory: folder)
+        let video = library.sessionCache()
+        let link = "https://example.test/reader"
+        let chapter = #"[{"key":"chapters","clipKey":"p1","family":"analysis","bytes":4,"updatedAtMs":1,"lastUsedAtMs":2,"json":"[42]"}]"#
+        let general = #"[{"key":"index","clipKey":"general","family":"index","bytes":2,"updatedAtMs":1,"lastUsedAtMs":2,"json":"{}"}]"#
+        XCTAssertNotNil(library.visit(clip: "p1", title: "样本", author: "测试", url: link, coverUrl: ""))
+        video.enterVideo(clip: "p1")
+        XCTAssertTrue(video.updateDerived(rows: chapter, removed: "[]"))
+        video.touchDerived(key: "chapters", nowMs: 10)
+        video.touchDerived(key: "chapters", nowMs: 3)
+        library.hideRecent(clip: "p1")
+
+        let restarted = Library(directory: folder)
+        let current = restarted.sessionCache()
+        let metadata = try XCTUnwrap(current.derivedMetadata())
+        let rows = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(metadata.utf8)) as? [[String: Any]])
+        XCTAssertEqual(rows.first?["lastUsedAtMs"] as? Int, 10)
+        XCTAssertNil(rows.first?["json"])
+        XCTAssertEqual(current.readDerived(key: "chapters"), "[42]")
+        XCTAssertTrue(current.updateDerived(rows: general, removed: "[]"))
+        XCTAssertEqual(restarted.videoCacheBytes(), 6)
+        XCTAssertFalse(video.updateDerived(rows: #"[{"clipKey":"p1"}]"#, removed: #"["index"]"#))
+        XCTAssertEqual(current.readDerived(key: "index"), "{}")
+        restarted.deleteVideo(clip: "p1")
+        XCTAssertNil(current.readDerived(key: "chapters"))
+        XCTAssertNotNil(restarted.visit(clip: "p1", title: "新样本", author: "测试", url: link, coverUrl: ""))
+        XCTAssertTrue(video.updateDerived(rows: chapter, removed: #"["index"]"#))
+        XCTAssertNil(current.readDerived(key: "chapters"))
+        XCTAssertEqual(current.readDerived(key: "index"), "{}")
+        XCTAssertTrue(restarted.clearVideoCache())
+        XCTAssertEqual(restarted.videoCacheBytes(), 0)
+        restarted.refresh()
+        XCTAssertEqual(restarted.videos.first?.title, "新样本")
+    }
+
     func testGeneralChatAssetsStaySeparateFromTheVideoLibrary() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }

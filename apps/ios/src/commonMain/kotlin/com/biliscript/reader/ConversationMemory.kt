@@ -2,7 +2,7 @@ package com.biliscript.reader
 
 import kotlinx.serialization.json.*
 
-// 普通对话已由 worker 管理。视频正文按字幕轨保存在书架，只在压缩或恢复摘要时装入临时会话。
+// 视频正文按字幕轨保存在书架，只在压缩或恢复摘要时装入临时会话。
 internal const val VIDEO_MEMORY = """
     const history = biliscriptCore.reader.history;
     async function stageVideo(key, id, messages, summaryAnchor) {
@@ -46,7 +46,7 @@ internal const val COMPACT_HISTORY = VIDEO_MEMORY + """
             request:options => biliscriptCore.http.request({...options, signal})
         };
         const anchor = await biliscriptCore.compactConversation.call(
-            {http, storage:biliscriptCore.storage}, {clipKey:key, conversationId:id},
+            {http}, {clipKey:key, conversationId:id},
             {provider:input.provider}, "manual"
         );
         if (!anchor || signal.aborted || !__aiComplete()) return "null";
