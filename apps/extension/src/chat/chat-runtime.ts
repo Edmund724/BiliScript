@@ -3,7 +3,7 @@ import type { ChatFollowUpMode, SendTurnOptions, SendVerdict, TurnContextOverrid
 export type { SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
 import { DEFAULT_SETTINGS, type NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { normalizeVideoQuestions } from "@biliscript/core/ai/video-questions";
-import { biliChatVideoInputs } from "@biliscript/core/bilibili/chat-input";
+import { biliChatInputs } from "@biliscript/core/bilibili/chat-input";
 import type { TimestampNavDeps } from "@biliscript/reader/ui/timestamp-nav";
 import { isTagElement } from "@biliscript/reader/shared/cross-doc";
 import {
@@ -1252,7 +1252,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       return await sendTurnInternal(text, {
         options: options ?? {},
         ...(manual?.batch ? { batch: manual.batch } : {}),
-        ...(manual && (options?.turnKind ?? "user") === "user" ? { biliVideos: biliChatVideoInputs(manual.text) } : {})
+        ...(manual && (options?.turnKind ?? "user") === "user" ? { biliVideos: biliChatInputs(manual.text) } : {})
       });
     } finally {
       if (!isTurnActive()) {
@@ -1368,7 +1368,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         };
       }
       if ((options.turnKind ?? "user") === "user") {
-        biliVideos = biliChatVideoInputs(branchUser.slashSkill ? branchUser.userInput ?? "" : userPrompt);
+        biliVideos = biliChatInputs(branchUser.slashSkill ? branchUser.userInput ?? "" : userPrompt);
       }
     }
     void sendTurnInternal(sendPrompt, { options, biliVideos }).then((verdict) => {
