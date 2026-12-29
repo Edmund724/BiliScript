@@ -114,5 +114,3 @@ private object CylinderShape : Shape {
         )
     }
 }
-
-

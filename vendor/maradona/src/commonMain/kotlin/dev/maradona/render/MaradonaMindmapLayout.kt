@@ -614,4 +614,3 @@ internal fun measureMindmapLayoutForExport(
     densityObj = densityObj,
     textMeasurer = textMeasurer,
 ).layout
-

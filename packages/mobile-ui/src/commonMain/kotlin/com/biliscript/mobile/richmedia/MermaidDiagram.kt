@@ -68,7 +68,7 @@ private fun prepareDiagram(
     measurer: TextMeasurer
 ): NativeDiagram? {
     if (source.length !in 1..MAX_SOURCE_LENGTH) return null
-    if (source.count { it == '\n' || it == '\r' || it == ';' } > 192) return null
+    if (source.lineSequence().sumOf { 1 + it.count { c -> c == ';' } } > 192) return null
     val lines = FlowchartParser.stripDirectives(source).lineSequence()
         .map { it.substringBefore("%%").trim() }.filter { it.isNotEmpty() }
     val header = lines.firstOrNull()?.takeWhile { it.isLetterOrDigit() || it == '-' }?.lowercase()
@@ -123,8 +123,8 @@ private fun diagram(width: Float, height: Float, content: @Composable () -> Unit
 private fun FitDiagram(modifier: Modifier, content: @Composable () -> Unit) {
     Layout(content, modifier) { children, constraints ->
         val child = children.single().measure(Constraints())
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else child.width
+        val height = if (constraints.hasBoundedHeight) constraints.maxHeight else child.height
         val scale = minOf(width.toFloat() / child.width, height.toFloat() / child.height)
         layout(width, height) {
             child.placeWithLayer((width - child.width) / 2, (height - child.height) / 2) {

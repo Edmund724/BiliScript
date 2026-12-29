@@ -1,3 +1,4 @@
+// BiliScript: recognize compact edge syntax and reject malformed or excessive groups before layout.
 package dev.maradona.parse
 
 import dev.maradona.model.ArrowHead
@@ -221,7 +222,9 @@ object FlowchartParser {
         }
 
         fun build(): Flowchart {
+            if (subgraphStack.isNotEmpty()) throw MaradonaParseException(1, "Unclosed subgraph")
             val subgraphIds = subgraphs.map { it.id }.toSet()
+            if (subgraphIds.size != subgraphs.size) throw MaradonaParseException(1, "Duplicate subgraph id")
             // If an edge references a subgraph id directly (e.g. `outside --> sg1`) and
             // `sg1` was never declared as a real node with its own label/shape, drop the
             // synthetic node entry and keep the subgraph id on the edge so layout can
@@ -393,6 +396,9 @@ object FlowchartParser {
                 pos = edge.endPos
                 val group = readGroup(stmt, pos, lineNo)
                 pos = group.second
+                if (previous.size * group.first.size > MAX_EDGES - edges.size) {
+                    throw MaradonaParseException(lineNo, "Too many edges")
+                }
                 for (from in previous) for (to in group.first) {
                     edges += FlowEdge(from, to, edge.label, edge.stroke, edge.startHead, edge.endHead)
                 }
@@ -490,7 +496,10 @@ internal object NodeRefReader {
             return withClassSuffix(s, NodeRef(text, text, null, end + 1))
         }
         val idStart = pos
-        while (pos < s.length && (s[pos].isLetterOrDigit() || s[pos] == '_' || s[pos] == '-')) pos++
+        while (pos < s.length && (s[pos].isLetterOrDigit() || s[pos] == '_' || s[pos] == '-')) {
+            if (s.startsWith("--", pos) || s.startsWith("-.", pos)) break
+            pos++
+        }
         if (pos == idStart) throw MaradonaParseException(lineNo, "Expected a node id at: ${s.substring(startPos)}")
         val id = s.substring(idStart, pos)
 
@@ -544,7 +553,10 @@ internal object NodeRefReader {
         if (!s.startsWith(":::", ref.endPos)) return ref
         var p = ref.endPos + 3
         val start = p
-        while (p < s.length && (s[p].isLetterOrDigit() || s[p] == '_' || s[p] == '-')) p++
+        while (p < s.length && (s[p].isLetterOrDigit() || s[p] == '_' || s[p] == '-')) {
+            if (s.startsWith("--", p) || s.startsWith("-.", p)) break
+            p++
+        }
         val cls = s.substring(start, p).takeIf { it.isNotEmpty() }
         return ref.copy(endPos = p, className = cls)
     }
