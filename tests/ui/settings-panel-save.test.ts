@@ -595,7 +595,7 @@ describe("恢复默认偏好按钮", () => {
       obsidianVaultName: "MyVault",
       obsidianFolder: "BiliNotes",
       noteDownloadSubdir: "Videos/Notes",
-      shortcuts: { toggleReader: "Alt+Shift+R" },
+      shortcuts: { openSettings: "Alt+Shift+R" },
       enableAgentBridge: true,
       chatHistoryMaxCount: 200,
       videoCacheMaxMb: 1024
@@ -691,7 +691,7 @@ describe("恢复默认偏好按钮", () => {
     expect(state.settings?.obsidianVaultName).toBe("MyVault");
     expect(state.settings?.obsidianFolder).toBe("BiliNotes");
     expect(state.settings?.noteDownloadSubdir).toBe("Videos/Notes");
-    expect(state.settings?.shortcuts).toEqual({ toggleReader: "Alt+Shift+R" });
+    expect(state.settings?.shortcuts).toEqual({ openSettings: "Alt+Shift+R" });
     expect(state.settings?.enableAgentBridge).toBe(true);
     expect(state.settings?.chatHistoryMaxCount).toBe(200);
     expect(state.settings?.videoCacheMaxMb).toBe(1024);

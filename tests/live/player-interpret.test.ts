@@ -1239,4 +1239,94 @@ describe("player-interpret: 仿原生字幕菜单与控制栏联动", () => {
       disposePlayerInterpret();
     }
   });
+
+  it("togglePlayerSubtitleFromShortcut 在 B 站与 YouTube 视频页一键开关增强字幕，关闭增强字幕设置时给提示", async () => {
+    const video = document.createElement("video");
+    Object.defineProperty(video, "currentTime", { value: 1, writable: true, configurable: true });
+    Object.defineProperty(video, "getBoundingClientRect", {
+      value: () => ({ width: 800, height: 450, top: 0, left: 0, right: 800, bottom: 450 })
+    });
+    const videoWrap = document.createElement("div");
+    videoWrap.className = "bpx-player-video-wrap";
+    videoWrap.appendChild(video);
+    playerHost.appendChild(videoWrap);
+
+    const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
+    const { state, clipState } = await import("@biliscript/reader/state/page-state");
+    const { acceptSubtitle } = await import("../../apps/extension/src/subtitle/commit.js");
+    const {
+      disposePlayerInterpret,
+      getInterpretSessionState,
+      setPlayerInterpretNoticeConsumer,
+      togglePlayerSubtitleFromShortcut
+    } = await import("../../apps/extension/src/live/player-interpret.js");
+
+    const notices: string[] = [];
+    setPlayerInterpretNoticeConsumer((msg) => notices.push(msg));
+
+    try {
+      state.setSettings({
+        ...DEFAULT_SETTINGS,
+        enableEnhancedPlayerSubtitles: false
+      });
+      clipState.setSite("bilibili");
+      clipState.setBvid("BV1subShortcut");
+      clipState.setCid("303");
+
+      const disabledRes = await togglePlayerSubtitleFromShortcut();
+      expect(disabledRes).toEqual({ ok: true, active: false });
+      expect(notices.some((text) => text.includes("视频内增强字幕"))).toBe(true);
+
+      notices.length = 0;
+      state.setSettings({
+        ...DEFAULT_SETTINGS,
+        enableEnhancedPlayerSubtitles: true
+      });
+      document.body.innerHTML = "";
+      const ytPlayer = document.createElement("div");
+      ytPlayer.id = "movie_player";
+      ytPlayer.className = "html5-video-player";
+      ytPlayer.appendChild(video);
+      document.body.appendChild(ytPlayer);
+      window.history.replaceState({}, "", "/watch?v=dQw4w9WgXcQ");
+      vi.spyOn(window, "location", "get").mockReturnValue({
+        ...window.location,
+        hostname: "www.youtube.com",
+        href: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        pathname: "/watch",
+        search: "?v=dQw4w9WgXcQ"
+      } as Location);
+
+      clipState.setSite("youtube");
+      clipState.setBvid("dQw4w9WgXcQ");
+      clipState.setCid("yt");
+      clipState.setSubtitles([
+        {
+          id: "yt-en-1",
+          lan: "en",
+          lanDoc: "English",
+          subtitleUrl: "https://sub.test/yt-en.json",
+          source: "player"
+        }
+      ]);
+      await acceptSubtitle({
+        body: [{ from: 0, to: 5, content: "Never gonna give you up" }],
+        selectedSubtitleId: "yt-en-1",
+        selectedSubtitleUrl: "https://sub.test/yt-en.json",
+        selectedSubtitleLang: "English",
+        skipHotComments: true
+      });
+
+      const onRes = await togglePlayerSubtitleFromShortcut();
+      expect(onRes).toEqual({ ok: true, active: true });
+      expect(getInterpretSessionState()).toBe("connected");
+
+      const offRes = await togglePlayerSubtitleFromShortcut();
+      expect(offRes).toEqual({ ok: true, active: false });
+      expect(getInterpretSessionState()).toBe("idle");
+    } finally {
+      setPlayerInterpretNoticeConsumer(null);
+      disposePlayerInterpret();
+    }
+  });
 });

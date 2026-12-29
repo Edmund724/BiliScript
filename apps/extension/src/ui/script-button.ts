@@ -19,7 +19,6 @@ import { normalizeShowVideoPageReaderButton } from "@biliscript/core/settings/va
 import { state, isReaderViewOpen } from "@biliscript/reader/state/page-state";
 import {
   getShortcutBinding,
-  isDefaultChromeCommandCombo,
   isEditableKeyboardTarget,
   isShortcutRecordingActive,
   matchShortcutEvent
@@ -887,59 +886,6 @@ function bindPageEntryShortcuts(): void {
       return;
     }
     if (!isSupportedVideoPage() && !isReaderViewOpen()) {
-      return;
-    }
-    const browserCommands = isFirefoxRuntime() && state.settings.readerSplitLayout;
-    const toggleCombo = getShortcutBinding(state.settings, "toggleReader");
-    if (toggleCombo && matchShortcutEvent(event, toggleCombo)) {
-      if (browserCommands && isDefaultChromeCommandCombo("toggleReader", toggleCombo)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (isBrowserSidePanelModeEnabled()) {
-        try {
-          chrome.runtime.sendMessage(
-            {
-              type: "side-panel-toggle-request",
-              intent: { action: "open", readerUrl: location.href }
-            },
-            () => {
-              consumeRuntimeLastError();
-            }
-          );
-        } catch {
-        }
-        return;
-      }
-      dispatchContentScriptMessage(
-        { type: "reader-toggle", readerUrl: resolveActionReaderUrl() },
-        () => {}
-      );
-      return;
-    }
-    const overviewCombo = getShortcutBinding(state.settings, "generateOverview");
-    if (overviewCombo && matchShortcutEvent(event, overviewCombo)) {
-      if (browserCommands && isDefaultChromeCommandCombo("generateOverview", overviewCombo)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (isBrowserSidePanelModeEnabled()) {
-        try {
-          chrome.runtime.sendMessage(
-            {
-              type: "side-panel-open-request",
-              intent: { action: "overview", readerUrl: location.href, manual: true }
-            },
-            () => {
-              consumeRuntimeLastError();
-            }
-          );
-        } catch {
-        }
-        return;
-      }
-      dispatchContentScriptMessage(
-        { type: "reader-enter", readerUrl: resolveActionReaderUrl(), overview: { manual: true } },
-        () => {}
-      );
       return;
     }
     if (isBrowserSidePanelModeEnabled() && isSidePanelOpenForTab()) {

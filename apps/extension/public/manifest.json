@@ -168,6 +168,13 @@
         "mac": "Alt+G"
       },
       "description": "展开文摘侧边栏并生成当前视频概览"
+    },
+    "toggle-player-subtitles": {
+      "suggested_key": {
+        "default": "Alt+C",
+        "mac": "Alt+C"
+      },
+      "description": "开启或关闭视频播放器字幕"
     }
   }
 }

@@ -4,10 +4,12 @@ import {
   areShortcutCombosEquivalent,
   countCustomizedShortcuts,
   eventToShortcutCombo,
+  findBrowserCommandConflict,
   findShortcutConflict,
   formatShortcutLabel,
   formatShortcutTokens,
   matchShortcutEvent,
+  normalizeBrowserCommandShortcut,
   normalizeShortcutCombo,
   normalizeShortcuts,
   toShortcutOverrides
@@ -42,33 +44,52 @@ describe("shortcuts 规范化与冲突检测", () => {
 
   it("normalizeShortcuts 保留有效覆写与空字符串禁用，非法值回退默认", () => {
     const bindings = normalizeShortcuts({
-      toggleReader: "Alt+S",
-      generateOverview: "",
+      toggleSubtitleLoop: "Alt+S",
+      subtitleSearch: "",
       commandPalette: "bad-single-key",
       openSettings: "Mod+Shift+,"
     });
-    expect(bindings.toggleReader).toBe("Alt+S");
-    expect(bindings.generateOverview).toBe("");
+    expect(bindings.toggleSubtitleLoop).toBe("Alt+S");
+    expect(bindings.subtitleSearch).toBe("");
     expect(bindings.commandPalette).toBe(DEFAULT_SHORTCUTS.commandPalette);
     expect(bindings.openSettings).toBe("Mod+Shift+,");
     expect(countCustomizedShortcuts(bindings)).toBe(3);
     expect(toShortcutOverrides(bindings)).toEqual({
-      toggleReader: "Alt+S",
-      generateOverview: "",
+      toggleSubtitleLoop: "Alt+S",
+      subtitleSearch: "",
       openSettings: "Mod+Shift+,"
     });
   });
 
-  it("跨平台等价比较与冲突检测识别 Mod 与 Ctrl/Meta 对应关系", () => {
+  it("normalizeBrowserCommandShortcut 兼容标准格式与 macOS Chrome 符号格式", () => {
+    expect(normalizeBrowserCommandShortcut("Alt+B")).toBe("Alt+B");
+    expect(normalizeBrowserCommandShortcut("Command+Shift+B")).toBe("Shift+Meta+B");
+    expect(normalizeBrowserCommandShortcut("Ctrl+Shift+C")).toBe("Ctrl+Shift+C");
+    expect(normalizeBrowserCommandShortcut("⌥C")).toBe("Alt+C");
+    expect(normalizeBrowserCommandShortcut("⌘⇧B")).toBe("Shift+Meta+B");
+    expect(normalizeBrowserCommandShortcut("⌃⌥↑")).toBe("Ctrl+Alt+Up");
+    expect(normalizeBrowserCommandShortcut("")).toBe("");
+  });
+
+  it("跨平台等价比较与冲突检测识别 Mod 与 Ctrl/Meta 对应关系及浏览器全局命令冲突", () => {
     expect(areShortcutCombosEquivalent("Ctrl+K", "Mod+K", false)).toBe(true);
     expect(areShortcutCombosEquivalent("Meta+K", "Mod+K", true)).toBe(true);
     expect(areShortcutCombosEquivalent("Ctrl+K", "Mod+K", true)).toBe(false);
 
     const bindings = normalizeShortcuts({});
-    expect(findShortcutConflict(bindings, "toggleReader", "Alt+G", false)).toBe("generateOverview");
+    expect(findShortcutConflict(bindings, "openSettings", "Alt+L", false)).toBe("toggleSubtitleLoop");
     expect(findShortcutConflict(bindings, "openSettings", "Ctrl+K", false)).toBe("commandPalette");
     expect(findShortcutConflict(bindings, "commandPalette", "Mod+K", false)).toBeNull();
-    expect(findShortcutConflict(bindings, "toggleReader", "", false)).toBeNull();
+    expect(findShortcutConflict(bindings, "openSettings", "", false)).toBeNull();
+
+    const browserCommands = {
+      "toggle-reader": "Alt+B",
+      "toggle-player-subtitles": "Alt+C",
+      "generate-overview": ""
+    };
+    expect(findBrowserCommandConflict(browserCommands, "Alt+B", false)).toBe("toggle-reader");
+    expect(findBrowserCommandConflict(browserCommands, "Alt+C", false)).toBe("toggle-player-subtitles");
+    expect(findBrowserCommandConflict(browserCommands, "Alt+G", false)).toBeNull();
   });
 });
 

@@ -11,10 +11,14 @@ import { isElementNode, resolveNodeDocument, safeRemoveListener } from "@biliscr
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
   formatShortcutTokens,
+  getBrowserCommandShortcut,
   resolveShortcuts,
+  setCachedBrowserCommands,
+  type BrowserCommandName,
   type ShortcutActionId,
   type ShortcutBindings
 } from "../shared/shortcuts.js";
+import { sendRuntimeMessage } from "../shared/messaging.js";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
@@ -56,6 +60,13 @@ function shortcutKbdProp(
   actionId: ShortcutActionId
 ): Pick<CommandPaletteItem, "kbd"> {
   const tokens = formatShortcutTokens(bindings[actionId]);
+  return tokens.length > 0 ? { kbd: tokens } : {};
+}
+
+function browserCommandKbdProp(
+  command: BrowserCommandName
+): Pick<CommandPaletteItem, "kbd"> {
+  const tokens = formatShortcutTokens(getBrowserCommandShortcut(command));
   return tokens.length > 0 ? { kbd: tokens } : {};
 }
 
@@ -174,7 +185,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       title: "生成章节摘要",
       subtitle: "切换到概览并生成视频简介与章节摘要",
       keywords: "overview summary chapter 概览 章节 摘要 总结",
-      ...shortcutKbdProp(shortcuts, "generateOverview"),
+      ...browserCommandKbdProp("generate-overview"),
       run: async () => {
         await activateScriptTab("overview", { consumeIntent: false });
         const reader = await ensureReaderDomain();
@@ -388,7 +399,7 @@ function buildStaticCommands(): CommandPaletteItem[] {
       group: "界面与设置",
       title: "收起文摘侧边栏",
       keywords: "close exit hide reader sidebar 关闭 收起 退出 侧边栏",
-      ...shortcutKbdProp(shortcuts, "toggleReader"),
+      ...browserCommandKbdProp("toggle-reader"),
       run: async () => {
         if (isNativeSidePanelHost()) {
           window.close();
@@ -919,7 +930,19 @@ export function openCommandPalette(): void {
   showPaletteStatus(rt, "");
   rt.input.value = "";
   delete rt.thinking;
-  void loadThinkingCommands(rt, ++paletteGeneration).catch(() => {});
+  const openGen = ++paletteGeneration;
+  void loadThinkingCommands(rt, openGen).catch(() => {});
+  void sendRuntimeMessage({ type: "get-browser-commands" })
+    .then((res) => {
+      if (!res?.ok || !Array.isArray(res.commands)) return;
+      setCachedBrowserCommands(res.commands);
+      if (openGen !== paletteGeneration || !isDialogOpen(rt.dialog)) return;
+      const active = rt.items[rt.activeIndex]?.id;
+      rt.items = resolveCommandPaletteItems(rt.input.value);
+      rt.activeIndex = rt.items.length ? Math.max(0, rt.items.findIndex((item) => item.id === active)) : -1;
+      renderList(rt);
+    })
+    .catch(() => {});
   rt.items = resolveCommandPaletteItems("");
   rt.activeIndex = rt.items.length > 0 ? 0 : -1;
   renderList(rt);

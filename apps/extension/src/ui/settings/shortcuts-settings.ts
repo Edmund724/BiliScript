@@ -1,19 +1,25 @@
 import type { Settings } from "@biliscript/core/settings/defaults";
 import { state } from "@biliscript/reader/state/page-state";
 import {
+  BROWSER_COMMAND_NAMES,
   DEFAULT_SHORTCUTS,
   SHORTCUT_ACTION_IDS,
   countCustomizedShortcuts,
   eventToShortcutCombo,
+  findBrowserCommandConflict,
   findShortcutConflict,
   formatShortcutLabel,
   formatShortcutTokens,
+  getCachedBrowserCommands,
   normalizeShortcuts,
+  setCachedBrowserCommands,
   setShortcutRecordingActive,
   toShortcutOverrides,
+  type BrowserCommandName,
   type ShortcutActionId,
   type ShortcutBindings
 } from "../../shared/shortcuts.js";
+import { sendRuntimeMessage } from "../../shared/messaging.js";
 import { isElementNode, isNode, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
@@ -29,6 +35,26 @@ import { SETTINGS_PANEL_DOM_IDS } from "@biliscript/reader/ui/settings/dom-ids";
 import { setStatus, type SettingsElements } from "./elements.js";
 import type { KnownSettingsPatch } from "./scalar-engine.js";
 
+export interface BrowserShortcutItemSpec {
+  readonly command: BrowserCommandName;
+  readonly settingKey: string;
+  readonly label: string;
+}
+
+const BROWSER_COMMAND_LABEL_MAP = Object.freeze({
+  "toggle-reader": "展开或收起文摘侧边栏",
+  "generate-overview": "展开并生成视频概览",
+  "toggle-player-subtitles": "开启或关闭播放器字幕",
+  "open-general-chat": "打开通用对话"
+} as const satisfies Record<BrowserCommandName, string>);
+
+export const BROWSER_SHORTCUT_ITEMS: readonly BrowserShortcutItemSpec[] = Object.freeze([
+  { command: "toggle-reader", settingKey: "shortcuts.toggleReader", label: BROWSER_COMMAND_LABEL_MAP["toggle-reader"] },
+  { command: "generate-overview", settingKey: "shortcuts.generateOverview", label: BROWSER_COMMAND_LABEL_MAP["generate-overview"] },
+  { command: "toggle-player-subtitles", settingKey: "shortcuts.togglePlayerSubtitles", label: BROWSER_COMMAND_LABEL_MAP["toggle-player-subtitles"] },
+  { command: "open-general-chat", settingKey: "shortcuts.openGeneralChat", label: BROWSER_COMMAND_LABEL_MAP["open-general-chat"] }
+]);
+
 export interface ShortcutGroupSpec {
   readonly id: string;
   readonly title: string;
@@ -37,8 +63,6 @@ export interface ShortcutGroupSpec {
 }
 
 const ACTION_LABEL_MAP = Object.freeze({
-  toggleReader: "展开或收起文摘侧边栏",
-  generateOverview: "展开并生成视频概览",
   commandPalette: "打开或关闭命令面板",
   subtitleSearch: "聚焦字幕搜索框",
   toggleSubtitleLoop: "复读当前句 / 退出复读",
@@ -61,17 +85,9 @@ function isShortcutActionId(value: string | undefined): value is ShortcutActionI
 
 export const SHORTCUT_GROUPS: readonly ShortcutGroupSpec[] = Object.freeze([
   {
-    id: "shortcuts-global",
-    title: "全局入口",
-    showResetAll: true,
-    items: [
-      shortcutItem("toggleReader"),
-      shortcutItem("generateOverview")
-    ]
-  },
-  {
     id: "shortcuts-reader",
     title: "阅读器导航",
+    showResetAll: true,
     items: [
       shortcutItem("commandPalette"),
       shortcutItem("subtitleSearch"),
@@ -97,6 +113,35 @@ const CLEAR_ICON_SVG = renderUiIcon("close", { size: 14 });
 
 export function buildShortcutsSubpageHtml(): string {
   const ids = SETTINGS_PANEL_DOM_IDS;
+  const browserRowsHtml = BROWSER_SHORTCUT_ITEMS.map(
+    (item) => `          <div class="biliscript-set-row biliscript-shortcut-row biliscript-shortcut-row--browser" data-browser-command="${item.command}" data-setting-key="${item.settingKey}">
+            <span class="biliscript-set-label">${escapeHtml(item.label)}</span>
+            <div class="biliscript-shortcut-controls">
+              <div class="biliscript-shortcut-field">
+                <button
+                  type="button"
+                  class="biliscript-shortcut-key-btn biliscript-shortcut-key-btn--browser"
+                  data-browser-shortcut-btn="${item.command}"
+                  data-empty="1"
+                  data-has-clear="0"
+                  title="在浏览器扩展快捷键页面中修改"
+                  aria-label="${escapeHtml(item.label)}快捷键：未设置，点击前往浏览器修改"
+                >未设置</button>
+              </div>
+            </div>
+          </div>`
+  ).join("\n");
+
+  const browserGroupHtml = `      <section class="biliscript-set-group" data-settings-section="shortcuts-global">
+        <div class="biliscript-set-header-row">
+          <div class="biliscript-set-h">全局入口</div>
+          <button class="add-property-btn" type="button" data-browser-shortcuts-open="1" data-search-ignore="true">在浏览器中修改</button>
+        </div>
+        <div class="biliscript-set-card" data-browser-shortcuts-card="1">
+${browserRowsHtml}
+        </div>
+      </section>`;
+
   const groupsHtml = SHORTCUT_GROUPS.map((group) => {
     const headerHtml = group.showResetAll
       ? `        <div class="biliscript-set-header-row">
@@ -147,12 +192,15 @@ ${rowsHtml}
   }).join("\n\n");
 
   return `    <div id="${ids.subpageShortcuts}" class="biliscript-settings-view" hidden>
+${browserGroupHtml}
+
 ${groupsHtml}
     </div>`;
 }
 
 export interface ShortcutsSettingsController {
   sync(settings: Settings): void;
+  refreshBrowserCommands(): Promise<void>;
   applyStorageChanges(changes: Record<string, chrome.storage.StorageChange>): void;
   getBindings(): ShortcutBindings;
   cancelRecording(options?: { restoreFocus?: boolean }): void;
@@ -197,21 +245,73 @@ function renderKeyButtonContent(
   button.setAttribute("aria-label", `${label}快捷键：${formatShortcutLabel(combo)}`);
 }
 
+function renderBrowserKeyButtonContent(
+  button: HTMLButtonElement,
+  command: BrowserCommandName,
+  combo: string
+): void {
+  const label = BROWSER_COMMAND_LABEL_MAP[command];
+  button.dataset.hasClear = "0";
+  const tokens = formatShortcutTokens(combo);
+  if (tokens.length === 0) {
+    if (combo) {
+      button.dataset.empty = "0";
+      button.textContent = combo;
+      button.setAttribute("aria-label", `${label}快捷键：${combo}，点击前往浏览器修改`);
+      return;
+    }
+    button.dataset.empty = "1";
+    button.textContent = "未设置";
+    button.setAttribute("aria-label", `${label}快捷键：未设置，点击前往浏览器修改`);
+    return;
+  }
+  button.dataset.empty = "0";
+  button.innerHTML = tokens
+    .map((token) => `<kbd class="biliscript-shortcut-kbd">${escapeHtml(token)}</kbd>`)
+    .join('<span class="biliscript-shortcut-plus" aria-hidden="true">+</span>');
+  button.setAttribute("aria-label", `${label}快捷键：${formatShortcutLabel(combo)}，点击前往浏览器修改`);
+}
+
 export function bindShortcutsSettings(
   host: HTMLElement,
   elements: SettingsElements,
   deps: ShortcutsSettingsDeps
 ): ShortcutsSettingsController {
   let bindings: ShortcutBindings = { ...DEFAULT_SHORTCUTS };
+  let browserBindings: Partial<Record<BrowserCommandName, string>> = getCachedBrowserCommands();
   let recordingAction: ShortcutActionId | null = null;
   let boundDoc: Document | null = null;
   let boundWin: Window | null = null;
+  let disposed = false;
 
+  const browserKeyButtons = new Map<BrowserCommandName, HTMLButtonElement>();
   const keyButtons = new Map<ShortcutActionId, HTMLButtonElement>();
   const clearButtons = new Map<ShortcutActionId, HTMLButtonElement>();
   const resetButtons = new Map<ShortcutActionId, HTMLButtonElement>();
   const rowErrorSlots = new Map<ShortcutActionId, FormErrorSlotController>();
   const doc = resolveNodeDocument(elements.subpageShortcuts);
+  const win = doc.defaultView;
+
+  for (const command of BROWSER_COMMAND_NAMES) {
+    const btn = elements.subpageShortcuts.querySelector<HTMLButtonElement>(
+      `[data-browser-shortcut-btn="${command}"]`
+    );
+    if (btn) browserKeyButtons.set(command, btn);
+  }
+  const browserCard = elements.subpageShortcuts.querySelector<HTMLElement>(
+    "[data-browser-shortcuts-card]"
+  );
+  const browserGuideSlot = browserCard
+    ? createFormErrorSlot(doc, {
+        className: "biliscript-shortcut-row-error",
+        role: "status",
+        ariaLive: "polite"
+      })
+    : null;
+  if (browserCard && browserGuideSlot) {
+    browserGuideSlot.slot.dataset.browserShortcutsGuide = "1";
+    browserCard.insertAdjacentElement("afterend", browserGuideSlot.slot);
+  }
 
   for (const id of SHORTCUT_ACTION_IDS) {
     const row = elements.subpageShortcuts.querySelector<HTMLElement>(`[data-shortcut-action="${id}"]`);
@@ -253,7 +353,17 @@ export function bindShortcutsSettings(
     shakeFormTarget(keyBtn);
   }
 
+  function renderBrowserRows(): void {
+    for (const command of BROWSER_COMMAND_NAMES) {
+      const btn = browserKeyButtons.get(command);
+      if (btn) {
+        renderBrowserKeyButtonContent(btn, command, browserBindings[command] ?? "");
+      }
+    }
+  }
+
   function renderAllRows(): void {
+    renderBrowserRows();
     for (const id of SHORTCUT_ACTION_IDS) {
       const combo = bindings[id];
       const keyBtn = keyButtons.get(id);
@@ -271,6 +381,45 @@ export function bindShortcutsSettings(
     }
     elements.shortcutsResetAllBtn.hidden = countCustomizedShortcuts(bindings) === 0;
   }
+
+  async function refreshBrowserCommands(): Promise<void> {
+    try {
+      const res = await sendRuntimeMessage({ type: "get-browser-commands" });
+      if (disposed || !res?.ok || !Array.isArray(res.commands)) {
+        return;
+      }
+      browserBindings = setCachedBrowserCommands(res.commands);
+      renderBrowserRows();
+    } catch {
+    }
+  }
+
+  async function openBrowserShortcutsPage(): Promise<void> {
+    browserGuideSlot?.clear();
+    try {
+      const res = await sendRuntimeMessage({ type: "open-browser-shortcuts" });
+      if (disposed) {
+        return;
+      }
+      if (!res?.ok) {
+        browserGuideSlot?.show(
+          res?.manualGuide || res?.error || "请在浏览器的「扩展程序 → 键盘快捷键」中修改。",
+          { isError: false }
+        );
+      }
+    } catch {
+      if (!disposed) {
+        browserGuideSlot?.show("请在浏览器的「扩展程序 → 键盘快捷键」中修改。", { isError: false });
+      }
+    }
+  }
+
+  const onHostVisibilityRefresh = (): void => {
+    if (disposed || elements.subpageShortcuts.hidden || doc.hidden) {
+      return;
+    }
+    void refreshBrowserCommands();
+  };
 
   function detachRecordingListeners(): void {
     if (boundDoc) {
@@ -359,6 +508,11 @@ export function bindShortcutsSettings(
       showRowError(actionId, captured.reason);
       return;
     }
+    const browserConflict = findBrowserCommandConflict(browserBindings, captured.combo);
+    if (browserConflict) {
+      showRowError(actionId, `与全局快捷键「${BROWSER_COMMAND_LABEL_MAP[browserConflict]}」冲突，请更换按键`);
+      return;
+    }
     const conflictId = findShortcutConflict(bindings, actionId, captured.combo);
     if (conflictId) {
       showRowError(actionId, `与「${ACTION_LABEL_MAP[conflictId]}」冲突，请更换按键`);
@@ -409,6 +563,11 @@ export function bindShortcutsSettings(
       return;
     }
     const target = event.target;
+    if (target.closest("[data-browser-shortcuts-open], [data-browser-shortcut-btn]")) {
+      stopRecording({ restoreFocus: false });
+      void openBrowserShortcutsPage();
+      return;
+    }
     const recordBtn = target.closest<HTMLButtonElement>("[data-shortcut-record]");
     if (recordBtn) {
       const actionId = recordBtn.dataset.shortcutRecord;
@@ -436,6 +595,11 @@ export function bindShortcutsSettings(
       if (isShortcutActionId(actionId)) {
         stopRecording({ restoreFocus: false });
         const defaultCombo = DEFAULT_SHORTCUTS[actionId];
+        const browserConflict = findBrowserCommandConflict(browserBindings, defaultCombo);
+        if (browserConflict) {
+          showRowError(actionId, `默认按键与全局快捷键「${BROWSER_COMMAND_LABEL_MAP[browserConflict]}」冲突`);
+          return;
+        }
         const conflictId = findShortcutConflict(bindings, actionId, defaultCombo);
         if (conflictId) {
           showRowError(actionId, `默认按键与「${ACTION_LABEL_MAP[conflictId]}」冲突，请先修改该项`);
@@ -465,13 +629,17 @@ export function bindShortcutsSettings(
 
   elements.subpageShortcuts.addEventListener("click", onSubpageClick);
   elements.shortcutsResetAllBtn.addEventListener("click", onResetAllClick);
+  win?.addEventListener("focus", onHostVisibilityRefresh);
+  doc.addEventListener("visibilitychange", onHostVisibilityRefresh);
   renderAllRows();
+  void refreshBrowserCommands();
 
   return {
     sync(settings: Settings): void {
       bindings = normalizeShortcuts(settings.shortcuts);
       renderAllRows();
     },
+    refreshBrowserCommands,
     applyStorageChanges(changes: Record<string, chrome.storage.StorageChange>): void {
       if (!changes.shortcuts) {
         return;
@@ -483,11 +651,16 @@ export function bindShortcutsSettings(
       return { ...bindings };
     },
     cancelRecording(options?: { restoreFocus?: boolean }): void {
-      stopRecording(options);
+      stopRecording({ restoreFocus: Boolean(options?.restoreFocus) });
       clearRowErrors();
     },
     dispose(): void {
+      disposed = true;
       stopRecording({ restoreFocus: false });
+      win?.removeEventListener("focus", onHostVisibilityRefresh);
+      doc.removeEventListener("visibilitychange", onHostVisibilityRefresh);
+      browserGuideSlot?.destroy();
+      browserGuideSlot?.slot.remove();
       for (const btn of keyButtons.values()) {
         cancelFormShake(btn);
       }

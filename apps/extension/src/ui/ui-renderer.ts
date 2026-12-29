@@ -10,11 +10,10 @@ import {
   onActiveHostChange
 } from "@biliscript/reader/shared/active-host";
 import { isElementNode, isNode } from "@biliscript/reader/shared/cross-doc";
-import { getRuntimeCapabilities, isFirefoxRuntime, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
+import { getRuntimeCapabilities, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import { detectActiveSite, getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import {
-  isDefaultChromeCommandCombo,
   isEditableKeyboardTarget,
   isFunctionShortcutKey,
   isShortcutRecordingActive,
@@ -636,21 +635,6 @@ function clearActiveHostDocListeners(): void {
   cleanup?.();
 }
 
-async function runGenerateOverviewShortcut(): Promise<void> {
-  try {
-    if (state.reader.readingSettingsExpanded) {
-      closeReaderSettingsMode({ restoreFocus: false });
-    }
-    const { activateScriptTab } = await import("../reader/script-tab-activation.js");
-    await activateScriptTab("overview", { consumeIntent: false });
-    withReader("generate overview shortcut", (reader) => {
-      void reader.triggerReaderOverviewGeneration({ forceRefresh: false, manual: true });
-    });
-  } catch (error) {
-    logWarn("[BILISCRIPT] generate overview shortcut failed", error);
-  }
-}
-
 async function runGenerateVideoNoteShortcut(): Promise<void> {
   try {
     if (state.reader.readingSettingsExpanded) {
@@ -744,30 +728,6 @@ function rebindActiveHostDocumentListeners(doc: Document): void {
       return;
     }
     if (isEditableKeyboardTarget(event.target) || hasReaderSettingsOverlayOpen()) {
-      return;
-    }
-    const browserCommands = isNativeSidePanelHost() || (isFirefoxRuntime() && state.settings.readerSplitLayout && !isReaderDetached());
-    if (shortcuts.matches(event, "toggleReader")) {
-      if (browserCommands && isDefaultChromeCommandCombo("toggleReader", shortcuts.bindings.toggleReader)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (isNativeSidePanelHost()) {
-        withSettingsCloseGuard(() => window.close());
-      } else {
-        requestExitReader();
-      }
-      return;
-    }
-    if (shortcuts.matches(event, "generateOverview")) {
-      if (
-        browserCommands &&
-        isDefaultChromeCommandCombo("generateOverview", shortcuts.bindings.generateOverview)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      void runGenerateOverviewShortcut();
       return;
     }
     if (shortcuts.matches(event, "toggleSubtitleLoop")) {

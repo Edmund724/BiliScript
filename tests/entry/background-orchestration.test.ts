@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createBackgroundContentOrchestrator,
-  type BackgroundContentOrchestratorDeps,
-  type CommandSettingsSnapshot
+  type BackgroundContentOrchestratorDeps
 } from "../../apps/extension/src/core/background-content-orchestration.js";
 import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/default-prompts";
 import { sleep } from "@biliscript/core/shared/utils";
@@ -38,11 +37,6 @@ function makeHarness(overrides = {}) {
     canInject: vi.fn(() => true),
     expectedVersion: EXPECTED_VERSION,
     entryFeedback,
-    getCommandSettings: vi.fn<() => Promise<CommandSettingsSnapshot | null>>(async () => ({})),
-    getCommands: vi.fn(async () => [
-      { name: "toggle-reader", shortcut: "Alt+B" },
-      { name: "generate-overview", shortcut: "Alt+G" }
-    ]),
     queryActiveTab: vi.fn(async () => ({ id: 12, url: VIDEO_URL })),
     logWarn: vi.fn(),
     ...overrides
@@ -597,35 +591,42 @@ describe("handleCommand", () => {
     expect(entryFeedback.applyUnsupportedPageFeedback).toHaveBeenCalledWith(15);
   });
 
-  it("清空快捷键或改绑后浏览器仍停留在旧默认键时忽略；浏览器绑定一致（含 Ctrl/Command 归一化为 Mod）时放行", async () => {
-    const { orch, deps } = makeHarness();
+  it("toggle-player-subtitles 在 B 站与 YouTube（含 Shorts）视频页派发 toggle-player-subtitles，非视频页走 unsupported", async () => {
+    const { orch, deps, entryFeedback } = makeHarness();
 
-    deps.getCommandSettings.mockResolvedValueOnce({ shortcuts: { toggleReader: "" } });
-    await expect(orch.handleCommand("toggle-reader", { id: 16, url: VIDEO_URL })).resolves.toBe("ignored");
-    expect(deps.sendMessageToTab).not.toHaveBeenCalled();
-
-    deps.getCommandSettings.mockResolvedValueOnce({ shortcuts: { toggleReader: "Alt+S" } });
-    await expect(orch.handleCommand("toggle-reader", { id: 17, url: VIDEO_URL })).resolves.toBe("ignored");
-    expect(deps.sendMessageToTab).not.toHaveBeenCalled();
-
-    deps.getCommandSettings.mockResolvedValueOnce({ shortcuts: { toggleReader: "Mod+Shift+B" } });
-    deps.getCommands.mockResolvedValueOnce([{ name: "toggle-reader", shortcut: "Command+Shift+B" }]);
-    await expect(orch.handleCommand("toggle-reader", { id: 18, url: VIDEO_URL })).resolves.toBe("triggered");
-    expect(deps.sendMessageToTab).toHaveBeenCalledWith(18, {
-      type: "reader-toggle",
-      readerUrl: READER_URL
+    await expect(
+      orch.handleCommand("toggle-player-subtitles", { id: 16, url: VIDEO_URL })
+    ).resolves.toBe("triggered");
+    expect(deps.sendMessageToTab).toHaveBeenLastCalledWith(16, {
+      type: "toggle-player-subtitles"
     });
-  });
 
-  it("读取命令设置异常时回退默认放行", async () => {
-    const { orch, deps } = makeHarness();
-    deps.getCommandSettings.mockRejectedValueOnce(new Error("storage unavailable"));
-
-    await expect(orch.handleCommand("toggle-reader", { id: 19, url: VIDEO_URL })).resolves.toBe("triggered");
-    expect(deps.sendMessageToTab).toHaveBeenCalledWith(19, {
-      type: "reader-toggle",
-      readerUrl: READER_URL
+    await expect(
+      orch.handleCommand("toggle-player-subtitles", {
+        id: 17,
+        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+      })
+    ).resolves.toBe("triggered");
+    expect(deps.sendMessageToTab).toHaveBeenLastCalledWith(17, {
+      type: "toggle-player-subtitles"
     });
+
+    await expect(
+      orch.handleCommand("toggle-player-subtitles", {
+        id: 18,
+        url: "https://www.youtube.com/shorts/abcdefghijk"
+      })
+    ).resolves.toBe("triggered");
+    expect(deps.sendMessageToTab).toHaveBeenLastCalledWith(18, {
+      type: "toggle-player-subtitles"
+    });
+
+    deps.sendMessageToTab.mockClear();
+    await expect(
+      orch.handleCommand("toggle-player-subtitles", { id: 19, url: "https://example.com/page" })
+    ).resolves.toBe("unsupported");
+    expect(deps.sendMessageToTab).not.toHaveBeenCalled();
+    expect(entryFeedback.applyUnsupportedPageFeedback).toHaveBeenCalledWith(19);
   });
 });
 

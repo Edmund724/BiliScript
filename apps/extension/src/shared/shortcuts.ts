@@ -1,13 +1,17 @@
 import {
+  BROWSER_COMMAND_NAMES,
   DEFAULT_SHORTCUTS,
   SHORTCUT_ACTION_IDS,
+  type BrowserCommandName,
   type ShortcutActionId,
   type ShortcutBindings
 } from "@biliscript/core/shared/shortcut-defaults";
 
 export {
+  BROWSER_COMMAND_NAMES,
   DEFAULT_SHORTCUTS,
   SHORTCUT_ACTION_IDS,
+  type BrowserCommandName,
   type ShortcutActionId,
   type ShortcutBindings
 };
@@ -373,15 +377,132 @@ export function areShortcutCombosEquivalent(
   );
 }
 
-export function isDefaultChromeCommandCombo(
-  actionId: "toggleReader" | "generateOverview",
-  combo: string,
-  isMac = isMacShortcutPlatform()
-): boolean {
-  if (!combo) {
-    return false;
+const MAC_SYMBOL_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  "↑": "Up",
+  "↓": "Down",
+  "←": "Left",
+  "→": "Right",
+  "⇞": "PageUp",
+  "⇟": "PageDown",
+  "↖": "Home",
+  "↘": "End"
+});
+
+export interface BrowserCommandBinding {
+  name: BrowserCommandName;
+  shortcut: string;
+  description?: string;
+}
+
+const BROWSER_COMMAND_NAME_SET = new Set<string>(BROWSER_COMMAND_NAMES);
+
+export function isBrowserCommandName(value: unknown): value is BrowserCommandName {
+  return typeof value === "string" && BROWSER_COMMAND_NAME_SET.has(value);
+}
+
+export function normalizeBrowserCommandShortcut(raw: unknown): string {
+  if (typeof raw !== "string") {
+    return "";
   }
-  return areShortcutCombosEquivalent(combo, DEFAULT_SHORTCUTS[actionId], isMac);
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return "";
+  }
+  const direct = parseShortcutCombo(trimmed);
+  if (direct) {
+    return formatCanonicalCombo(direct);
+  }
+  let rest = trimmed;
+  const parsed: ParsedShortcutCombo = {
+    mod: false,
+    ctrl: false,
+    alt: false,
+    shift: false,
+    meta: false,
+    key: ""
+  };
+  let matchedSymbol = true;
+  while (matchedSymbol && rest.length > 0) {
+    matchedSymbol = false;
+    if (rest.startsWith("⌘")) {
+      parsed.meta = true;
+      rest = rest.slice(1).trimStart();
+      matchedSymbol = true;
+    } else if (rest.startsWith("⌃")) {
+      parsed.ctrl = true;
+      rest = rest.slice(1).trimStart();
+      matchedSymbol = true;
+    } else if (rest.startsWith("⌥")) {
+      parsed.alt = true;
+      rest = rest.slice(1).trimStart();
+      matchedSymbol = true;
+    } else if (rest.startsWith("⇧")) {
+      parsed.shift = true;
+      rest = rest.slice(1).trimStart();
+      matchedSymbol = true;
+    }
+  }
+  const keyToken = MAC_SYMBOL_KEY_ALIASES[rest] ?? normalizePrimaryKeyToken(rest);
+  if (!keyToken) {
+    return trimmed;
+  }
+  parsed.key = keyToken;
+  if (!hasRequiredModifierOrFunctionKey(parsed)) {
+    return trimmed;
+  }
+  return formatCanonicalCombo(parsed);
+}
+
+let cachedBrowserCommands: Partial<Record<BrowserCommandName, string>> = {};
+let browserCommandsHydrated = false;
+
+export function setCachedBrowserCommands(
+  commands: ReadonlyArray<{ name?: string; shortcut?: string }>
+): Partial<Record<BrowserCommandName, string>> {
+  const next: Partial<Record<BrowserCommandName, string>> = {};
+  for (const item of commands) {
+    if (!isBrowserCommandName(item?.name)) {
+      continue;
+    }
+    next[item.name] = normalizeBrowserCommandShortcut(item.shortcut);
+  }
+  cachedBrowserCommands = next;
+  browserCommandsHydrated = true;
+  return { ...cachedBrowserCommands };
+}
+
+export function getCachedBrowserCommands(): Partial<Record<BrowserCommandName, string>> {
+  return { ...cachedBrowserCommands };
+}
+
+export function isBrowserCommandsHydrated(): boolean {
+  return browserCommandsHydrated;
+}
+
+export function getBrowserCommandShortcut(name: BrowserCommandName): string {
+  return cachedBrowserCommands[name] ?? "";
+}
+
+export function resetCachedBrowserCommands(): void {
+  cachedBrowserCommands = {};
+  browserCommandsHydrated = false;
+}
+
+export function findBrowserCommandConflict(
+  commands: Partial<Record<BrowserCommandName, string>>,
+  candidateCombo: string,
+  isMac = isMacShortcutPlatform()
+): BrowserCommandName | null {
+  if (!candidateCombo) {
+    return null;
+  }
+  for (const name of BROWSER_COMMAND_NAMES) {
+    const existing = commands[name];
+    if (existing && areShortcutCombosEquivalent(existing, candidateCombo, isMac)) {
+      return name;
+    }
+  }
+  return null;
 }
 
 export function eventToShortcutCombo(

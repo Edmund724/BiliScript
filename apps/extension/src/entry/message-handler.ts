@@ -244,6 +244,16 @@ const baseContentMessageHandlers = {
       "[BILISCRIPT] reading shell toggle failed"
     );
   },
+  "toggle-player-subtitles": (_message, sendResponse) => {
+    return runAsyncMessage(
+      sendResponse,
+      async () => {
+        const mod = await import("../live/player-interpret.js");
+        return mod.togglePlayerSubtitleFromShortcut();
+      },
+      "[BILISCRIPT] toggle player subtitles failed"
+    );
+  },
   "live-session-takeover": (_message, sendResponse) => {
     try {
       requestLiveCompanionStop("takeover");

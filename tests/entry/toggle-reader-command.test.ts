@@ -14,9 +14,15 @@ const shellMocks = vi.hoisted(() => ({
   exitReaderShell: vi.fn(async () => {})
 }));
 
+const interpretMocks = vi.hoisted(() => ({
+  togglePlayerSubtitleFromShortcut: vi.fn(async () => ({ ok: true as const, active: true }))
+}));
+
 vi.mock("../../apps/extension/src/reader/lazy-shell.js", () => ({
   ensureReaderShell: vi.fn(async () => shellMocks)
 }));
+
+vi.mock("../../apps/extension/src/live/player-interpret.js", () => interpretMocks);
 
 const VIDEO_URL = "https://www.bilibili.com/video/BV1cmd000001/?p=1&spm_id_from=333.1";
 const VIDEO_READER_URL = "https://www.bilibili.com/video/BV1cmd000001/?p=1&biliscript_reader=1";
@@ -36,6 +42,14 @@ describe("manifest commands 声明", () => {
     expect(manifest.commands?.["generate-overview"]).toBeDefined();
     expect(manifest.commands["generate-overview"].suggested_key?.default).toBe("Alt+G");
     expect(manifest.commands["generate-overview"].description).toBeTruthy();
+  });
+
+  it("apps/extension/public/manifest.json 注册 toggle-player-subtitles 且默认建议 Alt+C", () => {
+    const manifestPath = resolve(process.cwd(), "apps", "extension", "public", "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    expect(manifest.commands?.["toggle-player-subtitles"]).toBeDefined();
+    expect(manifest.commands["toggle-player-subtitles"].suggested_key?.default).toBe("Alt+C");
+    expect(manifest.commands["toggle-player-subtitles"].description).toBeTruthy();
   });
 });
 
@@ -97,13 +111,24 @@ describe("SW 端 chrome.commands.onCommand 接线冒烟", () => {
     vi.mocked(sendMessageToTab).mockImplementation(async () => ({ ok: true }));
   });
 
-  it("background.ts 将 onCommand 接到 orchestrator.handleCommand 并派发 reader-toggle", async () => {
+  it("background.ts 将 onCommand 接到 orchestrator.handleCommand 并派发 reader-toggle 与 toggle-player-subtitles", async () => {
     onCommandListener("toggle-reader", { id: 12, url: VIDEO_URL } as chrome.tabs.Tab);
 
     await vi.waitFor(() => expect(sendMessageToTab).toHaveBeenCalledTimes(1));
     expect(sendMessageToTab).toHaveBeenCalledWith(12, {
       type: "reader-toggle",
       readerUrl: VIDEO_READER_URL
+    });
+
+    vi.mocked(sendMessageToTab).mockClear();
+    onCommandListener("toggle-player-subtitles", {
+      id: 15,
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    } as chrome.tabs.Tab);
+
+    await vi.waitFor(() => expect(sendMessageToTab).toHaveBeenCalledTimes(1));
+    expect(sendMessageToTab).toHaveBeenCalledWith(15, {
+      type: "toggle-player-subtitles"
     });
   });
 });
@@ -160,5 +185,19 @@ describe("content 端 reader-toggle 处理器：开/关双向切换", () => {
       chatMode: undefined,
       chatTurnKind: undefined
     });
+  });
+
+  it("收到 toggle-player-subtitles 时调用 togglePlayerSubtitleFromShortcut", async () => {
+    interpretMocks.togglePlayerSubtitleFromShortcut.mockClear();
+    const { dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
+
+    const resp = await new Promise<Record<string, unknown>>((resolve) => {
+      dispatchContentScriptMessage(
+        { type: "toggle-player-subtitles" },
+        (r) => resolve(r as Record<string, unknown>)
+      );
+    });
+    expect(resp).toEqual({ ok: true, active: true });
+    expect(interpretMocks.togglePlayerSubtitleFromShortcut).toHaveBeenCalledTimes(1);
   });
 });

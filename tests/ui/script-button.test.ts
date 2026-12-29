@@ -915,10 +915,7 @@ describe("showVideoPageReaderButton 同步开关：首屏零闪现、全场景�
     expect(document.getElementById("biliscript-script-button")).toBeNull();
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", code: "KeyB", altKey: true, bubbles: true }));
-    expect(dispatcher).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "reader-toggle" }),
-      expect.any(Function)
-    );
+    expect(dispatcher).not.toHaveBeenCalled();
 
     const enhancedSubtitleHost = document.querySelector('[data-biliscript-subtitle-enhanced="true"]');
     expect(enhancedSubtitleHost).not.toBeNull();
@@ -1021,14 +1018,15 @@ describe("script-button 浏览器侧边栏模式联动（#220-B）", () => {
     stopPlayerAiQuickAction();
   });
 
-  it("侧边栏模式下页内快捷键 toggleReader / generateOverview 同步发后台消息", async () => {
-    const { syncSidePanelModePreference } = await import(
+  it("侧边栏模式下全局快捷键交由浏览器命令不重复拦截，单句复读快捷键通过 side-panel-tab-event 转发", async () => {
+    const { setSidePanelOpenForTab, syncSidePanelModePreference } = await import(
       "../../apps/extension/src/shared/side-panel-page-state.js"
     );
     const { DEFAULT_SETTINGS } = await import("@biliscript/core/settings/defaults");
     const { state } = await import("@biliscript/reader/state/page-state");
 
     syncSidePanelModePreference(true);
+    setSidePanelOpenForTab(true);
     state.setSettings({
       ...DEFAULT_SETTINGS,
       readerSplitLayout: true
@@ -1041,20 +1039,14 @@ describe("script-button 浏览器侧边栏模式联动（#220-B）", () => {
     sendSpy.mockClear();
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", code: "KeyB", altKey: true, bubbles: true }));
-    expect(sendSpy).toHaveBeenCalledWith(
-      {
-        type: "side-panel-toggle-request",
-        intent: { action: "open", readerUrl: NORMAL_PAGE_URL }
-      },
-      expect.any(Function)
-    );
-
-    sendSpy.mockClear();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "g", code: "KeyG", altKey: true, bubbles: true }));
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", code: "KeyL", altKey: true, bubbles: true }));
     expect(sendSpy).toHaveBeenCalledWith(
       {
-        type: "side-panel-open-request",
-        intent: { action: "overview", readerUrl: NORMAL_PAGE_URL, manual: true }
+        type: "side-panel-tab-event",
+        event: { kind: "shortcut-action", action: "toggleSubtitleLoop" }
       },
       expect.any(Function)
     );

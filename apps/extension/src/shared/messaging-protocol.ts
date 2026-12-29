@@ -172,6 +172,14 @@ export type ReaderToggleResponse =
   | { ok: true; open: boolean }
   | { ok: false; error?: string };
 
+export type TogglePlayerSubtitlesMessage = {
+  type: "toggle-player-subtitles";
+};
+
+export type TogglePlayerSubtitlesResponse =
+  | { ok: true; active: boolean }
+  | { ok: false; error?: string };
+
 export type ReaderRestoreMessage = {
   type: "reader-restore";
   readerUrl?: string;
@@ -388,6 +396,7 @@ export type ContentScriptMessage =
   | HostUrlChangedMessage
   | ReaderEnterMessage
   | ReaderToggleMessage
+  | TogglePlayerSubtitlesMessage
   | ReaderRestoreMessage
   | SidePanelStateChangedMessage
   | SidePanelBridgeGetContextMessage
@@ -417,6 +426,19 @@ export type GetSettingsResponse =
   | { ok: false; error?: string };
 export type SaveSettingsMessage = { type: "save-settings"; settings?: unknown };
 export type SaveSettingsResponse = { ok: true } | { ok: false; error?: string };
+export type BrowserCommandInfo = {
+  name: string;
+  shortcut: string;
+  description?: string;
+};
+export type GetBrowserCommandsMessage = { type: "get-browser-commands" };
+export type GetBrowserCommandsResponse =
+  | { ok: true; commands: BrowserCommandInfo[] }
+  | { ok: false; error?: string };
+export type OpenBrowserShortcutsMessage = { type: "open-browser-shortcuts" };
+export type OpenBrowserShortcutsResponse =
+  | { ok: true }
+  | { ok: false; error?: string; manualGuide?: string };
 const READING_FONT_ACTIONS = ["download", "enable", "disable", "delete", "read", "preview", "license"] as const;
 export type ReadingFontMessage = { type: "reading-font"; action: typeof READING_FONT_ACTIONS[number] };
 export type ReadingFontResponse =
@@ -1339,6 +1361,8 @@ export type BackgroundMessage =
   | BrowserHostMessage
   | GetSettingsMessage
   | SaveSettingsMessage
+  | GetBrowserCommandsMessage
+  | OpenBrowserShortcutsMessage
   | ReadingFontMessage
   | AgentBridgeStatusMessage
   | AgentBridgeConnectMessage
@@ -1735,6 +1759,18 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
   "save-settings": registerBackgroundMessage<SaveSettingsMessage, SaveSettingsResponse>({
     reply: "async",
     shape: (message) => message.settings == null || isPlainObject(message.settings)
+  }),
+  "get-browser-commands": registerBackgroundMessage<
+    GetBrowserCommandsMessage,
+    GetBrowserCommandsResponse
+  >({
+    reply: "async"
+  }),
+  "open-browser-shortcuts": registerBackgroundMessage<
+    OpenBrowserShortcutsMessage,
+    OpenBrowserShortcutsResponse
+  >({
+    reply: "async"
   }),
   "reading-font": registerBackgroundMessage<ReadingFontMessage, ReadingFontResponse>({
     reply: "async",
@@ -2244,6 +2280,7 @@ export type BackgroundResponseOf<K extends BackgroundMessageType> =
 export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
   : M extends HostUrlChangedMessage ? HostUrlChangedResponse
   : M extends ReaderToggleMessage ? ReaderToggleResponse
+  : M extends TogglePlayerSubtitlesMessage ? TogglePlayerSubtitlesResponse
   : M extends ReaderRestoreMessage ? ReaderRestoreResponse
   : M extends SidePanelStateChangedMessage ? SidePanelStateChangedResponse
   : M extends SidePanelBridgeGetContextMessage ? SidePanelBridgeGetContextResponse

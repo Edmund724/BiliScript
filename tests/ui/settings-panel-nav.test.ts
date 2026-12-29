@@ -954,7 +954,7 @@ describe("D2 显式保存表单未保存退场拦截与 D4 吸底状态条自动
 
   it.each([
     ["顶栏关闭", () => document.getElementById("biliscript-reading-close-btn")?.click()],
-    ["阅读快捷键", () => document.dispatchEvent(new KeyboardEvent("keydown", {
+    ["设置快捷键", () => document.dispatchEvent(new KeyboardEvent("keydown", {
       key: "R", code: "KeyR", altKey: true, shiftKey: true, bubbles: true
     }))]
   ] as const)("%s 允许取消放弃地址草稿", async (_, close) => {
@@ -969,7 +969,7 @@ describe("D2 显式保存表单未保存退场拦截与 D4 吸底状态条自动
     const input = document.querySelector<HTMLInputElement>("#agentBridgeUrl");
     assert(input);
     input.value = "ws://127.0.0.1:19003";
-    state.setSettings({ ...state.settings, shortcuts: { ...state.settings.shortcuts, toggleReader: "Alt+Shift+R" } });
+    state.setSettings({ ...state.settings, shortcuts: { ...state.settings.shortcuts, openSettings: "Alt+Shift+R" } });
     close();
     const cancel = await waitForFast(() => {
       const button = document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel");

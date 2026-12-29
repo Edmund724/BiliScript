@@ -16,7 +16,7 @@ import {
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { detectActiveSite, getSiteCapabilities } from "@biliscript/reader/shared/site";
-import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
+import { isYoutubeBroadcastRestricted, isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { ensureSummarizeChain } from "../subtitle/lazy.js";
 import { findYoutubePlayerHost, getYoutubeVideoElement } from "../youtube/host-adapter.js";
 import { createDisposableContext, type DisposableContext } from "../shared/disposable-context.js";
@@ -2857,6 +2857,27 @@ async function ensureClipReadyForMenu(): Promise<void> {
   }
 }
 
+async function ensureClipReadyForSubtitleToggle(): Promise<void> {
+  if (
+    state.clip.subtitleFetchState === "idle" &&
+    (state.clip.subtitles || []).length === 0
+  ) {
+    await ensureSummarizeChain()
+      .then((chain) => chain.refreshClip())
+      .catch(() => null);
+  }
+}
+
+function findSubtitleShortcutAnchor(): HTMLElement | null {
+  if (typeof document === "undefined") {
+    return null;
+  }
+  if (isYoutubeActiveSite()) {
+    return document.getElementById("biliscript-player-interpret-quick-action-wrap");
+  }
+  return document.querySelector<HTMLElement>('[data-biliscript-subtitle-enhanced="true"]');
+}
+
 export async function openPlayerInterpretMenu(anchor: HTMLElement): Promise<void> {
   await ensureClipReadyForMenu();
   if (isInterpretSubtitleMenuOpen() && anchorEl === anchor) {
@@ -2870,18 +2891,29 @@ export async function togglePlayerInterpretMenu(anchor: HTMLElement): Promise<vo
   await toggleInterpretSubtitleMenu(anchor, buildPlayerInterpretMenuDeps());
 }
 
-export async function quickTogglePlayerSubtitle(anchor: HTMLElement): Promise<void> {
+export async function quickTogglePlayerSubtitle(anchor?: HTMLElement | null): Promise<void> {
   const controller = ensureInterpretController();
-  const snapshot = controller.getSnapshot();
+  let snapshot = controller.getSnapshot();
   if (snapshot.state === "connecting" || snapshot.state === "connected") {
     await applyInterpretMenuChoice({ kind: "off" });
     void syncInterpretSubtitleMenu();
     return;
   }
+  const needsClipFetch =
+    state.clip.subtitleFetchState === "idle" && (state.clip.subtitles || []).length === 0;
+  if (needsClipFetch) {
+    await ensureClipReadyForSubtitleToggle();
+    await controller.refreshAvailability();
+    snapshot = controller.getSnapshot();
+  }
   const lastChoice = lastQuickSubtitleChoice;
   if (snapshot.localTrackLabel) {
     if (!lastChoice || (lastChoice.kind !== "translation" && lastChoice.kind !== "bilingual")) {
-      await openPlayerInterpretMenu(anchor);
+      if (anchor) {
+        await openPlayerInterpretMenu(anchor);
+      } else {
+        notifyPlayerOrConsumer("请在播放器字幕菜单中选择本地字幕显示模式");
+      }
       return;
     }
     await applyInterpretMenuChoice({
@@ -2918,6 +2950,10 @@ export async function quickTogglePlayerSubtitle(anchor: HTMLElement): Promise<vo
       return;
     }
   }
+  if (!needsClipFetch && snapshot.nativeTracks.length === 0 && (state.clip.subtitles || []).length > 0) {
+    await controller.refreshAvailability();
+    snapshot = controller.getSnapshot();
+  }
   const firstNativeTrack = snapshot.nativeTracks[0];
   if (firstNativeTrack) {
     await applyInterpretMenuChoice({
@@ -2927,7 +2963,63 @@ export async function quickTogglePlayerSubtitle(anchor: HTMLElement): Promise<vo
     void syncInterpretSubtitleMenu();
     return;
   }
-  await openPlayerInterpretMenu(anchor);
+  if (state.clip.selectedSubtitleId === "asr" && state.clip.subtitleBody.length) {
+    await applyInterpretMenuChoice({ kind: "asr-single" });
+    void syncInterpretSubtitleMenu();
+    return;
+  }
+  if (anchor) {
+    await openPlayerInterpretMenu(anchor);
+    return;
+  }
+  notifyPlayerOrConsumer("当前视频暂无可用字幕");
+}
+
+export async function togglePlayerSubtitleFromShortcut(): Promise<{ ok: true; active: boolean }> {
+  ensureInterpretSubtitleStyles();
+  const activeSite = detectActiveSite();
+  if (!getSiteCapabilities(activeSite).supportsPlayerInterpretOverlay) {
+    notifyPlayerOrConsumer("当前页面暂不支持视频内字幕");
+    return { ok: true, active: false };
+  }
+  if (isYoutubeActiveSite() && isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)) {
+    notifyPlayerOrConsumer("当前直播暂不支持视频内字幕");
+    return { ok: true, active: false };
+  }
+  if (state.settings?.enableEnhancedPlayerSubtitles === false) {
+    notifyPlayerOrConsumer("已关闭「视频内增强字幕」，可在设置中重新开启");
+    return { ok: true, active: false };
+  }
+
+  const controller = ensureInterpretController();
+  const currentState = controller.getSnapshot().state;
+  const onShorts = isYoutubeActiveSite() && isYoutubeShortsPage(typeof location !== "undefined" ? location.href : "");
+  if (currentState === "connecting" || currentState === "connected") {
+    await applyInterpretMenuChoice({ kind: "off" });
+    void syncInterpretSubtitleMenu();
+    return { ok: true, active: false };
+  }
+
+  if (onShorts) {
+    await ensureClipReadyForSubtitleToggle();
+    await controller.refreshAvailability();
+    if (lastQuickSubtitleChoice && lastQuickSubtitleChoice.kind !== "off") {
+      await quickTogglePlayerSubtitle(null);
+    } else {
+      await toggleShortsOverlaySession(true);
+    }
+    const nextState = controller.getSnapshot().state;
+    const active = nextState === "connecting" || nextState === "connected";
+    if (!active) {
+      notifyPlayerOrConsumer("当前视频暂无可用字幕");
+    }
+    return { ok: true, active };
+  }
+
+  const anchor = findSubtitleShortcutAnchor();
+  await quickTogglePlayerSubtitle(anchor);
+  const nextState = controller.getSnapshot().state;
+  return { ok: true, active: nextState === "connecting" || nextState === "connected" };
 }
 
 export async function stopPlayerInterpretSession(): Promise<void> {

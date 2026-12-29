@@ -2,7 +2,6 @@ import { sleep } from "@biliscript/core/shared/utils";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { buildReaderModeUrl, isSupportedPage } from "../bilibili/video-id-shared.js";
 import { isToastEligibleHostPage } from "@biliscript/reader/shared/site";
-import { DEFAULT_SHORTCUTS } from "@biliscript/core/shared/shortcut-defaults";
 import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/current-default-prompts";
 import { normalizePlayerAiQuickPrompt } from "@biliscript/core/settings/validators";
 import {
@@ -16,10 +15,11 @@ import type { ContentScriptMessage } from "../shared/messaging-protocol.js";
 const READER_TRIGGER_FAILED_TEXT = "阅读模式触发失败，请刷新浏览器网页重试";
 
 const COMMAND_SPECS: Readonly<
-  Record<string, { mode: "toggle" | "overview"; actionKey: "toggleReader" | "generateOverview" }>
+  Record<string, { mode: "toggle" | "overview" | "toggle-subtitles" }>
 > = {
-  "toggle-reader": { mode: "toggle", actionKey: "toggleReader" },
-  "generate-overview": { mode: "overview", actionKey: "generateOverview" }
+  "toggle-reader": { mode: "toggle" },
+  "generate-overview": { mode: "overview" },
+  "toggle-player-subtitles": { mode: "toggle-subtitles" }
 };
 
 function getErrorMessageText(error: unknown): string {
@@ -84,7 +84,7 @@ export interface ReaderEntryFeedbackAdapter {
   logWarnAlways?: (message: string, detail?: unknown) => void;
 }
 
-export type ReaderTriggerMode = "enter" | "toggle" | "overview";
+export type ReaderTriggerMode = "enter" | "toggle" | "overview" | "toggle-subtitles";
 
 export interface TriggerReaderInTabOptions {
   tabId: number;
@@ -108,10 +108,6 @@ export interface CommandTabRef {
   url?: string;
 }
 
-export interface CommandSettingsSnapshot {
-  shortcuts?: Partial<Record<"toggleReader" | "generateOverview", string>>;
-}
-
 export interface QuickActionSettings {
   enablePlayerAiQuickAction?: boolean;
   playerAiActionMode?: string;
@@ -133,8 +129,6 @@ export interface BackgroundContentOrchestratorDeps {
   canInject: (tabId: number) => boolean;
   expectedVersion: string;
   entryFeedback?: ReaderEntryFeedbackAdapter;
-  getCommandSettings?: () => Promise<CommandSettingsSnapshot | null>;
-  getCommands?: () => Promise<Array<{ name?: string; shortcut?: string }>>;
   queryActiveTab?: () => Promise<CommandTabRef | undefined>;
   logWarn?: (message: string, detail?: unknown) => void;
   delay?: (ms: number) => Promise<void>;
@@ -173,8 +167,6 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
     canInject,
     expectedVersion,
     entryFeedback,
-    getCommandSettings,
-    getCommands,
     queryActiveTab,
     logWarn: depsLogWarn = logWarn,
     delay = sleep,
@@ -268,7 +260,7 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
 
   async function triggerReaderMessageWithRecovery(
     tabId: number,
-    payload: Extract<ContentScriptMessage, { type: "reader-enter" | "reader-toggle" }>,
+    payload: Extract<ContentScriptMessage, { type: "reader-enter" | "reader-toggle" | "toggle-player-subtitles" }>,
     retries = triggerRetries,
     delayMs = triggerRetryDelayMs
   ): Promise<boolean> {
@@ -321,6 +313,14 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
         delayMs
       );
     }
+    if (mode === "toggle-subtitles") {
+      return triggerReaderMessageWithRecovery(
+        tabId,
+        { type: "toggle-player-subtitles" },
+        retries,
+        delayMs
+      );
+    }
     const payload: Extract<ContentScriptMessage, { type: "reader-enter" }> = {
       type: "reader-enter",
       readerUrl
@@ -359,7 +359,9 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
           ? "toggle-reader command: reader-toggle"
           : mode === "overview"
             ? "generate-overview command"
-            : "toolbar action click: reader-enter";
+            : mode === "toggle-subtitles"
+              ? "toggle-player-subtitles command"
+              : "toolbar action click: reader-enter";
       if (triggerError) {
         depsLogWarn(`[BILISCRIPT] ${label} 触发失败`, triggerError);
       } else {
@@ -391,24 +393,6 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
     const spec = COMMAND_SPECS[command];
     if (!spec) {
       return "ignored";
-    }
-    const defaultCombo = DEFAULT_SHORTCUTS[spec.actionKey];
-    const settings = getCommandSettings
-      ? await getCommandSettings().catch(() => null)
-      : null;
-    const configured = settings?.shortcuts?.[spec.actionKey];
-    if (configured === "") {
-      return "ignored";
-    }
-    if (configured && configured !== defaultCombo) {
-      const cmds = getCommands ? await getCommands().catch(() => []) : [];
-      const current = (cmds.find((item) => item.name === command)?.shortcut || "").replace(
-        /^(?:Ctrl|Command)\+/i,
-        "Mod+"
-      );
-      if (current.toLowerCase() !== configured.toLowerCase()) {
-        return "ignored";
-      }
     }
     let targetTab = commandTab;
     if (!targetTab?.id || !targetTab?.url) {

@@ -8,6 +8,8 @@ import {
 import { state, transitionReaderShell } from "@biliscript/reader/state/page-state";
 import {
   isShortcutRecordingActive,
+  resetCachedBrowserCommands,
+  setCachedBrowserCommands,
   setShortcutRecordingActive
 } from "../../apps/extension/src/shared/shortcuts.js";
 import { resolveCommandPaletteItems } from "../../apps/extension/src/reader/command-palette.js";
@@ -29,6 +31,7 @@ vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
 
 beforeEach(() => {
   resetSettingsPanelState();
+  resetCachedBrowserCommands();
   setShortcutRecordingActive(false);
   mockReader.toggleCommandPalette.mockClear();
   mockReader.updateReaderPreferences.mockClear();
@@ -57,6 +60,16 @@ async function mountSettingsHost(overrides: Record<string, BusResponder> = {}): 
       savedPayloads.push(payload);
       return { ok: true };
     },
+    "get-browser-commands": () => ({
+      ok: true,
+      commands: [
+        { name: "toggle-reader", shortcut: "Alt+B" },
+        { name: "generate-overview", shortcut: "" },
+        { name: "toggle-player-subtitles", shortcut: "Alt+C" },
+        { name: "open-general-chat", shortcut: "" }
+      ]
+    }),
+    "open-browser-shortcuts": () => ({ ok: true }),
     ...overrides
   });
   await renderReaderSettingsPanel();
@@ -65,8 +78,23 @@ async function mountSettingsHost(overrides: Record<string, BusResponder> = {}): 
 }
 
 describe("设置页快捷键子页与录制交互", () => {
-  it("渲染全部 12 项快捷键、支持录制保存、冲突拦截、非法单键拦截、清空与重置", async () => {
-    const { host, savedPayloads } = await mountSettingsHost();
+  it("渲染 4 项浏览器全局入口与 10 项可录制阅读器快捷键，支持同步、跳转、录制、冲突拦截、清空与重置", async () => {
+    let browserCommands = [
+      { name: "toggle-reader", shortcut: "Alt+B" },
+      { name: "generate-overview", shortcut: "" },
+      { name: "toggle-player-subtitles", shortcut: "Alt+C" },
+      { name: "open-general-chat", shortcut: "" }
+    ];
+    let openBrowserShortcutsCount = 0;
+    const { host, savedPayloads } = await mountSettingsHost({
+      "get-browser-commands": () => ({ ok: true, commands: browserCommands }),
+      "open-browser-shortcuts": () => {
+        openBrowserShortcutsCount += 1;
+        return openBrowserShortcutsCount === 1
+          ? { ok: true }
+          : { ok: false, manualGuide: "请在浏览器扩展快捷键页手动修改。" };
+      }
+    });
     const summary = host.querySelector<HTMLElement>("#shortcutsSettingsSummary")!;
     const status = host.querySelector<HTMLElement>("#biliscriptSettingsStatus")!;
     const resetAllBtn = host.querySelector<HTMLButtonElement>("#shortcutsResetAllBtn")!;
@@ -78,7 +106,33 @@ describe("设置页快捷键子页与录制交互", () => {
     await openShortcutsSettings();
     const subpage = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageShortcuts")!;
     expect(subpage.hidden).toBe(false);
-    expect(subpage.querySelectorAll("[data-shortcut-record]")).toHaveLength(12);
+    expect(subpage.querySelectorAll("[data-browser-shortcut-btn]")).toHaveLength(4);
+    expect(subpage.querySelectorAll("[data-shortcut-record]")).toHaveLength(10);
+
+    const toggleReaderBtn = subpage.querySelector<HTMLButtonElement>('[data-browser-shortcut-btn="toggle-reader"]')!;
+    const overviewBrowserBtn = subpage.querySelector<HTMLButtonElement>('[data-browser-shortcut-btn="generate-overview"]')!;
+    const subtitleToggleBtn = subpage.querySelector<HTMLButtonElement>('[data-browser-shortcut-btn="toggle-player-subtitles"]')!;
+    await vi.waitFor(() => expect(toggleReaderBtn.textContent).toBe("Alt+B"));
+    expect(overviewBrowserBtn.textContent).toBe("未设置");
+    expect(subtitleToggleBtn.textContent).toBe("Alt+C");
+
+    subpage.querySelector<HTMLButtonElement>("[data-browser-shortcuts-open]")!.click();
+    await vi.waitFor(() => expect(openBrowserShortcutsCount).toBe(1));
+
+    browserCommands = [
+      { name: "toggle-reader", shortcut: "Ctrl+Shift+B" },
+      { name: "generate-overview", shortcut: "Alt+G" },
+      { name: "toggle-player-subtitles", shortcut: "Alt+C" },
+      { name: "open-general-chat", shortcut: "Alt+U" }
+    ];
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(toggleReaderBtn.textContent).toBe("Ctrl+Shift+B"));
+    expect(overviewBrowserBtn.textContent).toBe("Alt+G");
+
+    subtitleToggleBtn.click();
+    const guideSlot = subpage.querySelector<HTMLElement>("[data-browser-shortcuts-guide]")!;
+    await vi.waitFor(() => expect(guideSlot.textContent).toContain("手动修改"));
+
     const loopBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-record="toggleSubtitleLoop"]')!;
     expect(loopBtn.textContent?.trim()).toContain("Alt");
     expect(loopBtn.textContent?.trim()).toContain("L");
@@ -100,8 +154,12 @@ describe("设置页快捷键子页与录制交互", () => {
     expect(status.textContent).toBe("");
     expect(isShortcutRecordingActive()).toBe(true);
 
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "g", code: "KeyG", altKey: true, bubbles: true, cancelable: true }));
-    expect(openSettingsError.textContent).toContain("展开并生成视频概览");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "c", code: "KeyC", altKey: true, bubbles: true, cancelable: true }));
+    expect(openSettingsError.textContent).toContain("开启或关闭播放器字幕");
+    expect(isShortcutRecordingActive()).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", code: "KeyL", altKey: true, bubbles: true, cancelable: true }));
+    expect(openSettingsError.textContent).toContain("复读当前句");
     expect(status.textContent).toBe("");
     expect(isShortcutRecordingActive()).toBe(true);
 
@@ -124,16 +182,15 @@ describe("设置页快捷键子页与录制交互", () => {
     expect(openSettingsBtn.querySelectorAll(".biliscript-shortcut-kbd").length).toBe(3);
     expect(openSettingsBtn.textContent).toBe("Alt+Shift+S");
 
-    const overviewBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-record="generateOverview"]')!;
-    const overviewClearBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-clear="generateOverview"]')!;
-    expect(overviewClearBtn.hidden).toBe(false);
-    overviewBtn.click();
-    expect(overviewClearBtn.hidden).toBe(true);
+    const loopClearBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-clear="toggleSubtitleLoop"]')!;
+    expect(loopClearBtn.hidden).toBe(false);
+    loopBtn.click();
+    expect(loopClearBtn.hidden).toBe(true);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", code: "Backspace", bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(savedPayloads).toHaveLength(2));
     expect(savedPayloads[1]).toEqual({
       shortcuts: {
-        generateOverview: "",
+        toggleSubtitleLoop: "",
         openSettings: "Alt+Shift+S"
       }
     });
@@ -143,11 +200,11 @@ describe("设置页快捷键子页与录制交互", () => {
     expect(openSettingsClearBtn.hidden).toBe(false);
     openSettingsClearBtn.click();
     await vi.waitFor(() => expect(savedPayloads).toHaveLength(3));
-    expect(savedPayloads[2]).toEqual({ shortcuts: { generateOverview: "" } });
+    expect(savedPayloads[2]).toEqual({ shortcuts: { toggleSubtitleLoop: "" } });
 
-    const overviewResetBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-reset="generateOverview"]')!;
-    expect(overviewResetBtn.hidden).toBe(false);
-    overviewResetBtn.click();
+    const loopResetBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-reset="toggleSubtitleLoop"]')!;
+    expect(loopResetBtn.hidden).toBe(false);
+    loopResetBtn.click();
     await vi.waitFor(() => expect(savedPayloads).toHaveLength(4));
     expect(savedPayloads[3]).toEqual({ shortcuts: {} });
     expect(resetAllBtn.hidden).toBe(true);
@@ -160,8 +217,8 @@ describe("设置页快捷键子页与录制交互", () => {
         ok: true,
         settings: {
           shortcuts: {
-            toggleReader: "Alt+S",
-            openSettings: "Alt+B"
+            toggleSubtitleLoop: "Alt+S",
+            openSettings: "Alt+L"
           }
         }
       })
@@ -171,28 +228,32 @@ describe("设置页快捷键子页与录制交互", () => {
     await openShortcutsSettings();
 
     const subpage = host.querySelector<HTMLElement>("#biliscriptSettingsSubpageShortcuts")!;
-    const toggleResetBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-reset="toggleReader"]')!;
-    const toggleError = subpage.querySelector<HTMLElement>('[data-shortcut-error="toggleReader"]')!;
-    toggleResetBtn.click();
-    expect(toggleError.textContent).toContain("打开或关闭设置");
-    expect(toggleError.hidden).toBe(false);
+    const loopResetBtn = subpage.querySelector<HTMLButtonElement>('[data-shortcut-reset="toggleSubtitleLoop"]')!;
+    const loopError = subpage.querySelector<HTMLElement>('[data-shortcut-error="toggleSubtitleLoop"]')!;
+    loopResetBtn.click();
+    expect(loopError.textContent).toContain("打开或关闭设置");
+    expect(loopError.hidden).toBe(false);
     expect(status.textContent).toBe("");
     expect(savedPayloads).toHaveLength(0);
 
     resetAllBtn.focus();
     resetAllBtn.click();
     await vi.waitFor(() => expect(savedPayloads).toHaveLength(1));
-    expect(toggleError.hidden).toBe(true);
+    expect(loopError.hidden).toBe(true);
     expect(savedPayloads[0]).toEqual({ shortcuts: {} });
     expect(resetAllBtn.hidden).toBe(true);
-    expect(document.activeElement).toBe(subpage.querySelector('[data-shortcut-record="toggleReader"]'));
+    expect(document.activeElement).toBe(subpage.querySelector('[data-shortcut-record="commandPalette"]'));
   });
 });
 
 describe("自定义快捷键执行与命令面板徽标同步", () => {
-  it("阅读器响应自定义命令面板与主题快捷键，录制期间不误触发，命令面板徽标同步更新", () => {
+  it("阅读器响应自定义命令面板与主题快捷键，录制期间不误触发，命令面板同步展示浏览器全局键位", () => {
     ensureUiReady({ forceRecreate: true });
     transitionReaderShell("open");
+    setCachedBrowserCommands([
+      { name: "toggle-reader", shortcut: "Ctrl+Shift+B" },
+      { name: "generate-overview", shortcut: "" }
+    ]);
     state.patchSettings({
       shortcuts: {
         commandPalette: "Alt+P",
@@ -205,9 +266,13 @@ describe("自定义快捷键执行与命令面板徽标同步", () => {
     const copyCmd = paletteItems.find((item) => item.id === "note-copy");
     const themeCmd = paletteItems.find((item) => item.id === "toggle-theme");
     const loopCmd = paletteItems.find((item) => item.id === "subtitle-toggle-loop");
+    const toggleReaderCmd = paletteItems.find((item) => item.id === "toggle-reader");
+    const overviewCmd = paletteItems.find((item) => item.id === "overview-generate");
     expect(copyCmd?.kbd).toEqual(["Alt", "Shift", "C"]);
     expect(themeCmd?.kbd).toEqual(["Alt", "T"]);
     expect(loopCmd?.kbd).toEqual(["Alt", "L"]);
+    expect(toggleReaderCmd?.kbd).toEqual(["Ctrl", "Shift", "B"]);
+    expect(overviewCmd?.kbd).toBeUndefined();
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "l", code: "KeyL", altKey: true, bubbles: true, cancelable: true }));
     expect(mockReader.toggleCurrentSubtitleLoop).toHaveBeenCalledTimes(1);

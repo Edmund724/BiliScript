@@ -10,6 +10,8 @@ import {
 const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "get-settings": "async",
   "save-settings": "async",
+  "get-browser-commands": "async",
+  "open-browser-shortcuts": "async",
   "reading-font": "async",
   "agent-bridge-status": "async",
   "agent-bridge-connect": "async",

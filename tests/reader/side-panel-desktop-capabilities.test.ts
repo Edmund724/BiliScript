@@ -51,7 +51,6 @@ import {
   setPendingExplainIntent
 } from "../../apps/extension/src/reader/explain-intent.js";
 import {
-  isDefaultChromeCommandCombo,
   setShortcutRecordingActive
 } from "../../apps/extension/src/shared/shortcuts.js";
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
@@ -1000,11 +999,7 @@ describe("Task 221-B 桌面原生侧边栏高阶跨上下文能力", () => {
       menu.dispose();
     });
 
-    it("网页与侧栏双焦点快捷键协同：避免默认全局命令重复触发，支持自定义键、命令面板、单句循环与输入框放行", async () => {
-      expect(isDefaultChromeCommandCombo("toggleReader", "Alt+B", false)).toBe(true);
-      expect(isDefaultChromeCommandCombo("generateOverview", "Alt+G", false)).toBe(true);
-      expect(isDefaultChromeCommandCombo("toggleReader", "Alt+Shift+B", false)).toBe(false);
-
+    it("网页与侧栏双焦点快捷键协同：全局浏览器命令不重复拦击，支持自定义阅读器键、命令面板、单句循环与输入框放行", async () => {
       document.documentElement.dataset.biliscriptSidePanel = "1";
       const sideRoot = document.createElement("div");
       sideRoot.id = "biliscriptSidePanelRoot";
@@ -1051,7 +1046,7 @@ describe("Task 221-B 桌面原生侧边栏高阶跨上下文能力", () => {
         readerSplitLayout: true,
         shortcuts: {
           ...DEFAULT_SETTINGS.shortcuts,
-          toggleReader: "Alt+Shift+B",
+          openSettings: "Alt+Shift+S",
           toggleDetachedWindow: "Alt+Shift+D"
         }
       });
@@ -1059,28 +1054,27 @@ describe("Task 221-B 桌面原生侧边栏高阶跨上下文能力", () => {
       const editable = document.createElement("textarea");
       document.body.appendChild(editable);
       const editableEvent = new KeyboardEvent("keydown", {
-        key: "B",
-        code: "KeyB",
+        key: "S",
+        code: "KeyS",
         altKey: true,
         shiftKey: true,
         bubbles: true,
         cancelable: true
       });
       editable.dispatchEvent(editableEvent);
-      expect(closeSpy).not.toHaveBeenCalled();
+      expect(editableEvent.defaultPrevented).toBe(false);
 
       freshShortcutsMod.setShortcutRecordingActive(true);
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "B",
-          code: "KeyB",
-          altKey: true,
-          shiftKey: true,
-          bubbles: true,
-          cancelable: true
-        })
-      );
-      expect(closeSpy).not.toHaveBeenCalled();
+      const recordingEvent = new KeyboardEvent("keydown", {
+        key: "S",
+        code: "KeyS",
+        altKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true
+      });
+      document.dispatchEvent(recordingEvent);
+      expect(recordingEvent.defaultPrevented).toBe(false);
       freshShortcutsMod.setShortcutRecordingActive(false);
 
       const detachEvent = new KeyboardEvent("keydown", {
@@ -1094,17 +1088,16 @@ describe("Task 221-B 桌面原生侧边栏高阶跨上下文能力", () => {
       document.dispatchEvent(detachEvent);
       expect(detachEvent.defaultPrevented).toBe(false);
 
-      const customToggleEvent = new KeyboardEvent("keydown", {
-        key: "B",
-        code: "KeyB",
+      const customSettingsEvent = new KeyboardEvent("keydown", {
+        key: "S",
+        code: "KeyS",
         altKey: true,
         shiftKey: true,
         bubbles: true,
         cancelable: true
       });
-      document.dispatchEvent(customToggleEvent);
-      expect(customToggleEvent.defaultPrevented).toBe(true);
-      expect(closeSpy).toHaveBeenCalledTimes(1);
+      document.dispatchEvent(customSettingsEvent);
+      expect(customSettingsEvent.defaultPrevented).toBe(true);
 
       const toggleLoopSpy = vi.fn(async () => ({ status: "started" as const, message: "已开启复读" }));
       const mockHost = createMockHost(105);
