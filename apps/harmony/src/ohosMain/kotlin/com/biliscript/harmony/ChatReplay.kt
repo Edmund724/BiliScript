@@ -9,7 +9,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 
 private const val CHAT_ORIGIN = "https://chat.replay.test"
-internal val chatReplayRoutes = mapOf(CHAT_ORIGIN to "http://127.0.0.1:19282")
+private const val CHAT_ENDPOINT = "http://127.0.0.1:19282"
+internal val chatReplayRoutes = mapOf(
+    CHAT_ORIGIN to CHAT_ENDPOINT,
+    "https://b23.tv/" to "$CHAT_ENDPOINT/short/",
+    "https://api.bilibili.com/" to "$CHAT_ENDPOINT/"
+)
 
 internal fun seedHarmonyChatModel(store: HarmonyModelStore) {
     store.clearAllProviders()
@@ -78,7 +83,7 @@ private suspend fun verifyArticle(chat: HarmonyChat, archive: ArkVideoArchive) {
     chat.retry(thread, null, 0, "article-retry").join()
     thread.session.awaitReply()
     check(thread.state.value.turns.single().answer == "图文重试完成")
-    thread.draft.value = ChatComposerDraft("article-follow")
+    thread.draft.value = ChatComposerDraft("article-follow https://b23.tv/compare")
     chat.submit(thread, null, 0, thread.draft.value).join()
     thread.session.awaitReply()
     val turns = archive.chatTurns(thread.id)

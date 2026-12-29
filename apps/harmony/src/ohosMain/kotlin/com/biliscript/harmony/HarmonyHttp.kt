@@ -14,11 +14,21 @@ private const val redirected = "http://127.0.0.1:19272/target"
 private const val MAX_SESSION_RESPONSE_BYTES = 4 * 1024 * 1024
 private val publicPaths = setOf("/anonymous", "/advance", "/timeout", "/destroy")
 
-internal val commentPaths = setOf("/x/v2/reply/main", "/x/v2/reply/reply")
-private val publicContentPaths = commentPaths + setOf(
-    "/x/web-interface/view/conclusion/get", "/x/article/view",
+private val commentPaths = setOf("/x/v2/reply/main", "/x/v2/reply/reply")
+private val articlePaths = commentPaths + setOf(
+    "/x/article/view",
     "/x/polymer/web-dynamic/v1/opus/detail", "/x/polymer/web-dynamic/v1/detail"
 )
+private const val officialSummaryPath = "/x/web-interface/view/conclusion/get"
+private val publicContentPaths = articlePaths + officialSummaryPath
+
+internal enum class GenerationReads(val paths: Set<String>) {
+    NONE(emptySet()), COMMENTS(commentPaths), CHAT_LINKS(articlePaths)
+}
+
+internal fun isShortLinkUrl(url: String): Boolean =
+    (url.startsWith("https://b23.tv/") || url.startsWith("https://bili2233.cn/")) &&
+        url.none { it <= ' ' || it == '\\' || it == '#' }
 
 internal val readingPaths = publicContentPaths + setOf(
     "/x/web-interface/view", "/x/tag/archive/tags", "/x/player/wbi/v2", "/x/player/v2",
@@ -108,7 +118,7 @@ internal class HarmonyHttp(
             require(method == "GET" && body == null && url.none { it <= ' ' || it == '\\' || it == '#' })
             val short = options["shortLinksOnly"]?.jsonPrimitive?.boolean == true
             if (short) {
-                require(url.startsWith("https://b23.tv/") || url.startsWith("https://bili2233.cn/"))
+                require(isShortLinkUrl(url))
             } else {
                 require(isBiliAllowedReadUrl(url, method, allowedPaths) || url.startsWith("https://aisubtitle.hdslb.com/bfs/"))
             }
@@ -119,6 +129,7 @@ internal class HarmonyHttp(
                 val path = "/" + url.substringAfter("https://").substringAfter('/').substringBefore('?')
                 val key = when {
                     path.startsWith("/x/player/") -> "player/" + parseBiliEncodedQueryParams(url)["cid"]
+                    path == officialSummaryPath -> "summary/" + parseBiliEncodedQueryParams(url)["cid"]
                     path == "/x/v2/reply/main" -> "comments/" + parseBiliEncodedQueryParams(url)["mode"]
                     else -> path
                 }

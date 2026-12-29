@@ -47,7 +47,7 @@ internal class HarmonyModelHttp(
     private val authority: HarmonyModelAuthority,
     private val loopbackRoutes: Map<String, String> = emptyMap(),
     private val approvedListUrl: String? = null,
-    private val includeComments: Boolean = false
+    private val reads: GenerationReads = GenerationReads.NONE
 ) : AutoCloseable {
     private var serial = 0
     private val calls = mutableMapOf<String, RcpCall>()
@@ -131,8 +131,12 @@ internal class HarmonyModelHttp(
         // RCP 的传输时限覆盖模型生成过程，流式回答可能在首块到达后继续输出数十秒。
         val timeout = options["timeoutMs"]?.jsonPrimitive?.int?.coerceIn(1000, 60000)
             ?: if (method == "POST") 90000 else 15000
-        val headers = if (includeComments && body == null && isBiliAllowedReadUrl(url, method, commentPaths) &&
-            url.substringBefore('?').removePrefix(BILI_API_ORIGIN) in commentPaths
+        val short = options["shortLinksOnly"]?.jsonPrimitive?.boolean == true
+        val headers = if (short) {
+            require(reads == GenerationReads.CHAT_LINKS && method == "GET" && body == null && isShortLinkUrl(url))
+            emptyMap()
+        } else if (body == null && isBiliAllowedReadUrl(url, method, reads.paths) &&
+            url.substringBefore('?').removePrefix(BILI_API_ORIGIN) in reads.paths
         ) {
             mapOf("Referer" to "https://www.bilibili.com/")
         } else {
@@ -146,11 +150,12 @@ internal class HarmonyModelHttp(
         )
         val response = call.head.await()
         // 凭据请求严禁自动跟随跨源重定向。
-        require(response.status !in 300..399) { "redirect-denied" }
+        require(short || response.status !in 300..399) { "redirect-denied" }
         return buildJsonObject {
             put("url", url)
             put("status", response.status)
             putJsonObject("headers") {
+                if (short) response.location?.let { put("location", it) }
                 response.type?.let { put("content-type", it) }
             }
         }.toString()

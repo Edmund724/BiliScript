@@ -16,8 +16,26 @@ const plan = [
   ["窗口提问", "窗口完成", true]
 ];
 const events = [];
+const reads = [];
+function readArticle(req, res) {
+  const { pathname, searchParams } = new URL(req.url, "https://api.bilibili.com");
+  reads.push(pathname);
+  if (req.headers.cookie || req.headers.authorization) return res.writeHead(403).end();
+  if (pathname === "/short/compare") {
+    return res.writeHead(302, { Location: "https://www.bilibili.com/read/cv123" }).end();
+  }
+  let data;
+  if (pathname === "/x/article/view" && searchParams.get("id") === "123") {
+    data = { title: "对照材料", content: "<p>短链引用正文</p>" };
+  } else if (pathname === "/x/v2/reply/main" && searchParams.get("oid") === "123") {
+    data = { replies: searchParams.get("mode") === "2" ? [{ rpid: 5, content: { message: "短链最新勘误" } }] : [] };
+  } else return res.writeHead(404).end();
+  res.writeHead(200, { "Content-Type": "application/json", Connection: "close" });
+  res.end(JSON.stringify({ code: 0, data }));
+}
 let retryAllowed = false;
 const server = createServer(async (req, res) => {
+  if (req.method === "GET") return readArticle(req, res);
   const index = events.length;
   const [question, answer, complete = false] = plan[index] ?? [];
   const start = performance.now();
@@ -46,6 +64,8 @@ const server = createServer(async (req, res) => {
       prompt.includes(question) && !prompt.includes("草稿") && hasVideo === expectedVideo &&
       hasHistory === (question === "follow-request" || question === "reopen-request") &&
       articleCount === (article ? 1 : 0) &&
+      context.includes("短链引用正文") === (question === "article-follow") &&
+      context.includes("短链最新勘误") === (question === "article-follow") &&
       context.includes("图文重试完成") === (question === "article-follow") &&
       (question !== "video-request" || prompt.includes("0:00"));
     if (!valid) {
@@ -81,8 +101,9 @@ commands.on("line", command => {
     return;
   }
   const ok = command === "verify" && retryAllowed && events.length === plan.length &&
-    events.every(event => event.valid && event.closed);
-  console.log(JSON.stringify({ ok, retryAllowed, events }));
+    events.every(event => event.valid && event.closed) &&
+    reads.join(",") === "/short/compare,/x/article/view,/x/v2/reply/main,/x/v2/reply/main";
+  console.log(JSON.stringify({ ok, retryAllowed, events, reads }));
   process.exitCode = ok ? 0 : 1;
   commands.close();
   process.stdin.destroy();

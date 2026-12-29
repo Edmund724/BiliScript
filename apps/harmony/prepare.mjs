@@ -68,7 +68,7 @@ const responses = {
     img_url: "https://i0.hdslb.com/bfs/wbi/" + "a".repeat(32) + ".png",
     sub_url: "https://i0.hdslb.com/bfs/wbi/" + "b".repeat(32) + ".png"
   } } },
-  "/x/web-interface/view/conclusion/get": { code: 0, data: { model_result: {
+  [`summary/${sampleCid + 1}`]: { code: 0, data: { model_result: {
     summary: "官方摘要样本", outline: [{ timestamp: 9, title: "核实来源" }]
   } } },
   "/x/article/view": { code: 0, data: { redirect_url: "https://www.bilibili.com/opus/1123456789012345678" } },
