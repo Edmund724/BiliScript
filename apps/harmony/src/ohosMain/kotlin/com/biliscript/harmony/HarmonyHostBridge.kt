@@ -4,6 +4,8 @@ package com.biliscript.harmony
 
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,10 +25,11 @@ internal data class HarmonySharedPayload(
     val openModeOverride: String? = null
 )
 
-internal data class HarmonyHostResult(
+internal class HarmonyHostResult(
     val ok: Boolean,
     val cancelled: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val content: String? = null
 )
 
 internal object HarmonyHostBridge {
@@ -69,7 +72,8 @@ internal object HarmonyHostBridge {
             HarmonyHostResult(
                 ok = obj["ok"]?.jsonPrimitive?.booleanOrNull == true,
                 cancelled = obj["cancelled"]?.jsonPrimitive?.booleanOrNull == true,
-                error = obj["error"]?.jsonPrimitive?.contentOrNull
+                error = obj["error"]?.jsonPrimitive?.contentOrNull,
+                content = obj["content"]?.jsonPrimitive?.contentOrNull
             )
         }.getOrElse {
             HarmonyHostResult(ok = false, error = "宿主回调解析失败")
@@ -77,17 +81,31 @@ internal object HarmonyHostBridge {
         deferred.complete(parsed)
     }
 
-    private suspend fun invokeHost(payload: JsonObject): HarmonyHostResult {
-        val call = dispatcher ?: return HarmonyHostResult(ok = false, error = "宿主能力尚未初始化")
+    private suspend fun invokeHost(payload: JsonObject): HarmonyHostResult = withContext(Dispatchers.Main.immediate) {
+        val call = dispatcher ?: return@withContext HarmonyHostResult(ok = false, error = "宿主能力尚未初始化")
         val id = ++requestSerial
         val deferred = CompletableDeferred<HarmonyHostResult>()
         pending[id] = deferred
-        val raw = payload.toString()
-        memScoped {
-            call(id, raw.cstr.ptr)
+        try {
+            memScoped { call(id, payload.toString().cstr.ptr) }
+            deferred.await()
+        } finally {
+            pending.remove(id)
         }
-        return deferred.await()
     }
+
+    suspend fun createReceiver(): String =
+        checkNotNull(invokeHost(buildJsonObject { put("action", "createReceiver") }).content)
+
+    suspend fun scanTransfer(): HarmonyHostResult = invokeHost(buildJsonObject { put("action", "scanTransfer") })
+
+    suspend fun openTransfer(code: String, qr: String): String = checkNotNull(invokeHost(
+        buildJsonObject {
+            put("action", "openTransfer")
+            put("code", code)
+            put("text", qr)
+        }
+    ).content)
 
     suspend fun copyText(text: String): HarmonyHostResult = invokeHost(
         buildJsonObject {

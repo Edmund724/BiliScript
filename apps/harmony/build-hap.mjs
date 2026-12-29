@@ -43,7 +43,8 @@ function assemble() {
 }
 
 function check(hap) {
-  const raw = ["biliscript-core.js", "replay.js", "network.js", "about.json", "settings-search-index.json", "third-party-notices.txt"]
+  const raw = ["biliscript-core.js", "replay.js", "network.js", "about.json", "settings-search-index.json",
+    "reading-font.json", "sample-15.webp", "sample-20.webp", "third-party-notices.txt"]
     .map(name => "resources/rawfile/" + name);
   const fontDir = "resources/rawfile/composeResources/com.hrm.latex.fonts.katex.resources/font/";
   const fonts = readdirSync(join(entry, "src/main", fontDir)).filter(name => name.endsWith(".ttf"));

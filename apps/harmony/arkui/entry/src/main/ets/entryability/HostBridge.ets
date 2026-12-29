@@ -4,9 +4,12 @@ import { BusinessError, deviceInfo, pasteboard } from '@kit.BasicServicesKit'
 import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
 import { systemShare } from '@kit.ShareKit'
+import { scanBarcode, scanCore } from '@kit.ScanKit'
+import { createReceiver, openCredentialEnvelope } from './CredentialEnvelope'
 
 interface HostActionRequest {
   action: string
+  code?: string
   text?: string
   title?: string
   path?: string
@@ -17,6 +20,7 @@ interface HostActionRequest {
 
 interface HostActionResponse {
   ok: boolean
+  content?: string
   cancelled?: boolean
   error?: string
 }
@@ -167,6 +171,22 @@ export async function handleHostAction(
     const request = JSON.parse(rawJson) as HostActionRequest
     let response: HostActionResponse
     switch (request.action) {
+      case 'createReceiver':
+        response = { ok: true, content: await createReceiver() }
+        break
+      case 'scanTransfer':
+        try {
+          const scan = await scanBarcode.startScanForResult(context, {
+            scanTypes: [scanCore.ScanType.QR_CODE], enableMultiMode: false, enableAlbum: false
+          })
+          response = { ok: true, content: scan.originalValue }
+        } catch (error) {
+          response = { ok: false, cancelled: (error as BusinessError).code === 1000500002 }
+        }
+        break
+      case 'openTransfer':
+        response = { ok: true, content: await openCredentialEnvelope(request.code ?? '', request.text ?? '') }
+        break
       case 'copyText':
         response = await copyText(request.text ?? '')
         break
@@ -194,9 +214,8 @@ export async function handleHostAction(
     }
     return JSON.stringify(response)
   } catch (error) {
-    const message = error instanceof Error ? error.message : '宿主操作执行失败'
-    hilog.warn(0, 'BiliScript', 'Host action failed %{public}s', message)
-    return JSON.stringify({ ok: false, error: message } as HostActionResponse)
+    hilog.warn(0, 'BiliScript', 'Host action failed')
+    return JSON.stringify({ ok: false, error: '宿主操作执行失败' } as HostActionResponse)
   }
 }
 
