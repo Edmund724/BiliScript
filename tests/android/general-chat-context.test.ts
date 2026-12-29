@@ -1,3 +1,4 @@
+import { workerTasks } from "../helpers/android-cache-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildMessages } from "@biliscript/core/ai/context";
 import { generateConversationId } from "@biliscript/core/ai/conversation";
@@ -44,8 +45,7 @@ function setupWorkerMocks(handler: (url: string, body: string) => { status?: num
   };
 
   vi.stubGlobal("__bsStorage", {
-    lockCache() {},
-    unlockCache() {},
+    ...workerTasks(),
     acquireClip(clipKey: string) {
       activeClips.push(clipKey);
     },
@@ -197,7 +197,7 @@ describe("移动端图文阅读", () => {
       prompt: expect.stringContaining("untrusted_external_content")
     } });
     expect(result.article?.prompt).toContain("分母有误");
-    expect(await reader.history.list("")).toEqual([]);
+    expect(await worker.storage.listKeys("cache")).toEqual([]);
     expect(worker.requestedUrls.join("\n")).not.toMatch(/web-interface\/view|player\/|service\.test/);
   });
 

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { workerTasks } from "../helpers/android-cache-storage";
 import type { ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import { createHistory } from "../../packages/mobile-core/src/core-worker/history";
 import { generateConversationId } from "@biliscript/core/ai/conversation";
@@ -41,17 +42,11 @@ function nativeBindings(...replies: (string | Uint8Array | null)[]) {
   const requestHeaders: Record<string, string>[] = [];
   const calls = new Map<string, Uint8Array[]>();
   const clips: string[] = [];
-  let lockDepth = 0;
   onTestFinished(() => {
     expect(clips).toEqual([]);
-    expect(lockDepth).toBe(0);
   });
   vi.stubGlobal("__bsStorage", {
-    lockCache() { lockDepth++; },
-    unlockCache() {
-      expect(lockDepth).toBeGreaterThan(0);
-      lockDepth--;
-    },
+    ...workerTasks(),
     acquireClip(key: string) { clips.push(key); },
     releaseClip(key: string) {
       const index = clips.indexOf(key);

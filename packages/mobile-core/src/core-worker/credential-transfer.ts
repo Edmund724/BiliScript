@@ -4,6 +4,7 @@ import {
 } from "@biliscript/core/settings/credential-transfer";
 import type { AndroidSettingsCommands, TransferPreviewEntry } from "../settings-contract";
 import { listPresets, normalize, type Family, type Provider, type Providers } from "./providers";
+import { finishTask, pendingTask, stageTask } from "./storage";
 
 function invalid(): never {
   throw new Error("凭据包无效，请在电脑上重新选择平台并生成二维码。");
@@ -91,13 +92,14 @@ type TransferCommands = Pick<AndroidSettingsCommands, "previewTransfer" | "confi
 export function createTransferCommands<T extends Providers & { settings: { asrSiliconFlowPaidConfirmed?: boolean; liveCaptionCloudConfirmedProviderId?: string } }>(
   read: () => Promise<T>, save: (config: T) => Promise<void>
 ): TransferCommands {
-  let pending: { token: string; rows: Candidate[]; expiresAtMillis: number; timer: ReturnType<typeof setTimeout> } | undefined;
+  let pending: { token: string; timer: ReturnType<typeof setTimeout> } | undefined;
 
   function take(token: string) {
     if (!pending || pending.token !== token) return;
-    const active = pending;
+    clearTimeout(pending.timer);
     pending = undefined;
-    clearTimeout(active.timer);
+    const active = pendingTask<{ rows: Candidate[]; expiresAtMillis: number }>("transfer", token);
+    finishTask("transfer", token);
     return active;
   }
 
@@ -108,7 +110,8 @@ export function createTransferCommands<T extends Providers & { settings: { asrSi
       const remaining = expiresAtMillis - Date.now();
       if (!token || !Number.isSafeInteger(expiresAtMillis) || remaining <= 0) return invalid();
       const timer = setTimeout(() => take(token), remaining);
-      pending = { token, rows, expiresAtMillis, timer };
+      stageTask("transfer", token, { rows, expiresAtMillis });
+      pending = { token, timer };
       return rows.map(item => ({ ...item.preview }));
     },
     async cancelTransfer(token) {

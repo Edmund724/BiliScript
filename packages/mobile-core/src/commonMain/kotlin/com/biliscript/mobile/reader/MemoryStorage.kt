@@ -3,14 +3,12 @@ package com.biliscript.mobile.reader
 import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.serialization.json.*
 
-internal class MemoryStorage(private val chat: GeneralChatArchive? = null) {
+internal class MemoryStorage(private val chat: GeneralChatArchive? = null) : MobileStorage() {
     private var chunks: TranscriptionChunks? = null
-    private val scopes = mutableMapOf<String, MutableMap<String,String>>()
-    private val entries = mutableMapOf<String,JsonObject>()
-    private val held = mutableMapOf<String,Int>()
-    private var locks = 0
+    private val scopes = mutableMapOf<String, MutableMap<String, String>>()
+    private val entries = mutableMapOf<String, CacheMetadata>()
 
-    // worker 接下来只会把完整字幕写入内存。磁盘分片由宿主在书架存档成功后清理。
+    // 完整转写已交给宿主，磁盘分片须等成稿归档成功才能清理。
     fun detachChunks() {
         chunks = null
     }
@@ -19,96 +17,75 @@ internal class MemoryStorage(private val chat: GeneralChatArchive? = null) {
         chunks = archive ?: return
         for (data in archive.readChunks(clip)) {
             val row = runCatching { Json.parseToJsonElement(data).jsonObject }.getOrNull() ?: continue
-            val key = row["key"]?.jsonPrimitive?.content ?: continue
-            if (!key.startsWith("asr-chunk:$clip:") || row["clipKey"]?.jsonPrimitive?.content != clip ||
-                row["family"]?.jsonPrimitive?.content != "asr-chunk") continue
-            val json = row["json"]?.jsonPrimitive?.content ?: continue
+            val entry = runCatching { Json.decodeFromJsonElement<CacheMetadata>(JsonObject(row - "json")) }.getOrNull() ?: continue
+            if (!entry.key.startsWith("asr-chunk:$clip:") || entry.clipKey != clip || entry.family != "asr-chunk") continue
+            val json = (row["json"] as? JsonPrimitive)?.content ?: continue
             if (runCatching { Json.parseToJsonElement(json).jsonObject }.isFailure) continue
-            table("cache")[key] = json
-            entries[key] = JsonObject(row - "json")
+            table("cache")[entry.key] = json
+            entries[entry.key] = entry
         }
     }
 
-    private fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.content
     private fun table(scope: String) = scopes.getOrPut(scope) { mutableMapOf() }
-    private fun remove(scope: String, keys: String) {
-        Json.parseToJsonElement(keys).jsonArray.forEach {
-            val key = it.jsonPrimitive.content
+
+    private fun settings(key: String) = table("local")[key]?.let { Json.parseToJsonElement(it).jsonObject }
+    fun configuration() = settings(CONFIG) ?: JsonObject(emptyMap())
+    fun speechSettings() = settings("androidSpeech")
+
+    fun replaceSettings(config: JsonObject?, speech: JsonObject?): Pair<JsonObject?, JsonObject?> {
+        val original = settings(CONFIG) to speechSettings()
+        val local = table("local")
+        if (config == null) local.remove(CONFIG) else local[CONFIG] = config.toString()
+        if (speech == null) local.remove("androidSpeech") else local["androidSpeech"] = speech.toString()
+        budget = null
+        return original
+    }
+
+    override fun read(scope: String, key: String) =
+        if (scope == "user-asset" && chat != null) chat.readChatAsset(key) else table(scope)[key]
+
+    override fun keys(scope: String): List<String> =
+        if (scope == "user-asset" && chat != null) Json.decodeFromString(checkNotNull(chat.chatAssetKeys()))
+        else table(scope).keys.sorted()
+
+    override fun remove(scope: String, keys: List<String>) {
+        if (scope == "user-asset" && chat != null) {
+            check(chat.removeChatAssets(Json.encodeToString(keys)))
+            return
+        }
+        for (key in keys) {
             table(scope).remove(key)
-            if (scope == "cache" && entries.remove(key)?.string("family") == "asr-chunk") {
-                chunks?.removeChunk(key)
-            }
+            if (scope == "cache" && entries.remove(key)?.family == "asr-chunk") chunks?.removeChunk(key)
         }
     }
 
-    fun assertIdle() {
-        check(held.isEmpty() && locks == 0) { "未释放阅读或缓存锁" }
-    }
-
-    fun bind(js: JsRuntimePort) {
-        js.define("__bsStorage") {
-            function("assertIdle") { assertIdle() }
-            function("lockCache") { locks++ }
-            function("unlockCache") { check(locks > 0); locks-- }
-            function("acquireClip") { a ->
-                val key = a[0] as String
-                held[key] = (held[key] ?: 0) + 1
+    override fun commit(scope: String, rows: List<LocalRecord>, evicted: List<String>) {
+        if (scope == "user-asset" && chat != null) {
+            val data = buildJsonArray {
+                rows.forEach { row -> addJsonObject { put("key", row.key); put("json", row.json) } }
             }
-            function("releaseClip") { a ->
-                val key = a[0] as String
-                val count = held.getValue(key)
-                if (count == 1) held.remove(key) else held[key] = count - 1
-                Unit
-            }
-            function("activeClips") { JsonArray(held.keys.map(::JsonPrimitive)).toString() }
-            function("read") { a ->
-                val scope = a[0] as String
-                val key = a[1] as String
-                if (scope == "user-asset" && chat != null) chat.readChatAsset(key) else table(scope)[key]
-            }
-            function("keys") { a ->
-                val scope = a[0] as String
-                if (scope == "user-asset" && chat != null) checkNotNull(chat.chatAssetKeys())
-                else JsonArray(table(scope).keys.sorted().map(::JsonPrimitive)).toString()
-            }
-            function("write") { a ->
-                val scope = a[0] as String
-                if (scope == "user-asset" && chat != null) {
-                    return@function if (chat.writeChatAssets(a[1] as String)) null else "无法写入普通对话。"
-                }
-                Json.parseToJsonElement(a[1] as String).jsonArray.forEach {
-                    val row = it.jsonObject
-                    val key = row.string("key")
-                    table(scope)[key] = row.string("json")
-                    if (scope == "cache") {
-                        entries[key] = JsonObject(row - "json")
-                        if (row.string("family") == "asr-chunk") {
-                            chunks?.saveChunk(row.string("clipKey"), key, row.toString())
-                        }
-                    }
-                }
-                remove("cache", a.getOrNull(2) as? String ?: "[]")
-                null
-            }
-            function("remove") { a ->
-                val scope = a[0] as String
-                val keys = a[1] as String
-                if (scope == "user-asset" && chat != null) {
-                    return@function if (chat.removeChatAssets(keys)) null else "无法删除普通对话。"
-                }
-                remove(scope, keys)
-                null
-            }
-            function("metadata") { JsonArray(entries.values.toList()).toString() }
-            function("totalBytes") { entries.values.sumOf { it.getValue("bytes").jsonPrimitive.double } }
-            function("touch") { a ->
-                val key = a[0] as String
-                entries[key]?.let { row ->
-                    val t = maxOf((a[1] as Number).toDouble(),row.getValue("lastUsedAtMs").jsonPrimitive.double)
-                    entries[key] = JsonObject(row + ("lastUsedAtMs" to JsonPrimitive(t)))
-                }
-                Unit
+            check(chat.writeChatAssets(data.toString()))
+            return
+        }
+        for (row in rows) {
+            table(scope)[row.key] = row.json
+            val entry = row.cache ?: continue
+            entries[row.key] = entry
+            if (entry.family == "asr-chunk") {
+                val data = Json.encodeToJsonElement(entry).jsonObject + ("json" to JsonPrimitive(row.json))
+                chunks?.saveChunk(entry.clipKey, row.key, JsonObject(data).toString())
             }
         }
+        remove("cache", evicted)
     }
+
+    override fun metadata() = entries.values.toList()
+    override fun getCacheTotalBytes() = entries.values.sumOf { it.bytes }
+
+    override fun touch(key: String, nowMs: Long) {
+        val row = entries[key] ?: return
+        entries[key] = row.copy(lastUsedAtMs = maxOf(nowMs, row.lastUsedAtMs))
+    }
+
+    fun bind(js: JsRuntimePort) = js.define("__bsStorage") { install(js, this) }
 }

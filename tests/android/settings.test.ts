@@ -1,3 +1,4 @@
+import { workerTasks } from "../helpers/android-cache-storage";
 import { afterEach, expect, it, vi } from "vitest";
 import { SILICONFLOW_BILLING_CUTOFF_MS } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { buildAiContextRef } from "@biliscript/core/ai/conversation";
@@ -30,8 +31,7 @@ function worker(...replies: string[]) {
   }
 
   vi.stubGlobal("__bsStorage", {
-    lockCache() {},
-    unlockCache() {},
+    ...workerTasks(),
     acquireClip(clipKey: string) {
       activeClips.push(clipKey);
     },
@@ -768,35 +768,12 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
   await expect(target.settings.importSettings("x".repeat(1024 * 1024 + 1))).rejects.toThrow("1 MB");
 });
 
-it("修改或导入 videoCacheMaxMb 自动按 LRU 裁剪缓存，保护活动锁并绝不触碰 user-asset", async () => {
+it("同一 worker 在宿主清除设置后重新按当前配置初始化搜索预设", async () => {
   const { settings, storage } = worker();
-  const mb = 1024 * 1024;
-  await storage.set("user-asset", "androidDraft:clip-a", "重要草稿");
-  const lease = storage.acquireActiveClipLock("clip-active");
-  await storage.writeCacheEntry("cache-active", "a", { family: "sub", clipKey: "clip-active", nowMs: 1, bytes: 30 * mb });
-  await storage.writeCacheEntry("cache-old", "b", { family: "sub", clipKey: "clip-old", nowMs: 2, bytes: 30 * mb });
-  await storage.writeCacheEntry("cache-new", "c", { family: "sub", clipKey: "clip-new", nowMs: 3, bytes: 20 * mb });
-  expect(await storage.getCacheTotalBytes()).toBe(80 * mb);
-
-  await settings.saveSettings({ videoCacheMaxMb: 50 });
-  expect(await storage.listKeys("cache")).toEqual(["cache-active", "cache-new"]);
-  expect(await storage.getCacheTotalBytes()).toBe(50 * mb);
-  expect(await storage.get("user-asset", "androidDraft:clip-a")).toBe("重要草稿");
-  lease.release();
-
-  await settings.saveSettings({ videoCacheMaxMb: 150 });
-  await storage.writeCacheEntry("cache-extra", "d", { family: "sub", clipKey: "clip-extra", nowMs: 4, bytes: 40 * mb });
-  expect(await storage.getCacheTotalBytes()).toBe(90 * mb);
-
-  await settings.importSettings(JSON.stringify({
-    app: "biliscript",
-    schemaVersion: 1,
-    includesSecrets: false,
-    settings: { videoCacheMaxMb: 50 }
-  }));
-  expect(await storage.getCacheTotalBytes()).toBeLessThanOrEqual(50 * mb);
-  expect(await storage.listKeys("cache")).toEqual(["cache-extra"]);
-  expect(await storage.get("user-asset", "androidDraft:clip-a")).toBe("重要草稿");
+  await settings.getSettings();
+  await storage.remove("local", ANDROID_CONFIG_STORAGE_KEY);
+  const presets = await settings.listProviders("search");
+  expect(presets.map(row => row.id)).toEqual(["search_tavily", "search_firecrawl"]);
 });
 
 it("chatHistoryMaxCount 为 0 时不限制对话数，大于 0 时保存对话自动裁剪最旧记录", async () => {

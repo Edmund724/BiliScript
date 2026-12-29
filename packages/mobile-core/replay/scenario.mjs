@@ -139,7 +139,7 @@ async function openArticle() {
   const { article } = result;
   check(result.kind === "article" && article.author === "作者甲" && article.images.length === 1, "article-content");
   check(article.prompt.includes("近期勘误") && article.prompt.includes("untrusted_external_content"), "article-prompt");
-  check(opened === 0 && !(await biliscriptCore.reader.history.list("")).length, "article-no-video");
+  check(opened === 0 && !(await biliscriptCore.storage.listKeys("cache")).length, "article-no-video");
   const content = article.prompt;
   return [{ name: "动态.txt", mime: "text/plain", content, byteLength: new TextEncoder().encode(content).length }];
 }

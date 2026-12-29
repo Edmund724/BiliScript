@@ -1,3 +1,4 @@
+import { workerTasks } from "../helpers/android-cache-storage";
 import { afterEach, expect, it, vi } from "vitest";
 import { createIndexTranslateResolution } from "@biliscript/core/ai/subtitle-translate-config";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
@@ -15,7 +16,7 @@ const japanese = { language: "ja", body: [{ from: 0, to: 5, content: "公開字�
 function nativeBindings() {
   const values = new Map<string, string>();
   vi.stubGlobal("__bsStorage", {
-    lockCache() {}, unlockCache() {}, acquireClip() {}, releaseClip() {}, touch() {},
+    ...workerTasks(), acquireClip() {}, releaseClip() {}, touch() {},
     activeClips: () => "[]", keys: () => "[]", metadata: () => "[]", totalBytes: () => 0,
     read: (scope: string, key: string) => values.get(scope + key),
     write(scope: string, data: string) {
