@@ -7,14 +7,14 @@
 - **`apps/extension`（`@biliscript/extension`）**：桌面浏览器扩展宿主（Chromium / Firefox）。内部按职责拆分 `public/`（清单、HTML 壳页、图标、本地化消息、引导图与主题防闪烁脚本）、`src/`（TS 与 CSS 源码）及 `chrome-types.d.ts`（扩展全局类型声明）。构建产物仍统一输出至根 `dist/` 与 `dist-firefox/`，运行时相对路径保持不变。
 - **`packages/core`（`@biliscript/core`）**：无头、无 DOM、无宿主 API 的纯 TypeScript 核心领域包，承载跨端共享的协议、字幕、AI/ASR 编排、原生互动组件数据解析与 Anki 导出、设置合并、LRU 缓存算法与显式宿主端口契约。
 - **`packages/reader`（`@biliscript/reader`）**：跨端阅读器视图组件、Markdown 与富媒体渲染器（KaTeX MathML、Mermaid、SVG 清洗、原生微件渲染）、交互原语及桌面扩展共享样式。仅通过细粒度子路径（`./ui/*`、`./views/*`、`./chat/*`、`./notes/*`、`./subtitle/*`、`./state/*`、`./shared/*`、`./styles/*`）暴露模块，不设顶层 `"."` 入口，不承载独立整页 DOM 挂载层或宿主壳契约。
-- **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动，Gradle 工程与原生源码位于 `native/`，`scripts/` 调用 [`packages/mobile-core`](../../packages/mobile-core/) 生成 QuickJS 核心包 `assets/biliscript-core.js` 与局部富媒体沙箱 `assets/rich-media/`。
-- [`packages/mobile-core`](../../packages/mobile-core/) 保存移动端非界面核心，无 `package.json` 与独立 Gradle 工程。`src/core-worker/` 与 `src/rich-media/` 承载 TypeScript worker 与富媒体沙箱源码。桌面、iOS 和鸿蒙用 `buildReplayWorker` 生成回放 worker。Android、iOS 和鸿蒙用 `prepareSettingsAssets` 按各自入口准备索引和资源。依赖与版本检查由各宿主构建及分发流程执行。
+- **`apps/android`（`@biliscript/android`）**：Android 原生宿主。界面由 Kotlin + Jetpack Compose 驱动，Gradle 工程与原生源码位于 `native/`，`scripts/` 调用 [`packages/mobile-core`](../../packages/mobile-core/) 生成 QuickJS 核心包 `assets/biliscript-core.js`。
+- [`packages/mobile-core`](../../packages/mobile-core/) 保存移动端非界面核心，无 `package.json` 与独立 Gradle 工程。`src/core-worker/` 承载 TypeScript worker。桌面、iOS 和鸿蒙用 `buildReplayWorker` 生成回放 worker。Android、iOS 和鸿蒙用 `prepareSettingsAssets` 按各自入口准备索引和资源。依赖与版本检查由各宿主构建及分发流程执行。
 - 各宿主通过 Gradle 源集编译 `mobile-core/src/commonMain/kotlin`。个人库、历史页、弹幕分组和富媒体 JSON 只依赖纯数据模型与 Kotlin 序列化库；`mobile/reader/` 同时公开 `VideoArchive` 跨端契约（`ReadingArchive`、`TranslationArchive`、`TranscriptionChunks`、`GeneralChatArchive`、`VideoConversationArchive` 与 `LibraryItem`）、共享阅读流程 `ReadingFlow`、`TranslationCacheStore` 与纯 Kotlin `Sha256`。界面负责状态记忆、标签、颜色和字号转换。Android 仪器测试、iOS 原生测试、JVM 和鸿蒙样本共用 [协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，iOS、桌面预览和鸿蒙共用 [阅读流程回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/ReadingFlowReplay.kt)。CPF 的序列化库与编译插件只在鸿蒙工程解析。
 - [`packages/mobile-ui`](../../packages/mobile-ui/) 保存共享 Compose 源码。每个宿主从自己的 Gradle 工程引入 `commonMain`，按目标添加 `materialMain`、`richMediaMain`、`skiaMain` 或 `sampleMain`。插件、编译器和原生依赖在各宿主内解析。
 - [`apps/ios`](../../apps/ios/) 用 SwiftUI 和 UIKit 承载 `ComposeUIViewController`。主应用和分享扩展使用共享组件，通过 QuickJS 调用与 Android 同源的 TypeScript worker。Windows 的 JVM 回归与 Apple 目标共用离线测试数据和流式回放。
 - [`apps/mobile-preview`](../../apps/mobile-preview/) 提供独立的 JVM 预览和回放测试。它与 iOS 的桌面目标共用 Compose 界面、QuickJS、阅读器协调器和离线数据，单独解析当前桌面平台的依赖。
 - [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载离线阅读器。界面展示构建时生成的双语样本。[JSVM 适配器](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/JsvmRuntime.kt)实现 `JsRuntimePort`，在后台线程为视频和普通对话各建一个环境。它与 JVM QuickJS 共用[会话回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/EngineReplay.kt)、worker 入口和离线应答，其 `libkn.so` 另导出 `ReplayReadingFlow` 供设备侧复跑共享阅读流程。界面与引擎分开验收。CPF 编译器与依赖仅在鸿蒙工程解析。
-- **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core` 与 `@biliscript/reader`，原生依赖统一由 Gradle 管理。
+- **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core`，原生依赖统一由 Gradle 管理。
 
 ## 阅读器源码分工
 
@@ -37,12 +37,12 @@
 - **原生 UI 与状态协调**：Kotlin + Jetpack Compose 直接消费 `ReaderStore` 与 `ReaderHost` 状态流。`ReaderHost` 独立于 Activity 生命周期，按 [移动端核心契约](../../packages/mobile-core/src/core-worker/host-contracts.ts) 交换可序列化的命令参数、结果和事件；`MainActivity` 与 `ShareActivity` 共享同一宿主门面，切换视频或重建界面时重新订阅 `clipKey`。
 - **QuickJS 核心线程**：Kotlin 在专用线程上串行访问 QuickJS，上下文内运行 `@biliscript/core`。宿主提供 `wintercg-minimal` 原语，以 Keystore 和 SQLite 实现 `StoragePort`，以 OkHttp 实现 `HttpStreamPort`。UI 层不持有 JS 上下文或原生资源句柄。
 - **Android 数学公式**由 Compose LaTeX 直接绘制。行内公式使用 Compose 文本占位符，块级公式按容器宽度排版，解析失败保留源码。扩展继续使用 KaTeX MathML。
-- `RichMediaBlockCard` 在卡片和全屏视口绘制同一份图表。Android 的离屏沙箱及 CSP 校验仍随构建保留，阅读器与对话均不调用沙箱。
-- **资产构建与版本派生**：在仓库根运行 `pnpm --dir apps/android build` 可独立执行类型检查、打包 QuickJS worker 与富媒体沙箱并触发依赖守卫。Gradle 的 `preBuild` 通过 `bundleAndroidAssets` 同步生成 `apps/android/native/app/src/main/assets/biliscript-core.js` 与 `apps/android/native/app/src/main/assets/rich-media/`。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
+- `RichMediaBlockCard` 在卡片和全屏视口绘制同一份图表。图表只使用原生画布，登录和个人库网页保持独立的宿主会话。
+- **资产构建与版本派生**：在仓库根运行 `pnpm --dir apps/android build` 可独立执行类型检查、打包 QuickJS worker 并检查依赖。Gradle 的 `preBuild` 通过 `bundleAndroidAssets` 同步生成 `apps/android/native/app/src/main/assets/biliscript-core.js`。APK 的版本名取自根 `package.json`，版本码按 `major × 1,000,000 + minor × 1,000 + patch` 派生。
 
 ## iOS 运行时边界
 
-- [构建脚本](../../apps/ios/build.gradle)按目标生成静态 `BiliScriptKit`。Xcode 主应用与分享扩展都包含 [prepare.mjs](../../apps/ios/prepare.mjs) 生成的 worker、离线样本、设置索引与局部图表脚本，并复制公式字体。部署版本由 [Deployment.xcconfig](../../apps/ios/iosApp/Deployment.xcconfig) 统一提供。
+- [构建脚本](../../apps/ios/build.gradle)按目标生成静态 `BiliScriptKit`。Xcode 主应用与分享扩展都包含 [prepare.mjs](../../apps/ios/prepare.mjs) 生成的 worker、离线样本、设置索引和许可声明，并复制公式字体。部署版本由 [Deployment.xcconfig](../../apps/ios/iosApp/Deployment.xcconfig) 统一提供。
 - `VideoFlow` 复用共享 `ReadingFlow`、`TranslationCacheStore` 与 `VideoArchive` 契约协调公开视频、字幕、分 P 切换、转写、直接分享和阅读。`AppleChatSession` 管理普通对话。每个会话在自己的线程串行访问 QuickJS。窗口、系统分享、网络、音频、朗读、钥匙串和 SQLite 留在宿主连接。共用 `@biliscript/core` 中的字幕处理、模型协议与转写调度。
 - `CoreReader` 和宿主绑定使用 [JsRuntimePort](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/core/JsRuntimePort.kt)。JVM 和 Apple 复用 [QuickJS 适配器](../../apps/ios/src/commonMain/kotlin/com/biliscript/reader/QuickJsRuntime.kt)。宿主传 `ByteArray`，JS 传 `Uint8Array`，跨堆只复制视图内的字节。同步函数直接返回，异步函数在会话线程恢复并完成 Promise。脚本加载成功后才复用引擎，加载失败立即关闭。执行失败将异常交回当前调用。
 - 计时器由 worker 排序，会话只为当前调度编号唤醒一次。停止任务通过 `__aiWaitStop` 通知 worker 取消请求。同一块内的译文在交付进度前检查停止状态。关闭会话先停止任务，等待本次执行退出，再在会话线程取消计时器并释放引擎。
@@ -56,7 +56,6 @@
 - **中环 `@biliscript/reader`**：`"lib": ["ES2022", "DOM", "DOM.Iterable"]`，允许消费标准 DOM/CSSOM API 与 `@biliscript/core` 子路径，严禁引入 `chrome.*` 扩展 API 与宿主页面脚本抓取逻辑。
 - **外环 `apps/extension`**：`apps/extension/tsconfig.json` 继承根编译选项并显式引入 `apps/extension/chrome-types.d.ts`，消费 `@biliscript/core` 与 `@biliscript/reader` 子路径，负责扩展清单、Service Worker、离屏文档、经典内容脚本注入、权限网关以及桌面端 `PlayerBridge` / `RuntimeCapabilities` 契约。
 - **移动端 worker**：`packages/mobile-core/tsconfig.worker.json` 继承 `packages/core/tsconfig.json` 与最小运行时声明，禁用 DOM、扩展及 Node.js 全局类型，不依赖 `@biliscript/reader`。打包工具运行在构建机，独立于 worker 编译范围。
-- **移动端富媒体沙箱**：`packages/mobile-core/tsconfig.rich-media.json` 继承 `packages/reader/tsconfig.json`。`packages/mobile-core/scripts/check-rich-media.mjs` 按 esbuild 完整依赖图校验进入沙箱的最小模块白名单（仅限 Mermaid 核心、流程图与时序图插件及 SVG 清洗所需模块），强制校验严格 CSP 与零外部 URL，并禁止产物出现 `chrome`、业务核心运行时或动态求值符号。
 
 ## 子路径导出与打包体积保护
 

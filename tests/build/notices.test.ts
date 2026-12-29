@@ -29,7 +29,7 @@ it("双端离线清单保留上游 MIT 原文、Mermaid 附加声明与各自分
   expect(extension).toContain(original);
   expect(android).toContain(original);
   expect(extension).toContain(mermaid);
-  expect(android).toContain(mermaid);
+  expect(android).not.toContain(mermaid);
   expect(extension).toContain(`https://github.com/Vanilagy/mediabunny/tree/v${media.version}/src`);
   expect(extension).toContain(text("apps/extension/node_modules/mediabunny/LICENSE"));
   expect(extension).toContain(text("apps/extension/public/icons/kubai-icons.THIRD-PARTY-NOTICES.txt"));

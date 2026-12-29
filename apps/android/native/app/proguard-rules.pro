@@ -11,14 +11,6 @@
     native <methods>;
 }
 
-# Offline rich-media WebView JS bridge
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
--keepclassmembers class com.biliscript.android.ui.richmedia.RichMediaSandboxEngine$SandboxJsBridge {
-    <methods>;
-}
-
 # Jetpack Compose Navigation type-safe routes & kotlinx.serialization models
 -keep,includedescriptorclasses class com.biliscript.android.ui.navigation.** { *; }
 -keep,includedescriptorclasses class com.biliscript.android.**$$serializer { *; }

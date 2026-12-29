@@ -22,13 +22,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.biliscript.android.model.ReaderFontScale
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
-import com.biliscript.android.ui.richmedia.AndroidRichMediaRenderer
 import com.biliscript.android.ui.widgets.rememberAndroidWidgetHost
+import com.biliscript.mobile.richmedia.LatexRichMediaRenderer
 import com.biliscript.mobile.richmedia.LocalRichMediaRenderer
 import com.biliscript.mobile.widgets.LocalWidgetHost
 import com.biliscript.mobile.theme.BiliScriptColors
@@ -44,6 +45,10 @@ import com.biliscript.mobile.theme.VisualPreferences
 import com.biliscript.mobile.theme.materialShapes
 
 internal typealias BiliScriptTheme = com.biliscript.mobile.theme.BiliScriptTheme
+
+private val mediaRenderer = LatexRichMediaRenderer(
+    DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+)
 
 private fun BiliScriptColors.androidShapes() = materialShapes().copy(
     largeIncreased = RoundedCornerShape(if (isEditorial) BiliScriptRadius.lg else BiliScriptRadius.xl),
@@ -75,7 +80,7 @@ internal fun BiliScriptTheme(
         LocalChatMenuShadow provides { radius, ambient, contact -> androidChatMenuShadow(radius, ambient, contact) },
         LocalWindowFold provides rememberWindowFold(),
         LocalPillEffects provides AndroidPillEffects,
-        LocalRichMediaRenderer provides AndroidRichMediaRenderer,
+        LocalRichMediaRenderer provides mediaRenderer,
         LocalWidgetHost provides rememberAndroidWidgetHost(),
         LocalVisualPreferences provides VisualPreferences(
             reducedMotion = rememberBiliReducedMotionEnabled(),

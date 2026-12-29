@@ -28,7 +28,7 @@ describe("run-android-tests helpers", () => {
     const parsed = parseArgs([
       "--serial",
       "emulator-5554",
-      "--classes=SubtitleAndQuoteExportTest,com.biliscript.android.RichMediaSandboxTest#urlPolicy",
+      "--classes=SubtitleAndQuoteExportTest,com.biliscript.android.RichMediaTest#mermaidCopiesSourceIndependentlyOfFullscreen",
       "--arg",
       "readerService=denied",
       "--install",
@@ -39,7 +39,7 @@ describe("run-android-tests helpers", () => {
     expect(parsed.serial).toBe("emulator-5554");
     expect(parsed.classes).toEqual([
       "SubtitleAndQuoteExportTest",
-      "com.biliscript.android.RichMediaSandboxTest#urlPolicy"
+      "com.biliscript.android.RichMediaTest#mermaidCopiesSourceIndependentlyOfFullscreen"
     ]);
     expect(parsed.args).toEqual([["readerService", "denied"]]);
     expect(parsed.install).toBe(true);
@@ -57,24 +57,24 @@ describe("run-android-tests helpers", () => {
     const fromSpace = parseArgs([
       "--classes",
       "SubtitleAndQuoteExportTest",
-      "RichMediaSandboxTest,ReaderHostTest",
+      "RichMediaTest,ReaderHostTest",
       "--install"
     ]);
     expect(fromSpace.classes).toEqual([
       "SubtitleAndQuoteExportTest",
-      "RichMediaSandboxTest",
+      "RichMediaTest",
       "ReaderHostTest"
     ]);
     expect(fromSpace.install).toBe(true);
 
     const fromEquals = parseArgs([
       "--classes=SubtitleAndQuoteExportTest",
-      "RichMediaSandboxTest",
+      "RichMediaTest",
       "--skip-health"
     ]);
     expect(fromEquals.classes).toEqual([
       "SubtitleAndQuoteExportTest",
-      "RichMediaSandboxTest"
+      "RichMediaTest"
     ]);
     expect(fromEquals.skipHealth).toBe(true);
   });
@@ -83,12 +83,12 @@ describe("run-android-tests helpers", () => {
     expect(
       normalizeTestClasses([
         "SubtitleAndQuoteExportTest",
-        "RichMediaSandboxTest#closedSvgCardOpensAndClosesFullscreenDialogOnTap",
+        "RichMediaTest#closedSvgCardOpensAndClosesFullscreenDialogOnTap",
         "com.biliscript.android.SubtitleAndQuoteExportTest"
       ])
     ).toEqual([
       "com.biliscript.android.SubtitleAndQuoteExportTest",
-      "com.biliscript.android.RichMediaSandboxTest#closedSvgCardOpensAndClosesFullscreenDialogOnTap"
+      "com.biliscript.android.RichMediaTest#closedSvgCardOpensAndClosesFullscreenDialogOnTap"
     ]);
   });
 
@@ -183,12 +183,12 @@ describe("run-android-tests helpers", () => {
 
     parser.feedOutput(
       [
-        "INSTRUMENTATION_STATUS: class=com.biliscript.android.RichMediaSandboxTest",
+        "INSTRUMENTATION_STATUS: class=com.biliscript.android.RichMediaTest",
         "INSTRUMENTATION_STATUS: current=1",
         "INSTRUMENTATION_STATUS: numtests=3",
         "INSTRUMENTATION_STATUS: test=urlPolicy",
         "INSTRUMENTATION_STATUS_CODE: 1",
-        "INSTRUMENTATION_STATUS: class=com.biliscript.android.RichMediaSandboxTest",
+        "INSTRUMENTATION_STATUS: class=com.biliscript.android.RichMediaTest",
         "INSTRUMENTATION_STATUS: current=1",
         "INSTRUMENTATION_STATUS: numtests=3",
         "INSTRUMENTATION_STATUS: test=urlPolicy",
@@ -215,7 +215,7 @@ describe("run-android-tests helpers", () => {
     expect(summary.skipped).toBe(1);
     expect(summary.failures).toHaveLength(1);
     expect(summary.failures[0]?.stack).toContain("ReaderGenerationsTest.kt:336");
-    expect(summary.suites["com.biliscript.android.RichMediaSandboxTest"]).toEqual({
+    expect(summary.suites["com.biliscript.android.RichMediaTest"]).toEqual({
       passed: 1,
       failed: 0,
       skipped: 0
@@ -240,7 +240,7 @@ describe("run-android-tests helpers", () => {
     expect(diagnoseCrash(sysParser.getSummary()).category).toBe("system_server_crash");
 
     const idleParser = createInstrumentParser();
-    idleParser.feedLine("INSTRUMENTATION_STATUS: class=com.biliscript.android.RichMediaSandboxTest");
+    idleParser.feedLine("INSTRUMENTATION_STATUS: class=com.biliscript.android.RichMediaTest");
     idleParser.feedLine("INSTRUMENTATION_STATUS: test=closedSvgCardOpensAndClosesFullscreenDialogOnTap");
     idleParser.feedLine("INSTRUMENTATION_STATUS_CODE: 1");
     const idleDiag = diagnoseCrash(

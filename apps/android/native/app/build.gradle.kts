@@ -162,34 +162,19 @@ val bundleAndroidAssets = tasks.register<Exec>("bundleAndroidAssets") {
     inputs.files(fileTree(rootDir.parentFile) {
         include(
             "scripts/build-core-worker.mjs",
-            "scripts/build-rich-media.mjs",
-            "scripts/check-rich-media.mjs",
             "package.json"
         )
     })
     inputs.files(fileTree(workspace.resolve("packages/mobile-core")) {
         include(
             "src/core-worker/**",
-            "src/rich-media/**",
             "src/settings-contract.ts",
             "scripts/**",
-            "tsconfig.worker.json",
-            "tsconfig.rich-media.json"
+            "tsconfig.worker.json"
         )
     })
     inputs.files(fileTree(workspace.resolve("packages/core")) {
         include("src/**", "env/**", "tsconfig.json", "package.json")
-    })
-    inputs.files(fileTree(workspace.resolve("packages/reader")) {
-        include(
-            "src/ui/mermaid-render.ts",
-            "src/ui/svg-sanitize.ts",
-            "src/ui/markdown-block-constants.ts",
-            "src/shared/active-host.ts",
-            "src/shared/cross-doc.ts",
-            "tsconfig.json",
-            "package.json"
-        )
     })
     inputs.files(
         workspace.resolve("scripts/build-guards.js"),
@@ -261,7 +246,6 @@ dependencies {
     val latexVersion = "1.9.1"
     implementation("io.github.huarangmeng:latex-renderer:$latexVersion")
     implementation("io.github.huarangmeng:latex-fonts-katex:$latexVersion")
-    implementation("androidx.webkit:webkit:1.18.0")
     implementation("com.caverock:androidsvg-aar:1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("io.github.dokar3:quickjs-kt:1.1.4")

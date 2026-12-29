@@ -224,9 +224,6 @@ importers:
       '@biliscript/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@biliscript/reader':
-        specifier: workspace:*
-        version: link:../../packages/reader
 
   apps/extension:
     dependencies:

@@ -12,7 +12,7 @@
 | [markdown](src/commonMain/kotlin/com/biliscript/mobile/markdown/)、[richmedia](src/commonMain/kotlin/com/biliscript/mobile/richmedia/)、[widgets](src/commonMain/kotlin/com/biliscript/mobile/widgets/) | Markdown、公式与图表的展示、选择、回退和互动卡片 | 渲染、剪贴板、导出和文件操作由宿主提供 |
 | [navigation](src/commonMain/kotlin/com/biliscript/mobile/navigation/)、[home](src/commonMain/kotlin/com/biliscript/mobile/home/)、[me](src/commonMain/kotlin/com/biliscript/mobile/me/)、[settings](src/commonMain/kotlin/com/biliscript/mobile/settings/) | 主标签、伴读、书架、个人中心、设置分栏与检索、模型表单 | 宿主提供可用设置、路由、账户与持久化 |
 | [materialMain](src/materialMain/kotlin/com/biliscript/mobile/theme/) | Material 3 滑块和只读分组行 | Android、iOS 和桌面预览。鸿蒙的 [CPF 适配](../../apps/harmony/src/commonMain/kotlin/com/biliscript/mobile/theme/)用静态轮廓裁切只读账号行，保留无点击语义 |
-| [richMediaMain](src/richMediaMain/kotlin/com/biliscript/mobile/richmedia/) | 原生 LaTeX 排版和富媒体界面参数转换，JSON 由 [mobile-core](../mobile-core/) 编码 | Android 正式包、iOS 原生目标 |
+| [richMediaMain](src/richMediaMain/kotlin/com/biliscript/mobile/richmedia/) | 原生 LaTeX 排版和各宿主的全屏窗口参数 | Android、iOS、鸿蒙 |
 | [skiaMain](src/skiaMain/kotlin/com/biliscript/mobile/richmedia/) | 用 Skiko SVGDOM 记录矢量绘制命令 | iOS、鸿蒙与桌面预览。Android 使用 [AndroidSVG](../../apps/android/native/app/src/main/java/com/biliscript/mobile/richmedia/AndroidSvg.kt) |
 | [sampleMain](src/sampleMain/kotlin/com/biliscript/mobile/sample/) | 以 `ReaderWorkspace` 组合字幕轨、顶栏与伴读内容 | iOS 正式阅读和离线回放、鸿蒙样本。Android 在自己的导航中组合工作区 |
 
