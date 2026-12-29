@@ -109,12 +109,15 @@ export interface Chapter extends ChapterItem {
 }
 
 export interface HotCommentSubReply {
+  publishedAt?: number;
   uname: string;
   message: string;
   isAuthor?: boolean;
 }
 
 export interface HotComment {
+  source?: "hot" | "latest";
+  publishedAt?: number;
   uname: string;
   like: number;
   message: string;

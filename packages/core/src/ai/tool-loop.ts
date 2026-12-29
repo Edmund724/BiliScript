@@ -46,6 +46,8 @@ import {
   normalizeHotCommentsStatus,
   type DanmakuDigest,
   type DanmakuResult,
+  type HotComment,
+  type HotCommentSubReply,
   type HotCommentsStatus
 } from "../shared/video-dto.js";
 import type { ExternalUrlFetchVia } from "../shared/external-content.js";
@@ -328,14 +330,8 @@ export interface WebSearchRuntime {
   executeSearch: ExecuteSearchFn;
 }
 
-export interface ToolLoopHotComment {
-  uname?: string;
-  like?: number;
-  message?: string;
-  pinned?: boolean;
-  highSignal?: boolean;
-  isAuthor?: boolean;
-  subReplies?: Array<{ uname?: string; message?: string; isAuthor?: boolean }>;
+export interface ToolLoopHotComment extends Partial<Omit<HotComment, "subReplies">> {
+  subReplies?: Partial<HotCommentSubReply>[];
 }
 export interface ToolLoopHotCommentsOutcome {
   comments: ToolLoopHotComment[];
@@ -536,7 +532,9 @@ export function serializeHotComments(input: FetchHotCommentsResultInput): string
     return `${wrapUntrustedCommunityContext("empty", "当前视频暂无热门评论。")}\n${provenanceLine}`;
   }
   const capped = selectHotCommentsForTool(outcome.comments).map((comment) => ({
-    uname: String(comment.uname || "匿名"),
+    uname: String(comment.uname || "匿名").slice(0, 48),
+    ...(comment.source ? { source: comment.source } : {}),
+    ...(comment.publishedAt ? { publishedAt: comment.publishedAt } : {}),
     like: Number(comment.like || 0),
     message: String(comment.message || "").slice(0, HOT_COMMENT_MESSAGE_MAX_CHARS),
     ...(comment.isAuthor === true ? { isAuthor: true } : {}),
@@ -545,7 +543,8 @@ export function serializeHotComments(input: FetchHotCommentsResultInput): string
     ...(Array.isArray(comment.subReplies) && comment.subReplies.length > 0
       ? {
           subReplies: comment.subReplies.slice(0, 3).map((sub) => ({
-            uname: String(sub.uname || "匿名"),
+            uname: String(sub.uname || "匿名").slice(0, 48),
+            ...(sub.publishedAt ? { publishedAt: sub.publishedAt } : {}),
             message: String(sub.message || "").slice(0, 180),
             ...(sub.isAuthor === true ? { isAuthor: true } : {})
           }))

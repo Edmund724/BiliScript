@@ -44,7 +44,13 @@ export function selectCommunityCommentsForPrompt(
       otherItems.push(comment);
     }
   }
-  return [...authorItems, ...otherItems].slice(0, safeMax);
+  const ranked = [...authorItems, ...otherItems];
+  const latest = ranked.find((comment) => comment.source === "latest" && comment.highSignal)
+    ?? ranked.find((comment) => comment.source === "latest");
+  if (!latest) return ranked.slice(0, safeMax);
+  const leading = new Set([ranked.find((comment) => comment.pinned), ranked.find((comment) => comment.source === "hot"), latest]);
+  return [...leading, ...ranked.filter((comment) => !leading.has(comment))]
+    .filter((comment): comment is HotComment => Boolean(comment)).slice(0, safeMax);
 }
 
 export function formatCommunityCommentsForPrompt(
@@ -70,7 +76,10 @@ export function formatCommunityCommentsForPrompt(
     }
     if (comment.pinned === true) {
       tags.push("置顶");
+    } else if (comment.source) {
+      tags.push(comment.source === "latest" ? "最新" : "热评");
     }
+    if (comment.publishedAt) tags.push(new Date(comment.publishedAt * 1000).toISOString());
     const prefix = tags.length > 0 ? `[${tags.join("·")}] ` : "";
     const uname = String(comment.uname || "匿名").trim() || "匿名";
     const like = Number(comment.like || 0) || 0;
@@ -85,7 +94,8 @@ export function formatCommunityCommentsForPrompt(
         if (!subMsg) {
           continue;
         }
-        const subPrefix = sub.isAuthor === true ? `[${ownerRoleLabel}回复] ` : "";
+        const subRole = sub.isAuthor === true ? `${ownerRoleLabel}回复` : "回复";
+        const subPrefix = sub.publishedAt ? `[${subRole}·${new Date(sub.publishedAt * 1000).toISOString()}] ` : `[${subRole}] `;
         const subUname = String(sub.uname || "匿名").trim() || "匿名";
         lines.push(`  - ${subPrefix}${subUname}：${subMsg}`);
       }
@@ -93,7 +103,11 @@ export function formatCommunityCommentsForPrompt(
     return lines.join("\n");
   };
 
-  const formattedEntries = selected.map(formatSingle);
+  const leading = selected.some((comment) => comment.source === "latest") ? Math.min(3, selected.length) : 0;
+  const formattedEntries = selected.map((comment, index) => {
+    const text = escapeCommunityContextText(formatSingle(comment));
+    return index < leading ? text.slice(0, Math.floor(maxChars / leading) - 1) : text;
+  });
   const kept: string[] = [];
   let usedChars = 0;
   for (const entry of formattedEntries) {
@@ -103,7 +117,7 @@ export function formatCommunityCommentsForPrompt(
     kept.push(entry);
     usedChars += entry.length + 1;
   }
-  const body = escapeCommunityContextText(kept.join("\n"));
+  const body = kept.join("\n").slice(0, maxChars);
   return wrapUntrustedCommunityContext("present", body);
 }
 
