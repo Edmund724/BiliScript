@@ -12,7 +12,6 @@ import { ASR_CUSTOM_STREAMING_PROTOCOL_OPTIONS, ASR_STREAMING_LANGUAGE_OPTIONS }
 import { resolveDictationProvider } from "@biliscript/core/asr/dictation";
 import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
-import type { StoragePort } from "@biliscript/core/ports/storage";
 import { normalizeSearchProvider } from "@biliscript/core/search/search-provider-normalize";
 import { planSearchPresetsAutoActivation } from "@biliscript/core/search/search-presets-auto-activation";
 import { SMART_SEARCH_ACTIVE_ID } from "@biliscript/core/settings/search-mode";
@@ -42,11 +41,12 @@ import {
   resolveDefaultModel, resolveGenerationModel, families, family, isExtensionSearchBackup, keyFor, keys,
   listPresets, normalize, publicRows, streamingCredentialIssue, type Family, type Providers
 } from "./providers";
-import { ANDROID_CONFIG_STORAGE_KEY } from "./storage";
+import { saveSettings as commitSettings, settingsSnapshot } from "./mobile-settings";
 
 type StoredSettings = Partial<Omit<AndroidSettings, "defaultSubtitleExportFormat">>;
 
 type Config = Providers & {
+  revision: number;
   settings: StoredSettings;
   slashSkills: CustomSlashSkill[];
 };
@@ -65,14 +65,15 @@ function normalizeSubtitleExportFormat(value: unknown): AndroidSubtitleExportFor
   return SETTINGS_OPTIONS.subtitleExportFormats.find(option => option.value === format)?.value ?? "srt";
 }
 
-async function read(storage: StoragePort): Promise<Config> {
-  const stored = await storage.get("local", ANDROID_CONFIG_STORAGE_KEY) as Partial<Config> | undefined;
+function read(): Config {
+  const { revision, value: stored } = settingsSnapshot<Partial<Config>>();
   const settings = { ...stored?.settings };
   if ("defaultSubtitleExportFormat" in settings) {
     settings.downloadFormat = normalizeSubtitleExportFormat(settings.defaultSubtitleExportFormat);
     delete settings.defaultSubtitleExportFormat;
   }
   return {
+    revision,
     settings,
     slashSkills: normalizeCustomSlashSkills(stored?.slashSkills),
     ai: Array.isArray(stored?.ai) ? [...stored.ai] : [],
@@ -264,13 +265,14 @@ function reconcile({ settings, ai, asr, search }: Config) {
   }
 }
 
-function saveConfig(storage: StoragePort, config: Config) {
+function saveConfig(config: Config) {
   reconcile(config);
-  return storage.set("local", ANDROID_CONFIG_STORAGE_KEY, config);
+  const { revision, ...value } = config;
+  config.revision = commitSettings(revision, value);
 }
 
-async function initializedConfig(storage: StoragePort): Promise<Config> {
-  const config = await read(storage);
+function initializedConfig(): Config {
+  const config = read();
   if (config.settings.searchPresetsAutoActivated === true) return config;
   const plan = planSearchPresetsAutoActivation(config.settings, config.search);
   if (plan.providersToAdd.length > 0) {
@@ -286,21 +288,18 @@ async function initializedConfig(storage: StoragePort): Promise<Config> {
       plan.activeSearchProviderId === SMART_SEARCH_ACTIVE_ID ? "" : plan.activeSearchProviderId;
   }
   if (plan.shouldWriteFlag) config.settings.searchPresetsAutoActivated = true;
-  await saveConfig(storage, config);
+  saveConfig(config);
   return config;
 }
 
-export function createSettings(storage: StoragePort, http: HttpStreamPort): AndroidSettingsCommands {
-  function save(config: Config) {
-    return saveConfig(storage, config);
-  }
+export function createSettings(http: HttpStreamPort): AndroidSettingsCommands {
   return {
-    ...createTransferCommands(() => read(storage), save),
+    ...createTransferCommands(async () => read(), async config => saveConfig(config)),
     async listPresets(kind) {
       return listPresets(kind);
     },
     async getSettings() {
-      return resolveSettings(await initializedConfig(storage));
+      return resolveSettings(initializedConfig());
     },
     async getSettingsOptions() {
       return {
@@ -316,7 +315,7 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
       return thinkingViewOf({ ...input, stream: true });
     },
     async saveSettings(changes) {
-      const config = await initializedConfig(storage);
+      const config = initializedConfig();
       const raw = changes as Record<string, unknown>;
       const patch = settingsPatch(raw);
       if (patch.activeAsrProviderId !== undefined && patch.activeAsrProviderId !== config.settings.activeAsrProviderId) {
@@ -329,14 +328,14 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
         config.settings.liveCaptionCloudConfirmedProviderId = changes.liveCaptionCloudConfirmedProviderId;
       }
       Object.assign(config.settings, patch);
-      await save(config);
+      saveConfig(config);
     },
     async listProviders(kind) {
-      return publicRows(family(kind), await initializedConfig(storage));
+      return publicRows(family(kind), initializedConfig());
     },
     async saveProviders(kind, inputs) {
       const group = family(kind);
-      const config = await initializedConfig(storage);
+      const config = initializedConfig();
       const rows = inputs.map(input => normalize(group, input, config[group]));
       if (new Set(rows.map(item => item.id)).size !== rows.length) throw new Error("平台标识重复，请重新添加。");
       if (group === "asr") {
@@ -351,30 +350,30 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
         }
       }
       config[group] = rows;
-      await save(config);
+      saveConfig(config);
       return publicRows(group, config);
     },
     async deleteProvider(kind, id) {
       const group = family(kind);
-      const config = await initializedConfig(storage);
+      const config = initializedConfig();
       config[group] = config[group].filter(item => item.id !== id);
-      await save(config);
+      saveConfig(config);
       return publicRows(group, config);
     },
     async testProvider(kind, input) {
-      return testProvider(http, family(kind), input, await read(storage));
+      return testProvider(http, family(kind), input, read());
     },
     async listModels(input) {
-      return listModels(http, input, await read(storage));
+      return listModels(http, input, read());
     },
     async importSettings(text) {
-      const config = await initializedConfig(storage);
+      const config = initializedConfig();
       const { skippedSearchProviders } = importBackup(text, config);
-      await save(config);
+      saveConfig(config);
       return { skippedSearchProviders };
     },
     async exportSettings() {
-      const config = await initializedConfig(storage);
+      const config = initializedConfig();
       reconcile(config);
       const current = resolveSettings(config);
       const backup = redactConfigBackup({
@@ -398,9 +397,9 @@ export function createSettings(storage: StoragePort, http: HttpStreamPort): Andr
 }
 
 export async function generationConfig(
-  this: { storage: StoragePort }, task: Extract<ReaderTask, { kind: "chat" | "overview" }>
+  task: Extract<ReaderTask, { kind: "chat" | "overview" }>
 ): Promise<GenerationConfig> {
-  const config = await initializedConfig(this.storage);
+  const config = initializedConfig();
   const { ai, search } = config;
   const settings = resolveSettings(config);
   if (task.kind === "chat" && task.search) {
@@ -417,8 +416,8 @@ export async function generationConfig(
   return { settings, provider: { ...provider, model }, searchProviders };
 }
 
-export async function liveCaptionConfig(storage: StoragePort, providerId: string, mode: "probe" | "stream") {
-  const { asr, settings } = await read(storage);
+export async function liveCaptionConfig(providerId: string, mode: "probe" | "stream") {
+  const { asr, settings } = read();
   const row = asr.find(item => item.id === providerId && item.enabled);
   const provider = normalizeAsrProvider(row);
   if (!row || !provider?.supportsStreaming) {
@@ -433,8 +432,8 @@ export async function liveCaptionConfig(storage: StoragePort, providerId: string
   return { provider, apiKey: row.apiKey };
 }
 
-export async function asrConfig(storage: StoragePort, providerId?: string) {
-  const config = await read(storage);
+export async function asrConfig(providerId?: string) {
+  const config = read();
   const { asr } = config;
   const settings = resolveSettings(config);
   const id = providerId?.trim() || settings.activeAsrProviderId;
@@ -442,8 +441,8 @@ export async function asrConfig(storage: StoragePort, providerId?: string) {
   return { provider: normalizeAsrProvider(row), apiKey: row ? keyFor(row, config) : "", settings };
 }
 
-export async function dictationProvider(storage: StoragePort) {
-  const { ai, asr, settings } = await read(storage);
+export async function dictationProvider() {
+  const { ai, asr, settings } = read();
   const active = asr.find(row => row.id === settings.activeAsrProviderId && row.enabled && supportsBatchAsrType(row.type));
   const provider = normalizeAsrProvider(active);
   const deepSeek = resolveAiCredentialKey("deepseek-asr", ai, keys(ai)).key;
@@ -453,8 +452,8 @@ export async function dictationProvider(storage: StoragePort) {
   return resolveDictationProvider(selected, deepSeek, false);
 }
 
-export async function translationConfig(storage: StoragePort) {
-  const config = await read(storage);
+export async function translationConfig() {
+  const config = read();
   const { ai, asr } = config;
   const settings = resolveSettings(config);
   const provider = resolveSubtitleTranslateProviderConfig({
