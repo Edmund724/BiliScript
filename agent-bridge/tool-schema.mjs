@@ -3,12 +3,16 @@ import { executeFrameRequest } from "./client.mjs";
 import { MAX_FRAME_SPAN_SECONDS, MAX_MCP_FRAMES } from "./constants.mjs";
 import {
   applySubtitleSpillover,
+  compactBridgePayload,
   expandFrameTargets,
   extractFramePayload,
   formatBridgeCommentsPayload,
   formatBridgeProvenancePayload,
   formatMcpSubtitlePayload,
+  isSubtitleContinuationRequest,
   parseTimestampSeconds,
+  projectBridgeCollectionsEnvelope,
+  projectBridgeSubtitleEnvelope,
   writeFrameFiles
 } from "./formatting.mjs";
 import { validateBridgeVideoArg } from "./target-input.mjs";
@@ -381,20 +385,21 @@ const BRIDGE_TOOL_CATALOG = [
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "获取视频内容失败",
     description: {
-      mcp: "单趟获取视频元信息、分 P、章节、字幕、评论与顶层证据溯源 provenance（subtitleSource / timestampsReliable / tagsStatus / commentsStatus；置顶不占 20 条热评配额，按置顶/高赞/高信号排序，附 commentsStatus 三态与包裹在 <untrusted_community_context> 中的不可信社区评论文本 commentsContext）。未指定区间且字幕不超过 24 KiB 时直出全文；超长视频自动返回章节或 300 秒时间桶目录与开头 180 秒预览，引导调用 biliscript_subtitles 分段精读。",
-      dsh: "单趟获取视频元信息、分 P、章节、字幕、最多 20 条热评与顶层证据溯源 provenance（subtitleSource / timestampsReliable / tagsStatus / commentsStatus）。未指定区间且字幕不超过 24 KiB 时直出全文；超长视频自动返回章节或 300 秒时间桶目录与开头 180 秒预览，引导调用 biliscript_subtitles 分段精读。"
+      mcp: "单趟获取视频元信息、多 P 列表、章节、字幕、评论与顶层证据溯源 provenance（subtitleSource / timestampsReliable / tagsStatus / commentsStatus；置顶不占 20 条热评配额，按置顶/高赞/高信号排序，附 commentsStatus 三态与包裹在 <untrusted_community_context> 中的不可信社区评论文本 commentsContext）。未指定区间且字幕不超过 24 KiB 时直出全文；超长视频自动返回章节或 300 秒时间桶目录与开头 180 秒预览，引导调用 biliscript_subtitles 分段精读；传入 from>0 续读时仅返回最小视频定位键、当前段字幕与游标。",
+      dsh: "单趟获取视频元信息、多 P 列表、章节、字幕、最多 20 条热评与顶层证据溯源 provenance（subtitleSource / timestampsReliable / tagsStatus / commentsStatus）。未指定区间且字幕不超过 24 KiB 时直出全文；超长视频自动返回章节或 300 秒时间桶目录与开头 180 秒预览，引导调用 biliscript_subtitles 分段精读；from>0 续读时仅返回最小定位键与当前段字幕。"
     },
     parseArgs: (args) => {
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
       return { options, daemonOptions: nonEmptyRecord(options) };
     },
-    formatResult: (result, parsed, delivery) => formatBridgeCommentsPayload(
-      deliverSubtitlePayload(
-        formatBridgeProvenancePayload(result, { command: "fetch" }),
-        parsed,
-        delivery
-      )
-    )
+    formatResult: (result, parsed, delivery) => {
+      const withProvenance = formatBridgeProvenancePayload(result, { command: "fetch" });
+      const withSubtitle = deliverSubtitlePayload(withProvenance, parsed, delivery);
+      const withComments = isSubtitleContinuationRequest(parsed.options)
+        ? withSubtitle
+        : formatBridgeCommentsPayload(withSubtitle);
+      return projectBridgeSubtitleEnvelope(withComments, parsed.options);
+    }
   },
   {
     name: "biliscript_subtitles",
@@ -402,15 +407,18 @@ const BRIDGE_TOOL_CATALOG = [
     paramKeys: ["video", "tabId", "from", "to"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "获取视频内容失败",
-    description: "拉取指定视频或时间区间的字幕，并在顶层返回证据溯源 provenance（subtitleSource / timestampsReliable / tagsStatus / commentsStatus）。未指定区间时超过 24 KiB 自动返回目录与预览；显式传入 from/to 时单次最多内联 48 KiB，超出时在完整行边界截断并返回 nextFrom 续读游标。",
+    description: "拉取指定视频或时间区间的字幕，并在顶层返回证据溯源 provenance（subtitleSource / timestampsReliable / tagsStatus / commentsStatus）。未指定区间时超过 24 KiB 自动返回目录与预览；显式传入 from/to 时单次最多内联 48 KiB，超出时在完整行边界截断并返回 nextFrom 续读游标；from>0 续页仅返回最小视频定位键、当前段字幕、游标与 provenance，不再重复静态元信息。",
     parseArgs: (args) => {
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
       return { options, daemonOptions: nonEmptyRecord(options) };
     },
-    formatResult: (result, parsed, delivery) => deliverSubtitlePayload(
-      formatBridgeProvenancePayload(result, { command: "subtitles" }),
-      parsed,
-      delivery
+    formatResult: (result, parsed, delivery) => projectBridgeSubtitleEnvelope(
+      deliverSubtitlePayload(
+        formatBridgeProvenancePayload(result, { command: "subtitles" }),
+        parsed,
+        delivery
+      ),
+      parsed.options
     )
   },
   {
@@ -435,10 +443,13 @@ const BRIDGE_TOOL_CATALOG = [
       }
       return { options, daemonOptions: nonEmptyRecord(options) };
     },
-    formatResult: (result, parsed, delivery) => deliverSubtitlePayload(
-      formatBridgeProvenancePayload(result, { command: "transcribe" }),
-      parsed,
-      delivery
+    formatResult: (result, parsed, delivery) => projectBridgeSubtitleEnvelope(
+      deliverSubtitlePayload(
+        formatBridgeProvenancePayload(result, { command: "transcribe" }),
+        parsed,
+        delivery
+      ),
+      parsed.options
     )
   },
   {
@@ -497,7 +508,7 @@ const BRIDGE_TOOL_CATALOG = [
     paramKeys: ["source", "folder", "keyword", "order", "page", "pageSize", "includeInvalid"],
     annotations: COLLECTIONS_MCP_ANNOTATIONS,
     errorFallback: "获取 B 站片单失败",
-    description: "通过已连接的浏览器扩展只读检索当前登录账号的 B 站「稍后再看」、自建收藏夹与订阅收藏夹/合集（不落盘账号凭据，多浏览器在线时自动优选已登录 B 站的实例并回显账号 mid 与昵称）。支持关键词筛选、排序、分页（每页上限 50）与失效视频过滤；筛出候选 bvid 后可接续 biliscript_fetch / biliscript_subtitles / biliscript_transcribe 无头精读。",
+    description: "通过已连接的浏览器扩展只读检索当前登录账号的 B 站「稍后再看」、自建收藏夹与订阅收藏夹/合集（不落盘账号凭据，多浏览器在线时自动优选已登录 B 站的实例并回显账号 mid 与昵称）。支持关键词筛选、排序、分页（每页上限 50，page>1 续页仅返回增量 items、游标与定位键）与失效视频过滤；筛出候选 bvid 后可接续 biliscript_fetch / biliscript_subtitles / biliscript_transcribe 无头精读。",
     parseArgs: (args) => {
       const options = {};
       if (args.source !== undefined) {
@@ -545,7 +556,8 @@ const BRIDGE_TOOL_CATALOG = [
         if (args.includeInvalid) options.includeInvalid = true;
       }
       return { options, daemonOptions: nonEmptyRecord(options) };
-    }
+    },
+    formatResult: (result, parsed) => projectBridgeCollectionsEnvelope(result, parsed.options)
   },
   {
     name: "biliscript_open",
@@ -669,10 +681,18 @@ export async function executeBridgeTool(
       : transport(command, daemonOptions)
   );
   if (tool.run) {
-    return tool.run(callTransport, parsed, { maxFrames, frameDelivery, out });
+    const runResult = await tool.run(callTransport, parsed, { maxFrames, frameDelivery, out });
+    if (tool.name === "biliscript_frame" && frameDelivery !== "files" && runResult && typeof runResult === "object") {
+      return {
+        ...runResult,
+        metadata: compactBridgePayload(runResult.metadata)
+      };
+    }
+    return compactBridgePayload(runResult);
   }
   const result = await callTransport(tool.command, parsed.daemonOptions);
-  return tool.formatResult ? tool.formatResult(result, parsed, { subtitleDelivery, out }) : result;
+  const formatted = tool.formatResult ? tool.formatResult(result, parsed, { subtitleDelivery, out }) : result;
+  return compactBridgePayload(formatted);
 }
 
 async function buildMcpOfflineErrorText(error, executeDaemon, fallback) {
@@ -706,12 +726,12 @@ export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
           return {
             content: [{
               type: "text",
-              text: JSON.stringify({
+              text: JSON.stringify(compactBridgePayload({
                 ...payload,
                 pairingCode: pair.pairingCode,
                 formattedCode: code.trim(),
                 hint: `请在浏览器扩展「设置 → 本地 Agent 连接」点击「去连接」，输入配对码 ${code.trim()}（2 分钟内有效）。`
-              })
+              }))
             }]
           };
         }

@@ -521,7 +521,7 @@ export function extractFramePayload(
     selectedFrames: selected,
     requestedDetail: detail
   });
-  const metadata = {
+  const metadata = compactBridgePayload({
     ...(result?.site ? { site: result.site } : {}),
     bvid: result?.bvid,
     cid: result?.cid,
@@ -536,7 +536,7 @@ export function extractFramePayload(
       ...(frame.outputResolution ? { outputResolution: frame.outputResolution } : {}),
       ...(frame.qualityWarning ? { qualityWarning: frame.qualityWarning } : {})
     }))
-  };
+  });
   return { metadata, frames: selected };
 }
 
@@ -628,7 +628,7 @@ export function formatUntrustedCommunityContext({
   } else if (status === "empty") {
     body = "当前视频暂无热门评论。";
   } else {
-    body = escapeCommunityContextJson(JSON.stringify(safeComments));
+    body = escapeCommunityContextJson(JSON.stringify(compactBridgePayload(safeComments)));
   }
   return [
     `<${UNTRUSTED_COMMUNITY_CONTEXT_TAG} status="${status}">`,
@@ -665,7 +665,153 @@ const AI_LANGUAGE_LABEL_PATTERN =
   /(?:（\s*B\s*站\s*AI\s*）|（\s*YouTube\s*自动\s*）|[（(]\s*(?:auto[- ]?generated|自动生成|自動生成)\s*[）)]|\bAI\s*字幕)/i;
 
 function isPlainRecord(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+const COMPACT_OMIT = Symbol("compact-omit");
+const BRIDGE_ENVELOPE_CONTROL_KEYS = [
+  "ok",
+  "command",
+  "bridgeOnline",
+  "extensionOnline",
+  "daemonPid"
+];
+const VIDEO_LOCATOR_KEYS = [
+  "site",
+  "bvid",
+  "videoId",
+  "cid",
+  "page",
+  "contentKind",
+  "epId",
+  "seasonId"
+];
+const COLLECTIONS_CONTINUATION_CURSOR_KEYS = [
+  "items",
+  "page",
+  "pageSize",
+  "totalCount",
+  "filteredInvalidCount",
+  "hasMore",
+  "nextPage"
+];
+
+function compactBridgeValue(value) {
+  if (value === undefined || value === null || value === "") {
+    return COMPACT_OMIT;
+  }
+  if (Array.isArray(value)) {
+    const compacted = [];
+    for (const item of value) {
+      const next = compactBridgeValue(item);
+      if (next !== COMPACT_OMIT) {
+        compacted.push(next);
+      }
+    }
+    return compacted.length > 0 ? compacted : COMPACT_OMIT;
+  }
+  if (isPlainRecord(value)) {
+    const compacted = {};
+    let hasKey = false;
+    for (const [key, entry] of Object.entries(value)) {
+      const next = compactBridgeValue(entry);
+      if (next !== COMPACT_OMIT) {
+        compacted[key] = next;
+        hasKey = true;
+      }
+    }
+    return hasKey ? compacted : COMPACT_OMIT;
+  }
+  return value;
+}
+
+export function compactBridgePayload(value) {
+  const compacted = compactBridgeValue(value);
+  if (compacted !== COMPACT_OMIT) {
+    return compacted;
+  }
+  if (Array.isArray(value)) return [];
+  if (isPlainRecord(value)) return {};
+  return undefined;
+}
+
+function pickDefinedKeys(source, keys) {
+  const picked = {};
+  for (const key of keys) {
+    if (Object.hasOwn(source, key) && source[key] !== undefined) {
+      picked[key] = source[key];
+    }
+  }
+  return picked;
+}
+
+export function isSubtitleContinuationRequest(requestOptions = {}) {
+  const from = requestOptions?.from;
+  if (from === undefined || from === null || from === "") return false;
+  const numeric = Number(from);
+  return Number.isFinite(numeric) && numeric > 0;
+}
+
+export function isCollectionsContinuationRequest(result, requestOptions = {}) {
+  const rawPage = requestOptions?.page ?? result?.page;
+  if (rawPage === undefined || rawPage === null || rawPage === "") return false;
+  const numeric = Number(rawPage);
+  return Number.isFinite(numeric) && numeric > 1;
+}
+
+export function projectBridgeSubtitleEnvelope(result, requestOptions = {}) {
+  if (!isPlainRecord(result)) return result;
+
+  if (!isSubtitleContinuationRequest(requestOptions)) {
+    if (Array.isArray(result.pages) && result.pages.length <= 1) {
+      const { pages: _pages, ...rest } = result;
+      return rest;
+    }
+    return result;
+  }
+
+  const projected = {
+    ...pickDefinedKeys(result, BRIDGE_ENVELOPE_CONTROL_KEYS),
+    ...pickDefinedKeys(result, VIDEO_LOCATOR_KEYS)
+  };
+  if (isPlainRecord(result.video)) {
+    const locator = pickDefinedKeys(result.video, VIDEO_LOCATOR_KEYS);
+    if (Object.keys(locator).length > 0) {
+      projected.video = locator;
+    }
+  }
+  if (result.subtitle !== undefined) {
+    projected.subtitle = result.subtitle;
+  }
+  if (result.provenance !== undefined) {
+    projected.provenance = result.provenance;
+  }
+  return projected;
+}
+
+export function projectBridgeCollectionsEnvelope(result, requestOptions = {}) {
+  if (!isPlainRecord(result)) return result;
+  if (!isCollectionsContinuationRequest(result, requestOptions)) {
+    return result;
+  }
+
+  const projected = {
+    ...pickDefinedKeys(result, BRIDGE_ENVELOPE_CONTROL_KEYS),
+    ...pickDefinedKeys(result, ["source", "order", "folderId", "seasonId"])
+  };
+  if (isPlainRecord(result.folderInfo) && result.folderInfo.id !== undefined) {
+    if (result.folderInfo.kind === "collected_season") {
+      if (projected.seasonId === undefined) projected.seasonId = result.folderInfo.id;
+    } else if (projected.folderId === undefined) {
+      projected.folderId = result.folderInfo.id;
+    }
+  }
+  Object.assign(projected, pickDefinedKeys(result, COLLECTIONS_CONTINUATION_CURSOR_KEYS));
+  return projected;
 }
 
 function normalizeLowerText(value) {

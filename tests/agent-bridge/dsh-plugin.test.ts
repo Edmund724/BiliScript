@@ -343,11 +343,29 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
       }
       if (command === "subtitles") {
         return {
-          video: { bvid: "BV1dsh000001", duration: 600 },
+          video: { bvid: "BV1dsh000001", cid: "12345", page: 1, title: "应被续页剥离的标题", description: "应被剥离的简介", duration: 600 },
+          pages: [{ cid: "12345", page: 1, part: "正片", duration: 600 }],
+          chapters: [{ title: "章节一", from: 0, to: 600 }],
           subtitle: {
             source: "native",
             items: [{ from: 10, to: 15, content: "区间字幕片段" }]
           }
+        };
+      }
+      if (command === "collections") {
+        const page = Number(options?.page || 1);
+        return {
+          source: "folder",
+          account: { mid: 101, uname: "DSH用户" },
+          folderInfo: { id: "555", title: "常用收藏夹", kind: "created_folder", mediaCount: 30 },
+          folders: [{ id: "555", title: "常用收藏夹", kind: "created_folder", mediaCount: 30, isPrivate: false }],
+          items: [{ bvid: `BV1dshCol000${page}`, title: `条目${page}`, author: "UP", durationSec: 90, introSnippet: "", sourceLabel: "常用收藏夹", invalid: false }],
+          totalCount: 30,
+          filteredInvalidCount: 0,
+          page,
+          pageSize: 20,
+          hasMore: page === 1,
+          ...(page === 1 ? { nextPage: 2 } : {})
         };
       }
       if (command === "transcribe") {
@@ -404,12 +422,14 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     expect(tabs.tabs[0].bvid).toBe("BV1dsh000001");
 
     const fetched = await registeredTools.get("biliscript_fetch")!.execute({ video: "BV1dsh000001" }, exec) as {
+      chapters?: unknown;
       subtitle: { mode: string; text: string };
       comments: Array<{ content: string }>;
       commentsStatus: string;
       commentsContext: string;
       provenance: Record<string, unknown>;
     };
+    expect(fetched.chapters).toBeUndefined();
     expect(fetched.subtitle.mode).toBe("inline");
     expect(fetched.subtitle.text).toContain("0:01 第一句字幕");
     expect(fetched.comments[0].content).toBe("热评内容");
@@ -424,9 +444,15 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
     });
 
     const sub = await registeredTools.get("biliscript_subtitles")!.execute({ video: "BV1dsh000001", from: 10, to: 20 }, exec) as {
+      video: Record<string, unknown>;
+      pages?: unknown;
+      chapters?: unknown;
       subtitle: { text: string };
       provenance: Record<string, unknown>;
     };
+    expect(sub.video).toEqual({ bvid: "BV1dsh000001", cid: "12345", page: 1 });
+    expect(sub.pages).toBeUndefined();
+    expect(sub.chapters).toBeUndefined();
     expect(sub.subtitle.text).toContain("0:10 区间字幕片段");
     expect(sub.provenance).toEqual({
       subtitleSource: "native_cc",
@@ -434,6 +460,21 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
       tagsStatus: "empty",
       commentsStatus: "disabled"
     });
+
+    const colPage2 = await registeredTools.get("biliscript_collections")!.execute({ source: "folder", folder: "555", page: 2 }, exec) as Record<string, unknown>;
+    expect(colPage2).toMatchObject({
+      source: "folder",
+      folderId: "555",
+      page: 2,
+      pageSize: 20,
+      totalCount: 30,
+      filteredInvalidCount: 0,
+      hasMore: false
+    });
+    expect(colPage2.folders).toBeUndefined();
+    expect(colPage2.folderInfo).toBeUndefined();
+    expect(colPage2.account).toBeUndefined();
+    expect((colPage2.items as Array<Record<string, unknown>>)[0].introSnippet).toBeUndefined();
 
     const transcribed = await registeredTools.get("biliscript_transcribe")!.execute({ video: "BV1dsh000001", force: true }, exec) as {
       subtitle: { text: string };

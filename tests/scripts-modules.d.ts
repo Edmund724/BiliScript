@@ -355,6 +355,27 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
     result: Record<string, unknown>,
     options?: { command?: string }
   ): Record<string, unknown>;
+
+  export function compactBridgePayload<T>(value: T): T;
+
+  export function isSubtitleContinuationRequest(
+    requestOptions?: Record<string, unknown>
+  ): boolean;
+
+  export function isCollectionsContinuationRequest(
+    result: Record<string, unknown> | undefined,
+    requestOptions?: Record<string, unknown>
+  ): boolean;
+
+  export function projectBridgeSubtitleEnvelope(
+    result: Record<string, unknown>,
+    requestOptions?: Record<string, unknown>
+  ): Record<string, unknown>;
+
+  export function projectBridgeCollectionsEnvelope(
+    result: Record<string, unknown>,
+    requestOptions?: Record<string, unknown>
+  ): Record<string, unknown>;
 }
 
 declare module "*/scripts/models-dev-upstream-providers.mjs" {

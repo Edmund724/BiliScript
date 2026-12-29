@@ -12,6 +12,7 @@ import {
   MAX_CLI_FRAMES,
   MAX_MCP_FRAMES
 } from "../../../agent-bridge/constants.mjs";
+import { compactBridgePayload } from "../../../agent-bridge/formatting.mjs";
 import { buildDshToolSpecs, executeBridgeTool } from "../../../agent-bridge/tool-schema.mjs";
 import {
   normalizePluginConfig,
@@ -224,7 +225,7 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
     const tokenSource = getTokenSource();
     const tokenFilePath = resolveDefaultAgentTokenPath(config.agentTokenPath || undefined);
     const pairing = !result.extensionOnline ? await tryOpenPairing() : null;
-    return {
+    return compactBridgePayload({
       ...result,
       port: config.port,
       bridgeMode: diagnostics.mode,
@@ -233,7 +234,7 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
       ...(diagnostics.lastHandshakeFailure ? { lastHandshakeFailure: diagnostics.lastHandshakeFailure.reason } : {}),
       ...(pairing?.pairingCode ? { pairingCode: pairing.pairingCode, pairingExpiresAt: pairing.expiresAt } : {}),
       ...(!result.extensionOnline ? { hint: buildPairingHint(config, diagnostics, pairing) } : {})
-    };
+    });
   };
 
   const executeFrame = async (rawArgs, exec) => {
@@ -257,7 +258,7 @@ export function createPluginTools(ctx, config, bridge, getKnownSecrets, getToken
     } catch (error) {
       imageNotice = redactSecretText(error?.message || "无法挂载原生图片附件", getKnownSecrets());
     }
-    const value = imageNotice ? { ...metadata, imageUnavailableReason: imageNotice } : metadata;
+    const value = compactBridgePayload(imageNotice ? { ...metadata, imageUnavailableReason: imageNotice } : metadata);
     if (projected && exec) {
       frameProjections.set(exec, projected);
     }

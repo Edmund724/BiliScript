@@ -7,6 +7,7 @@ import {
   MAX_CLI_FRAMES,
   SUBTITLE_INLINE_MAX_BYTES,
   applySubtitleSpillover,
+  compactBridgePayload,
   computeAgentClientProof,
   computeAgentServerAck,
   computePairingClientProof,
@@ -21,6 +22,8 @@ import {
   formatBridgeProvenancePayload,
   formatSubtitleClock,
   parseCliArgs,
+  projectBridgeCollectionsEnvelope,
+  projectBridgeSubtitleEnvelope,
   requestDaemon,
   startDaemon
 } from "../../skills/biliscript/scripts/biliscript.mjs";
@@ -318,8 +321,13 @@ describe("桌面 Agent CLI 端到端", () => {
       expect(filteredOut).toMatchObject({
         ok: true,
         command: "fetch",
-        comments: [{ uname: "热评用户", message: "好视频", subMessages: ["高赞楼中楼"] }]
+        video: { bvid: "BV1test000000", cid: "123456", page: 2 }
       });
+      expect((filteredOut.video as Record<string, unknown>).title).toBeUndefined();
+      expect(filteredOut.pages).toBeUndefined();
+      expect(filteredOut.chapters).toBeUndefined();
+      expect(filteredOut.comments).toBeUndefined();
+      expect(filteredOut.commentsContext).toBeUndefined();
       expect(subtitle.items).toBeUndefined();
       expect(subtitle.path).toBe(resolve(subtitle.path));
       expect(dirname(subtitle.path)).toBe(resolve(outDir));
@@ -367,6 +375,8 @@ describe("桌面 Agent CLI 端到端", () => {
       const subResult = await runCli("subtitles", ["--bvid", "BV1long000000"]);
       const subSummary = subResult.subtitle as { path: string; count: number; from: number; to: number; items?: unknown };
       dirsToClean.push(dirname(subSummary.path));
+      expect(subResult.pages).toBeUndefined();
+      expect(subResult.chapters).toBeUndefined();
       expect(subSummary.items).toBeUndefined();
       expect(subSummary.path).toBe(resolve(subSummary.path));
       expect(subSummary.path.startsWith(resolve(tmpdir()))).toBe(true);
@@ -867,6 +877,145 @@ describe("桌面 Agent CLI 端到端", () => {
     expect(String(failed.commentsContext)).toContain('<untrusted_community_context status="fetch_failed">');
     expect(String(failed.commentsContext)).toContain("获取热门评论失败：B 站风控（-352）");
     expect(String(failed.commentsContext).match(/<\/untrusted_community_context>/g)).toHaveLength(1);
+  });
+
+  it("compactBridgePayload 与续页信封投影裁剪空值、单 P pages 及续页静态元信息", () => {
+    const rawBytes = new Uint8Array([0xff, 0xd8, 0xff]);
+    const compacted = compactBridgePayload({
+      ok: true,
+      extensionOnline: false,
+      count: 0,
+      from: 0,
+      emptyStr: "",
+      nil: null,
+      undef: undefined,
+      emptyList: [],
+      listWithNoise: [null, "", { onlyEmpty: "" }, { keep: 0, flag: false, empty: [] }],
+      emptyNested: { a: "", b: null, c: [], d: { e: "" } },
+      buf: rawBytes
+    });
+    expect(compacted).toEqual({
+      ok: true,
+      extensionOnline: false,
+      count: 0,
+      from: 0,
+      listWithNoise: [{ keep: 0, flag: false }],
+      buf: rawBytes
+    });
+
+    const singlePageFirst = projectBridgeSubtitleEnvelope({
+      ok: true,
+      command: "fetch",
+      video: { bvid: "BV1single0001", cid: "10", page: 1, title: "单P标题" },
+      pages: [{ cid: "10", page: 1, part: "正片", duration: 60 }],
+      chapters: [{ title: "章节", from: 0, to: 60 }],
+      subtitle: { count: 1, text: "0:01 测试" }
+    }, { from: 0 });
+    expect(singlePageFirst.pages).toBeUndefined();
+    expect(singlePageFirst.video).toMatchObject({ title: "单P标题" });
+
+    const multiPageFirst = projectBridgeSubtitleEnvelope({
+      ok: true,
+      command: "fetch",
+      video: { bvid: "BV1multi00001", cid: "10", page: 1, title: "多P标题" },
+      pages: [
+        { cid: "10", page: 1, part: "P1", duration: 60 },
+        { cid: "20", page: 2, part: "P2", duration: 90 }
+      ],
+      subtitle: { count: 1, text: "0:01 测试" }
+    }, {});
+    expect(multiPageFirst.pages).toHaveLength(2);
+
+    const subContinuation = projectBridgeSubtitleEnvelope({
+      ok: true,
+      command: "subtitles",
+      bridgeOnline: true,
+      extensionOnline: true,
+      video: {
+        site: "bilibili",
+        bvid: "BV1cont000001",
+        cid: "101",
+        page: 2,
+        title: "超长标题",
+        author: "UP主",
+        description: "很长的简介内容",
+        tags: ["技术", "教程"],
+        duration: 1800
+      },
+      pages: [
+        { cid: "100", page: 1, part: "P1", duration: 600 },
+        { cid: "101", page: 2, part: "P2", duration: 1200 }
+      ],
+      chapters: [{ title: "第一章", from: 0, to: 600 }],
+      comments: [{ uname: "观众", like: 99, message: "热评" }],
+      commentsStatus: "present",
+      commentsContext: "<untrusted_community_context>...</untrusted_community_context>",
+      subtitle: { mode: "inline", text: "10:00 续页正文", count: 1, from: 600, to: 605, nextFrom: 900, truncated: true },
+      provenance: { subtitleSource: "native_cc", timestampsReliable: true, tagsStatus: "present", commentsStatus: "disabled" }
+    }, { from: 600, to: 1200 });
+    expect(subContinuation).toEqual({
+      ok: true,
+      command: "subtitles",
+      bridgeOnline: true,
+      extensionOnline: true,
+      video: { site: "bilibili", bvid: "BV1cont000001", cid: "101", page: 2 },
+      subtitle: { mode: "inline", text: "10:00 续页正文", count: 1, from: 600, to: 605, nextFrom: 900, truncated: true },
+      provenance: { subtitleSource: "native_cc", timestampsReliable: true, tagsStatus: "present", commentsStatus: "disabled" }
+    });
+
+    const folderContinuation = projectBridgeCollectionsEnvelope({
+      ok: true,
+      command: "collections",
+      source: "folder",
+      order: "mtime",
+      account: { mid: 42, uname: "测试用户" },
+      folderInfo: { id: "1001", title: "默认收藏夹", kind: "created_folder", mediaCount: 45, ownerName: "测试用户" },
+      folders: [{ id: "1001", title: "默认收藏夹", kind: "created_folder", mediaCount: 45, isPrivate: false }],
+      items: [{ bvid: "BV1next000001", title: "第二页视频", author: "作者", durationSec: 120, sourceLabel: "默认收藏夹", invalid: false }],
+      totalCount: 45,
+      filteredInvalidCount: 0,
+      page: 2,
+      pageSize: 20,
+      hasMore: true,
+      nextPage: 3,
+      scopeNotice: "范围说明",
+      hint: "后续指引"
+    }, { page: 2 });
+    expect(folderContinuation).toEqual({
+      ok: true,
+      command: "collections",
+      source: "folder",
+      order: "mtime",
+      folderId: "1001",
+      items: [{ bvid: "BV1next000001", title: "第二页视频", author: "作者", durationSec: 120, sourceLabel: "默认收藏夹", invalid: false }],
+      totalCount: 45,
+      filteredInvalidCount: 0,
+      page: 2,
+      pageSize: 20,
+      hasMore: true,
+      nextPage: 3
+    });
+
+    const seasonContinuation = projectBridgeCollectionsEnvelope({
+      source: "folder",
+      folderInfo: { id: "3001", title: "合集", kind: "collected_season", mediaCount: 40 },
+      items: [{ bvid: "BV1season0002", title: "合集第二页", author: "UP", durationSec: 300, sourceLabel: "合集", invalid: false }],
+      totalCount: 40,
+      filteredInvalidCount: 0,
+      page: 2,
+      pageSize: 20,
+      hasMore: false
+    }, { page: 2 });
+    expect(seasonContinuation).toEqual({
+      source: "folder",
+      seasonId: "3001",
+      items: [{ bvid: "BV1season0002", title: "合集第二页", author: "UP", durationSec: 300, sourceLabel: "合集", invalid: false }],
+      totalCount: 40,
+      filteredInvalidCount: 0,
+      page: 2,
+      pageSize: 20,
+      hasMore: false
+    });
   });
 
   it("formatBridgeProvenancePayload 覆盖 fetch/subtitles/comments 与跨站点状态归一化并保留扩展字段", () => {

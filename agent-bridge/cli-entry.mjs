@@ -67,6 +67,7 @@ import {
 } from "./mcp-hub.mjs";
 import {
   applySubtitleSpillover,
+  compactBridgePayload,
   expandFrameTargets,
   formatBridgeCommentsPayload,
   formatBridgeProvenancePayload,
@@ -74,9 +75,13 @@ import {
   formatMcpSubtitlePayload,
   formatSubtitleClock,
   formatUntrustedCommunityContext,
+  isCollectionsContinuationRequest,
+  isSubtitleContinuationRequest,
   normalizeBridgeFrameProvenance,
   normalizeBridgeProvenance,
   parseTimestampSeconds,
+  projectBridgeCollectionsEnvelope,
+  projectBridgeSubtitleEnvelope,
   writeFrameFiles
 } from "./formatting.mjs";
 import {
@@ -152,6 +157,11 @@ export {
   normalizeBridgeProvenance,
   formatMcpSubtitlePayload,
   formatMcpFrameContent,
+  compactBridgePayload,
+  isSubtitleContinuationRequest,
+  isCollectionsContinuationRequest,
+  projectBridgeSubtitleEnvelope,
+  projectBridgeCollectionsEnvelope,
   MCP_TOOLS,
   buildDshToolSpecs,
   executeMcpToolCall,
@@ -560,7 +570,7 @@ async function main() {
   const transport = (command, options) => runCommand(command, options, runOpts);
   try {
     const output = parsed.command === "pair"
-      ? await transport("pair", parsed.options)
+      ? compactBridgePayload(await transport("pair", parsed.options))
       : await executeBridgeTool(parsed.toolName, parsed.rawArgs, transport, {
           maxFrames: MAX_CLI_FRAMES,
           surfaceLabel: "CLI",

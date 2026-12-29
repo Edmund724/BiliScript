@@ -601,6 +601,8 @@ describe("MCP stdio 协议栈端到端", () => {
       arguments: { video: "BV1short00000" }
     });
     const shortData = parseToolText(shortResp);
+    expect(shortData.pages).toBeUndefined();
+    expect(shortData.chapters).toBeUndefined();
     expect(shortData.comments).toEqual([{ uname: "观众", like: 88, message: "很清晰" }]);
     expect(shortData.commentsStatus).toBe("present");
     expect(shortData.provenance).toEqual({
@@ -687,12 +689,17 @@ describe("MCP stdio 协议栈端到端", () => {
       name: "biliscript_subtitles",
       arguments: { video: "BV1nobuckets0", from: page1.nextFrom, to: 1800 }
     });
-    const page2 = parseToolText(page2Resp).subtitle as {
+    const page2Parsed = parseToolText(page2Resp);
+    const page2 = page2Parsed.subtitle as {
       mode: string;
       text: string;
       count: number;
       truncated?: boolean;
     };
+    expect(page2Parsed.video).toEqual({ bvid: "BV1nobuckets0", cid: "101", page: 1 });
+    expect(page2Parsed.pages).toBeUndefined();
+    expect(page2Parsed.chapters).toBeUndefined();
+    expect(page2Parsed.comments).toBeUndefined();
     expect(page2.mode).toBe("inline");
     expect(page2.truncated).toBeUndefined();
     expect(page1.count + page2.count).toBe(longItems.length);
@@ -753,6 +760,206 @@ describe("MCP stdio 协议栈端到端", () => {
       command: "transcribe",
       options: { bvid: "BV1asr000000", force: true }
     });
+  });
+
+  it("续页极简信封、单 P 省略 pages 与空字段裁剪显著降低 MCP 响应体积", async () => {
+    receivedRequests.length = 0;
+    const longDesc = "详细介绍内容".repeat(120);
+    const manyChapters = Array.from({ length: 8 }, (_, index) => ({
+      title: `第${index + 1}章 主题展开与案例剖析`,
+      from: index * 120,
+      to: (index + 1) * 120,
+      source: "player-view-points"
+    }));
+    const manyFolders = Array.from({ length: 12 }, (_, index) => ({
+      id: String(1000 + index),
+      title: `收藏夹目录 ${index + 1} 深度学习与系统工程资料`,
+      kind: "created_folder",
+      mediaCount: 30 + index,
+      isPrivate: false,
+      ownerName: "测试用户"
+    }));
+    const hotComments = Array.from({ length: 6 }, (_, index) => ({
+      uname: `观众${index + 1}`,
+      like: 500 - index * 20,
+      message: `这是一条很长的热门评论用于测试续页剥离体积收益 ${index + 1}`.repeat(4),
+      subMessages: []
+    }));
+
+    extension.onMessage = (message: { type?: string; id?: string; command?: string; options?: Record<string, unknown> }) => {
+      if (message.type !== "request" || !message.id) return;
+      receivedRequests.push({
+        command: message.command || "",
+        ...(message.options !== undefined ? { options: message.options } : {})
+      });
+      if (message.command === "fetch" || message.command === "subtitles" || message.command === "transcribe") {
+        const bvid = String(message.options?.bvid || "BV1compact001");
+        const isMulti = bvid === "BV1multi00001";
+        extension.sendJSON({
+          type: "response",
+          id: message.id,
+          ok: true,
+          result: {
+            video: {
+              site: "bilibili",
+              bvid,
+              cid: "202",
+              title: "完整标题测试视频",
+              author: "UP主名字",
+              description: isMulti ? "" : longDesc,
+              uploadDate: "",
+              duration: 960,
+              page: 1,
+              pageCount: isMulti ? 2 : 1,
+              tags: isMulti ? [] : ["架构", "性能", "编译"],
+              tagsStatus: isMulti ? "empty" : "present"
+            },
+            pages: isMulti
+              ? [
+                  { cid: "202", page: 1, part: "P1", duration: 480 },
+                  { cid: "203", page: 2, part: "P2", duration: 480 }
+                ]
+              : [{ cid: "202", page: 1, part: "正片", duration: 960 }],
+            chapters: isMulti ? [] : manyChapters,
+            subtitle: {
+              source: message.command === "transcribe" ? "asr" : "player-wbi-v2",
+              trackId: message.command === "transcribe" ? "asr" : "tr-compact",
+              language: "中文",
+              items: [{ from: 240, to: 248, content: "续页增量字幕内容" }]
+            },
+            ...(message.command === "fetch"
+              ? { comments: hotComments, commentsStatus: "present" }
+              : {})
+          }
+        });
+        return;
+      }
+      if (message.command === "collections") {
+        const page = Number(message.options?.page || 1);
+        extension.sendJSON({
+          type: "response",
+          id: message.id,
+          ok: true,
+          result: {
+            source: "folder",
+            order: "mtime",
+            account: { mid: 77777, uname: "测试收藏者" },
+            folderInfo: {
+              id: "1001",
+              title: "技术资料收藏夹",
+              kind: "created_folder",
+              mediaCount: 45,
+              ownerName: "测试收藏者"
+            },
+            folders: manyFolders,
+            items: [
+              {
+                bvid: `BV1colPage${page}00`,
+                title: `第 ${page} 页视频`,
+                author: "某UP",
+                durationSec: 360,
+                progressSec: 0,
+                introSnippet: "",
+                sourceLabel: "技术资料收藏夹",
+                invalid: false
+              }
+            ],
+            totalCount: 45,
+            filteredInvalidCount: 0,
+            page,
+            pageSize: 20,
+            hasMore: page === 1,
+            ...(page === 1 ? { nextPage: 2 } : {}),
+            scopeNotice: "单目录分页查询",
+            hint: "可接续 biliscript_fetch 无头精读。"
+          }
+        });
+      }
+    };
+
+    const singleFirstResp = await client.request("tools/call", {
+      name: "biliscript_fetch",
+      arguments: { video: "BV1single0001" }
+    });
+    const singleFirstRaw = ((singleFirstResp.result?.content as Array<{ text?: string }>)?.[0]?.text || "");
+    expect(singleFirstRaw).not.toContain("\n  ");
+    const singleFirst = JSON.parse(singleFirstRaw) as Record<string, unknown>;
+    expect(singleFirst.pages).toBeUndefined();
+    expect(singleFirst.chapters).toHaveLength(8);
+    expect(singleFirst.comments).toHaveLength(6);
+    expect((singleFirst.comments as Array<Record<string, unknown>>)[0].subMessages).toBeUndefined();
+    expect((singleFirst.video as Record<string, unknown>).uploadDate).toBeUndefined();
+
+    const multiFirstResp = await client.request("tools/call", {
+      name: "biliscript_fetch",
+      arguments: { video: "BV1multi00001" }
+    });
+    const multiFirst = parseToolText(multiFirstResp);
+    expect(multiFirst.pages).toHaveLength(2);
+    expect(multiFirst.chapters).toBeUndefined();
+    expect((multiFirst.video as Record<string, unknown>).description).toBeUndefined();
+    expect((multiFirst.video as Record<string, unknown>).tags).toBeUndefined();
+
+    const fetchContResp = await client.request("tools/call", {
+      name: "biliscript_fetch",
+      arguments: { video: "BV1single0001", from: 240, to: 360 }
+    });
+    const fetchContRaw = ((fetchContResp.result?.content as Array<{ text?: string }>)?.[0]?.text || "");
+    const fetchCont = JSON.parse(fetchContRaw) as Record<string, unknown>;
+    expect(fetchCont.video).toEqual({ site: "bilibili", bvid: "BV1single0001", cid: "202", page: 1 });
+    expect(fetchCont.pages).toBeUndefined();
+    expect(fetchCont.chapters).toBeUndefined();
+    expect(fetchCont.comments).toBeUndefined();
+    expect(fetchCont.commentsContext).toBeUndefined();
+    expect(utf8Bytes(fetchContRaw)).toBeLessThan(utf8Bytes(singleFirstRaw) * 0.25);
+
+    const transcribeContResp = await client.request("tools/call", {
+      name: "biliscript_transcribe",
+      arguments: { video: "BV1single0001", from: 240, to: 360 }
+    });
+    const transcribeCont = parseToolText(transcribeContResp);
+    expect(transcribeCont.video).toEqual({ site: "bilibili", bvid: "BV1single0001", cid: "202", page: 1 });
+    expect(transcribeCont.pages).toBeUndefined();
+    expect(transcribeCont.chapters).toBeUndefined();
+    expect(transcribeCont.provenance).toMatchObject({ subtitleSource: "offscreen_asr" });
+
+    const colPage1Resp = await client.request("tools/call", {
+      name: "biliscript_collections",
+      arguments: { source: "folder", folder: "1001", page: 1 }
+    });
+    const colPage1Raw = ((colPage1Resp.result?.content as Array<{ text?: string }>)?.[0]?.text || "");
+    const colPage1 = JSON.parse(colPage1Raw) as Record<string, unknown>;
+    expect(colPage1.folders).toHaveLength(12);
+    expect(colPage1.folderInfo).toMatchObject({ id: "1001", title: "技术资料收藏夹" });
+    expect(colPage1.account).toEqual({ mid: 77777, uname: "测试收藏者" });
+    expect((colPage1.items as Array<Record<string, unknown>>)[0].introSnippet).toBeUndefined();
+    expect((colPage1.items as Array<Record<string, unknown>>)[0].progressSec).toBe(0);
+    expect((colPage1.items as Array<Record<string, unknown>>)[0].invalid).toBe(false);
+
+    const colPage2Resp = await client.request("tools/call", {
+      name: "biliscript_collections",
+      arguments: { source: "folder", folder: "1001", page: 2 }
+    });
+    const colPage2Raw = ((colPage2Resp.result?.content as Array<{ text?: string }>)?.[0]?.text || "");
+    const colPage2 = JSON.parse(colPage2Raw) as Record<string, unknown>;
+    expect(colPage2).toMatchObject({
+      ok: true,
+      command: "collections",
+      source: "folder",
+      order: "mtime",
+      folderId: "1001",
+      page: 2,
+      pageSize: 20,
+      totalCount: 45,
+      filteredInvalidCount: 0,
+      hasMore: false
+    });
+    expect(colPage2.folders).toBeUndefined();
+    expect(colPage2.folderInfo).toBeUndefined();
+    expect(colPage2.account).toBeUndefined();
+    expect(colPage2.scopeNotice).toBeUndefined();
+    expect(colPage2.hint).toBeUndefined();
+    expect(utf8Bytes(colPage2Raw)).toBeLessThan(utf8Bytes(colPage1Raw) * 0.4);
   });
 
   it("biliscript_frame 返回原生 ImageContent：支持 times 多点、time 单帧、spanSeconds 展开与旧扩展三帧兜底", async () => {
