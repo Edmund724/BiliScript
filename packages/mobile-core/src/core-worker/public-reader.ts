@@ -4,6 +4,7 @@ import { createHistory } from "./history";
 import { diagnostic, taskFailure } from "./diagnostics";
 import type { AiContext } from "@biliscript/core/ai/types";
 import { buildBiliJsonRequest, type JsonTransport } from "@biliscript/core/bilibili/gateway-core";
+import { fetchBiliOfficialSummary, type BiliOfficialSummary } from "@biliscript/core/bilibili/official-summary";
 import { buildUrlFromBiliTarget, parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
   fetchBiliTargetUnit,
@@ -43,6 +44,7 @@ import { DEFAULT_SETTINGS } from "@biliscript/core/settings/defaults";
 
 interface ActiveClip extends NativeSubtitleSource {
   tracks: SubtitleTrack[] | null;
+  officialSummary?: Promise<BiliOfficialSummary | null>;
 }
 
 async function resolveInput(http: AndroidHttpPort, input: string) {
@@ -345,6 +347,19 @@ export function createPublicReader(
     return snapshot;
   }
 
+  async function loadOfficialSummary(clipKey: string) {
+    const source = active;
+    if (!source || source.clipKey !== clipKey) return null;
+    const { unit, transport } = source;
+    if (unit.contentKind !== "ugc" || unit.isPreview || unit.meta.upowerBlocked) return null;
+    source.officialSummary ??= fetchBiliOfficialSummary(transport, {
+      bvid: unit.realBvid, cid: unit.cid, duration: unit.duration,
+      ...(unit.meta.authorMid ? { authorMid: unit.meta.authorMid } : {})
+    }, { timeoutMs: 2500, ...(signWbiUrl ? { signWbiUrl } : {}) });
+    const summary = await source.officialSummary;
+    return active === source ? summary : null;
+  }
+
   async function loadSubtitleTrack(clipKey: string, trackId?: string): Promise<ReaderSubtitles> {
     if (active?.clipKey !== clipKey) throw new Error("当前视频已切换，请重新打开视频。");
     if (trackId === ASR_SUBTITLE_TRACK_ID || (trackId === undefined && !active.tracks?.length)) {
@@ -382,5 +397,8 @@ export function createPublicReader(
     return { ...source, timestampsReliable: hasReliableSubtitleTimestamps(body) };
   }
 
-  return { history, open, prepareOpen, finishOpen, readForShare, loadSubtitles, prepareTranslation, finishTranslation: translations.finish };
+  return {
+    history, open, prepareOpen, finishOpen, readForShare, loadSubtitles, loadOfficialSummary,
+    prepareTranslation, finishTranslation: translations.finish
+  };
 }

@@ -376,6 +376,16 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
           })
         };
       }
+      if (parsed.pathname === "/x/v2/reply/reply") {
+        return { body: JSON.stringify({ code: 0, data: { replies: [
+          { rpid: 3, mid: 888, like: 11, ctime: 1735603200, content: { message: "使用新版依赖" } }
+        ] } }) };
+      }
+      if (parsed.pathname === "/x/v2/reply/main" && parsed.searchParams.get("mode") === "2") {
+        return { body: JSON.stringify({ code: 0, data: { replies: [
+          { rpid: 2, mid: 888, ctime: 1735689600, content: { message: "旧版接口已停用" } }
+        ] } }) };
+      }
       if (parsed.pathname === "/x/v2/reply/main") {
         return {
           body: JSON.stringify({
@@ -428,6 +438,8 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
 
     const commentsOutcome = await runTool(GET_BILI_HOT_COMMENTS_TOOL_NAME, { video: "BV17x411w7KC" });
     expect(commentsOutcome.content).toContain("示例仓库已更新");
+    expect(commentsOutcome.content).toContain("使用新版依赖");
+    expect(commentsOutcome.content).toContain("旧版接口已停用");
     expect(commentsOutcome.content).toContain("untrusted_community_context");
 
     const danmaku = await runTool(GET_BILI_DANMAKU_SUMMARY_TOOL_NAME, { video: "BV17x411w7KC" });
@@ -443,7 +455,7 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
       { toolName: GET_BILI_SUBTITLES_TOOL_NAME, status: "searching" },
       { toolName: GET_BILI_SUBTITLES_TOOL_NAME, status: "done", resultCount: 0 },
       { toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME, status: "searching" },
-      { toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME, status: "done", resultCount: 1 },
+      { toolName: GET_BILI_HOT_COMMENTS_TOOL_NAME, status: "done", resultCount: 2 },
       { toolName: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME, status: "searching" },
       { toolName: GET_BILI_DANMAKU_SUMMARY_TOOL_NAME, status: "failed" }
     ]);

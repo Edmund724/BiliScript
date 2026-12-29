@@ -10,13 +10,14 @@ import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.reader.DanmakuOriginals
 import kotlinx.serialization.json.JsonObject
 import com.biliscript.mobile.reader.ActiveTaskItem
+import com.biliscript.mobile.reader.OfficialSummary
 import com.biliscript.mobile.reader.OverviewChapter
 import com.biliscript.mobile.reader.OverviewPanel
 import com.biliscript.mobile.theme.BiliScriptSpacing
 
 @Composable
 internal fun ChatState.ChatOverview(
-    duration: Double, sourceChapters: List<OverviewChapter>, onModels: (() -> Unit)?,
+    duration: Double, sourceChapters: List<OverviewChapter>, officialSummary: OfficialSummary?, onModels: (() -> Unit)?,
     jumpToTime: (Double) -> Unit, overviewRequest: Long, jumpToChapter: ((OverviewChapter) -> Unit)?
 ) {
     val current = overview
@@ -44,6 +45,7 @@ internal fun ChatState.ChatOverview(
             onJumpToBilibili = jumpToTime,
             onJumpToChapter = jumpToChapter,
             sourceChapters = sourceChapters,
+            officialSummary = officialSummary,
             aiProviderConfigured = reader.configured || onModels == null,
             onOpenAiSettings = { onModels?.invoke() },
             videoDurationSec = duration,

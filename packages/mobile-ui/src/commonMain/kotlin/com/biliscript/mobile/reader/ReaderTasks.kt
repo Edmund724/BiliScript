@@ -33,8 +33,12 @@ internal data class OverviewChapter(
     val title: String,
     val timeSec: Double,
     val summary: String = "",
-    val toSec: Double? = null
+    val toSec: Double? = null,
+    val source: String? = null
 )
+
+@Immutable
+internal data class OfficialSummary(val summary: String, val chapters: List<OverviewChapter>)
 
 internal interface OverviewContent {
     val summary: String
