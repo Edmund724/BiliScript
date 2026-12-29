@@ -175,17 +175,41 @@ describe("SW 半边：action onClicked → 同一 reader-enter 事务", () => {
     }
   });
 
-  it("内容脚本注入恢复失败：重试耗尽后在扩展图标上留下可见失败反馈", async () => {
+  it("内容脚本注入恢复失败：在扩展图标上透传具体原因，区分权限缺失与无详情重试耗尽", async () => {
     vi.useFakeTimers();
     try {
-      vi.mocked(sendMessageToTab).mockRejectedValue(new Error("Could not establish connection. Receiving end does not exist."));
-      vi.mocked(chrome.scripting.executeScript).mockRejectedValue(new Error("Cannot inject"));
+      vi.mocked(chrome.action.setBadgeText).mockClear();
+      vi.mocked(chrome.action.setTitle).mockClear();
+      vi.mocked(sendMessageToTab).mockRejectedValue(
+        new Error("Could not establish connection. Receiving end does not exist.")
+      );
+      vi.mocked(chrome.scripting.executeScript).mockRejectedValue(
+        new Error('Cannot access contents of url "https://www.bilibili.com/video/BV1abc000000/"')
+      );
 
       onClickedListener({ id: 7, url: VIDEO_URL });
       await vi.advanceTimersByTimeAsync(60_000);
 
       expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ tabId: 7, text: "!" });
-      expect(chrome.action.setTitle).toHaveBeenCalledWith({
+      expect(chrome.action.setTitle).toHaveBeenLastCalledWith({
+        tabId: 7,
+        title: "BiliScript｜文摘面板打开失败：缺少当前网站访问权限，请在浏览器扩展管理页开启网站访问权限后重试"
+      });
+
+      vi.mocked(chrome.scripting.executeScript).mockRejectedValue(new Error("Cannot inject"));
+      onClickedListener({ id: 7, url: VIDEO_URL });
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(chrome.action.setTitle).toHaveBeenLastCalledWith({
+        tabId: 7,
+        title: "BiliScript｜文摘面板打开失败：Cannot inject"
+      });
+
+      vi.mocked(sendMessageToTab).mockResolvedValue({ ok: false });
+      onClickedListener({ id: 7, url: VIDEO_URL });
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(chrome.action.setTitle).toHaveBeenLastCalledWith({
         tabId: 7,
         title: "BiliScript｜文摘面板打开失败，请刷新浏览器网页重试"
       });
@@ -372,9 +396,11 @@ describe("工具栏载荷与页内 文摘按钮的进入事务等价", () => {
     expect(options.prompt).toBeUndefined();
   });
 
-  it("enterReaderMode 失败：页内按钮自身显示失败，不只写隐藏阅读状态行", async () => {
+  it("enterReaderMode 失败：页内按钮自身显示具体错误或权限引导，不只写隐藏阅读状态行", async () => {
     document.body.innerHTML = `${makeToolbarHtml()}<video src="blob:test"></video>`;
-    shellMocks.enterReaderShell.mockRejectedValueOnce(new Error("enter failed"));
+    shellMocks.enterReaderShell
+      .mockRejectedValueOnce(new Error("enter failed"))
+      .mockRejectedValueOnce(new Error("Missing host permission for tab"));
     const handler = await import("../../apps/extension/src/entry/message-handler.js");
     handler.bindRuntimeEvents();
     await loadPageButton();
@@ -385,5 +411,13 @@ describe("工具栏载荷与页内 文摘按钮的进入事务等价", () => {
     await vi.waitFor(() => expect(button.textContent).toBe("文摘打开失败"));
     expect(button.title).toBe("文摘面板打开失败：enter failed");
     expect(document.getElementById("biliscript-reading-status")).toBeNull();
+
+    button.click();
+
+    await vi.waitFor(() =>
+      expect(button.title).toBe(
+        "文摘面板打开失败：缺少当前网站访问权限，请在浏览器扩展管理页开启网站访问权限后重试"
+      )
+    );
   });
 });

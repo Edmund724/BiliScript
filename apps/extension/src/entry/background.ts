@@ -1,5 +1,6 @@
 import { createBrowserTasks } from "../browser/background.js";
 import { VIDEO_TAGS_TIMEOUT_MS } from "@biliscript/core/bilibili/gateway-core";
+import { formatReaderOpenFailureMessage } from "@biliscript/core/shared/content-error-sentinels";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { EXTENSION_AI_PRESETS } from "../core/ai-presets.js";
@@ -183,12 +184,12 @@ const {
     clearUnsupportedPageFeedback,
     applyUnsupportedPageFeedback,
     showUnsupportedPageToast,
-    showTriggerFailureBadge: async (tabId: number) => {
+    showTriggerFailureBadge: async (tabId: number, error?: unknown) => {
       await Promise.allSettled([
         chrome.action.setBadgeText({ tabId, text: "!" }),
         chrome.action.setTitle({
           tabId,
-          title: "BiliScript｜文摘面板打开失败，请刷新浏览器网页重试"
+          title: `BiliScript｜${formatReaderOpenFailureMessage(error)}`
         })
       ]);
     },

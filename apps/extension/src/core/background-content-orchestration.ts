@@ -8,7 +8,8 @@ import { normalizePlayerAiQuickPrompt } from "@biliscript/core/settings/validato
 import {
   DUPLICATE_CLASSIC_INJECTION_SENTINEL,
   RECEIVING_END_MISSING_SENTINEL,
-  YOUTUBE_BROADCAST_RESTRICTED_MESSAGE
+  YOUTUBE_BROADCAST_RESTRICTED_MESSAGE,
+  isTabHostPermissionError
 } from "@biliscript/core/shared/content-error-sentinels";
 import type { ContentScriptMessage } from "../shared/messaging-protocol.js";
 
@@ -68,25 +69,18 @@ export function isBenignTabUnavailableError(error: unknown): boolean {
 }
 
 export function isTerminalTabError(error: unknown): boolean {
-  if (isBenignTabUnavailableError(error)) {
+  if (isBenignTabUnavailableError(error) || isTabHostPermissionError(error)) {
     return true;
   }
   const message = getErrorMessageText(error);
-  return (
-    /\bcannot access (?:contents of|a )/i.test(message) ||
-    /\bmissing host permission\b/i.test(message) ||
-    /\bextensions gallery cannot be scripted\b/i.test(message) ||
-    /\brestricted (?:frame|url|page|origin)\b/i.test(message) ||
-    /\bframe .* error page\b/i.test(message) ||
-    /\bpermission denied\b/i.test(message)
-  );
+  return /\bframe .* error page\b/i.test(message);
 }
 
 export interface ReaderEntryFeedbackAdapter {
   clearUnsupportedPageFeedback: (tabId: number) => Promise<void>;
   applyUnsupportedPageFeedback: (tabId: number) => Promise<void>;
   showUnsupportedPageToast: (tabId: number) => Promise<void>;
-  showTriggerFailureBadge?: (tabId: number) => Promise<void>;
+  showTriggerFailureBadge?: (tabId: number, error?: unknown) => Promise<void>;
   logWarnAlways?: (message: string, detail?: unknown) => void;
 }
 
@@ -283,11 +277,9 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
         await delay(delayMs);
       }
 
+      let response: { ok?: boolean; error?: string };
       try {
-        const response = await sendMessageToTab(tabId, payload);
-        if (response?.ok || response?.error === YOUTUBE_BROADCAST_RESTRICTED_MESSAGE) {
-          return true;
-        }
+        response = await sendMessageToTab(tabId, payload);
       } catch (error) {
         if (isReceivingEndMissingError(error)) {
           await ensureReaderContentReady(tabId);
@@ -298,6 +290,15 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
         }
         depsLogWarn(`[BILISCRIPT] ${payload.type} message failed`, error);
         throw error;
+      }
+
+      if (response?.ok || response?.error === YOUTUBE_BROADCAST_RESTRICTED_MESSAGE) {
+        return true;
+      }
+      if (typeof response?.error === "string" && response.error.trim()) {
+        const failure = new Error(response.error.trim());
+        depsLogWarn(`[BILISCRIPT] ${payload.type} rejected`, failure);
+        throw failure;
       }
     }
 
@@ -365,7 +366,7 @@ export function createBackgroundContentOrchestrator(deps: BackgroundContentOrche
         depsLogWarn(`[BILISCRIPT] ${label} 触发失败（重试耗尽）`);
       }
       if (mode === "enter") {
-        await entryFeedback?.showTriggerFailureBadge?.(tabId);
+        await entryFeedback?.showTriggerFailureBadge?.(tabId, triggerError ?? undefined);
       }
       return "trigger-failed";
     }

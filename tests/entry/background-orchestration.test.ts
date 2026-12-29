@@ -9,7 +9,10 @@ import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/defaul
 import { sleep } from "@biliscript/core/shared/utils";
 import {
   DUPLICATE_CLASSIC_INJECTION_SENTINEL,
-  RECEIVING_END_MISSING_SENTINEL
+  READER_OPEN_FAILED_FALLBACK_MESSAGE,
+  READER_OPEN_FAILED_PERMISSION_MESSAGE,
+  RECEIVING_END_MISSING_SENTINEL,
+  formatReaderOpenFailureMessage
 } from "@biliscript/core/shared/content-error-sentinels";
 
 const TAB_ID = 7;
@@ -31,7 +34,7 @@ function makeHarness(overrides = {}) {
     injectAssets: vi.fn(async () => {}),
     reloadTab: vi.fn(async () => {}),
     waitForTabComplete: vi.fn(async () => true),
-    sendMessageToTab: vi.fn(async () => ({ ok: true })),
+    sendMessageToTab: vi.fn<BackgroundContentOrchestratorDeps["sendMessageToTab"]>(async () => ({ ok: true })),
     canInject: vi.fn(() => true),
     expectedVersion: EXPECTED_VERSION,
     entryFeedback,
@@ -334,7 +337,7 @@ describe("triggerReaderInTab", () => {
     expect(msSeq({ deps })).toEqual([300]);
   });
 
-  it("ok:false（无异常）：不触发兜底，重试后成功", async () => {
+  it("ok:false（无异常）：不触发兜底，重试后成功；带明确 error 时不重试立即上抛", async () => {
     const { orch, deps } = makeSpyDelayHarness();
     deps.sendMessageToTab
       .mockResolvedValueOnce({ ok: false })
@@ -347,6 +350,18 @@ describe("triggerReaderInTab", () => {
     expect(deps.sendMessageToTab).toHaveBeenCalledTimes(2);
     expect(deps.probeOnce).not.toHaveBeenCalled();
     expect(msSeq({ deps })).toEqual([300]);
+
+    const rejectedHarness = makeSpyDelayHarness();
+    rejectedHarness.deps.sendMessageToTab.mockResolvedValue({
+      ok: false,
+      error: "Missing host permission for tab"
+    });
+    await expect(
+      rejectedHarness.orch.triggerReaderInTab({ tabId: TAB_ID, mode: "enter", readerUrl: READER_URL })
+    ).rejects.toThrow("Missing host permission for tab");
+    expect(rejectedHarness.deps.sendMessageToTab).toHaveBeenCalledTimes(1);
+    expect(rejectedHarness.deps.probeOnce).not.toHaveBeenCalled();
+    expect(msSeq({ deps: rejectedHarness.deps })).toEqual([]);
   });
 
   it("已知端口提前关闭错误：不触发兜底，静默重试 12 次耗尽 → false，不打 logWarn", async () => {
@@ -469,7 +484,7 @@ describe("triggerReaderEntryInTab", () => {
     await expect(
       orch.triggerReaderEntryInTab({ mode: "enter", tabId: TAB_ID, url: VIDEO_URL })
     ).resolves.toBe("trigger-failed");
-    expect(entryFeedback.showTriggerFailureBadge).toHaveBeenCalledWith(TAB_ID);
+    expect(entryFeedback.showTriggerFailureBadge).toHaveBeenCalledWith(TAB_ID, fatalError);
     expect(deps.logWarn).toHaveBeenCalledWith(
       "[BILISCRIPT] toolbar action click: reader-enter 触发失败",
       fatalError
@@ -484,6 +499,13 @@ describe("triggerReaderEntryInTab", () => {
       "[BILISCRIPT] toggle-reader command: reader-toggle 触发失败",
       fatalError
     );
+
+    expect(formatReaderOpenFailureMessage(fatalError)).toBe(READER_OPEN_FAILED_PERMISSION_MESSAGE);
+    expect(formatReaderOpenFailureMessage("Missing host permission for tab")).toBe(
+      READER_OPEN_FAILED_PERMISSION_MESSAGE
+    );
+    expect(formatReaderOpenFailureMessage()).toBe(READER_OPEN_FAILED_FALLBACK_MESSAGE);
+    expect(formatReaderOpenFailureMessage(new Error("enter failed"))).toBe("文摘面板打开失败：enter failed");
   });
 
   it("非支持页：写徽标反馈；命中可注入主站域时补发页内 toast，站外页不注入", async () => {

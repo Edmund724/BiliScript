@@ -7,6 +7,7 @@ import {
 } from "../bilibili/video-id-shared.js";
 import { buildReaderModeUrl } from "../bilibili/reader-url.js";
 import { consumeRuntimeLastError, dispatchContentScriptMessage } from "../shared/messaging.js";
+import { formatReaderOpenFailureMessage } from "@biliscript/core/shared/content-error-sentinels";
 import {
   initSidePanelPageState,
   isBrowserSidePanelModeEnabled,
@@ -812,8 +813,7 @@ function handleScriptButtonClick(event: MouseEvent): void {
   const showFailure = (error?: unknown) => {
     releaseBusy();
     if (!button?.isConnected) return;
-    const detail = typeof error === "string" ? error.trim() : "";
-    const message = detail ? `文摘面板打开失败：${detail}` : "文摘面板打开失败，请刷新浏览器网页重试";
+    const message = formatReaderOpenFailureMessage(error);
     button.textContent = "文摘打开失败";
     button.title = message;
     button.setAttribute("aria-label", message);
