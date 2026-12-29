@@ -6,6 +6,8 @@ import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.VideoClip
 import com.biliscript.mobile.core.ReadingInput
 import com.biliscript.mobile.core.decodeReadingInput
+import com.biliscript.mobile.reader.PartSearchRequest
+import com.biliscript.mobile.reader.parsePartSearchResults
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -356,6 +358,23 @@ internal class ReaderHost(
         decodeReadingInput(result)
     }
 
+    suspend fun searchParts(clipKey: String, request: PartSearchRequest) = http.fork().use { network ->
+        val json = try {
+            network.runSessionCommand {
+                readingRuntimes.evaluate(
+                    network,
+                    "biliscriptCore.reader.searchParts(${JSONObject.quote(clipKey)}, JSON.parse(__winterInput())).then(JSON.stringify)",
+                    request.json()
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            error("无法搜索分 P 字幕，请检查视频访问权限和网络后重试。")
+        }
+        parsePartSearchResults(json)
+    }
+
     suspend fun readForShare(input: String): VideoClip = runtimeAccess.withLock {
         check(!closed) { "阅读器已关闭，请重新打开应用。" }
         val result = readVideo(
@@ -378,7 +397,7 @@ internal class ReaderHost(
         storage.history.visit(key, label, clip.getString("url"), clip.optString("author"), clip.optString("coverUrl"))
     }
 
-    suspend fun open(input: String): ReaderEvent = navigation.withLock {
+    suspend fun open(input: String, expectedClip: String? = null): ReaderEvent = navigation.withLock {
         val event = runtimeAccess.withLock {
             check(!closed) { "阅读器已关闭，请重新打开应用。" }
             val (clipKey, snapshot) = try {
@@ -388,6 +407,13 @@ internal class ReaderHost(
                     evaluate("biliscriptCore.reader.finishOpen(null), 'null'", "无法释放视频信息，请重新打开。")
                 }
                 throw error
+            }
+            if (expectedClip != null) {
+                val cues = snapshot.getJSONObject("clip").optJSONArray("subtitleBody")
+                if (clipKey != expectedClip || cues == null || cues.length() == 0) {
+                    evaluate("biliscriptCore.reader.finishOpen(null), 'null'", "无法释放视频信息，请重新打开。")
+                    error("目标分 P 已变化或字幕不可用，请重新搜索。")
+                }
             }
             // JS 的字幕轨来源与原生快照必须一起切换。
             withContext(NonCancellable) {

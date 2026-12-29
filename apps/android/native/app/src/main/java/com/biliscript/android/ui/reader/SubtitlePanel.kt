@@ -1,5 +1,7 @@
 package com.biliscript.android.ui.reader
 
+import com.biliscript.mobile.reader.PartSearchActions
+import com.biliscript.mobile.reader.ReaderJump
 import com.biliscript.mobile.reader.SubtitleQuoteDraft
 import com.biliscript.mobile.reader.SubtitlePane
 import com.biliscript.mobile.reader.SubtitleSelectionActions
@@ -108,6 +110,9 @@ internal fun SubtitlePanel(
     onRequestFullSheet: () -> Unit,
     modifier: Modifier = Modifier,
     speechHost: ReaderHost? = null,
+    partSearch: PartSearchActions? = null,
+    partJump: ReaderJump? = null,
+    onPartScrolled: (ReaderJump) -> Unit = {},
     secondaryLang: String? = null,
     videoOpening: VideoOpening = VideoOpening(),
     showTranslatedSubtitles: Boolean = false,
@@ -222,6 +227,15 @@ internal fun SubtitlePanel(
         translationAvailable = translationAvailable,
         query = searchQuery,
         onQueryChange = onSearchQueryChange,
+        partSearch = partSearch.takeUnless { toolbarLocked },
+        pending = partJump,
+        onScrolled = {
+            if (partJump != null) {
+                selection.clear()
+                selection.select(partJump.index)
+                onPartScrolled(partJump)
+            }
+        },
         selection = selection,
         highlighted = highlighted.keys,
         onJump = { onJumpToBilibili(displayCues[it].from) },

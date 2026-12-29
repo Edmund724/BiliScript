@@ -260,6 +260,39 @@ class ChatRecreationTest {
         compose.onNodeWithText("$database.txt").assertExists()
     }
 
+    private fun awaitSelectedCue(clipKey: String, tag: String) {
+        compose.waitUntil(10_000) {
+            host.state.value?.clipKey == clipKey &&
+                compose.onAllNodesWithTag(tag).fetchSemanticsNodes().singleOrNull()
+                    ?.config?.get(SemanticsProperties.Selected) == true
+        }
+    }
+
+    @Test
+    fun partSearchOpensTheExactCueWithinVideoAndAcrossSeason() {
+        val snapshot = runBlocking { store.openVideo("BV1xx411c7mD").getOrThrow() }
+        display(MainLaunchRequest(
+            requestId = 1L, input = snapshot.clip.url, clipKey = snapshot.clipKey,
+            initialTab = "subtitles", skipAutoOverview = true
+        ))
+        awaitTag("reader_subtitle_search")
+        compose.onNodeWithTag("reader_subtitle_search").performTextInput("relu")
+        compose.onNodeWithTag("part_search_video").performClick()
+        awaitTag("part_search_hit_2_2_0")
+        compose.onNodeWithTag("part_search_hit_2_2_0")
+            .assertTextContains("先看函数。")
+            .assertTextContains("负数返回零。")
+            .performClick()
+        awaitSelectedCue("bilibili|BV1xx411c7mD|412", "subtitle_cue_body_1")
+        compose.onNodeWithTag("subtitle_cue_body_1").assertTextContains("这里使用 ReLU。")
+        compose.onNodeWithTag("reader_subtitle_search").performTextInput("公开")
+        compose.onNodeWithTag("part_search_season").performClick()
+        awaitTag("part_search_hit_2_1_0")
+        compose.onNodeWithTag("part_search_hit_2_1_0").performClick()
+        awaitSelectedCue("bilibili|BV1mAam6tEL8|101", "subtitle_cue_body_0")
+        compose.onNodeWithTag("subtitle_cue_body_0").assertTextContains("公开字幕")
+    }
+
     @Test
     fun videoDraftAndSubtitleQuerySurviveRecreationAndClearing() {
         val snapshot = runBlocking { store.openVideo("av42").getOrThrow() }

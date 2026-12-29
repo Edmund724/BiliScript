@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.mobile.core.ReadingInput
+import com.biliscript.mobile.reader.PartSearchRequest
 import java.io.IOException
 import java.net.Proxy
 import java.net.UnknownHostException
@@ -79,6 +80,10 @@ internal class PublicVideoServer {
                 chineseReads.incrementAndGet()
                 if (rejectChinese) reply(503) else json("""{"body":[{"from":0,"to":50,"content":"公开字幕"}]}""")
             }
+            "/lesson" -> json("""
+                {"body":[{"from":0,"to":10,"content":"先看函数。"},{"from":21.5,"to":39,"content":"这里使用 ReLU。"},
+                    {"from":41,"to":59,"content":"负数返回零。"}]}
+            """)
             "/en" -> json("""{"body":[{"from":0,"to":50,"content":"Public captions"}]}""")
             else -> reply(404)
         }
@@ -111,8 +116,14 @@ internal class PublicVideoServer {
                   {"page":2,"part":"正文","cid":112,"duration":200},
                   {"page":3,"part":"结尾","cid":113,"duration":100}]}}
             """)
+            "bvid=BV1xx411c7mD" -> json("""
+                {"code":0,"data":{"aid":170001,"bvid":"BV1xx411c7mD","title":"两讲课程","duration":120,
+                  "season_id":81,"owner":{"name":"作者","mid":31},"pages":[
+                    {"page":1,"part":"导论","cid":411,"duration":60},
+                    {"page":2,"part":"实例","cid":412,"duration":60}]}}
+            """)
             "bvid=$VIDEO", "aid=42" -> json("""
-                {"code":0,"data":{"aid":42,"bvid":"$VIDEO","title":"公开演示","owner":{"name":"作者"},
+                {"code":0,"data":{"aid":42,"bvid":"$VIDEO","title":"公开演示","duration":140,"owner":{"name":"作者"},
                   "desc":"00:00 开场\n00:20 讲解\n00:40 结尾","pages":[
                     {"page":1,"part":"第一段","cid":101,"duration":60},
                     {"page":2,"part":"第二段","cid":102,"duration":80}]}}
@@ -132,6 +143,12 @@ internal class PublicVideoServer {
             """)
             else -> reply(404)
         }
+        "/x/polymer/web-space/seasons_archives_list" -> json("""
+            {"code":0,"data":{"archives":[
+              {"aid":170001,"bvid":"BV1xx411c7mD","title":"两讲课程","duration":120},
+              {"aid":42,"bvid":"$VIDEO","title":"公开演示","duration":140}
+            ],"page":{"page_num":1,"total":2}}}
+        """)
         "/pgc/view/web/season" -> json("""
             {"code":0,"result":{"season_title":"番剧","episodes":[
                 {"id":6,"aid":50,"cid":200},{"id":7,"aid":51,"cid":201,"show_title":"第二话","duration":90000}]}}
@@ -140,6 +157,10 @@ internal class PublicVideoServer {
             {"code":0,"data":{"title":"课堂","episodes":[{"id":7,"cid":301,"aid":61,"title":"第一课","duration":75}]}}
         """)
         "/x/player/wbi/v2", "/x/player/v2" -> when (url.queryParameter("cid")) {
+            "411", "412" -> json("""
+                {"code":0,"data":{"subtitle":{"subtitles":[
+                    {"id_str":"41","lan":"zh-CN","lan_doc":"中文","subtitle_url":"//aisubtitle.hdslb.com/lesson"}]}}}
+            """)
             "101" -> json("""
                 {"code":0,"data":{"login_mid":0,"subtitle":{"subtitles":[
                   {"id_str":"11","lan":"zh-CN","lan_doc":"中文","subtitle_url":"//aisubtitle.hdslb.com/zh?private=fixture"},
@@ -452,6 +473,25 @@ class ReaderHostTest {
         assertTrue(call.isCanceled())
         release.countDown()
         share.join()
+    }
+
+    @Test
+    fun reorderedPartDoesNotReplaceTheOriginalReadingSession() = exercise {
+        val original = open(VIDEO)
+        val stale = runCatching { open("https://www.bilibili.com/video/BV1xx411c7mD/?p=2", "bilibili|BV1xx411c7mD|411") }
+        assertEquals("目标分 P 已变化或字幕不可用，请重新搜索。", stale.exceptionOrNull()?.message)
+        assertEquals(original, state.value)
+        assertEquals("12", JSONObject(loadSubtitles(PRIMARY_KEY, "12")).getString("trackId"))
+    }
+
+    @Test
+    fun cancellingPartSearchStopsTheOtherPageAndKeepsTheActiveTrack() = withBlockedRequest("cid=102") { reader, entered, release ->
+        val search = launch { reader.searchParts(PRIMARY_KEY, PartSearchRequest("公开", "video")) }
+        val call = entered.await()
+        search.cancel()
+        assertTrue(call.isCanceled())
+        release.countDown()
+        search.join()
     }
 
     @Test

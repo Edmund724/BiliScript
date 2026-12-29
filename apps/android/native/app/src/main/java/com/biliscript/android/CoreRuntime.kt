@@ -2,6 +2,7 @@ package com.biliscript.android
 
 import android.content.Context
 import android.content.res.AssetManager
+import com.biliscript.mobile.reader.matchPartSubtitles
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.QuickJsException
 import com.dokar.quickjs.binding.asyncFunction
@@ -60,7 +61,10 @@ internal class CoreRuntime(
             mutex.withLock {
                 check(!closed) { "QuickJS 运行时已关闭" }
                 if (session == null) execute(script, json)
-                else session.http.runSessionCommand { execute(script, json) }
+                else session.http.runSessionCommand {
+                    // 共享引擎取消时仍需执行 JS 的 finally；独立检索引擎可直接销毁。
+                    withContext(NonCancellable) { execute(script, json) }
+                }
             }
         }
     }
@@ -93,6 +97,7 @@ internal class CoreRuntime(
         try {
             js.function("__winterResolve") { args -> result = args.single() as? String }
             js.function("__winterInput") { checkNotNull(input) }
+            js.asyncFunction("__matchPartSubtitles") { args -> matchPartSubtitles(args.single() as String) }
             js.installWinterBindings()
             js.installTimers()
             storage?.bind(js)

@@ -6,7 +6,6 @@ import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
@@ -124,14 +123,14 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
     private val localConnectionFailed = AtomicBoolean()
     private var request: Job? = null
 
-    // 共享引擎一次只执行一个命令。调用方取消时中止本次网络请求，留给 JS 执行 finally 的机会。
+    // 每个端口一次只执行一个命令，调用方取消时中止该命令的所有请求。
     suspend fun <T> runSessionCommand(block: suspend () -> T): T {
         val caller = currentCoroutineContext()
         caller.ensureActive()
         val owner = Job(caller.job)
         request = owner
         try {
-            return withContext(NonCancellable) { block() }
+            return block()
         } finally {
             request = null
             owner.complete()
