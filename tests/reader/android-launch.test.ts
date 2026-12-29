@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 function createLaunchEnv(handler: (url: string) => { status?: number; body: string }) {
-  const { assets, cache } = installWorkerStorage();
+  const { assets, cache, readings } = installWorkerStorage();
   const replies = new Map<string, Uint8Array[]>();
   let nextId = 1;
 
@@ -28,23 +28,31 @@ function createLaunchEnv(handler: (url: string) => { status?: number; body: stri
     replies.delete(id);
   });
 
-  const reader = createPublicReader(createHttpPort());
-  return { assets, cache, reader };
+  const reopen = () => createPublicReader(createHttpPort());
+  return { assets, cache, readings, reader: reopen(), reopen };
 }
 
-it("打开视频只返回站点快照，不建立第二份历史或读取本地书架标记", async () => {
-  const { reader, assets, cache } = createLaunchEnv((url) => {
+function publicVideo() {
+  let mode: "online" | "offline" | "forbidden" | "removed" | "exclusive" = "online";
+  const env = createLaunchEnv((url) => {
     const parsed = new URL(url);
     if (parsed.pathname === "/x/web-interface/view") {
+      if (mode === "offline") throw new Error("测试网络断开");
+      if (mode === "forbidden") return { status: 403, body: "{}" };
+      if (mode === "removed") return { body: JSON.stringify({ code: -404, message: "稿件不存在" }) };
       return {
         body: JSON.stringify({
           code: 0,
           data: {
             aid: 10,
+            is_upower_exclusive: mode === "exclusive",
             bvid: VIDEO_ID,
             title: "原生伴读示例",
             owner: { name: "作者" },
-            pages: [{ page: 1, cid: 101, part: "上集", duration: 60 }]
+            pages: [
+              { page: 1, cid: 101, part: "上集", duration: 60 },
+              { page: 2, cid: 202, part: "下集", duration: 60 }
+            ]
           }
         })
       };
@@ -53,13 +61,14 @@ it("打开视频只返回站点快照，不建立第二份历史或读取本地�
       return { body: JSON.stringify({ code: 0, data: [] }) };
     }
     if (parsed.pathname.startsWith("/x/player/")) {
+      if (mode === "exclusive") return { body: JSON.stringify({ code: 0, data: { subtitle: { subtitles: [] } } }) };
       return {
         body: JSON.stringify({
           code: 0,
           data: {
             subtitle: {
               subtitles: [
-                { id_str: "11", lan: "zh-CN", lan_doc: "中文", subtitle_url: "//aisubtitle.hdslb.com/zh" }
+                { id_str: "11", lan: "zh-CN", lan_doc: "中文", subtitle_url: "//aisubtitle.hdslb.com/zh?sign=fixture-only" }
               ]
             }
           }
@@ -71,7 +80,11 @@ it("打开视频只返回站点快照，不建立第二份历史或读取本地�
     }
     return { status: 404, body: "{}" };
   });
+  return { ...env, setMode(next: typeof mode) { mode = next; } };
+}
 
+it("打开视频只返回站点快照，不建立第二份历史或读取本地书架标记", async () => {
+  const { reader, assets, cache } = publicVideo();
   const opened = await reader.open(VIDEO_URL);
   expect(opened.clipKey).toBe(`bilibili|${VIDEO_ID}|101`);
   expect(opened.clip.title).toBe("原生伴读示例");
@@ -86,6 +99,61 @@ it("打开视频只返回站点快照，不建立第二份历史或读取本地�
   expect(JSON.parse(assets.get(legacyKey)!)).toBe("复盘草稿");
   expect(reopened).not.toHaveProperty("highlights");
   expect(reopened).not.toHaveProperty("overview");
+});
+
+it("重建阅读器离线恢复已读分 P 和字幕，禁止自动转写，不保存字幕签名", async () => {
+  const env = publicVideo();
+  const opened = await env.reader.open(VIDEO_URL);
+  expect([...env.readings.values()].join("")).not.toContain("fixture-only");
+  expect(opened.clip.subtitleBody).toMatchObject([{ content: "第一句字幕" }]);
+  env.setMode("offline");
+  const reader = env.reopen();
+  const restored = await reader.open(VIDEO_ID);
+  expect(restored).toMatchObject({
+    offline: true, asrEligible: false, clipKey: opened.clipKey, pages: opened.pages,
+    clip: { title: "原生伴读示例", selectedSubtitleId: "11", subtitleBody: opened.clip.subtitleBody }
+  });
+  expect((await reader.loadSubtitles(restored.clipKey, "11")).body).toEqual(opened.clip.subtitleBody);
+  await expect(reader.open(VIDEO_URL + "?p=2")).rejects.toThrow("测试网络断开");
+  await expect(reader.open("BV17x411w7KC")).rejects.toThrow("测试网络断开");
+});
+
+it.each([["forbidden", "HTTP 403"], ["removed", "稿件不存在"]] as const)("站点明确拒绝访问时清除离线快照（%s）", async (mode, message) => {
+  const env = publicVideo();
+  await env.reader.open(VIDEO_URL);
+  expect(env.readings.size).toBe(1);
+  env.setMode(mode);
+  await expect(env.reader.open(VIDEO_URL)).rejects.toThrow(message);
+  env.setMode("offline");
+  await expect(env.reopen().open(VIDEO_URL)).rejects.toThrow("测试网络断开");
+  expect(env.readings.size).toBe(0);
+});
+
+it("已读视频变为充电专属后不能恢复原离线快照", async () => {
+  const env = publicVideo();
+  await env.reader.open(VIDEO_URL);
+  expect(env.readings.size).toBe(1);
+  env.setMode("exclusive");
+  expect((await env.reader.open(VIDEO_URL)).clip.noSubtitleReason).toBe("upower-exclusive");
+  env.setMode("offline");
+  await expect(env.reopen().open(VIDEO_URL)).rejects.toThrow("测试网络断开");
+  expect(env.readings.size).toBe(0);
+});
+
+it("课堂试看不能建立公开稿件的离线快照", async () => {
+  const { reader, readings } = createLaunchEnv(url => {
+    if (new URL(url).pathname === "/pugv/view/web/season") {
+      return { body: JSON.stringify({ code: 0, data: {
+        season_id: 9527, title: "试看", user_status: { payed: 0 },
+        episodes: [{ id: 88002, aid: 77002, cid: 99002, title: "第 2 讲", duration: 1800, status: 2 }]
+      } }) };
+    }
+    return { body: JSON.stringify({ code: 0, data: { subtitle: { subtitles: [] } } }) };
+  });
+  const preview = await reader.open("https://www.bilibili.com/cheese/play/ep88002");
+  expect(preview.clip.noSubtitleReason).toBe("bili-preview-only");
+  expect(preview.asrEligible).toBe(false);
+  expect(readings.size).toBe(0);
 });
 
 it("字幕受访问限制或请求失败时分别标记状态并禁止误触发语音转写", async () => {

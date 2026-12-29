@@ -1,7 +1,6 @@
 import { expect, onTestFinished, vi } from "vitest";
 import type { StoragePort } from "@biliscript/core/ports/storage";
 import { createCacheLruStore } from "@biliscript/core/settings/cache-lru";
-import { SUBTITLE_CACHE_KEY_PREFIX } from "@biliscript/core/subtitle/legacy-key";
 
 export function createTestCacheStorage() {
   const store = createCacheLruStore();
@@ -50,6 +49,7 @@ export function installWorkerStorage() {
   const activeClips: string[] = [];
   const jobs = new Map<string, string>();
   const assets = new Map<string, string>();
+  const readings = new Map<string, string>();
   const cache = new Map<string, { family: string; clip: string; json: string }>();
   onTestFinished(() => { expect(activeClips).toEqual([]); });
   vi.stubGlobal("__bsStorage", {
@@ -103,11 +103,26 @@ export function installWorkerStorage() {
       }
       return "[]";
     },
-    subtitleKeys(clip: string) {
+    publicReading: (url: string) => readings.get(url) ?? null,
+    rememberReading(url: string, _clip: string, json: string) {
+      readings.set(url, json);
+      return "[]";
+    },
+    forgetReading(url: string) {
+      readings.delete(url);
+      return "[]";
+    },
+    clearChunks(clip: string) {
+      for (const [key, row] of cache) {
+        if (row.family === "asr-chunk" && row.clip === clip) cache.delete(key);
+      }
+      return "[]";
+    },
+    subtitleKeys(clip: string, family: string) {
       return JSON.stringify([...cache.entries()].reverse()
-        .filter(([, row]) => row.family === SUBTITLE_CACHE_KEY_PREFIX && row.clip === clip)
+        .filter(([, row]) => row.family === family && row.clip === clip)
         .map(([key]) => key));
     }
   });
-  return { local, config, speech, activeClips, assets, cache };
+  return { local, config, speech, activeClips, assets, cache, readings };
 }
