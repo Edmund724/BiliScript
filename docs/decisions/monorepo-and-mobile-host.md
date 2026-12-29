@@ -28,6 +28,10 @@
 - `ReaderWorkspace` 根据当前窗口和折痕布局单栏或双栏。检索定位、滚动、选区、分栏比例和输入交互由界面协调。导航栈、视频任务、会话、原生字体、系统权限和平台特效归宿主。切页与窗口变化不重建 QuickJS。
 - Android 正式界面是移动端设计基准。Android、iOS 和鸿蒙共用 Compose Markdown、公式布局和图表。Mermaid 从 [Maradona](../../vendor/maradona/) 共享源码编译。静态 SVG 经 Kotlin 白名单校验，Android 使用 AndroidSVG，iOS、鸿蒙与桌面预览使用 Skiko SVGDOM。未闭合、无法解析或超限的图表显示可复制源码。扩展继续使用 `packages/reader` 的 DOM 和 CSS。`scripts/sync-ui-icons.mjs` 从仓库矢量源生成共享图标并检查一致性。
 
+## 跨端算法边界
+
+跨 P 字幕检索（#311）、dHash 去重与拼图（#312）的纯算法在移动端由共享 Kotlin 实现，在桌面扩展由 TypeScript 实现。两端用同一套离线输入与预期输出核对行为。音视频和图像解码调用宿主原生能力，不引入 Rust 工具链。站点抓取、WBI 签名、模型协议和 AI、ASR、TTS 编排由 TypeScript 核心负责。
+
 ## Android 运行时边界
 
 - **原生 UI 与状态协调**：Kotlin + Jetpack Compose 直接消费 `ReaderStore` 与 `ReaderHost` 状态流。`ReaderHost` 独立于 Activity 生命周期，按 [移动端核心契约](../../packages/mobile-core/src/core-worker/host-contracts.ts) 交换可序列化的命令参数、结果和事件；`MainActivity` 与 `ShareActivity` 共享同一宿主门面，切换视频或重建界面时重新订阅 `clipKey`。
