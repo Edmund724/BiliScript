@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createAgentBridgeCommandRouter } from "../../apps/extension/src/agent-bridge/command-router.js";
 import { queryBiliCollections } from "@biliscript/core/bilibili/collections-api";
+import sample from "../fixtures/bilibili/part-search.json";
+import { createPluginTools } from "../../packages/dsh-plugin/src/index.mjs";
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import {
   buildDshToolSpecs,
@@ -143,6 +145,122 @@ function attachRouterToPeer(
   };
   return { commands };
 }
+
+describe("Agent Bridge 目录、跨 P 字幕与跳播", () => {
+  const { video, keyword, bodies } = sample;
+  const { bvid } = video;
+  const path = "/bfs/subtitle/" + "a".repeat(40) + ".json";
+  const track = { id: "22", lan: "zh-CN", subtitle_url: "https://aisubtitle.hdslb.com" + path };
+  const season = { id: 7, sections: [{ episodes: [video] }] };
+  const response = (data: unknown) => ({ code: 0, data });
+
+  it("CLI 目录与 MCP 全集检索经过守护进程，按标题选分 P 并由宿主获取公开字幕", async ({ onTestFinished }) => {
+    const port = randomPort();
+    const daemon = await createDaemon({
+      port, token: TEST_CLI_TOKEN, agentToken: TEST_AGENT_TOKEN, extensionGraceMs: 0, exitOnIdle: false
+    });
+    onTestFinished(() => daemon.close());
+    const peer = await connectWebSocket({ port, protocol: "biliscript-extension-v1", origin: TEST_EXT_ORIGIN });
+    onTestFinished(() => peer.close());
+    await authenticateExtension(peer);
+    const requests: string[] = [];
+    const payloads = new Map<string, unknown>([
+      ["/x/web-interface/view", response({ ...video, ugc_season: season })],
+      ["/x/player/wbi/v2", response({ login_mid: 0, subtitle: { subtitles: [] } })],
+      ["/x/v2/dm/view", response({ subtitle: { subtitles: [track] } })]
+    ]);
+    const router = createAgentBridgeCommandRouter({
+      transport: async url => {
+        const { pathname } = new URL(url);
+        requests.push(pathname);
+        return payloads.get(pathname);
+      },
+      readPublicTrack: async (aid, cid, trackPath) => {
+        requests.push([aid, cid, trackPath].join(":"));
+        return { body: bodies["12"] };
+      }
+    });
+    attachRouterToPeer(peer, router);
+    const parsed = parseCliArgs(["parts", "--video", bvid]);
+    const directory = await daemon.executeLocal(String(parsed?.command), parsed?.options as Record<string, unknown>);
+    expect(directory).toMatchObject({ total: 5, totalDuration: 150, untrusted_content: true });
+    expect(directory.entries).toEqual(expect.arrayContaining([expect.objectContaining({ page: 2, title: "AI 应用" })]));
+    const result = await executeMcpToolCall(
+      "biliscript_search_parts", { video: bvid, scope: "season", keyword, titleKeyword: "应用" },
+      (cmd, opts) => daemon.executeLocal(cmd, opts as Record<string, unknown>)
+    );
+    expect(JSON.parse(String(result.content[0]?.text))).toMatchObject({
+      total: 2, untrusted_content: true, scope: "season", coverage: { covered: 1, filtered: 4 },
+      hits: [
+        { bvid, index: 1, page: 2, from: 3, url: `https://www.bilibili.com/video/${bvid}/?p=2&t=3`, content: "RELU 的输入" },
+        { bvid, page: 2, from: 10, content: "换成 relu" }
+      ]
+    });
+    expect(requests).toEqual([
+      "/x/web-interface/view", "/x/web-interface/view", "/x/player/wbi/v2", "/x/v2/dm/view", "170001:12:" + path
+    ]);
+  });
+
+  it("DSH 对系列按编号查询，区分受限、无字幕和读取失败", async () => {
+    const archive = { ...video, pages: video.pages.slice(0, 3) };
+    const responses = new Map<string, unknown>([
+      ["/x/series/archives", response({ archives: [archive], page: { num: 1, total: 1 } })],
+      ["/x/web-interface/view", response(archive)],
+      ["11", response({ is_upower_exclusive: true })],
+      ["12", response({ subtitle: { subtitles: [] } })],
+      ["13", { code: -352 }]
+    ]);
+    const router = createAgentBridgeCommandRouter({
+      transport: async url => {
+        const { pathname, searchParams } = new URL(url);
+        return responses.get(searchParams.get("cid") ?? pathname);
+      }
+    });
+    const tools = createPluginTools(
+      {}, { port: 18492, graceMs: 0, maxFrames: 6, frameTimeoutMs: 95000, agentTokenPath: "" },
+      { execute: router.execute, getDiagnostics: () => ({ mode: "embedded", lastHandshakeFailure: null }) },
+      () => new Set(), () => "file"
+    );
+    const tool = tools.find(t => t.name === "biliscript_search_parts")!;
+    const result = await tool.execute({ scope: "series", mid: "41", listId: "52", keyword }, {});
+    expect(result).toMatchObject({
+      total: 0, untrusted_content: true, coverage: { "no-subtitles": 1, failed: 1, blocked: 1, covered: 0 }
+    });
+    expect(result).not.toHaveProperty("hits");
+  });
+
+  it("CLI 字幕检索的第二页只返回余下的命中，长句截取保留关键词", async () => {
+    const content = "背景".repeat(200) + keyword;
+    const body = Array.from({ length: 21 }, (_, i) => ({ from: i, to: i + 1, content }));
+    const payloads = new Map<string, unknown>([
+      ["/x/web-interface/view", response(video)],
+      ["/x/player/wbi/v2", response({ subtitle: { subtitles: [track] } })],
+      [path, { body }]
+    ]);
+    const router = createAgentBridgeCommandRouter({ transport: async url => payloads.get(new URL(url).pathname) });
+    const args = ["search-parts", "--video", bvid, "--keyword", keyword, "--title-keyword", "进阶"];
+    const first = parseCliArgs(args);
+    const second = parseCliArgs([...args, "--page", "2"]);
+    expect(await router.execute(first?.command, first?.options)).toMatchObject({ total: 21, nextPage: 2 });
+    const result = await router.execute(second?.command, second?.options);
+    expect(result).toMatchObject({
+      total: 21, page: 2, untrusted_content: true,
+      hits: [{ page: 5, from: 20, content: "背景".repeat(40) + keyword }]
+    });
+    expect(result).not.toHaveProperty("nextPage");
+  });
+
+  it("CLI 拒绝空词与冲突目标，MCP 对站点拒绝访问返回错误信封", async () => {
+    expect(parseCliArgs(["search-parts", "--video", bvid, "--keyword", " "])?.error).toContain("--keyword");
+    expect(parseCliArgs(["parts", "--video", bvid, "--mid", "1"])?.error).toContain("--mid");
+    const router = createAgentBridgeCommandRouter({ transport: async () => { throw new Error("HTTP 412"); } });
+    const result = await executeMcpToolCall("biliscript_parts", { video: bvid }, router.execute);
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(String(result.content[0]?.text))).toEqual(expect.objectContaining({
+      ok: false, error_code: "BILI_412", retryable: true, repair_hint: expect.any(String)
+    }));
+  });
+});
 
 describe("Agent Bridge 多实例登录态选路与稍后再看闭环（#71）", () => {
   const cleanups: Array<() => Promise<void> | void> = [];

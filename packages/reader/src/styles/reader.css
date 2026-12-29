@@ -893,6 +893,58 @@
     flex: 1 1 112px;
   }
 
+  .biliscript-reading-sub-toolbar:has(#biliscript-reading-search-parts:not([hidden])) .biliscript-reading-search {
+    flex-basis: 200px;
+  }
+
+  #biliscript-part-search:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    max-height: 48%;
+    margin-bottom: var(--bs-gap-item);
+    font-size: var(--biliscript-font-size-base);
+    font-variant-numeric: tabular-nums;
+    color: var(--biliscript-reader-muted);
+  }
+
+  #biliscript-part-search > div:first-child {
+    display: flex;
+    gap: var(--bs-gap-related);
+    align-items: center;
+  }
+
+  #biliscript-part-search [role="status"] {
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+
+  .biliscript-part-hits {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .biliscript-part-hits a {
+    display: block;
+    padding: var(--biliscript-space-sm);
+    color: var(--biliscript-reader-text);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape);
+  }
+
+  .biliscript-part-hits strong {
+    display: block;
+    color: var(--biliscript-reader-accent);
+  }
+
+  .biliscript-part-hits a:is(:hover, :focus-visible),
+  #biliscript-part-search [aria-pressed="true"] {
+    background: var(--biliscript-reader-fill-hover);
+    color: var(--biliscript-reader-accent);
+  }
+
   @container (max-width: 380px) {
     .biliscript-reading-header {
       column-gap: var(--bs-gap-related);
@@ -3507,6 +3559,7 @@
   }
 
   .biliscript-reading-sub-toolbar,
+  #biliscript-part-search,
   .biliscript-reading-main,
   .biliscript-reading-subtitle-notice,
   .biliscript-reading-asr-billing-warning,

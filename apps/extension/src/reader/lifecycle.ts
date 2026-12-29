@@ -79,6 +79,7 @@ import {
   syncTranscribeStatus
 } from "./subtitle/transcribe-banner.js";
 import {
+  clearPartSearch,
   createSubtitleToolbar,
   type SubtitleToolbar
 } from "./subtitle/tab-ui.js";
@@ -165,6 +166,7 @@ export function moveReadingSubtitleSearch(direction: 1 | -1): void {
 }
 
 export function clearReadingSubtitleSearch(): void {
+  clearPartSearch();
   subtitleSearch.clear();
 }
 

@@ -98,6 +98,7 @@ import {
 import { subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { removeSubtitleItemHighlight } from "./highlights-ui.js";
 import { showSubtitleNotice } from "./notice.js";
+import { bindPartSearch } from "./part-search.js";
 
 ensureBilingualSubtitleStyles();
 
@@ -108,6 +109,8 @@ export function buildSubtitleTabBodyHtml(): string {
   return `
             <div class="biliscript-reading-sub-toolbar">
               ${buildSubtitleSearchHtml(getRuntimeCapabilities().supportsShortcuts)}
+              <button id="biliscript-reading-search-parts" type="button" class="biliscript-reading-mini-btn"
+                aria-controls="biliscript-part-search" aria-expanded="false" hidden>搜全 P</button>
               <select
                 id="${ids.readingSubtitleSelect}"
                 class="biliscript-reading-track-select"
@@ -124,6 +127,16 @@ export function buildSubtitleTabBodyHtml(): string {
               <button id="${ids.readingCopySubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="复制字幕" aria-label="复制字幕">${renderUiIcon("copy")}</button>
               <button id="${ids.readingExportSubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="导出字幕" aria-label="导出字幕">${READING_DOWNLOAD_ICON}</button>
             </div>
+
+            <section id="biliscript-part-search" aria-label="全集字幕检索" hidden>
+              <div>
+                <button type="button" class="biliscript-reading-mini-btn" data-scope="video">全 P</button>
+                <button type="button" class="biliscript-reading-mini-btn" data-scope="season">合集</button>
+                <span role="status"></span>
+                <button type="button" class="biliscript-reading-mini-btn" data-close>收起</button>
+              </div>
+              <div class="biliscript-part-hits"></div>
+            </section>
 
             <p id="${ids.readingSubtitleNotice}" class="biliscript-reading-subtitle-notice" role="alert" hidden><span class="biliscript-reading-subtitle-notice-text"></span></p>
 
@@ -249,6 +262,7 @@ export function renderReadingSubtitleTrackPicker(
     return;
   }
   const facts = selectFacts();
+  partSearch?.refresh();
   const task = activeById(OCR_TASK_ID);
   if (task) renderOcrTask(task);
   const notice = activeById(ASR_PARTIAL_ID);
@@ -1046,8 +1060,15 @@ function handleAiRefineClick(event: Event): void {
 }
 
 let cleanupSubtitleHostBindings: (() => void) | null = null;
+let partSearch: ReturnType<typeof bindPartSearch> = null;
+
+export function clearPartSearch(): void {
+  partSearch?.clear();
+}
 
 export function unbindSubtitleTabEvents(): void {
+  clearPartSearch();
+  partSearch = null;
   cleanupSubtitleHostBindings?.();
   cleanupSubtitleHostBindings = null;
   bilingualCardNodes = null;
@@ -1060,6 +1081,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
     (toolbarOrDeps && "bindEvents" in toolbarOrDeps ? toolbarOrDeps : toolbarOrDeps?.toolbar) ?? activeSubtitleToolbar;
   toolbar?.bindEvents();
   const readingSearchInput = requireActiveById(ids.readingSearchInput, "input");
+  partSearch = bindPartSearch(readingSearchInput);
   const SEARCH_DEBOUNCE_MS = 180;
   let searchDebounceTimer: number | null = null;
   const searchRefresh = () => {
@@ -1074,6 +1096,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
     searchRefresh();
   };
   readingSearchInput.addEventListener("input", () => {
+    clearPartSearch();
     if (searchDebounceTimer !== null) {
       window.clearTimeout(searchDebounceTimer);
     }
@@ -1097,6 +1120,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
         return;
       }
       readingSearchInput.value = "";
+      clearPartSearch();
       reader.refreshReadingSubtitleSearch({ scroll: false });
       readingSearchInput.focus({ preventScroll: true });
     });
@@ -1111,6 +1135,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
   });
 
   activeById(ids.readingSearchClearBtn)?.addEventListener("click", () => {
+    clearPartSearch();
     flushSearchDebounce();
     readingSearchInput.value = "";
     withReader("subtitle search clear", (reader) => {

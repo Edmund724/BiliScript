@@ -379,7 +379,7 @@ export function createExtensionRouter({ sendRequest }) {
     const currentSessions = Array.from(sessions);
     const rawTarget = options?.bvid;
     const targetBvid = extractTargetBvid(rawTarget);
-    const targetSite = detectTargetSite(rawTarget);
+    const targetSite = command === "parts" || command === "search-parts" ? "bilibili" : detectTargetSite(rawTarget);
 
     if (targetBvid || targetSite === "bilibili") {
       const { matchingActive, matchingOther, nonMatching } = partitionByVideoMatch(

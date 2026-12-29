@@ -17,6 +17,8 @@ import {
   type CrossVideoFetcherDeps
 } from "./cross-video-fetcher.js";
 import { parseCrossVideoTarget } from "@biliscript/core/ai/cross-video-types";
+import { parseBvid } from "@biliscript/core/shared/brand";
+import { createPartSearchTool } from "./part-search-tool.js";
 import {
   searchWatchedLibrary,
   type WatchedLibraryStoreLike
@@ -346,8 +348,9 @@ export function createCrossVideoToolRuntime(deps: CreateCrossVideoToolRuntimeDep
     });
   };
 
+  const bvid = currentHint.site === "bilibili" && parseBvid(currentHint.bvid);
   return {
-    descriptors: [searchDescriptor, fetchDescriptor],
+    descriptors: [searchDescriptor, fetchDescriptor, ...(bvid ? [createPartSearchTool(bvid, deps)] : [])],
     readTranscriptRange
   };
 }

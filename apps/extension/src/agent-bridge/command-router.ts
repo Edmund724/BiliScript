@@ -1,5 +1,6 @@
 import { probeBiliAccountIdentity, type BiliAccountIdentity } from "@biliscript/core/bilibili/account-probe";
-import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
+import { executePartCommand } from "./parts.js";
+import { bgFetchJson } from "../bilibili/bg-transport.js";
 import { fetchBiliArticle, parseBiliArticleTarget } from "@biliscript/core/bilibili/article";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
@@ -77,7 +78,8 @@ import {
   createAgentBridgeVideoService,
   filterSubtitleRange,
   validateSubtitleRange,
-  type AgentBridgeVideoService
+  type AgentBridgeVideoService,
+  type AgentBridgeVideoServiceDeps
 } from "./video-service.js";
 
 const TAB_SNAPSHOT_TIMEOUT_MS = 2000;
@@ -122,10 +124,9 @@ export interface AgentBridgeHostAdapter {
   seekTabVideo: (tabId: number, timeSeconds: number) => Promise<boolean>;
 }
 
-export interface AgentBridgeCommandRouterDeps {
+export interface AgentBridgeCommandRouterDeps extends Pick<AgentBridgeVideoServiceDeps, "transport" | "readPublicTrack"> {
   host?: Partial<AgentBridgeHostAdapter>;
   videoService?: AgentBridgeVideoService;
-  transport?: JsonTransport;
   probeBiliAccount?: () => Promise<BiliAccountIdentity>;
 }
 
@@ -134,8 +135,8 @@ export interface AgentBridgeCommandRouter {
   execute: (command: unknown, options?: unknown) => Promise<unknown>;
 }
 
-type AgentBridgeCommand = "status" | "tabs" | "frame" | "fetch" | "subtitles" | "transcribe" | "comments" | "collections" | "open";
-type AgentBridgeVideoCommand = Exclude<AgentBridgeCommand, "status" | "tabs" | "frame" | "collections" | "open">;
+type AgentBridgeVideoCommand = "fetch" | "subtitles" | "transcribe" | "comments";
+type AgentBridgeCommand = AgentBridgeVideoCommand | "status" | "tabs" | "frame" | "collections" | "open" | "parts" | "search-parts";
 
 function parseBridgeCommand(command: unknown): AgentBridgeCommand {
   switch (command) {
@@ -147,6 +148,8 @@ function parseBridgeCommand(command: unknown): AgentBridgeCommand {
     case "transcribe":
     case "comments":
     case "collections":
+    case "parts":
+    case "search-parts":
     case "open":
       return command;
     default:
@@ -602,7 +605,7 @@ export function createAgentBridgeCommandRouter(
     focusWindow: deps.host?.focusWindow || defaultHost.focusWindow,
     seekTabVideo: deps.host?.seekTabVideo || defaultHost.seekTabVideo
   };
-  const videoService = deps.videoService || createAgentBridgeVideoService();
+  const videoService = deps.videoService || createAgentBridgeVideoService(deps);
   const transport = deps.transport || bgFetchJson;
   const probeBiliAccount = deps.probeBiliAccount || (() => probeBiliAccountIdentity(transport));
 
@@ -1096,6 +1099,9 @@ export function createAgentBridgeCommandRouter(
         return listTabs();
       case "collections":
         return host.queryCollections(parseBridgeRequestOptions(options));
+      case "parts":
+      case "search-parts":
+        return executePartCommand(transport, parsedCommand, parseBridgeRequestOptions(options), deps.readPublicTrack);
       case "open":
         return openOrFocusVideoTab(
           parseOpenVideoInput(parseBridgeRequestOptions(options), { allowBvidAlias: true }),

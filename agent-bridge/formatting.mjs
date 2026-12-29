@@ -596,6 +596,8 @@ export const UNTRUSTED_CONTENT_COMMANDS = Object.freeze([
   "transcribe",
   "comments",
   "collections",
+  "parts",
+  "search-parts",
   "danmaku",
   "dynamic",
   "opus",
