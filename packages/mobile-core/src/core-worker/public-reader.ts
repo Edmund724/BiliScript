@@ -354,7 +354,7 @@ export function createPublicReader(
       title: meta.title,
       author: meta.author,
       ...(meta.authorMid ? { authorMid: meta.authorMid } : {}),
-      ...(meta.coverUrl ? { coverUrl: meta.coverUrl } : {}),
+      ...(meta.coverUrl ? { coverUrl: meta.coverUrl.split(/[?#]/, 1)[0] } : {}),
       uploadDate: meta.uploadDate,
       description: meta.description,
       tags: meta.tags,
@@ -391,8 +391,9 @@ export function createPublicReader(
       const cached = await readGenerated(source);
       if (cached) Object.assign(clip, asrFields(cached));
     }
-    return { source, clip, restricted: unit.isPreview || meta.upowerBlocked || (!tracks?.length && !failed && !asrEligible),
-      asrEligible: asrEligible && clip.subtitleFetchState === "empty" };
+    const restricted = unit.isPreview || blocker === "upower-exclusive" ||
+      (!tracks?.length && (blocker === "bili-login-required" || (!failed && !asrEligible)));
+    return { source, clip, restricted, asrEligible: asrEligible && clip.subtitleFetchState === "empty" };
   }
 
   async function readForShare(input: string) {
@@ -424,8 +425,7 @@ export function createPublicReader(
       if (result.restricted) {
         __bsStorage.forgetReading(clip.url);
       } else if (clip.subtitleFetchState !== "error") {
-        // 字幕正文按轨单独缓存。持久化的目录不包含字幕下载地址或封面签名。
-        const header = { ...clip, subtitleBody: [], coverUrl: clip.coverUrl?.split(/[?#]/, 1)[0] };
+        const header = { ...clip, subtitleBody: [] };
         __bsStorage.rememberReading(clip.url, clipKey, JSON.stringify({ clipKey, clip: header, pages }));
       }
     }
