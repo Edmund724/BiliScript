@@ -1,5 +1,6 @@
 package com.biliscript.harmony
 
+import com.biliscript.mobile.chat.CHAT_IMAGE_MAX_BYTES
 import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.core.ReadingInput
 import com.biliscript.mobile.core.decodeReadingInput
@@ -7,6 +8,9 @@ import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Surface
+import org.jetbrains.skia.impl.use
 
 private const val CHAT_ORIGIN = "https://chat.replay.test"
 private const val CHAT_ENDPOINT = "http://127.0.0.1:19282"
@@ -152,7 +156,51 @@ private suspend fun seedChat(chat: HarmonyChat, archive: ArkVideoArchive, store:
     return "ok seed first=$first retry=$second stopped=1 completed=4 video_messages=4 general_messages=2 article_messages=2"
 }
 
-private suspend fun verifyChat(chat: HarmonyChat, archive: ArkVideoArchive): String {
+private suspend fun verifyAttachments(
+    worker: String, chat: HarmonyChat, archive: ArkVideoArchive, page: ReaderPage
+) {
+    val jpeg = Surface.makeRasterN32Premul(8, 8).use { surface ->
+        surface.canvas.clear(0xff73a4d8.toInt())
+        surface.makeImageSnapshot().use { image ->
+            checkNotNull(image.encodeToData(EncodedImageFormat.JPEG, 85)).use { it.bytes }
+        }
+    }
+    val draft = readHarmonyAttachment(worker, ChatComposerDraft("attachment-general"), true, "图片.jpg", jpeg)
+    val mixed = readHarmonyAttachment(worker, draft, false, "说明.txt", "附件回放文本".encodeToByteArray())
+    check(harmonyImageDecoder(mixed.images.single().dataUrl, 256)?.width == 8)
+    check(mixed.attachments.single().text == "附件回放文本")
+    chat.newGeneral().join()
+    val ordinary = checkNotNull(chat.general.value)
+    ordinary.draft.value = mixed
+    val limits = chat.attachmentLimits()
+    check(runCatching {
+        readHarmonyAttachment(worker, mixed, false, "超限.txt", ByteArray(limits.maxBytes + 1))
+    }.exceptionOrNull() is AttachmentError)
+    check(runCatching {
+        readHarmonyAttachment(worker, mixed, true, "超限.jpg", ByteArray(CHAT_IMAGE_MAX_BYTES + 1))
+    }.exceptionOrNull() is AttachmentError)
+    check(runCatching {
+        readHarmonyAttachment(worker, mixed, false, "无效.txt", byteArrayOf(-1))
+    }.exceptionOrNull() is AttachmentError)
+    val video = chat.video(page)
+    check(!video.draft.value.hasPayload && ordinary.draft.value == mixed)
+    chat.submit(ordinary, null, 0, mixed).join()
+    ordinary.session.awaitReply()
+    check(ordinary.state.value.error != null && ordinary.draft.value == mixed)
+    chat.retry(ordinary, null, 0).join()
+    ordinary.session.awaitReply()
+    val restored = archive.chatTurns(ordinary.id).single()
+    check(restored.answer == "附件重试完成" && !ordinary.draft.value.hasPayload)
+    check(restored.images == mixed.images && restored.attachments == mixed.attachments)
+    video.draft.value = mixed.copy(text = "attachment-video")
+    chat.submit(video, page, 0, video.draft.value).join()
+    video.session.awaitReply()
+    val saved = archive.chatTurns(video.id).single()
+    check(saved.answer == "视频附件完成" && saved.images == mixed.images && saved.attachments == mixed.attachments)
+    chat.deleteGeneral(ordinary.id.thread).join()
+}
+
+private suspend fun verifyChat(worker: String, chat: HarmonyChat, archive: ArkVideoArchive): String {
     val page = replayPage()
     checkNotNull(archive.visit(sampleClip, page.clip.title, page.clip.author, page.clip.url, ""))
     val video = chat.video(page)
@@ -175,6 +223,7 @@ private suspend fun verifyChat(chat: HarmonyChat, archive: ArkVideoArchive): Str
     check(archive.chatTurns(ordinary.id).single().answer == "普通完成")
     chat.deleteGeneral(ordinary.id.thread).join()
     check(archive.generalChatEntries().isEmpty())
+    verifyAttachments(worker, chat, archive, page)
     archive.deleteVideo(sampleClip)
     return "ok verify video_messages=4 general_messages=2 article_messages=4 isolated=1 deleted=1"
 }
@@ -187,7 +236,7 @@ internal suspend fun replayHarmonyChat(worker: String, directory: String, bundle
             HarmonyChat(this, archive, store, { worker }, replay = true).use { chat ->
                 when (phase) {
                     "seed" -> seedChat(chat, archive, store)
-                    "verify" -> verifyChat(chat, archive)
+                    "verify" -> verifyChat(worker, chat, archive)
                     else -> error("chat phase")
                 }
             }
