@@ -1,7 +1,55 @@
 ﻿#Requires -Version 7.2
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-if (!$IsWindows -or $args.Count) { throw '请在 Windows 仓库根目录运行 pnpm test:harmony，无需参数。' }
+if (!$IsWindows) { throw '请在 Windows 仓库根目录运行 pnpm test:harmony。' }
+
+$scenarios = [ordered]@{
+    transcription = { Invoke-Check '转写' { Invoke-ReaderScenario 'Transcription' @('seed', 'verify') 19284 } }
+    continue = { Invoke-Check '自动转写续接' { Invoke-ReaderScenario 'Continue' @('verify') 19286 } }
+    dictation = { Invoke-Check '对话听写' { Invoke-ReaderScenario 'Dictation' @('verify') 19288 } }
+    chat = {
+        . "$PSScriptRoot\replay\chat-ui.ps1"
+        Invoke-Check '对话' { Invoke-Chat }
+    }
+    analysis = { Invoke-Check '概览' { Invoke-ReaderScenario 'Analysis' @('verify') 19281 } }
+    settings = { Invoke-Check '设置' { Invoke-ReaderScenario 'Settings' @('seed', 'verify') } }
+    speech = { Invoke-Check '朗读' { Invoke-ReaderScenario 'Speech' @('seed', 'verify') 19285 } }
+    media = {
+        . "$PSScriptRoot\replay\rich-media.ps1"
+        Invoke-Check '富媒体' { Invoke-RichMedia }
+    }
+    share = { Invoke-Check '分享' { Invoke-Share } }
+    auth = { Invoke-Check '账号' { Invoke-Auth } }
+    asr = { Invoke-Check '语音配置' { Invoke-Asr } }
+    replay = {
+        foreach ($count in 2, 10, 50) { Invoke-Replay $count }
+        $summary.reader = Save-Reader 'reader' @('69 段', '字幕', '摘录', '英文') -Visual
+    }
+    reading = { Invoke-Check '阅读' { Invoke-Reading } }
+    archive = { Invoke-Archive }
+    network = { Invoke-Network }
+    model = { Invoke-Model }
+    formula = {
+        foreach ($mode in 'light', 'dark') {
+            $instance = Start-Sample "--ps formula $mode"
+            $label = if ($mode -eq 'light') { '浅色' } else { '深色' }
+            $view = Save-Reader "formula-$mode" @('等比数列', "KaTeX · $label", '\unknown{x+1}', '首项', '乘公比', '下一项', '矢量图') -Visual
+            $view + $instance
+        }
+    }
+}
+
+$only = $args.Count -gt 0
+$selected = @($scenarios.Keys)
+if ($only) {
+    $usage = "用法：pnpm test:harmony --only chat,analysis。可选场景：$($selected -join ', ')。"
+    if ($args.Count -ne 2 -or $args[0] -ne '--only') { throw $usage }
+    $requested = ($args[1] -split ',').Trim()
+    foreach ($id in $requested) {
+        if (!$scenarios.Contains($id)) { throw "未知场景「$id」。$usage" }
+    }
+    $selected = @($selected | Where-Object { $_ -in $requested })
+}
 
 $settings = Join-Path $PSScriptRoot 'local.properties'
 if (!(Test-Path -LiteralPath $settings)) { throw '请按 apps/harmony/README.md 创建 local.properties，指定本地工具链和模拟器目录。' }
@@ -43,6 +91,18 @@ $ability = (Get-Content -Raw -LiteralPath "$PSScriptRoot\arkui\entry\src\main\mo
 $run = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 $reports = "$PSScriptRoot\build\reports\emulator\$run-$PID"
 
+function Set-Stage([string]$next) {
+    $now = $clock.ElapsedMilliseconds
+    if ($stage.name) {
+        $elapsed = $now - $stage.start
+        $timings[$stage.name] = $elapsed
+        Write-Host "[harmony] $($stage.name) 耗时 $elapsed ms。"
+    }
+    $stage.name = $next
+    $stage.start = $now
+    if (!$next) { $timings.total = $now }
+}
+
 function Wait-Ready([string]$step, [int]$seconds, [scriptblock]$check) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -75,6 +135,8 @@ function Invoke-Hdc([string[]]$command, [int]$timeout = 15) {
 }
 
 function Invoke-DeviceShell([string]$line) {
+    # 只有紧接着可见性断言的点击才能复用布局。旋转、重启、按键等设备操作都会使它失效。
+    $script:pressNodes = $null
     Invoke-Hdc @('-t', $target, 'shell', $line)
 }
 
@@ -164,30 +226,38 @@ function Get-ReaderNodes($node, $inside = $false) {
     foreach ($child in $node.children) { Get-ReaderNodes $child $inside }
 }
 
+function Read-DeviceLayout([string]$file) {
+    $layout = Invoke-DeviceShell "uitest dumpLayout -p $file.json >/dev/null && cat $file.json"
+    if (!$layout) { throw '无法读取模拟器布局树。' }
+    return $layout
+}
+
 function Read-ReaderNodes([string]$file) {
-    $null = Invoke-DeviceShell "uitest dumpLayout -p $file.json"
-    Get-ReaderNodes (Invoke-DeviceShell "cat $file.json" | ConvertFrom-Json -AsHashtable)
+    Get-ReaderNodes (Read-DeviceLayout $file | ConvertFrom-Json -AsHashtable)
+}
+
+function Get-ReaderPoint($layout, [string]$label) {
+    $nodes = @($layout | Where-Object { $_.text -eq $label -or $_.description -eq $label })
+    $controls = @($nodes | Where-Object { $_.type -ne 'Text' })
+    if ($controls.Count) { $nodes = $controls }
+    if ($nodes.Count -ne 1 -or $nodes[0].bounds -notmatch '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$') { return }
+    if ([int]$Matches[3] -le [int]$Matches[1] -or [int]$Matches[4] -le [int]$Matches[2]) { return }
+    $x = [int](([int]$Matches[1] + [int]$Matches[3]) / 2)
+    $y = [int](([int]$Matches[2] + [int]$Matches[4]) / 2)
+    return "$x $y"
 }
 
 function Press-Reader([string]$label) {
-    $file = "/data/local/tmp/biliscript-$run-$PID"
-    try {
-        $point = Wait-Ready "定位 $label" 15 {
-            $nodes = @(Read-ReaderNodes $file | Where-Object { $_.text -eq $label -or $_.description -eq $label })
-            $controls = @($nodes | Where-Object { $_.type -ne 'Text' })
-            if ($controls.Count) { $nodes = $controls }
-            if ($nodes.Count -eq 1 -and $nodes[0].bounds -match '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$') {
-                $x = [int](([int]$Matches[1] + [int]$Matches[3]) / 2)
-                $y = [int](([int]$Matches[2] + [int]$Matches[4]) / 2)
-                if ([int]$Matches[3] -gt [int]$Matches[1] -and [int]$Matches[4] -gt [int]$Matches[2]) {
-                    return "$x $y"
-                }
-            }
+    $point = Get-ReaderPoint $script:pressNodes $label
+    if (!$point) {
+        $file = "/data/local/tmp/biliscript-$run-$PID"
+        try {
+            $point = Wait-Ready "定位 $label" 15 { Get-ReaderPoint @(Read-ReaderNodes $file) $label }
+        } finally {
+            $null = Invoke-DeviceShell "rm -f $file.json"
         }
-        $null = Invoke-DeviceShell "uitest uiInput click $point"
-    } finally {
-        $null = Invoke-DeviceShell "rm -f $file.json"
     }
+    $null = Invoke-DeviceShell "uitest uiInput click $point"
 }
 
 function Set-ReaderWindow([string]$parameters) {
@@ -266,11 +336,11 @@ function Invoke-Reading {
     Set-ReaderWindow '--ps orientation landscape'
     $wide = Save-Reader 'search-landscape' @('2/20', '69 段', $match, '已选 0:00', '第一集草稿')
     $compactWidth = Measure-ReaderWidth $seed 599
-    $narrow = Save-Reader 'search-599' @('2/20', '字幕', '摘录', $match)
+    $narrow = Save-Reader 'search-599' @('2/20', '字幕', '摘录', $match) -Visual
     $boundaryWidth = Measure-ReaderWidth $seed 600
-    $boundary = Save-Reader 'search-600' @('2/20', '69 段', '已选 0:00', $match, '第一集草稿')
+    $boundary = Save-Reader 'search-600' @('2/20', '69 段', '已选 0:00', $match, '第一集草稿') -Visual
     $expandedWidth = Measure-ReaderWidth $seed 601
-    $expanded = Save-Reader 'search-601' @('2/20', '69 段', '已选 0:00', $match)
+    $expanded = Save-Reader 'search-601' @('2/20', '69 段', '已选 0:00', $match) -Visual
     Set-ReaderWindow '--pi readerWidth 0'
     Set-ReaderWindow '--ps orientation portrait'
     $portrait = Save-Reader 'search-portrait' @('2/20', '字幕', '摘录', $match)
@@ -333,18 +403,18 @@ function Invoke-Reading {
     }
 }
 
-function Save-Reader([string]$page, [string[]]$expected) {
+function Save-Reader([string]$page, [string[]]$expected, [switch]$Visual) {
     $file = "/data/local/tmp/biliscript-$run-$PID"
     $lastSeen = [Collections.Generic.List[string]]::new()
     try {
         try {
-            $visible = Wait-Ready "检查 $page 的可见文本 $($expected -join '、')" 25 {
+            $view = Wait-Ready "检查 $page 的可见文本 $($expected -join '、')" 25 {
                 $nodes = @(Read-ReaderNodes $file)
                 $current = @($nodes | ForEach-Object { $_.text; $_.description } | Where-Object { $_ } | Sort-Object -Unique)
                 $lastSeen.Clear()
                 foreach ($item in $current) { $lastSeen.Add($item) }
                 $labels = @($current | Where-Object { $_ -in $expected })
-                if ($labels.Count -eq $expected.Count) { return $labels }
+                if ($labels.Count -eq $expected.Count) { return @{ labels = $($labels); nodes = $nodes } }
             }
         } catch {
             $missing = @($expected | Where-Object { $_ -notin $lastSeen })
@@ -352,15 +422,20 @@ function Save-Reader([string]$page, [string[]]$expected) {
             try { $null = Invoke-Hdc @('-t', $target, 'file', 'recv', "$file.jpeg", "$reports\$page-timeout.jpeg") } catch {}
             throw "$($_.Exception.Message) 缺失：$($missing -join '、')；已见：$($lastSeen -join ' | ')"
         }
-        $snapshot = Invoke-DeviceShell "snapshot_display -f $file.jpeg"
-        if ($snapshot -notmatch 'success: snapshot display') { throw '阅读器截图失败。' }
-        $null = Invoke-Hdc @('-t', $target, 'file', 'recv', "$file.jpeg", "$reports\$page.jpeg")
-        if (!(Get-Item -LiteralPath "$reports\$page.jpeg").Length) { throw '阅读器截图为空。' }
-        Write-Host "[harmony] 已核对 $page 的 $($visible -join '、')，截图已保存。"
-        return @{ visible = $visible; screenshot = "$page.jpeg" }
+        $result = @{ visible = $view.labels }
+        if (!$only -or $Visual) {
+            $snapshot = Invoke-DeviceShell "snapshot_display -f $file.jpeg"
+            if ($snapshot -notmatch 'success: snapshot display') { throw '阅读器截图失败。' }
+            $null = Invoke-Hdc @('-t', $target, 'file', 'recv', "$file.jpeg", "$reports\$page.jpeg")
+            if (!(Get-Item -LiteralPath "$reports\$page.jpeg").Length) { throw '阅读器截图为空。' }
+            $result.screenshot = "$page.jpeg"
+        }
+        Write-Host "[harmony] 已核对 $page 的 $($view.labels -join '、')。"
     } finally {
         $null = Invoke-DeviceShell "rm -f $file.json $file.jpeg"
     }
+    $script:pressNodes = $view.nodes
+    return $result
 }
 
 function Invoke-ArchiveStep([string]$phase) {
@@ -663,7 +738,7 @@ function Invoke-Check([string]$scenarioLabel, [scriptblock]$check) {
 }
 
 function Invoke-Acceptance {
-    $null = New-Item -ItemType Directory -Path $reports
+    Set-Stage 'prepare'
     Write-Host "[harmony] 报告目录 $reports"
     $info = & $emulator -list -details -instancePath $instances | ConvertFrom-Json | Where-Object name -eq $name
     if ($LASTEXITCODE -or $info.'os.apiVersion' -notlike '26.*' -or $info.'hw.cpu.arch' -ne 'x86_64' -or
@@ -680,11 +755,13 @@ function Invoke-Acceptance {
 
     $revision = git -C $PSScriptRoot rev-parse HEAD
     $dirty = [bool](git -C $PSScriptRoot status --porcelain)
+    Set-Stage 'build'
     $build = Build-Sample
     $bundle = $build.bundleName
     $started = $hdcProcess = $null
     $failures = [Collections.Generic.List[string]]::new()
     try {
+        Set-Stage 'emulator'
         $hdcOwner = Get-Listener 8710
         if ($hdcOwner -and (Get-Process -Id $hdcOwner).Path -ne $hdc) { throw '端口 8710 已被其他程序占用，请先核实 HDC 服务。' }
         if (!$hdcOwner) {
@@ -712,35 +789,25 @@ function Invoke-Acceptance {
             throw "设备与 API 26 x86_64 镜像不符，取消安装。"
         }
         Assert-Instance
+        Set-Stage 'install'
         Write-Host "[harmony] $version API $api $arch，安装 $bundle。"
         $install = Invoke-Hdc @('-t', $target, 'install', '-r', $build.hap) 120
         if ($install -notmatch 'install bundle successfully') { throw "安装失败。$install" }
-        $transcription = Invoke-Check '转写' { Invoke-ReaderScenario 'Transcription' @('seed', 'verify') 19284 }
-        $continue = Invoke-Check '自动转写续接' { Invoke-ReaderScenario 'Continue' @('verify') 19286 }
-        $dictation = Invoke-Check '对话听写' { Invoke-ReaderScenario 'Dictation' @('verify') 19288 }
-        . "$PSScriptRoot\replay\chat-ui.ps1"
-        $chat = Invoke-Check '对话' { Invoke-Chat }
-        $analysis = Invoke-Check '概览' { Invoke-ReaderScenario 'Analysis' @('verify') 19281 }
-        $preferences = Invoke-Check '设置' { Invoke-ReaderScenario 'Settings' @('seed', 'verify') }
-        $speech = Invoke-Check '朗读' { Invoke-ReaderScenario 'Speech' @('seed', 'verify') 19285 }
-        . "$PSScriptRoot\replay\rich-media.ps1"
-        $media = Invoke-Check '富媒体' { Invoke-RichMedia }
-        $share = Invoke-Check '分享' { Invoke-Share }
-        $auth = Invoke-Check '账号' { Invoke-Auth }
-        $asr = Invoke-Check '语音配置' { Invoke-Asr }
-        $results = foreach ($count in 2, 10, 50) { Invoke-Replay $count }
-        $reader = Save-Reader 'reader' @('69 段', '字幕', '摘录', '英文')
-        $reading = Invoke-Check '阅读' { Invoke-Reading }
-        $archive = Invoke-Archive
-        $network = Invoke-Network
-        $model = Invoke-Model
-        $formula = foreach ($mode in 'light', 'dark') {
-            $instance = Start-Sample "--ps formula $mode"
-            $label = if ($mode -eq 'light') { '浅色' } else { '深色' }
-            $view = Save-Reader "formula-$mode" @('等比数列', "KaTeX · $label", '\unknown{x+1}', '首项', '乘公比', '下一项', '矢量图')
-            $view + $instance
+        $summary = [ordered]@{
+            revision = $revision
+            dirty = $dirty
+            system = $version
+            build = $build | Select-Object bundleName, sha256, compileSdk, minAPIVersion, cpf
+            full = !$only
+            scenarios = $selected
+            failures = $failures
+        }
+        foreach ($id in $selected) {
+            Set-Stage $id
+            $summary[$id] = & $scenarios[$id]
         }
     } finally {
+        Set-Stage 'cleanup'
         try {
             if ($started -and !$started.HasExited) {
                 Assert-Instance -Stopping
@@ -756,46 +823,35 @@ function Invoke-Acceptance {
             }
         }
     }
-    [ordered]@{
-        revision = $revision
-        dirty = $dirty
-        system = $version
-        build = $build | Select-Object bundleName, sha256, compileSdk, minAPIVersion, cpf
-        reader = $reader
-        reading = $reading
-        archive = $archive
-        network = $network
-        model = $model
-        share = $share
-        auth = $auth
-        asr = $asr
-        analysis = $analysis
-        settings = $preferences
-        speech = $speech
-        media = $media
-        chat = $chat
-        transcription = $transcription
-        continue = $continue
-        dictation = $dictation
-        failures = $failures
-        formula = $formula
-        replay = $results
-    } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$reports\summary.json"
+    Set-Stage
+    $summary.timingsMs = $timings
+    $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$reports\summary.json"
     if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
-    Write-Host "[harmony] 验收通过。$reports\summary.json"
 }
 
 $encoding = [Console]::OutputEncoding
 $lock = [Threading.Mutex]::new($false, "Local\BiliScript-$name")
+$timings = [ordered]@{}
+$stage = @{ name = 'queue'; start = 0 }
+$clock = [Diagnostics.Stopwatch]::StartNew()
 try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    Write-Host "[harmony] 本次场景：$($selected -join ', ')。"
     try {
         if (!$lock.WaitOne(0)) {
             Write-Host "[harmony] $name 正在验收，排队等待。"
             $null = $lock.WaitOne()
         }
     } catch [Threading.AbandonedMutexException] { Write-Warning '上次任务意外退出，重新核对实例归属。' }
-    try { Invoke-Acceptance } finally { $lock.ReleaseMutex() }
+    try {
+        $null = New-Item -ItemType Directory -Path $reports
+        try { Invoke-Acceptance } finally {
+            if ($stage.name) { Set-Stage }
+            $timings | ConvertTo-Json | Set-Content -LiteralPath "$reports\timings.json"
+            Write-Host "[harmony] 总耗时 $($timings.total) ms。"
+        }
+    } finally { $lock.ReleaseMutex() }
+    Write-Host "[harmony] 验收通过。$reports\summary.json"
 } catch {
     [Console]::Error.WriteLine("[harmony] $($_.Exception.Message)")
     exit 1

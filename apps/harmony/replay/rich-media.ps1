@@ -12,7 +12,7 @@ function Test-MediaZoom([string]$name, [string]$label) {
     } finally {
         $null = Invoke-DeviceShell "rm -f $file.json"
     }
-    $zoom = Save-Reader "media-$name-zoom" @('250%', '重置缩放')
+    $zoom = Save-Reader "media-$name-zoom" @('250%', '重置缩放') -Visual
     Press-Reader '重置缩放'
     $null = Save-Reader "media-$name-reset" @('100%', '关闭全屏预览')
     Press-Reader '关闭全屏预览'
@@ -38,12 +38,12 @@ function Invoke-RichMedia {
         $instance = Start-Sample '--ps reader media'
         # 概览公式绘制在画布上，布局树只提供图表节点，公式以窄屏和宽屏截图对照。
         $flow = @('概览 1 · 导航 0', '读入', '处理', '全屏查看流程图')
-        $narrow = Save-Reader 'media-narrow' $flow
+        $narrow = Save-Reader 'media-narrow' $flow -Visual
         $zoom = Test-MediaZoom 'mermaid' '流程图'
         Press-Reader '深色'
         Set-ReaderOrientation 'landscape'
         $width = Measure-ReaderWidth $instance 601
-        $wide = Save-Reader 'media-wide' ($flow + '浅色')
+        $wide = Save-Reader 'media-wide' ($flow + '浅色') -Visual
         Set-ReaderWindow '--pi readerWidth 0'
         Set-ReaderOrientation 'portrait'
         Press-Reader '下一例'
@@ -62,7 +62,7 @@ function Invoke-RichMedia {
             $y = [int]([int]$Matches[2] * 0.4)
             $end = [int]([int]$Matches[2] * 0.85)
             $null = Invoke-DeviceShell "uitest uiInput swipe $x $y $x $end 900"
-            $formula = Save-Reader 'media-chat-wide-formula' @('对话 2 · 导航 0', '公式 a+b=c', '原草稿')
+            $formula = Save-Reader 'media-chat-wide-formula' @('对话 2 · 导航 0', '公式 a+b=c', '原草稿') -Visual
         } finally {
             $null = Invoke-DeviceShell "rm -f $file.json"
         }

@@ -55,13 +55,13 @@ function Test-ChatKeyboard {
             if ($current.focused -and $current.bottom -lt $before.bottom -and $current.top -lt $before.top -and
                 $current.inputBottom -le $current.bottom -and $current.sendBottom -le $current.bottom) { return $current }
         }
-        $opened = Save-Reader 'chat-keyboard-open' @('窗口提问', '发送提问')
+        $opened = Save-Reader 'chat-keyboard-open' @('窗口提问', '发送提问') -Visual
         $null = Invoke-DeviceShell 'uitest uiInput keyEvent Back'
         $hidden = Wait-Ready '等待键盘收起并恢复输入区' 15 {
             $current = Read-ComposerBounds $path
             if ($current.bottom -eq $before.bottom -and $current.top -eq $before.top) { return $current }
         }
-        $closed = Save-Reader 'chat-keyboard-closed' @('窗口提问', '发送提问')
+        $closed = Save-Reader 'chat-keyboard-closed' @('窗口提问', '发送提问') -Visual
         return @{ before = $before; shown = $shown; hidden = $hidden; opened = $opened; closed = $closed }
     } finally {
         $null = Invoke-DeviceShell "rm -f $path.json"

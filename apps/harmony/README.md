@@ -43,7 +43,7 @@ pnpm install --frozen-lockfile
 
 ## 本地模拟器
 
-在 Windows x64 上完成下方首次配置后，在仓库根目录运行
+在 Windows x64 上完成下方首次配置后，在仓库根目录选择一条命令。无参数执行全量验收。`--only` 接受一个或多个逗号分隔的场景名，按全量顺序去重执行。空项或未知场景在排队前报错。
 
 ```powershell
 pnpm test:harmony
@@ -51,11 +51,17 @@ pnpm test:harmony --only reading
 pnpm test:harmony --only chat,analysis
 ```
 
+可选场景按执行顺序为 `transcription`、`continue`、`dictation`、`chat`、`analysis`、`settings`、`speech`、`media`、`share`、`auth`、`asr`、`replay`、`reading`、`archive`、`network`、`model`、`formula`。`replay` 包含 JSVM 三组轮次和双语样本页面检查，`reading` 独立验证阅读与恢复。选中场景会执行该场景的全部冷启动和断言。
+
+全量保留所有截图。局部运行只保存可见文本断言失败时的截图和需要目视核对的画面，包括分栏边界、软键盘、系统面板、公式、图表和金句卡。未截图的检查不写 `screenshot` 字段。
+
 [验收脚本](test-emulator.ps1)使用 PowerShell 7.2 及以上版本，按 `BiliScript_API26` 排队。它执行 `assembleUnsignedHap`，检查包内两个 ABI，复用或无窗口启动指定实例。脚本核对模拟器进程、实例路径、HDC 端口、镜像版本、API 和架构后覆盖安装样本。端口被其他程序占用时停止。脚本只关闭自己启动的实例和空闲 HDC 服务。
 
 每组回放前停止应用，分别冷启动 2 轮、10 轮、50 轮。每次冷启动在后台线程先执行[共享 Kotlin 协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，再进入 JSVM 轮次。按设备时间、新进程号和日志标签提取本次记录，调用 [verify-replay.mjs](verify-replay.mjs) 检查协议结果、HAP 指纹、会话与资源计数。报告的 `protocols` 字段可与 JVM 的 `MobileProtocolTest` 对照。最后核对应用窗口中可见的「69 段」「字幕」「摘录」「英文」并截图。验收失败返回非零退出码。
 
-网络回放后分别冷启动浅色和深色公式页，检查字体、基线、换行、源码回退及原生 Mermaid、SVG 图表。每次运行在 `apps/harmony/build/reports/emulator/` 下新建独立目录，保留构建记录、各组 HiLog 和 JSON、阅读器与两种配色的公式截图，全部通过后写出 `summary.json`。对外同步仅摘录脱敏数据。本地 x86_64 与 ARM64 真机分开记录。
+`formula` 分别冷启动浅色和深色公式页，检查字体、基线、换行、源码回退及原生 Mermaid、SVG 图表。每次运行在 `apps/harmony/build/reports/emulator/` 下新建独立目录，保留构建记录、各组 HiLog、JSON 和截图。对外同步仅摘录脱敏数据。本地 x86_64 与 ARM64 真机分开记录。
+
+`timings.json` 按毫秒记录排队、准备、构建、设备启动或复用、安装、各场景、清理和总耗时。总耗时从排队算到清理结束。构建或回放提前报错时，仍记录已执行的阶段。执行到汇总步骤时，`summary.json` 中的 `full` 标明是否全量，`scenarios` 列出本轮场景，`timingsMs` 保存同一份计时。请同时检查 `failures` 和退出码。
 
 在同一份源码上执行以下命令，把 `$summary` 设为本次模拟器输出的 `summary.json` 路径。对照脚本保留会话类型，按轮次调整编号和各端打包指纹，逐轮核对字幕、事件顺序、错误、迟到回调和资源计数。第二轮仅视频会话使用替换应答。
 

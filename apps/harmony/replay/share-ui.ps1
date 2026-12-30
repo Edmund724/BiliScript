@@ -30,7 +30,7 @@ function Test-QuoteShare($instance, [string]$cue, [string]$name) {
     Press-Reader $cue
     Press-Reader '金句卡'
     # 鸿蒙布局树不提供预览图的描述，图片生成后才能调起系统分享面板。
-    $preview = Save-Reader $name @('字幕金句卡', '系统分享', '另存为')
+    $preview = Save-Reader $name @('字幕金句卡', '系统分享', '另存为') -Visual
     $since = [long](Invoke-DeviceShell 'date +%s%3N')
     Press-Reader '系统分享'
     $panel = Stop-SharePanel @{ appPid = $instance.appPid; since = $since } "$name-panel.jpeg"
