@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.internal.OhosAssetReader
+import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.MobileChatTurn
@@ -57,7 +58,16 @@ internal fun RichMediaReplay() {
     var editorial by remember { mutableStateOf(false) }
     var chat by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(0.0) }
-    var draft by remember { mutableStateOf(ChatComposerDraft("原草稿")) }
+    val scope = rememberCoroutineScope()
+    val thread = remember {
+        HarmonyChatThread(HarmonyThreadId(sampleClip, "zh"), scope, emptyList()).also {
+            it.draft.value = ChatComposerDraft("原草稿")
+        }
+    }
+    DisposableEffect(thread) { onDispose { thread.release() } }
+    val draft by thread.draft.collectAsState()
+    val state by thread.state.collectAsState()
+    val frame by thread.stream.state.collectAsState()
     var navigations by remember { mutableIntStateOf(0) }
     val guard = remember { object : UriHandler {
         override fun openUri(uri: String) { navigations++ }
@@ -66,6 +76,24 @@ internal fun RichMediaReplay() {
     val text = when (scene) {
         0, 1 -> "$formula\n\n${example.markdown}"
         else -> example.markdown
+    }
+    LaunchedEffect(scene) {
+        val request = "diagram"
+        val row = MobileChatTurn("示例")
+        if (!example.closed) {
+            thread.state.value = HarmonyChatState(listOf(row), request)
+            thread.stream.acceptChat(ChatFrame(request, thread.id.key, "token", text)) { name, _ -> name }
+        } else if (scene > 0 && !examples[scene - 1].closed) {
+            val previous = examples[scene - 1].markdown
+            val pending = thread.stream.state.value
+            if (pending?.partialText != previous || pending.requestId != request) return@LaunchedEffect
+            thread.stream.acceptChat(ChatFrame(request, thread.id.key, "token", text.removePrefix(previous))) { name, _ -> name }
+            thread.stream.flush()
+            thread.state.value = HarmonyChatState(thread.state.value.displaying(thread.stream.state.value))
+            thread.stream.replace(null)
+        } else {
+            thread.state.value = HarmonyChatState(listOf(row.copy(answer = text)))
+        }
     }
     var checked by remember(scene, chat) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -91,9 +119,9 @@ internal fun RichMediaReplay() {
                     )
                     if (chat) {
                         MobileChat(
-                            turns = listOf(MobileChatTurn("示例", answer = text)),
-                            busy = !example.closed, draft = draft, error = null, conversationKey = "media",
-                            onDraft = { draft = it }, onSubmit = {}, onEdit = { _, _ -> }, onStop = {}, onRetry = {},
+                            turns = state.displaying(frame), busy = state.requestId != null,
+                            draft = draft, error = null, conversationKey = thread.id.key,
+                            onDraft = { thread.draft.value = it }, onSubmit = {}, onEdit = { _, _ -> }, onStop = {}, onRetry = {},
                             video = VideoChatContext(selected, "样本", "图表", {}, { selected = it }, autoQuestions = false),
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         )
