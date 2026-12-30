@@ -375,6 +375,38 @@ describe("L0 词法分词与 BM25 检索引擎", () => {
       expect(res.hits[0].chunk.bodyText).toContain("四十五度");
     });
 
+    it("同轨追问可复用反序列化的字幕，原地校对和改时间后重新定位", ({ onTestFinished }) => {
+      clearL0Bm25Cache();
+      onTestFinished(clearL0Bm25Cache);
+      const meta = { bvid: "BV1edit", cid: "1", signature: "zh" };
+      const cue = { from: 30, to: 33, content: "alpha" };
+      const raw = [{ from: 0, to: 2, content: "开头" }, cue, { from: 90, to: 92, content: "结尾" }];
+      const first = resolveCachedL0SubtitleLines(raw, meta);
+      const index = getOrCreateL0ContextualBm25Index(first);
+      const copied = resolveCachedL0SubtitleLines(structuredClone(raw), meta);
+      expect(getOrCreateL0ContextualBm25Index(copied)).toBe(index);
+      expect(resolveCachedL0SubtitleLines(raw, { ...meta, signature: "en" }).subtitleKey).not.toBe(first.subtitleKey);
+
+      cue.content = "omega";
+      const edited = getOrCreateL0ContextualBm25Index(resolveCachedL0SubtitleLines(raw, meta));
+      expect(edited.search("alpha").hits).toHaveLength(0);
+      expect(edited.search("omega").hits[0]?.chunk.fromSeconds).toBe(30);
+      cue.from = 40;
+      cue.to = 43;
+      const shifted = getOrCreateL0ContextualBm25Index(resolveCachedL0SubtitleLines(raw, meta));
+      expect(shifted.search("omega").hits[0]?.chunk).toMatchObject({ fromSeconds: 40, toSeconds: 43 });
+    });
+
+    it("按时间排序后的字幕内容键不受之前缓存的乱序输入影响", ({ onTestFinished }) => {
+      clearL0Bm25Cache();
+      onTestFinished(clearL0Bm25Cache);
+      const start = { from: 0, to: 2, content: "开头" };
+      const end = { from: 30, to: 32, content: "结尾" };
+      const expected = resolveCachedL0SubtitleLines([start, end]).subtitleKey;
+      getOrCreateL0ContextualBm25Index(resolveCachedL0SubtitleLines([end, start]));
+      expect(resolveCachedL0SubtitleLines([start, end]).subtitleKey).toBe(expected);
+    });
+
     it("同一字幕切换章节序号、分块或评分参数时使用对应的检索结果", () => {
       clearL0Bm25Cache();
       const lines = normalizeL0SubtitleLines([

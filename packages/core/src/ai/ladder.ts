@@ -520,12 +520,9 @@ export async function runLadderChat(
     bvid: msg.context?.bvid ?? msg.context?.l1Index?.bvid,
     cid: msg.context?.cid ?? msg.context?.l1Index?.cid
   });
-  const l0TotalChars = l0Lines.reduce((sum, line) => sum + line.content.length, 0);
-  const isLongVideo = plan.mode === "map-reduce" || isLongVideoForHybridChat(l0Lines, msg.context);
+  const isLongVideo = plan.mode === "map-reduce" || isLongVideoForHybridChat(l0Lines, msg.context, plan.totalChars);
   const isLocalHybridCandidate =
-    plan.totalChars >= LOCAL_HYBRID_MIN_CHARS ||
-    l0TotalChars >= LOCAL_HYBRID_MIN_CHARS ||
-    explicitTranscriptMode === "hybrid";
+    plan.totalChars >= LOCAL_HYBRID_MIN_CHARS || explicitTranscriptMode === "hybrid";
 
   const runHybridStreamTurn = async (args: {
     baseContext: ChatContext;
@@ -657,7 +654,7 @@ export async function runLadderChat(
         l1Index ||
         followupContext ||
         explicitTranscriptMode === "hybrid" ||
-        (!currentIsMacroSummary && l0TotalChars > MATERIAL_BUDGET_CHARS)
+        (!currentIsMacroSummary && plan.totalChars > MATERIAL_BUDGET_CHARS)
       ) {
         return await runHybridStreamTurn({
           baseContext: followupContext ?? (msg.context || {}),
