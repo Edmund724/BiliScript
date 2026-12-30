@@ -1,5 +1,5 @@
 import { base64ToBytes } from "@biliscript/core/shared/bytes";
-import { ttsPlaybackRate } from "@biliscript/core/shared/tts";
+import { ttsPlaybackRate, type TtsVoice } from "@biliscript/core/shared/tts";
 import {
   TTS_PORT, parseTtsReply, playbackId, readTtsSettings, type TtsCommand, type TtsDraft, type TtsState, type TtsUpdate
 } from "./protocol.js";
@@ -28,6 +28,32 @@ export async function ttsSettingsRequest(command: TtsUpdate | { action: "read" }
       port.postMessage(command);
     });
   } finally {
+    port.disconnect();
+  }
+}
+
+export async function fetchTtsVoices(draft: TtsDraft, signal?: AbortSignal): Promise<TtsVoice[]> {
+  signal?.throwIfAborted();
+  const port = chrome.runtime.connect({ name: TTS_PORT });
+  let abort: () => void = () => {};
+  try {
+    return await new Promise<TtsVoice[]>((resolve, reject) => {
+      abort = () => {
+        port.disconnect();
+        reject(new DOMException("已取消", "AbortError"));
+      };
+      signal?.addEventListener("abort", abort, { once: true });
+      port.onDisconnect.addListener(() => reject(new Error(CONNECTION_ERROR)));
+      port.onMessage.addListener((message) => {
+        const reply = parseTtsReply(message);
+        if (!reply) return reject(new Error(CONNECTION_ERROR));
+        if (reply.type === "voices") resolve(reply.voices);
+        else reject(new Error(reply.type === "error" ? reply.error : CONNECTION_ERROR));
+      });
+      port.postMessage({ action: "voices", draft });
+    });
+  } finally {
+    signal?.removeEventListener("abort", abort);
     port.disconnect();
   }
 }

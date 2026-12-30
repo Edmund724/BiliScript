@@ -303,6 +303,21 @@ internal class ReaderHost(
             SpeechAudioResult(checkNotNull(task.result), task.speedApplied)
         }
 
+    suspend fun listSpeechVoices(provider: JSONObject, apiKey: String): JSONArray =
+        http.fork().use { network ->
+            val task = SpeechTask(network, storage.feedback.task("speech"))
+            val draft = JSONObject().put("provider", provider).put("apiKey", apiKey)
+            val raw = speechRuntimes.evaluate(
+                task,
+                "JSON.stringify(await biliscriptCore.listSpeechVoices(...JSON.parse(__winterInput())))",
+                JSONArray().put(draft).toString()
+            )
+            val result = JSONObject(raw)
+            val err = result.optString("error")
+            if (err.isNotBlank()) throw SpeechFailure(err)
+            result.optJSONArray("voices") ?: JSONArray()
+        }
+
     fun activeTask(clipKey: String): Pair<String, String?>? =
         generations.activeTask(clipKey) ?: subtitleTasks[clipKey]?.let { it.kind to null }
 

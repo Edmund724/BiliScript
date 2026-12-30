@@ -92,7 +92,11 @@ internal fun SpeechPlatformEditor(
     onStopPreview: () -> Unit,
     onSave: (SpeechForm, String) -> Unit,
     onDelete: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    fetchedVoices: List<SettingsOption<String>> = emptyList(),
+    voicesLoading: Boolean = false,
+    voicesNotice: String = "",
+    onFetchVoices: ((SpeechForm, String) -> Unit)? = null
 ) {
     val colors = BiliScriptTheme.colors
     val id = options.id
@@ -168,6 +172,33 @@ internal fun SpeechPlatformEditor(
                         placeholder = "如：female, low pitch, 四川话",
                         fieldTestTag = "tts_instructions"
                     )
+                } else if (kind == "moss") {
+                    if (onFetchVoices != null) {
+                        BiliSecondaryButton(
+                            text = if (voicesLoading) "拉取音色中…" else "拉取音色列表",
+                            onClick = { draft.submit(onFetchVoices) },
+                            enabled = !busy && !voicesLoading,
+                            modifier = Modifier.testTag("tts_fetch_voices")
+                        )
+                    }
+                    if (fetchedVoices.isNotEmpty()) {
+                        SettingsPickerRow(
+                            "音色列表",
+                            fetchedVoices,
+                            form.voice,
+                            { draft.form = draft.form.copy(voice = it) }
+                        )
+                    }
+                    if (voicesNotice.isNotBlank()) {
+                        Text(voicesNotice, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                    }
+                    SettingsTextField(
+                        label = "音色 ID（voice_id）",
+                        value = form.voice,
+                        onValueChange = { draft.form = draft.form.copy(voice = it) },
+                        placeholder = "选择上方音色或手动输入 voice_id",
+                        fieldTestTag = "tts_custom_voice"
+                    )
                 } else {
                     SettingsPickerRow("音色", options.voices, form.voice, { draft.form = draft.form.copy(voice = it) })
                 }
@@ -175,6 +206,7 @@ internal fun SpeechPlatformEditor(
                     form.baseUrl.trim() == options.savedBaseUrl -> "留空保留原密钥"
                     kind == "openai" -> "可选，修改地址后请重新填写"
                     kind == "azure" -> "请填写 Azure 语音资源密钥"
+                    kind == "moss" -> "请填写 MOSS API Key"
                     kind == "mimo" -> "填写普通 API Key（Token Plan 不通用）"
                     else -> "留空复用已启用的同平台官方 API Key"
                 }

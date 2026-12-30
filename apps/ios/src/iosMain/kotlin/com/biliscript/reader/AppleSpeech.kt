@@ -265,7 +265,7 @@ internal fun AppleSpeechSettings() {
         )
     }
     if (host != null) {
-        AppleSpeechPreferences(host::settings, preview, preview::preview, preview.previewError) { selected, onSelect ->
+        AppleSpeechPreferences(host::settings, preview, preview::preview, preview.previewError, host::voices) { selected, onSelect ->
             voice(selected, onSelect)
         }
         return

@@ -3,7 +3,7 @@ import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { TTS_PRESETS, type TtsProvider } from "@biliscript/core/shared/tts";
 import { createHttpPort } from "../../packages/mobile-core/src/core-worker/http";
 import { installWorkerStorage } from "../helpers/android-cache-storage";
-import { prepareSpeech, previewSpeechDraft, speechSettings, synthesizeSpeech } from "../../packages/mobile-core/src/core-worker/tts";
+import { listSpeechVoices, prepareSpeech, previewSpeechDraft, speechSettings, synthesizeSpeech } from "../../packages/mobile-core/src/core-worker/tts";
 
 const wav = new TextEncoder().encode("RIFF0000WAVEfmt ");
 const geminiReply = JSON.stringify({
@@ -334,5 +334,48 @@ describe("Android 朗读凭据来源", () => {
     const body = JSON.parse(app.requests[0]!.body!) as Record<string, unknown>;
     expect(body.speed).toBe(1);
     expect(app.metaCalls).toEqual([]);
+  });
+
+  it("MOSS 拉取公开与私有音色列表并去重，无 Key 或鉴权失败时报错", async () => {
+    installWorkerStorage();
+    const requests: Array<{ url: string; headers: Record<string, string> }> = [];
+    const replies = new Map<string, Uint8Array[]>();
+    let nextId = 0;
+    let status = 200;
+
+    vi.stubGlobal("__httpReserve", () => String(++nextId));
+    vi.stubGlobal("__httpOpen", async (id: string, options: string) => {
+      const request = JSON.parse(options) as { url: string; headers: Record<string, string> };
+      requests.push({ url: request.url, headers: request.headers });
+      const body = request.url.includes("/voices/private")
+        ? JSON.stringify({ data: [{ id: "priv-1", name: "克隆音色" }], next_cursor: "" })
+        : JSON.stringify({ data: [{ id: "priv-1", name: "重复" }, { id: "pub-1", name: "暖暖" }], next_cursor: "" });
+      replies.set(id, [new TextEncoder().encode(body)]);
+      return JSON.stringify({ status, url: request.url, headers: {} });
+    });
+    vi.stubGlobal("__httpRead", async (id: string) => replies.get(id)?.shift() ?? null);
+    vi.stubGlobal("__httpCancel", (id: string) => replies.delete(id));
+
+    const http = createHttpPort();
+    const moss = { ...TTS_PRESETS.find(p => p.kind === "moss")!, id: "" };
+    expect(await listSpeechVoices(http, { provider: moss, apiKey: "" }))
+      .toEqual({ error: "请先填写 MOSS API Key 后再拉取音色。" });
+
+    const ok = await listSpeechVoices(http, { provider: moss, apiKey: "mobile-moss-key" });
+    expect(ok).toEqual({
+      voices: [
+        { id: "priv-1", name: "克隆音色", scope: "private" },
+        { id: "pub-1", name: "暖暖", scope: "public" }
+      ]
+    });
+    expect(requests.map(r => r.url).sort()).toEqual([
+      "https://api.mosi.cn/v1/audio/voices/private?limit=150",
+      "https://api.mosi.cn/v1/audio/voices/public?limit=150"
+    ]);
+    expect(requests.every(r => r.headers.Authorization === "Bearer mobile-moss-key")).toBe(true);
+
+    status = 401;
+    const denied = await listSpeechVoices(http, { provider: moss, apiKey: "bad-key" });
+    expect(denied.error).toContain("拒绝");
   });
 });

@@ -20,6 +20,7 @@ internal fun AppleSpeechPreferences(
     player: ReaderSpeech,
     preview: (JsonObject, String) -> Unit,
     previewError: String,
+    fetchVoices: (suspend (JsonObject, String) -> JsonArray)? = null,
     systemVoice: @Composable (String, (String) -> Unit) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -85,7 +86,46 @@ internal fun AppleSpeechPreferences(
         val uri = LocalUriHandler.current
         val options = remember(row, snapshot) { decodeSpeechEditorOptions(row, snapshot.presetFor(row)) }
         val initial = remember(row) { decodeSpeechForm(row) }
+        var fetchedVoices by remember(row) { mutableStateOf<List<SettingsOption<String>>>(emptyList()) }
+        var voicesLoading by remember(row) { mutableStateOf(false) }
+        var voicesNotice by remember(row) { mutableStateOf("") }
         fun draft(form: SpeechForm) = encodeSpeechProviderDraftEdit(options.id, options.kind, form)
+        val onFetchVoices: ((SpeechForm, String) -> Unit)? = fetchVoices?.let { loader ->
+            { form, key ->
+                if (!voicesLoading) {
+                    voicesLoading = true
+                    voicesNotice = ""
+                    scope.launch {
+                        try {
+                            val list = loader(draft(form), key)
+                            fetchedVoices = list.mapNotNull { item ->
+                                val obj = item as? JsonObject ?: return@mapNotNull null
+                                val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                                if (id.isEmpty()) return@mapNotNull null
+                                val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifEmpty { id }
+                                val scopeTag = when (obj["scope"]?.jsonPrimitive?.contentOrNull) {
+                                    "private" -> "（私有）"
+                                    "public" -> "（公开）"
+                                    else -> ""
+                                }
+                                SettingsOption(id, "$name$scopeTag")
+                            }
+                            voicesNotice = if (fetchedVoices.isEmpty()) {
+                                "未拉取到可用音色，可手动输入 voice_id"
+                            } else {
+                                "已拉取 ${fetchedVoices.size} 个音色"
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            voicesNotice = (failure as? SpeechFailure)?.notice ?: "拉取音色失败，请检查密钥与网络。"
+                        } finally {
+                            voicesLoading = false
+                        }
+                    }
+                }
+            }
+        }
         SpeechPlatformEditor(
             options = options, initial = initial, busy = busy, error = error,
             previewing = player.active == "draft", previewError = previewError,
@@ -94,7 +134,11 @@ internal fun AppleSpeechPreferences(
             onStopPreview = player::stop,
             onSave = { form, key -> update(draft(form), key) },
             onDelete = { update(buildJsonObject { put("remove", options.id) }) },
-            onClose = { edit(null) }
+            onClose = { edit(null) },
+            fetchedVoices = fetchedVoices,
+            voicesLoading = voicesLoading,
+            voicesNotice = voicesNotice,
+            onFetchVoices = onFetchVoices
         )
     }
 }

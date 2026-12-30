@@ -28,9 +28,10 @@ function savedKey(keys: TtsKeys, provider: TtsProvider): string {
 }
 
 async function credentialSources(provider: TtsProvider): Promise<TtsCredentialSources> {
-  const [ai, asr] = await Promise.all([
+  const [ai, asr, live] = await Promise.all([
     getProviderStore("ai"),
-    provider.kind === "sambert" ? getProviderStore("asr") : Promise.resolve(undefined)
+    provider.kind === "sambert" ? getProviderStore("asr") : Promise.resolve(undefined),
+    provider.kind === "moss" ? getProviderStore("live") : Promise.resolve(undefined)
   ]);
   return {
     ai: ai.providers.map(item => ({
@@ -42,13 +43,28 @@ async function credentialSources(provider: TtsProvider): Promise<TtsCredentialSo
         presetId: item.presetId, baseUrl: item.baseUrl,
         enabled: item.enabled, key: asr.keys[item.id] ?? ""
       }))
+    } : {}),
+    ...(live ? {
+      live: live.providers.map(item => ({
+        presetId: item.presetId, baseUrl: item.baseUrl,
+        enabled: item.enabled, key: live.keys[item.id] ?? ""
+      }))
     } : {})
   };
 }
 
-export async function resolveTtsKey(draft: TtsDraft, keys?: TtsKeys): Promise<string> {
+export async function resolveTtsKey(
+  draft: TtsDraft,
+  keys?: TtsKeys,
+  options: { requireVoice?: boolean } = {}
+): Promise<string> {
   const { provider, apiKey } = draft;
-  validateTtsProvider(provider);
+  if (options.requireVoice === false) {
+    if (!provider.baseUrl.trim()) throw new Error("请填写朗读平台地址。");
+    ttsOrigins(provider);
+  } else {
+    validateTtsProvider(provider);
+  }
   for (const origin of ttsOrigins(provider)) {
     if (!await hasHostPermission(origin)) {
       throw new Error("语音平台缺少域名权限，请在语音合成设置中重新保存并授权。");

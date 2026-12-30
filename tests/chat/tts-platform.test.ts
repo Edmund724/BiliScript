@@ -27,7 +27,7 @@ function setup() {
 
 afterEach(() => {
   interruptCloudSpeech();
-  invalidate(["aiProviders", "aiProviderKeys", "asrProviders", "asrProviderKeys"]);
+  invalidate(["aiProviders", "aiProviderKeys", "asrProviders", "asrProviderKeys", "liveProviders", "liveProviderKeys"]);
   vi.unstubAllGlobals();
 });
 
@@ -510,5 +510,55 @@ describe("语音平台授权边界", () => {
     await speakOnce(reset.providerId);
     expect(bodies[1]).not.toHaveProperty("voice");
     expect(bodies[1]).not.toHaveProperty("instructions");
+  });
+
+  it("MOSS 复用伴看官方 moss-live 密钥并并行拉取私有与公开音色列表", async () => {
+    const host = setup();
+    const mossPreset = TTS_PRESETS.find(p => p.kind === "moss")!;
+    const moss: TtsProvider = { ...mossPreset, id: "moss-tts", voice: "" };
+    host.syncMap.set("liveProviders", [
+      { id: "off", presetId: "moss-live", type: "moss-live", name: "off", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", enabled: false },
+      { id: "proxy", presetId: "moss-live", type: "moss-live", name: "proxy", baseUrl: "https://proxy.example.com", model: "moss-live-1.0", enabled: true },
+      { id: "live-moss", presetId: "moss-live", type: "moss-live", name: "MOSS Live", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", enabled: true }
+    ]);
+    host.map.set("liveProviderKeys", { off: "off-key", proxy: "proxy-key", "live-moss": "live-key" });
+    invalidate(["liveProviders", "liveProviderKeys"]);
+
+    expect(isTtsCommand({ action: "voices", draft: { provider: moss, apiKey: "" } })).toBe(true);
+    expect(await resolveTtsKey({ provider: moss, apiKey: "" }, undefined, { requireVoice: false })).toBe("live-key");
+
+    const requested: Array<{ url: string; auth: string | null }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options: RequestInit) => {
+      const headers = new Headers(options.headers);
+      requested.push({ url, auth: headers.get("Authorization") });
+      if (url.includes("/voices/private")) {
+        return new Response(JSON.stringify({ data: [{ id: "priv-1", name: "专属音色" }], next_cursor: "" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ data: [{ id: "priv-1", name: "重复" }, { id: "pub-1", name: "暖暖" }], next_cursor: "" }), { status: 200 });
+    }));
+
+    const voices = await new Promise<Array<{ id: string; name: string; scope?: string }>>((resolve, reject) => {
+      let receive!: (raw: unknown) => void;
+      attachTtsPort({
+        name: TTS_PORT,
+        postMessage: (msg: TtsReply) => {
+          if (msg.type === "voices") resolve(msg.voices);
+          else if (msg.type === "error") reject(new Error(msg.error));
+        },
+        onMessage: { addListener(listener) { receive = listener; }, removeListener() {} },
+        onDisconnect: { addListener() {}, removeListener() {} }, disconnect() {}
+      });
+      receive({ action: "voices", draft: { provider: moss, apiKey: "" } });
+    });
+
+    expect(requested.map(r => r.url).sort()).toEqual([
+      "https://api.mosi.cn/v1/audio/voices/private?limit=150",
+      "https://api.mosi.cn/v1/audio/voices/public?limit=150"
+    ]);
+    expect(requested.every(r => r.auth === "Bearer live-key")).toBe(true);
+    expect(voices).toEqual([
+      { id: "priv-1", name: "专属音色", scope: "private" },
+      { id: "pub-1", name: "暖暖", scope: "public" }
+    ]);
   });
 });

@@ -79,7 +79,8 @@ class SpeechSettingsTest {
                 }
                 awaitTag("tts_add")
                 onNodeWithTag("tts_add").performClick()
-                onNodeWithText("自定义（OpenAI 兼容）").performScrollTo().performClick()
+                onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText("自定义（OpenAI 兼容）"))
+                onNodeWithText("自定义（OpenAI 兼容）").performClick()
                 onNodeWithTag("tts_name").performTextReplacement("测试语音")
                 onNodeWithTag("tts_url").performTextReplacement("https://speech.test/v1/audio/speech")
                 onNodeWithTag("tts_model").performScrollTo().performTextReplacement("custom-tts")

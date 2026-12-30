@@ -243,6 +243,51 @@ private fun SpeechEditor(
     var previewError by remember { mutableStateOf("") }
     var previewJob by remember { mutableStateOf<Job?>(null) }
     var previewGeneration by remember { mutableStateOf(0) }
+    var fetchedVoices by remember(row) { mutableStateOf<List<SettingsOption<String>>>(emptyList()) }
+    var voicesLoading by remember(row) { mutableStateOf(false) }
+    var voicesNotice by remember(row) { mutableStateOf("") }
+    var voicesJob by remember(row) { mutableStateOf<Job?>(null) }
+
+    fun fetchVoices(form: SpeechForm, key: String) {
+        if (voicesJob?.isActive == true) return
+        val draft = encodeSpeechPreviewProvider(options.id, options.kind, form, preset)
+        voicesNotice = ""
+        voicesLoading = true
+        voicesJob = scope.launch {
+            try {
+                val list = host.listSpeechVoices(JSONObject(draft.toString()), key)
+                val parsed = buildList {
+                    for (i in 0 until list.length()) {
+                        val obj = list.optJSONObject(i) ?: continue
+                        val id = obj.optString("id").trim()
+                        if (id.isEmpty()) continue
+                        val name = obj.optString("name").trim().ifEmpty { id }
+                        val scopeTag = when (obj.optString("scope")) {
+                            "private" -> "（私有）"
+                            "public" -> "（公开）"
+                            else -> ""
+                        }
+                        add(SettingsOption(id, "$name$scopeTag"))
+                    }
+                }
+                fetchedVoices = parsed
+                voicesNotice = if (parsed.isEmpty()) {
+                    "未拉取到可用音色，可手动输入 voice_id"
+                } else {
+                    "已拉取 ${parsed.size} 个音色"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                voicesNotice = (e as? SpeechFailure)?.notice
+                    ?: e.message?.takeIf { it.isNotBlank() }
+                    ?: "拉取音色失败，请检查密钥与网络。"
+            } finally {
+                voicesLoading = false
+                voicesJob = null
+            }
+        }
+    }
 
     fun stopPreview() {
         previewGeneration += 1
@@ -295,6 +340,13 @@ private fun SpeechEditor(
             save(encodeSpeechProviderDraftEdit(options.id, options.kind, form, apiKey = key))
         },
         onDelete = { save(buildJsonObject { put("remove", options.id) }) },
-        onClose = close
+        onClose = {
+            voicesJob?.cancel()
+            close()
+        },
+        fetchedVoices = fetchedVoices,
+        voicesLoading = voicesLoading,
+        voicesNotice = voicesNotice,
+        onFetchVoices = if (options.kind == "moss") ::fetchVoices else null
     )
 }

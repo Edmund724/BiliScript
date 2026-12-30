@@ -4,8 +4,21 @@ import { BAILIAN_API_KEY_URL, BAILIAN_ASR_PRESET_ID, PRESETS, effectivePresetBas
 import { truncateUtf8ByBytes } from "../settings/validators.js";
 
 export const MAX_TTS_INSTRUCTIONS_BYTES = 512;
+export const MOSS_TTS_ORIGIN = "https://api.mosi.cn";
+export const MOSS_TTS_SPEECH_URL = `${MOSS_TTS_ORIGIN}/v1/audio/speech`;
+export const MOSS_TTS_PUBLIC_VOICES_URL = `${MOSS_TTS_ORIGIN}/v1/audio/voices/public`;
+export const MOSS_TTS_PRIVATE_VOICES_URL = `${MOSS_TTS_ORIGIN}/v1/audio/voices/private`;
+export const MOSS_TTS_DEFAULT_MODEL = "moss-tts-2.0-flash-preview";
+export const MOSS_VOICES_PAGE_SIZE = 150;
+export const MOSS_VOICES_MAX_PAGES = 10;
 
-export type TtsKind = "mimo" | "sambert" | "gemini" | "azure" | "openai";
+export type TtsKind = "mimo" | "sambert" | "gemini" | "azure" | "moss" | "openai";
+
+export interface TtsVoice {
+  id: string;
+  name: string;
+  scope?: "public" | "private";
+}
 
 export interface TtsProvider {
   id: string;
@@ -49,6 +62,7 @@ export interface TtsCredentialSource {
 export interface TtsCredentialSources {
   ai: readonly TtsCredentialSource[];
   asr?: readonly TtsCredentialSource[];
+  live?: readonly TtsCredentialSource[];
 }
 
 export const TTS_PRESETS: readonly TtsPreset[] = [
@@ -77,6 +91,12 @@ export const TTS_PRESETS: readonly TtsPreset[] = [
     voices: ["zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural", "zh-CN-XiaoyiNeural",
       "zh-HK-HiuMaanNeural", "zh-TW-HsiaoChenNeural", "en-US-JennyNeural", "ja-JP-NanamiNeural"],
     quota: "F0 免费层每月 50 万字符，付费资源按量计费", keyUrl: "https://portal.azure.com/"
+  },
+  {
+    kind: "moss", name: "MOSS", baseUrl: MOSS_TTS_SPEECH_URL,
+    model: MOSS_TTS_DEFAULT_MODEL, voice: "", voices: [],
+    quota: "新用户注册赠送 30 积分（30 天有效），moss-tts-2.0-flash-preview 约 ¥0.20 / 万字符",
+    keyUrl: "https://platform.moss.cn/app/api-keys"
   },
   {
     kind: "openai", name: "自定义（OpenAI 兼容）", baseUrl: "",
@@ -200,6 +220,12 @@ export function resolveTtsCredential(
 ): string {
   if (directKey) return directKey;
   if (provider.kind === "azure" || provider.kind === "openai" || provider.kind === "mimo") return "";
+  if (provider.kind === "moss") {
+    const match = (sources.live ?? []).find(item =>
+      item.enabled && item.presetId === "moss-live" &&
+      officialTtsEndpoint(item.baseUrl, "api.mosi.cn"));
+    return match?.key ?? "";
+  }
   if (provider.kind === "sambert") {
     const asr = (sources.asr ?? []).find(item =>
       item.enabled && item.presetId === BAILIAN_ASR_PRESET_ID &&
@@ -227,10 +253,46 @@ export function validateTtsProvider(p: TtsProvider): void {
   if (p.kind === "azure" && !/^[a-z]{2,3}-[A-Z]{2}-[a-zA-Z0-9-]+Neural$/.test(p.voice)) {
     throw new Error("请填写 Azure 神经网络音色名称，例如 zh-CN-XiaoxiaoNeural。");
   }
-  if ((p.kind === "mimo" || p.kind === "gemini") &&
+  if ((p.kind === "mimo" || p.kind === "gemini" || p.kind === "moss") &&
       p.model !== TTS_PRESETS.find(x => x.kind === p.kind)?.model) {
     throw new Error("朗读模型与平台不匹配，请重新选择预设。");
   }
+}
+
+export function mossVoicesPageUrl(scope: "public" | "private", cursor = ""): string {
+  const base = scope === "private" ? MOSS_TTS_PRIVATE_VOICES_URL : MOSS_TTS_PUBLIC_VOICES_URL;
+  return `${base}?limit=${MOSS_VOICES_PAGE_SIZE}${cursor ? `&after=${encodeURIComponent(cursor)}` : ""}`;
+}
+
+export function parseMossVoicesResponse(
+  raw: unknown,
+  scope: "public" | "private"
+): { voices: TtsVoice[]; nextCursor: string } {
+  if (!isRecord(raw)) return { voices: [], nextCursor: "" };
+  const rows = Array.isArray(raw.data) ? raw.data : Array.isArray(raw.items) ? raw.items : [];
+  const voices: TtsVoice[] = [];
+  for (const item of rows) {
+    if (!isRecord(item)) continue;
+    const id = clean(item.id ?? item.voice_id);
+    if (!id) continue;
+    const name = clean(item.name ?? item.display_name) || id;
+    voices.push({ id, name, scope });
+  }
+  const nextCursor = clean(raw.next_cursor);
+  return { voices, nextCursor };
+}
+
+export function mergeMossVoices(groups: ReadonlyArray<readonly TtsVoice[]>): TtsVoice[] {
+  const seen = new Set<string>();
+  const merged: TtsVoice[] = [];
+  for (const group of groups) {
+    for (const voice of group) {
+      if (!voice.id || seen.has(voice.id)) continue;
+      seen.add(voice.id);
+      merged.push(voice);
+    }
+  }
+  return merged;
 }
 
 const TTS_TIMESTAMP_TOKEN = "\\b\\d{1,3}[:：]\\d{2}(?:[:：]\\d{2})?\\b";
@@ -539,6 +601,17 @@ export function buildTtsRequest(
       return {
         url, format: "mimo", speedApplied: false, headers: { ...headers, Authorization: "Bearer " + token },
         body: JSON.stringify({ model, messages: [{ role: "assistant", content: text }], audio: { format: "mp3", voice } })
+      };
+    case "moss":
+      return {
+        url, format: "audio", speedApplied: false, headers: { ...headers, Authorization: "Bearer " + token },
+        body: JSON.stringify({
+          model,
+          input: text,
+          voice_id: voice,
+          response_format: "mp3",
+          delivery_method: "audio"
+        })
       };
     case "openai": {
       if (token) headers.Authorization = "Bearer " + token;

@@ -108,7 +108,7 @@ internal fun decodeSpeechEditorOptions(
     preset: JsonObject
 ): SpeechEditorOptions {
     val kind = row.optRawString("kind").orEmpty()
-    val voices = if (kind == "openai") {
+    val voices = if (kind == "openai" || kind == "moss") {
         emptyList()
     } else {
         (preset["voices"] as? JsonArray).orEmpty().mapNotNull { element ->
@@ -175,7 +175,7 @@ internal fun encodeSpeechPreviewProvider(
     put("name", form.name)
     put(
         "baseUrl",
-        if (kind == "gemini" || kind == "mimo") preset.optRawString("baseUrl").orEmpty() else form.baseUrl
+        if (kind == "gemini" || kind == "mimo" || kind == "moss") preset.optRawString("baseUrl").orEmpty() else form.baseUrl
     )
     put(
         "model",

@@ -1,7 +1,8 @@
 import { bytesToBase64, concatByteArrays } from "@biliscript/core/shared/bytes";
 import { isRecord } from "@biliscript/core/shared/record";
 import {
-  buildTtsRequest, decodeTtsAudio, normalizeTtsSettings, splitTtsText, ttsError, type TtsRequest
+  MOSS_VOICES_MAX_PAGES, buildTtsRequest, decodeTtsAudio, mergeMossVoices, mossVoicesPageUrl,
+  normalizeTtsSettings, parseMossVoicesResponse, splitTtsText, ttsError, type TtsRequest, type TtsVoice
 } from "@biliscript/core/shared/tts";
 import { interruptSystemSpeech, registerCloudInterrupt } from "../chat/speech-focus.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -68,6 +69,63 @@ async function synthesize(request: TtsRequest, signal: AbortSignal): Promise<Uin
   }
 }
 
+async function fetchMossVoiceScope(
+  key: string,
+  scope: "public" | "private",
+  signal: AbortSignal
+): Promise<{ ok: true; voices: TtsVoice[] } | { ok: false; status: number; error: string }> {
+  const headers = { Accept: "application/json", Authorization: "Bearer " + key };
+  const collected: TtsVoice[] = [];
+  let cursor = "";
+  for (let page = 0; page < MOSS_VOICES_MAX_PAGES; page += 1) {
+    let response: Response;
+    try {
+      response = await fetch(mossVoicesPageUrl(scope, cursor), {
+        method: "GET", headers, credentials: "omit", redirect: "error", signal
+      });
+    } catch (error) {
+      if (signal.aborted) return { ok: false, status: 0, error: "拉取音色超时，请检查网络后重试。" };
+      if (error instanceof TypeError) return { ok: false, status: 0, error: "语音平台连接失败，请检查网络。" };
+      return { ok: false, status: 0, error: error instanceof Error ? error.message : "拉取音色失败。" };
+    }
+    if (!response.ok) return { ok: false, status: response.status, error: ttsError(response.status) };
+    let parsed: unknown;
+    try {
+      parsed = await response.json();
+    } catch {
+      return { ok: false, status: 500, error: "音色列表返回内容无效，请重试。" };
+    }
+    const result = parseMossVoicesResponse(parsed, scope);
+    collected.push(...result.voices);
+    if (!result.nextCursor || result.nextCursor === cursor) break;
+    cursor = result.nextCursor;
+  }
+  return { ok: true, voices: collected };
+}
+
+async function listMossVoices(key: string, signal: AbortSignal): Promise<TtsVoice[]> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timeout = setTimeout(abort, 30_000);
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    const [priv, pub] = await Promise.all([
+      fetchMossVoiceScope(key, "private", controller.signal),
+      fetchMossVoiceScope(key, "public", controller.signal)
+    ]);
+    if (signal.aborted) throw signal.reason ?? new DOMException("已取消", "AbortError");
+    if (!priv.ok && !pub.ok) throw new Error(priv.error || pub.error);
+    if ((!priv.ok && (priv.status === 401 || priv.status === 403)) ||
+        (!pub.ok && (pub.status === 401 || pub.status === 403))) {
+      throw new Error(ttsError(401));
+    }
+    return mergeMossVoices([priv.ok ? priv.voices : [], pub.ok ? pub.voices : []]);
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 export function attachTtsPort(port: chrome.runtime.Port): boolean {
   if (port.name !== TTS_PORT) return false;
   registerCloudInterrupt(interruptCloudSpeech);
@@ -88,6 +146,20 @@ export function attachTtsPort(port: chrome.runtime.Port): boolean {
 
   async function run(command: TtsCommand) {
     if (command.action === "read") return send({ type: "state", state: await getTtsState() });
+    if (command.action === "voices") {
+      if (command.draft.provider.kind !== "moss") {
+        throw new Error("仅 MOSS 平台支持拉取音色列表。");
+      }
+      try {
+        const key = await resolveTtsKey(command.draft, undefined, { requireVoice: false });
+        signal.throwIfAborted();
+        const voices = await listMossVoices(key, signal);
+        return send({ type: "voices", voices });
+      } finally {
+        const settings = await readTtsSettings();
+        if (!active) await releaseUnusedOrigins(command.draft.provider, settings);
+      }
+    }
     if (command.action === "save" || command.action === "settings" || command.action === "delete") {
       const rateOnly = command.action === "settings" &&
         command.activeId === undefined && command.voice === undefined &&

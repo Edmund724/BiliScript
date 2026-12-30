@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { BAILIAN_ASR_PRESET_ID } from "@biliscript/core/settings/presets";
 import {
-  MAX_TTS_INSTRUCTIONS_BYTES, TTS_PRESETS, buildTtsRequest, cleanTtsText, clampOpenAiTtsSpeed, decodeTtsAudio,
-  isLoopbackTtsUrl, normalizeTtsSettings, normalizeTtsText, resolveTtsCredential, resolveTtsUrl,
-  splitTtsText, ttsPlaybackRate, validateTtsProvider, type TtsCredentialSource, type TtsKind, type TtsProvider
+  MAX_TTS_INSTRUCTIONS_BYTES, MOSS_TTS_SPEECH_URL, TTS_PRESETS, buildTtsRequest, cleanTtsText, clampOpenAiTtsSpeed,
+  decodeTtsAudio, isLoopbackTtsUrl, mergeMossVoices, normalizeTtsSettings, normalizeTtsText,
+  parseMossVoicesResponse, resolveTtsCredential, resolveTtsUrl, splitTtsText, ttsPlaybackRate,
+  validateTtsProvider, type TtsCredentialSource, type TtsKind, type TtsProvider
 } from "@biliscript/core/shared/tts";
 
 function provider(kind: TtsKind): TtsProvider {
@@ -45,6 +46,33 @@ describe("跨端语音合成协议", () => {
     const request = buildTtsRequest(provider("mimo"), "key", sample, "");
     expect(JSON.parse(request.body).messages).toEqual([{ role: "assistant", content: sample }]);
     expect(decodeTtsAudio(request.format, encode({ choices: [{ message: { audio: { data } } }] }))).toEqual(wav);
+  });
+
+  it("MOSS 使用 voice_id 与 delivery_method=audio，并兼容解析公开/私有音色响应", () => {
+    const moss = { ...provider("moss"), voice: "94aa4989-c7e9-5007-ae42-ab401823e6c9" };
+    const request = buildTtsRequest(moss, "moss-key", sample, "");
+    expect(request.url).toBe(MOSS_TTS_SPEECH_URL);
+    expect(request.format).toBe("audio");
+    expect(request.speedApplied).toBe(false);
+    expect(request.headers.Authorization).toBe("Bearer moss-key");
+    expect(JSON.parse(request.body)).toEqual({
+      model: "moss-tts-2.0-flash-preview",
+      input: sample,
+      voice_id: moss.voice,
+      response_format: "mp3",
+      delivery_method: "audio"
+    });
+    expect(() => validateTtsProvider({ ...moss, voice: "" })).toThrow("音色");
+    expect(() => resolveTtsUrl({ ...moss, baseUrl: "https://proxy.example.com/v1/audio/speech" })).toThrow("官方朗读平台地址无效");
+
+    const priv = parseMossVoicesResponse({ data: [{ id: "v1", name: "我的音色" }, { voice_id: "v2", display_name: "二号" }], next_cursor: "c1" }, "private");
+    const pub = parseMossVoicesResponse({ items: [{ id: "v1", name: "重复音色" }, { id: "v3", name: "暖暖" }], next_cursor: "" }, "public");
+    expect(priv.nextCursor).toBe("c1");
+    expect(mergeMossVoices([priv.voices, pub.voices])).toEqual([
+      { id: "v1", name: "我的音色", scope: "private" },
+      { id: "v2", name: "二号", scope: "private" },
+      { id: "v3", name: "暖暖", scope: "public" }
+    ]);
   });
 
   it("Gemini 仅采纳模型音频输出，不存储交互", () => {
@@ -338,5 +366,22 @@ describe("跨端朗读凭据来源策略", () => {
     };
     expect(resolveTtsCredential(provider("mimo"), sources)).toBe("");
     expect(resolveTtsCredential(provider("mimo"), sources, "direct")).toBe("direct");
+  });
+
+  it("MOSS 仅复用启用且官方同源的伴看 moss-live 密钥", () => {
+    const moss = { ...provider("moss"), voice: "v1" };
+    expect(resolveTtsCredential(moss, {
+      ai: [source({ presetId: "moss-live", baseUrl: "https://api.mosi.cn", key: "wrong-family" })],
+      live: [
+        source({ presetId: "custom", baseUrl: "https://api.mosi.cn", key: "custom" }),
+        source({ presetId: "moss-live", baseUrl: "https://api.mosi.cn", enabled: false, key: "off" }),
+        source({ presetId: "moss-live", baseUrl: "https://api.mosi.cn.evil.test", key: "proxy" }),
+        source({ presetId: "moss-live", baseUrl: "https://api.mosi.cn", key: "moss-live-key" })
+      ]
+    })).toBe("moss-live-key");
+    expect(resolveTtsCredential(moss, {
+      ai: [],
+      live: [source({ presetId: "moss-live", baseUrl: "https://api.mosi.cn", key: "moss-live-key" })]
+    }, "direct")).toBe("direct");
   });
 });

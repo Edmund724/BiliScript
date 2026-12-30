@@ -1,5 +1,5 @@
 import { isRecord } from "@biliscript/core/shared/record";
-import { normalizeTtsSettings, resolveTtsUrl, TTS_PRESETS, type TtsProvider, type TtsSettings } from "@biliscript/core/shared/tts";
+import { normalizeTtsSettings, resolveTtsUrl, TTS_PRESETS, type TtsProvider, type TtsSettings, type TtsVoice } from "@biliscript/core/shared/tts";
 
 export const TTS_PORT = "biliscript-tts";
 export const TTS_SETTINGS = "ttsSettings";
@@ -15,7 +15,8 @@ export type TtsCommand =
   | TtsUpdate
   | { action: "read" }
   | { action: "speak"; text: string; providerId: string }
-  | { action: "sample"; draft: TtsDraft; rate: number };
+  | { action: "sample"; draft: TtsDraft; rate: number }
+  | { action: "voices"; draft: TtsDraft };
 
 export interface TtsState {
   settings: TtsSettings;
@@ -24,6 +25,7 @@ export interface TtsState {
 
 export type TtsReply =
   | { type: "state"; state: TtsState }
+  | { type: "voices"; voices: TtsVoice[] }
   | { type: "audio"; data: string; rate: number; speedApplied: boolean; seq?: number }
   | { type: "end" | "cancel" }
   | { type: "error"; error: string };
@@ -46,7 +48,7 @@ export function isTtsCommand(raw: unknown): raw is TtsCommand {
   if (raw.action === "sample") {
     return typeof raw.rate === "number" && raw.rate >= 0.5 && raw.rate <= 2 && isDraft(raw.draft);
   }
-  if (raw.action === "save") return isDraft(raw.draft);
+  if (raw.action === "save" || raw.action === "voices") return isDraft(raw.draft);
   if (raw.action === "settings") {
     return (raw.activeId === undefined || typeof raw.activeId === "string") &&
       (raw.rate === undefined || (typeof raw.rate === "number" && Number.isFinite(raw.rate) && raw.rate >= 0.5 && raw.rate <= 2)) &&
@@ -74,6 +76,14 @@ export function parseTtsReply(raw: unknown): TtsReply | undefined {
       speedApplied: raw.speedApplied === true,
       ...(typeof raw.seq === "number" ? { seq: raw.seq } : {})
     };
+  }
+  if (raw.type === "voices" && Array.isArray(raw.voices)) {
+    const voices = raw.voices.flatMap((item): TtsVoice[] => {
+      if (!isRecord(item) || typeof item.id !== "string" || typeof item.name !== "string") return [];
+      const scope = item.scope === "public" || item.scope === "private" ? item.scope : undefined;
+      return [{ id: item.id, name: item.name, ...(scope ? { scope } : {}) }];
+    });
+    return { type: "voices", voices };
   }
   if (raw.type === "error" && typeof raw.error === "string") return { type: "error", error: raw.error };
   if (raw.type === "end" || raw.type === "cancel") return { type: raw.type };

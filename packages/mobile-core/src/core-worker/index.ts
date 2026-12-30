@@ -1,6 +1,6 @@
 import "./wintercg";
 import { captionClose, captionMessage, openLiveCaption, sendCaptionAudio } from "./live-captions";
-import { prepareSpeech, previewSpeechDraft, speechSettings, synthesizeSpeech } from "./tts";
+import { listSpeechVoices, prepareSpeech, previewSpeechDraft, speechSettings, synthesizeSpeech } from "./tts";
 import { buildAnkiExport, parseNativeWidgetBlock, type NativeWidgetKind } from "@biliscript/core/ai/native-widget-schema";
 import { evaluateUiExpression, type UiStateValues } from "@biliscript/core/ai/ui-primitives";
 import { renderSubtitleBatch, subtitleFileName } from "@biliscript/core/subtitle/export";
@@ -71,6 +71,9 @@ const biliscriptCore = {
   },
   previewSpeechDraft(draft: Parameters<typeof previewSpeechDraft>[1], text: string, rate?: number) {
     return previewSpeechDraft(this.http, draft, text, rate);
+  },
+  listSpeechVoices(draft: Parameters<typeof listSpeechVoices>[1]) {
+    return listSpeechVoices(this.http, draft);
   },
   openLiveCaption,
   captionClose,

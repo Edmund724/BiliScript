@@ -64,6 +64,27 @@ internal class SpeechService(
         return SpeechSettingsResult(view, saved)
     }
 
+    suspend fun voices(reader: CoreReader): JsonArray {
+        val draft = change["provider"]?.jsonObject ?: throw SpeechFailure("音色列表请求参数无效。")
+        val credentials = snapshot.credentials(draft, replacement)
+        if (credentials.isEmpty()) throw SpeechFailure("请先填写 MOSS API Key 后再拉取音色。")
+        val target = SpeechRoute(draft, credentials)
+        val job = currentCoroutineContext().job
+        authorize = { job.ensureActive() }
+        route = target
+        return try {
+            val config = WorkerSettings(snapshot.config, snapshot.settings)
+            val result = reader.evaluateWorker(change, """
+                return JSON.stringify(await biliscriptCore.listSpeechVoices(input));
+            """, config).asObject()
+            result["error"]?.let { throw SpeechFailure(it.jsonPrimitive.content) }
+            result["voices"]?.jsonArray ?: JsonArray(emptyList())
+        } finally {
+            authorize = null
+            route = null
+        }
+    }
+
     suspend fun play(
         reader: CoreReader, text: String,
         confirm: suspend (SpeechConfirmation) -> Boolean,

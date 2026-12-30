@@ -1,6 +1,8 @@
 import {
-  TTS_PRESETS, buildTtsRequest, decodeTtsAudio, isLoopbackTtsUrl, normalizeTtsSettings, resolveTtsCredential,
-  splitTtsText, ttsError, validateTtsProvider, type TtsCredentialSources, type TtsProvider, type TtsSettings
+  MOSS_VOICES_MAX_PAGES, TTS_PRESETS, buildTtsRequest, decodeTtsAudio, isLoopbackTtsUrl,
+  mergeMossVoices, mossVoicesPageUrl, normalizeTtsSettings, parseMossVoicesResponse,
+  resolveTtsCredential, resolveTtsUrl, splitTtsText, ttsError, validateTtsProvider,
+  type TtsCredentialSources, type TtsProvider, type TtsSettings, type TtsVoice
 } from "@biliscript/core/shared/tts";
 import type { HttpStreamPort } from "@biliscript/core/ports/http-stream";
 import { concatByteArrays } from "@biliscript/core/shared/bytes";
@@ -221,4 +223,91 @@ export async function previewSpeechDraft(
   const key = resolveTtsCredential(provider, sources, directKey || savedKey);
   if (!key && provider.kind !== "openai") return "当前语音平台没有可用的 API Key，请在语音合成设置中填写后重试。";
   return synthesize(http, provider, key, text, rate ?? saved.rate);
+}
+
+async function fetchMossVoiceScope(
+  http: HttpStreamPort,
+  key: string,
+  scope: "public" | "private"
+): Promise<{ ok: true; voices: TtsVoice[] } | { ok: false; status: number; error: string }> {
+  const headers = { Accept: "application/json", Authorization: "Bearer " + key };
+  const collected: TtsVoice[] = [];
+  let cursor = "";
+  for (let page = 0; page < MOSS_VOICES_MAX_PAGES; page += 1) {
+    const response = await diagnosticHttp(http).request({
+      url: mossVoicesPageUrl(scope, cursor),
+      headers,
+      method: "GET",
+      credentials: "omit",
+      redirect: "error",
+      timeoutMs: 30000
+    });
+    if (!response.ok) {
+      await response.cancel();
+      return { ok: false, status: response.status, error: ttsError(response.status) };
+    }
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const part of response.stream) {
+      size += part.length;
+      if (size > MAX_BYTES) return { ok: false, status: 500, error: "音色列表响应过大，请重试。" };
+      parts.push(part);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(new TextDecoder().decode(concatByteArrays(parts)));
+    } catch {
+      return { ok: false, status: 500, error: "音色列表返回内容无效，请重试。" };
+    }
+    const result = parseMossVoicesResponse(parsed, scope);
+    collected.push(...result.voices);
+    if (!result.nextCursor || result.nextCursor === cursor) break;
+    cursor = result.nextCursor;
+  }
+  return { ok: true, voices: collected };
+}
+
+export async function listSpeechVoices(
+  http: HttpStreamPort,
+  draft: TtsDraft
+): Promise<{ voices?: TtsVoice[]; error?: string }> {
+  const raw = draft?.provider;
+  if (!raw || typeof raw !== "object" || raw.kind !== "moss") {
+    return { error: "仅 MOSS 平台支持拉取音色列表。" };
+  }
+  const provider: TtsProvider = {
+    id: typeof raw.id === "string" ? raw.id.trim() : "",
+    kind: "moss",
+    name: typeof raw.name === "string" ? raw.name.trim() : "",
+    baseUrl: typeof raw.baseUrl === "string" ? raw.baseUrl.trim() : "",
+    model: typeof raw.model === "string" ? raw.model.trim() : "",
+    voice: typeof raw.voice === "string" ? raw.voice.trim() : ""
+  };
+  try {
+    resolveTtsUrl(provider);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  const { saved } = load();
+  const sources = credentialSources();
+  const old = saved.providers.find(row => row.id === provider.id);
+  const savedKey = old && old.kind === provider.kind && old.baseUrl === provider.baseUrl
+    ? saved.keys[provider.id] ?? ""
+    : "";
+  const directKey = typeof draft.apiKey === "string" ? draft.apiKey.trim() : "";
+  const key = resolveTtsCredential(provider, sources, directKey || savedKey);
+  if (!key) return { error: "请先填写 MOSS API Key 后再拉取音色。" };
+  describeProvider({ presetId: "tts-moss", baseUrl: provider.baseUrl, model: provider.model });
+  const [priv, pub] = await Promise.all([
+    fetchMossVoiceScope(http, key, "private"),
+    fetchMossVoiceScope(http, key, "public")
+  ]);
+  if (!priv.ok && !pub.ok) return { error: priv.error || pub.error };
+  if ((!priv.ok && (priv.status === 401 || priv.status === 403)) ||
+      (!pub.ok && (pub.status === 401 || pub.status === 403))) {
+    return { error: ttsError(401) };
+  }
+  return {
+    voices: mergeMossVoices([priv.ok ? priv.voices : [], pub.ok ? pub.voices : []])
+  };
 }

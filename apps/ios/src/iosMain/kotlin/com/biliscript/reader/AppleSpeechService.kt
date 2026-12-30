@@ -63,6 +63,11 @@ internal class AppleSpeechHost(private val entry: VideoEntry, private val vault:
         return result.view
     }
 
+    suspend fun voices(edit: JsonObject, key: String): JsonArray {
+        val original = read(vault.readSpeech())
+        return SpeechService(snapshot(original), edit, key).withWorker { voices(it) }
+    }
+
     suspend fun start(
         text: String, edit: JsonObject, key: String,
         current: () -> Boolean, local: () -> Unit, audio: suspend (ByteArray) -> Unit

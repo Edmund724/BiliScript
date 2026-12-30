@@ -56,7 +56,8 @@ class SpeechDraftBoundaryTest {
                 }
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("tts_add").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithTag("tts_add").performClick()
-                onNodeWithText(name).performScrollTo().performClick()
+                onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText(name))
+                onNodeWithText(name).performClick()
                 verify(audio)
             }
         }

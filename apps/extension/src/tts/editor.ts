@@ -1,7 +1,7 @@
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
   isLoopbackTtsUrl, TTS_PRESETS, ttsVoiceLabel, validateTtsProvider,
-  type TtsKind, type TtsPreset, type TtsProvider
+  type TtsKind, type TtsPreset, type TtsProvider, type TtsVoice
 } from "@biliscript/core/shared/tts";
 import { state } from "@biliscript/reader/state/page-state";
 import { isElementNode } from "@biliscript/reader/shared/cross-doc";
@@ -14,7 +14,7 @@ import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { bindSubpageScrollState } from "@biliscript/reader/ui/subpage-scroll-state";
 import { hasReaderSettingsDropdownOpen } from "@biliscript/reader/views/settings-dropdown-open";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
-import { previewCloud, ttsSettingsRequest } from "./playback.js";
+import { fetchTtsVoices, previewCloud, ttsSettingsRequest } from "./playback.js";
 import { ttsOrigins, type TtsDraft, type TtsState } from "./protocol.js";
 
 export interface TtsEditorOptions {
@@ -62,6 +62,8 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
   let disposed = false;
   let busyAction: "save" | "delete" | null = null;
   let previewController: AbortController | undefined;
+  let voicesController: AbortController | undefined;
+  let fetchedMossVoices: TtsVoice[] = [];
 
   const modal: PanelModalShell = mountPanelModalShell({
     hostClassName: "provider-editor-host",
@@ -91,11 +93,14 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
               <input id="ttsEditorModel" class="provider-editor-model" type="text" autocomplete="off" spellcheck="false" />
             </div>
             <div class="provider-editor-field" data-tts-field="voice">
-              <label class="provider-editor-label" for="ttsEditorVoice">音色</label>
+              <div class="provider-editor-label-row">
+                <label id="ttsEditorVoiceLabel" class="provider-editor-label" for="ttsEditorVoice">音色</label>
+                <button type="button" id="ttsEditorFetchVoices" class="provider-editor-helper-link" data-tts-editor-action="fetch-voices" hidden>拉取音色</button>
+              </div>
               <select id="ttsEditorVoice" class="provider-editor-voice"></select>
             </div>
             <div class="provider-editor-field" data-tts-field="customVoice">
-              <label class="provider-editor-label" for="ttsEditorCustomVoice">音色</label>
+              <label id="ttsEditorCustomVoiceLabel" class="provider-editor-label" for="ttsEditorCustomVoice">音色</label>
               <input id="ttsEditorCustomVoice" class="provider-editor-custom-voice" type="text" autocomplete="off" spellcheck="false" />
             </div>
             <div class="provider-editor-field" data-tts-field="instructions">
@@ -165,7 +170,10 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
   const endpointField = required<HTMLElement>('[data-tts-field="endpoint"]');
   const modelField = required<HTMLElement>('[data-tts-field="model"]');
   const voiceField = required<HTMLElement>('[data-tts-field="voice"]');
+  const voiceLabel = required<HTMLElement>("#ttsEditorVoiceLabel");
+  const fetchVoicesButton = required<HTMLButtonElement>("#ttsEditorFetchVoices");
   const customVoiceField = required<HTMLElement>('[data-tts-field="customVoice"]');
+  const customVoiceLabel = required<HTMLElement>("#ttsEditorCustomVoiceLabel");
   const instructionsField = required<HTMLElement>('[data-tts-field="instructions"]');
   const presetSelect = required<HTMLSelectElement>("#ttsEditorPreset");
   const nameInput = required<HTMLInputElement>("#ttsEditorName");
@@ -238,8 +246,25 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       : presetKind === "openai" ? "按需填写"
       : presetKind === "azure" ? "填写语音资源密钥"
       : presetKind === "sambert" ? "可复用百炼北京 Key"
+      : presetKind === "moss" ? "可复用伴看 MOSS Key"
       : presetKind === "mimo" ? "填写普通 API Key（Token Plan 不通用）"
       : "可复用官方 AI Key";
+  }
+
+  function mossVoiceOptions(selected: string): Array<[string, string]> {
+    if (!fetchedMossVoices.length) {
+      return selected
+        ? [[selected, selected]]
+        : [["", "点击「拉取音色」获取列表"]];
+    }
+    const items: Array<[string, string]> = fetchedMossVoices.map(item => [
+      item.id,
+      item.scope === "private" ? `${item.name}（私有）`
+        : item.scope === "public" ? `${item.name}（公开）`
+        : item.name
+    ]);
+    if (selected && !items.some(([id]) => id === selected)) items.unshift([selected, selected]);
+    return items;
   }
 
   function applyPreset(
@@ -249,16 +274,22 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     const preset = presetByKey(nextKey);
     selectedPresetKey = presetKey(preset);
     presetKind = preset.kind;
+    stopFetchVoices();
     presetField.hidden = Boolean(editing);
-    endpointField.hidden = presetKind === "gemini" || presetKind === "mimo";
+    endpointField.hidden = presetKind === "gemini" || presetKind === "mimo" || presetKind === "moss";
     endpointLabel.textContent = presetKind === "azure" ? "资源区域"
       : presetKind === "sambert" ? "业务空间 ID" : "接口地址";
     endpointInput.placeholder = presetKind === "sambert" ? "留空使用北京通用地址" : preset.baseUrl;
     modelField.hidden = presetKind !== "openai";
-    customVoiceField.hidden = presetKind !== "openai";
+    const usesCustomVoice = presetKind === "openai" || presetKind === "moss";
+    customVoiceField.hidden = !usesCustomVoice;
+    customVoiceLabel.textContent = presetKind === "moss" ? "音色 ID（voice_id）" : "音色";
     instructionsField.hidden = presetKind !== "openai";
     voiceField.hidden = presetKind === "openai";
-    customVoiceInput.placeholder = presetKind === "openai" ? "留空使用自动音色" : "";
+    voiceLabel.textContent = presetKind === "moss" ? "音色列表" : "音色";
+    fetchVoicesButton.hidden = presetKind !== "moss";
+    customVoiceInput.placeholder = presetKind === "openai" ? "留空使用自动音色"
+      : presetKind === "moss" ? "选择上方音色或手动输入 voice_id" : "";
     keyLink.hidden = !preset.keyUrl;
     if (preset.keyUrl) {
       keyLink.href = preset.keyUrl;
@@ -274,7 +305,11 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     customVoiceInput.value = voice;
     instructionsInput.value = initial ? (initial.instructions ?? "") : (preset.instructions ?? "");
     normalizeNumbersInput.checked = initial ? initial.normalizeNumbers === true : preset.normalizeNumbers === true;
-    setSelectOptions(voiceSelect, voicePairs(preset, voice), voice);
+    setSelectOptions(
+      voiceSelect,
+      presetKind === "moss" ? mossVoiceOptions(voice) : voicePairs(preset, voice),
+      voice
+    );
     presetNote.textContent = `${preset.quota}。试听和朗读会将文字发送到该平台。`;
     syncKeyPlaceholder();
   }
@@ -293,7 +328,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     name: nameInput.value.trim(),
     baseUrl: endpointInput.value.trim(),
     model: modelInput.value.trim(),
-    voice: presetKind === "openai" ? customVoiceInput.value.trim() : voiceSelect.value,
+    voice: presetKind === "openai" || presetKind === "moss" ? customVoiceInput.value.trim() : voiceSelect.value,
     instructions: instructionsInput.value.trim(),
     normalizeNumbers: normalizeNumbersInput.checked,
     apiKey: keyInput.value.trim()
@@ -330,13 +365,15 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     dispose();
   }
 
-  function buildDraft(): TtsDraft {
+  function buildDraft(options: { validate?: boolean } = {}): TtsDraft {
     const preset = presetByKey(selectedPresetKey);
-    const baseUrl = presetKind === "gemini" || presetKind === "mimo"
+    const baseUrl = presetKind === "gemini" || presetKind === "mimo" || presetKind === "moss"
       ? preset.baseUrl
       : endpointInput.value.trim();
     const model = presetKind === "openai" ? modelInput.value.trim() : preset.model;
-    const voice = presetKind === "openai" ? customVoiceInput.value.trim() : voiceSelect.value;
+    const voice = presetKind === "openai" || presetKind === "moss"
+      ? customVoiceInput.value.trim()
+      : voiceSelect.value;
     const instructions = instructionsInput.value.trim();
     const provider: TtsProvider = {
       id: providerId,
@@ -348,8 +385,49 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       ...(normalizeNumbersInput.checked ? { normalizeNumbers: true } : {}),
       ...(instructions ? { instructions } : {})
     };
-    validateTtsProvider(provider);
+    if (options.validate !== false) validateTtsProvider(provider);
     return { provider, apiKey: keyInput.value.trim() };
+  }
+
+  function stopFetchVoices(): void {
+    if (!voicesController) return;
+    const controller = voicesController;
+    voicesController = undefined;
+    controller.abort();
+    fetchVoicesButton.disabled = false;
+    fetchVoicesButton.textContent = "拉取音色";
+  }
+
+  async function pullMossVoices(): Promise<void> {
+    if (disposed || busyAction || presetKind !== "moss") return;
+    stopFetchVoices();
+    const controller = new AbortController();
+    voicesController = controller;
+    fetchVoicesButton.disabled = true;
+    fetchVoicesButton.textContent = "拉取中…";
+    setStatus("");
+    try {
+      const draft = buildDraft({ validate: false });
+      await ensureOrigins(draft.provider);
+      if (controller.signal.aborted || disposed) return;
+      const voices = await fetchTtsVoices(draft, controller.signal);
+      if (controller.signal.aborted || disposed) return;
+      fetchedMossVoices = voices;
+      const selected = customVoiceInput.value.trim() || voices[0]?.id || "";
+      if (!customVoiceInput.value.trim() && selected) customVoiceInput.value = selected;
+      setSelectOptions(voiceSelect, mossVoiceOptions(selected), selected);
+      setStatus(voices.length ? `已拉取 ${voices.length} 个音色` : "未拉取到可用音色，可手动输入 voice_id");
+    } catch (error) {
+      if (!controller.signal.aborted && !(error instanceof Error && error.name === "AbortError")) {
+        showError(error);
+      }
+    } finally {
+      if (voicesController === controller) {
+        voicesController = undefined;
+        fetchVoicesButton.disabled = false;
+        fetchVoicesButton.textContent = "拉取音色";
+      }
+    }
   }
 
   async function ensureOrigins(provider: TtsProvider): Promise<void> {
@@ -482,6 +560,7 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     if (disposed) return;
     disposed = true;
     stopPreview();
+    stopFetchVoices();
     try {
       bodyScrollState?.destroy();
     } catch {
@@ -504,6 +583,8 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
       void save();
     } else if (action === "test") {
       void testPreview();
+    } else if (action === "fetch-voices") {
+      void pullMossVoices();
     } else if (action === "delete") {
       void removeProvider();
     }
@@ -519,6 +600,12 @@ export function openTtsEditor(options: TtsEditorOptions): TtsEditorHandle {
     setStatus("");
     const nextPreset = TTS_PRESETS.find(preset => presetKey(preset) === presetSelect.value);
     if (nextPreset) applyPreset(presetKey(nextPreset));
+  });
+
+  voiceSelect.addEventListener("change", () => {
+    if (presetKind === "moss" && voiceSelect.value) {
+      customVoiceInput.value = voiceSelect.value;
+    }
   });
 
   endpointInput.addEventListener("input", syncKeyPlaceholder);

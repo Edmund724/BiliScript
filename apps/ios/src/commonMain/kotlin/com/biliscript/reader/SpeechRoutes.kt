@@ -90,6 +90,7 @@ private fun speechEndpoint(kind: String, value: String): String = when (kind) {
     }
     "mimo" -> "https://api.xiaomimimo.com/v1/chat/completions".also { require(it == value) }
     "gemini" -> "https://generativelanguage.googleapis.com/v1beta/interactions".also { require(it == value) }
+    "moss" -> "https://api.mosi.cn/v1/audio/speech".also { require(it == value) }
     "sambert" -> {
         require(value.isEmpty() || Regex("[a-zA-Z0-9][a-zA-Z0-9-]{0,62}").matches(value))
         val host = if (value.isEmpty()) "dashscope.aliyuncs.com" else "$value.cn-beijing.maas.aliyuncs.com"
@@ -104,14 +105,29 @@ private fun speechEndpoint(kind: String, value: String): String = when (kind) {
     else -> throw SpeechFailure("朗读平台无效，请重新选择。")
 }
 
+private val allowedMossVoicesQuery = Regex("""^(limit=[0-9]{1,4}(&after=[A-Za-z0-9._~%-]{1,256})?)?$""")
+
+private fun isAllowedMossVoicesUrl(url: String): Boolean {
+    val path = url.substringBefore('?')
+    if (path != "https://api.mosi.cn/v1/audio/voices/public" &&
+        path != "https://api.mosi.cn/v1/audio/voices/private"
+    ) return false
+    if ('#' in url || '\\' in url || url.any { it.isWhitespace() || it.isISOControl() }) return false
+    val query = if ('?' in url) url.substringAfter('?') else ""
+    return allowedMossVoicesQuery.matches(query)
+}
+
 internal class SpeechRoute(provider: JsonObject, private val keys: List<SpeechKey>) {
     private val kind = provider.string("kind")
     val endpoint = speechEndpoint(kind, provider.string("baseUrl"))
 
     fun request(url: String, method: String, headers: JsonObject): NativeRequest {
+        val mossVoices = kind == "moss" && method == "GET" && isAllowedMossVoicesUrl(url)
         val approved = url == endpoint || kind == "openai" && url.speechUrl() == endpoint.speechUrl()
-        require(approved && method == if (kind == "sambert") "GET" else "POST")
-        val result = headers.forward(setOf("content-type", "x-microsoft-outputformat"))
+        require(mossVoices || (approved && method == if (kind == "sambert") "GET" else "POST"))
+        val result = headers.forward(
+            if (mossVoices) setOf("accept") else setOf("content-type", "x-microsoft-outputformat")
+        )
         val field = when (kind) {
             "gemini" -> "x-goog-api-key"
             "azure" -> "Ocp-Apim-Subscription-Key"

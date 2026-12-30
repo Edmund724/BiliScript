@@ -177,7 +177,9 @@ export function mountTtsPanel(host: HTMLElement) {
         preset?.name,
         item.type === "openai" ? item.model : undefined,
         item.voiceId
-          ? ttsVoiceLabel(TTS_PRESETS.find(template => template.kind === item.type), item.voiceId)
+          ? item.type === "moss"
+            ? item.voiceId.length > 16 ? `${item.voiceId.slice(0, 8)}…` : item.voiceId
+            : ttsVoiceLabel(TTS_PRESETS.find(template => template.kind === item.type), item.voiceId)
           : item.type === "openai" ? "自动音色" : undefined
       ];
       return parts.filter((part): part is string => Boolean(part)).join(" · ");

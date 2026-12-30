@@ -244,6 +244,20 @@
     white-space: nowrap;
   }
 
+  button.provider-editor-helper-link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    cursor: pointer;
+  }
+
+  button.provider-editor-helper-link:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
   .provider-editor-helper-link:hover {
     text-decoration: underline;
   }
