@@ -1,16 +1,14 @@
 # 配置与排障指南
 
-在 B 站或 YouTube 视频页打开右侧文摘面板，点击右上角齿轮按钮即可打开「设置」抽屉（所有改动即改即存；对话与字幕翻译可各自独立指定模型；概览沿用对话已选模型，并可在概览设置里选择总结默认快速或深入，深入档位跟随对话）。
+视频页打开文摘面板后，点右上角齿轮进入「设置」（即改即存）。字幕精读、翻译与联网搜索内置免 Key 方案；总结、对话与转写可接免费额度平台，预设已置顶。
 
-> **全部功能均可纯免费使用**：字幕精读、双语翻译与联网搜索均内置免 Key 方案；AI 总结与对话、无字幕语音转写均可使用免费 API 平台，且配置页面的预设列表已将免费平台排在最前面。
+## 字幕翻译
 
-## 字幕翻译（内置免 Key 开箱即用）
+在「设置 → 字幕与翻译」选择翻译源，与通用 AI 平台解耦：
 
-字幕翻译已支持内置免 Key 的 **Bilibili Index-Translate**，无需配置任何 API Key 即可直接在 B 站或 YouTube 视频页触发双语字幕翻译；其引擎与模型选择与「总结 / 对话 / 选区讲解」使用的通用 AI 平台完全解耦，不会互相覆盖：
-
-- **默认免费源**：进入「设置 → 字幕与翻译」，「翻译来源」默认选中 `Index-Translate（免 Key）`，「翻译模型」默认 `Index-Translate-35B-A3B`，并可直接切换为 `Index-Translate-9B`（均衡）或 `Index-Translate-2B`（轻量）。
-- **Chrome 内置本地翻译**：在支持 Built-in Translator API 的 Chrome 浏览器中，可选用浏览器端侧离线翻译模型，无需 API Key。
-- **硅基流动 / 自定义 AI 平台**：支持使用硅基流动翻译模型（默认复用语音识别已填的硅基流动 Key），或将「翻译来源」切为 `自定义 AI 平台` 并选用已启用平台中的任意模型。
+- **Index-Translate（默认 · 免 Key）**：默认 `35B-A3B`，可切 `9B` / `2B`。
+- **Chrome 内置本地翻译**：端侧离线运行，免 Key。
+- **硅基流动 / 自定义 AI 平台**：硅基流动默认复用 ASR Key；也可切自定义平台选用任意已启用模型。
 
 ## AI 模型平台（总结、对话与可选翻译）
 
@@ -139,37 +137,23 @@ Android 对话和分享伴读右上角的扬声器控制自动朗读，带斜杠
 
 ## 语音识别（无字幕视频转写）
 
-新转写的视频字幕会在汉字与英文字母、数字之间补空格。保存、搜索和导出使用整理后的正文。分句和时间轴仍按原始识别结果计算。已有缓存保留原样，重新转写后才应用新规则。
+新转写字幕自动整理中英与数字间距，已有缓存保持原样。
 
-无字幕语音转写优先推荐以下免 Key 或带免费额度的内置预设：
+选型建议：国内优先 **阿里云百炼** 或 **腾讯云 ASR**（均每月 10h 免费）；国外网络高频转写选 **Groq**（每日 8h 免费）；不想配 Key 或追求离线本地处理选 **浏览器内置离线（SenseVoice）**。
 
-- **阿里云百炼（默认推荐 · 国内直连）**：前往 [阿里云百炼 API-KEY 页](https://bailian.console.aliyun.com/?tab=model#/api-key) 创建**华北2（北京）地域**通用 API Key，享每月 10 小时免费额度（`paraformer-v2`）。请在百炼控制台主动开启默认关闭的 **「免费额度用完即停」** 开关，避免超额扣费。
-- **浏览器内置离线（SenseVoice · 免 Key，预设第 2 位）**。首次使用时，点击下载约 230 MiB 的量化模型（`sensevoice-small-int8`）。默认从 ModelScope 下载，也可切换到 HF 镜像（hf-mirror.com）或 Hugging Face 官方源。模型保存在本机，支持中、粤、英、日、韩及句级时间戳。Chrome / Edge 可使用多线程，桌面端 Firefox 使用单线程。模型空闲后自动释放内存，下载的文件会保留。
-- **Groq（推荐 · 需国外网络）**：前往 [Groq Console](https://console.groq.com/keys) 创建 `gsk_` API Key，需国外网络环境，享每日 8 小时免费额度 / 20 RPM，支持 `whisper-large-v3-turbo` 与 `whisper-large-v3`。
-- **腾讯云 ASR（国内直连）**：前往 [腾讯云 API 密钥管理](https://console.cloud.tencent.com/cam/capi) 创建子账号 `SecretId` / `SecretKey` 并开通语音识别服务（详见 [腾讯云 ASR 图文配置教程](./tencent-asr.md)），享每月 10 小时标准版免费通用引擎（`16k_zh` / `16k_zh-PY` / `16k_en`），可选填 `AppID` 额外开启每月 5 小时极速版免费额度，无需自备 COS。
-- **OpenRouter（需国外网络 · 免费模型）**：前往 [OpenRouter Keys](https://openrouter.ai/keys) 创建 `sk-or-v1-` API Key，需国外网络环境，内置 `fish-audio/transcribe-2-pro:free` 免费语音转写模型（受平台限流约束；OpenRouter 音频接口预检要求账户余额与 Key 额度至少 $0.50，免费模型本身不扣费）。
-
-**选型建议**：
-- **追求速度与低本地占用**：优先选云端免费平台——国内网络首选 **阿里云百炼** 或 **腾讯云 ASR**（均每月 10h 免费），具备国外网络环境且高频转写长视频首选 **Groq**（每日 8h 免费）。
-- **不想注册 Key / 注重音频纯本地不出网 / 离线使用（Chrome / Edge / 桌面端 Firefox）**：首选第 2 位预设 **浏览器内置离线（SenseVoice · 免 Key）**；若本机已有 GPU 且需要更大参数量模型（如 `whisper-large-v3`），再考虑自建「本地 Whisper 服务」。
-
-浏览器扩展和 Android 均可在语音识别平台中选择 **必剪（免 Key · 实验性）**。音频会上传至必剪云端，无需提供 API Key 或 B 站登录凭据。浏览器首次使用时请授权必剪接口和音频上传域名。长音频按 5 分钟分段串行转写，连续使用可能触发风控。遇到 412 会停止转写，请稍后重试或手动切换平台。
-
-此外仍支持硅基流动（`XingChenAGI/*` 系列模型已转为按量计费）、复用官方 DeepSeek AI Key 或接入本地兼容 Whisper 接口的服务（状态含义同上方兼容性状态词表）：
-
-| 平台 / 模型 | 状态 | 计费 / 额度 | 时间戳与特性 |
+| 平台 / 模型 | 状态 | 计费 / 额度 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **阿里云百炼** `paraformer-v2` | `verified` | 每月 10h 免费 | **默认推荐**，国内直连，带句级时间戳（3 并发）；需北京地域 Key 并建议开启「用完即停」 |
-| **必剪** | `experimental` | 免 Key | 云端识别，提供句级时间戳，连续使用可能触发风控 |
-| **浏览器内置离线** `sensevoice-small-int8` | `verified` | 永久离线免费（免 Key） | 首次按需下载约 230 MiB，在本机使用 WASM 推理，支持中/粤/英/日/韩与句级时间戳 |
-| **Groq** `whisper-large-v3-turbo` / `whisper-large-v3` | `verified` | 每日 8h 免费 | **推荐（需国外网络）**，带句级时间戳，20 RPM |
-| **腾讯云 ASR** `16k_zh` / `16k_zh-PY` / `16k_en` | `verified` | 每月 10h 免费（可选填 AppID + 极速版 5h） | 国内直连，带句级时间戳，`SecretId` + `SecretKey` 鉴权，无需自备 COS |
-| **OpenRouter** `fish-audio/transcribe-2-pro:free` | `compatible` | 免费模型（需 ≥ $0.50 余额预检，不扣费） | 需国外网络，受平台限流约束；账户余额与 Key 额度均需 ≥ $0.50 |
-| 硅基流动 `XingChenAGI/XingChenASR-V3.2` 等 `XingChenAGI/*` | `verified` | 按量计费（¥0.000168/秒） | 已转为按量计费，带句级时间戳 |
-| 硅基流动 `FunAudioLLM/SenseVoiceSmall` | `limited` | 以平台当前定价为准 | 无句级时间戳，仅按分片粗定位 |
-| 硅基流动 `Qwen/Qwen3-ASR-1.7B` | `compatible` | 按量计费 | 收费模型（见 [硅基流动定价](https://siliconflow.cn/pricing)） |
-| DeepSeek 语音转写 | `compatible` | 按秒计费（$0.116/小时） | 复用 AI 平台官方 DeepSeek Key，自动识别语言，无原生时间戳（按分段估算） |
-| 本地 Whisper 服务 | `experimental` | 本地免费 | 免 Key 本地部署，时间戳与速度取决于本地模型与服务端实现 |
+| **阿里云百炼** `paraformer-v2` | `verified` | 每月 10h 免费 | 默认推荐，国内直连，句级时间戳（3 并发）；用[北京地域 Key](https://bailian.console.aliyun.com/?tab=model#/api-key) 并开启「用完即停」 |
+| **浏览器内置离线** `sensevoice-small-int8` | `verified` | 离线免费（免 Key） | 首次下载约 230 MiB（ModelScope / hf-mirror / HF），本机 WASM 推理，中/粤/英/日/韩与句级时间戳；Chromium 多线程，Firefox 单线程 |
+| **Groq** `whisper-large-v3-turbo` / `whisper-large-v3` | `verified` | 每日 8h 免费 | 需国外网络，20 RPM，句级时间戳（[Console](https://console.groq.com/keys)） |
+| **腾讯云 ASR** `16k_zh` / `16k_zh-PY` / `16k_en` | `verified` | 每月 10h 免费 | 国内直连，免 COS，填 `AppID` 另赠极速版 5h（[教程](./tencent-asr.md)） |
+| **OpenRouter** `fish-audio/transcribe-2-pro:free` | `compatible` | 免费模型（不扣费） | 需国外网络；音频接口预检要求余额与 Key 额度均 ≥ $0.50（[Keys](https://openrouter.ai/keys)） |
+| **必剪** | `experimental` | 免 Key | 音频上传云端，按 5 分钟分段串行，遇 412 停止；连续转写可能触发风控 |
+| 硅基流动 `XingChenAGI/*` | `verified` | 按量（¥0.000168/秒） | 句级时间戳 |
+| 硅基流动 `FunAudioLLM/SenseVoiceSmall` | `limited` | 以平台定价为准 | 无句级时间戳 |
+| 硅基流动 `Qwen/Qwen3-ASR-1.7B` | `compatible` | 按量计费 | 见[硅基流动定价](https://siliconflow.cn/pricing) |
+| DeepSeek 语音转写 | `compatible` | 按秒（$0.116/小时） | 复用官方 DeepSeek Key，无原生时间戳（按分段估算） |
+| 本地 Whisper 服务 | `experimental` | 本地免费 | 免 Key，能力取决于本地服务端 |
 
 ## 自动切换备用模型
 
@@ -302,7 +286,7 @@ B 站音轨 CDN 依赖本地运营商 Local DNS 进行机房调度与防盗链�
 
 ### ModelScope 提示积分不足或语音转写失败怎么办？
 
-ModelScope 请先前往官网完成当日签到领取免费积分；语音转写失败请查看面板报错提示（已区分 Key 无效、额度不足、限流、防盗链或网络异常），在对应平台核对地域、网络或额度设置，或切换至阿里云百炼（国内直连，每月 10h 免费）、Groq（需国外网络，每日 8h 免费）、腾讯云 ASR（国内直连，每月 10h 免费）或 OpenRouter（需国外网络，免费模型 `fish-audio/transcribe-2-pro:free`，音频接口预检需账户余额与 Key 额度 ≥ $0.50）。硅基流动 `XingChenAGI/*` 系列模型已转为按量计费，如需避免扣费请在设置中切换其他免费额度平台。
+ModelScope 需每日签到领免费积分。转写失败请按报错排查地域、网络或额度，或切换至上表免费/免 Key 平台（如阿里云百炼、腾讯云 ASR、Groq、OpenRouter 或本机 SenseVoice）。
 
 ### 联网搜索没生效怎么排查？
 

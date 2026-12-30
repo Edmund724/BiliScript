@@ -184,7 +184,7 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             ]
           })}
         </div>
-        <p id="${ids.sidePanelOverlayOnlyHint}" class="biliscript-set-hint" data-settings-item="side-panel-overlay-only-hint" hidden>开启浏览器侧边栏模式后，独立窗口按钮与独立窗口模式仅在页内覆盖模式生效</p>
+        <p id="${ids.sidePanelOverlayOnlyHint}" class="biliscript-set-hint" data-settings-item="side-panel-overlay-only-hint" hidden>侧边栏模式下，独立窗口设置仅在页内覆盖生效</p>
       </section>
 
       <section class="biliscript-set-group" data-settings-section="chat-reading" data-settings-subgroup="chat" aria-labelledby="${ids.chatPreferencesHeading}">
@@ -219,7 +219,7 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
               <span class="biliscript-toggle-track" aria-hidden="true"><span class="biliscript-toggle-thumb"></span></span>
             </label>
           </div>
-          <p id="${ids.autoOpenReaderSidePanelHint}" class="biliscript-set-hint" data-settings-item="auto-open-reader-side-panel-hint" hidden>侧边栏模式下新开视频标签页需首次点击或快捷键唤起，同标签页换片与刷新自动保持</p>
+          <p id="${ids.autoOpenReaderSidePanelHint}" class="biliscript-set-hint" data-settings-item="auto-open-reader-side-panel-hint" hidden>侧边栏模式下，新标签页需点击或快捷键唤起；同页换片自动保持</p>
 
           <div class="biliscript-set-check biliscript-toggle-row" data-setting-key="player.timestampSeekAutoPlay">
             <span class="biliscript-toggle-text">点击时间轴跳转后自动播放</span>

@@ -82,7 +82,7 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
   {
     id: "modelscope",
     tabLabel: "ModelScope",
-    summary: "填写 ms- 开头的访问令牌，每日签到可领取免费推理积分；首次使用需先绑定阿里云账号。",
+    summary: "填写 ms- 访问令牌，每日签到领免费积分；首次使用需绑定阿里云账号。",
     portalLabel: "前往 ModelScope 访问令牌页 ↗",
     portalUrl: MODELSCOPE_API_KEY_URL,
     steps: [
@@ -112,14 +112,14 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
           { x: 196, y: 164, text: "1" },
           { x: 392, y: 106, text: "2" }
         ],
-        note: "未绑定阿里云账号直接调用会返回 401，请先在「账号基础信息」中完成绑定。"
+        note: "未绑定阿里云账号会返回 401。"
       }
     ]
   },
   {
     id: "bailian",
     tabLabel: "阿里云百炼",
-    summary: "国内直连，每月 10 小时免费语音转写额度（paraformer-v2）。请使用华北2（北京）地域通用 API Key，并务必开启「免费额度用完即停」开关。",
+    summary: "国内直连，每月 10 小时免费（paraformer-v2）。须用华北2（北京）地域 Key，并开启「免费额度用完即停」。",
     portalLabel: "前往阿里云百炼 API-KEY 页 ↗",
     portalUrl: BAILIAN_API_KEY_URL,
     steps: [
@@ -139,7 +139,7 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
           { x: 588, y: 18, text: "1" },
           { x: 760, y: 334, text: "2" }
         ],
-        note: "BiliScript 默认请求北京地域接口（dashscope.aliyuncs.com），新加坡等其他地域创建的 Key 无法混用；密钥仅在创建后显示一次，复制后粘贴回本页输入框。"
+        note: "默认请求北京地域（dashscope.aliyuncs.com），其他地域 Key 不通用；密钥仅显示一次。"
       },
       {
         title: "打开免费额度页（已筛选 paraformer），开启 paraformer-v2 右侧的「用完即停」开关",
@@ -161,28 +161,28 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
           { x: 230, y: 310, text: "1" },
           { x: 944, y: 308, text: "2" }
         ],
-        note: "阿里云百炼的「免费额度用完即停」默认处于关闭状态；开启后每月 10 小时免费额度耗尽会自动停用，避免超额产生按量计费。"
+        note: "默认关闭，开启后额度耗尽自动停用，防超额扣费。"
       }
     ]
   },
   {
     id: "groq",
     tabLabel: "Groq",
-    summary: "需国外网络环境，提供每日 8 小时免费语音转写额度（20 RPM），支持 whisper-large-v3-turbo 与 whisper-large-v3。",
+    summary: "需国外网络，每日 8 小时免费（20 RPM），支持 whisper-large-v3-turbo / whisper-large-v3。",
     portalLabel: "前往 Groq Console API Keys ↗",
     portalUrl: GROQ_API_KEY_URL,
     steps: [
       {
         title: "在国外网络环境下打开 Groq Console 并注册或登录账号",
-        note: "Groq 接口（api.groq.com）需要国外网络环境才可稳定访问；若希望国内直连，请优先选用阿里云百炼或腾讯云 ASR。"
+        note: "需国外网络；国内直连请改选阿里云百炼或腾讯云 ASR。"
       },
       {
         title: "在左侧进入「API Keys」，点击「Create API Key」创建并复制 gsk_ 开头的密钥",
-        note: "API Key 仅在创建弹窗中展示一次明文，请及时复制保存并粘贴到本页输入框。"
+        note: "密钥仅显示一次，创建后请立即复制。"
       },
       {
         title: "保存并验证连接，默认使用 whisper-large-v3-turbo 享每日 8 小时免费额度",
-        note: "扩展已将 Groq 并发限制为 2 路以适配 20 RPM 限流；如需更高精度可在高级参数中切换为 whisper-large-v3。"
+        note: "默认并发 2 路适配 20 RPM；更高精度可切 whisper-large-v3。"
       }
     ]
   },
@@ -209,7 +209,7 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
           { x: 242, y: 120, text: "1" },
           { x: 718, y: 233, text: "2" }
         ],
-        note: "API key 仅在创建弹窗中可见一次，请立即复制保存。"
+        note: "密钥仅显示一次，请立即复制。"
       }
     ]
   }

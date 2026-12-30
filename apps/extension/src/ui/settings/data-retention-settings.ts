@@ -123,7 +123,7 @@ export function bindDataRetentionSettings(
     try {
       const confirmed = await confirmDialog({
         title: "清空视频缓存？",
-        message: "将删除缓存的字幕、译文、概览和分段小结。保留导入的 SRT、手动校对的字幕、会话与附件、笔记和高亮。",
+        message: "删除缓存字幕、译文、概览和分段小结；保留 SRT、校对字幕、会话与附件、笔记和高亮。",
         confirmText: "清空缓存",
         danger: true
       });
@@ -170,7 +170,7 @@ export function bindDataRetentionSettings(
       if (nextValue > 0 && existingCount > nextValue) {
         const dropCount = existingCount - nextValue;
         const confirmed = await confirmDialog({
-          message: `当前共有 ${existingCount} 条历史记录，改为保留最近 ${nextValue} 条将立即删除最早的 ${dropCount} 条记录（含对应图片），确定继续吗？`,
+          message: `当前 ${existingCount} 条记录，保留最近 ${nextValue} 条将删除最早 ${dropCount} 条（含图片），继续？`,
           confirmText: "继续裁剪",
           danger: true
         });

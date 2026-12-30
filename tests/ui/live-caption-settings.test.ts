@@ -119,7 +119,7 @@ describe("直播字幕平台设置", () => {
       "自建端点（自定义流式）"
     ]);
     expect(select.value).toBe("local-sensevoice");
-    expect(hint.textContent).toBe("音频仅在本机离线识别，不上传；首次使用需下载模型。");
+    expect(hint.textContent).toBe("本机离线识别，不上传音频；首次需下载模型。");
   });
 
   it("选择腾讯云端平台需确认计费与额度，确认后申请流式域名权限并保存", async () => {
@@ -129,7 +129,7 @@ describe("直播字幕平台设置", () => {
     expect(document.querySelector(".confirm-dialog-title")?.textContent).toBe("确认使用云端直播字幕");
     const message = document.querySelector(".confirm-dialog-message")?.textContent ?? "";
     expect(message).toContain("腾讯云实时语音识别");
-    expect(message).toContain("每月 5 小时免费额度");
+    expect(message).toContain("每月 5h 免费");
     expect(message).toContain("超出按量计费");
 
     document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
@@ -148,7 +148,7 @@ describe("直播字幕平台设置", () => {
       }
     });
     expect(select.value).toBe("asr_tx");
-    expect(hint.textContent).toContain("每月 5 小时免费额度");
+    expect(hint.textContent).toContain("每月 5h 免费");
   });
 
   it("取消计费确认时回滚选择且不保存、不申请权限", async () => {

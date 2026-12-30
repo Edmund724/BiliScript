@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val EXPIRED = "接收码已过期，请重新接收并在电脑上生成新二维码。"
+private const val EXPIRED = "接收码已过期，请重新接收。"
 
 internal class TransferReceiver(private val store: ReaderStore) : ViewModel() {
     private val imported = MutableSharedFlow<Unit>()
@@ -99,10 +99,10 @@ internal class TransferReceiver(private val store: ReaderStore) : ViewModel() {
             } catch (_: Exception) {
                 step = TransferStep.Idle(
                     when {
-                        allocated == null -> "无法生成接收码，请重新接收。"
+                        allocated == null -> "生成接收码失败，请重试。"
                         session?.isActive() == false -> EXPIRED
-                        preview == null -> "二维码无效或与本机不匹配，请重新接收并核对指纹。"
-                        else -> "无法保存凭据，请检查本机平台配置后重新接收。"
+                        preview == null -> "二维码无效或不匹配，请核对指纹后重试。"
+                        else -> "保存凭据失败，请检查配置后重试。"
                     }
                 )
                 return@launch

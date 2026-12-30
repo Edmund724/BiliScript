@@ -38,7 +38,7 @@ export function buildProvidersPagesHtml(): string {
               { value: "false", label: "优先语音转写" }
             ]
           })}
-          <p id="${ids.ocrHint}" class="biliscript-set-hint">仅限 B 站普通投稿。每台设备需下载约 6.3 MB 模型，识别时可能额外加载整片（最高 720p）。画面仅在本机处理，识别文字按现有 AI 设置使用。</p>
+          <p id="${ids.ocrHint}" class="biliscript-set-hint">仅 B 站普通投稿；需下载约 6.3 MB 模型并可能加载整片（≤ 720p）。画面本机处理，文字按 AI 设置使用。</p>
         </div>
       </section>
 
@@ -146,7 +146,7 @@ export function buildAiPreferencesHtml(): string {
             </label>
           </div>
           <div class="biliscript-set-row biliscript-set-row-stack">
-            <p class="biliscript-set-hint" id="${ids.aiRateLimitFallback}Hint"><span class="biliscript-fallback-legacy" hidden>当前仅在限流时切换。启用新规则后，</span>超时或断连后等 1 秒、3 秒重试，第三次失败切换。${FIRST_RESPONSE_SECONDS} 秒无响应（含重试）或限流（429）立即切换。请求会发给勾选的备用模型，跳过冷却中的模型，可能产生费用。</p>
+            <p class="biliscript-set-hint" id="${ids.aiRateLimitFallback}Hint"><span class="biliscript-fallback-legacy" hidden>当前仅限流切换。启用后，</span>超时或断连重试 1s、3s 后切换；${FIRST_RESPONSE_SECONDS}s 无响应或 429 立即切换。跳过冷却模型，可能计费。</p>
             <button type="button" class="add-property-btn biliscript-fallback-upgrade" aria-describedby="${ids.aiRateLimitFallback}Hint" hidden>启用新规则</button>
             <template class="biliscript-fallback-grip">${renderUiIcon("gripVertical")}</template>
             <div class="biliscript-fallback-models" role="group" aria-label="备用模型顺序" hidden>
@@ -197,7 +197,7 @@ export function buildLiveCaptionPreferencesHtml(): string {
                 <option value="local-sensevoice">本地 SenseVoice</option>
               </select>
             </div>
-            <p id="${ids.liveCaptionPlatformHint}" class="biliscript-set-hint">音频仅在本机离线识别，不上传；首次使用需下载模型。</p>
+            <p id="${ids.liveCaptionPlatformHint}" class="biliscript-set-hint">本机离线识别，不上传音频；首次需下载模型。</p>
           </div>
         </section>
 

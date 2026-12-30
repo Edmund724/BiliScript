@@ -322,11 +322,11 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
   function handleFormSubmit(event: Event): void {
     event.preventDefault();
     if (currentSnapshot?.status === "running" || currentSnapshot?.status === "paused") {
-      setError("已有批量总结任务运行中，请先停止当前批次。");
+      setError("批量任务运行中，请先停止。");
       return;
     }
     if (deps.isBusy?.()) {
-      setError("当前对话正在生成中，请等待完成或停止后再启动批量总结。");
+      setError("对话生成中，请稍后再启动批量总结。");
       return;
     }
     const validation = validateBatchSummaryConfig(

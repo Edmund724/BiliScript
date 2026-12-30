@@ -284,7 +284,7 @@ describe("高级设置页：聊天保留条数、视频缓存合并上限与占�
       expect(usage.textContent).toBe(`${formatCacheBytes(before.totalBytes)} / 150 MB`);
     });
     clear.click();
-    expect(document.querySelector(".confirm-dialog-message")?.textContent).toContain("手动校对");
+    expect(document.querySelector(".confirm-dialog-message")?.textContent).toContain("校对字幕");
     document.querySelector<HTMLButtonElement>(".confirm-dialog-cancel")!.click();
     expect(await store.getVideoCacheUsage()).toEqual(before);
     clear.click();
@@ -353,8 +353,8 @@ describe("高级设置页：聊天保留条数、视频缓存合并上限与占�
         expect(document.querySelector(".confirm-dialog-message")).not.toBeNull();
       });
       const dialogText = document.querySelector(".confirm-dialog-message")?.textContent ?? "";
-      expect(dialogText).toContain("当前共有 25 条历史记录");
-      expect(dialogText).toContain("将立即删除最早的 5 条记录");
+      expect(dialogText).toContain("当前 25 条记录");
+      expect(dialogText).toContain("将删除最早 5 条");
 
       document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
       await vi.waitFor(async () => {

@@ -328,7 +328,7 @@ function buildSearchPreferencesHtml(reorder: boolean): string {
             <button id="${ids.addSearchProviderBtn}" data-setting-key="search.addProvider" class="add-property-btn" type="button">+ 添加平台</button>
           </div>
           <div class="biliscript-set-card biliscript-provider-group">
-            <p class="biliscript-set-hint search-chain-mode-note" hidden>已单选平台：只使用选中的平台搜索，失败不会切换到其他平台。</p>
+            <p class="biliscript-set-hint search-chain-mode-note" hidden>已单选：仅用当前平台，失败不回退。</p>
             <p id="${ids.searchProvidersDanglingHint}" class="biliscript-set-hint" hidden>原选用的平台已不可用，当前按默认顺序搜索</p>
             <div id="${ids.searchProvidersList}" class="ai-providers-list" data-search-ignore="true"></div>
             <p id="${ids.searchProvidersEmpty}" class="ai-providers-empty">暂无已配置平台</p>

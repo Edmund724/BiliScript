@@ -535,7 +535,7 @@ describe("搜索平台列表平铺展示与模式控件切换", () => {
     tavilyRadio.dispatchEvent(new Event("change", { bubbles: true }));
 
     expect(modeNote(host).hidden).toBe(false);
-    expect(modeNote(host).textContent).toBe("已单选平台：只使用选中的平台搜索，失败不会切换到其他平台。");
+    expect(modeNote(host).textContent).toBe("已单选：仅用当前平台，失败不回退。");
     expect(footerBar(host).hidden).toBe(true);
     expect(paidToggleRow(host).hidden).toBe(true);
     expect(searchList(host).classList.contains("search-chain-single-mode")).toBe(true);

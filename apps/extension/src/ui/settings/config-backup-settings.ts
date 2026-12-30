@@ -119,7 +119,7 @@ function openConfigBackupImportDialog(
           <input type="radio" name="${modeGroupName}" value="merge" checked />
           <span class="biliscript-config-backup-mode-copy">
             <strong>合并配置（推荐）</strong>
-            <span>保留本机已有 API Key 与独有平台，同名 / 技能更新、新技能追加</span>
+            <span>保留本机 Key 与独有平台，同名技能更新</span>
           </span>
         </label>
         <label class="biliscript-config-backup-mode-option">
@@ -130,7 +130,7 @@ function openConfigBackupImportDialog(
           </span>
         </label>
       </div>
-      <p class="biliscript-config-backup-dialog-warning" role="alert" hidden>当前导入的是脱敏配置包，选择「完全覆盖」将清空本机已保存的 API Key。</p>
+      <p class="biliscript-config-backup-dialog-warning" role="alert" hidden>脱敏配置包「完全覆盖」将清空本机 API Key。</p>
       <footer class="confirm-dialog-foot">
         <button type="button" class="confirm-dialog-cancel" data-backup-dialog-action="cancel">取消</button>
         <button type="button" class="confirm-dialog-confirm" data-backup-dialog-action="confirm">确认导入</button>
@@ -299,7 +299,7 @@ export function bindConfigBackupSettings(
       (deps.downloadFile ?? defaultDownloadJsonFile)(filename, serialized);
       showStatus(
         includesSecrets
-          ? `已导出含密钥配置：${filename}（请妥善保管，切勿公开分享）`
+          ? `已导出含密钥配置：${filename}（切勿公开分享）`
           : `已导出脱敏配置：${filename}`
       );
     } catch (error) {
@@ -430,7 +430,7 @@ export function bindConfigBackupSettings(
         if (resp?.ok) {
           pendingMissingOrigins = [];
           renderGrantOriginsButton();
-          showStatus(`已授权全部新域名权限（共 ${originsToRequest.length} 个），可立即使用。`);
+          showStatus(`已授权 ${originsToRequest.length} 个新域名，可立即使用。`);
           return;
         }
         const remaining = await scanMissingHostPermissions(originsToRequest, checkHostPermission);
@@ -441,7 +441,7 @@ export function bindConfigBackupSettings(
           showStatus("新域名权限已全部就绪。");
         } else {
           showStatus(
-            `仍有 ${remaining.length} 个域名未授权，可再次点击授权，或稍后在调用时就地授权。`,
+            `仍有 ${remaining.length} 个域名未授权，可重试或调用时就地授权。`,
             true
           );
         }

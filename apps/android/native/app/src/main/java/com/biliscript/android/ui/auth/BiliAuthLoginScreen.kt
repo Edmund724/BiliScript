@@ -225,7 +225,7 @@ internal fun BiliAuthLoginScreen(
             actionIsError = false
             val launched = context.findActivity()?.let { authManager.launchBiliAppConfirm(it, session) } == true
             if (!launched) {
-                actionNotice = "无法打开本机 B 站客户端（鸿蒙卓易通等容器无法识别主系统应用），请用另一台设备扫码或选择下方「官方网页登录」。"
+                actionNotice = "无法拉起本机 B 站，请用另一设备扫码或选「官方网页登录」。"
                 actionIsError = true
             } else {
                 launchedSession = session

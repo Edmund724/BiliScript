@@ -183,7 +183,7 @@ interface SearchExtraDomNodes {
   allowPaidToggle: HTMLInputElement | null;
 }
 
-const SINGLE_MODE_NOTE = "已单选平台：只使用选中的平台搜索，失败不会切换到其他平台。";
+const SINGLE_MODE_NOTE = "已单选：仅用当前平台，失败不回退。";
 
 interface CredentialStatusEntry {
   status: AiCredentialStatus | null;
@@ -506,17 +506,17 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
 
   function liveCaptionHintText(providerId: string): string {
     if (providerId === "local-sensevoice") {
-      return "音频仅在本机离线识别，不上传；首次使用需下载模型。";
+      return "本机离线识别，不上传音频；首次需下载模型。";
     }
     const provider = asrProviders.find((item) => String(item.id || "").trim() === providerId) ?? null;
     if (!provider || !canUseProviderForLiveStreaming(provider)) {
       return "原选平台不存在或不支持流式识别，请重新选择。";
     }
     if (provider.type === "tencent-asr") {
-      return "音频将上传至腾讯云实时语音识别；每月 5 小时免费额度，超出按量计费。";
+      return "音频将上传至腾讯云实时识别；每月 5h 免费，超出按量计费。";
     }
     if (provider.type === "dashscope-paraformer") {
-      return "音频将上传至阿里云百炼实时语音识别；每月 10 小时免费额度，超出按量计费。";
+      return "音频将上传至百炼实时识别；每月 10h 免费，超出按量计费。";
     }
     return "音频将上传至该自定义流式端点，费用由端点决定。";
   }

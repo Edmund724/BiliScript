@@ -39,8 +39,8 @@ interface CredentialCameraListener {
     fun rejected(message: String)
 }
 
-private const val EXPIRED = "接收码已过期，请重新接收并在电脑上生成新二维码。"
-private const val INVALID = "二维码无效或与本机不匹配，请重新接收并核对指纹。"
+private const val EXPIRED = "接收码已过期，请重新接收。"
+private const val INVALID = "二维码无效或不匹配，请核对指纹后重试。"
 
 internal class TransferState(private val entry: ConfigurationEntry, private val scope: CoroutineScope) {
     var step by mutableStateOf<TransferStep>(TransferStep.Idle())
@@ -63,7 +63,7 @@ internal class TransferState(private val entry: ConfigurationEntry, private val 
         val session = channel ?: return
         if (!session.active) return cancel(EXPIRED)
         if (code != session.registrationCode) return
-        copyMessage = if (session.putCodeOnPasteboard()) "已复制接收码" else "复制失败，请在电脑上手动输入接收码。"
+        copyMessage = if (session.putCodeOnPasteboard()) "已复制接收码" else "复制失败，请手动输入。"
     }
 
     fun start(onApplied: () -> Unit) {
@@ -73,7 +73,7 @@ internal class TransferState(private val entry: ConfigurationEntry, private val 
         operation = scope.launch {
             var generated: CredentialReceiver? = null
             var expiry: Job? = null
-            var failure = "无法生成接收码，请重新接收。"
+            var failure = "生成接收码失败，请重试。"
             try {
                 withContext(Dispatchers.Default) { generated = entry.credentialReceiver() }
                 val session = checkNotNull(generated)

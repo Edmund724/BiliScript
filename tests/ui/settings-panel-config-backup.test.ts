@@ -733,7 +733,7 @@ describe("配置备份与迁移：导入后未授权域名扫描与同步手势�
       expect(requestedCalls[1]!.origins).toEqual(["http://127.0.0.1/*"]);
 
       await vi.waitFor(() => expect(elements.configBackupGrantOriginsBtn.hidden).toBe(true));
-      expect(elements.configBackupStatus.textContent).toContain("已授权全部新域名权限");
+      expect(elements.configBackupStatus.textContent).toContain("已授权 1 个新域名");
     } finally {
       controller.dispose();
     }

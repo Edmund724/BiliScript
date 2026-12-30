@@ -208,7 +208,7 @@ internal fun BiliLoginPage(
                                 if (qrHint != null) {
                                     Spacer(modifier = Modifier.height(BiliScriptSpacing.related))
                                     Text(
-                                        text = "当前环境无法访问本机 B 站客户端（如鸿蒙卓易通容器）。请用另一台设备的 B 站扫描上方二维码，或选择下方「官方网页登录」。",
+                                        text = "无法拉起本机 B 站，请用另一设备扫码或选「官方网页登录」。",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textSecondary,
                                         modifier = Modifier.testTag("auth_bili_client_unavailable_hint")

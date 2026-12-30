@@ -78,7 +78,7 @@ internal fun TransferContent(
         when (step) {
             is TransferStep.Idle -> {
                 Text(
-                    step.message.ifEmpty { "先在电脑扩展中打开「设置 → 发送密钥到手机」。" },
+                    step.message.ifEmpty { "在电脑扩展打开「设置 → 发送密钥到手机」。" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )

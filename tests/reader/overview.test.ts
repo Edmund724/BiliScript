@@ -175,7 +175,7 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
 
     statusBus.publishSubtitleStatusPhase("asr-transcribing");
     reader.renderReadingOverview();
-    expect(overviewText()).toContain("概览等字幕就绪后自动生成");
+    expect(overviewText()).toContain("字幕就绪后自动生成概览");
   });
 
   it("无字幕且字幕抓取中：loading 预期态文案，不误显「该视频没有可用字幕」", async () => {

@@ -30,10 +30,10 @@ const INITIAL_COPY_MCP_LABEL = "复制配置";
 const INITIAL_COPY_DSH_SOURCE_LABEL = "复制地址";
 const COPIED_LABEL = "已复制";
 const COPY_FAILED_LABEL = "请手动复制";
-const SKILL_DESCRIPTION = "将指令发给你的 Agent，安装完成后回到这里点击「去连接」。";
-const MCP_DESCRIPTION = "先在本机运行安装命令，再粘贴配置到客户端并点击「去连接」。";
-const MCP_TIMEOUT_HINT_HTML = "多点截帧（默认 95s）或无字幕转写耗时较长，建议将客户端单次工具调用超时（如 Codex 的 <code>tool_timeout_sec</code>，非 <code>startup_timeout_sec</code>）设为 ≥ 180s。";
-const DSH_DESCRIPTION = "在 DeepSeek Harness 从 GitHub 安装原生插件（免装 CLI），按提示输入 4 位配对码即可连接。";
+const SKILL_DESCRIPTION = "发给 Agent 安装，完成后回这里点「去连接」。";
+const MCP_DESCRIPTION = "本机运行安装命令，粘贴配置到客户端后点「去连接」。";
+const MCP_TIMEOUT_HINT_HTML = "截帧（95s）或转写耗时较长，建议将单次工具超时（如 <code>tool_timeout_sec</code>，非 <code>startup_timeout_sec</code>）设为 ≥ 180s。";
+const DSH_DESCRIPTION = "在 DSH 从 GitHub 装原生插件（免 CLI），输入 4 位配对码即可。";
 const TAB_ORDER: readonly AgentBridgeInstallTab[] = ["skill", "mcp", "dsh"];
 
 function readUserAgentPlatform(nav: Navigator): string {
@@ -103,17 +103,15 @@ export function buildAgentBridgeInstallPrompt(
 ): string {
   const installCommand = buildAgentBridgeInstallCommand(address, platform);
   if (platform === "windows") {
-    return `请使用以下命令帮我安装并配置 BiliScript 本地 Agent。
-必须在运行浏览器的 Windows 宿主机（非沙箱、非容器、非 WSL）中执行。若你无法访问该环境，请让我自行在本机 PowerShell 执行，不要在其他环境中启动 Bridge：
+    return `请在运行浏览器的 Windows 宿主机（非沙箱、非容器、非 WSL）执行；无法访问时请让我自行在本机 PowerShell 运行：
 ${installCommand}
-完成后提醒我回扩展点击「去连接」。若失败，请给出完整错误。`;
+完成后提醒我点「去连接」；失败请贴完整错误。`;
   }
 
   const hostLabel = platform === "macos" ? "macOS" : "Linux";
-  return `请使用以下命令帮我安装并配置 BiliScript 本地 Agent。
-必须在运行浏览器的 ${hostLabel} 宿主机（非沙箱、非容器）中执行。若你无法访问该环境，请让我自行在本机终端执行，不要在其他环境中启动 Bridge：
+  return `请在运行浏览器的 ${hostLabel} 宿主机（非沙箱、非容器）执行；无法访问时请让我自行在本机终端运行：
 ${installCommand}
-完成后提醒我回扩展点击「去连接」。若失败，请给出完整错误。`;
+完成后提醒我点「去连接」；失败请贴完整错误。`;
 }
 
 export function buildAgentBridgeMcpConfig(

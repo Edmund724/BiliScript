@@ -402,14 +402,14 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
   if (isReaderTranscribing()) {
     return `
       <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
-        <div class="biliscript-reading-placeholder-title">${autoGenerate || snapshot.pendingManualOverview ? "概览等字幕就绪后自动生成" : "字幕转写中，就绪后可手动生成概览"}</div>
+        <div class="biliscript-reading-placeholder-title">${autoGenerate || snapshot.pendingManualOverview ? "字幕就绪后自动生成概览" : "字幕转写中，就绪后可生成概览"}</div>
       </div>
     `;
   }
   if (fetchState === "loading") {
     return `
       <div class="biliscript-reading-placeholder biliscript-reading-ov-empty-card">
-        <div class="biliscript-reading-placeholder-title">${autoGenerate || snapshot.pendingManualOverview ? "字幕抓取中，就绪后自动生成概览" : "字幕抓取中，就绪后可手动生成概览"}</div>
+        <div class="biliscript-reading-placeholder-title">${autoGenerate || snapshot.pendingManualOverview ? "字幕抓取中，就绪后自动生成" : "字幕抓取中，就绪后可生成"}</div>
       </div>
     `;
   }
@@ -423,8 +423,8 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
       ? "已切换回字幕模式，当前视频字幕抓取失败"
       : "当前视频字幕抓取失败";
     copy = snapshot.switchedFromNativeVideo
-      ? "请重新抓取字幕，或在设置页配置语音转写平台自动生成字幕。"
-      : "请重新抓取字幕，稍后再试。";
+      ? "请重试抓取，或配置语音转写平台。"
+      : "请重试抓取。";
     retryFetchAction = `
       <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="retry-fetch">重新抓取</button>`;
     if (snapshot.switchedFromNativeVideo) {
@@ -439,7 +439,7 @@ function buildEmptyStateHtml(snapshot: Extract<ReaderOverviewSnapshot, { phase: 
       shouldAutoTranscribeOnDemand(state.settings?.asrAutoFallback);
     if (isOnDemandIdleEmpty) {
       title = "当前视频无字幕";
-      copy = "点击生成概览将自动语音转写并生成概览。";
+      copy = "点击将自动转写并生成概览。";
       manualAsrAction = `
         <button type="button" class="biliscript-reading-mini-btn is-primary" data-overview-action="generate">生成概览</button>`;
       settingsAction = `

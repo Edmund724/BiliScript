@@ -12,8 +12,8 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
 private const val LIFETIME_MS = 600_000L
-private const val INVALID_QR = "无法验证迁移二维码，请重新生成接收码并核对两端指纹。"
-private const val EXPIRED = "接收码已失效，请重新接收。"
+private const val INVALID_QR = "二维码无效或不匹配，请核对指纹后重试。"
+private const val EXPIRED = "接收码已过期，请重新接收。"
 
 internal class HarmonyTransfer(
     private val store: HarmonyModelStore,
@@ -35,7 +35,7 @@ internal class HarmonyTransfer(
         if (step !is TransferStep.Idle) return
         step = TransferStep.Busy("正在生成接收码")
         receiving = scope.launch {
-            var failure = "无法创建接收码，请检查系统加密服务后重试。"
+            var failure = "生成接收码失败，请检查系统加密后重试。"
             try {
                 val imported = withTimeoutOrNull(LIFETIME_MS) {
                     val expires = Clock.System.now().toEpochMilliseconds() + LIFETIME_MS
@@ -49,7 +49,7 @@ internal class HarmonyTransfer(
                     HarmonyConfiguration(store, asrStore).receive(worker, code.text, encrypted, expires) { review ->
                         step = review
                         val confirmed = review.awaitConfirmation()
-                        failure = "无法导入凭据，请检查平台配置与安全存储后重新接收。"
+                        failure = "保存凭据失败，请检查配置与安全存储后重试。"
                         step = TransferStep.Busy("正在保存凭据")
                         confirmed
                     }
