@@ -82,8 +82,8 @@ async function createHarnessDist() {
     ...(manifest.host_permissions || []),
     dictationService + "/*",
     "https://live.bilibili.com/*",
-    "https://api.mosi.cn/*",
-    "wss://api.mosi.cn/*",
+    "https://api.moss.cn/*",
+    "wss://api.moss.cn/*",
     "https://generativelanguage.googleapis.com/*",
     "wss://generativelanguage.googleapis.com/*"
   ])];
@@ -618,7 +618,7 @@ try {
       asrAutoFallback: false,
       webSearchEnabled: false,
       liveProviders: [
-        { id: "moss-fixture", presetId: "moss-live", type: "moss-live", name: "MOSS fixture", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", enabled: true },
+        { id: "moss-fixture", presetId: "moss-live", type: "moss-live", name: "MOSS fixture", baseUrl: "https://api.moss.cn", model: "moss-live-1.0", enabled: true },
         { id: "gemini-fixture", presetId: "gemini-live", type: "gemini-live", name: "Gemini fixture", baseUrl: "https://generativelanguage.googleapis.com", model: "gemini-3.8-live", enabled: true }
       ],
       aiProviders: [

@@ -123,7 +123,7 @@ describe("04: 跨标签页伴看自动接管", () => {
 
     const fakeDeps = {
       getSettings: async () => ({ activeLiveProviderId: "p1" }),
-      loadProviders: async () => [{ id: "p1", name: "MOSS", type: "moss-live" as const, presetId: "moss-live", baseUrl: "https://api.mosi.cn", model: "moss-1", enabled: true, hasSavedKey: true }],
+      loadProviders: async () => [{ id: "p1", name: "MOSS", type: "moss-live" as const, presetId: "moss-live", baseUrl: "https://api.moss.cn", model: "moss-1", enabled: true, hasSavedKey: true }],
       loadKeys: async () => ({ p1: "key1" }),
       hasPermission: async () => true,
       setAuthRule,
@@ -155,7 +155,7 @@ describe("04: 跨标签页伴看自动接管", () => {
     const deps = {
       getSettings: async () => ({ activeLiveProviderId: "p1" }),
       loadProviders: async () => [
-        { id: "p1", name: "MOSS", type: "moss-live" as const, presetId: "moss-live", baseUrl: "https://api.mosi.cn", model: "moss-1", enabled: true, hasSavedKey: true }
+        { id: "p1", name: "MOSS", type: "moss-live" as const, presetId: "moss-live", baseUrl: "https://api.moss.cn", model: "moss-1", enabled: true, hasSavedKey: true }
       ],
       loadKeys: async () => ({ p1: "key1" }),
       hasPermission: async () => true,
@@ -183,7 +183,7 @@ describe("04: 跨标签页伴看自动接管", () => {
       requestOrigins: async () => ({ ok: true }),
       sendRuntimeMessage: makeRuntimeSender(() => ({
         ok: true,
-        provider: { baseUrl: "https://api.mosi.cn", model: "moss-1" }
+        provider: { baseUrl: "https://api.moss.cn", model: "moss-1" }
       })),
       startAudioCapture: async () => ({
         setMuted: () => {},
@@ -240,7 +240,7 @@ describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", (
       requestOrigins: async () => ({ ok: true }),
       sendRuntimeMessage: makeRuntimeSender(() => ({
         ok: true,
-        provider: { baseUrl: "https://api.mosi.cn", model: "moss-1" }
+        provider: { baseUrl: "https://api.moss.cn", model: "moss-1" }
       })),
       startAudioCapture: async () => ({
         setMuted: () => {},

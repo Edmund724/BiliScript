@@ -4,7 +4,7 @@ import { BAILIAN_API_KEY_URL, BAILIAN_ASR_PRESET_ID, PRESETS, effectivePresetBas
 import { truncateUtf8ByBytes } from "../settings/validators.js";
 
 export const MAX_TTS_INSTRUCTIONS_BYTES = 512;
-export const MOSS_TTS_ORIGIN = "https://api.mosi.cn";
+export const MOSS_TTS_ORIGIN = "https://api.moss.cn";
 export const MOSS_TTS_SPEECH_URL = `${MOSS_TTS_ORIGIN}/v1/audio/speech`;
 export const MOSS_TTS_PUBLIC_VOICES_URL = `${MOSS_TTS_ORIGIN}/v1/audio/voices/public`;
 export const MOSS_TTS_PRIVATE_VOICES_URL = `${MOSS_TTS_ORIGIN}/v1/audio/voices/private`;
@@ -223,7 +223,7 @@ export function resolveTtsCredential(
   if (provider.kind === "moss") {
     const match = (sources.live ?? []).find(item =>
       item.enabled && item.presetId === "moss-live" &&
-      officialTtsEndpoint(item.baseUrl, "api.mosi.cn"));
+      officialTtsEndpoint(item.baseUrl, "api.moss.cn"));
     return match?.key ?? "";
   }
   if (provider.kind === "sambert") {

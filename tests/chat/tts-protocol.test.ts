@@ -371,17 +371,17 @@ describe("跨端朗读凭据来源策略", () => {
   it("MOSS 仅复用启用且官方同源的伴看 moss-live 密钥", () => {
     const moss = { ...provider("moss"), voice: "v1" };
     expect(resolveTtsCredential(moss, {
-      ai: [source({ presetId: "moss-live", baseUrl: "https://api.mosi.cn", key: "wrong-family" })],
+      ai: [source({ presetId: "moss-live", baseUrl: "https://api.moss.cn", key: "wrong-family" })],
       live: [
-        source({ presetId: "custom", baseUrl: "https://api.mosi.cn", key: "custom" }),
-        source({ presetId: "moss-live", baseUrl: "https://api.mosi.cn", enabled: false, key: "off" }),
-        source({ presetId: "moss-live", baseUrl: "https://api.mosi.cn.evil.test", key: "proxy" }),
-        source({ presetId: "moss-live", baseUrl: "https://api.mosi.cn", key: "moss-live-key" })
+        source({ presetId: "custom", baseUrl: "https://api.moss.cn", key: "custom" }),
+        source({ presetId: "moss-live", baseUrl: "https://api.moss.cn", enabled: false, key: "off" }),
+        source({ presetId: "moss-live", baseUrl: "https://api.moss.cn.evil.test", key: "proxy" }),
+        source({ presetId: "moss-live", baseUrl: "https://api.moss.cn", key: "moss-live-key" })
       ]
     })).toBe("moss-live-key");
     expect(resolveTtsCredential(moss, {
       ai: [],
-      live: [source({ presetId: "moss-live", baseUrl: "https://api.mosi.cn", key: "moss-live-key" })]
+      live: [source({ presetId: "moss-live", baseUrl: "https://api.moss.cn", key: "moss-live-key" })]
     }, "direct")).toBe("direct");
   });
 });

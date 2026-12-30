@@ -77,7 +77,7 @@ describe("LiveChatController AI volume", () => {
       requestOrigins: async () => ({ ok: true }),
       sendRuntimeMessage: makeRuntimeSender((message) =>
         message.type === "live-session-prepare"
-          ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
+          ? { ok: true, provider: { baseUrl: "https://api.moss.cn", model: "moss-live-1.0" } }
           : { ok: true }
       ),
       startAudioCapture: async () => ({
@@ -213,7 +213,7 @@ describe("LiveChatController voice priority and ducking", () => {
       requestOrigins: async () => ({ ok: true }),
       sendRuntimeMessage: makeRuntimeSender((message) =>
         message.type === "live-session-prepare"
-          ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
+          ? { ok: true, provider: { baseUrl: "https://api.moss.cn", model: "moss-live-1.0" } }
           : { ok: true }
       ),
       startAudioCapture: async (captureOpts) => {
@@ -506,7 +506,7 @@ describe("LiveChatController voice priority and ducking", () => {
       requestOrigins: async () => ({ ok: true }),
       sendRuntimeMessage: makeRuntimeSender((message) =>
         message.type === "live-session-prepare"
-          ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
+          ? { ok: true, provider: { baseUrl: "https://api.moss.cn", model: "moss-live-1.0" } }
           : { ok: true }
       ),
       startAudioCapture: async () => ({

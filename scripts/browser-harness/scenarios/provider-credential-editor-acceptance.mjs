@@ -38,8 +38,8 @@ const AI_FIXTURE_ORIGIN = "https://api.fixture-ai.test/*";
 const LIVE_FIXTURE_BASE = "https://api.fixture-live.test";
 const LIVE_FIXTURE_ORIGINS = ["https://api.fixture-live.test/*", "wss://api.fixture-live.test/*"];
 const LIVE_HOST_PERMANENT = [
-  "https://api.mosi.cn/*",
-  "wss://api.mosi.cn/*",
+  "https://api.moss.cn/*",
+  "wss://api.moss.cn/*",
   "https://generativelanguage.googleapis.com/*",
   "wss://generativelanguage.googleapis.com/*"
 ];
@@ -90,7 +90,7 @@ const EXTERNAL_ALLOWLIST = [
   "https://api.tavily.com",
   "https://api.anysearch.com",
   "https://api.deepseek.com",
-  "https://api.mosi.cn",
+  "https://api.moss.cn",
   "https://generativelanguage.googleapis.com",
   "https://api.fixture-ai.test",
   "https://api.fixture-live.test",

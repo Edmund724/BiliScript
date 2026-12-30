@@ -105,7 +105,7 @@ function seedRichStorage() {
         presetId: "moss-live",
         name: "MOSS Live",
         type: "moss-live",
-        baseUrl: "https://api.mosi.cn",
+        baseUrl: "https://api.moss.cn",
         model: "moss-live-1.0",
         enabled: true
       }

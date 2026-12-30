@@ -885,7 +885,7 @@ describe("showVideoPageReaderButton 同步开关：首屏零闪现、全场景�
           presetId: "moss-live",
           name: "MOSS",
           type: "moss-live",
-          baseUrl: "https://api.mosi.cn",
+          baseUrl: "https://api.moss.cn",
           model: "moss-live-1.0",
           enabled: true
         }

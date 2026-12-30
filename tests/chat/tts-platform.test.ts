@@ -517,15 +517,28 @@ describe("语音平台授权边界", () => {
     const mossPreset = TTS_PRESETS.find(p => p.kind === "moss")!;
     const moss: TtsProvider = { ...mossPreset, id: "moss-tts", voice: "" };
     host.syncMap.set("liveProviders", [
-      { id: "off", presetId: "moss-live", type: "moss-live", name: "off", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", enabled: false },
+      { id: "off", presetId: "moss-live", type: "moss-live", name: "off", baseUrl: "https://api.moss.cn", model: "moss-live-1.0", enabled: false },
       { id: "proxy", presetId: "moss-live", type: "moss-live", name: "proxy", baseUrl: "https://proxy.example.com", model: "moss-live-1.0", enabled: true },
-      { id: "live-moss", presetId: "moss-live", type: "moss-live", name: "MOSS Live", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", enabled: true }
+      { id: "live-moss", presetId: "moss-live", type: "moss-live", name: "MOSS Live", baseUrl: "https://api.moss.cn", model: "moss-live-1.0", enabled: true }
     ]);
     host.map.set("liveProviderKeys", { off: "off-key", proxy: "proxy-key", "live-moss": "live-key" });
     invalidate(["liveProviders", "liveProviderKeys"]);
 
     expect(isTtsCommand({ action: "voices", draft: { provider: moss, apiKey: "" } })).toBe(true);
     expect(await resolveTtsKey({ provider: moss, apiKey: "" }, undefined, { requireVoice: false })).toBe("live-key");
+
+    host.syncMap.set("liveProviders", [
+      { id: "legacy-moss", presetId: "moss-live", type: "moss-live", name: "MOSS Legacy", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", enabled: true }
+    ]);
+    host.map.set("liveProviderKeys", { "legacy-moss": "legacy-key" });
+    invalidate(["liveProviders", "liveProviderKeys"]);
+    expect(await resolveTtsKey({ provider: moss, apiKey: "" }, undefined, { requireVoice: false })).toBe("legacy-key");
+
+    host.syncMap.set("liveProviders", [
+      { id: "live-moss", presetId: "moss-live", type: "moss-live", name: "MOSS Live", baseUrl: "https://api.moss.cn", model: "moss-live-1.0", enabled: true }
+    ]);
+    host.map.set("liveProviderKeys", { "live-moss": "live-key" });
+    invalidate(["liveProviders", "liveProviderKeys"]);
 
     const requested: Array<{ url: string; auth: string | null }> = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, options: RequestInit) => {
@@ -552,8 +565,8 @@ describe("语音平台授权边界", () => {
     });
 
     expect(requested.map(r => r.url).sort()).toEqual([
-      "https://api.mosi.cn/v1/audio/voices/private?limit=150",
-      "https://api.mosi.cn/v1/audio/voices/public?limit=150"
+      "https://api.moss.cn/v1/audio/voices/private?limit=150",
+      "https://api.moss.cn/v1/audio/voices/public?limit=150"
     ]);
     expect(requested.every(r => r.auth === "Bearer live-key")).toBe(true);
     expect(voices).toEqual([

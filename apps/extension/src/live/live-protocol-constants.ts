@@ -1,11 +1,11 @@
 export type LiveProviderType = "moss-live" | "gemini-live";
 
-export const DEFAULT_MOSS_LIVE_WS_URL = "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0";
+export const DEFAULT_MOSS_LIVE_WS_URL = "wss://api.moss.cn/v1/realtime?model=moss-live-1.0";
 export const DEFAULT_GEMINI_LIVE_WS_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
 export function resolveMossLiveWsUrl(baseUrl?: string, model?: string): string {
-  const rawUrl = String(baseUrl || "").trim() || "https://api.mosi.cn";
+  const rawUrl = String(baseUrl || "").trim() || "https://api.moss.cn";
   const selectedModel = String(model || "").trim() || "moss-live-1.0";
   try {
     const parsed = new URL(rawUrl);
@@ -22,7 +22,7 @@ export function resolveMossLiveWsUrl(baseUrl?: string, model?: string): string {
     }
     return `${wsProtocol}//${host}${path}?model=${encodeURIComponent(selectedModel)}`;
   } catch {
-    return `wss://api.mosi.cn/v1/realtime?model=${encodeURIComponent(selectedModel)}`;
+    return `wss://api.moss.cn/v1/realtime?model=${encodeURIComponent(selectedModel)}`;
   }
 }
 
@@ -47,7 +47,7 @@ export function resolveMossLivePermissionOrigins(
   const isGeminiType = providerType === "gemini-live";
   if (isGeminiType || rawUrl) {
     try {
-      const fallbackUrl = isGeminiType ? "https://generativelanguage.googleapis.com" : "https://api.mosi.cn";
+      const fallbackUrl = isGeminiType ? "https://generativelanguage.googleapis.com" : "https://api.moss.cn";
       const parsed = new URL(rawUrl || fallbackUrl);
       if (isGeminiType || parsed.hostname.toLowerCase() === "generativelanguage.googleapis.com") {
         const isHttp = parsed.protocol === "http:" || parsed.protocol === "ws:";
@@ -61,7 +61,7 @@ export function resolveMossLivePermissionOrigins(
       }
     }
   }
-  const effectiveUrl = rawUrl || "https://api.mosi.cn";
+  const effectiveUrl = rawUrl || "https://api.moss.cn";
   return [effectiveUrl, resolveMossLiveWsUrl(effectiveUrl, model)];
 }
 

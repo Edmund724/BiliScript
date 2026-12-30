@@ -394,7 +394,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
   let activeVideoCapture: PageVideoFrameCaptureSession | null = null;
   let videoCaptureConfig: MossVideoCaptureConfig = resolveMossVideoConfig(false);
   let videoConfigErrorNotified = false;
-  let activeTargetOrigin = "https://api.mosi.cn";
+  let activeTargetOrigin = "https://api.moss.cn";
   let activeTargetModel = DEFAULT_LIVE_MODEL;
   let activeTargetProviderType: LiveProviderType = "moss-live";
   let activeTargetProviderId = "";
@@ -466,7 +466,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
         active?.baseUrl ||
         (activeTargetProviderType === "gemini-live"
           ? "https://generativelanguage.googleapis.com"
-          : "https://api.mosi.cn");
+          : "https://api.moss.cn");
       activeTargetModel = active?.model || DEFAULT_LIVE_MODEL;
       const nextProviderId = String(active?.id || "");
       const providerChanged = Boolean(
@@ -919,7 +919,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
       activeTargetOrigin ||
       (targetProviderType === "gemini-live"
         ? "https://generativelanguage.googleapis.com"
-        : "https://api.mosi.cn")
+        : "https://api.moss.cn")
     ).trim();
     const targetModel = (activeTargetModel || DEFAULT_LIVE_MODEL).trim();
     const permPromise = requestOrigins(

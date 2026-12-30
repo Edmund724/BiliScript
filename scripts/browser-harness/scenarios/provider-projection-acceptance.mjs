@@ -257,8 +257,8 @@ async function createHarnessDist() {
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   manifest.host_permissions = [...new Set([
     ...(manifest.host_permissions || []),
-    "https://api.mosi.cn/*",
-    "wss://api.mosi.cn/*",
+    "https://api.moss.cn/*",
+    "wss://api.moss.cn/*",
     "https://generativelanguage.googleapis.com/*",
     "wss://generativelanguage.googleapis.com/*"
   ])];
@@ -1162,7 +1162,7 @@ try {
   await worker.evaluate(`(async () => {
     await chrome.storage.sync.set({
       liveProviders: [
-        { id: "moss-fixture", presetId: "moss-live", type: "moss-live", name: "MOSS fixture", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", enabled: true },
+        { id: "moss-fixture", presetId: "moss-live", type: "moss-live", name: "MOSS fixture", baseUrl: "https://api.moss.cn", model: "moss-live-1.0", enabled: true },
         { id: "gemini-live-fixture", presetId: "gemini-live", type: "gemini-live", name: "Gemini Live fixture", baseUrl: "https://generativelanguage.googleapis.com", model: "gemini-3.8-live", enabled: true }
       ],
       activeLiveProviderId: "moss-fixture"
@@ -1208,7 +1208,7 @@ try {
   check(
     "B3.1-Live 激活平台与真实会话一致（MOSS）",
     mossSockets.length === 1 &&
-      mossSockets[0].url.includes("api.mosi.cn") &&
+      mossSockets[0].url.includes("api.moss.cn") &&
       mossSockets[0].closed === false,
     mossSockets
   );

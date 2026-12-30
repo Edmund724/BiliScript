@@ -27,9 +27,9 @@ export const MOSS_LIVE_WS_RULE_ID = 9002;
 
 export function extractDomainFromUrl(url: string): string {
   try {
-    return new URL(url).hostname || "api.mosi.cn";
+    return new URL(url).hostname || "api.moss.cn";
   } catch {
-    return "api.mosi.cn";
+    return "api.moss.cn";
   }
 }
 
@@ -37,7 +37,7 @@ export function extractOriginHeaderFromUrl(url: string): string {
   try {
     const parsed = new URL(url);
     if (!parsed.host) {
-      return "https://api.mosi.cn";
+      return "https://api.moss.cn";
     }
     const protocol =
       parsed.protocol === "ws:"
@@ -49,7 +49,7 @@ export function extractOriginHeaderFromUrl(url: string): string {
             : "https:";
     return `${protocol}//${parsed.host}`;
   } catch {
-    return "https://api.mosi.cn";
+    return "https://api.moss.cn";
   }
 }
 
@@ -60,7 +60,7 @@ export async function setMossLiveWsAuthRule(
 ): Promise<void> {
   const trimmedKey = String(apiKey || "").trim();
   const isGemini = providerType === "gemini-live";
-  const defaultUrl = isGemini ? "https://generativelanguage.googleapis.com" : "https://api.mosi.cn";
+  const defaultUrl = isGemini ? "https://generativelanguage.googleapis.com" : "https://api.moss.cn";
   const targetUrl = baseUrl || defaultUrl;
   const domain = extractDomainFromUrl(targetUrl);
   const origin = extractOriginHeaderFromUrl(targetUrl);

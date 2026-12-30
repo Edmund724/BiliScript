@@ -345,7 +345,7 @@ const LIVE_FAMILY: FamilyRowDeclaration = {
           presetId: preset?.id || "moss-live",
           name: name || preset?.name || "MOSS Live",
           type: preset?.type || "moss-live",
-          baseUrl: baseUrl || preset?.baseUrl || "https://api.mosi.cn",
+          baseUrl: baseUrl || preset?.baseUrl || "https://api.moss.cn",
           model: model || preset?.model || "moss-live-1.0",
           apiKey,
           hasSavedKey,

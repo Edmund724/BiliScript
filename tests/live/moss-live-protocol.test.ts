@@ -509,13 +509,13 @@ describe("parseMossServerJsonEvent", () => {
 
 describe("resolveMossLiveWsUrl & buildMinimalSessionUpdatePayload", () => {
   it("handles existing /v1 path without duplicating", () => {
-    const url = resolveMossLiveWsUrl("https://api.mosi.cn/v1", "moss-live-1.0");
-    expect(url).toBe("wss://api.mosi.cn/v1/realtime?model=moss-live-1.0");
+    const url = resolveMossLiveWsUrl("https://api.moss.cn/v1", "moss-live-1.0");
+    expect(url).toBe("wss://api.moss.cn/v1/realtime?model=moss-live-1.0");
   });
 
   it("handles existing /v1/realtime endpoint directly", () => {
-    const url = resolveMossLiveWsUrl("wss://api.mosi.cn/v1/realtime", "moss-live-1.0");
-    expect(url).toBe("wss://api.mosi.cn/v1/realtime?model=moss-live-1.0");
+    const url = resolveMossLiveWsUrl("wss://api.moss.cn/v1/realtime", "moss-live-1.0");
+    expect(url).toBe("wss://api.moss.cn/v1/realtime?model=moss-live-1.0");
   });
 
   it("resolves Gemini Live BidiGenerateContent WS URL from official baseUrl", () => {
@@ -526,9 +526,9 @@ describe("resolveMossLiveWsUrl & buildMinimalSessionUpdatePayload", () => {
   });
 
   it("derives paired HTTP(S) and WS(S) permission origins via resolveMossLivePermissionOrigins / resolveLivePermissionOrigins", () => {
-    expect(resolveMossLivePermissionOrigins("https://api.mosi.cn")).toEqual([
-      "https://api.mosi.cn",
-      "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0"
+    expect(resolveMossLivePermissionOrigins("https://api.moss.cn")).toEqual([
+      "https://api.moss.cn",
+      "wss://api.moss.cn/v1/realtime?model=moss-live-1.0"
     ]);
     expect(resolveMossLivePermissionOrigins("http://localhost:8000", "moss-beta")).toEqual([
       "http://localhost:8000",

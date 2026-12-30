@@ -612,7 +612,7 @@ describe("live/live-overlay-binding 共用浮窗挂载、控制器生命周期�
               presetId: "moss-live",
               name: "MOSS",
               type: "moss-live",
-              baseUrl: "https://api.mosi.cn",
+              baseUrl: "https://api.moss.cn",
               model: "moss-live-1.0",
               enabled: true,
               hasSavedKey
@@ -629,7 +629,7 @@ describe("live/live-overlay-binding 共用浮窗挂载、控制器生命周期�
                   presetId: "moss-live",
                   name: "MOSS",
                   type: "moss-live",
-                  baseUrl: "https://api.mosi.cn",
+                  baseUrl: "https://api.moss.cn",
                   model: "moss-live-1.0",
                   enabled: true,
                   hasSavedKey: true

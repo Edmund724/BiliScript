@@ -8,7 +8,7 @@ const originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototyp
 const originalFullscreenElement = Object.getOwnPropertyDescriptor(Document.prototype, "fullscreenElement");
 
 const liveProviders = [
-  { id: "live_moss", presetId: "moss-live", type: "moss-live", name: "MOSS", baseUrl: "https://api.mosi.cn", hasSavedKey: true },
+  { id: "live_moss", presetId: "moss-live", type: "moss-live", name: "MOSS", baseUrl: "https://api.moss.cn", hasSavedKey: true },
   { id: "live_gemini", presetId: "gemini-live", type: "gemini-live", name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com" }
 ];
 

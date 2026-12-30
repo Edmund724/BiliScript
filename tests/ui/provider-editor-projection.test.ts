@@ -42,7 +42,7 @@ const ASR_PRESETS: ProviderRowPreset[] = [
 ];
 
 const LIVE_PRESETS: ProviderRowPreset[] = [
-  { id: "moss-live", name: "MOSS Live", type: "moss-live", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", requiresKey: true },
+  { id: "moss-live", name: "MOSS Live", type: "moss-live", baseUrl: "https://api.moss.cn", model: "moss-live-1.0", requiresKey: true },
   { id: "gemini-live", name: "Gemini Live", type: "gemini-live", baseUrl: "https://generativelanguage.googleapis.com", model: "gemini-3.8-live", requiresKey: false }
 ];
 
@@ -401,7 +401,7 @@ describe("draft 脏检测覆盖全部可编辑字段（经取消确认框观测�
         presetId: "moss-live",
         name: "MOSS Live",
         type: "moss-live",
-        baseUrl: "https://api.mosi.cn",
+        baseUrl: "https://api.moss.cn",
         model: "moss-live-1.0",
         voiceId: "voice-1",
         hasSavedKey: true

@@ -337,7 +337,7 @@ async function setupEndToEndLivePipeline(options: {
   const providerRecord = {
     id: isGemini ? "gemini-live-1" : "moss-live-1",
     type: options.providerType,
-    baseUrl: isGemini ? "https://generativelanguage.googleapis.com" : "https://api.mosi.cn",
+    baseUrl: isGemini ? "https://generativelanguage.googleapis.com" : "https://api.moss.cn",
     model: isGemini ? "gemini-3.8-live" : "moss-live-1.0",
     enabled: true,
     hasSavedKey: true

@@ -226,7 +226,7 @@ Magpie 的模型平台与语音转写共享同一份网关地址和可选 Key：
 
 在「设置 → 实时伴看」添加伴看平台，即可在 B 站视频页通过播放器控制栏清晰度旁的伴看按钮（或进入 B 站直播间）启动双向语音互动（该功能目前仅在 Chromium 浏览器的 B 站页面提供）：
 
-- **MOSS Live**：填入 MOSS Live 官方 API Key（默认 Base URL `https://api.mosi.cn`，模型 `moss-live-1.0`）。
+- **MOSS Live**：填入 MOSS Live 官方 API Key（默认 Base URL `https://api.moss.cn`，模型 `moss-live-1.0`）。
 - **Gemini Live**：支持 Google Gemini 原生多模态实时协议（如 `gemini-3.8-live`）。若已在「AI 模型平台」配置 Google Gemini，可直接一键复用凭据，并支持开启原生 Google 搜索查证。
 
 ## 聊天记录与视频缓存

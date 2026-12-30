@@ -20,7 +20,7 @@ const MOSS_LIVE = {
   presetId: "moss-live",
   name: "MOSS Live",
   type: "moss-live",
-  baseUrl: "https://api.mosi.cn",
+  baseUrl: "https://api.moss.cn",
   model: "moss-live-1.0",
   enabled: true,
   hasSavedKey: true
@@ -282,7 +282,7 @@ describe("MOSS Live 音色选择器与回退提示", () => {
     expect(saveMessage.providers?.[0]?.voiceId).toBe("voice-1");
     const requests = sent.filter((message) => message.type === "provider-http");
     expect(requests).toHaveLength(1);
-    expect(requests[0]?.url).toBe("https://api.mosi.cn/v1/audio/voices?limit=150");
+    expect(requests[0]?.url).toBe("https://api.moss.cn/v1/audio/voices?limit=150");
     expect(requests[0]?.headers).toMatchObject({ authorization: "Bearer sk-moss" });
   });
 

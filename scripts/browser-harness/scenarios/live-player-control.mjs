@@ -111,7 +111,7 @@ try {
       connectPort: () => port,
       requestOrigins: async () => ({ ok: true }),
       sendRuntimeMessage: async (message) => message.type === 'live-session-prepare'
-        ? { ok: true, provider: { baseUrl: 'https://api.mosi.cn', model: 'moss-live-1.0' } }
+        ? { ok: true, provider: { baseUrl: 'https://api.moss.cn', model: 'moss-live-1.0' } }
         : { ok: true },
       startAudioCapture: async () => ({
         setMuted() {}, isMuted: () => false, stop() {}, setShareVideoAudio() {},

@@ -369,8 +369,8 @@ describe("Android 朗读凭据来源", () => {
       ]
     });
     expect(requests.map(r => r.url).sort()).toEqual([
-      "https://api.mosi.cn/v1/audio/voices/private?limit=150",
-      "https://api.mosi.cn/v1/audio/voices/public?limit=150"
+      "https://api.moss.cn/v1/audio/voices/private?limit=150",
+      "https://api.moss.cn/v1/audio/voices/public?limit=150"
     ]);
     expect(requests.every(r => r.headers.Authorization === "Bearer mobile-moss-key")).toBe(true);
 

@@ -44,7 +44,7 @@ describe("extractOriginFromBaseUrl", () => {
     expect(extractOriginFromBaseUrl("http://localhost:11434/v1")).toBe("http://localhost:11434/*");
     expect(extractOriginFromBaseUrl(" https://api.siliconflow.cn/v1 ")).toBe("https://api.siliconflow.cn/*");
     expect(extractOriginFromBaseUrl("https://api.example.com/v1?x=1")).toBe("https://api.example.com/*");
-    expect(extractOriginFromBaseUrl("wss://api.mosi.cn/v1/realtime?model=moss-live-1.0")).toBe("wss://api.mosi.cn/*");
+    expect(extractOriginFromBaseUrl("wss://api.moss.cn/v1/realtime?model=moss-live-1.0")).toBe("wss://api.moss.cn/*");
     expect(extractOriginFromBaseUrl("ws://localhost:8080/v1/realtime")).toBe("ws://localhost:8080/*");
   });
 
@@ -66,7 +66,7 @@ describe("toPermissionMatchPattern", () => {
     expect(toPermissionMatchPattern("http://localhost:8000/*")).toBe("http://localhost/*");
     expect(toPermissionMatchPattern("https://api.example.com:8443/v1")).toBe("https://api.example.com/*");
     expect(toPermissionMatchPattern("ws://127.0.0.1:8080/v1/realtime")).toBe("ws://127.0.0.1/*");
-    expect(toPermissionMatchPattern("wss://api.mosi.cn:9000/v1/realtime")).toBe("wss://api.mosi.cn/*");
+    expect(toPermissionMatchPattern("wss://api.moss.cn:9000/v1/realtime")).toBe("wss://api.moss.cn/*");
     expect(toPermissionMatchPattern("http://[::1]:11434/v1")).toBe("http://[::1]/*");
     expect(toPermissionMatchPattern(" https://api.openai.com/v1 ")).toBe("https://api.openai.com/*");
   });

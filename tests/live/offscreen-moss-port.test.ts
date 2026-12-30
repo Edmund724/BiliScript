@@ -143,7 +143,7 @@ describe("attachMossLivePort", () => {
       }
     });
 
-    port.simulateMessage({ action: "start", wsUrl: "wss://api.mosi.cn/v1/realtime" });
+    port.simulateMessage({ action: "start", wsUrl: "wss://api.moss.cn/v1/realtime" });
 
     await Promise.resolve();
     await Promise.resolve();
@@ -244,7 +244,7 @@ describe("attachMossLivePort", () => {
       loadClient: () => loadPromise
     });
 
-    port.simulateMessage({ action: "start", wsUrl: "wss://api.mosi.cn/v1/realtime" });
+    port.simulateMessage({ action: "start", wsUrl: "wss://api.moss.cn/v1/realtime" });
     port.simulateMessage({ action: "stop" });
     expect(port.postedMessages).toContainEqual({ type: "closed" });
 
@@ -273,7 +273,7 @@ describe("attachMossLivePort", () => {
       loadClient: () => loadPromise
     });
 
-    port.simulateMessage({ action: "start", wsUrl: "wss://api.mosi.cn/v1/realtime" });
+    port.simulateMessage({ action: "start", wsUrl: "wss://api.moss.cn/v1/realtime" });
     port.disconnect();
 
     resolveLoader(clientFactory);
@@ -332,7 +332,7 @@ describe("attachMossLivePort", () => {
 
     port.simulateMessage({
       action: "start",
-      wsUrl: "wss://api.mosi.cn/v1/realtime",
+      wsUrl: "wss://api.moss.cn/v1/realtime",
       model: "moss-live-1.0"
     });
 
@@ -356,7 +356,7 @@ describe("attachMossLivePort", () => {
 
     port.simulateMessage({
       action: "start",
-      wsUrl: "wss://api.mosi.cn/v1/realtime",
+      wsUrl: "wss://api.moss.cn/v1/realtime",
       providerType: "moss-live",
       model: "moss-live-1.0",
       voiceId: "voice-1",
@@ -373,7 +373,7 @@ describe("attachMossLivePort", () => {
     expect(createdSession!.actions).toEqual([
       {
         action: "start",
-        wsUrl: "wss://api.mosi.cn/v1/realtime",
+        wsUrl: "wss://api.moss.cn/v1/realtime",
         providerType: "moss-live",
         model: "moss-live-1.0",
         voiceId: "voice-1",
@@ -555,7 +555,7 @@ describe("attachMossLivePort subtitle tool bridge", () => {
 
     port2.simulateMessage({
       action: "start",
-      wsUrl: "wss://api.mosi.cn/v1/realtime",
+      wsUrl: "wss://api.moss.cn/v1/realtime",
       model: "moss-live-1.0"
     });
 

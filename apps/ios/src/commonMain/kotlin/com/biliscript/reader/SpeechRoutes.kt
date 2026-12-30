@@ -90,7 +90,7 @@ private fun speechEndpoint(kind: String, value: String): String = when (kind) {
     }
     "mimo" -> "https://api.xiaomimimo.com/v1/chat/completions".also { require(it == value) }
     "gemini" -> "https://generativelanguage.googleapis.com/v1beta/interactions".also { require(it == value) }
-    "moss" -> "https://api.mosi.cn/v1/audio/speech".also { require(it == value) }
+    "moss" -> "https://api.moss.cn/v1/audio/speech".also { require(it == value) }
     "sambert" -> {
         require(value.isEmpty() || Regex("[a-zA-Z0-9][a-zA-Z0-9-]{0,62}").matches(value))
         val host = if (value.isEmpty()) "dashscope.aliyuncs.com" else "$value.cn-beijing.maas.aliyuncs.com"
@@ -109,8 +109,8 @@ private val allowedMossVoicesQuery = Regex("""^(limit=[0-9]{1,4}(&after=[A-Za-z0
 
 private fun isAllowedMossVoicesUrl(url: String): Boolean {
     val path = url.substringBefore('?')
-    if (path != "https://api.mosi.cn/v1/audio/voices/public" &&
-        path != "https://api.mosi.cn/v1/audio/voices/private"
+    if (path != "https://api.moss.cn/v1/audio/voices/public" &&
+        path != "https://api.moss.cn/v1/audio/voices/private"
     ) return false
     if ('#' in url || '\\' in url || url.any { it.isWhitespace() || it.isISOControl() }) return false
     val query = if ('?' in url) url.substringAfter('?') else ""

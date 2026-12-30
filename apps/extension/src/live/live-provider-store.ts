@@ -6,6 +6,8 @@ export type { LiveProviderType };
 
 export const LIVE_PROVIDERS_STORAGE = "liveProviders";
 export const LIVE_PROVIDER_KEYS_STORAGE = "liveProviderKeys";
+export const MOSS_LIVE_DEFAULT_BASE_URL = "https://api.moss.cn";
+const LEGACY_MOSS_LIVE_HOST = "api.mosi.cn";
 export const DEFAULT_LIVE_MODEL = "moss-live-1.0";
 export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-3.8-live";
 export const GEMINI_LIVE_FALLBACK_MODELS = [
@@ -43,6 +45,26 @@ export function isGeminiLiveProvider(value: { type?: unknown; presetId?: unknown
   return value.type === "gemini-live" || value.presetId === "gemini-live";
 }
 
+function migrateLegacyMossLiveBaseUrl(baseUrl: unknown): string {
+  const normalized = normalizeBaseUrl(baseUrl);
+  if (!normalized) return MOSS_LIVE_DEFAULT_BASE_URL;
+  try {
+    const parsed = new URL(normalized);
+    if (
+      parsed.protocol === "https:" &&
+      parsed.hostname.toLowerCase() === LEGACY_MOSS_LIVE_HOST &&
+      !parsed.port &&
+      !parsed.username &&
+      !parsed.password
+    ) {
+      parsed.hostname = "api.moss.cn";
+      return normalizeBaseUrl(parsed.toString()) || MOSS_LIVE_DEFAULT_BASE_URL;
+    }
+  } catch {
+  }
+  return normalized;
+}
+
 export function normalizeLiveProvider(item: unknown): LiveProvider | null {
   if (!isObjectRecord(item)) return null;
   const id = String(item.id || "").trim();
@@ -57,7 +79,9 @@ export function normalizeLiveProvider(item: unknown): LiveProvider | null {
     presetId: presetId || (gemini ? "gemini-live" : "moss-live"),
     name: String(item.name || "").trim() || (gemini ? "Gemini Live" : "MOSS Live"),
     type,
-    baseUrl: normalizeBaseUrl(item.baseUrl) || (gemini ? "https://generativelanguage.googleapis.com" : "https://api.mosi.cn"),
+    baseUrl: gemini
+      ? normalizeBaseUrl(item.baseUrl) || "https://generativelanguage.googleapis.com"
+      : migrateLegacyMossLiveBaseUrl(item.baseUrl),
     model: String(item.model || "").trim() || (gemini ? GEMINI_LIVE_DEFAULT_MODEL : DEFAULT_LIVE_MODEL),
     enabled: item.enabled !== false,
     ...(gemini && typeof item.liveGeminiNativeSearch === "boolean" ? { liveGeminiNativeSearch: item.liveGeminiNativeSearch } : {}),
@@ -92,7 +116,7 @@ export const LIVE_PROVIDER_PRESETS: readonly LiveProviderPreset[] = [
     id: "moss-live",
     name: "MOSS Live",
     type: "moss-live",
-    baseUrl: "https://api.mosi.cn",
+    baseUrl: MOSS_LIVE_DEFAULT_BASE_URL,
     model: DEFAULT_LIVE_MODEL,
     requiresKey: true,
     note: "MOSS Live 1.0 全双工实时语音伴看"

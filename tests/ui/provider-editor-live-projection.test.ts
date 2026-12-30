@@ -25,7 +25,7 @@ const LIVE_PRESETS: ProviderRowPreset[] = [
     id: "moss-live",
     name: "MOSS Live",
     type: "moss-live",
-    baseUrl: "https://api.mosi.cn",
+    baseUrl: "https://api.moss.cn",
     model: "moss-live-1.0",
     requiresKey: true
   },
@@ -106,7 +106,7 @@ describe("MOSS-LIVE 音色字段投影与落盘", () => {
         presetId: "moss-live",
         name: "MOSS Live",
         type: "moss-live",
-        baseUrl: "https://api.mosi.cn",
+        baseUrl: "https://api.moss.cn",
         model: "moss-live-1.0",
         voiceId: "voice-2",
         hasSavedKey: true
@@ -139,7 +139,7 @@ describe("MOSS-LIVE 音色字段投影与落盘", () => {
         presetId: "moss-live",
         name: "MOSS Live",
         type: "moss-live",
-        baseUrl: "https://api.mosi.cn",
+        baseUrl: "https://api.moss.cn",
         model: "moss-live-1.0",
         voiceId: "voice-old",
         hasSavedKey: true
@@ -164,7 +164,7 @@ describe("MOSS-LIVE 音色字段投影与落盘", () => {
         presetId: "moss-live",
         name: "MOSS Live",
         type: "moss-live",
-        baseUrl: "https://api.mosi.cn",
+        baseUrl: "https://api.moss.cn",
         model: "moss-live-1.0",
         voiceId: " voice-1 ",
         hasSavedKey: true

@@ -190,7 +190,7 @@ describe("OffscreenMossLiveClient", () => {
   it("connects, sends attach_session upon open, and does not emit connected yet", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({
-      wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+      wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
       onEvent: collector.onEvent
     });
 
@@ -218,7 +218,7 @@ describe("OffscreenMossLiveClient", () => {
   it("transitions to connected, sends tagged-v1 media.mode and session.update upon receiving session_attached, and mic_state on session.updated", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({
-      wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+      wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
       onEvent: collector.onEvent
     });
 
@@ -710,7 +710,7 @@ describe("OffscreenMossLiveClient", () => {
   it("fails when server sends error action (top-level or nested data.error)", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({
-      wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+      wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
       onEvent: collector.onEvent
     });
 
@@ -729,7 +729,7 @@ describe("OffscreenMossLiveClient", () => {
   it("fails when session.updated contains data.error", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({
-      wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+      wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
       onEvent: collector.onEvent
     });
 
@@ -751,7 +751,7 @@ describe("OffscreenMossLiveClient", () => {
   it("fails when socket encounters error", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({
-      wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+      wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
       onEvent: collector.onEvent
     });
 
@@ -769,7 +769,7 @@ describe("OffscreenMossLiveClient", () => {
   it("fails when socket closes during connecting state", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({
-      wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+      wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
       onEvent: collector.onEvent
     });
 
@@ -787,7 +787,7 @@ describe("OffscreenMossLiveClient", () => {
   it("emits closed when socket closes cleanly after connected", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({
-      wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+      wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
       onEvent: collector.onEvent
     });
 
@@ -808,7 +808,7 @@ describe("OffscreenMossLiveClient", () => {
   it("close() shuts down socket, transitions to idle, and ignores subsequent server messages", () => {
     const collector = createEventCollector();
     const client = new OffscreenMossLiveClient({
-      wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+      wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
       onEvent: collector.onEvent
     });
 
@@ -833,7 +833,7 @@ describe("OffscreenMossLiveClient", () => {
       vi.useFakeTimers();
       const collector = createEventCollector();
       const client = new OffscreenMossLiveClient({
-        wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+        wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
         handshakeTimeoutMs: 5000,
         onEvent: collector.onEvent
       });
@@ -856,7 +856,7 @@ describe("OffscreenMossLiveClient", () => {
       vi.useFakeTimers();
       const collector = createEventCollector();
       const client = new OffscreenMossLiveClient({
-        wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+        wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
         handshakeTimeoutMs: 5000,
         onEvent: collector.onEvent
       });
@@ -881,7 +881,7 @@ describe("OffscreenMossLiveClient", () => {
       vi.useFakeTimers();
       const collector = createEventCollector();
       const client = new OffscreenMossLiveClient({
-        wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+        wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
         handshakeTimeoutMs: 5000,
         onEvent: collector.onEvent
       });
@@ -910,7 +910,7 @@ describe("OffscreenMossLiveClient", () => {
     it("regression: fail() invalidates socket generation, ignoring late session_attached/error/close after failure, while allowing later explicit connect()", () => {
       const collector = createEventCollector();
       const client = new OffscreenMossLiveClient({
-        wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+        wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
         onEvent: collector.onEvent
       });
 

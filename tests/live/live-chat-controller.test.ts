@@ -203,7 +203,7 @@ describe("LiveChatController", () => {
           ok: true,
           provider: {
             id: "moss-1",
-            baseUrl: "https://api.mosi.cn",
+            baseUrl: "https://api.moss.cn",
             model: "moss-live-1.0"
           }
         };
@@ -257,8 +257,8 @@ describe("LiveChatController", () => {
   it("切换伴看平台保留当前连接，并提示重新连接后生效", async () => {
     let activeLiveProviderId = "moss-1";
     const providers = [
-      { id: "moss-1", name: "平台一", type: "moss-live", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", voiceId: "voice-a", hasSavedKey: true },
-      { id: "moss-2", name: "平台二", type: "moss-live", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", voiceId: "voice-b", hasSavedKey: true }
+      { id: "moss-1", name: "平台一", type: "moss-live", baseUrl: "https://api.moss.cn", model: "moss-live-1.0", voiceId: "voice-a", hasSavedKey: true },
+      { id: "moss-2", name: "平台二", type: "moss-live", baseUrl: "https://api.moss.cn", model: "moss-live-1.0", voiceId: "voice-b", hasSavedKey: true }
     ];
     const { controller, fakePort, connectPort, showNotice } = setupTest({
       sendRuntimeMessage: vi.fn(async (msg: RuntimeMessageInput) => {
@@ -267,7 +267,7 @@ describe("LiveChatController", () => {
         if (msg.type === "live-session-prepare") {
           return {
             ok: true,
-            provider: { id: activeLiveProviderId, baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" }
+            provider: { id: activeLiveProviderId, baseUrl: "https://api.moss.cn", model: "moss-live-1.0" }
           };
         }
         return { ok: true };
@@ -291,7 +291,7 @@ describe("LiveChatController", () => {
 
   it("配置缺失失败态在凭证就绪后经 refreshTarget 转为可重试；仍缺 Key 时保持原失败态", async () => {
     let providers: Array<Record<string, unknown>> = [
-      { id: "moss-1", presetId: "moss-live", name: "MOSS", type: "moss-live", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0", enabled: true, hasSavedKey: false }
+      { id: "moss-1", presetId: "moss-live", name: "MOSS", type: "moss-live", baseUrl: "https://api.moss.cn", model: "moss-live-1.0", enabled: true, hasSavedKey: false }
     ];
     let aiProviders: Array<Record<string, unknown>> = [];
     let aiKeys: Record<string, string> = {};
@@ -402,14 +402,14 @@ describe("LiveChatController", () => {
 
     expect(permCalled).toBe(true);
     expect(requestOrigins).toHaveBeenCalledWith([
-      "https://api.mosi.cn",
-      "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0"
+      "https://api.moss.cn",
+      "wss://api.moss.cn/v1/realtime?model=moss-live-1.0"
     ]);
 
     return startPromise;
   });
 
-  it("requests custom origin synchronously after refreshTarget without requesting default api.mosi.cn", async () => {
+  it("requests custom origin synchronously after refreshTarget without requesting default api.moss.cn", async () => {
     const requestOrigins = vi.fn(async () => ({ ok: true }));
     const { controller } = setupTest({
       requestOrigins,
@@ -454,7 +454,7 @@ describe("LiveChatController", () => {
       "https://custom.live.mosi.cn:8080",
       "wss://custom.live.mosi.cn:8080/v1/realtime?model=moss-live-1.0"
     ]);
-    expect(requestOrigins).not.toHaveBeenCalledWith(["https://api.mosi.cn"]);
+    expect(requestOrigins).not.toHaveBeenCalledWith(["https://api.moss.cn"]);
   });
 
   it("requests generativelanguage.googleapis.com origins and posts gemini-live start action when target is gemini-live", async () => {
@@ -532,7 +532,7 @@ describe("LiveChatController", () => {
       onStateChange,
       requestOrigins: async () => ({
         ok: false,
-        error: "用户拒绝授予 host_permissions：未授权 https://api.mosi.cn/*"
+        error: "用户拒绝授予 host_permissions：未授权 https://api.moss.cn/*"
       })
     });
 
@@ -540,12 +540,12 @@ describe("LiveChatController", () => {
 
     expect(ok).toBe(false);
     expect(controller.getState()).toBe("failure");
-    expect(controller.getLastError()).toContain("未授权 https://api.mosi.cn/*");
+    expect(controller.getLastError()).toContain("未授权 https://api.moss.cn/*");
     expect(controller.getLastFailureKind()).toBe("permission-denied");
     expect(showNotice).not.toHaveBeenCalled();
     expect(onStateChange).toHaveBeenCalledWith(
       "failure",
-      "用户拒绝授予 host_permissions：未授权 https://api.mosi.cn/*",
+      "用户拒绝授予 host_permissions：未授权 https://api.moss.cn/*",
       "permission-denied"
     );
   });
@@ -650,7 +650,7 @@ describe("LiveChatController", () => {
     expect(fakePort.postedMessages).toEqual([
       {
         action: "start",
-        wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+        wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
         providerType: "moss-live",
         model: "moss-live-1.0",
         volume: 1
@@ -780,7 +780,7 @@ describe("LiveChatController", () => {
           liveLowBandwidth: true,
           provider: {
             id: "moss-1",
-            baseUrl: "https://api.mosi.cn",
+            baseUrl: "https://api.moss.cn",
             model: "moss-live-1.0"
           }
         };
@@ -1087,7 +1087,7 @@ describe("LiveChatController", () => {
 
     resolvePrepare({
       ok: true,
-      provider: { id: "moss-1", baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" }
+      provider: { id: "moss-1", baseUrl: "https://api.moss.cn", model: "moss-live-1.0" }
     });
 
     const ok = await startPromise;
@@ -1121,7 +1121,7 @@ describe("LiveChatController video context and page tools", () => {
               type: providerType,
               baseUrl: providerType === "gemini-live"
                 ? "https://generativelanguage.googleapis.com"
-                : "https://api.mosi.cn",
+                : "https://api.moss.cn",
               model: providerType === "gemini-live" ? "gemini-3.8-live" : "moss-live-1.0"
             }
           }
@@ -1176,7 +1176,7 @@ describe("LiveChatController video context and page tools", () => {
     await controller.start();
     expect(fakePort.postedMessages[0]).toEqual({
       action: "start",
-      wsUrl: "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0",
+      wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
       providerType: "moss-live",
       model: "moss-live-1.0",
       volume: 1,
@@ -1565,7 +1565,7 @@ describe("LiveChatController video context and page tools", () => {
       connectPort: () => fakePort,
       requestOrigins: async () => ({ ok: true }),
       sendRuntimeMessage: makeRuntimeSender((msg) => msg.type === "live-session-prepare"
-        ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
+        ? { ok: true, provider: { baseUrl: "https://api.moss.cn", model: "moss-live-1.0" } }
         : { ok: true }),
       startAudioCapture: async (opts) => {
         captureBox.options = opts;
@@ -1611,7 +1611,7 @@ describe("LiveChatController video context and page tools", () => {
         },
         requestOrigins: async () => ({ ok: true }),
         sendRuntimeMessage: makeRuntimeSender((msg) => msg.type === "live-session-prepare"
-          ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
+          ? { ok: true, provider: { baseUrl: "https://api.moss.cn", model: "moss-live-1.0" } }
           : { ok: true }),
         startAudioCapture: async (opts) => new FakeAudioCapture(opts),
         startVideoCapture: () => new FakeVideoCapture({ onJpegFrame: () => {} }),
@@ -1644,7 +1644,7 @@ describe("LiveChatController video context and page tools", () => {
         connectPort: () => fakePort,
         requestOrigins: async () => ({ ok: true }),
         sendRuntimeMessage: makeRuntimeSender((msg) => msg.type === "live-session-prepare"
-          ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
+          ? { ok: true, provider: { baseUrl: "https://api.moss.cn", model: "moss-live-1.0" } }
           : { ok: true }),
         startAudioCapture: async (opts) => new FakeAudioCapture(opts),
         startVideoCapture: () => new FakeVideoCapture({ onJpegFrame: () => {} }),
@@ -1690,7 +1690,7 @@ describe("LiveChatController video context and page tools", () => {
         onStateChange,
         requestOrigins: async () => ({ ok: true }),
         sendRuntimeMessage: makeRuntimeSender((msg) => msg.type === "live-session-prepare"
-          ? { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } }
+          ? { ok: true, provider: { baseUrl: "https://api.moss.cn", model: "moss-live-1.0" } }
           : { ok: true }),
         startAudioCapture: async (opts) => new FakeAudioCapture(opts),
         startVideoCapture: () => new FakeVideoCapture({ onJpegFrame: () => {} }),
@@ -1954,7 +1954,7 @@ describe("LiveChatController 音色选择", () => {
         presetId: "moss-live",
         name: "MOSS Live",
         type: "moss-live",
-        baseUrl: "https://api.mosi.cn",
+        baseUrl: "https://api.moss.cn",
         model: "moss-live-1.0",
         enabled: true,
         hasSavedKey: true,
@@ -1975,7 +1975,7 @@ describe("LiveChatController 音色选择", () => {
         return { ok: true, providers: liveProviders };
       }
       if (msg.type === "live-session-prepare") {
-        return { ok: true, provider: { baseUrl: "https://api.mosi.cn", model: "moss-live-1.0" } };
+        return { ok: true, provider: { baseUrl: "https://api.moss.cn", model: "moss-live-1.0" } };
       }
       return { ok: true };
     });

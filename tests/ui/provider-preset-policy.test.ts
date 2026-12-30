@@ -119,11 +119,11 @@ describe("provider-preset-policy：预设策略、凭据打包与权限源单源
     ]);
     expect(
       resolveProviderPermissionOrigins("live", {
-        baseUrl: "https://api.mosi.cn",
+        baseUrl: "https://api.moss.cn",
         model: "moss-live-1.0",
         type: "moss-live"
       })
-    ).toEqual(["https://api.mosi.cn", "wss://api.mosi.cn/v1/realtime?model=moss-live-1.0"]);
+    ).toEqual(["https://api.moss.cn", "wss://api.moss.cn/v1/realtime?model=moss-live-1.0"]);
 
     expect(
       resolveProviderPermissionOrigins("asr", {

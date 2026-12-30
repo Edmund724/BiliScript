@@ -67,7 +67,7 @@ describe("normalizeLiveProvider", () => {
       presetId: "moss-live",
       name: "MOSS Live",
       type: "moss-live",
-      baseUrl: "https://api.mosi.cn",
+      baseUrl: "https://api.moss.cn",
       model: "moss-live-1.0",
       enabled: true
     });
@@ -83,6 +83,17 @@ describe("normalizeLiveProvider", () => {
     expect(normalizeLiveProvider({ id: "moss-1", voiceId: " voice-1 " })?.voiceId).toBe("voice-1");
     expect(normalizeLiveProvider({ id: "moss-1" })?.voiceId).toBeUndefined();
     expect(normalizeLiveProvider({ id: "moss-1", voiceId: "   " })?.voiceId).toBeUndefined();
+  });
+
+  it("migrates legacy official api.mosi.cn moss-live URLs to api.moss.cn without touching custom hosts", () => {
+    expect(normalizeLiveProvider({ id: "m1", baseUrl: "https://api.mosi.cn" })?.baseUrl)
+      .toBe("https://api.moss.cn");
+    expect(normalizeLiveProvider({ id: "m2", baseUrl: "https://api.mosi.cn/v1/" })?.baseUrl)
+      .toBe("https://api.moss.cn/v1");
+    expect(normalizeLiveProvider({ id: "m3", baseUrl: "https://api.mosi.cn:8080" })?.baseUrl)
+      .toBe("https://api.mosi.cn:8080");
+    expect(normalizeLiveProvider({ id: "m4", baseUrl: "https://api.mosi.cn.evil.test" })?.baseUrl)
+      .toBe("https://api.mosi.cn.evil.test");
   });
 });
 
@@ -113,7 +124,7 @@ describe("liveProviderStore CRUD and storage isolation", () => {
         presetId: "moss-live",
         name: "MOSS Live",
         type: "moss-live",
-        baseUrl: "https://api.mosi.cn",
+        baseUrl: "https://api.moss.cn",
         model: "moss-live-1.0",
         enabled: true,
         apiKey: "sk-moss-secret-123"
@@ -143,7 +154,7 @@ describe("liveProviderStore CRUD and storage isolation", () => {
         presetId: "moss-live",
         name: "MOSS 1",
         type: "moss-live",
-        baseUrl: "https://api.mosi.cn",
+        baseUrl: "https://api.moss.cn",
         model: "moss-live-1.0",
         enabled: true,
         apiKey: "sk-1"
@@ -153,7 +164,7 @@ describe("liveProviderStore CRUD and storage isolation", () => {
         presetId: "moss-live",
         name: "MOSS 2",
         type: "moss-live",
-        baseUrl: "https://api.mosi.cn",
+        baseUrl: "https://api.moss.cn",
         model: "moss-live-1.0",
         enabled: true,
         apiKey: "sk-2"
@@ -173,10 +184,10 @@ describe("liveProviderStore CRUD and storage isolation", () => {
 
 describe("resolveLiveVoicesUrl & listLiveVoices", () => {
   it("normalizes baseUrl into the /v1/audio/voices endpoint", () => {
-    expect(resolveLiveVoicesUrl("https://api.mosi.cn")).toBe("https://api.mosi.cn/v1/audio/voices");
-    expect(resolveLiveVoicesUrl("https://api.mosi.cn/v1")).toBe("https://api.mosi.cn/v1/audio/voices");
-    expect(resolveLiveVoicesUrl("https://api.mosi.cn/v1/realtime")).toBe("https://api.mosi.cn/v1/audio/voices");
-    expect(resolveLiveVoicesUrl("https://api.mosi.cn/v1/audio/voices")).toBe("https://api.mosi.cn/v1/audio/voices");
+    expect(resolveLiveVoicesUrl("https://api.moss.cn")).toBe("https://api.moss.cn/v1/audio/voices");
+    expect(resolveLiveVoicesUrl("https://api.moss.cn/v1")).toBe("https://api.moss.cn/v1/audio/voices");
+    expect(resolveLiveVoicesUrl("https://api.moss.cn/v1/realtime")).toBe("https://api.moss.cn/v1/audio/voices");
+    expect(resolveLiveVoicesUrl("https://api.moss.cn/v1/audio/voices")).toBe("https://api.moss.cn/v1/audio/voices");
     expect(resolveLiveVoicesUrl("")).toBe("");
   });
 
@@ -219,7 +230,7 @@ describe("resolveLiveVoicesUrl & listLiveVoices", () => {
       runtime: { ...globalThis.chrome.runtime, sendMessage }
     });
 
-    const result = await listLiveVoices({ baseUrl: "https://api.mosi.cn", apiKey: "sk-moss" });
+    const result = await listLiveVoices({ baseUrl: "https://api.moss.cn", apiKey: "sk-moss" });
 
     expect(result).toEqual({
       ok: true,
@@ -242,7 +253,7 @@ describe("resolveLiveVoicesUrl & listLiveVoices", () => {
       ...globalThis.chrome,
       runtime: { ...globalThis.chrome.runtime, sendMessage }
     });
-    const result = await listLiveVoices({ baseUrl: "https://api.mosi.cn" });
+    const result = await listLiveVoices({ baseUrl: "https://api.moss.cn" });
     expect(result).toEqual({ ok: false, error: "请先填写 API Key" });
     expect(sendMessage).not.toHaveBeenCalled();
   });
@@ -250,9 +261,9 @@ describe("resolveLiveVoicesUrl & listLiveVoices", () => {
 
 describe("resolveLiveModelsUrl, listLiveModels & testLiveConnection", () => {
   it("normalizes baseUrl into /v1/models HTTP endpoint", () => {
-    expect(resolveLiveModelsUrl("https://api.mosi.cn")).toBe("https://api.mosi.cn/v1/models");
-    expect(resolveLiveModelsUrl("https://api.mosi.cn/v1")).toBe("https://api.mosi.cn/v1/models");
-    expect(resolveLiveModelsUrl("https://api.mosi.cn/v1/realtime")).toBe("https://api.mosi.cn/v1/models");
+    expect(resolveLiveModelsUrl("https://api.moss.cn")).toBe("https://api.moss.cn/v1/models");
+    expect(resolveLiveModelsUrl("https://api.moss.cn/v1")).toBe("https://api.moss.cn/v1/models");
+    expect(resolveLiveModelsUrl("https://api.moss.cn/v1/realtime")).toBe("https://api.moss.cn/v1/models");
   });
 
   it("fetches /v1/models via background proxy and guarantees moss-live-1.0 in list", async () => {
@@ -273,7 +284,7 @@ describe("resolveLiveModelsUrl, listLiveModels & testLiveConnection", () => {
     });
 
     const listRes = await listLiveModels({
-      baseUrl: "https://api.mosi.cn",
+      baseUrl: "https://api.moss.cn",
       apiKey: "sk-moss-test"
     });
     expect(listRes).toEqual({
@@ -282,7 +293,7 @@ describe("resolveLiveModelsUrl, listLiveModels & testLiveConnection", () => {
     });
 
     const testRes = await testLiveConnection({
-      baseUrl: "https://api.mosi.cn",
+      baseUrl: "https://api.moss.cn",
       model: "moss-live-1.0",
       apiKey: "sk-moss-test"
     });

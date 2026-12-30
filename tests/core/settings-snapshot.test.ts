@@ -51,7 +51,7 @@ const LIVE_PROVIDER = {
   presetId: "moss-live",
   name: "MOSS-LIVE",
   type: "moss-live",
-  baseUrl: "https://api.mosi.cn",
+  baseUrl: "https://api.moss.cn",
   model: "moss-live-1.0",
   requiresKey: true,
   enabled: true

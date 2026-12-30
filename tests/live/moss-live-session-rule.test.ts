@@ -52,16 +52,16 @@ describe("MOSS-LIVE DNR session rules", () => {
   });
 
   it("extractDomainFromUrl parses hostnames faithfully and falls back safely", () => {
-    expect(extractDomainFromUrl("https://api.mosi.cn/v1")).toBe("api.mosi.cn");
+    expect(extractDomainFromUrl("https://api.moss.cn/v1")).toBe("api.moss.cn");
     expect(extractDomainFromUrl("https://custom.live.mosi.cn:8080/v1")).toBe("custom.live.mosi.cn");
-    expect(extractDomainFromUrl("")).toBe("api.mosi.cn");
+    expect(extractDomainFromUrl("")).toBe("api.moss.cn");
   });
 
   it("extractOriginHeaderFromUrl normalizes HTTP(S)/WS(S) URLs to HTTP(S) origin", () => {
-    expect(extractOriginHeaderFromUrl("https://api.mosi.cn/v1")).toBe("https://api.mosi.cn");
-    expect(extractOriginHeaderFromUrl("wss://api.mosi.cn/v1/realtime")).toBe("https://api.mosi.cn");
+    expect(extractOriginHeaderFromUrl("https://api.moss.cn/v1")).toBe("https://api.moss.cn");
+    expect(extractOriginHeaderFromUrl("wss://api.moss.cn/v1/realtime")).toBe("https://api.moss.cn");
     expect(extractOriginHeaderFromUrl("ws://custom.live.mosi.cn:8080/v1")).toBe("http://custom.live.mosi.cn:8080");
-    expect(extractOriginHeaderFromUrl("")).toBe("https://api.mosi.cn");
+    expect(extractOriginHeaderFromUrl("")).toBe("https://api.moss.cn");
   });
 
   it("setMossLiveWsAuthRule sets session rule with Bearer Authorization and Origin headers", async () => {
@@ -73,13 +73,13 @@ describe("MOSS-LIVE DNR session rules", () => {
     const added = rules.get(MOSS_LIVE_WS_RULE_ID);
     expect(added).toBeDefined();
     expect(added?.id).toBe(9002);
-    expect(added?.condition?.requestDomains).toEqual(["api.mosi.cn"]);
+    expect(added?.condition?.requestDomains).toEqual(["api.moss.cn"]);
     expect(added?.condition?.tabIds).toEqual([-1]);
     expect(added?.condition?.resourceTypes).toEqual(["websocket"]);
     expect(added?.condition?.initiatorDomains).toBeUndefined();
     expect(added?.action?.requestHeaders).toEqual([
       { header: "Authorization", operation: "set", value: "Bearer test-api-key-123" },
-      { header: "Origin", operation: "set", value: "https://api.mosi.cn" }
+      { header: "Origin", operation: "set", value: "https://api.moss.cn" }
     ]);
   });
 
@@ -125,11 +125,11 @@ describe("MOSS-LIVE DNR session rules", () => {
       }
     });
 
-    await setMossLiveWsAuthRule("test-api-key-123", "https://api.mosi.cn");
+    await setMossLiveWsAuthRule("test-api-key-123", "https://api.moss.cn");
 
     const added = rules.get(MOSS_LIVE_WS_RULE_ID);
     expect(added?.condition).toEqual({
-      requestDomains: ["api.mosi.cn"],
+      requestDomains: ["api.moss.cn"],
       tabIds: [-1],
       resourceTypes: ["websocket"],
       initiatorDomains: ["live-ext-id"]
@@ -156,7 +156,7 @@ describe("MOSS-LIVE DNR session rules", () => {
 
     let ruleInstalled = false;
     try {
-      await setMossLiveWsAuthRule("secret-key", "https://api.mosi.cn");
+      await setMossLiveWsAuthRule("secret-key", "https://api.moss.cn");
       ruleInstalled = true;
       throw new Error("Offscreen document creation failed");
     } catch {
@@ -182,7 +182,7 @@ describe("LiveSessionTracker ownership and race condition defense", () => {
           presetId: "moss-live",
           name: "MOSS",
           type: "moss-live",
-          baseUrl: "https://api.mosi.cn",
+          baseUrl: "https://api.moss.cn",
           model: "moss-live-1.0",
           enabled: true,
           hasSavedKey: true
@@ -605,7 +605,7 @@ describe("LiveSessionTracker tab takeover and rule ownership", () => {
           presetId: "moss-live",
           name: "MOSS",
           type: "moss-live",
-          baseUrl: "https://api.mosi.cn",
+          baseUrl: "https://api.moss.cn",
           model: "moss-live-1.0",
           enabled: true,
           hasSavedKey: true
