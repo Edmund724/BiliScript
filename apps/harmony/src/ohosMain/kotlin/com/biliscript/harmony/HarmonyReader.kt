@@ -282,6 +282,7 @@ private fun ReadingHome(
                         workerSource = workerSource,
                         onRefreshStore = ::refreshStore,
                         onOpenSettings = { settingsSection = it },
+                        biliSession = { reader.videoSession },
                         back = reader::back
                     )
                 }
@@ -569,6 +570,7 @@ private fun ReaderContent(
     workerSource: String?,
     onRefreshStore: () -> Unit,
     onOpenSettings: (SettingsSection) -> Unit,
+    biliSession: (() -> HarmonyBiliRequestSession?)? = null,
     back: (() -> Unit)?
 ) {
     val scope = rememberCoroutineScope()
@@ -776,7 +778,8 @@ private fun ReaderContent(
             HarmonyVideoChat(
                 chat, page, index, modelSnapshot, onRefreshStore,
                 onSettings = { onOpenSettings(SettingsSection.AI_PROVIDERS) },
-                onJump = { jump = ReaderJump(it) }
+                onJump = { jump = ReaderJump(it) },
+                biliSession = biliSession
             )
             return@VideoReader
         }
