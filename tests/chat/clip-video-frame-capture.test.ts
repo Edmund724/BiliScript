@@ -292,7 +292,7 @@ describe("clip-video-frame-capture 单源跨上下文截帧与历史会话", () 
       });
 
       expect(Array.isArray(sheetResult)).toBe(true);
-      const list = sheetResult as Array<Record<string, unknown>>;
+      const list = Array.isArray(sheetResult) ? sheetResult : [];
       expect(list).toHaveLength(1);
       expect(list[0]).toMatchObject({
         contactSheet: true,
