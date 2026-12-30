@@ -14,8 +14,11 @@ const windows = process.platform === "win32";
 const platform = { win32: "mingw", darwin: "macos", linux: "linux" }[process.platform];
 const konan = process.env.KONAN_DATA_DIR || join(homedir(), ".konan");
 const version = process.argv[2];
+const emulatorOnly = process.argv[3] === "--emulator";
+const inputHap = process.argv[emulatorOnly ? 4 : 3];
+const target = emulatorOnly ? "emulator" : "default";
 const [distribution] = readdirSync(konan).filter(name => name.startsWith("kotlin-native-prebuilt-") && name.endsWith("-" + version));
-if (!distribution) throw new Error("请先在当前 KONAN_DATA_DIR 编译两个 CPF 目标。");
+if (!distribution) throw new Error("请先在当前 KONAN_DATA_DIR 编译 CPF 目标。");
 const properties = readFileSync(join(konan, distribution, "konan/konan.properties"), "utf8");
 
 function dependency(key) {
@@ -37,9 +40,9 @@ function assemble() {
   cli("ohpm", "--version");
   cli("ohpm", "install", "--all");
   cli("hvigorw", "--version");
-  cli("hvigorw", "--mode", "module", "-p", "module=entry@default", "-p", "product=default",
+  cli("hvigorw", "--mode", "module", "-p", "module=entry@" + target, "-p", "product=default",
     "-p", "buildMode=debug", "assembleHap", "--no-daemon");
-  return join(entry, "build/default/outputs/default/entry-default-unsigned.hap");
+  return join(entry, "build/default/outputs", target, "entry-" + target + "-unsigned.hap");
 }
 
 function check(hap) {
@@ -50,9 +53,13 @@ function check(hap) {
   const fonts = readdirSync(join(entry, "src/main", fontDir)).filter(name => name.endsWith(".ttf"));
   if (fonts.length !== 20) throw new Error("请运行 prepareLatexFonts，检查 20 款离线 KaTeX 字体。");
   raw.push(...fonts.map(name => fontDir + name));
-  const abis = { "arm64-v8a": "ohos_arm64", x86_64: "ohos_x64" };
+  const abis = emulatorOnly ? { x86_64: "ohos_x64" } : { "arm64-v8a": "ohos_arm64", x86_64: "ohos_x64" };
   const names = ["libentry.so", "libkn.so", "libskikobridge.so", "libc++_shared.so"];
   const entries = execFileSync("jar", ["tf", hap], { encoding: "utf8" }).split(/\r?\n/);
+  for (const path of entries) {
+    const abi = /^libs\/([^/]+)\//.exec(path)?.[1];
+    if (abi && !Object.hasOwn(abis, abi)) throw new Error("HAP 包含非目标架构：" + abi);
+  }
   const files = ["module.json", "ets/modules.abc", ...raw, ...Object.keys(abis).flatMap(abi => names.map(name => "libs/" + abi + "/" + name))];
   for (const file of files) {
     if (entries.filter(path => path === file).length !== 1) throw new Error("包内文件缺失或重复，检查 " + file);
@@ -76,14 +83,14 @@ function check(hap) {
     ], { env, stdio: "inherit" });
   }
   const sha256 = createHash("sha256").update(readFileSync(hap)).digest("hex");
-  return { hap, bundleName, sha256, minAPIVersion: app.minAPIVersion, targetAPIVersion: app.targetAPIVersion,
+  return { hap, bundleName, sha256, abis: Object.keys(abis), minAPIVersion: app.minAPIVersion, targetAPIVersion: app.targetAPIVersion,
     compileSdk: app.compileSdkVersion, cpf: version };
 }
 
-const report = JSON.stringify(check(process.argv[3] ? resolve(process.argv[3]) : assemble()));
-if (!process.argv[3]) {
+const report = JSON.stringify(check(inputHap ? resolve(inputHap) : assemble()));
+if (!inputHap) {
   const reports = join(import.meta.dirname, "build/reports");
   mkdirSync(reports, { recursive: true });
-  writeFileSync(join(reports, "unsigned-hap.json"), report + "\n");
+  writeFileSync(join(reports, emulatorOnly ? "emulator-hap.json" : "unsigned-hap.json"), report + "\n");
 }
 console.log(report);

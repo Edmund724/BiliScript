@@ -152,13 +152,16 @@ function Assert-Instance([switch]$Stopping) {
 }
 
 function Build-Sample {
-    Write-Host '[harmony] 构建未签名 HAP，检查 ARM64 与 x86_64。'
+    $report = if ($only) { 'emulator-hap.json' } else { 'unsigned-hap.json' }
+    $abis = if ($only) { 'x86_64' } else { 'arm64-v8a,x86_64' }
+    Write-Host "[harmony] 构建未签名 HAP，检查 $abis。"
     $env:JAVA_TOOL_OPTIONS = '-Dfile.encoding=UTF-8 -Dsun.stdout.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8 -Djava.io.tmpdir="' + $env:TEMP + '" -Duser.home="' + $env:HOME + '"'
-    & "$PSScriptRoot\gradlew.bat" -p $PSScriptRoot --no-daemon --console=plain --max-workers=3 '-Pkotlin.compiler.execution.strategy=in-process' assembleUnsignedHap 2>&1 |
+    & "$PSScriptRoot\gradlew.bat" -p $PSScriptRoot --no-daemon --console=plain --max-workers=3 '-Pkotlin.compiler.execution.strategy=in-process' "-PharmonyEmulatorOnly=$($only.ToString().ToLowerInvariant())" assembleUnsignedHap 2>&1 |
         Where-Object { $_ -notmatch 'Picked up .*OPTIONS' } | Set-Content -LiteralPath "$reports\build.log"
     $env:JAVA_TOOL_OPTIONS = $null
     if ($LASTEXITCODE) { throw "构建失败，请检查 $reports\build.log。" }
-    $build = Get-Content -Raw -LiteralPath "$PSScriptRoot\build\reports\unsigned-hap.json" | ConvertFrom-Json
+    $build = Get-Content -Raw -LiteralPath "$PSScriptRoot\build\reports\$report" | ConvertFrom-Json
+    if (($build.abis -join ',') -ne $abis) { throw "本次 HAP 应包含 $abis，请检查 $reports\build.log。" }
     if (!$build.sha256 -or (Get-FileHash -LiteralPath $build.hap).Hash -ne $build.sha256) { throw '实际 HAP 与本次构建输出不一致。' }
     return $build
 }
@@ -797,7 +800,7 @@ function Invoke-Acceptance {
             revision = $revision
             dirty = $dirty
             system = $version
-            build = $build | Select-Object bundleName, sha256, compileSdk, minAPIVersion, cpf
+            build = $build | Select-Object bundleName, sha256, abis, compileSdk, minAPIVersion, cpf
             full = !$only
             scenarios = $selected
             failures = $failures

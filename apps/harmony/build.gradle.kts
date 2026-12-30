@@ -49,9 +49,14 @@ val prepareReplay = tasks.register<Exec>("prepareReplay") {
     commandLine("node", "prepare-replay.mjs")
 }
 
+val emulatorOnly = providers.gradleProperty("harmonyEmulatorOnly").orNull?.toBooleanStrict() ?: false
+val nativeTargets = buildMap {
+    if (!emulatorOnly) put(kotlin.ohosArm64(), "arm64-v8a")
+    put(kotlin.ohosX64(), "x86_64")
+}
+
 kotlin {
-    val targets = listOf(ohosArm64(), ohosX64())
-    targets.forEach { target ->
+    nativeTargets.keys.forEach { target ->
         target.binaries.sharedLib {
             baseName = "kn"
             export(libs.export)
@@ -87,7 +92,7 @@ kotlin {
                 api(libs.export)
             }
         }
-        targets.forEach { target ->
+        nativeTargets.keys.forEach { target ->
             target.compilations["main"].defaultSourceSet.dependsOn(ohosMain)
         }
     }
@@ -95,8 +100,8 @@ kotlin {
 
 val prepareAssets = tasks.register<Exec>("prepareAssets") {
     val modules = providers.provider {
-        listOf("ohosArm64", "ohosX64").flatMap { target ->
-            configurations.getByName("${target}CompileKlibraries").incoming.resolutionResult.allComponents
+        nativeTargets.keys.flatMap { target ->
+            configurations.getByName("${target.name}CompileKlibraries").incoming.resolutionResult.allComponents
                 .mapNotNull { it.id as? ModuleComponentIdentifier }
                 .map { "${it.group}:${it.module}:${it.version}" }
         }.toSortedSet().joinToString("\n")
@@ -127,9 +132,9 @@ tasks.register("prepareHarmonyDebug") {
     val artifacts = mapOf(
         file("../../assets/store/logo-300.png") to file("arkui/AppScope/resources/base/media/biliscript.png")
     ).toMutableMap()
-    mapOf("ohosArm64" to "arm64-v8a", "ohosX64" to "x86_64").forEach { (target, abi) ->
-        dependsOn("linkDebugShared${target.replaceFirstChar { it.uppercase() }}")
-        val binaryDir = layout.buildDirectory.dir("bin/$target/debugShared").get()
+    nativeTargets.forEach { (target, abi) ->
+        dependsOn("linkDebugShared${target.name.replaceFirstChar { it.uppercase() }}")
+        val binaryDir = layout.buildDirectory.dir("bin/${target.name}/debugShared").get()
         artifacts[binaryDir.file("libkn.so").asFile] = file("arkui/entry/libs/$abi/libkn.so")
         artifacts[binaryDir.file("libkn_api.h").asFile] = file("arkui/entry/src/main/cpp/include/$abi/libkn_api.h")
     }
@@ -144,4 +149,5 @@ tasks.register<Exec>("assembleUnsignedHap") {
     group = "build"
     dependsOn("prepareHarmonyDebug")
     commandLine("node", "build-hap.mjs", libs.versions.kotlin.get())
+    if (emulatorOnly) args("--emulator")
 }

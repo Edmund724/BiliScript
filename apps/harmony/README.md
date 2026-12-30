@@ -18,7 +18,7 @@ pnpm install --frozen-lockfile
 
 `prepareBilingualSample` 用[双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/)和 `@biliscript/core` 生成静态 Kotlin 输入，检查中文 69 段、英文 51 段、AI 命中 20 段和英文第二段的时间与内容。两个编译任务先运行[排版检查](../../packages/mobile-ui/check-typography.gradle)，再用 CPF 的协程和序列化库编译共享协议与界面。`prepareHarmonyDebug` 链接原生库、同步头文件和启动图标，并运行 `prepareReplay` 与 `prepareAssets`。
 
-`prepareAssets` 汇总两个目标解析的编译依赖，向 `rawfile` 写入离线关于页、设置索引、阅读字体清单与许可声明。[索引生成器](prepare-assets.mjs)仅选择鸿蒙已接入的共享设置项，核对分区和定位锚点。打包时逐字节核对这些文件、worker、离线和网络回放脚本及公式字体。
+`prepareAssets` 汇总本次构建目标解析的编译依赖，向 `rawfile` 写入离线关于页、设置索引、阅读字体清单与许可声明。[索引生成器](prepare-assets.mjs)仅选择鸿蒙已接入的共享设置项，核对分区和定位锚点。打包时逐字节核对这些文件、worker、离线和网络回放脚本及公式字体。
 
 单独运行 `node apps/harmony/prepare-replay.mjs` 可生成资产并检查语法。`rawfile/biliscript-core.js` 与[桌面回放](../mobile-preview/README.md)使用相同的 worker 入口。API 26 模拟器的 JSVM 编译 `\p{L}` 等 Unicode 属性转义时会返回 `CompileScript status=9`，鸿蒙打包时[按构建机 Node 的 Unicode 数据展开字符范围](replay/unicode-regex.mjs)。`rawfile/replay.js` 包含[共用的离线场景](../../packages/mobile-core/replay/scenario.mjs)，首行记录 worker 与场景正文拼接后的 SHA-256 前 16 位。
 
@@ -55,7 +55,9 @@ pnpm test:harmony --only chat,analysis
 
 全量保留所有截图。局部运行只保存可见文本断言失败时的截图和需要目视核对的画面，包括分栏边界、软键盘、系统面板、公式、图表和金句卡。未截图的检查不写 `screenshot` 字段。
 
-[验收脚本](test-emulator.ps1)使用 PowerShell 7.2 及以上版本，按 `BiliScript_API26` 排队。它执行 `assembleUnsignedHap`，检查包内两个 ABI，复用或无窗口启动指定实例。脚本核对模拟器进程、实例路径、HDC 端口、镜像版本、API 和架构后覆盖安装样本。端口被其他程序占用时停止。脚本只关闭自己启动的实例和空闲 HDC 服务。
+[验收脚本](test-emulator.ps1)使用 PowerShell 7.2 及以上版本，按 `BiliScript_API26` 排队。无参数执行 `assembleUnsignedHap`，构建并检查 ARM64 和 x86_64。`--only` 传入 `-PharmonyEmulatorOnly=true`，只编译和链接 `ohosX64`，由 Hvigor 的 `entry@emulator` 目标打包。局部包写入 `arkui/entry/build/default/outputs/emulator/entry-emulator-unsigned.hap`，只允许 x86_64 原生库。两种模式分别写入 `build/reports/unsigned-hap.json` 和 `build/reports/emulator-hap.json`，本轮 `summary.json` 的 `build.abis` 记录已检查的架构。
+
+脚本复用或无窗口启动指定实例，核对模拟器进程、实例路径、HDC 端口、镜像版本、API 和架构后覆盖安装样本。端口被其他程序占用时停止。脚本只关闭自己启动的实例和空闲 HDC 服务。
 
 每组回放前停止应用，分别冷启动 2 轮、10 轮、50 轮。每次冷启动在后台线程先执行[共享 Kotlin 协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，再进入 JSVM 轮次。按设备时间、新进程号和日志标签提取本次记录，调用 [verify-replay.mjs](verify-replay.mjs) 检查协议结果、HAP 指纹、会话与资源计数。报告的 `protocols` 字段可与 JVM 的 `MobileProtocolTest` 对照。最后核对应用窗口中可见的「69 段」「字幕」「摘录」「英文」并截图。验收失败返回非零退出码。
 
