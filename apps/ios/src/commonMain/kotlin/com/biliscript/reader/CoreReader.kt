@@ -60,7 +60,8 @@ private const val VIDEO_METADATA = """
     questions:(await biliscriptCore.settings.getSettingsOptions()).initialQuickPrompts,
     duration:clip.videoDuration || 0, chapters:clip.chapters || [],
     page:clip.pageIndex, pageCount:clip.pageCount, pages:session.pages,
-    ugc:clip.bvid.startsWith("BV"), seasonId:clip.seasonId
+    ugc:clip.bvid.startsWith("BV"), seasonId:clip.seasonId,
+    bvid:String(clip.bvid || ""), cid:String(clip.cid || ""), aid:String(clip.aid || "")
 """
 
 internal class CoreReader(
@@ -80,6 +81,50 @@ internal class CoreReader(
     var chatTranscript: ChatTranscript? = null
     private val digests = mutableStateMapOf<String, JsonObject>()
     override fun danmaku(track: Transcript) = digests[track.code]
+
+    override suspend fun videoStreamUrls(): List<String> {
+        if (source is Replay) return emptyList()
+        val raw = onWorker {
+            evaluate(buildJsonObject {}, """
+                const clip = session.clip;
+                if (!clip || !clip.bvid || !clip.cid) return JSON.stringify({code:-1});
+                const epMatch = String(clip.bvid).trim().match(/^(pgc|cheese)~([1-9]\d*)$/);
+                const params = new URLSearchParams({
+                    cid: String(clip.cid),
+                    fnval: "1",
+                    qn: "32",
+                    platform: "html5"
+                });
+                let path = "x/player/playurl";
+                if (!epMatch) {
+                    params.set("bvid", clip.bvid);
+                } else {
+                    const isCheese = epMatch[1] === "cheese";
+                    params.set("ep_id", epMatch[2]);
+                    path = isCheese ? "pugv/player/web/playurl" : "pgc/player/web/playurl";
+                    if (isCheese) {
+                        if (!clip.aid) return JSON.stringify({code:-1});
+                        params.set("avid", String(clip.aid));
+                    }
+                }
+                const controller = new AbortController();
+                const response = await biliscriptCore.http.request({
+                    url: "https://api.bilibili.com/" + path + "?" + params.toString(),
+                    method: "GET",
+                    headers: { Accept: "application/json" },
+                    credentials: "include",
+                    referrer: clip.url || "https://www.bilibili.com/",
+                    signal: controller.signal
+                });
+                if (!response.ok) {
+                    await response.cancel();
+                    return JSON.stringify({code: response.status || -1});
+                }
+                return JSON.stringify(await response.json());
+            """)
+        }
+        return parsePlayUrlCandidates(raw.asObject())
+    }
     override var translations: TranslationStore? = null
     override val translationProfile get() = source.translator?.translationProfile
     override val costPrompt = MutableStateFlow<CostPrompt?>(null)
@@ -385,6 +430,9 @@ internal class CoreReader(
             pageIndex = current,
             multiPart = ugc && multiple,
             inSeason = ugc && !this["seasonId"]?.jsonPrimitive?.contentOrNull.isNullOrBlank(),
+            bvid = this["bvid"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            cid = this["cid"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            aid = this["aid"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             uploadDate = string("uploadDate"),
             initialQuestions = getValue("questions").jsonArray.map { it.jsonPrimitive.content },
             sourceChapters = getValue("chapters").jsonArray.map { decodeOverviewChapter(it.jsonObject) },
