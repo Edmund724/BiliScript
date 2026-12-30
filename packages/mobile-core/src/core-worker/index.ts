@@ -15,7 +15,7 @@ import { withActiveClipEvictionLock } from "@biliscript/core/settings/cache-lru"
 import { AsrNotice, confirmDictation, prepareDictation, runAndroidAsr, transcribeDictation } from "./asr";
 import { createAboutService } from "./about";
 import { createBiliAuthService } from "./auth";
-import { GENERAL_CHAT_CONTEXT_KEY } from "./history";
+import { GENERAL_CHAT_CONTEXT_KEY, GENERAL_MAIN_STREAM_ID } from "./history";
 import { createHttpPort } from "./http";
 import { createSettings, generationConfig } from "./settings";
 import { createPublicReader, resolvePlayback, restoreChatTranscription, saveAsr, type PlaybackLookup } from "./public-reader";
@@ -35,6 +35,7 @@ configureWorker();
 
 const biliscriptCore = {
   GENERAL_CHAT_CONTEXT_KEY,
+  GENERAL_MAIN_STREAM_ID,
   findConversationExcerpt,
   parseBiliTargetInput,
   renderSubtitleBatch,

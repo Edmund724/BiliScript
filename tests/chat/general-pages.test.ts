@@ -396,4 +396,33 @@ describe("网页共享", () => {
     expect(pageFromTab({ id: 3, url: "about:addons" })).toBeNull();
     expect(pageFromTab({ id: 3, url: source.url, incognito: true })).toBeNull();
   });
+
+  it("自动共享开启时单流跟随活动标签页，开启浏览器操作后锁定原页并在关闭后恢复跟随", async () => {
+    const { pages, get, change } = mount();
+    await chrome.storage.local.set({ generalPageSharing: "auto" });
+    const tabA = { id: 10, title: "X Post A", url: "https://x.com/alice/status/1" };
+    const tabB = { id: 11, title: "X Post B", url: "https://x.com/bob/status/2" };
+    get.mockImplementation(async (id) => (id === 10 ? tabA : tabB));
+
+    await pages.followTab(10, false);
+    expect(pages.getPrimaryPageAnchor()).toEqual({
+      origin: "https://x.com",
+      url: "https://x.com/alice/status/1",
+      title: "X Post A"
+    });
+
+    await pages.followTab(11, false);
+    expect(pages.getPrimaryPageAnchor()?.url).toBe("https://x.com/bob/status/2");
+
+    pages.setBrowserLocked(true);
+    change.mockClear();
+    await pages.followTab(10, false);
+    expect(pages.getPrimaryPageAnchor()?.url).toBe("https://x.com/bob/status/2");
+
+    pages.setBrowserLocked(false);
+    await vi.waitFor(() => {
+      expect(pages.getPrimaryPageAnchor()?.url).toBe("https://x.com/alice/status/1");
+    });
+    pages.dispose();
+  });
 });

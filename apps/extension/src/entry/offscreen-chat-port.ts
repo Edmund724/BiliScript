@@ -3,6 +3,17 @@ import { formatBiliChatPrompt } from "@biliscript/core/bilibili/chat-input";
 import { fetchHotCommentsResultJson } from "@biliscript/core/bilibili/hot-comments";
 import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { logInfo, shouldDebugLog } from "@biliscript/core/shared/logging";
+import {
+  GENERAL_MAIN_STREAM_ID,
+  type ChatSessionMessage
+} from "@biliscript/core/ai/conversation-types";
+import { normalizeConversations } from "@biliscript/core/ai/conversation";
+import {
+  createGeneralHistoryTools,
+  createPersonalMemoryTool,
+  precheckGeneralHistory
+} from "@biliscript/core/ai/general-recall";
+import { normalizePersonalMemories } from "@biliscript/core/settings/personal-memory";
 import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "@biliscript/reader/shared/site";
 import { hasDanmakuContent, normalizeHotCommentsStatus, type DanmakuResult, type HotComment } from "@biliscript/core/shared/video-dto";
@@ -1340,6 +1351,69 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
         ...(crossVideoBundle?.descriptors ?? []),
         ...(extraToolsFromDeps ?? [])
       ];
+      let effectiveChatContext = chatContext;
+      if (chatContext?.isVideoContext === false) {
+        const loadMainStreamMessages = async (): Promise<readonly ChatSessionMessage[]> => {
+          const resp = await sendRuntimeMessagePromise({
+            type: "subtitle-cache",
+            op: "get-conversation",
+            id: GENERAL_MAIN_STREAM_ID
+          }).catch(() => null);
+          const conv = resp?.ok && "conversation" in resp ? resp.conversation : null;
+          if (!conv || conv.kind !== "chat" || !Array.isArray(conv.messages)) return [];
+          const normalized = normalizeConversations([conv]);
+          const first = normalized[0];
+          return first && first.kind === "chat" ? first.messages : [];
+        };
+        const loadPersonalMemories = async () => {
+          const resp = await sendRuntimeMessagePromise({ type: "get-settings" }).catch(() => null);
+          const raw = resp?.ok && "settings" in resp ? resp.settings?.personalMemories : undefined;
+          return normalizePersonalMemories(raw);
+        };
+        const [fullStreamMessages, personalMemories] = await Promise.all([
+          loadMainStreamMessages(),
+          chatContext.personalMemories !== undefined
+            ? Promise.resolve(normalizePersonalMemories(chatContext.personalMemories))
+            : loadPersonalMemories()
+        ]);
+        if (!turn.isCurrent()) {
+          return;
+        }
+        const precheckQuery = String(msg.generalUserText ?? msg.prompt ?? "").trim();
+        const precheck = precheckGeneralHistory(fullStreamMessages, {
+          ...(typeof msg.activeSegmentId === "string" && msg.activeSegmentId
+            ? { activeSegmentId: msg.activeSegmentId }
+            : {}),
+          userText: precheckQuery
+        });
+        effectiveChatContext = {
+          ...chatContext,
+          personalMemories,
+          ...(precheck.promptBlock ? { generalRecallNote: precheck.promptBlock } : {})
+        };
+        for (const tool of createGeneralHistoryTools<ToolStatusPayload>({
+          getMessages: loadMainStreamMessages
+        })) {
+          if (!extraTools.some((existing) => existing.name === tool.name)) {
+            extraTools.push(tool);
+          }
+        }
+        if (!extraTools.some((existing) => existing.name === "remember_memory")) {
+          extraTools.push(
+            createPersonalMemoryTool<ToolStatusPayload>({
+              getMemories: loadPersonalMemories,
+              saveMemories: async (next) => {
+                const res = await sendRuntimeMessagePromise({
+                  type: "save-settings",
+                  settings: { personalMemories: next }
+                });
+                if (!res?.ok) throw new Error("保存个人记忆失败，请重试");
+              },
+              createId: () => `mem_${crypto.randomUUID().slice(0, 8)}`
+            })
+          );
+        }
+      }
       if (
         msg.playerControlToolEnabled === true &&
         !extraTools.some((tool) => tool.name === "control_video_player")
@@ -1409,11 +1483,15 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
       const hasPreloadedBiliDanmaku =
         chatContext?.danmakuStatus === "present" && hasDanmakuContent(chatContext.danmakuDigest);
 
+      const effectiveMsg: OffscreenChatMessage =
+        effectiveChatContext && effectiveChatContext !== chatContext
+          ? { ...msg, context: effectiveChatContext }
+          : msg;
       await runLadderChat(
         {
           msg: crossVideoBundle?.linkedVideoSections
-            ? { ...msg, prompt: formatBiliChatPrompt(msg.prompt ?? "", crossVideoBundle.linkedVideoSections) }
-            : msg,
+            ? { ...effectiveMsg, prompt: formatBiliChatPrompt(effectiveMsg.prompt ?? "", crossVideoBundle.linkedVideoSections) }
+            : effectiveMsg,
           provider,
           port: ackedPort,
           signal: turn.signal,

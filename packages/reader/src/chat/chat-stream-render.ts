@@ -1,5 +1,6 @@
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
 import type { TimestampNavDeps } from "../ui/timestamp-nav.js";
+import type { GeneralSegmentBoundary } from "@biliscript/core/ai/conversation-types";
 import type { ImagePart } from "@biliscript/core/ai/types";
 import type { ToolApprovalDecision, ToolApprovalRequest } from "@biliscript/core/ai/tool-registry";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
@@ -73,6 +74,7 @@ export interface AppendUserMessageOptions {
   userInput?: string;
   quote?: ChatMessageQuote;
   historyIndex?: number;
+  segmentBoundary?: GeneralSegmentBoundary;
 }
 
 export interface ChatMessageArea {
@@ -457,14 +459,15 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const messageArea: ChatMessageArea = {
     appendUserMessage(
       text,
-      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, quote, historyIndex } = {}
+      { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, quote, historyIndex, segmentBoundary } = {}
     ) {
       return messageActions.appendUserMessageNode(text, source, messageId, images, {
         ...(attachments.length ? { attachments } : {}),
         ...(slashSkill ? { slashSkill } : {}),
         ...(userInput !== undefined ? { userInput } : {}),
         ...(quote ? { quote } : {}),
-        ...(historyIndex !== undefined ? { historyIndex } : {})
+        ...(historyIndex !== undefined ? { historyIndex } : {}),
+        ...(segmentBoundary ? { segmentBoundary } : {})
       });
     },
     markUserMessageCommitted(node, historyIndex) {

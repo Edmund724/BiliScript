@@ -1,3 +1,5 @@
+import type { GeneralSegmentBoundary } from "@biliscript/core/ai/conversation-types";
+import { formatSegmentBoundaryLabel } from "@biliscript/core/ai/general-stream";
 import type { ImagePart } from "@biliscript/core/ai/types";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { NoteExportTarget } from "@biliscript/core/settings/defaults";
@@ -123,6 +125,7 @@ export interface AppendUserMessageNodeExtra {
   userInput?: string;
   quote?: ChatMessageQuote;
   historyIndex?: number;
+  segmentBoundary?: GeneralSegmentBoundary;
 }
 
 export interface MessageActionsController {
@@ -644,6 +647,19 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
       node.dataset.liveEnter = "1";
       if (canUseTransientBlur(deps.messages)) {
         node.dataset.softBlur = "1";
+      }
+    }
+    if (extra.segmentBoundary) {
+      const label = formatSegmentBoundaryLabel(extra.segmentBoundary);
+      if (label) {
+        const divider = doc.createElement("div");
+        divider.className = "chat-segment-divider";
+        divider.setAttribute("role", "separator");
+        divider.dataset.reason = extra.segmentBoundary.reason;
+        const span = doc.createElement("span");
+        span.textContent = label;
+        divider.appendChild(span);
+        deps.messages.appendChild(divider);
       }
     }
     deps.messages.appendChild(node);

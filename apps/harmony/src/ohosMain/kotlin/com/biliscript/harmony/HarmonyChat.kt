@@ -47,6 +47,9 @@ internal class HarmonyChatThread(
     val state = MutableStateFlow(HarmonyChatState(previous))
     val stream = GenerationStream(scope)
     var signal: CompletableDeferred<Boolean>? = null
+    var pendingSegmentLabel: String? = null
+    var activeSegmentId: String? = previous.lastOrNull()?.segmentId
+    val isReadOnlyArchive: Boolean get() = id.clip == null && id.thread != GENERAL_MAIN_STREAM_ID
     val session = ConversationSession(scope, { signal?.complete(true) }, {})
 
     suspend fun confirm(message: String): Boolean {
@@ -116,16 +119,28 @@ internal class HarmonyChat(
             refresh()
             val current = general.value
             if (id == null && current != null) return@updateHistory
-            val selected = id ?: entries.value.firstOrNull()?.id ?: Uuid.random().toString()
+            val selected = id ?: GENERAL_MAIN_STREAM_ID
             general.value = thread(HarmonyThreadId(null, selected))
         }
     }
 
-    fun newGeneral() = openGeneral(Uuid.random().toString())
+    fun newGeneral() = scope.launch {
+        updateHistory {
+            refresh()
+            val main = thread(HarmonyThreadId(null, GENERAL_MAIN_STREAM_ID))
+            if (general.value?.id == main.id) {
+                main.activeSegmentId = "seg_${Uuid.random().toString().take(12)}"
+                main.pendingSegmentLabel = "手动新起一段"
+            }
+            general.value = main
+        }
+    }
 
     fun openArticle(article: MobileArticle, question: String) = scope.launch {
         updateHistory {
-            val session = thread(HarmonyThreadId(null, Uuid.random().toString()))
+            val session = thread(HarmonyThreadId(null, GENERAL_MAIN_STREAM_ID))
+            session.activeSegmentId = "seg_${Uuid.random().toString().take(12)}"
+            session.pendingSegmentLabel = article.title.take(48).ifBlank { "图文伴读" }
             session.draft.value = ChatComposerDraft(question, attachments = listOf(article.attachment))
             general.value = session
             refresh()
@@ -140,7 +155,7 @@ internal class HarmonyChat(
             val deleted = active?.session?.delete { remove() } ?: remove()
             check(deleted)
             sessions.remove(key)?.release()
-            if (general.value?.id == key) general.value = thread(HarmonyThreadId(null, Uuid.random().toString()))
+            if (general.value?.id == key) general.value = thread(HarmonyThreadId(null, GENERAL_MAIN_STREAM_ID))
             refresh()
             historyError.value = null
         } catch (cancelled: CancellationException) {
@@ -236,13 +251,28 @@ internal class HarmonyChat(
         val state = thread.state.value
         if (!thread.session.available || !draft.hasPayload || state.requestId != null) return
         if (thread.id.clip != page?.clip?.clipKey || page != null && thread.id.thread != page.track.id) return
+        if (thread.isReadOnlyArchive) {
+            thread.state.value = state.copy(error = "该旧通用对话为只读归档，请返回「通用对话」继续提问。")
+            return
+        }
         val index = retry ?: state.turns.size
+        val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        val segId = if (page == null) {
+            val existingSeg = state.turns.getOrNull(index)?.segmentId
+            existingSeg ?: (thread.activeSegmentId ?: "seg_${Uuid.random().toString().take(12)}".also { thread.activeSegmentId = it })
+        } else null
+        val segLabel = if (page == null && retry == null) {
+            thread.pendingSegmentLabel.also { thread.pendingSegmentLabel = null }
+        } else state.turns.getOrNull(index)?.segmentLabel
         val turn = MobileChatTurn(
             question = chatQuestion(draft.text, draft.quote, page != null),
             quote = draft.quote,
             images = draft.images,
             attachments = draft.attachments,
-            seconds = state.turns.getOrNull(index)?.seconds ?: page?.track?.cues?.getOrNull(selected)?.from ?: 0.0
+            seconds = state.turns.getOrNull(index)?.seconds ?: page?.track?.cues?.getOrNull(selected)?.from ?: 0.0,
+            segmentId = segId,
+            segmentLabel = segLabel,
+            createdAtMs = nowMs
         )
         val worker = workerSource()
         val snapshot = runCatching { store.readSnapshot() }.getOrNull()
@@ -264,7 +294,7 @@ internal class HarmonyChat(
             val task = buildJsonObject {
                 put("kind", "chat")
                 put("requestId", requestId)
-                put("conversationId", thread.id.key)
+                put("conversationId", if (page == null) thread.id.thread else thread.id.key)
                 put("clipKey", thread.id.clip ?: "general")
                 put("messages", prior.questions(turn))
             }

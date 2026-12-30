@@ -10,6 +10,7 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.model.GENERAL_MAIN_STREAM_ID
 import com.biliscript.android.model.ProviderItem
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.store.ReaderStore
@@ -27,7 +28,9 @@ internal data class ChatTarget(
     val key: String,
     val conversationId: String,
     val clip: VideoClip?,
-    val displayedOverview: JSONObject? = null
+    val displayedOverview: JSONObject? = null,
+    val segmentId: String? = null,
+    val manualSegment: Boolean = false
 )
 
 internal data class ChatTurn(
@@ -87,7 +90,7 @@ internal class ChatSessionEngine(
     private var pending: Request? = null
     val requestId get() = preview.state.value?.requestId
 
-    fun isLoaded(id: String) = id.isBlank() || conversation?.id == id
+    fun isLoaded(id: String) = id.isBlank() || id == GENERAL_MAIN_STREAM_ID || conversation?.id == id
 
     fun matchesTerminal(id: String): Boolean = requestId?.let { it == id }
         ?: (pending != null && id.startsWith("chat-"))
@@ -237,6 +240,20 @@ internal class ChatSessionEngine(
         val text = input.text.trim()
         val quote = input.quote
         val body = chatQuestion(text, quote, video = target.key != GENERAL_CHAT_CONTEXT_KEY)
+        val extra = if (target.key == GENERAL_CHAT_CONTEXT_KEY && target.conversationId == GENERAL_MAIN_STREAM_ID) {
+            val now = System.currentTimeMillis()
+            JSONObject().apply {
+                put("createdAt", now)
+                target.segmentId?.takeIf { it.isNotBlank() }?.let { put("segmentId", it) }
+                if (target.manualSegment) {
+                    put("segmentBoundary", JSONObject().apply {
+                        put("reason", "manual")
+                        put("label", "手动新起一段")
+                        put("createdAt", now)
+                    })
+                }
+            }
+        } else null
         return ChatMessageRecord(
             id = ChatMessageRecord.newId("user"),
             role = "user",
@@ -244,7 +261,8 @@ internal class ChatSessionEngine(
             userInput = text.takeIf { it.isNotEmpty() },
             images = input.images,
             attachments = input.attachments,
-            quote = quote
+            quote = quote,
+            rawExtraJson = extra
         )
     }
 
@@ -302,7 +320,8 @@ internal class ChatSessionEngine(
         val clip = target.clip
         val record = ChatConversationRecord(
             id = id,
-            title = existing?.title?.takeIf { it.isNotBlank() }
+            title = if (id == GENERAL_MAIN_STREAM_ID) "通用对话"
+                else existing?.title?.takeIf { it.isNotBlank() }
                 ?: next.firstOrNull { it.role == "user" }?.displayUserText()?.take(48)?.takeIf { it.isNotBlank() }
                 ?: "新对话",
             contextKey = target.key,

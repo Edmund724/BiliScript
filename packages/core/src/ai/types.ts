@@ -258,6 +258,8 @@ export interface AiContext {
   frameContextNote?: string;
   l1Index?: L1VideoIndexCacheRecord | null;
   aiSystemPrompt?: string;
+  personalMemories?: ReadonlyArray<{ id: string; text: string; createdAt: number; updatedAt: number }>;
+  generalRecallNote?: string;
   nativeVideo?: NativeVideoContextPayload;
 }
 

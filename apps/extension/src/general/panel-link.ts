@@ -2,16 +2,20 @@ import type { GeneralPage } from "./pages.js";
 
 export interface GeneralChatView {
   setPages(pages: GeneralPage[]): void;
-  refreshArticle(tabId: number): void;
+  onActiveTabChanged(tabId: number): void;
   quote(text: string): void;
 }
 
 export interface GeneralPanelLink {
   id: string;
   windowId: number;
+  activeSegmentId: string;
+  isParallelWindow: boolean;
+  isReadOnlyArchive: boolean;
   currentTab(): number;
   connect(view: GeneralChatView): void;
   pagesChanged(pages: GeneralPage[]): void;
+  segmentChanged(segmentId: string, isParallelWindow?: boolean): void;
   open(id?: string): void;
 }
 

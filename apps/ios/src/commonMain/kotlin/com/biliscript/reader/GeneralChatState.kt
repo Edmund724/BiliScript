@@ -6,6 +6,8 @@ import com.biliscript.mobile.reader.ConversationDrafts
 import kotlinx.coroutines.*
 import kotlin.uuid.Uuid
 
+internal const val GENERAL_MAIN_STREAM_ID = "general-main-stream"
+
 internal class GeneralChatState(
     private val runtime: CoreReader,
     scope: CoroutineScope,
@@ -16,15 +18,31 @@ internal class GeneralChatState(
 ) : ConversationState(runtime, scope, initial, elapsed, ordinaryId = id) {
     var saved by mutableStateOf(initial.isNotEmpty())
         private set
+    val isReadOnlyArchive: Boolean get() = id != GENERAL_MAIN_STREAM_ID
+    var activeSegmentId by mutableStateOf<String?>(null)
+        private set
+    var pendingManualSegment by mutableStateOf(false)
+        private set
 
     override val replyTarget get() = if (saved) TaskTarget(TaskKind.GENERAL_CHAT, id) else null
 
+    fun startNewSegment() {
+        if (isReadOnlyArchive) return
+        activeSegmentId = "seg_${Uuid.random().toString().take(12)}"
+        pendingManualSegment = true
+    }
+
     fun ask(raw: String) {
+        if (isReadOnlyArchive) return
         val turn = submittedTurn(raw, 0.0) ?: return
+        pendingManualSegment = false
         send(turn, turns.size, clearDraft = true)
     }
 
-    override fun retry(turn: Turn, row: Int) = send(turn, row, clearDraft = false)
+    override fun retry(turn: Turn, row: Int) {
+        if (isReadOnlyArchive) return
+        send(turn, row, clearDraft = false)
+    }
 
     private fun send(turn: Turn, row: Int, clearDraft: Boolean) {
         submit(turn, row, clearDraft) { previous, tools, steers, emit ->
@@ -46,9 +64,9 @@ internal class GeneralConversations(
     val reader: CoreReader, private val scope: CoroutineScope, private val elapsed: () -> Long
 ) {
     private val drafts = ConversationDrafts<ConversationDraft>()
-    private fun blank() = GeneralChatState(reader, scope, elapsed, Uuid.random().toString(), TurnHistory(), ::forget)
-    private var pending: GeneralChatState? = null
-    var current by mutableStateOf(blank())
+    private fun blankMain() = GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, TurnHistory(), ::forget)
+    private var mainStreamLoaded = false
+    var current by mutableStateOf(blankMain())
         private set
     var history by mutableStateOf<List<GeneralChatSummary>>(emptyList())
         private set
@@ -59,6 +77,21 @@ internal class GeneralConversations(
     var listing by mutableStateOf(false)
         private set
     private var lookup: Job? = null
+
+    init {
+        scope.launch { ensureMainStreamLoaded() }
+    }
+
+    suspend fun ensureMainStreamLoaded() {
+        if (mainStreamLoaded) return
+        mainStreamLoaded = true
+        val loaded = runCatching { reader.loadGeneral(GENERAL_MAIN_STREAM_ID) }.getOrNull() ?: return
+        if (current.id == GENERAL_MAIN_STREAM_ID && current.turns.isEmpty() && loaded.isNotEmpty()) {
+            current.session.detach()
+            current = GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, loaded, ::forget)
+            current.session.attach()
+        }
+    }
 
     suspend fun refresh(query: String) = coroutineScope {
         lookup?.cancel()
@@ -84,10 +117,7 @@ internal class GeneralConversations(
 
     private fun leaveCurrent() {
         val chat = current
-        if (!chat.saved) {
-            pending = chat
-            return
-        }
+        if (!chat.saved) return
         drafts[null, chat.id] = chat.captureDraft()
     }
 
@@ -102,16 +132,25 @@ internal class GeneralConversations(
     }
 
     fun newConversation() {
-        if (!canSwitch() || current.turns.isEmpty()) return
-        current.session.detach()
-        if (current.saved) leaveCurrent()
-        returnToDraft()
+        if (!canSwitch()) return
+        if (current.isReadOnlyArchive) {
+            scope.launch { open(GENERAL_MAIN_STREAM_ID) }
+            return
+        }
+        current.startNewSegment()
     }
 
-    private fun returnToDraft() {
-        current = pending ?: blank()
+    private fun returnToMain() {
+        current = blankMain()
         current.session.attach()
-        pending = null
+        scope.launch {
+            val loaded = runCatching { reader.loadGeneral(GENERAL_MAIN_STREAM_ID) }.getOrNull() ?: return@launch
+            if (current.id == GENERAL_MAIN_STREAM_ID && current.turns.isEmpty() && loaded.isNotEmpty()) {
+                current.session.detach()
+                current = GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, loaded, ::forget)
+                current.session.attach()
+            }
+        }
     }
 
     suspend fun open(id: String) {
@@ -120,12 +159,12 @@ internal class GeneralConversations(
         current.session.detach()
         try {
             val history = reader.loadGeneral(id)
-            if (history == null) {
+            if (history == null && id != GENERAL_MAIN_STREAM_ID) {
                 error = "未找到这条普通对话，请刷新历史记录。"
                 return
             }
             leaveCurrent()
-            current = GeneralChatState(reader, scope, elapsed, id, history, ::forget).also { next ->
+            current = GeneralChatState(reader, scope, elapsed, id, history ?: TurnHistory(), ::forget).also { next ->
                 drafts.take(null, id)?.let(next::restoreDraft)
             }
         } catch (e: CancellationException) {
@@ -161,7 +200,7 @@ internal class GeneralConversations(
                 }
             } else reader.deleteGeneral(id)
             forget(setOf(id))
-            if (current.id == id) returnToDraft()
+            if (current.id == id) returnToMain()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

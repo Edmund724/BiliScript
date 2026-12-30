@@ -12,6 +12,7 @@ export interface GeneralTurnView {
   initialRaw: string;
   initialThinking: string;
   replaceFrom?: number;
+  replaceMessageId?: string;
 }
 
 export interface GeneralTurnRecord {

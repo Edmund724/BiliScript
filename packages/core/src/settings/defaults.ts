@@ -9,7 +9,8 @@ import type {
 } from "./interpret-subtitle-preferences.js";
 import type { SubtitleSegmentationStrategy } from "../subtitle/segmentation.js";
 import type { ShortcutBindings } from "../shared/shortcut-defaults.js";
-export type { SubtitleSegmentationStrategy, BilingualDisplayOrder, ShortcutBindings };
+import type { PersonalMemoryItem } from "./personal-memory.js";
+export type { SubtitleSegmentationStrategy, BilingualDisplayOrder, ShortcutBindings, PersonalMemoryItem };
 
 export const SUBTITLE_SEGMENTATION_STRATEGY_OPTIONS: ReadonlyArray<{
   readonly value: SubtitleSegmentationStrategy;
@@ -76,6 +77,7 @@ export interface KnownSettings {
   chatInputGlow: boolean;
   reduceTransparency: boolean;
   aiSystemPrompt: string;
+  personalMemories: PersonalMemoryItem[];
   defaultModel: string;
   defaultAiModel: string;
   chatThinkingLevel: ThinkingLevelValue | null;
@@ -189,6 +191,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatInputGlow: true,
   reduceTransparency: false,
   aiSystemPrompt: "",
+  personalMemories: [],
   defaultModel: "",
   defaultAiModel: "",
   chatThinkingLevel: null,

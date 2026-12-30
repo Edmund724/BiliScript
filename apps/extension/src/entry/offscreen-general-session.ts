@@ -1,4 +1,8 @@
-import type { ChatSessionAssistantMessage } from "@biliscript/core/ai/conversation-types";
+import {
+  isGeneralMainStreamId,
+  type ChatSessionAssistantMessage,
+  type ChatSessionMessage
+} from "@biliscript/core/ai/conversation-types";
 import { parseConversationId } from "@biliscript/core/shared/brand";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { isRecord } from "@biliscript/core/shared/record";
@@ -99,9 +103,14 @@ async function commitTurn(
   if (terminal.type === "error") return;
   const { conversation, chatImages } = start.record;
   const messages = conversation.messages ?? [];
+  const isMainStream = isGeneralMainStreamId(conversation.id);
+  const activeSegmentId =
+    start.view.questions.find(item => typeof item.segmentId === "string" && item.segmentId)?.segmentId ??
+    (typeof start.request.activeSegmentId === "string" ? start.request.activeSegmentId : undefined);
   let text = start.view.initialRaw;
   let thinking = start.view.initialThinking;
   let hasOutput = false;
+  const produced: ChatSessionMessage[] = [];
   for (const event of events) {
     if (event.type === "token") text += event.data;
     if (event.type === "reasoning") thinking += event.data;
@@ -109,29 +118,59 @@ async function commitTurn(
     if (event.type !== "tool-turn") continue;
     for (const item of event.messages) {
       if (item.role !== "assistant" && item.role !== "tool") continue;
-      if (item.role === "assistant" && item.tool_calls?.length) {
-        messages.push({ ...item, ...(thinking && !item.thinking ? { thinking } : {}) });
+      const stamped = {
+        ...item,
+        ...(activeSegmentId ? { segmentId: activeSegmentId } : {}),
+        createdAt: Date.now()
+      };
+      if (stamped.role === "assistant" && stamped.tool_calls?.length) {
+        const msg = { ...stamped, ...(thinking && !stamped.thinking ? { thinking } : {}) };
+        messages.push(msg);
+        produced.push(msg);
         thinking = "";
       } else {
-        messages.push(item);
+        messages.push(stamped);
+        produced.push(stamped);
       }
     }
   }
   if (terminal.type === "stopped" && start.view.replaceFrom !== undefined && !hasOutput) return;
   const now = Date.now();
   const answer: ChatSessionAssistantMessage = {
+    id: crypto.randomUUID(),
     role: "assistant",
     content: text,
     processElapsedMs: Math.max(0, now - startedAt),
+    ...(activeSegmentId ? { segmentId: activeSegmentId } : {}),
+    createdAt: now,
     ...(thinking ? { thinking } : {}),
     ...(terminal.type === "stopped" ? { stopped: true } : {})
   };
   messages.push(answer);
+  produced.push(answer);
+  const turnMessages = isMainStream
+    ? [
+        ...start.view.questions.map(q => ({
+          ...q,
+          ...(activeSegmentId && !q.segmentId ? { segmentId: activeSegmentId } : {}),
+          createdAt: q.createdAt ?? startedAt
+        })),
+        ...produced
+      ]
+    : undefined;
   const result = await sendRuntimeMessagePromise({
     type: "subtitle-cache",
     op: "upsert-conversation-atomic",
     conversation: { ...conversation, messages, updatedAt: now },
-    chatImages
+    chatImages,
+    ...(turnMessages
+      ? {
+          appendTurn: {
+            messages: turnMessages,
+            ...(start.view.replaceMessageId ? { replaceMessageId: start.view.replaceMessageId } : {})
+          }
+        }
+      : {})
   });
   if (!result?.ok || !("summary" in result)) throw new Error("无法保存对话，请检查本地存储空间");
   return { summary: result.summary, prunedIds: result.prunedIds };
@@ -144,8 +183,9 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
     if (!isRecord(data)) return;
     const deleted = data.deleted === true;
     if (!deleted && typeof data.windowId !== "number") return;
-    for (const [id, session] of sessions) {
-      if (data.sessionId && id !== data.sessionId) continue;
+    for (const [key, session] of sessions) {
+      const baseId = key.includes(":") ? key.slice(0, key.indexOf(":")) : key;
+      if (data.sessionId && baseId !== data.sessionId) continue;
       if (deleted) {
         session.deleted = true;
         session.windows.clear();
@@ -159,7 +199,7 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
       if (session.windows.size) continue;
       session.releaseDraft?.();
       session.draft = null;
-      sessions.delete(id);
+      sessions.delete(key);
       void session.turn?.handler.receive({ action: "stop" });
     }
   };
@@ -235,11 +275,12 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
       if (!isSessionMessage(raw)) return;
       if (raw.action === "bind") {
         if (session || raw.sessionId !== id) return;
-        session = sessions.get(id) ?? {
+        const sessionKey = isGeneralMainStreamId(id) ? `${id}:${raw.windowId}` : id;
+        session = sessions.get(sessionKey) ?? {
           ports: new Map(), windows: new Set(), draft: null, approved: new Set(), browser: false
         };
         if (params.get("history") === "1" && !session.ports.size && !session.turn) session.browser = false;
-        sessions.set(id, session);
+        sessions.set(sessionKey, session);
         session.windows.add(raw.windowId);
         session.ports.set(port, raw.windowId);
         post(port, { type: "bound", browser: session.browser, draft: session.draft, latest: session.latest ?? null });

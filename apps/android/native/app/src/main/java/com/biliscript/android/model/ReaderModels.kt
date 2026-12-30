@@ -28,6 +28,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val GENERAL_CHAT_CONTEXT_KEY = "general"
+internal const val GENERAL_MAIN_STREAM_ID = "general-main-stream"
 
 @Immutable
 @Serializable

@@ -107,6 +107,10 @@ import {
   bindSlashSkillsSettings,
   type SlashSkillsSettingsController
 } from "./settings/slash-skills-settings.js";
+import {
+  bindPersonalMemorySettings,
+  type PersonalMemorySettingsController
+} from "./settings/personal-memory-settings.js";
 import { CUSTOM_SLASH_SKILLS_STORAGE_KEY } from "../chat/slash-skills.js";
 import {
   createSettingsNavigator,
@@ -164,6 +168,7 @@ interface MountedSettingsHost {
   configBackup?: ConfigBackupSettingsController;
   shortcuts?: ShortcutsSettingsController;
   slashSkills?: SlashSkillsSettingsController;
+  personalMemories?: PersonalMemorySettingsController;
   modelSelects?: ModelSelectsController;
   collapsibles?: SettingsCollapsiblesController;
   aboutSettings?: AboutSettingsController;
@@ -276,6 +281,12 @@ const navigator = createSettingsNavigator({
         onChange: () => syncSummaries(ctx)
       });
       void ctx.slashSkills.load();
+    }
+    if (view === "ai-prompt" && !ctx.personalMemories) {
+      ctx.personalMemories = bindPersonalMemorySettings(elements, {
+        onStatus: (message, isError) => setStatus(elements, message, isError)
+      });
+      void ctx.personalMemories.load(ctx.settings?.personalMemories);
     }
     if (view === "about") {
       ctx.aboutSettings ??= bindAboutSettings(elements, {
@@ -497,7 +508,8 @@ async function loadPanelSettings(ctx: MountedSettingsHost): Promise<void> {
 
   await Promise.all([
     ctx.providerHost?.load(settings),
-    ctx.slashSkills?.load()
+    ctx.slashSkills?.load(),
+    ctx.personalMemories?.load(settings.personalMemories)
   ]);
   if (mounted !== ctx) return;
   if (ctx.capabilities.liveAvailable) {
@@ -558,6 +570,7 @@ function bindExternalSync(ctx: MountedSettingsHost): void {
       ctx.dataRetention?.applyStorageChanges(changes);
       ctx.shortcuts?.applyStorageChanges(changes);
       ctx.slashSkills?.applyStorageChanges(changes);
+      ctx.personalMemories?.applyStorageChanges(changes);
       if (changes.agentBridgeUrl && ctx.capabilities.agentAvailable) {
         ctx.agentBridge?.updateUrl(changes.agentBridgeUrl.newValue);
       }
@@ -648,7 +661,7 @@ function teardownMountedHost(): void {
   prev.unwatchLiveCredentialReady?.();
   for (const controller of [
     prev.tts, prev.agentBridge, prev.agentMcp, prev.liveRoomPermission, prev.offlineAsrModel, prev.ocrModel,
-    prev.dataRetention, prev.configBackup, prev.shortcuts, prev.slashSkills, prev.modelSelects,
+    prev.dataRetention, prev.configBackup, prev.shortcuts, prev.slashSkills, prev.personalMemories, prev.modelSelects,
     prev.collapsibles, prev.aboutSettings, prev.providerHost
   ]) {
     controller?.dispose();

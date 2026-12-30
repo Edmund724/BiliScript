@@ -1,4 +1,8 @@
 import { isSummaryAnchorValidForMessages, summaryForWrite } from "@biliscript/core/ai/compaction";
+import {
+  isGeneralMainStreamId
+} from "@biliscript/core/ai/conversation-types";
+import { appendGeneralTurnMessages } from "@biliscript/core/ai/general-stream";
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
 import { findConversationExcerpt } from "@biliscript/core/ai/conversation-search";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
@@ -1641,7 +1645,13 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     if (!Number.isFinite(limit) || limit <= 0 || chatMetas.length <= limit) {
       return { removedIds: [], keptCount: chatMetas.length };
     }
-    const removedIds = chatMetas.slice(limit).map((m) => m.id);
+    const prunable = chatMetas.filter((m) => !isGeneralMainStreamId(m.id));
+    const protectedCount = chatMetas.length - prunable.length;
+    const keepPrunable = Math.max(0, limit - protectedCount);
+    const removedIds = prunable.slice(keepPrunable).map((m) => m.id);
+    if (removedIds.length === 0) {
+      return { removedIds: [], keptCount: chatMetas.length };
+    }
     await deleteConvsAndImgsInTx(tx, removedIds, ts);
     return { removedIds, keptCount: chatMetas.length - removedIds.length };
   }
@@ -2826,6 +2836,47 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
             const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
             const imgStore = tx.objectStore(CHAT_IMAGES_IDB_STORE);
+
+            if (
+              split.body.kind === "chat" &&
+              isGeneralMainStreamId(split.meta.id) &&
+              Array.isArray(input?.appendTurn?.messages) &&
+              input.appendTurn.messages.length > 0
+            ) {
+              const [prevMetaRaw, prevBodyRaw] = await Promise.all([
+                idbReq(metaStore.get(split.meta.id)),
+                idbReq(msgStore.get(split.meta.id))
+              ]);
+              const prevMeta = normalizeConversationMetaRecord(prevMetaRaw);
+              const prevBody = normalizeConversationMessagesRecord(prevBodyRaw);
+              const prevMessages = prevBody?.kind === "chat" ? prevBody.messages : [];
+              const merged = appendGeneralTurnMessages(
+                prevMessages,
+                input.appendTurn.messages,
+                input.appendTurn.replaceMessageId
+                  ? { replaceMessageId: input.appendTurn.replaceMessageId }
+                  : undefined
+              );
+              split.body.messages = merged;
+              split.meta.title = "通用对话";
+              split.meta.createdAt = prevMeta?.createdAt || split.meta.createdAt;
+              split.meta.messageCount = merged.length;
+              split.meta.hasImages = merged.some(
+                (msg) => isPlainObject(msg) && Array.isArray(msg.images) && msg.images.length > 0
+              );
+              activeImageIds.clear();
+              for (const msg of split.body.messages) {
+                if (!isPlainObject(msg)) continue;
+                for (const list of [msg.images, msg.attachments]) {
+                  if (!Array.isArray(list)) continue;
+                  for (const entry of list) {
+                    if (isPlainObject(entry) && typeof entry.idbRef === "string" && entry.idbRef.trim()) {
+                      activeImageIds.add(entry.idbRef.trim());
+                    }
+                  }
+                }
+              }
+            }
 
             const explicitlyClearedAnchor = input?.conversation?.summaryAnchor === null;
             if (split.body.kind === "chat" && !explicitlyClearedAnchor) {

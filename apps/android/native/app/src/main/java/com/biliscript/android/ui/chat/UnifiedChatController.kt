@@ -8,6 +8,7 @@ import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.mobile.chat.ChatToolStep
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.model.GENERAL_MAIN_STREAM_ID
 import com.biliscript.android.model.MobileSettings
 import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.store.ReaderStore
@@ -31,9 +32,10 @@ private val BVID_PATTERN = Regex("""BV[0-9A-Za-z]{10}""")
 internal data class UnifiedChatUiState(
     val settings: MobileSettings = MobileSettings(),
     val aiModelChoices: List<ChatModelChoice> = emptyList(),
-    val activeConversationId: String = "",
+    val activeConversationId: String = GENERAL_MAIN_STREAM_ID,
     val activeConversationTitle: String = "",
     val isNewConversation: Boolean = true,
+    val isReadOnlyArchive: Boolean = false,
     val messages: List<ChatMessageRecord> = emptyList(),
     val allConversations: List<ConversationSummaryModel> = emptyList(),
     val conversationsLoading: Boolean = false,
@@ -63,8 +65,12 @@ internal class UnifiedChatController(
     private var settings: MobileSettings = store.settings.value
     private var aiModelChoices: List<ChatModelChoice> = emptyList()
 
-    private var activeConversationId = drafts.generalConversationId.orEmpty()
-    private var isNewConversation = activeConversationId.isBlank()
+    private var activeConversationId = drafts.generalConversationId?.takeIf { it.isNotBlank() } ?: GENERAL_MAIN_STREAM_ID
+    private var isNewConversation = false
+    private var activeSegmentId: String? = null
+    private var pendingManualSegment: Boolean = false
+    private val isReadOnlyArchive: Boolean
+        get() = activeConversationId.isNotBlank() && activeConversationId != GENERAL_MAIN_STREAM_ID
     private var allConversations: List<ConversationSummaryModel> = emptyList()
     private var conversationsLoading: Boolean = false
     private var conversationSearchQuery by drafts::conversationSearchQuery
@@ -94,8 +100,8 @@ internal class UnifiedChatController(
         if (drafts.generalConversationId == null) {
             val preview = store.activeChatPreview(contextKey)
             chat.preview.replace(preview)
-            activeConversationId = preview?.conversationId.orEmpty()
-            isNewConversation = activeConversationId.isBlank()
+            activeConversationId = preview?.conversationId?.takeIf { it.isNotBlank() } ?: GENERAL_MAIN_STREAM_ID
+            isNewConversation = false
         } else if (activeConversationId.isNotBlank()) {
             syncActiveChatPreviewForContext(contextKey, activeConversationId)
         }
@@ -145,21 +151,31 @@ internal class UnifiedChatController(
         )
     }
 
-    fun startNewGeneralConversation() = openGeneralConversation("")
+    fun startNewGeneralConversation() {
+        if (video.value == null && activeConversationId == GENERAL_MAIN_STREAM_ID) {
+            activeSegmentId = "seg_${java.util.UUID.randomUUID().toString().take(12)}"
+            pendingManualSegment = true
+            publishState()
+            return
+        }
+        openGeneralConversation(GENERAL_MAIN_STREAM_ID)
+    }
 
     private fun openGeneralConversation(id: String) {
+        val targetId = id.ifBlank { GENERAL_MAIN_STREAM_ID }
         video.value?.close()
         video.value = null
         drafts.reader.session = null
         drafts.reader.pendingTranscription = null
         conversationLoadJob?.cancel()
-        activeConversationId = id
-        isNewConversation = id.isBlank()
-        chat.reset()
-        if (id.isNotBlank()) {
-            syncActiveChatPreviewForContext(contextKey, id)
-            loadConversationForContext(contextKey, id)
+        activeConversationId = targetId
+        isNewConversation = false
+        if (targetId != GENERAL_MAIN_STREAM_ID) {
+            pendingManualSegment = false
         }
+        chat.reset()
+        syncActiveChatPreviewForContext(contextKey, targetId)
+        loadConversationForContext(contextKey, targetId)
         publishState()
     }
 
@@ -193,9 +209,11 @@ internal class UnifiedChatController(
                     item.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY } == targetContextKey
             }
             if (activeConversationId == summary.id && contextKey == targetContextKey) {
-                activeConversationId = ""
-                isNewConversation = true
+                activeConversationId = GENERAL_MAIN_STREAM_ID
+                isNewConversation = false
+                pendingManualSegment = false
                 chat.reset()
+                loadConversationForContext(contextKey, GENERAL_MAIN_STREAM_ID)
             }
             publishState()
             refreshAllConversations()
@@ -234,14 +252,19 @@ internal class UnifiedChatController(
     fun followUpActions() = chat.followUpActions(ChatTarget(contextKey, activeConversationId, null), { draft }, ::updateDraft)
 
     fun sendMessage() {
-        chat.send(sendTarget() ?: return, draft, null) { draft = it }
+        if (isReadOnlyArchive) return
+        val target = sendTarget() ?: return
+        pendingManualSegment = false
+        chat.send(target, draft, null) { draft = it }
     }
 
     fun editAndResendMessage(target: ChatMessageRecord, newUserText: String) {
+        if (isReadOnlyArchive) return
         chat.edit(sendTarget() ?: return, draft, target, newUserText)
     }
 
     fun regenerateMessage(target: ChatMessageRecord) {
+        if (isReadOnlyArchive) return
         chat.regenerate(sendTarget() ?: return, draft, target)
     }
 
@@ -267,8 +290,12 @@ internal class UnifiedChatController(
             if (contextKey != targetContextKey || activeConversationId != conversationId) return@launch
             result.onSuccess { json ->
                 if (json == null && chat.requestId == null) {
-                    activeConversationId = ""
+                    if (conversationId != GENERAL_MAIN_STREAM_ID) {
+                        activeConversationId = GENERAL_MAIN_STREAM_ID
+                    }
                     isNewConversation = true
+                } else if (json != null) {
+                    isNewConversation = false
                 }
                 chat.conversation = json?.let(ChatConversationRecord::fromJson)
             }.onFailure {
@@ -349,8 +376,17 @@ internal class UnifiedChatController(
         chat.finish(requestId, cancelled)
     }
 
-    private fun sendTarget(): ChatTarget? =
-        if (chat.requestId == null && chat.isLoaded(activeConversationId)) ChatTarget(contextKey, activeConversationId, null) else null
+    private fun sendTarget(): ChatTarget? {
+        if (isReadOnlyArchive || chat.requestId != null || !chat.isLoaded(activeConversationId)) return null
+        val targetId = activeConversationId.ifBlank { GENERAL_MAIN_STREAM_ID }
+        return ChatTarget(
+            key = contextKey,
+            conversationId = targetId,
+            clip = null,
+            segmentId = activeSegmentId,
+            manualSegment = pendingManualSegment
+        )
+    }
 
     private fun resolveVideoInputFromSummary(summary: ConversationSummaryModel): String {
         summary.contextUrl.trim().takeIf { it.isNotEmpty() }?.let { return it }
@@ -393,8 +429,9 @@ internal class UnifiedChatController(
         settings = settings,
         aiModelChoices = aiModelChoices,
         activeConversationId = activeConversationId,
-        activeConversationTitle = resolvedActiveConversationTitle(),
+        activeConversationTitle = if (activeConversationId == GENERAL_MAIN_STREAM_ID) "通用对话" else resolvedActiveConversationTitle(),
         isNewConversation = isNewConversation,
+        isReadOnlyArchive = isReadOnlyArchive,
         messages = chat.messages,
         allConversations = allConversations,
         conversationsLoading = conversationsLoading,

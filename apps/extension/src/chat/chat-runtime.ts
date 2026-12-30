@@ -28,9 +28,25 @@ import { formatNativeVideoRuntimeError } from "@biliscript/core/ai/native-video-
 import { isSummaryAnchorValidForMessages, shouldInvalidateSummaryAnchor } from "@biliscript/core/ai/compaction";
 import { applyCompactionResult, createHistoryCompaction } from "./history-compaction.js";
 import { buildContextKey, generateConversationId } from "@biliscript/core/ai/conversation";
-import type { ChatSessionUserMessage } from "@biliscript/core/ai/conversation-types";
+import {
+  isGeneralMainStreamId,
+  type ChatSessionUserMessage,
+  type GeneralPageAnchor,
+  type GeneralSegmentBoundary
+} from "@biliscript/core/ai/conversation-types";
+import {
+  extractSegmentMessages,
+  findLatestSegmentId,
+  getMessageSegmentId,
+  resolveGeneralSegmentDecision
+} from "@biliscript/core/ai/general-stream";
 import { buildBrowserScope, currentBrowserTarget, type BrowserControl } from "../browser/scope.js";
-import { prepareGeneralTurn } from "../general/composer.js";
+import {
+  getGeneralPrimaryPageAnchor,
+  prepareGeneralTurn,
+  setGeneralBrowserLocked
+} from "../general/composer.js";
+import { generalPanel } from "../general/panel-link.js";
 import { createGeneralSession } from "../general/session.js";
 import { GENERAL_SESSION_PORT } from "../general/session-protocol.js";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
@@ -290,6 +306,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     clearSummaryAnchorOnCommit: boolean;
     contextOverride: TurnContextOverride | undefined;
     contextKey: string;
+    generalMessageId?: string;
+    generalSegmentId?: string;
+    generalSegmentBoundary?: GeneralSegmentBoundary;
+    generalPageAnchor?: GeneralPageAnchor;
+    generalCreatedAt?: number;
+    generalActiveHistory?: ChatSessionMessage[];
     transcriptMode: ChatTranscriptMode | undefined;
     danmakuDigest: DanmakuDigest | null;
     wasNativeVideo: boolean;
@@ -316,7 +338,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   let activeTurnState: ActiveTurnState | null = null;
   let generalSession: ReturnType<typeof createGeneralSession> | undefined;
+  let pendingManualGeneralSegment = false;
   deps.browserControl?.listen(enabled => {
+    setGeneralBrowserLocked(enabled);
     if (generalSession) generalSession.setBrowser(enabled);
     else if (!enabled) activeTurnState?.port?.postMessage({ action: "browser-disable" });
   });
@@ -747,11 +771,27 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           if (!active) resolveTurnSettles();
         },
         replay: () => deps.onEditRollbackReplay?.(),
-        onBrowserChange: enabled => deps.browserControl?.sync(enabled),
+        onBrowserChange: enabled => {
+          setGeneralBrowserLocked(enabled);
+          deps.browserControl?.sync(enabled);
+        },
         onHistoryChange: () => deps.onGeneralHistoryChange?.()
       });
     }
     await generalSession.bind();
+  }
+
+  function startGeneralNewSegment(): void {
+    if (!isGeneralChat()) return;
+    const panel = generalPanel();
+    if (panel?.isReadOnlyArchive) {
+      panel.open();
+      return;
+    }
+    pendingManualGeneralSegment = true;
+    const nextSegId = `seg_${crypto.randomUUID().slice(0, 12)}`;
+    panel?.segmentChanged(nextSegId, false);
+    deps.ui.messagesNotice.show("已新起一段，下一条提问将使用独立上下文", 3000);
   }
 
   function dispatchChatPortMessage(current: ActiveTurnState, msg: ChatPortMessage, port: ChatRuntimePort): void {
@@ -1609,6 +1649,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         return "blocked";
       }
       const general = isGeneralChat() ? generalSession : undefined;
+      if (isGeneralChat() && generalPanel()?.isReadOnlyArchive) {
+        deps.ui.inputNotice.show("该旧通用对话为只读归档，请返回「通用对话」继续提问", 4000);
+        return "blocked";
+      }
       if (isGeneralChat() && (!general || general.sessionId !== chatSessionState.currentConversationId)) {
         deps.ui.inputNotice.show("通用对话正在连接，请稍后重试", 4000);
         return "blocked";
@@ -1640,8 +1684,45 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       const effectiveForceWebSearch = Boolean(sendOptions.forceWebSearch);
       const effectiveClearSummaryAnchorOnCommit = Boolean(sendOptions.clearSummaryAnchorOnCommit);
       const webSearchEnabled = snapshot.webSearchEnabled;
+      const nowTurnMs = Date.now();
+      const panelLink = general ? generalPanel() : undefined;
+      const isMainGeneralStream = Boolean(general && isGeneralMainStreamId(general.sessionId));
+      const generalPageAnchor = isMainGeneralStream ? getGeneralPrimaryPageAnchor() : undefined;
+      let generalSegmentId: string | undefined;
+      let generalSegmentBoundary: GeneralSegmentBoundary | undefined;
+      let generalActiveHistory: ChatSessionMessage[] | undefined;
+      if (isMainGeneralStream && !branched) {
+        const currentSegId = panelLink?.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory);
+        const currentSegMessages = extractSegmentMessages(chatSessionState.chatHistory, currentSegId);
+        const forceNewReason = pendingManualGeneralSegment
+          ? "manual"
+          : panelLink?.isParallelWindow && currentSegMessages.length === 0
+            ? "parallel-window"
+            : undefined;
+        const decision = resolveGeneralSegmentDecision({
+          currentSegmentMessages: currentSegMessages,
+          ...(currentSegId ? { activeSegmentId: currentSegId } : {}),
+          ...(generalPageAnchor ? { nextPageAnchor: generalPageAnchor } : {}),
+          userText: effectiveUserInput || text,
+          hasQuote: Boolean(effectiveQuote),
+          nowMs: nowTurnMs,
+          ...(forceNewReason ? { forceNewReason } : {}),
+          createSegmentId: () => `seg_${crypto.randomUUID().slice(0, 12)}`
+        });
+        generalSegmentId = decision.segmentId;
+        generalSegmentBoundary = decision.boundary;
+        generalActiveHistory = decision.activeHistory;
+        pendingManualGeneralSegment = false;
+        panelLink?.segmentChanged(decision.segmentId, false);
+      } else if (isMainGeneralStream && branch) {
+        const targetMsg = branch.originalHistory[branch.userIndex];
+        generalSegmentId = getMessageSegmentId(targetMsg);
+      }
       const prefix = batch.slice(0, -1).map(item => ({
-        role: "user" as const, content: item.prompt, contextKey: snapshot.contextKey
+        role: "user" as const,
+        content: item.prompt,
+        contextKey: snapshot.contextKey,
+        ...(generalSegmentId ? { id: crypto.randomUUID(), segmentId: generalSegmentId, createdAt: nowTurnMs } : {})
       }));
       const earlierNodes: HTMLDivElement[] = [];
       let preserveSnapshotNotice = false;
@@ -1657,7 +1738,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           images: imageSnapshot,
           ...(attachmentSnapshot.length ? { attachments: attachmentSnapshot } : {}),
           ...(effectiveSlashSkill ? { slashSkill: effectiveSlashSkill, userInput: effectiveUserInput } : {}),
-          ...(effectiveQuote ? { quote: effectiveQuote } : {})
+          ...(effectiveQuote ? { quote: effectiveQuote } : {}),
+          ...(generalSegmentBoundary ? { segmentBoundary: generalSegmentBoundary } : {})
         });
         userNode = isTagElement(appendedUserNode, "div") ? appendedUserNode : null;
         if (preserveInputDraft) {
@@ -1767,6 +1849,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             }
           : undefined,
         contextKey: "",
+        ...(isMainGeneralStream ? { generalMessageId: crypto.randomUUID(), generalCreatedAt: nowTurnMs } : {}),
+        ...(generalSegmentId ? { generalSegmentId } : {}),
+        ...(generalSegmentBoundary ? { generalSegmentBoundary } : {}),
+        ...(generalPageAnchor ? { generalPageAnchor } : {}),
+        ...(generalActiveHistory !== undefined ? { generalActiveHistory } : {}),
         transcriptMode: undefined,
         danmakuDigest: null,
         wasNativeVideo: false,
@@ -1968,10 +2055,16 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : persistedTranscriptMode);
       current.transcriptMode = requestedTranscriptMode;
 
-      const requestHistory = branch ? buildBranchRequestHistory(branch) :
+      const rawRequestHistory = branch ? buildBranchRequestHistory(branch) :
         prefix.length ? [...chatSessionState.chatHistory, ...prefix] : chatSessionState.chatHistory;
+      const requestHistory =
+        isMainGeneralStream && current.generalSegmentId
+          ? branch
+            ? extractSegmentMessages(rawRequestHistory, current.generalSegmentId)
+            : [...(current.generalActiveHistory ?? []), ...prefix]
+          : rawRequestHistory;
       const rawAnchor =
-        chatSessionState.currentConversationMeta?.id === current.conversationId
+        !isMainGeneralStream && chatSessionState.currentConversationMeta?.id === current.conversationId
           ? chatSessionState.currentConversationMeta?.summaryAnchor
           : undefined;
       const branchMutationIndex = branch
@@ -1996,6 +2089,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         providerId,
         model: selectedModel,
         conversationId: chatSessionState.currentConversationId,
+        ...(current.generalSegmentId ? { activeSegmentId: current.generalSegmentId } : {}),
+        ...(isMainGeneralStream ? { generalUserText: effectiveUserInput || text } : {}),
         thinkingLevel: snapshot.thinkingLevel,
         turnKind: current.kind,
         ...(links.length ? { biliVideos: links } : {}),
@@ -2048,8 +2143,13 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   function userMessageForHistory(current: ActiveTurnState): ChatSessionUserMessage {
     return {
+      ...(current.generalMessageId ? { id: current.generalMessageId } : {}),
       role: "user",
       content: current.userPrompt,
+      ...(current.generalSegmentId ? { segmentId: current.generalSegmentId } : {}),
+      ...(current.generalCreatedAt ? { createdAt: current.generalCreatedAt } : {}),
+      ...(current.generalSegmentBoundary ? { segmentBoundary: current.generalSegmentBoundary } : {}),
+      ...(current.generalPageAnchor ? { pageAnchor: current.generalPageAnchor } : {}),
       ...(current.slashSkill ? { slashSkill: current.slashSkill, userInput: current.userInput } : {}),
       ...(current.quote ? { quote: { ...current.quote } } : {}),
       ...(current.images.length ? { images: current.images } : {}),
@@ -2076,7 +2176,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const mutationIndex = branch.kind === "continue-append" ? branch.historyIndex : branch.userIndex;
     const clearAnchor = shouldInvalidateSummaryAnchor(chatSessionState.currentConversationMeta?.summaryAnchor, mutationIndex, history);
     return general.turnPort(turnId, {
-      questions: [question], initialRaw: branch.initialRaw, initialThinking, replaceFrom: branch.userIndex
+      questions: [question],
+      initialRaw: branch.initialRaw,
+      initialThinking,
+      replaceFrom: branch.userIndex,
+      ...(question.id ? { replaceMessageId: question.id } : {})
     }, history, clearAnchor);
   }
 
@@ -2239,11 +2343,18 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
     if (current.userPrompt && deps.store.isCurrent(current.conversationId)) {
       const committedUserIndex = chatSessionState.chatHistory.length;
+      const segId = current.generalSegmentId;
+      const stampedAssistant = segId
+        ? { ...assistantMsg, segmentId: segId, createdAt: Date.now() }
+        : assistantMsg;
+      const stampedTools: ChatSessionMessage[] = segId
+        ? current.toolMessages.map((msg) => ({ ...msg, segmentId: msg.segmentId || segId, createdAt: msg.createdAt ?? Date.now() }))
+        : current.toolMessages;
       appendChatHistory(
         ...current.prefix,
         userMessageForHistory(current),
-        ...current.toolMessages,
-        assistantMsg
+        ...stampedTools,
+        stampedAssistant
       );
       if (current.userNode) {
         messageArea.markUserMessageCommitted?.(current.userNode, committedUserIndex + current.prefix.length);
@@ -2541,6 +2652,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   return {
     bindGeneralSession,
     unbindGeneralSession,
+    startGeneralNewSegment,
     canCompactConversation: compaction.canCompactConversation,
     compactConversation: compaction.compactConversation,
     sendTurn,

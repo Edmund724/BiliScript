@@ -24,6 +24,7 @@ import {
   serializeConfigBackup
 } from "@biliscript/core/settings/config-backup";
 import { DEFAULT_SETTINGS, type KnownSettings } from "@biliscript/core/settings/defaults";
+import { normalizePersonalMemories, type PersonalMemoryItem } from "@biliscript/core/settings/personal-memory";
 import * as validators from "@biliscript/core/settings/validators";
 import { resolveCatalogModel } from "@biliscript/core/shared/selected-provider";
 import type { ReaderProviderInput, ReaderTask } from "./host-contracts";
@@ -112,7 +113,8 @@ const ANDROID_BACKUP_FIELD_KEYS = [
   "allowPaidSearchProviders",
   "activeSearchProviderId",
   "videoCacheMaxMb",
-  "chatHistoryMaxCount"
+  "chatHistoryMaxCount",
+  "personalMemories"
 ] as const satisfies readonly (keyof AndroidSettings & keyof KnownSettings)[];
 
 type AndroidBackupFieldKey = (typeof ANDROID_BACKUP_FIELD_KEYS)[number];
@@ -269,6 +271,16 @@ function saveConfig(config: Config) {
   reconcile(config);
   const { revision, ...value } = config;
   config.revision = commitSettings(revision, value);
+}
+
+export function readPersonalMemories(): PersonalMemoryItem[] {
+  return normalizePersonalMemories(read().settings.personalMemories);
+}
+
+export function savePersonalMemories(items: PersonalMemoryItem[]): void {
+  const config = initializedConfig();
+  config.settings.personalMemories = normalizePersonalMemories(items);
+  saveConfig(config);
 }
 
 function initializedConfig(): Config {

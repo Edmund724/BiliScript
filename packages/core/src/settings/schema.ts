@@ -19,6 +19,7 @@ import {
 } from "../ai/subtitle-translate-config.js";
 import { normalizeChatThinkingLevel } from "./thinking-levels.js";
 import { normalizeAsrLanguage } from "./presets.js";
+import { normalizePersonalMemories } from "./personal-memory.js";
 import {
   MAX_AI_SYSTEM_PROMPT_BYTES,
   booleanField,
@@ -147,6 +148,7 @@ const SETTINGS_SCHEMA_SPECS = {
   chatInputGlow: [normalizeChatInputGlow, true],
   reduceTransparency: [normalizeReduceTransparency, true],
   aiSystemPrompt: [normalizeStoredAiSystemPrompt],
+  personalMemories: [normalizePersonalMemories],
   defaultModel: [normalizeDefaultModel],
   defaultAiModel: [normalizeDefaultAiModel],
   chatThinkingLevel: [normalizeChatThinkingLevel],

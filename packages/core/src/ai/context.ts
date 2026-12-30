@@ -1,3 +1,4 @@
+import { formatPersonalMemoriesForPrompt } from "../settings/personal-memory.js";
 import { videoAnswerInstructions } from "./video-questions.js";
 import { parseBrowserReceipt } from "./browser-receipt.js";
 import { MAX_CHART_POINTS, MAX_CHART_SERIES, MAX_FLOW_NODES, MAX_FLOW_STEPS } from "./diagram.js";
@@ -119,6 +120,8 @@ export const GENERAL_CHAT_SYSTEM_PROMPT = [
   "# 角色与对话模式",
   "你是一名智能 AI 助手，当前处于通用 AI 对话模式，未预绑定特定视频。",
   "- 你可以直接回答各类通用问题、知识咨询、写作、分析与代码任务。",
+  "- 当前对话按话题自动分段，你看到的上下文以当前话题为主。若用户消息中附带 `<earlier_conversation_pointers>`，每条仅为截断片段，引用或据此下结论前须先调用 `conversation_read` 读取原文；若用户提及更早聊过的话题而当前上下文缺失，可调用 `conversation_search` 与 `conversation_read` 检索归档原文。",
+  "- 仅在用户明确要求记住、修改或忘记个人长期信息与偏好时调用 `remember_memory`，严禁私自将单次网页浏览内容或临时任务写入长期记忆。",
   "- 当用户提供 B 站视频链接、b23 短链、BV 号、av 号、ep/ss 编号，或询问其 B 站个人片单（稍后再看、收藏夹、订阅合集）与观看历史时，可按需调用可用的 B 站工具查询视频信息、字幕、热评、弹幕或个人片单与观看历史。",
   "- 用户只发视频链接时，总结视频内容。优先使用本轮附带的视频资料，需要补充时再用可用的字幕工具。拿到原生字幕或语音转写后继续回答原问题。未读到正文时，说明实际原因和可行操作，严禁编造视频内容或时间点。",
   "- 提及已读取字幕中的关键时间点时，使用普通正文格式（如 09:15、01:09:15），不要用反引号或代码块包裹。"
@@ -373,6 +376,7 @@ function replaceEarlierImages(historyMessages: ChatMessage[], hasCurrentImages: 
 export function formatDynamicTurnUserContent(input: {
   hybridRetrievalMarkdown?: string;
   frameContextNote?: string;
+  generalRecallNote?: string;
   attachedFilesMarkdown?: string;
   userPrompt: string;
 }): string {
@@ -382,6 +386,9 @@ export function formatDynamicTurnUserContent(input: {
   }
   if (input.frameContextNote?.trim()) {
     blocks.push(`<video_frame_context>\n${input.frameContextNote.trim()}\n</video_frame_context>`);
+  }
+  if (input.generalRecallNote?.trim()) {
+    blocks.push(`<earlier_conversation_pointers>\n${input.generalRecallNote.trim()}\n</earlier_conversation_pointers>`);
   }
   if (input.attachedFilesMarkdown?.trim()) {
     blocks.push(input.attachedFilesMarkdown.trim());
@@ -511,6 +518,10 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
     sections.push("当前仅支持跨端声明式微件（biliscript-ui）、原生图解（biliscript-chart、biliscript-flow）与静态 svg。交互计算、清单或参数对比优先用 biliscript-ui，复杂图形改用分步原生图解、静态 svg 或文字，不要生成 HTML 或脚本代码块。");
   }
   if (isGeneralChat) {
+    const personalMemoryBlock = formatPersonalMemoriesForPrompt(ctx.personalMemories);
+    if (personalMemoryBlock) {
+      sections.push(personalMemoryBlock);
+    }
     if (customPreference) {
       sections.push(
         [
@@ -671,6 +682,7 @@ export function buildMessages({ context, userPrompt, turnKind, history, summaryA
       : formatDynamicTurnUserContent({
           hybridRetrievalMarkdown: hybridRetrieval,
           frameContextNote: String(ctx.frameContextNote || ""),
+          generalRecallNote: isGeneralChat ? String(ctx.generalRecallNote || "") : "",
           ...(attachedFilesMarkdown ? { attachedFilesMarkdown } : {}),
           userPrompt: question
         })

@@ -28,6 +28,23 @@ import {
   type BiliChatToolsAuthPort,
   type BiliChatToolsHttpPort
 } from "./bili-chat-tools";
+import {
+  isGeneralMainStreamId,
+  type ChatSessionMessage
+} from "@biliscript/core/ai/conversation-types";
+import {
+  extractSegmentMessages,
+  findLatestSegmentId,
+  resolveGeneralSegmentDecision
+} from "@biliscript/core/ai/general-stream";
+import {
+  createGeneralHistoryTools,
+  createPersonalMemoryTool,
+  precheckGeneralHistory
+} from "@biliscript/core/ai/general-recall";
+import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
+import { normalizePersonalMemories } from "@biliscript/core/settings/personal-memory";
+import { readPersonalMemories, savePersonalMemories } from "./settings";
 import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { readGenerated } from "./public-reader";
 import { partSearchTools } from "./part-search";
@@ -294,12 +311,45 @@ export async function generate(
     const prompt = user.content.trim() || "请分析附加内容。";
     const coverage = formatDanmakuCoverageNotice(chatDanmakuDigest);
     if (coverage) sendEvent({ type: "notice", data: coverage });
+    const allPrior: ChatSessionMessage[] = messages.slice(0, -1);
+    const isMainGeneral = isGeneral && isGeneralMainStreamId(conversationId);
+    let activeSegmentId: string | undefined;
+    let history: ChatSessionMessage[] = allPrior;
+    let generalRecallNote = "";
+    if (isGeneral) {
+      if (isMainGeneral) {
+        const userSegId = typeof user.segmentId === "string" && user.segmentId.trim() ? user.segmentId.trim() : "";
+        if (userSegId) {
+          activeSegmentId = userSegId;
+          history = extractSegmentMessages(allPrior, userSegId);
+        } else {
+          const latestSegId = findLatestSegmentId(allPrior);
+          const decision = resolveGeneralSegmentDecision({
+            currentSegmentMessages: extractSegmentMessages(allPrior, latestSegId),
+            ...(latestSegId ? { activeSegmentId: latestSegId } : {}),
+            userText: input,
+            hasQuote: Boolean(user.quote),
+            nowMs: Date.now()
+          });
+          activeSegmentId = decision.segmentId;
+          history = decision.activeHistory;
+        }
+      }
+      const precheck = precheckGeneralHistory(allPrior, {
+        ...(activeSegmentId ? { activeSegmentId } : {}),
+        userText: input
+      });
+      generalRecallNote = precheck.promptBlock;
+    }
+
     const chatContext: AiContext = isGeneral
       ? {
           isVideoContext: false,
           subtitleBody: [],
           hotComments: [],
-          aiSystemPrompt: settings.aiSystemPrompt
+          aiSystemPrompt: settings.aiSystemPrompt,
+          personalMemories: normalizePersonalMemories(settings.personalMemories),
+          ...(generalRecallNote ? { generalRecallNote } : {})
         }
       : {
           ...clip,
@@ -315,10 +365,22 @@ export async function generate(
           danmakuStatus: chatDanmakuDigest ? "present" : "empty",
           aiSystemPrompt: settings.aiSystemPrompt
         };
-    const history = messages.slice(0, -1);
-    const previous = history.length
+    const previous = !isMainGeneral && history.length
       ? await createHistory().loadConversation(clipKey, conversationId)
       : null;
+    const generalExtraTools = isGeneral
+      ? [
+          ...biliTools,
+          ...createGeneralHistoryTools<ToolStatusPayload>({ getMessages: () => allPrior }),
+          createPersonalMemoryTool<ToolStatusPayload>({
+            getMemories: readPersonalMemories,
+            saveMemories: savePersonalMemories
+          })
+        ]
+      : [
+          ...biliTools,
+          ...partSearchTools(this.http, this.auth?.signUrl, clip.bvid, signal)
+        ];
     await runLadderChat({
       msg: {
         context: { ...chatContext, supportsHtmlWidgets: false },
@@ -351,9 +413,7 @@ export async function generate(
         if (messages.length) sendEvent({ type: "tool-turn", messages });
         return messages.map(message => message.content);
       },
-      extraTools: isGeneral ? biliTools : [
-        ...biliTools, ...partSearchTools(this.http, this.auth?.signUrl, clip.bvid, signal)
-      ],
+      extraTools: generalExtraTools,
       ...(search ? { webSearch: search } : {}),
       port: {
         postMessage(message) {

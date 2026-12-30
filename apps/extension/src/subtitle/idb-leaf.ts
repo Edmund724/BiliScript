@@ -591,6 +591,10 @@ export interface UpsertConversationAtomicInput {
   conversation: PersistedConversationRecord;
   images?: readonly PutChatImageInput[];
   maxCount?: number;
+  appendTurn?: {
+    messages: PersistedConversationMessage[];
+    replaceMessageId?: string;
+  };
 }
 
 export interface UpsertConversationAtomicResult {

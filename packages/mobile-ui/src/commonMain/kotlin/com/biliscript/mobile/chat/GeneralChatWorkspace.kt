@@ -91,6 +91,7 @@ internal fun GeneralChatWorkspace(
     historyEmptyMessage: String? = null,
     headerFeedback: (@Composable () -> Unit)? = null,
     headerAction: (@Composable () -> Unit)? = null,
+    readOnlyArchive: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -174,7 +175,7 @@ internal fun GeneralChatWorkspace(
             if (videoKey != null) {
                 CompositionLocalProvider(LocalVideoHistory provides openHistory) { content() }
             } else {
-                GeneralChatPage(title, openHistory, onNew, headerAction) { panel ->
+                GeneralChatPage(title, openHistory, onNew, headerAction, readOnlyArchive) { panel ->
                     Box(panel) { content() }
                 }
                 headerFeedback?.invoke()
@@ -189,6 +190,7 @@ private fun GeneralChatPage(
     onOpenHistory: () -> Unit,
     onNew: () -> Unit,
     headerAction: (@Composable () -> Unit)?,
+    readOnlyArchive: Boolean = false,
     content: @Composable (Modifier) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -196,6 +198,7 @@ private fun GeneralChatPage(
             onOpenHistory = onOpenHistory,
             onNewConversation = onNew,
             headerAction = headerAction,
+            newConversationLabel = if (readOnlyArchive) "返回通用对话" else "新起一段",
             modifier = Modifier.safeTopPadding()
         ) {
             Text(

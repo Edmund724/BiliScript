@@ -7,6 +7,7 @@ import kotlin.time.Clock
 import kotlinx.serialization.json.*
 
 private const val GENERAL_PREFIX = "chat:"
+internal const val GENERAL_MAIN_STREAM_ID = "general-main-stream"
 
 internal data class HarmonyThreadId(val clip: String?, val thread: String) {
     val key = if (clip == null) GENERAL_PREFIX + thread else "video:${clip.length}:$clip:$thread"
@@ -30,6 +31,9 @@ private fun MobileChatTurn.record() = buildJsonObject {
     writeMaterials(this@record)
     thinking?.let { put("thinking", it) }
     processElapsedMs?.let { put("processElapsedMs", it) }
+    segmentId?.let { put("segmentId", it) }
+    segmentLabel?.let { put("segmentLabel", it) }
+    createdAtMs?.let { put("createdAt", it) }
     if (toolSteps.isNotEmpty()) put("toolSteps", JsonArray(toolSteps.map { encodeChatToolStep(it) }))
     if (suggestions.isNotEmpty()) put("questions", Json.encodeToJsonElement(suggestions))
 }
@@ -49,7 +53,10 @@ private fun JsonObject.turn() = MobileChatTurn(
     thinking = optRawString("thinking"),
     processElapsedMs = optLongFlexible("processElapsedMs"),
     toolSteps = decodeChatToolSteps(get("toolSteps")),
-    suggestions = decodeSuggestedQuestions(this)
+    suggestions = decodeSuggestedQuestions(this),
+    segmentId = optRawString("segmentId"),
+    segmentLabel = optRawString("segmentLabel"),
+    createdAtMs = optLongFlexible("createdAt")
 )
 
 internal fun ArkVideoArchive.chatTurns(id: HarmonyThreadId): List<MobileChatTurn> {
@@ -71,7 +78,7 @@ internal fun ArkVideoArchive.saveChat(id: HarmonyThreadId, turns: List<MobileCha
     val body = buildJsonObject {
         put("turns", records)
         put("updated", Clock.System.now().toEpochMilliseconds())
-        put("title", turns.first().question.take(48))
+        put("title", if (id.thread == GENERAL_MAIN_STREAM_ID) "通用对话" else turns.first().question.take(48))
         put("excerpt", excerpt)
     }
     return writeChatAssets(buildJsonArray {
@@ -97,12 +104,19 @@ internal fun List<MobileChatTurn>.questions(current: MobileChatTurn) = buildJson
         val prefix = if (active) turn.quote?.toPromptPrefix().orEmpty() else ""
         put("content", prefix + turn.question)
         put("userInput", turn.question)
+        turn.segmentId?.let { put("segmentId", it) }
+        turn.createdAtMs?.let { put("createdAt", it) }
         writeMaterials(turn)
     }
     for (turn in this@questions) {
         if (turn.stopped) continue
         question(turn, false)
-        addJsonObject { put("role", "assistant"); put("content", turn.answer) }
+        addJsonObject {
+            put("role", "assistant")
+            put("content", turn.answer)
+            turn.segmentId?.let { put("segmentId", it) }
+            turn.createdAtMs?.let { put("createdAt", it) }
+        }
     }
     question(current, true)
 }

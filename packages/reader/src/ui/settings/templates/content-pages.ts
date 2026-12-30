@@ -81,6 +81,20 @@ export function buildContentPagesHtml(): string {
         </div>
       </section>
 
+      <section class="biliscript-set-group" data-settings-section="personal-memory">
+        <div class="biliscript-set-header-row">
+          <div class="biliscript-set-h">个人长期记忆（通用对话）</div>
+          <div>
+            <button id="${ids.addPersonalMemoryBtn}" data-setting-key="ai.personalMemoryAdd" class="add-property-btn" type="button">+ 添加</button>
+            <button id="${ids.clearPersonalMemoriesBtn}" data-setting-key="ai.personalMemoryClear" class="add-property-btn" type="button" hidden>清空</button>
+          </div>
+        </div>
+        <div class="biliscript-set-card">
+          <div id="${ids.personalMemoriesEmpty}" class="biliscript-set-empty" hidden>暂无个人记忆。可在通用对话中要求“记住……”，或手动添加。</div>
+          <div id="${ids.personalMemoriesList}" class="biliscript-slash-skills-list" data-search-ignore="true" hidden></div>
+        </div>
+      </section>
+
       ${buildSearchPreferencesHtml(true)}
     </div>
 

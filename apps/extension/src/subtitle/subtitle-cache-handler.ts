@@ -287,7 +287,17 @@ export function createSubtitleCacheHandler(
         const res = await store.upsertConversationAtomic({
           conversation: m.conversation,
           images: Array.isArray(m.chatImages) ? m.chatImages : [],
-          maxCount
+          maxCount,
+          ...(m.appendTurn && Array.isArray(m.appendTurn.messages)
+            ? {
+                appendTurn: {
+                  messages: m.appendTurn.messages,
+                  ...(typeof m.appendTurn.replaceMessageId === "string"
+                    ? { replaceMessageId: m.appendTurn.replaceMessageId }
+                    : {})
+                }
+              }
+            : {})
         });
         return ok({ summary: res.summary, prunedIds: res.prunedIds });
       },

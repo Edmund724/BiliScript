@@ -393,6 +393,24 @@
       }
     },
     {
+      "id": "ai.personalMemoryAdd",
+      "title": "添加个人长期记忆",
+      "aliases": ["个人记忆", "长期记忆", "memory", "偏好记忆", "记住"],
+      "path": ["总结与对话", "个人长期记忆（通用对话）"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" }
+      }
+    },
+    {
+      "id": "ai.personalMemoryClear",
+      "title": "清空个人长期记忆",
+      "aliases": ["清除记忆", "清空个人记忆", "memory"],
+      "path": ["总结与对话", "个人长期记忆（通用对话）"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" }
+      }
+    },
+    {
       "id": "subtitle.translateSource",
       "title": "翻译来源",
       "aliases": ["字幕翻译", "翻译平台", "翻译来源", "translate"],

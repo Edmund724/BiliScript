@@ -1,4 +1,9 @@
-import { generalConversationTitle, normalizeConversations, retainLatestImage } from "@biliscript/core/ai/conversation";
+import {
+  generalConversationTitle,
+  isGeneralMainStreamId,
+  normalizeConversations,
+  retainLatestImage
+} from "@biliscript/core/ai/conversation";
 import { quotesEqual } from "@biliscript/core/ai/chat-protocol";
 import { toConversationSummaryItem, type ChatSessionMessage } from "@biliscript/core/ai/conversation-types";
 import type { ConversationId } from "@biliscript/core/shared/brand";
@@ -42,7 +47,9 @@ async function prepareRecord(
   const [conversation] = normalizeConversations([{
     id,
     kind: "chat",
-    title: generalConversationTitle(messages.find(item => item.role === "user")?.content ?? ""),
+    title: isGeneralMainStreamId(id)
+      ? "通用对话"
+      : generalConversationTitle(messages.find(item => item.role === "user")?.content ?? ""),
     contextKey: "general",
     contextTitle: "",
     contextUrl: "",

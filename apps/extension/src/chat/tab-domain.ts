@@ -251,6 +251,7 @@ export interface ChatTabDomain {
   getTimestampNavDeps: () => TimestampNavDeps;
   loadConversations: () => Promise<void>;
   bindGeneralSession: (windowId: number) => Promise<void>;
+  startGeneralNewSegment: () => void;
   restoreLatestConversation: () => Promise<boolean>;
   loadContextState: (opts?: LoadContextStateOptions) => Promise<boolean>;
   renderInitialState: () => void;
@@ -800,6 +801,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     getTimestampNavDeps,
     loadConversations: store.loadAll,
     bindGeneralSession: (windowId) => runtime.bindGeneralSession(windowId),
+    startGeneralNewSegment: () => runtime.startGeneralNewSegment(),
     restoreLatestConversation: () => restoreLatestSilently(),
     loadContextState: contextLoad.loadContextState,
     renderInitialState,

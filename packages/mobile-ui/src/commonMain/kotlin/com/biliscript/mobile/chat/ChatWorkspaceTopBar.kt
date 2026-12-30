@@ -28,6 +28,7 @@ internal fun ChatWorkspaceTopBar(
     onNewConversation: () -> Unit,
     headerAction: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
+    newConversationLabel: String = "新建对话",
     center: @Composable () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -43,7 +44,7 @@ internal fun ChatWorkspaceTopBar(
         headerAction?.invoke()
         BiliTouchIconButton(
             onClick = onNewConversation,
-            contentDescription = "新建对话",
+            contentDescription = newConversationLabel,
             tint = colors.textPrimary,
             modifier = Modifier.testTag("unified_chat_new_button")
         ) {

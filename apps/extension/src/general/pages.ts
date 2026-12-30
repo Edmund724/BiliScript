@@ -1,4 +1,6 @@
 import { fetchBiliArticle, parseBiliArticleTarget, type BiliArticle } from "@biliscript/core/bilibili/article";
+import type { GeneralPageAnchor } from "@biliscript/core/ai/conversation-types";
+import { normalizeGeneralPageAnchor } from "@biliscript/core/ai/general-stream";
 import { escapeCommunityContextText } from "@biliscript/core/shared/community-context";
 import { formatCommunityCommentsForPrompt } from "@biliscript/core/shared/community-prompt";
 import { isRecord } from "@biliscript/core/shared/record";
@@ -60,6 +62,8 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
   let capturing = false;
   let currentTab = 0;
   let article: GeneralPage | null = null;
+  let browserLocked = false;
+  let followedTabId: number | null = null;
 
   const bar = document.createElement("div");
   bar.className = "general-page-bar";
@@ -102,6 +106,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
       const label = button((reason ? "已暂停 · " : prefix) + page.title, "general-page-label", openPicker);
       label.title = [page.title, page.url, reason].filter(Boolean).join("\n");
       const remove = button("", "general-page-remove", () => {
+        if (page.tabId === followedTabId) followedTabId = null;
         commit(pages.filter(item => item !== page));
         input.focus();
       });
@@ -132,14 +137,38 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
 
   function commit(next: GeneralPage[]) {
     const changed = next.length !== pages.length || next.some((p, i) =>
-      pages[i]?.tabId !== p.tabId || pages[i]?.title !== p.title || pages[i]?.url !== p.url || pages[i]?.paused !== p.paused);
+      pages[i]?.tabId !== p.tabId || pages[i]?.title !== p.title || pages[i]?.url !== p.url ||
+      pages[i]?.paused !== p.paused);
     setPages(next, true);
     if (changed) onChange([...pages]);
   }
 
   function update(tabId: number, tab?: chrome.tabs.Tab) {
     const page = pages.find(item => item.tabId === tabId);
-    if (!page || paused.has(tabId)) return;
+    if (!page) return;
+    const isAutoFollowedWebPage =
+      tabId === followedTabId && !browserLocked && !parseBiliArticleTarget(page.url);
+    if (isAutoFollowedWebPage) {
+      if (!tab) {
+        followedTabId = null;
+        paused.delete(tabId);
+        commit(pages.filter(item => item !== page));
+        return;
+      }
+      const latest = pageFromTab(tab);
+      if (!latest || latest.origin === "file:" || parseBiliArticleTarget(latest.url)) {
+        followedTabId = null;
+        paused.delete(tabId);
+        commit(pages.filter(item => item !== page));
+        return;
+      }
+      if (latest.title !== page.title || latest.url !== page.url || page.paused) {
+        paused.delete(tabId);
+        commit(pages.map(item => item === page ? latest : item));
+      }
+      return;
+    }
+    if (paused.has(tabId)) return;
     if (!tab || !matchesPage(page, tab, localPaths.get(tabId))) {
       paused.set(tabId, tab ? CHANGED : CLOSED);
       pages = pages.map(item => item === page ? { ...page, paused: tab ? "changed" : "closed" } : item);
@@ -179,22 +208,65 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     draw();
   }
 
-  async function addCurrent(tabId: number, offerOnly = false) {
+  async function followTab(tabId: number, promptIfUnset = false) {
     if (tabId !== currentTab) offerArticle();
     currentTab = tabId;
     const { signal } = view;
     const tab = await chrome.tabs.get(tabId).catch(() => undefined);
     if (signal.aborted || tabId !== currentTab) return;
     offerArticle(tab);
+    if (browserLocked) return;
     const page = tab && pageFromTab(tab);
-    if (offerOnly || !page || page.origin === "file:" || pages.length) return;
     const mode = await sharingMode();
-    if (signal.aborted || tabId !== currentTab || mode === "manual") return;
-    if (mode === "prompt" && (article || !await askSharing(signal, true))) return;
-    if (signal.aborted || tabId !== currentTab || pages.length) return;
+    if (signal.aborted || tabId !== currentTab) return;
+    if (mode === "manual") return;
+    if (mode === "prompt") {
+      if (!promptIfUnset || !page || page.origin === "file:" || article || pages.length) return;
+      if (!await askSharing(signal, true)) return;
+      if (signal.aborted || tabId !== currentTab || browserLocked) return;
+    }
+    const pinned = followedTabId === null ? pages : pages.filter(item => item.tabId !== followedTabId);
+    if (!page || page.origin === "file:") {
+      followedTabId = null;
+      if (pinned.length !== pages.length) commit(pinned);
+      return;
+    }
     const latest = await chrome.tabs.get(tabId).catch(() => null);
-    if (!latest || !matchesPage(page, latest, undefined) || signal.aborted || tabId !== currentTab) return;
-    commit([pageFromTab(latest) ?? page]);
+    if (!latest || signal.aborted || tabId !== currentTab || browserLocked) return;
+    const fresh = pageFromTab(latest);
+    if (!fresh || fresh.origin === "file:") {
+      followedTabId = null;
+      if (pinned.length !== pages.length) commit(pinned);
+      return;
+    }
+    if (pinned.some(item => item.tabId === fresh.tabId)) {
+      followedTabId = null;
+      if (pinned.length !== pages.length) commit(pinned);
+      return;
+    }
+    if (pinned.length >= PAGE_COUNT_LIMIT) return;
+    followedTabId = fresh.tabId;
+    commit([fresh, ...pinned]);
+  }
+
+  function addCurrent(tabId: number, offerOnly = false) {
+    return followTab(tabId, !offerOnly);
+  }
+
+  function setBrowserLocked(locked: boolean) {
+    if (browserLocked === locked) return;
+    browserLocked = locked;
+    if (!locked && currentTab) {
+      void followTab(currentTab, false);
+    }
+  }
+
+  function getPrimaryPageAnchor(): GeneralPageAnchor | undefined {
+    const primary = (followedTabId !== null
+      ? pages.find(item => item.tabId === followedTabId && !paused.has(item.tabId))
+      : undefined) ?? pages.find(item => !paused.has(item.tabId));
+    if (!primary) return undefined;
+    return normalizeGeneralPageAnchor({ url: primary.url, title: primary.title, origin: primary.origin });
   }
 
   async function pick(token: ReturnType<typeof detectActiveAtMentionQuery>) {
@@ -236,6 +308,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
         input.dispatchEvent(new Event("input", { bubbles: true }));
       }
       paused.clear();
+      followedTabId = null;
       localPaths = picked.files;
       commit(material);
     } catch {
@@ -384,7 +457,17 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
   chrome.tabs.onRemoved.addListener(onRemoved);
   draw();
   return {
-    setPages: (next: GeneralPage[]) => setPages(next), addCurrent, prepare, screenshot, openPicker,
+    setPages: (next: GeneralPage[]) => {
+      if (!next.length) followedTabId = null;
+      setPages(next);
+    },
+    addCurrent,
+    followTab,
+    setBrowserLocked,
+    getPrimaryPageAnchor,
+    prepare,
+    screenshot,
+    openPicker,
     dispose() {
       view.abort();
       input.removeEventListener("input", onInput);

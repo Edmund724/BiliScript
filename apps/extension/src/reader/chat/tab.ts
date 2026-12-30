@@ -1703,6 +1703,29 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   chatDomain.renderInitialState();
   syncToolsVideoContextItems();
   if (general) {
+    if (els.newChatBtn) {
+      const label = general.isReadOnlyArchive ? "返回通用对话" : "新起一段";
+      els.newChatBtn.title = label;
+      els.newChatBtn.setAttribute("aria-label", label);
+    }
+    if (general.isReadOnlyArchive) {
+      const card = els.input.closest(".chat-input-card");
+      if (card && !card.querySelector(".chat-general-archive-banner")) {
+        const banner = document.createElement("div");
+        banner.className = "chat-general-archive-banner";
+        const tip = document.createElement("span");
+        tip.textContent = "旧通用对话仅支持查看与删除";
+        const backBtn = document.createElement("button");
+        backBtn.type = "button";
+        backBtn.textContent = "返回通用对话";
+        backBtn.addEventListener("click", () => general.open());
+        banner.append(tip, backBtn);
+        card.prepend(banner);
+      }
+      els.input.disabled = true;
+      els.input.placeholder = "旧通用对话为只读归档";
+      els.sendBtn.disabled = true;
+    }
     const { openPagePicker } = initGeneralComposer(general, {
       input: els.input,
       images: inputImages,
@@ -1943,8 +1966,15 @@ export async function runVideoNotePrompt(): Promise<boolean> {
 }
 
 async function startFreshConversation(): Promise<boolean> {
+  if (general) {
+    if (general.isReadOnlyArchive) {
+      general.open();
+      return true;
+    }
+    chatDomain.startGeneralNewSegment();
+    return true;
+  }
   const started = await chatDomain.startNewConversation();
-  if (started && general) general.open();
   return started;
 }
 

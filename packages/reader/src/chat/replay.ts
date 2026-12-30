@@ -3,6 +3,7 @@ import {
   yieldToActiveMainThread,
   type MigratingFrameHandle,
 } from "../shared/cross-doc.js";
+import { isGeneralMainStreamId } from "@biliscript/core/ai/conversation-types";
 import { chatSessionState } from "./chat-state.js";
 import type { ChatSessionUserMessage } from "./conversation-types.js";
 import { collectHistorySearchTurns, type HistorySearchTurn } from "./search-sources.js";
@@ -33,6 +34,8 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
   let generation = 0;
   let inFlight: Promise<void> | null = null;
   let cancelPendingRafWait: (() => void) | null = null;
+  let visibleTailCount = 40;
+  let lastConversationId = "";
 
   async function renderConversationMessages(): Promise<void> {
     const task = runConversationReplay();
@@ -59,13 +62,23 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
     invalidateReplay();
     const replayGeneration = generation;
     const history = chatSessionState.chatHistory;
+    const convId = chatSessionState.currentConversationId;
+    if (convId !== lastConversationId) {
+      lastConversationId = convId;
+      visibleTailCount = 40;
+    }
     const searchTurnByAssistantIndex = new Map(
       collectHistorySearchTurns(history).map((turn) => [turn.assistantIndex, turn])
     );
     const total = history.length;
+    const isMainStream = isGeneralMainStreamId(convId);
+    let startIndex = isMainStream && total > visibleTailCount ? Math.max(0, total - visibleTailCount) : 0;
+    while (startIndex > 0 && history[startIndex]?.role !== "user") {
+      startIndex -= 1;
+    }
     let question: ChatSessionUserMessage | undefined;
     let deadline = performance.now() + REPLAY_FRAME_BUDGET_MS;
-    for (let index = 0; index < total; index += 1) {
+    for (let index = startIndex; index < total; index += 1) {
       if (replayGeneration !== generation) {
         return;
       }
@@ -82,7 +95,8 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
           ...(message.attachments?.length ? { attachments: message.attachments } : {}),
           ...(message.slashSkill ? { slashSkill: message.slashSkill } : {}),
           ...(message.userInput !== undefined ? { userInput: message.userInput } : {}),
-          ...(message.quote ? { quote: message.quote } : {})
+          ...(message.quote ? { quote: message.quote } : {}),
+          ...(message.segmentBoundary ? { segmentBoundary: message.segmentBoundary } : {})
         });
       } else if (message.role === "tool" || (Array.isArray(message.tool_calls) && message.tool_calls.length && !String(message.content || "").trim())) {
         continue;

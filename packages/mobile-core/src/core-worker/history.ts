@@ -4,6 +4,8 @@ import { buildAiContextRef } from "@biliscript/core/ai/conversation";
 import { findConversationExcerpt, matchConversationMetadata } from "@biliscript/core/ai/conversation-search";
 import { canCompactHistory, isSummaryAnchorValidForMessages, summaryForWrite } from "@biliscript/core/ai/compaction";
 import {
+  GENERAL_MAIN_STREAM_ID,
+  isGeneralMainStreamId,
   type ChatConversationSummaryItem,
   type ChatSessionMessage,
   type ConversationSummaryAnchor,
@@ -17,6 +19,7 @@ import type { ReaderTask } from "./host-contracts";
 import { finishTask, pendingTask, stageTask } from "./storage";
 
 export const GENERAL_CHAT_CONTEXT_KEY = "general";
+export { GENERAL_MAIN_STREAM_ID, isGeneralMainStreamId };
 
 declare const __bsStorage: {
   readConversation(clip: string, id: ConversationId, summaryOnly: boolean): string | null;
@@ -133,7 +136,7 @@ export function createHistory() {
       id,
       contextKey: effectiveClipKey,
       messages,
-      title: previous?.title || rawTitle.slice(0, 48),
+      title: isGeneralMainStreamId(id) ? "通用对话" : (previous?.title || rawTitle.slice(0, 48)),
       createdAt: previous?.createdAt ?? now,
       updatedAt: now
     };

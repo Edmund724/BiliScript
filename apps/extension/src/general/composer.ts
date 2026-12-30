@@ -44,7 +44,7 @@ export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor) {
 export function connectGeneralComposer(link: GeneralPanelLink): void {
   link.connect({
     setPages: next => pages.setPages(next),
-    refreshArticle: tabId => void pages.addCurrent(tabId, true),
+    onActiveTabChanged: tabId => void pages.followTab(tabId, false),
     quote(text) {
       editor.files.addFiles([new File([text], "网页选区.txt", { type: "text/plain" })]);
       editor.input.focus();
@@ -52,7 +52,17 @@ export function connectGeneralComposer(link: GeneralPanelLink): void {
   });
   const share = Number(new URLSearchParams(location.search).get("share"));
   const tabId = link.currentTab();
-  void pages.addCurrent(tabId, tabId !== share).catch(() => editor.notice("当前页无法共享，请用 @ 重新选择网页。"));
+  if (!link.isReadOnlyArchive) {
+    void pages.followTab(tabId, tabId === share).catch(() => editor.notice("当前页无法共享，请用 @ 重新选择网页。"));
+  }
+}
+
+export function setGeneralBrowserLocked(locked: boolean): void {
+  pages?.setBrowserLocked(locked);
+}
+
+export function getGeneralPrimaryPageAnchor() {
+  return pages?.getPrimaryPageAnchor();
 }
 
 export function prepareGeneralTurn(browser: boolean, links: readonly string[]) {

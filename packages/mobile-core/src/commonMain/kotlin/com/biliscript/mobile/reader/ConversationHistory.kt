@@ -3,6 +3,8 @@ package com.biliscript.mobile.reader
 import com.biliscript.mobile.core.JsFunctions
 import kotlinx.serialization.json.*
 
+internal const val GENERAL_MAIN_STREAM_ID = "general-main-stream"
+
 internal class ConversationHistory(private val store: MobileStorage) {
     private companion object {
         const val ASSETS = "user-asset"
@@ -65,7 +67,8 @@ internal class ConversationHistory(private val store: MobileStorage) {
         store.persist(ASSETS, listOf(LocalRecord(key, data)))
         val limit = store.historyLimit()
         if (limit <= 0) return emptyList()
-        val others = store.keys(ASSETS).filter { it != key && it.startsWith(FAMILY) }
+        val mainGeneralKey = prefix("general") + GENERAL_MAIN_STREAM_ID
+        val others = store.keys(ASSETS).filter { it != key && it != mainGeneralKey && it.startsWith(FAMILY) }
         if (others.size < limit) return emptyList()
         val removed = others.map { name ->
             name to ((record(name)?.get("updatedAt") as? JsonPrimitive)?.longOrNull ?: 0L)

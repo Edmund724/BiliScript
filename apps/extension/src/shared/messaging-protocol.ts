@@ -820,6 +820,10 @@ export type SubtitleCacheRequestPayloadMap = {
     conversation: PersistedConversationRecord;
     chatImages?: PutChatImageInput[];
     maxCount?: number;
+    appendTurn?: {
+      messages: PersistedConversationRecord["messages"];
+      replaceMessageId?: string;
+    };
   };
   "upsert-live-text-tool-item-atomic": {
     liveTextToolRecord: Record<string, unknown>;
@@ -1497,6 +1501,8 @@ export type OffscreenChatMessage = Pick<
   providerId?: string;
   model?: string;
   conversationId?: string;
+  activeSegmentId?: string;
+  generalUserText?: string;
   turnKind?: ChatTurnKind;
   transcriptMode?: ChatTranscriptMode;
   summaryAnchor?: ConversationSummaryAnchor | null;

@@ -63,7 +63,8 @@ internal fun UnifiedChatTab(
         handleBack = { enabled, close -> BackHandler(enabled = enabled, onBack = close) },
         onOpenHistory = controller::refreshAllConversations,
         headerAction = { autoRead.Button() },
-        headerFeedback = { autoRead.Feedback() }
+        headerFeedback = { autoRead.Feedback() },
+        readOnlyArchive = uiState.isReadOnlyArchive
     ) {
         if (session != null) {
             ReaderWorkspaceScreen(
@@ -119,7 +120,9 @@ internal fun GeneralChatPanel(
             modelPicker = modelPicker,
             onModelSelect = controller::selectChatModel,
             onThinkingLevelChange = controller::selectThinkingLevel,
-            errorMessage = uiState.errorMessage,
+            errorMessage = if (uiState.isReadOnlyArchive) {
+                "该旧通用对话为只读归档，点击右上角返回「通用对话」继续提问。"
+            } else uiState.errorMessage,
             costGuardMessage = uiState.costGuardMessage,
             onSendMessage = { controller.sendMessage() },
             onEditAndResend = controller::editAndResendMessage,

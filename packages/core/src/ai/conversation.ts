@@ -36,6 +36,8 @@ import { isSummaryAnchorValidForMessages } from "./compaction.js";
 import { normalizeChatTurnKind } from "./chat-protocol.js";
 import { normalizeVideoQuestions } from "./video-questions.js";
 import {
+  GENERAL_MAIN_STREAM_ID,
+  isGeneralMainStreamId,
   isThinkingBlock,
   normalizeChatMessageQuote,
   normalizeChatToolCall,
@@ -45,6 +47,9 @@ import {
   type ChatSessionMessageMeta,
   type ChatSessionToolMessage,
   type ChatSessionUserMessage,
+  type GeneralPageAnchor,
+  type GeneralSegmentBoundary,
+  type GeneralSegmentBoundaryReason,
   type OrdinaryConversation
 } from "./conversation-types.js";
 import {
@@ -182,6 +187,35 @@ export function retainLatestImage<T extends object>(messages: T[]): T[] {
   });
 }
 
+function normalizeSegmentReason(value: unknown): GeneralSegmentBoundaryReason | undefined {
+  if (value === "url-change" || value === "timeout" || value === "manual" || value === "parallel-window") {
+    return value;
+  }
+  return undefined;
+}
+
+function normalizeSegmentBoundary(value: unknown): GeneralSegmentBoundary | undefined {
+  if (!isRecord(value)) return undefined;
+  const reason = normalizeSegmentReason(value.reason);
+  if (!reason) return undefined;
+  const createdAt = Number(value.createdAt);
+  const label = typeof value.label === "string" ? value.label.trim().slice(0, 80) : "";
+  return {
+    reason,
+    ...(label ? { label } : {}),
+    createdAt: Number.isFinite(createdAt) && createdAt > 0 ? Math.floor(createdAt) : 0
+  };
+}
+
+function normalizePageAnchor(value: unknown): GeneralPageAnchor | undefined {
+  if (!isRecord(value)) return undefined;
+  const url = typeof value.url === "string" ? value.url.trim().split(/[?#]/, 1)[0] ?? "" : "";
+  const origin = typeof value.origin === "string" ? value.origin.trim() : "";
+  const title = typeof value.title === "string" ? value.title.trim().slice(0, 120) : "";
+  if (!url && !origin) return undefined;
+  return { origin, url, title };
+}
+
 export function normalizeConversations(
   value: unknown,
   options: NormalizeConversationsOptions = {}
@@ -211,12 +245,26 @@ export function normalizeConversations(
               if (typeof msg.contextKey === "string" && msg.contextKey.trim()) {
                 meta.contextKey = msg.contextKey;
               }
+              if (typeof msg.segmentId === "string" && msg.segmentId.trim()) {
+                meta.segmentId = msg.segmentId.trim().slice(0, 80);
+              }
+              if (typeof msg.createdAt === "number" && Number.isFinite(msg.createdAt) && msg.createdAt > 0) {
+                meta.createdAt = Math.floor(msg.createdAt);
+              }
               if (msg.role === "user") {
                 const userMsg: ChatSessionUserMessage = {
                   role: "user",
                   content: msg.content,
                   ...meta
                 };
+                const segmentBoundary = normalizeSegmentBoundary(msg.segmentBoundary);
+                if (segmentBoundary) {
+                  userMsg.segmentBoundary = segmentBoundary;
+                }
+                const pageAnchor = normalizePageAnchor(msg.pageAnchor);
+                if (pageAnchor) {
+                  userMsg.pageAnchor = pageAnchor;
+                }
                 const images = normalizeImageParts(msg.images);
                 if (images) {
                   userMsg.images = images;
@@ -315,9 +363,11 @@ export function normalizeConversations(
       const normalized: OrdinaryConversation = {
         id,
         kind: "chat",
-        title: item?.isVideoContext === false
-          ? generalConversationTitle(String(item.title || ""))
-          : normalizeConversationTitle(item?.title, contextTitle, contextRef, contextUrl),
+        title: isGeneralMainStreamId(id)
+          ? "通用对话"
+          : item?.isVideoContext === false
+            ? generalConversationTitle(String(item.title || ""))
+            : normalizeConversationTitle(item?.title, contextTitle, contextRef, contextUrl),
         contextKey: resolveConversationStorageKey(item?.contextKey, contextRef, contextUrl),
         contextTitle,
         contextUrl,
@@ -343,10 +393,17 @@ export function normalizeConversations(
 
   const maxCount = Math.floor(Number(options.maxCount ?? 0));
   if (Number.isFinite(maxCount) && maxCount > 0 && sorted.length > maxCount) {
-    return sorted.slice(0, maxCount);
+    const mainStream = sorted.find((entry) => entry.kind === "chat" && isGeneralMainStreamId(entry.id));
+    const trimmed = sorted.slice(0, maxCount);
+    if (mainStream && !trimmed.includes(mainStream)) {
+      return [mainStream, ...trimmed.slice(0, Math.max(0, maxCount - 1))];
+    }
+    return trimmed;
   }
   return sorted;
 }
+
+export { GENERAL_MAIN_STREAM_ID, isGeneralMainStreamId };
 
 export function resolveConversationStorageKey(rawKey: unknown, contextRef: AiContext, contextUrl = ""): string {
   const normalizedRefKey = buildContextKey(contextRef);

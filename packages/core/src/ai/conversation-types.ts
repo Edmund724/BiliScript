@@ -40,9 +40,39 @@ export interface SlashSkillMeta {
   source: SlashSkillSource;
 }
 
+const PARSED_GENERAL_MAIN_STREAM_ID = parseConversationId("general-main-stream");
+if (!PARSED_GENERAL_MAIN_STREAM_ID) {
+  throw new Error("Invalid GENERAL_MAIN_STREAM_ID");
+}
+export const GENERAL_MAIN_STREAM_ID: ConversationId = PARSED_GENERAL_MAIN_STREAM_ID;
+
+export function isGeneralMainStreamId(id: unknown): boolean {
+  return id === GENERAL_MAIN_STREAM_ID;
+}
+
+export type GeneralSegmentBoundaryReason =
+  | "url-change"
+  | "timeout"
+  | "manual"
+  | "parallel-window";
+
+export interface GeneralSegmentBoundary {
+  reason: GeneralSegmentBoundaryReason;
+  label?: string;
+  createdAt: number;
+}
+
+export interface GeneralPageAnchor {
+  origin: string;
+  url: string;
+  title: string;
+}
+
 export interface ChatSessionMessageMeta {
   id?: string;
   contextKey?: string;
+  segmentId?: string;
+  createdAt?: number;
 }
 
 export interface WebSource {
@@ -56,6 +86,8 @@ export type ChatSessionUserMessage = Omit<UserChatMessage, "parts"> &
     slashSkill?: SlashSkillMeta;
     userInput?: string;
     quote?: ChatMessageQuote;
+    segmentBoundary?: GeneralSegmentBoundary;
+    pageAnchor?: GeneralPageAnchor;
   };
 export type ChatSessionAssistantMessage = Omit<AssistantChatMessage, "parts"> &
   ChatSessionMessageMeta & {
