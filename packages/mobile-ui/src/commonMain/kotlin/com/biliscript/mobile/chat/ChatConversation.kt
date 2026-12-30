@@ -2,12 +2,15 @@ package com.biliscript.mobile.chat
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.reader.AsrProgressBar
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
@@ -30,6 +33,7 @@ internal sealed interface ChatRow {
         val quote: ChatQuoteAttachment?,
         val images: List<ChatImageAttachment>,
         val attachments: List<ChatTextAttachment>,
+        val segmentLabel: String? = null,
         val edit: ((String) -> Unit)?
     ) : ChatRow
 
@@ -117,18 +121,23 @@ internal fun ChatConversation(
             items(count = rows.count, key = rows.key, contentType = rows.isQuestion) { index ->
                 when (val row = rows.read(index)) {
                     null -> Unit
-                    is ChatRow.Question -> ChatUserMessageView(
-                        id = row.id,
-                        displayText = row.text,
-                        quote = row.quote,
-                        busy = busy,
-                        sendOnEnter = sendOnEnter,
-                        onEditAndResend = row.edit,
-                        attachments = if (row.images.isEmpty() && row.attachments.isEmpty()) null else { maxWidth ->
-                            ChatUserAttachments(row.id, row.images, row.attachments, maxWidth, preview)
-                        },
-                        onRequestFullSheet = actions.onExpand
-                    )
+                    is ChatRow.Question -> Column(Modifier.fillMaxWidth()) {
+                        row.segmentLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                            ChatSegmentDivider(label)
+                        }
+                        ChatUserMessageView(
+                            id = row.id,
+                            displayText = row.text,
+                            quote = row.quote,
+                            busy = busy,
+                            sendOnEnter = sendOnEnter,
+                            onEditAndResend = row.edit,
+                            attachments = if (row.images.isEmpty() && row.attachments.isEmpty()) null else { maxWidth ->
+                                ChatUserAttachments(row.id, row.images, row.attachments, maxWidth, preview)
+                            },
+                            onRequestFullSheet = actions.onExpand
+                        )
+                    }
                     is ChatRow.Answer -> {
                         val id = row.id
                         val key = rows.key(index)
@@ -210,4 +219,35 @@ private fun ConversationSources(rows: ChatRows, selected: SourceRow, openUrl: (S
     val sources = remember(steps) { collectChatSources(steps) }
     if (sources.isEmpty()) LaunchedEffect(selected) { close() }
     else ChatSourcesSheet(sources, openUrl, close)
+}
+
+@Composable
+private fun ChatSegmentDivider(label: String) {
+    val colors = BiliScriptTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = BiliScriptSpacing.related, bottom = BiliScriptSpacing.detail)
+            .testTag("chat_segment_divider"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            thickness = 0.5.dp,
+            color = colors.border
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textFaint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            thickness = 0.5.dp,
+            color = colors.border
+        )
+    }
 }

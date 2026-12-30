@@ -28,6 +28,7 @@ import com.biliscript.android.model.toInput
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.SettingsRoute
 import com.biliscript.mobile.settings.AiProvidersSettingsPanel
+import com.biliscript.android.model.personalMemoriesToJsonArray
 import com.biliscript.mobile.settings.OverviewChatSettingsPanel
 import com.biliscript.mobile.settings.ProviderActions
 import com.biliscript.mobile.settings.ProviderEditorTarget
@@ -328,6 +329,9 @@ internal fun SettingsScreen(
                 onWebSearchChange = { updateSettingsPatch(JSONObject().put("webSearchEnabled", it)) },
                 onSearchProviderChange = { updateSettingsPatch(JSONObject().put("activeSearchProviderId", it)) },
                 onPaidSearchChange = { updateSettingsPatch(JSONObject().put("allowPaidSearchProviders", it)) },
+                onPersonalMemoriesChange = { list ->
+                    updateSettingsPatch(JSONObject().put("personalMemories", personalMemoriesToJsonArray(list)))
+                },
                 videoOpening = { VideoOpeningSettings(store) }
             )
         }

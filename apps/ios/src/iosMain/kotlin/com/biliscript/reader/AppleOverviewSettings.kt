@@ -3,13 +3,18 @@ package com.biliscript.reader
 import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.runtime.*
 import com.biliscript.mobile.settings.MobileSettings
+import com.biliscript.mobile.settings.PersonalMemoryEntry
 import com.biliscript.mobile.settings.VideoOpeningCard
 import com.biliscript.mobile.settings.SettingsGroupCard
 import com.biliscript.mobile.settings.SettingsToggleRow
 import com.biliscript.mobile.settings.OverviewChatSettingsPanel
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import platform.Foundation.NSUserDefaults
 
 private const val OPEN_MODE = "videoOpenMode"
+private const val PERSONAL_MEMORIES_KEY = "personalMemoriesJson"
+private val appleMemoryJson = Json { ignoreUnknownKeys = true }
 
 internal fun saveVideoOpenMode(mode: VideoOpenMode) {
     NSUserDefaults.standardUserDefaults.setObject(mode.name, forKey = OPEN_MODE)
@@ -32,7 +37,10 @@ internal fun appleChatSettings(): MobileSettings {
         summaryIncludeDanmaku = flag("summaryIncludeDanmaku", defaults.summaryIncludeDanmaku),
         autoGenerateQuestions = flag("autoGenerateQuestions", defaults.autoGenerateQuestions),
         chatFollowUpMode = if (preferences.stringForKey("chatFollowUpMode") == "steer") "steer" else defaults.chatFollowUpMode,
-        chatSendOnEnter = flag("chatSendOnEnter", defaults.chatSendOnEnter)
+        chatSendOnEnter = flag("chatSendOnEnter", defaults.chatSendOnEnter),
+        personalMemories = preferences.stringForKey(PERSONAL_MEMORIES_KEY)?.let { raw ->
+            runCatching { appleMemoryJson.decodeFromString<List<PersonalMemoryEntry>>(raw) }.getOrNull()
+        }.orEmpty()
     )
 }
 
@@ -69,6 +77,9 @@ internal fun AppleOverviewSettings(panel: SearchPanelState, onChanged: () -> Uni
         onAutoQuestionsChange = { change("autoGenerateQuestions", it) },
         onFollowUpModeChange = { change("chatFollowUpMode", it) },
         onEnterToSendChange = { change("chatSendOnEnter", it) },
+        onPersonalMemoriesChange = { list ->
+            change(PERSONAL_MEMORIES_KEY, appleMemoryJson.encodeToString(list))
+        },
         onWebSearchChange = panel::setEnabled, onSearchProviderChange = panel::setActive, onPaidSearchChange = panel::setPaid
     )
 }

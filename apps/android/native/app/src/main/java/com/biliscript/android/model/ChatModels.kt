@@ -92,6 +92,19 @@ internal data class ChatMessageRecord(
     override val processElapsedMs: Long? = null,
     val questions: List<String> = emptyList()
 ) : ChatReply {
+    fun segmentBoundaryLabel(): String? {
+        val boundary = rawExtraJson?.optJSONObject("segmentBoundary") ?: return null
+        val reason = boundary.optString("reason", "")
+        val label = boundary.optString("label", "").trim()
+        return when (reason) {
+            "url-change" -> if (label.isNotEmpty()) "已切换至 $label" else "新网页话题"
+            "timeout" -> if (label.isNotEmpty() && label != "新话题") "新话题 · $label" else "新话题"
+            "parallel-window" -> if (label.isNotEmpty() && label != "并行窗口") "新窗口 · $label" else "新窗口话题"
+            "manual" -> if (label.isNotEmpty() && label != "手动新起一段") "新起一段 · $label" else "新起一段"
+            else -> label.ifEmpty { null }
+        }
+    }
+
     fun displayUserText(): String {
         if (!userInput.isNullOrBlank()) return userInput
         val trimmed = content.trim()

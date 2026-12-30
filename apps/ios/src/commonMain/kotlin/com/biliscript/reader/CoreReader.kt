@@ -827,6 +827,9 @@ internal class CoreReader(
                     put("autoGenerateQuestions", preferences.autoGenerateQuestions)
                     put("includeDanmaku", track != null && preferences.summaryIncludeDanmaku)
                     put("includeComments", track != null && preferences.summaryIncludeComments)
+                    if (track == null && preferences.personalMemories.isNotEmpty()) {
+                        put("personalMemories", Json.encodeToJsonElement(preferences.personalMemories))
+                    }
                     model.thinkingLevel?.let { put("thinkingLevel", it) }
                     put("provider", model.workerProvider())
                     put("requestId", "ask-" + request)
@@ -861,6 +864,7 @@ internal class CoreReader(
                             overviewSummaryMode:input.overviewSummaryMode,
                             summaryIncludeDanmaku:input.includeDanmaku,summaryIncludeComments:input.includeComments,
                             autoGenerateQuestions:input.autoGenerateQuestions,
+                            ...(Array.isArray(input.personalMemories) ? { personalMemories: input.personalMemories } : {}),
                             ...search,
                             webSearchEnabled:search?.webSearchEnabled === true,
                             webSearchMaxToolCalls:search?.webSearchEnabled

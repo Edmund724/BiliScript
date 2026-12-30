@@ -79,6 +79,7 @@ export interface AppendUserMessageOptions {
 
 export interface ChatMessageArea {
   appendUserMessage: (text: string, opts?: AppendUserMessageOptions) => HTMLDivElement | void;
+  prependLoadEarlierButton?: (remainingCount: number, onLoadEarlier: () => void) => void;
   markUserMessageCommitted?: (node: HTMLDivElement, historyIndex: number) => void;
   removeMessagesFrom?: (node: HTMLDivElement) => void;
   appendAssistantMessage: (opts?: { source?: ChatMessageSource; runId?: string; messageId?: string }) => ChatAssistantTurn;
@@ -469,6 +470,19 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
         ...(historyIndex !== undefined ? { historyIndex } : {}),
         ...(segmentBoundary ? { segmentBoundary } : {})
       });
+    },
+    prependLoadEarlierButton(remainingCount, onLoadEarlier) {
+      if (remainingCount <= 0) return;
+      const doc = deps.messages.ownerDocument;
+      const wrap = doc.createElement("div");
+      wrap.className = "chat-load-earlier-wrap";
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "chat-load-earlier-btn";
+      btn.textContent = `加载更早记录（剩余 ${remainingCount} 条）`;
+      btn.addEventListener("click", onLoadEarlier, { once: true });
+      wrap.appendChild(btn);
+      deps.messages.prepend(wrap);
     },
     markUserMessageCommitted(node, historyIndex) {
       messageActions.markUserMessageCommitted(node, historyIndex);

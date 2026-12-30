@@ -56,6 +56,7 @@ internal fun OverviewChatSettingsPanel(
     onSearchProviderChange: (String) -> Unit,
     onPaidSearchChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onPersonalMemoriesChange: ((List<PersonalMemoryEntry>) -> Unit)? = null,
     videoOpening: @Composable () -> Unit = {}
 ) {
     val summaryModeOptions = listOf(
@@ -135,6 +136,13 @@ internal fun OverviewChatSettingsPanel(
                 onCheckedChange = onEnterToSendChange,
                 testTag = "settings_chat_send_on_enter",
                 searchKey = "chat.sendOnEnter"
+            )
+        }
+
+        if (onPersonalMemoriesChange != null) {
+            PersonalMemorySettingsCard(
+                items = settings.personalMemories,
+                onSave = onPersonalMemoriesChange
             )
         }
 

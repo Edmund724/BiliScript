@@ -50,7 +50,8 @@ internal fun HarmonyGeneralChat(
     var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(chat) { chat.openGeneral() }
     GeneralChatWorkspace(
-        title = "对话", items = entries, currentId = current?.id?.thread,
+        title = if (current?.id?.thread == GENERAL_MAIN_STREAM_ID) "通用对话" else "对话",
+        items = entries, currentId = current?.id?.thread,
         query = query, onQueryChange = { query = it },
         onNew = { chat.newGeneral() },
         onOpen = { chat.openGeneral(it.id) },
@@ -58,7 +59,8 @@ internal fun HarmonyGeneralChat(
         historyError = error,
         itemActions = { entry -> ConversationDeleteButton(entry) { deleting = entry } },
         handleBack = { enabled, action -> BackHandler(enabled, action) },
-        blurSupported = false
+        blurSupported = false,
+        readOnlyArchive = current?.isReadOnlyArchive == true
     ) {
         current?.let { thread ->
             key(thread.id) {
@@ -275,7 +277,7 @@ private fun ChatPanel(
         ChatCostGuardDialog(cost.message, { cost.answer.complete(true) }, { cost.answer.complete(false) })
     }
     MobileChat(
-        turns = state.displaying(frame), busy = busy, blocked = picking,
+        turns = state.displaying(frame), busy = busy, blocked = picking || thread.isReadOnlyArchive,
         draft = draft, error = attachmentError ?: state.error,
         conversationKey = thread.id.key, video = video, modifier = Modifier.fillMaxSize(),
         onDraft = { thread.draft.value = it },

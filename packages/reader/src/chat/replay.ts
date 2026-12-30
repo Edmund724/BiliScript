@@ -76,6 +76,12 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
     while (startIndex > 0 && history[startIndex]?.role !== "user") {
       startIndex -= 1;
     }
+    if (isMainStream && startIndex > 0) {
+      deps.renderer.messageArea.prependLoadEarlierButton?.(startIndex, () => {
+        visibleTailCount += 40;
+        void renderConversationMessages();
+      });
+    }
     let question: ChatSessionUserMessage | undefined;
     let deadline = performance.now() + REPLAY_FRAME_BUDGET_MS;
     for (let index = startIndex; index < total; index += 1) {

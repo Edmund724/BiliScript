@@ -8,6 +8,15 @@ import kotlinx.serialization.Serializable
 
 @Immutable
 @Serializable
+internal data class PersonalMemoryEntry(
+    val id: String,
+    val text: String,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+)
+
+@Immutable
+@Serializable
 internal data class Choice(val value: String, val label: String)
 
 @Immutable
@@ -86,6 +95,7 @@ internal data class MobileSettings(
     val activeSearchProviderId: String = "",
     val videoCacheMaxMb: Int = 150,
     val chatHistoryMaxCount: Int = 0,
+    val personalMemories: List<PersonalMemoryEntry> = emptyList(),
     val options: SettingsOptions = SettingsOptions()
 ) {
     companion object

@@ -11,6 +11,7 @@ internal fun isAiProviderConfigured(
 ): Boolean = providers.any { it.id == settings.defaultModel && it.chatAvailable }
 
 internal typealias Choice = com.biliscript.mobile.settings.Choice
+internal typealias PersonalMemoryEntry = com.biliscript.mobile.settings.PersonalMemoryEntry
 internal typealias TextAttachmentLimits = com.biliscript.mobile.settings.TextAttachmentLimits
 internal typealias SettingsOptions = com.biliscript.mobile.settings.SettingsOptions
 
@@ -27,6 +28,39 @@ internal typealias ReaderFontScale = com.biliscript.mobile.theme.ReaderFontScale
 
 internal typealias ProviderFamily = com.biliscript.mobile.settings.ProviderFamily
 internal typealias MobileSettings = com.biliscript.mobile.settings.MobileSettings
+
+internal fun personalMemoriesToJsonArray(items: List<PersonalMemoryEntry>): JSONArray =
+    JSONArray().apply {
+        items.forEach { item ->
+            put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("text", item.text)
+                    .put("createdAt", item.createdAt)
+                    .put("updatedAt", item.updatedAt)
+            )
+        }
+    }
+
+private fun parsePersonalMemories(array: JSONArray?): List<PersonalMemoryEntry> {
+    if (array == null) return emptyList()
+    return buildList {
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val text = obj.optString("text", "").trim()
+            if (text.isEmpty()) continue
+            val id = obj.optString("id", "").trim().ifEmpty { "mem_${i + 1}" }
+            add(
+                PersonalMemoryEntry(
+                    id = id,
+                    text = text,
+                    createdAt = obj.optLong("createdAt", 0L),
+                    updatedAt = obj.optLong("updatedAt", 0L)
+                )
+            )
+        }
+    }
+}
 
 /**
  * Serializes either all settings fields (when [previous] is null) or only changed fields
@@ -70,6 +104,7 @@ internal fun MobileSettings.toPatchJson(previous: MobileSettings? = null): JSONO
     putIfChanged("activeSearchProviderId", activeSearchProviderId, previous?.activeSearchProviderId)
     putIfChanged("videoCacheMaxMb", videoCacheMaxMb, previous?.videoCacheMaxMb)
     putIfChanged("chatHistoryMaxCount", chatHistoryMaxCount, previous?.chatHistoryMaxCount)
+    putIfChanged("personalMemories", personalMemories, previous?.personalMemories) { personalMemoriesToJsonArray(it) }
     return json
 }
 
@@ -138,7 +173,8 @@ internal fun com.biliscript.mobile.settings.MobileSettings.Companion.fromJson(js
             defaults.activeSearchProviderId
         ),
         videoCacheMaxMb = json.optIntOrDefault("videoCacheMaxMb", defaults.videoCacheMaxMb),
-        chatHistoryMaxCount = json.optIntOrDefault("chatHistoryMaxCount", defaults.chatHistoryMaxCount)
+        chatHistoryMaxCount = json.optIntOrDefault("chatHistoryMaxCount", defaults.chatHistoryMaxCount),
+        personalMemories = parsePersonalMemories(json.optJSONArray("personalMemories"))
     )
 }
 

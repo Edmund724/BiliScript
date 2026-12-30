@@ -7554,3 +7554,20 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
   font-size: var(--biliscript-font-size-sm);
   cursor: pointer;
 }
+
+.chat-load-earlier-wrap {
+  display: flex;
+  justify-content: center;
+  padding: var(--biliscript-space-sm) 0;
+}
+
+.chat-load-earlier-btn {
+  border: 1px solid var(--biliscript-reader-border);
+  background: var(--biliscript-reader-surface);
+  color: var(--biliscript-reader-muted);
+  border-radius: var(--biliscript-radius-control);
+  corner-shape: var(--biliscript-corner-shape);
+  padding: var(--biliscript-space-xs) var(--biliscript-space-md);
+  font-size: var(--biliscript-font-size-xs);
+  cursor: pointer;
+}

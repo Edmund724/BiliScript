@@ -3,6 +3,7 @@ package com.biliscript.mobile.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +43,7 @@ import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
+import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.LocalVisualPreferences
 import com.biliscript.mobile.theme.ReaderIcons
@@ -213,6 +215,36 @@ private fun GeneralChatPage(
                     .padding(start = if (headerAction == null) 0.dp else BiliScriptTouchMin + BiliScriptSpacing.detail)
                     .testTag("unified_chat_top_title")
             )
+        }
+        if (readOnlyArchive) {
+            Surface(
+                color = BiliScriptTheme.colors.surface2,
+                shape = RoundedCornerShape(BiliScriptRadius.md),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
+                    .testTag("general_archive_readonly_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "旧通用对话仅支持查看与删除",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BiliScriptTheme.colors.textSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    BiliSecondaryButton(
+                        text = "返回通用对话",
+                        onClick = onNew,
+                        modifier = Modifier.testTag("general_archive_return_button")
+                    )
+                }
+            }
         }
         content(
             Modifier.weight(1f)

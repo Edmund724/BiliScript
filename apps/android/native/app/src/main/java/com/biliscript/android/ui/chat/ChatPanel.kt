@@ -228,7 +228,14 @@ internal fun ChatPanel(
             )
         } ?: return@ChatRows null
         if (message.role == "user") {
-            ChatRow.Question(message.id, message.displayUserText(), message.quote, message.images, message.attachments) {
+            ChatRow.Question(
+                id = message.id,
+                text = message.displayUserText(),
+                quote = message.quote,
+                images = message.images,
+                attachments = message.attachments,
+                segmentLabel = message.segmentBoundaryLabel()
+            ) {
                 follow.resume()
                 input.onEditAndResend(message, it)
             }

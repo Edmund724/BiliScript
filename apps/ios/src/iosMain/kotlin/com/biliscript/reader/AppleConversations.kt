@@ -101,7 +101,8 @@ internal fun AppleConversations(
         }
     }
     GeneralChatWorkspace(
-        title = chats?.current?.turns?.firstOrNull()?.question.orEmpty(),
+        title = if (chats?.current?.id == GENERAL_MAIN_STREAM_ID) "通用对话"
+            else chats?.current?.turns?.firstOrNull()?.question.orEmpty(),
         items = items,
         currentId = currentId,
         videoKey = videoKey,
@@ -132,6 +133,7 @@ internal fun AppleConversations(
         historyBusy = chats?.listing == true || chats?.changing == true || results?.loading == true ||
             flow.loading || flow.deleting,
         historyError = problem ?: archive.error ?: chats?.error ?: flow.error.takeIf { page != null },
+        readOnlyArchive = page == null && chats?.current?.isReadOnlyArchive == true,
         itemActions = { item ->
             byVideo[item.id]?.let { record ->
                 ConversationDeleteButton(item) {

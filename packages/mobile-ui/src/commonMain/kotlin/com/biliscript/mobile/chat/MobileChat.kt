@@ -216,6 +216,7 @@ internal fun MobileChat(
                 quote = if (question == 0) turn.quote else null,
                 images = if (question == 0) turn.images else emptyList(),
                 attachments = if (question == 0) turn.attachments else emptyList(),
+                segmentLabel = if (question == 0) turn.segmentLabel else null,
                 edit = if (question == 0) {
                     { text -> start { onEdit(i, text) } }
                 } else onEditFollowUp?.let { edit ->

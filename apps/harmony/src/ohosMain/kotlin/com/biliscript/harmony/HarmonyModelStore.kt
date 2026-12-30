@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.biliscript.mobile.core.isValidHttpsBaseUrl
 import com.biliscript.mobile.settings.ProviderForm
+import com.biliscript.mobile.settings.PersonalMemoryEntry
 import com.biliscript.mobile.settings.ProviderItem
 import com.biliscript.mobile.settings.VideoOpenMode
 import kotlin.uuid.Uuid
@@ -20,6 +21,7 @@ private const val TABLE_SETTINGS = "app_settings"
 private const val KEY_SELECTED_PROVIDER = "selected_provider_id"
 private const val KEY_COST_GUARD = "enable_cost_guard"
 private const val KEY_INCLUDE_COMMENTS = "summaryIncludeComments"
+private const val KEY_PERSONAL_MEMORIES = "personalMemoriesJson"
 private const val KEY_VIDEO_OPEN_MODE = "video_open_mode"
 private const val KEY_APPEARANCE = "appearance"
 private const val KEY_EXPORT_FORMAT = "default_subtitle_export_format"
@@ -88,7 +90,8 @@ internal data class HarmonyModelSnapshot(
     val items: List<HarmonyAiProvider>,
     val selectedProviderId: String,
     val enableCostGuard: Boolean,
-    val includeComments: Boolean = false
+    val includeComments: Boolean = false,
+    val personalMemories: List<PersonalMemoryEntry> = emptyList()
 ) {
     val selected: HarmonyAiProvider?
         get() = items.firstOrNull { it.id == selectedProviderId && it.available }
@@ -222,7 +225,7 @@ internal class HarmonyModelStore(
         }
         val selectedId = readSetting(KEY_SELECTED_PROVIDER).orEmpty()
         val costGuard = readSetting(KEY_COST_GUARD) == "1"
-        return HarmonyModelSnapshot(items, selectedId, costGuard, readIncludeComments())
+        return HarmonyModelSnapshot(items, selectedId, costGuard, readIncludeComments(), readPersonalMemories())
     }
 
     fun saveProvider(
@@ -395,6 +398,15 @@ internal class HarmonyModelStore(
 
     fun setIncludeComments(enabled: Boolean) {
         writeSetting(KEY_INCLUDE_COMMENTS, if (enabled) "1" else "0")
+    }
+
+    fun readPersonalMemories(): List<PersonalMemoryEntry> {
+        val raw = readSetting(KEY_PERSONAL_MEMORIES) ?: return emptyList()
+        return runCatching { storeJson.decodeFromString<List<PersonalMemoryEntry>>(raw) }.getOrDefault(emptyList())
+    }
+
+    fun setPersonalMemories(items: List<PersonalMemoryEntry>) {
+        writeSetting(KEY_PERSONAL_MEMORIES, storeJson.encodeToString(items))
     }
 
     fun readVideoOpenMode(): VideoOpenMode = when (readSetting(KEY_VIDEO_OPEN_MODE)?.lowercase()) {

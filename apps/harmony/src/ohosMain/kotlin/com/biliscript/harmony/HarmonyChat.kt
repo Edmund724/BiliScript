@@ -305,6 +305,9 @@ internal class HarmonyChat(
                 put("summaryIncludeComments", page != null && snapshot.includeComments)
                 put("webSearchEnabled", false)
                 put("autoGenerateQuestions", page != null && !replay)
+                if (page == null && snapshot.personalMemories.isNotEmpty()) {
+                    put("personalMemories", Json.encodeToJsonElement(snapshot.personalMemories))
+                }
             }
             var done: ChatFrame? = null
             var error: String? = null

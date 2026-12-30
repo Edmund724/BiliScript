@@ -420,6 +420,13 @@ internal fun HarmonySettingsDialog(
                                 searchKey = "overview.includeComments"
                             )
                         }
+                        PersonalMemorySettingsCard(
+                            items = snapshot.personalMemories,
+                            onSave = { items ->
+                                store.setPersonalMemories(items)
+                                onRefresh()
+                            }
+                        )
                         VideoOpeningCard(
                             mode = openMode,
                             select = { mode ->
