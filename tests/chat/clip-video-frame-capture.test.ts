@@ -235,4 +235,74 @@ describe("clip-video-frame-capture 单源跨上下文截帧与历史会话", () 
       { timeoutMs: 8000 }
     );
   });
+
+  it("captureLocalClipVideoFrames 在指定 sheetMode 时合成为单张 32px 对齐拼图并保留元信息", async () => {
+    const renderContactSheetMock = vi.fn(async () => ({
+      bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+      mime: "image/jpeg" as const,
+      width: 960,
+      height: 384,
+      mode: "slides" as const,
+      layoutKind: "grid" as const,
+      timestamps: [10, 40],
+      cellCount: 2,
+      droppedDarkCount: 0,
+      droppedDuplicateCount: 1,
+      usedDedupeFallback: false,
+      layout: {
+        mode: "slides" as const,
+        layoutKind: "grid" as const,
+        canvasWidth: 960,
+        canvasHeight: 384,
+        gapPx: 4,
+        patchSize: 32,
+        columns: 2,
+        rows: 1,
+        cells: []
+      },
+      quality: 0.84
+    }));
+    vi.doMock("../../apps/extension/src/live/contact-sheet-renderer.js", () => ({
+      renderContactSheet: renderContactSheetMock
+    }));
+    try {
+      const captureHistorical = vi.fn(async () => [
+        {
+          jpegBytes: new Uint8Array([1]),
+          currentTime: 10,
+          targetTime: 10,
+          detail: "low" as const,
+          sourceResolution: { width: 1280, height: 720 },
+          outputResolution: { width: 960, height: 540 }
+        },
+        {
+          jpegBytes: new Uint8Array([2]),
+          currentTime: 40,
+          targetTime: 40,
+          detail: "low" as const,
+          sourceResolution: { width: 1280, height: 720 },
+          outputResolution: { width: 960, height: 540 }
+        }
+      ]);
+
+      const sheetResult = await captureLocalClipVideoFrames({
+        target: { site: "bilibili", bvid: "BV1sheet001", cid: "100" },
+        request: { times: [10, 40], sheetMode: "slides" },
+        deps: { captureHistorical }
+      });
+
+      expect(Array.isArray(sheetResult)).toBe(true);
+      const list = sheetResult as Array<Record<string, unknown>>;
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({
+        contactSheet: true,
+        sheetMode: "slides",
+        layoutKind: "grid",
+        sheetTimestamps: [10, 40],
+        outputResolution: { width: 960, height: 384 }
+      });
+    } finally {
+      vi.doUnmock("../../apps/extension/src/live/contact-sheet-renderer.js");
+    }
+  });
 });

@@ -1,3 +1,5 @@
+import type { ContactSheetLayoutKind, ContactSheetMode } from "./contact-sheet.js";
+
 export type VideoFrameDetail = "low" | "high";
 
 export const DEFAULT_VIDEO_FRAME_DETAIL: VideoFrameDetail = "low";
@@ -16,6 +18,7 @@ export interface HistoricalFrameRequestSpec {
   spanSeconds?: number;
   maxFrames?: number;
   detail?: VideoFrameDetail;
+  sheetMode?: ContactSheetMode;
 }
 
 export interface ExpandedFrameTarget {
@@ -48,6 +51,11 @@ export interface VideoFrameProvenance {
   sourceResolution?: VideoFrameResolution;
   outputResolution?: VideoFrameResolution;
   qualityWarning?: VideoFrameQualityWarning;
+  contactSheet?: boolean;
+  sheetMode?: ContactSheetMode;
+  layoutKind?: ContactSheetLayoutKind;
+  timestamps?: number[];
+  usedFallback?: boolean;
 }
 
 export interface VideoFrameProvenanceFrameLike {
@@ -55,6 +63,11 @@ export interface VideoFrameProvenanceFrameLike {
   sourceResolution?: unknown;
   outputResolution?: unknown;
   qualityWarning?: unknown;
+  contactSheet?: unknown;
+  sheetMode?: unknown;
+  layoutKind?: unknown;
+  timestamps?: unknown;
+  usedFallback?: unknown;
 }
 
 export function isVideoFrameDetail(value: unknown): value is VideoFrameDetail {
@@ -145,6 +158,11 @@ export function buildVideoFrameProvenance(
   let hasLowSourceWarning = false;
   let hasAnySourceResolution = false;
   let hasExplicitWarningWithoutSource = false;
+  let contactSheet: boolean | undefined;
+  let sheetMode: ContactSheetMode | undefined;
+  let layoutKind: ContactSheetLayoutKind | undefined;
+  let timestamps: number[] | undefined;
+  let usedFallback: boolean | undefined;
 
   for (const frame of frames) {
     if (!detail && isVideoFrameDetail(frame?.detail)) {
@@ -165,6 +183,24 @@ export function buildVideoFrameProvenance(
     if (!outputResolution) {
       outputResolution = normalizeVideoFrameResolution(frame?.outputResolution);
     }
+    if (frame?.contactSheet === true) {
+      contactSheet = true;
+    }
+    if (
+      !sheetMode &&
+      (frame?.sheetMode === "storyboard" || frame?.sheetMode === "slides" || frame?.sheetMode === "peaks")
+    ) {
+      sheetMode = frame.sheetMode;
+    }
+    if (!layoutKind && (frame?.layoutKind === "grid" || frame?.layoutKind === "weighted(2+4)")) {
+      layoutKind = frame.layoutKind;
+    }
+    if (!timestamps && Array.isArray(frame?.timestamps) && frame.timestamps.every((t) => typeof t === "number" && Number.isFinite(t))) {
+      timestamps = frame.timestamps.slice();
+    }
+    if (usedFallback === undefined && typeof frame?.usedFallback === "boolean") {
+      usedFallback = frame.usedFallback;
+    }
   }
 
   const resolvedDetail = detail ?? normalizeVideoFrameDetail(fallbackDetail);
@@ -178,7 +214,12 @@ export function buildVideoFrameProvenance(
     detail: resolvedDetail,
     ...(sourceResolution ? { sourceResolution } : {}),
     ...(outputResolution ? { outputResolution } : {}),
-    ...(qualityWarning ? { qualityWarning } : {})
+    ...(qualityWarning ? { qualityWarning } : {}),
+    ...(contactSheet ? { contactSheet } : {}),
+    ...(sheetMode ? { sheetMode } : {}),
+    ...(layoutKind ? { layoutKind } : {}),
+    ...(timestamps ? { timestamps } : {}),
+    ...(usedFallback !== undefined ? { usedFallback } : {})
   };
 }
 

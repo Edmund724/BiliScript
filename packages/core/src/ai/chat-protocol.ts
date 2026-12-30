@@ -15,6 +15,7 @@ import type { ToolApprovalRequest } from "./tool-registry.js";
 import type { BrowserSource } from "./browser-receipt.js";
 import type { NoteExportTarget } from "../settings/defaults.js";
 import type { ExternalUrlFetchVia } from "../shared/external-content.js";
+import type { ContactSheetMode } from "../shared/contact-sheet.js";
 import type { VideoFrameDetail } from "../shared/video-frame-detail.js";
 import type { VideoPlayerControlCommand } from "../shared/video-player-control.js";
 
@@ -304,6 +305,7 @@ export interface ChatVideoFrameRequestEvent {
   spanSeconds?: number;
   maxFrames?: number;
   detail?: VideoFrameDetail;
+  sheetMode?: ContactSheetMode;
 }
 
 export interface ChatVideoFrameCancelEvent {

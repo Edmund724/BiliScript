@@ -130,6 +130,42 @@ export async function captureLocalClipVideoFrames(options: {
     },
     signal !== undefined ? { signal } : {}
   );
+  if (spec.sheetMode && frames.length > 0) {
+    const { renderContactSheet } = await import("../live/contact-sheet-renderer.js");
+    const sheet = await renderContactSheet(
+      frames.map((frame, index) => ({
+        source: frame.jpegBytes,
+        timestampSec: frame.currentTime,
+        currentTime: frame.currentTime,
+        ...(frame.fingerprint !== undefined ? { fingerprint: frame.fingerprint } : {}),
+        ...(spec.sheetMode === "peaks" ? { rank: index + 1 } : {})
+      })),
+      {
+        mode: spec.sheetMode,
+        preferredMime: "image/jpeg"
+      }
+    );
+    const first = frames[0];
+    if (first) {
+      return [
+        {
+          image: { mime: sheet.mime, data: bytesToBase64(sheet.bytes) },
+          currentTime: first.currentTime,
+          targetTime: first.targetTime,
+          ...(first.anchorTime !== undefined ? { anchorTime: first.anchorTime } : {}),
+          detail: first.detail,
+          sourceResolution: first.sourceResolution,
+          outputResolution: { width: sheet.width, height: sheet.height },
+          ...(first.qualityWarning !== undefined ? { qualityWarning: first.qualityWarning } : {}),
+          contactSheet: true,
+          sheetMode: sheet.mode,
+          layoutKind: sheet.layoutKind,
+          sheetTimestamps: [...sheet.timestamps],
+          ...(sheet.usedDedupeFallback ? { sheetFallback: true } : {})
+        }
+      ];
+    }
+  }
   return frames.map(toCapturedVideoFrame);
 }
 

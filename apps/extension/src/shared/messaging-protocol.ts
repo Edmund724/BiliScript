@@ -222,6 +222,9 @@ export type AgentBridgeFrameMessage = {
   times?: number[];
   spanSeconds?: number;
   detail?: VideoFrameDetail;
+  mode?: "single" | "storyboard" | "slides" | "peaks";
+  durationSec?: number;
+  peakItems?: Array<{ timeSec: number; content?: string; count?: number; weight?: number }>;
 };
 export type AgentBridgeFrameResponse =
   | { ok: true; result: AgentBridgeFramesResult }

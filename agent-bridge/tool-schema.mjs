@@ -111,6 +111,8 @@ function parseTargetAndRangeArgs(args, { allowRange = false } = {}) {
   return options;
 }
 
+const VALID_FRAME_MODES = new Set(["single", "storyboard", "slides", "peaks"]);
+
 function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "MCP" } = {}) {
   const target = parseTargetAndRangeArgs(args, { allowRange: false });
   if (args.times !== undefined && args.time !== undefined) {
@@ -124,6 +126,13 @@ function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "
     }
     detail = args.detail;
     hasExplicitDetail = true;
+  }
+  let mode;
+  if (args.mode !== undefined) {
+    if (typeof args.mode !== "string" || !VALID_FRAME_MODES.has(args.mode)) {
+      throw new McpParamError('mode 必须是 "single"、"storyboard"、"slides" 或 "peaks"');
+    }
+    mode = args.mode;
   }
   let spanSeconds = 0;
   if (args.spanSeconds !== undefined) {
@@ -171,13 +180,15 @@ function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "
   const daemonOptions = {
     ...target,
     ...(requestedTimes ? { times: requestedTimes, targetTime: requestedTimes[0], spanSeconds } : {}),
-    ...(hasExplicitDetail ? { detail } : {})
+    ...(hasExplicitDetail ? { detail } : {}),
+    ...(mode !== undefined ? { mode } : {})
   };
   return {
     target,
     requestedTimes,
     spanSeconds,
     detail,
+    ...(mode !== undefined ? { mode } : {}),
     daemonOptions: nonEmptyRecord(daemonOptions)
   };
 }
@@ -295,7 +306,14 @@ function buildParamSchema(paramName, { surface, maxFrames, parts }) {
         type: "string",
         enum: ["low", "high"],
         default: "low",
-        description: "可选画面清晰度档位：\"low\"（默认，长边上限 960px，省 token）或 \"high\"（长边上限 1920px、高质量 JPEG，不放大低清原图；若源视频高度低于 720px，会在 provenance 中附带 qualityWarning: \"source_below_720p\"）。"
+        description: "清晰度：\"low\"（默认，960px）或 \"high\"（1920px，低清源附 qualityWarning）。"
+      };
+    case "mode":
+      return {
+        type: "string",
+        enum: ["single", "storyboard", "slides", "peaks"],
+        default: "single",
+        description: "模式：single 原图；storyboard/slides/peaks 输出 32px 对齐拼图。"
       };
     case "source":
       return {
@@ -517,11 +535,11 @@ const BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_frame",
     command: "frame",
-    paramKeys: ["video", "tabId", "times", "time", "spanSeconds", "detail"],
+    paramKeys: ["video", "tabId", "times", "time", "spanSeconds", "detail", "mode"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "截帧失败",
     description: ({ surface, maxFrames }) => (
-      `截取视频关键帧并返回${surface === "mcp" ? "原生 JPEG 图片" : "原生图片"}、时间戳元数据与画面溯源 provenance（detail / sourceResolution / outputResolution / 按需 qualityWarning）。同一视频的多个时间点优先用 times 一次请求，单次最多返回 ${maxFrames} 帧，超限分批。按本次返回的 frames[].index（从 1 开始）逐张核对图片，以 currentTime 为实际截图时间。省略 times/time 时截取已打开标签页当前播放帧。默认 spanSeconds=0 每点截 1 帧，detail="low" 省 token，需辨认小字、代码或表格细节时传 detail="high"。`
+      `截取视频帧并返回${surface === "mcp" ? "JPEG" : "图片"}与 provenance。多点优先传 times（上限 ${maxFrames} 帧）；省略 times/time 时截当前帧或按 mode 自动采样拼图。按 frames[].index 核对 currentTime；小字细节传 detail="high"。`
     ),
     parseArgs: (args, context) => parseFrameToolArgs(args, context),
     run: async (callTransport, parsed, { maxFrames, frameDelivery = "memory", out = undefined }) => {

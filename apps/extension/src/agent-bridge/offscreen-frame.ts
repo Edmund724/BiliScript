@@ -4,6 +4,14 @@ import {
   type HistoricalVideoFrameSession
 } from "../chat/historical-video-frame.js";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
+import {
+  CONTACT_SHEET_DEFAULT_PEAK_COUNT,
+  isContactSheetMode,
+  selectPeakTimestamps,
+  selectStoryboardTimestamps,
+  type ContactSheetMode,
+  type DanmakuPeakInputItem
+} from "@biliscript/core/shared/contact-sheet";
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import {
   fromLegacyVideoStoragePair,
@@ -21,6 +29,7 @@ import {
 import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
   type AgentBridgeFrame,
+  type AgentBridgeFrameMode,
   type AgentBridgeFramesResult
 } from "./protocol.js";
 import { createBridgeError } from "./error-meta.js";
@@ -37,6 +46,9 @@ export interface AgentBridgeFrameInput {
   times?: number[];
   spanSeconds?: number;
   detail?: VideoFrameDetail;
+  mode?: AgentBridgeFrameMode;
+  durationSec?: number;
+  peakItems?: DanmakuPeakInputItem[];
 }
 
 export interface AgentBridgeFrameOptions {
@@ -46,11 +58,16 @@ export interface AgentBridgeFrameOptions {
 export interface AgentBridgeFrameCapturerDeps {
   resolveSite: () => SiteId;
   captureCurrentFrame?: (detail?: VideoFrameDetail) => Promise<AgentBridgeFrame>;
+  fetchPeakItems?: (input: { cid: string; durationSec: number }) => Promise<DanmakuPeakInputItem[]>;
 }
 
 interface QueuedFrameRequest {
   input: AgentBridgeFrameInput;
   spec: HistoricalFrameRequestSpec | null;
+  sheetMode?: ContactSheetMode;
+  sheetRanks?: number[];
+  sheetCounts?: number[];
+  usedFallback?: boolean;
   timeoutMs: number;
   resolve: (result: AgentBridgeFramesResult) => void;
   reject: (error: unknown) => void;
@@ -83,14 +100,84 @@ function inputKey(site: SiteId, input: AgentBridgeFrameInput): string {
   return JSON.stringify([site, input.bvid, input.cid]);
 }
 
+function resolveAgentBridgeSheetMode(mode: AgentBridgeFrameMode | undefined): ContactSheetMode | undefined {
+  if (mode === undefined || mode === "single") {
+    return undefined;
+  }
+  if (isContactSheetMode(mode)) {
+    return mode;
+  }
+  throw createBridgeError('mode 必须是 "single"、"storyboard"、"slides" 或 "peaks"', "INVALID_URL");
+}
+
 function resolveHistoricalSpecAndTimeout(
   site: SiteId,
   input: AgentBridgeFrameInput,
-  explicitTimeoutMs?: number
-): { spec: HistoricalFrameRequestSpec | null; timeoutMs: number } {
+  explicitTimeoutMs?: number,
+  autoPeakItems?: DanmakuPeakInputItem[]
+): {
+  spec: HistoricalFrameRequestSpec | null;
+  sheetMode?: ContactSheetMode;
+  sheetRanks?: number[];
+  sheetCounts?: number[];
+  usedFallback?: boolean;
+  timeoutMs: number;
+} {
   const explicitDetail = input.detail !== undefined ? parseVideoFrameDetail(input.detail) : undefined;
+  const sheetMode = resolveAgentBridgeSheetMode(input.mode);
   if (input.times === undefined && input.targetTime === undefined) {
-    return { spec: null, timeoutMs: explicitTimeoutMs ?? FRAME_TIMEOUT_MS };
+    if (!sheetMode) {
+      return { spec: null, timeoutMs: explicitTimeoutMs ?? FRAME_TIMEOUT_MS };
+    }
+    const durationSec = input.durationSec;
+    if (typeof durationSec !== "number" || !Number.isFinite(durationSec) || durationSec <= 0) {
+      throw createBridgeError(
+        `mode="${sheetMode}" 未指定 times 时需要视频时长（durationSec）`,
+        "INVALID_URL"
+      );
+    }
+    const sampleCount = Math.min(CONTACT_SHEET_DEFAULT_PEAK_COUNT, MAX_BRIDGE_FRAMES_PER_REQUEST);
+    let rawTimes: number[];
+    let sheetRanks: number[] | undefined;
+    let sheetCounts: number[] | undefined;
+    let usedFallback = false;
+    if (sheetMode === "peaks") {
+      const peakResult = selectPeakTimestamps({
+        durationSec,
+        count: sampleCount,
+        items: autoPeakItems ?? input.peakItems ?? []
+      });
+      rawTimes = [...peakResult.timestamps];
+      sheetRanks = peakResult.items.map((item) => item.rank);
+      sheetCounts = peakResult.items.map((item) => item.rawCount);
+      usedFallback = peakResult.usedFallback;
+    } else {
+      rawTimes = selectStoryboardTimestamps(durationSec, sampleCount);
+    }
+    if (rawTimes.length === 0) {
+      throw createBridgeError("无法从视频时长生成有效的拼图采样时间点", "INVALID_URL");
+    }
+    const spec: HistoricalFrameRequestSpec = {
+      times: rawTimes,
+      spanSeconds: 0,
+      ...(explicitDetail !== undefined ? { detail: explicitDetail } : {}),
+      sheetMode
+    };
+    const { targets } = expandAndDedupeFrameTargets(spec);
+    const ref = parseFrameVideoRef(site, input);
+    const effectiveSite: SiteId = ref ? ref.site : site;
+    const clusters =
+      effectiveSite === "youtube"
+        ? clusterYoutubeFrameWindows(targets)
+        : clusterYoutubeFrameWindows(targets, { maxClusters: Number.POSITIVE_INFINITY });
+    return {
+      spec,
+      sheetMode,
+      ...(sheetRanks ? { sheetRanks } : {}),
+      ...(sheetCounts ? { sheetCounts } : {}),
+      ...(usedFallback ? { usedFallback } : {}),
+      timeoutMs: explicitTimeoutMs ?? computeBridgeFrameTimeoutMs(clusters.length)
+    };
   }
   let rawTimes: number[];
   if (input.times !== undefined) {
@@ -105,7 +192,8 @@ function resolveHistoricalSpecAndTimeout(
   const spec: HistoricalFrameRequestSpec = {
     times: rawTimes,
     spanSeconds,
-    ...(explicitDetail !== undefined ? { detail: explicitDetail } : {})
+    ...(explicitDetail !== undefined ? { detail: explicitDetail } : {}),
+    ...(sheetMode !== undefined ? { sheetMode } : {})
   };
   const { targets } = expandAndDedupeFrameTargets(spec);
   if (targets.length > MAX_BRIDGE_FRAMES_PER_REQUEST) {
@@ -131,6 +219,7 @@ function resolveHistoricalSpecAndTimeout(
   }
   return {
     spec,
+    ...(sheetMode !== undefined ? { sheetMode } : {}),
     timeoutMs: explicitTimeoutMs ?? computeBridgeFrameTimeoutMs(clusters.length)
   };
 }
@@ -148,7 +237,7 @@ export function createAgentBridgeFrameCapturer(deps: AgentBridgeFrameCapturerDep
   }
 
   async function captureQueued(
-    { input, spec, timeoutMs }: QueuedFrameRequest,
+    { input, spec, sheetMode, sheetRanks, sheetCounts, usedFallback, timeoutMs }: QueuedFrameRequest,
     signal: AbortSignal
   ): Promise<AgentBridgeFramesResult> {
     const site = deps.resolveSite();
@@ -157,6 +246,7 @@ export function createAgentBridgeFrameCapturer(deps: AgentBridgeFrameCapturerDep
     const pair = ref ? toLegacyVideoStoragePair(ref) : { bvid: input.bvid, cid: input.cid };
     const explicitDetail = input.detail !== undefined ? parseVideoFrameDetail(input.detail) : undefined;
     let frames: AgentBridgeFrame[];
+    let sheetMeta: Omit<AgentBridgeFramesResult, "site" | "bvid" | "cid" | "frames" | "provenance"> | undefined;
     if (spec === null) {
       if (!deps.captureCurrentFrame) {
         throw createBridgeError("离屏截帧必须指定 targetTime 或 times", "INVALID_URL");
@@ -179,20 +269,88 @@ export function createAgentBridgeFrameCapturer(deps: AgentBridgeFrameCapturerDep
         historicalSessionKey = key;
       }
       const snapshots = await historicalSession.capture(spec, { timeoutMs, signal });
-      frames = snapshots.map((frame) => ({
-        data: bytesToBase64(frame.jpegBytes),
-        anchorTime: frame.anchorTime ?? frame.targetTime,
-        targetTime: frame.targetTime,
-        currentTime: frame.currentTime,
-        ...(frame.detail !== undefined ? { detail: frame.detail } : {}),
-        ...(frame.sourceResolution !== undefined ? { sourceResolution: frame.sourceResolution } : {}),
-        ...(frame.outputResolution !== undefined ? { outputResolution: frame.outputResolution } : {}),
-        ...(frame.qualityWarning !== undefined ? { qualityWarning: frame.qualityWarning } : {})
-      }));
+      if (sheetMode && snapshots.length > 0) {
+        const { renderContactSheet } = await import("../live/contact-sheet-renderer.js");
+        const sheet = await renderContactSheet(
+          snapshots.map((frame, index) => ({
+            source: frame.jpegBytes,
+            timestampSec: frame.currentTime,
+            currentTime: frame.currentTime,
+            ...(frame.fingerprint !== undefined ? { fingerprint: frame.fingerprint } : {}),
+            ...(sheetMode === "peaks" ? { rank: sheetRanks?.[index] ?? index + 1 } : {}),
+            ...(sheetMode === "peaks" && sheetCounts?.[index] !== undefined
+              ? { danmakuCount: sheetCounts[index] }
+              : {})
+          })),
+          {
+            mode: sheetMode,
+            preferredMime: "image/jpeg"
+          }
+        );
+        const first = snapshots[0];
+        if (!first) {
+          throw new Error("目标时间点附近没有截取到可用画面");
+        }
+        frames = [
+          {
+            data: bytesToBase64(sheet.bytes),
+            anchorTime: first.anchorTime ?? first.targetTime,
+            targetTime: first.targetTime,
+            currentTime: first.currentTime,
+            ...(first.detail !== undefined ? { detail: first.detail } : {}),
+            ...(first.sourceResolution !== undefined ? { sourceResolution: first.sourceResolution } : {}),
+            outputResolution: { width: sheet.width, height: sheet.height },
+            ...(first.qualityWarning !== undefined ? { qualityWarning: first.qualityWarning } : {})
+          }
+        ];
+        sheetMeta = {
+          contactSheet: true,
+          mode: sheet.mode,
+          layoutKind: sheet.layoutKind,
+          timestamps: [...sheet.timestamps],
+          ...(usedFallback || sheet.usedDedupeFallback ? { usedFallback: true } : {}),
+          droppedDarkCount: sheet.droppedDarkCount,
+          droppedDuplicateCount: sheet.droppedDuplicateCount
+        };
+      } else {
+        frames = snapshots.map((frame) => ({
+          data: bytesToBase64(frame.jpegBytes),
+          anchorTime: frame.anchorTime ?? frame.targetTime,
+          targetTime: frame.targetTime,
+          currentTime: frame.currentTime,
+          ...(frame.detail !== undefined ? { detail: frame.detail } : {}),
+          ...(frame.sourceResolution !== undefined ? { sourceResolution: frame.sourceResolution } : {}),
+          ...(frame.outputResolution !== undefined ? { outputResolution: frame.outputResolution } : {}),
+          ...(frame.qualityWarning !== undefined ? { qualityWarning: frame.qualityWarning } : {})
+        }));
+      }
     }
     if (!frames.length) throw new Error("目标时间点附近没有截取到可用画面");
-    const provenance = buildVideoFrameProvenance(frames, explicitDetail ?? "low");
-    return { site: resolvedSite, bvid: pair.bvid, cid: pair.cid, frames, provenance };
+    const provenance = buildVideoFrameProvenance(
+      [
+        ...frames,
+        ...(sheetMeta
+          ? [
+              {
+                contactSheet: true,
+                sheetMode: sheetMeta.mode,
+                layoutKind: sheetMeta.layoutKind,
+                timestamps: sheetMeta.timestamps,
+                ...(sheetMeta.usedFallback !== undefined ? { usedFallback: sheetMeta.usedFallback } : {})
+              }
+            ]
+          : [])
+      ],
+      explicitDetail ?? "low"
+    );
+    return {
+      site: resolvedSite,
+      bvid: pair.bvid,
+      cid: pair.cid,
+      frames,
+      provenance,
+      ...(sheetMeta ?? {})
+    };
   }
 
   async function captureWithTimeout(request: QueuedFrameRequest): Promise<AgentBridgeFramesResult> {
@@ -241,27 +399,84 @@ export function createAgentBridgeFrameCapturer(deps: AgentBridgeFrameCapturerDep
     input: AgentBridgeFrameInput,
     options: AgentBridgeFrameOptions = {}
   ): Promise<AgentBridgeFramesResult> {
-    let resolved: { spec: HistoricalFrameRequestSpec | null; timeoutMs: number };
-    try {
-      resolved = resolveHistoricalSpecAndTimeout(deps.resolveSite(), input, options.timeoutMs);
-    } catch (error) {
-      return Promise.reject(error);
-    }
-    return new Promise((resolve, reject) => {
-      queue.push({
+    const start = async (): Promise<AgentBridgeFramesResult> => {
+      let autoPeakItems: DanmakuPeakInputItem[] | undefined;
+  if (
+    input.mode === "peaks" &&
+    input.times === undefined &&
+    input.targetTime === undefined &&
+    input.peakItems === undefined &&
+    typeof input.durationSec === "number" &&
+    input.durationSec > 0 &&
+    deps.fetchPeakItems
+  ) {
+        try {
+          autoPeakItems = await deps.fetchPeakItems({
+            cid: input.cid,
+            durationSec: input.durationSec
+          });
+        } catch {
+          autoPeakItems = [];
+        }
+      }
+      const resolved = resolveHistoricalSpecAndTimeout(
+        deps.resolveSite(),
         input,
-        spec: resolved.spec,
-        timeoutMs: resolved.timeoutMs,
-        resolve,
-        reject
+        options.timeoutMs,
+        autoPeakItems
+      );
+      return new Promise((resolve, reject) => {
+        queue.push({
+          input,
+          spec: resolved.spec,
+          ...(resolved.sheetMode !== undefined ? { sheetMode: resolved.sheetMode } : {}),
+          ...(resolved.sheetRanks !== undefined ? { sheetRanks: resolved.sheetRanks } : {}),
+          ...(resolved.sheetCounts !== undefined ? { sheetCounts: resolved.sheetCounts } : {}),
+          ...(resolved.usedFallback !== undefined ? { usedFallback: resolved.usedFallback } : {}),
+          timeoutMs: resolved.timeoutMs,
+          resolve,
+          reject
+        });
+        void drain();
       });
-      void drain();
-    });
+    };
+    return start();
   };
 }
 
 const offscreenCapturer = createAgentBridgeFrameCapturer({
-  resolveSite: () => "bilibili"
+  resolveSite: () => "bilibili",
+  fetchPeakItems: async ({ cid, durationSec }) => {
+    const [{ fetchBiliDanmakuResult }, { fetchDanmakuSegmentBytes }] = await Promise.all([
+      import("@biliscript/core/bilibili/danmaku"),
+      import("../bilibili/bg-transport.js")
+    ]);
+    const result = await fetchBiliDanmakuResult(
+      { cid, durationSeconds: durationSec },
+      { fetchSegmentBytes: fetchDanmakuSegmentBytes }
+    );
+    const digest = result.digest;
+    if (!digest) {
+      return [];
+    }
+    const items: DanmakuPeakInputItem[] = [];
+    for (const entry of digest.upItems) {
+      items.push({ timeSec: entry.timeSec, content: entry.content, count: entry.count });
+    }
+    for (const entry of digest.featuredItems) {
+      items.push({ timeSec: entry.timeSec, content: entry.content, count: entry.count });
+    }
+    for (const spot of digest.hotspots ?? []) {
+      const mid = Math.round((spot.startSec + spot.endSec) / 2);
+      const exampleText = spot.examples[0]?.content;
+      items.push({
+        timeSec: mid,
+        ...(exampleText ? { content: exampleText } : {}),
+        count: spot.count
+      });
+    }
+    return items;
+  }
 });
 
 export function captureAgentBridgeFrames(

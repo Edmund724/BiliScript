@@ -33,6 +33,11 @@ import {
 import { formatDanmakuCoverageNotice } from "../shared/community-notice.js";
 import { formatCommunityDanmakuForPrompt } from "../shared/community-prompt.js";
 import {
+  isContactSheetMode,
+  parseContactSheetMode,
+  type ContactSheetMode
+} from "../shared/contact-sheet.js";
+import {
   buildVideoFrameProvenance,
   expandAndDedupeFrameTargets,
   formatVideoFrameToolProvenanceLine,
@@ -133,6 +138,7 @@ export interface ParsedHistoricalFrameArgs {
   times: number[];
   spanSeconds: number;
   detail: VideoFrameDetail;
+  sheetMode?: ContactSheetMode;
 }
 
 function readUnknownErrorMessage(error: unknown): string {
@@ -168,6 +174,7 @@ function validateHistoricalFrameArgs(record: Record<string, unknown> | null): Pa
     throw new Error("历史截帧参数必须是合法 JSON 对象");
   }
   const detail = parseVideoFrameDetail(record.detail);
+  const sheetMode = record.sheetMode !== undefined ? parseContactSheetMode(record.sheetMode) : undefined;
   if (record.times !== undefined) {
     if (!Array.isArray(record.times) || record.times.length === 0) {
       throw new Error("times 必须是非空的时间点数组");
@@ -188,14 +195,14 @@ function validateHistoricalFrameArgs(record: Record<string, unknown> | null): Pa
     ) {
       throw new Error(`spanSeconds 必须是 0 到 ${MAX_HISTORICAL_SPAN_SECONDS} 之间的有限秒数`);
     }
-    return { times, spanSeconds, detail };
+    return { times, spanSeconds, detail, ...(sheetMode ? { sheetMode } : {}) };
   }
   if (record.targetTime !== undefined) {
     const targetTime = record.targetTime;
     if (typeof targetTime !== "number" || !Number.isFinite(targetTime) || targetTime < 0) {
       throw new Error("targetTime 必须是大于或等于 0 的有限秒数");
     }
-    return { times: [targetTime], spanSeconds: 0, detail };
+    return { times: [targetTime], spanSeconds: 0, detail, ...(sheetMode ? { sheetMode } : {}) };
   }
   throw new Error("times 必须是非空的时间点数组");
 }
@@ -261,7 +268,12 @@ export const CAPTURE_HISTORICAL_VIDEO_FRAME_TOOL: ChatToolDefinition = {
           maximum: MAX_HISTORICAL_SPAN_SECONDS,
           description: "可选邻域跨度（单位：秒，范围 0 到 8，默认 0）；设为正数时额外截取前后偏移帧"
         },
-        detail: VIDEO_FRAME_DETAIL_SCHEMA_PROPERTY
+        detail: VIDEO_FRAME_DETAIL_SCHEMA_PROPERTY,
+        sheetMode: {
+          type: "string",
+          enum: ["storyboard", "slides", "peaks"],
+          description: "可选拼图模式：storyboard 均匀网格、slides 去重 PPT/板书、peaks 主次高能排版（2 大 + 4 小）。省略时返回逐帧原图。"
+        }
       },
       required: ["times"]
     }
@@ -687,7 +699,8 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
           times: parsedHistorical.times,
           spanSeconds: parsedHistorical.spanSeconds,
           maxFrames: remainingFrames,
-          ...(parsedHistorical.detail !== "low" ? { detail: parsedHistorical.detail } : {})
+          ...(parsedHistorical.detail !== "low" ? { detail: parsedHistorical.detail } : {}),
+          ...(parsedHistorical.sheetMode ? { sheetMode: parsedHistorical.sheetMode } : {})
         };
         planned = expandAndDedupeFrameTargets(requestSpec);
         historicalQuery = formatHistoricalStatusQuery(parsedHistorical.times, parsedHistorical.spanSeconds);
@@ -771,6 +784,34 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
               : `目标时间点 ${targetClock}（${formatSecondsText(targetSec)}s）`;
           return `${index + 1}. 第 ${index + 1} 张：${targetPart}，实际截图时间 ${actualClock}（${formatSecondsText(frame.currentTime)}s）`;
         });
+        const sheetFrame = frames.find((frame) => frame.contactSheet === true);
+        if (sheetFrame) {
+          const sheetTimes = Array.isArray(sheetFrame.sheetTimestamps)
+            ? sheetFrame.sheetTimestamps
+            : frames.map((frame) => frame.currentTime);
+          const sheetClocks = sheetTimes.map((t) => formatClock(t, { hours: "auto" }));
+          const sheetModeLabel = isContactSheetMode(sheetFrame.sheetMode)
+            ? sheetFrame.sheetMode
+            : parsedHistorical.sheetMode ?? "storyboard";
+          const sheetSummary = `已合成为 ${sheetModeLabel} 拼图（${sheetFrame.layoutKind ?? "grid"}），包含 ${sheetTimes.length} 个时间点：${sheetClocks.join("、")}。`;
+          return {
+            content: `${sheetSummary}\n${provenanceLine}`,
+            extraMessages: [
+              {
+                role: "user",
+                content: [
+                  `以下是 ${ctx.call.function.name} 工具生成的 ${sheetModeLabel} Contact Sheet 拼图（每格左上角标有对应时间戳）：`,
+                  `时间点依次为：${sheetClocks.join("、")}`,
+                  sheetFrame.layoutKind === "weighted(2+4)"
+                    ? "排版说明：顶部 2 大格为高权重主画面，下方为紧凑次画面。"
+                    : "排版说明：按从左到右、从上到下网格排列。",
+                  ...(lowQualityNotice ? [lowQualityNotice] : [])
+                ].join("\n"),
+                images: [sheetFrame.image]
+              }
+            ]
+          };
+        }
         return {
           content: `${summaryText}\n${provenanceLine}`,
           extraMessages: [

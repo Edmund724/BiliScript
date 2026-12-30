@@ -1,4 +1,5 @@
 import { MAX_DANMAKU_EXCERPTS, MAX_DANMAKU_HOTSPOTS } from "../shared/danmaku-digest.js";
+import { computeDanmakuSignalWeight } from "../shared/contact-sheet.js";
 import type { DanmakuDigestItem, DanmakuHotspot } from "../shared/video-dto.js";
 
 interface DensityBucket {
@@ -7,6 +8,11 @@ interface DensityBucket {
   count: number;
   textSupport: number;
   senderSupport: number;
+  signalWeightSum: number;
+}
+
+export interface DanmakuDensityOptions {
+  signalBoost?: boolean;
 }
 
 function cappedContribution(counts: Map<string, number>, key: string): number {
@@ -23,7 +29,12 @@ export interface DanmakuCoverage {
   segments: ReadonlySet<number>;
 }
 
-export function createDanmakuDensity(coverage: DanmakuCoverage, rawCount: number) {
+export function createDanmakuDensity(
+  coverage: DanmakuCoverage,
+  rawCount: number,
+  options: DanmakuDensityOptions = {}
+) {
+  const signalBoost = options.signalBoost === true;
   const { durationSec, segmentSec, segments } = coverage;
   let coveredSec = 0;
   for (const index of segments) {
@@ -43,20 +54,28 @@ export function createDanmakuDensity(coverage: DanmakuCoverage, rawCount: number
     if (!bucket) {
       texts.clear();
       senders.clear();
-      bucket = { startSec, endSec: Math.min(startSec + width, durationSec), count: 0, textSupport: 0, senderSupport: 0 };
+      bucket = {
+        startSec,
+        endSec: Math.min(startSec + width, durationSec),
+        count: 0,
+        textSupport: 0,
+        senderSupport: 0,
+        signalWeightSum: 0
+      };
       buckets.set(startSec, bucket);
     }
     total++;
     bucket.count++;
     bucket.textSupport += cappedContribution(texts, content);
     bucket.senderSupport += cappedContribution(senders, sender);
+    bucket.signalWeightSum += signalBoost ? computeDanmakuSignalWeight(content) : 1;
   }
 
   function select(featured: DanmakuDigestItem[], viewers: DanmakuDigestItem[]): DanmakuHotspot[] {
     if (total < 8 || coveredSec < width * 3) return [];
     const peaks: (DensityBucket & { score: number })[] = [];
     for (const bucket of buckets.values()) {
-      const { startSec, endSec, count, textSupport, senderSupport } = bucket;
+      const { startSec, endSec, count, textSupport, senderSupport, signalWeightSum } = bucket;
       if (count < 8) continue;
       const support = Math.min(textSupport, senderSupport);
       const expected = total * (endSec - startSec) / coveredSec;
@@ -64,13 +83,15 @@ export function createDanmakuDensity(coverage: DanmakuCoverage, rawCount: number
       const after = buckets.get(startSec + width)?.count ?? 0;
       const baseline = Math.max(expected, Math.min(before, after) * 0.75);
       if (count < baseline + 3 * Math.sqrt(baseline) || support < Math.max(5, expected * 0.75)) continue;
-      const score = (count - baseline) * support / count;
+      const signalMultiplier = signalBoost ? signalWeightSum / count : 1;
+      const score = ((count - baseline) * support / count) * signalMultiplier;
       const previous = peaks.at(-1);
       if (previous && previous.endSec === startSec) {
         previous.endSec = endSec;
         previous.count += count;
         previous.textSupport += textSupport;
         previous.senderSupport += senderSupport;
+        previous.signalWeightSum += signalWeightSum;
         previous.score = Math.max(previous.score, score);
       } else {
         peaks.push({ ...bucket, score });

@@ -9,6 +9,7 @@ import type { EvidenceProvenance, EvidenceSubtitleSource } from "@biliscript/cor
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import type { BiliOfficialSummary } from "@biliscript/core/bilibili/official-summary";
 import type { HotComment, HotCommentsStatus, VideoTagsStatus } from "@biliscript/core/shared/video-dto";
+import type { ContactSheetLayoutKind, ContactSheetMode, DanmakuPeakInputItem } from "@biliscript/core/shared/contact-sheet";
 import type {
   VideoFrameDetail,
   VideoFrameProvenance,
@@ -146,6 +147,8 @@ export type { OpenVideoInput, OpenVideoResult } from "./open-video.js";
 export type AgentBridgeCollectionsOptions = CollectionsQueryInput | Record<string, unknown>;
 export type AgentBridgeCollectionsResult = CollectionsQueryResult;
 
+export type AgentBridgeFrameMode = "single" | ContactSheetMode;
+
 export interface AgentBridgeRequestOptions {
   tabId?: number;
   bvid?: string;
@@ -156,6 +159,7 @@ export interface AgentBridgeRequestOptions {
   times?: number[];
   spanSeconds?: number;
   detail?: VideoFrameDetail;
+  mode?: AgentBridgeFrameMode;
 }
 
 export interface AgentBridgeFrame {
@@ -175,6 +179,13 @@ export interface AgentBridgeFramesResult {
   cid: string;
   frames: AgentBridgeFrame[];
   provenance?: VideoFrameProvenance;
+  contactSheet?: boolean;
+  mode?: ContactSheetMode;
+  layoutKind?: ContactSheetLayoutKind;
+  timestamps?: number[];
+  usedFallback?: boolean;
+  droppedDarkCount?: number;
+  droppedDuplicateCount?: number;
 }
 
 export interface AgentBridgeOffscreenFrameMessage {
@@ -188,6 +199,9 @@ export interface AgentBridgeOffscreenFrameMessage {
   times?: number[];
   spanSeconds?: number;
   detail?: VideoFrameDetail;
+  mode?: AgentBridgeFrameMode;
+  durationSec?: number;
+  peakItems?: DanmakuPeakInputItem[];
 }
 
 export type AgentBridgeOffscreenFrameResponse =

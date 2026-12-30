@@ -959,7 +959,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
                   times: msg.times,
                   ...(msg.spanSeconds !== undefined ? { spanSeconds: msg.spanSeconds } : {}),
                   ...(msg.maxFrames !== undefined ? { maxFrames: msg.maxFrames } : {}),
-                  ...(msg.detail !== undefined ? { detail: msg.detail } : {})
+                  ...(msg.detail !== undefined ? { detail: msg.detail } : {}),
+                  ...(msg.sheetMode === "storyboard" || msg.sheetMode === "slides" || msg.sheetMode === "peaks"
+                    ? { sheetMode: msg.sheetMode }
+                    : {})
                 }
               : msg.targetTime !== undefined
                 ? msg.detail !== undefined

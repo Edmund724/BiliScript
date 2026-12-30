@@ -2,6 +2,7 @@ import type { AiProtocol } from "./protocol-adapter.js";
 import type { L1VideoIndexCacheRecord } from "./long-video-hybrid-types.js";
 import type { SiteId } from "../shared/site.js";
 import type { TextAttachmentPart } from "../shared/text-attachments.js";
+import type { ContactSheetLayoutKind, ContactSheetMode } from "../shared/contact-sheet.js";
 import type {
   HistoricalFrameRequestSpec,
   VideoFrameDetail,
@@ -97,6 +98,11 @@ export interface CapturedVideoFrame {
   sourceResolution?: VideoFrameResolution;
   outputResolution?: VideoFrameResolution;
   qualityWarning?: VideoFrameQualityWarning;
+  contactSheet?: boolean;
+  sheetMode?: ContactSheetMode;
+  layoutKind?: ContactSheetLayoutKind;
+  sheetTimestamps?: number[];
+  sheetFallback?: boolean;
 }
 
 export interface CurrentVideoFrameRequestSpec {

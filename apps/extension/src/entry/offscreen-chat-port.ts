@@ -644,7 +644,8 @@ function buildVideoFrameRequestFields(request?: VideoFrameCaptureRequest): Recor
       times: [...request.times],
       ...(request.spanSeconds !== undefined ? { spanSeconds: request.spanSeconds } : {}),
       ...(request.maxFrames !== undefined ? { maxFrames: request.maxFrames } : {}),
-      ...(request.detail !== undefined ? { detail: request.detail } : {})
+      ...(request.detail !== undefined ? { detail: request.detail } : {}),
+      ...(request.sheetMode !== undefined ? { sheetMode: request.sheetMode } : {})
     };
   }
   if (request !== undefined && request.detail !== undefined) {

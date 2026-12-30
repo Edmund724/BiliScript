@@ -377,6 +377,13 @@ function resolveYoutubeVideo(
   };
 }
 
+function parseAgentBridgeFrameMode(value: unknown): "single" | "storyboard" | "slides" | "peaks" {
+  if (value === "single" || value === "storyboard" || value === "slides" || value === "peaks") {
+    return value;
+  }
+  throw createBridgeError('mode 必须是 "single"、"storyboard"、"slides" 或 "peaks"', "INVALID_URL");
+}
+
 function attachRequestOptions(
   target: ResolvedTarget,
   options: Record<string, unknown>
@@ -394,7 +401,8 @@ function attachRequestOptions(
     ...(options.targetTime !== undefined ? { targetTime: Number(options.targetTime) } : {}),
     ...(times !== undefined ? { times } : {}),
     ...(options.spanSeconds !== undefined ? { spanSeconds: Number(options.spanSeconds) } : {}),
-    ...(options.detail !== undefined ? { detail: parseVideoFrameDetail(options.detail) } : {})
+    ...(options.detail !== undefined ? { detail: parseVideoFrameDetail(options.detail) } : {}),
+    ...(options.mode !== undefined ? { mode: parseAgentBridgeFrameMode(options.mode) } : {})
   };
   switch (target.site) {
     case "youtube":
@@ -796,11 +804,27 @@ export function createAgentBridgeCommandRouter(
     const target = await resolveTarget(options);
     const explicitDetail = target.detail !== undefined ? parseVideoFrameDetail(target.detail) : undefined;
     const detailField = explicitDetail !== undefined ? { detail: explicitDetail } : {};
+    const sheetMode =
+      target.mode === "storyboard" || target.mode === "slides" || target.mode === "peaks"
+        ? target.mode
+        : undefined;
+    const modeField = sheetMode ? { mode: sheetMode } : {};
     const finalizeFrameResult = (result: AgentBridgeFramesResult): AgentBridgeFramesResult => {
       const normalized = buildVideoFrameProvenance(
         [
           ...(result.provenance ? [result.provenance] : []),
-          ...result.frames
+          ...result.frames,
+          ...(result.contactSheet
+            ? [
+                {
+                  contactSheet: true,
+                  ...(result.mode ? { sheetMode: result.mode } : {}),
+                  ...(result.layoutKind ? { layoutKind: result.layoutKind } : {}),
+                  ...(result.timestamps ? { timestamps: result.timestamps } : {}),
+                  ...(result.usedFallback !== undefined ? { usedFallback: result.usedFallback } : {})
+                }
+              ]
+            : [])
         ],
         explicitDetail ?? "low"
       );
@@ -810,7 +834,7 @@ export function createAgentBridgeCommandRouter(
       };
     };
     const historical = normalizeHistoricalFrameRequest(target);
-    if (!historical) {
+    if (!historical && !sheetMode) {
       if (!target.tabId) {
         throw createBridgeError(
           "目标视频未在标签页中打开；未打开视频请使用 --time <sec> 截取历史帧",
@@ -848,16 +872,33 @@ export function createAgentBridgeCommandRouter(
           throw new Error("未在浏览器标签页中找到该 YouTube 视频，请先打开视频页后重试");
         }
         const pair = toLegacyVideoStoragePair(target.ref);
+        let durationSec: number | undefined;
+        if (!historical && sheetMode) {
+          try {
+            const snapResp = await host.sendTabMessage(target.tabId, { type: "agent-bridge-snapshot" });
+            if (snapResp?.ok && typeof snapResp.snapshot?.duration === "number" && snapResp.snapshot.duration > 0) {
+              durationSec = snapResp.snapshot.duration;
+            }
+          } catch {
+          }
+        }
         const result = await requestTabResult(
           target.tabId,
           {
             type: "agent-bridge-frame",
             bvid: pair.bvid,
             cid: pair.cid,
-            targetTime: historical.targetTime,
-            times: historical.times,
-            spanSeconds: historical.spanSeconds,
-            ...detailField
+            ...(historical
+              ? {
+                  targetTime: historical.targetTime,
+                  times: historical.times,
+                  spanSeconds: historical.spanSeconds
+                }
+              : durationSec !== undefined
+                ? { durationSec }
+                : {}),
+            ...detailField,
+            ...modeField
           },
           ERR_FRAME_CAPTURE
         );
@@ -870,10 +911,14 @@ export function createAgentBridgeCommandRouter(
         let contentKind: BiliContentKind | undefined;
         let aid: string | undefined;
         let epId: string | undefined;
-        if (!cid || target.biliTarget.kind !== "ugc") {
+        let durationSec: number | undefined;
+        if (!cid || target.biliTarget.kind !== "ugc" || (!historical && sheetMode)) {
           const info = await videoService.resolveVideoInfo(target);
           frameBvid = info.bvid || frameBvid;
           cid = cid || info.cid;
+          if (typeof info.duration === "number" && info.duration > 0) {
+            durationSec = info.duration;
+          }
           if (info.contentKind === "bangumi" || info.contentKind === "cheese") {
             contentKind = info.contentKind;
             aid = info.aid || undefined;
@@ -886,17 +931,24 @@ export function createAgentBridgeCommandRouter(
           ...(contentKind !== undefined ? { contentKind } : {}),
           ...(aid !== undefined ? { aid } : {}),
           ...(epId !== undefined ? { epId } : {}),
-          targetTime: historical.targetTime,
-          times: historical.times,
-          spanSeconds: historical.spanSeconds,
-          ...detailField
+          ...(historical
+            ? {
+                targetTime: historical.targetTime,
+                times: historical.times,
+                spanSeconds: historical.spanSeconds
+              }
+            : durationSec !== undefined
+              ? { durationSec }
+              : {}),
+          ...detailField,
+          ...modeField
         };
         let contextTabId = target.tabId;
         if (!contextTabId) {
           const tabs = await host.queryTabs({ url: VIDEO_TAB_URL_PATTERNS });
           contextTabId = tabs.find((tab) => tab.id && detectSiteFromUrl(tab.url || "") === "bilibili")?.id;
         }
-        if (contextTabId) {
+        if (contextTabId && !(sheetMode === "peaks" && !historical)) {
           const result = await requestTabResult(
             contextTabId,
             { type: "agent-bridge-frame", ...input },

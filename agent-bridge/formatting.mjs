@@ -491,6 +491,7 @@ export function writeFrameFiles(
     selectedFrames: selected,
     requestedDetail: detail
   });
+  const sheetMeta = pickContactSheetMetadata(result);
   const outputDirectory = out ? path.resolve(out) : mkdtempSync(path.join(tmpdir(), "biliscript-frames-"));
   mkdirSync(outputDirectory, { recursive: true });
   const batchId = `${Date.now()}-${randomBytes(4).toString("hex")}`;
@@ -509,7 +510,24 @@ export function writeFrameFiles(
       ...(frame.qualityWarning ? { qualityWarning: frame.qualityWarning } : {})
     };
   });
-  return { ...result, frames: written, provenance };
+  return { ...result, ...sheetMeta, frames: written, provenance };
+}
+
+function pickContactSheetMetadata(result) {
+  if (!result?.contactSheet) {
+    return {};
+  }
+  return {
+    contactSheet: true,
+    ...(typeof result.mode === "string" ? { mode: result.mode } : {}),
+    ...(typeof result.layoutKind === "string" ? { layoutKind: result.layoutKind } : {}),
+    ...(Array.isArray(result.timestamps) ? { timestamps: result.timestamps } : {}),
+    ...(typeof result.usedFallback === "boolean" ? { usedFallback: result.usedFallback } : {}),
+    ...(typeof result.droppedDarkCount === "number" ? { droppedDarkCount: result.droppedDarkCount } : {}),
+    ...(typeof result.droppedDuplicateCount === "number"
+      ? { droppedDuplicateCount: result.droppedDuplicateCount }
+      : {})
+  };
 }
 
 export function extractFramePayload(
@@ -521,11 +539,13 @@ export function extractFramePayload(
     selectedFrames: selected,
     requestedDetail: detail
   });
+  const sheetMeta = pickContactSheetMetadata(result);
   const metadata = compactBridgePayload({
     ...(result?.site ? { site: result.site } : {}),
     bvid: result?.bvid,
     cid: result?.cid,
     provenance,
+    ...sheetMeta,
     frames: selected.map((frame, index) => ({
       index: index + 1,
       anchorTime: frame.anchorTime,

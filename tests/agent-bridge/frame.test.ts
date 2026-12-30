@@ -293,4 +293,65 @@ describe("Agent Bridge 视频帧编码", () => {
       })
     ).rejects.toThrow('detail 必须是 "low" 或 "high"');
   });
+
+  it("支持 storyboard / slides / peaks 拼图模式并保留单帧与参数校验", async () => {
+    const renderContactSheetMock = vi.fn(async (_frames, opts: { mode: string }) => ({
+      bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+      mime: "image/jpeg" as const,
+      width: 960,
+      height: opts.mode === "peaks" ? 416 : 384,
+      mode: opts.mode,
+      layoutKind: opts.mode === "peaks" ? "weighted(2+4)" : "grid",
+      timestamps: [10, 30, 50, 70, 90, 110],
+      cellCount: 6,
+      droppedDarkCount: 0,
+      droppedDuplicateCount: 0,
+      usedDedupeFallback: false,
+      layout: {
+        mode: opts.mode,
+        layoutKind: opts.mode === "peaks" ? "weighted(2+4)" : "grid",
+        canvasWidth: 960,
+        canvasHeight: opts.mode === "peaks" ? 416 : 384,
+        gapPx: 4,
+        patchSize: 32,
+        columns: 3,
+        rows: 2,
+        cells: []
+      },
+      quality: 0.84
+    }));
+    vi.doMock("../../apps/extension/src/live/contact-sheet-renderer.js", () => ({
+      renderContactSheet: renderContactSheetMock
+    }));
+    try {
+      const sheet = await captureAgentBridgeFrames({
+        bvid: "BV1sheet00000",
+        cid: "100",
+        mode: "peaks",
+        durationSec: 120
+      });
+      expect(sheet.contactSheet).toBe(true);
+      expect(sheet.mode).toBe("peaks");
+      expect(sheet.layoutKind).toBe("weighted(2+4)");
+      expect(sheet.usedFallback).toBe(true);
+      expect(sheet.frames).toHaveLength(1);
+      expect(sheet.frames[0]?.outputResolution).toEqual({ width: 960, height: 416 });
+      expect(sheet.provenance).toMatchObject({
+        contactSheet: true,
+        sheetMode: "peaks",
+        layoutKind: "weighted(2+4)",
+        usedFallback: true
+      });
+
+      await expect(
+        captureAgentBridgeFrames({
+          bvid: "BV1sheet00000",
+          cid: "100",
+          mode: "invalid" as "peaks"
+        })
+      ).rejects.toThrow("mode 必须是");
+    } finally {
+      vi.doUnmock("../../apps/extension/src/live/contact-sheet-renderer.js");
+    }
+  });
 });

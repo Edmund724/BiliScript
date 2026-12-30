@@ -603,6 +603,7 @@ function writeFrameFiles(result, out, { requestedTimes = void 0, spanSeconds = 0
     selectedFrames: selected,
     requestedDetail: detail
   });
+  const sheetMeta = pickContactSheetMetadata(result);
   const outputDirectory = out ? path2.resolve(out) : mkdtempSync(path2.join(tmpdir2(), "biliscript-frames-"));
   mkdirSync2(outputDirectory, { recursive: true });
   const batchId = `${Date.now()}-${randomBytes2(4).toString("hex")}`;
@@ -621,7 +622,21 @@ function writeFrameFiles(result, out, { requestedTimes = void 0, spanSeconds = 0
       ...frame.qualityWarning ? { qualityWarning: frame.qualityWarning } : {}
     };
   });
-  return { ...result, frames: written, provenance };
+  return { ...result, ...sheetMeta, frames: written, provenance };
+}
+function pickContactSheetMetadata(result) {
+  if (!result?.contactSheet) {
+    return {};
+  }
+  return {
+    contactSheet: true,
+    ...typeof result.mode === "string" ? { mode: result.mode } : {},
+    ...typeof result.layoutKind === "string" ? { layoutKind: result.layoutKind } : {},
+    ...Array.isArray(result.timestamps) ? { timestamps: result.timestamps } : {},
+    ...typeof result.usedFallback === "boolean" ? { usedFallback: result.usedFallback } : {},
+    ...typeof result.droppedDarkCount === "number" ? { droppedDarkCount: result.droppedDarkCount } : {},
+    ...typeof result.droppedDuplicateCount === "number" ? { droppedDuplicateCount: result.droppedDuplicateCount } : {}
+  };
 }
 function extractFramePayload(result, { requestedTimes = void 0, spanSeconds = 0, maxFrames = MAX_MCP_FRAMES, detail = void 0 } = {}) {
   const selected = normalizeCapturedFrames(result, { requestedTimes, spanSeconds, maxFrames });
@@ -629,11 +644,13 @@ function extractFramePayload(result, { requestedTimes = void 0, spanSeconds = 0,
     selectedFrames: selected,
     requestedDetail: detail
   });
+  const sheetMeta = pickContactSheetMetadata(result);
   const metadata = compactBridgePayload({
     ...result?.site ? { site: result.site } : {},
     bvid: result?.bvid,
     cid: result?.cid,
     provenance,
+    ...sheetMeta,
     frames: selected.map((frame, index) => ({
       index: index + 1,
       anchorTime: frame.anchorTime,
@@ -6290,7 +6307,8 @@ function isLegacyMultiPointResponse(frames, requestedTimes, spanSeconds) {
 }
 async function executeFrameRequest(executeDaemon, { target = {}, daemonOptions, requestedTimes, spanSeconds = 0, maxFrames }) {
   let result = await executeDaemon("frame", daemonOptions);
-  if (requestedTimes && requestedTimes.length > 1 && isLegacyMultiPointResponse(Array.isArray(result?.frames) ? result.frames : [], requestedTimes, spanSeconds)) {
+  const isSheetMode = daemonOptions?.mode === "storyboard" || daemonOptions?.mode === "slides" || daemonOptions?.mode === "peaks";
+  if (!isSheetMode && !result?.contactSheet && requestedTimes && requestedTimes.length > 1 && isLegacyMultiPointResponse(Array.isArray(result?.frames) ? result.frames : [], requestedTimes, spanSeconds)) {
     let firstValidated;
     try {
       firstValidated = (Array.isArray(result?.frames) ? result.frames : []).map((frame, index) => validateFrameData(frame, index));
@@ -6526,6 +6544,7 @@ function parseTargetAndRangeArgs(args, { allowRange = false } = {}) {
   }
   return options;
 }
+var VALID_FRAME_MODES =  new Set(["single", "storyboard", "slides", "peaks"]);
 function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "MCP" } = {}) {
   const target = parseTargetAndRangeArgs(args, { allowRange: false });
   if (args.times !== void 0 && args.time !== void 0) {
@@ -6539,6 +6558,13 @@ function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "
     }
     detail = args.detail;
     hasExplicitDetail = true;
+  }
+  let mode;
+  if (args.mode !== void 0) {
+    if (typeof args.mode !== "string" || !VALID_FRAME_MODES.has(args.mode)) {
+      throw new McpParamError('mode \u5FC5\u987B\u662F "single"\u3001"storyboard"\u3001"slides" \u6216 "peaks"');
+    }
+    mode = args.mode;
   }
   let spanSeconds = 0;
   if (args.spanSeconds !== void 0) {
@@ -6579,13 +6605,15 @@ function parseFrameToolArgs(args, { maxFrames = MAX_MCP_FRAMES, surfaceLabel = "
   const daemonOptions = {
     ...target,
     ...requestedTimes ? { times: requestedTimes, targetTime: requestedTimes[0], spanSeconds } : {},
-    ...hasExplicitDetail ? { detail } : {}
+    ...hasExplicitDetail ? { detail } : {},
+    ...mode !== void 0 ? { mode } : {}
   };
   return {
     target,
     requestedTimes,
     spanSeconds,
     detail,
+    ...mode !== void 0 ? { mode } : {},
     daemonOptions: nonEmptyRecord(daemonOptions)
   };
 }
@@ -6696,7 +6724,14 @@ function buildParamSchema(paramName, { surface, maxFrames, parts }) {
         type: "string",
         enum: ["low", "high"],
         default: "low",
-        description: '\u53EF\u9009\u753B\u9762\u6E05\u6670\u5EA6\u6863\u4F4D\uFF1A"low"\uFF08\u9ED8\u8BA4\uFF0C\u957F\u8FB9\u4E0A\u9650 960px\uFF0C\u7701 token\uFF09\u6216 "high"\uFF08\u957F\u8FB9\u4E0A\u9650 1920px\u3001\u9AD8\u8D28\u91CF JPEG\uFF0C\u4E0D\u653E\u5927\u4F4E\u6E05\u539F\u56FE\uFF1B\u82E5\u6E90\u89C6\u9891\u9AD8\u5EA6\u4F4E\u4E8E 720px\uFF0C\u4F1A\u5728 provenance \u4E2D\u9644\u5E26 qualityWarning: "source_below_720p"\uFF09\u3002'
+        description: '\u6E05\u6670\u5EA6\uFF1A"low"\uFF08\u9ED8\u8BA4\uFF0C960px\uFF09\u6216 "high"\uFF081920px\uFF0C\u4F4E\u6E05\u6E90\u9644 qualityWarning\uFF09\u3002'
+      };
+    case "mode":
+      return {
+        type: "string",
+        enum: ["single", "storyboard", "slides", "peaks"],
+        default: "single",
+        description: "\u6A21\u5F0F\uFF1Asingle \u539F\u56FE\uFF1Bstoryboard/slides/peaks \u8F93\u51FA 32px \u5BF9\u9F50\u62FC\u56FE\u3002"
       };
     case "source":
       return {
@@ -6911,10 +6946,10 @@ var BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_frame",
     command: "frame",
-    paramKeys: ["video", "tabId", "times", "time", "spanSeconds", "detail"],
+    paramKeys: ["video", "tabId", "times", "time", "spanSeconds", "detail", "mode"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "\u622A\u5E27\u5931\u8D25",
-    description: ({ surface, maxFrames }) => `\u622A\u53D6\u89C6\u9891\u5173\u952E\u5E27\u5E76\u8FD4\u56DE${surface === "mcp" ? "\u539F\u751F JPEG \u56FE\u7247" : "\u539F\u751F\u56FE\u7247"}\u3001\u65F6\u95F4\u6233\u5143\u6570\u636E\u4E0E\u753B\u9762\u6EAF\u6E90 provenance\uFF08detail / sourceResolution / outputResolution / \u6309\u9700 qualityWarning\uFF09\u3002\u540C\u4E00\u89C6\u9891\u7684\u591A\u4E2A\u65F6\u95F4\u70B9\u4F18\u5148\u7528 times \u4E00\u6B21\u8BF7\u6C42\uFF0C\u5355\u6B21\u6700\u591A\u8FD4\u56DE ${maxFrames} \u5E27\uFF0C\u8D85\u9650\u5206\u6279\u3002\u6309\u672C\u6B21\u8FD4\u56DE\u7684 frames[].index\uFF08\u4ECE 1 \u5F00\u59CB\uFF09\u9010\u5F20\u6838\u5BF9\u56FE\u7247\uFF0C\u4EE5 currentTime \u4E3A\u5B9E\u9645\u622A\u56FE\u65F6\u95F4\u3002\u7701\u7565 times/time \u65F6\u622A\u53D6\u5DF2\u6253\u5F00\u6807\u7B7E\u9875\u5F53\u524D\u64AD\u653E\u5E27\u3002\u9ED8\u8BA4 spanSeconds=0 \u6BCF\u70B9\u622A 1 \u5E27\uFF0Cdetail="low" \u7701 token\uFF0C\u9700\u8FA8\u8BA4\u5C0F\u5B57\u3001\u4EE3\u7801\u6216\u8868\u683C\u7EC6\u8282\u65F6\u4F20 detail="high"\u3002`,
+    description: ({ surface, maxFrames }) => `\u622A\u53D6\u89C6\u9891\u5E27\u5E76\u8FD4\u56DE${surface === "mcp" ? "JPEG" : "\u56FE\u7247"}\u4E0E provenance\u3002\u591A\u70B9\u4F18\u5148\u4F20 times\uFF08\u4E0A\u9650 ${maxFrames} \u5E27\uFF09\uFF1B\u7701\u7565 times/time \u65F6\u622A\u5F53\u524D\u5E27\u6216\u6309 mode \u81EA\u52A8\u91C7\u6837\u62FC\u56FE\u3002\u6309 frames[].index \u6838\u5BF9 currentTime\uFF1B\u5C0F\u5B57\u7EC6\u8282\u4F20 detail="high"\u3002`,
     parseArgs: (args, context) => parseFrameToolArgs(args, context),
     run: async (callTransport, parsed, { maxFrames, frameDelivery = "memory", out = void 0 }) => {
       const rawResult = await executeFrameRequest(callTransport, {

@@ -102,8 +102,14 @@ export async function executeFrameRequest(
   { target = {}, daemonOptions, requestedTimes, spanSeconds = 0, maxFrames }
 ) {
   let result = await executeDaemon("frame", daemonOptions);
+  const isSheetMode =
+    daemonOptions?.mode === "storyboard" ||
+    daemonOptions?.mode === "slides" ||
+    daemonOptions?.mode === "peaks";
   if (
-    requestedTimes
+    !isSheetMode
+    && !result?.contactSheet
+    && requestedTimes
     && requestedTimes.length > 1
     && isLegacyMultiPointResponse(Array.isArray(result?.frames) ? result.frames : [], requestedTimes, spanSeconds)
   ) {

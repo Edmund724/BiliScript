@@ -73,6 +73,18 @@ function isAgentBridgeOffscreenFrameMessage(value: unknown): value is AgentBridg
   if (value.detail !== undefined && value.detail !== "low" && value.detail !== "high") {
     return false;
   }
+  if (
+    value.mode !== undefined &&
+    value.mode !== "single" &&
+    value.mode !== "storyboard" &&
+    value.mode !== "slides" &&
+    value.mode !== "peaks"
+  ) {
+    return false;
+  }
+  if (value.durationSec !== undefined && typeof value.durationSec !== "number") {
+    return false;
+  }
   return true;
 }
 
@@ -163,7 +175,10 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
               ...(message.targetTime !== undefined ? { targetTime: message.targetTime } : {}),
               ...(message.times !== undefined ? { times: message.times } : {}),
               ...(message.spanSeconds !== undefined ? { spanSeconds: message.spanSeconds } : {}),
-              ...(message.detail !== undefined ? { detail: message.detail } : {})
+              ...(message.detail !== undefined ? { detail: message.detail } : {}),
+              ...(message.mode !== undefined ? { mode: message.mode } : {}),
+              ...(message.durationSec !== undefined ? { durationSec: message.durationSec } : {}),
+              ...(message.peakItems !== undefined ? { peakItems: message.peakItems } : {})
             })
           });
         } catch (error) {
