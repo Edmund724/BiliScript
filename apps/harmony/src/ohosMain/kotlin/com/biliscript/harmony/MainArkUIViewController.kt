@@ -19,6 +19,7 @@ fun MainArkUIViewController(
         when (mode) {
             "light", "dark" -> FormulaSample(ReaderThemeMode.fromWire(mode))
             "sample" -> OfflineReader()
+            "media" -> RichMediaReplay()
             else -> HarmonyReader(directory, bundle, segments, mode)
         }
     }
