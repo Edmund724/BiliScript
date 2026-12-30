@@ -60,23 +60,26 @@ void DispatchHostAction(int requestId, const char* actionJson) {
 }
 
 napi_value RegisterHostBridge(napi_env env, napi_callback_info info) {
-    napi_value args[4];
-    size_t count = 4;
-    std::string databaseDir, cacheDir, bundleName;
+    napi_value args[6];
+    size_t count = 6;
+    std::string databaseDir, cacheDir, bundleName, versionName;
+    int32_t versionCode = 0;
     napi_valuetype fnType;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 4 ||
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 6 ||
         !ReadStringAllowEmpty(env, args[0], databaseDir) ||
         !ReadStringAllowEmpty(env, args[1], cacheDir) ||
         !ReadStringAllowEmpty(env, args[2], bundleName) ||
-        napi_typeof(env, args[3], &fnType) != napi_ok || fnType != napi_function) {
-        napi_throw_type_error(env, nullptr, "registerHostBridge 需要数据库目录、缓存目录、包名与回调函数");
+        !ReadStringAllowEmpty(env, args[3], versionName) ||
+        napi_get_value_int32(env, args[4], &versionCode) != napi_ok ||
+        napi_typeof(env, args[5], &fnType) != napi_ok || fnType != napi_function) {
+        napi_throw_type_error(env, nullptr, "registerHostBridge 需要数据库目录、缓存目录、包名、版本名、版本码与回调函数");
         return nullptr;
     }
     napi_value name;
     napi_threadsafe_function nextFn = nullptr;
     if (napi_create_string_utf8(env, "BiliScriptHostBridge", NAPI_AUTO_LENGTH, &name) != napi_ok ||
         napi_create_threadsafe_function(
-            env, args[3], nullptr, name, 0, 1, nullptr, nullptr, nullptr, InvokeHostActionJs, &nextFn
+            env, args[5], nullptr, name, 0, 1, nullptr, nullptr, nullptr, InvokeHostActionJs, &nextFn
         ) != napi_ok) {
         napi_throw_error(env, nullptr, "无法创建宿主桥接函数");
         return nullptr;
@@ -92,6 +95,8 @@ napi_value RegisterHostBridge(napi_env env, napi_callback_info info) {
         databaseDir.c_str(),
         cacheDir.c_str(),
         bundleName.c_str(),
+        versionName.c_str(),
+        versionCode,
         reinterpret_cast<void*>(&DispatchHostAction)
     );
     napi_value undefined;

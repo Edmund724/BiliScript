@@ -85,7 +85,7 @@ function harmonyNotices() {
     other: [
       "鸿蒙双目标编译依赖（含版本管理元数据）\n" + modules,
       text(`${androidResources}/compose_latex_license.txt`),
-      skiko("鸿蒙阅读器样本"),
+      skiko("HarmonyOS"),
       ...materialSymbols()
     ]
   };
@@ -154,7 +154,7 @@ export async function buildNotices(platform, outputPath) {
   const hosts = {
     android: ["Android", androidNotices],
     ios: ["iOS", iosNotices],
-    harmony: ["鸿蒙阅读器样本", harmonyNotices],
+    harmony: ["HarmonyOS", harmonyNotices],
     extension: ["浏览器扩展", extensionNotices]
   };
   if (!Object.hasOwn(hosts, platform)) {
@@ -185,12 +185,10 @@ export async function buildNotices(platform, outputPath) {
       text("vendor/maradona/LICENSE")
     );
   }
-  if (platform !== "harmony") {
-    const font = JSON.parse(text("packages/core/src/shared/reading-font.json"));
-    media.push(
-      "MiSans · 随包提供预览图和许可协议，字体按需下载。\n可在字体设置中查看随包协议。\n" + font.licenseUrl
-    );
-  }
+  const font = JSON.parse(text("packages/core/src/shared/reading-font.json"));
+  media.push(
+    "MiSans · 随包提供预览图和许可协议，字体按需下载。\n可在字体设置或安装包内查看 MiSans-LICENSE.pdf。\n" + font.licenseUrl
+  );
   if (platform === "extension") {
     const mermaid = mermaidPackages.map((name) => packageInfo("packages/reader", name, "MIT"));
     mit.push("Mermaid\n" + mermaid.map((item) => item.label).join("\n") + `\n${mermaid[0].url}\n` +

@@ -16,7 +16,7 @@ export const BILISCRIPT_ABOUT_URLS = {
   firefoxAmo: "https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/"
 } as const;
 
-export type AboutPlatform = "extension" | "android" | "ios";
+export type AboutPlatform = "extension" | "android" | "ios" | "harmony";
 
 export type AboutLinkId = "website" | "github" | "releases" | "videoComments" | "issues" | "email" | "privacy" | "cnb";
 
@@ -242,14 +242,24 @@ const IOS_DISCLAIMERS: readonly AboutDisclaimerItem[] = Object.freeze([
   ...MOBILE_NOTICES
 ]);
 
+const HARMONY_DISCLAIMERS: readonly AboutDisclaimerItem[] = Object.freeze([
+  {
+    title: "本地数据",
+    body: "模型、语音与登录凭据存入系统 AssetStoreKit 加密存储，书架、阅读标记与对话记录保存在本机 ArkData 数据库中；本项目无后端服务器且不提供云端同步服务。请妥善保管您的设备及导出的备份文件。"
+  },
+  ...MOBILE_NOTICES
+]);
+
 const TAGLINES: Readonly<Record<AboutPlatform, string>> = {
   android: "Android 原生视频伴读工作台",
   ios: "iOS 视频伴读工作台（实验版）",
+  harmony: "HarmonyOS 视频伴读工作台",
   extension: "B 站与 YouTube 视频伴读扩展 · 源码公开"
 };
 
 export function getAboutDisclaimers(platform: AboutPlatform): readonly AboutDisclaimerItem[] {
   if (platform === "ios") return IOS_DISCLAIMERS;
+  if (platform === "harmony") return HARMONY_DISCLAIMERS;
   return platform === "android" ? ANDROID_DISCLAIMERS : EXTENSION_DISCLAIMERS;
 }
 
@@ -260,7 +270,7 @@ export function getAboutPayload(platform: AboutPlatform): AboutPayload {
     licenseName: BILISCRIPT_LICENSE_NAME,
     licenseUrl: BILISCRIPT_ABOUT_URLS.license,
     licenseText: BILISCRIPT_LICENSE_TEXT,
-    links: platform === "android" ? [
+    links: platform === "android" || platform === "harmony" ? [
       { id: "cnb", label: "下载安装包（中国大陆）", subtitle: "CNB Releases", url: BILISCRIPT_ABOUT_URLS.cnb },
       ...ABOUT_EXTERNAL_LINKS
     ] : platform === "ios" ? [

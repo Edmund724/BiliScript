@@ -5,17 +5,14 @@ import { prepareSettingsAssets } from "../../packages/mobile-core/scripts/prepar
 const raw = resolve(import.meta.dirname, "arkui/entry/src/main/resources/rawfile");
 const packages = resolve(import.meta.dirname, "../../packages");
 await prepareSettingsAssets("harmony", raw);
-await copyFile(resolve(packages, "core/src/shared/reading-font.json"), resolve(raw, "reading-font.json"));
-for (const name of ["sample-15.webp", "sample-20.webp"]) {
-  await copyFile(resolve(packages, "reader/assets/reading-font", name), resolve(raw, name));
-}
+await copyFile(resolve(import.meta.dirname, "../../assets/store/logo-300.png"), resolve(raw, "logo.png"));
 
 const anchors = new Set([
   "ai.addProvider", "ai.costGuard", "asr.addProvider", "asr.defaultProvider", "asr.language",
   "tts.platform", "tts.voice", "tts.rate", "tts.volume", "tts.preview", "tts.addProvider",
   "appearance.theme", "appearance.palette", "appearance.fontSizeScale", "appearance.readingFont",
   "overview.videoOpenMode", "subtitle.exportFormat", "subtitle.exportIncludeDate", "subtitle.includeTimestamp",
-  "backup.share", "backup.saveLocal", "transfer.receive"
+  "backup.share", "backup.saveLocal", "transfer.receive", "about.copyVersion", "about.license"
 ]);
 const source = JSON.parse(await readFile(resolve(packages, "core/src/settings/search-index.json"), "utf8"));
 const items = source.items.filter(item => anchors.has(item.id)).map(({ platforms, ...item }) => {

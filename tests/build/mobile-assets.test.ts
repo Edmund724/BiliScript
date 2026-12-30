@@ -33,23 +33,36 @@ it("Android 保留按设备筛选的完整索引，iOS 只输出可导航的设�
   expect(readFileSync(join(ios, "third-party-notices.txt"), "utf8")).toContain("QuickJS");
 });
 
-it("鸿蒙样本收录原生公式与随包字体许可，不暴露设置、字体下载或其他端的依赖声明", async () => {
+it("鸿蒙打包正式关于页、阅读字体协议、图标与实际解析依赖声明", async () => {
   const out = destination();
   const modules = "sample:shared-ohosarm64:1\nsample:shared-ohosx64:1";
   vi.stubEnv("BILISCRIPT_HARMONY_MODULES", modules);
   onTestFinished(() => { vi.unstubAllEnvs(); });
   await prepareSettingsAssets("harmony", out);
 
-  expect(readdirSync(out).sort()).toEqual(["about.json", "settings-search-index.json", "third-party-notices.txt"]);
+  expect(readdirSync(out).sort()).toEqual([
+    "MiSans-LICENSE.pdf",
+    "about.json",
+    "reading-font.json",
+    "sample-15.webp",
+    "sample-20.webp",
+    "settings-search-index.json",
+    "third-party-notices.txt"
+  ]);
   expect(JSON.parse(readFileSync(join(out, "settings-search-index.json"), "utf8"))).toEqual({ version: 1, items: [] });
+  expect(readFileSync(join(out, "MiSans-LICENSE.pdf")))
+    .toEqual(readFileSync("packages/reader/assets/reading-font/MiSans-LICENSE.pdf"));
+  expect(JSON.parse(readFileSync(join(out, "about.json"), "utf8"))).toEqual(getAboutPayload("harmony"));
   const about = JSON.parse(readFileSync(join(out, "about.json"), "utf8"));
-  expect(about.links).toEqual([expect.objectContaining({ id: "github" })]);
   expect(about.licenseText).toBe(readFileSync("LICENSE", "utf8").trim().replaceAll("\r\n", "\n"));
   const notices = readFileSync(join(out, "third-party-notices.txt"), "utf8");
   expect(notices).toContain(modules);
+  expect(notices).toContain("@lobehub/icons-static-svg");
+  expect(notices).toContain("simple-icons");
   expect(notices).toContain("Google Material Symbols");
   expect(notices).toContain("Compose LaTeX");
   expect(notices).toContain("KaTeX font files");
+  expect(notices).toContain("MiSans");
   expect(notices).toContain("Maradona");
-  expect(notices).not.toMatch(/QuickJS|MiSans|@mermaid-js|AndroidSVG|CameraX/);
+  expect(notices).not.toMatch(/QuickJS|@mermaid-js|AndroidSVG|CameraX/);
 });

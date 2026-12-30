@@ -16,7 +16,9 @@ internal typealias NativeHostDispatch = CPointer<CFunction<(Int, CPointer<ByteVa
 internal data class HarmonyHostPaths(
     val databaseDir: String,
     val cacheDir: String,
-    val bundleName: String
+    val bundleName: String,
+    val versionName: String,
+    val versionCode: Int
 )
 
 internal data class HarmonySharedPayload(
@@ -46,8 +48,15 @@ internal object HarmonyHostBridge {
     private val _appForeground = MutableStateFlow(true)
     val appForeground: StateFlow<Boolean> = _appForeground.asStateFlow()
 
-    fun init(databaseDir: String, cacheDir: String, bundleName: String, dispatch: NativeHostDispatch?) {
-        _paths.value = HarmonyHostPaths(databaseDir, cacheDir, bundleName)
+    fun init(
+        databaseDir: String,
+        cacheDir: String,
+        bundleName: String,
+        versionName: String,
+        versionCode: Int,
+        dispatch: NativeHostDispatch?
+    ) {
+        _paths.value = HarmonyHostPaths(databaseDir, cacheDir, bundleName, versionName, versionCode)
         dispatcher = dispatch
         runCatching { HarmonyExportTempFiles(cacheDir).cleanupAll() }
     }
@@ -191,12 +200,16 @@ fun harmonyInitHost(
     databaseDir: String,
     cacheDir: String,
     bundleName: String,
+    versionName: String,
+    versionCode: Int,
     dispatch: COpaquePointer?
 ) {
     HarmonyHostBridge.init(
         databaseDir = databaseDir,
         cacheDir = cacheDir,
         bundleName = bundleName,
+        versionName = versionName,
+        versionCode = versionCode,
         dispatch = dispatch?.reinterpret()
     )
 }

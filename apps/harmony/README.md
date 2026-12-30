@@ -232,22 +232,22 @@ $hap = 'apps/harmony/arkui/entry/build/default/outputs/default/entry-default-uns
 hdc tconn $target
 hdc -t $target shell param get const.ohos.apiversion
 hdc -t $target install -r $hap
-hdc -t $target shell aa start -b com.biliscript.sample -a EntryAbility --pi rounds 2
+hdc -t $target shell aa start -b com.biliscript.app -a EntryAbility --pi rounds 2
 ```
 
-每次冷启动后用 `hdc -t $target shell pidof com.biliscript.sample` 获取新进程号，看到 `JSVM end` 或 `JSVM failed` 后用 `hdc -t $target shell hilog -x -P <进程号> -T BiliScript` 单独导出该次日志，传给 `verify-replay.mjs` 的包为 `$hap`。确认实例由本轮独占后，使用 `& $emulator -stop BiliScript_API26 -instancePath $instances` 关机。
+每次冷启动后用 `hdc -t $target shell pidof com.biliscript.app` 获取新进程号，看到 `JSVM end` 或 `JSVM failed` 后用 `hdc -t $target shell hilog -x -P <进程号> -T BiliScript` 单独导出该次日志，传给 `verify-replay.mjs` 的包为 `$hap`。确认实例由本轮独占后，使用 `& $emulator -stop BiliScript_API26 -instancePath $instances` 关机。
 
 ## 云端验收
 
-在开发者中心为[样本包名](arkui/AppScope/app.json5) `com.biliscript.sample` 创建 HarmonyOS APP ID，并为该应用申请调试 Profile。包名须遵守[华为包名规范](https://developer.huawei.com/consumer/cn/doc/App/agc-help-create-app-0000002247955506/)，全局唯一性以后台校验为准。
+在开发者中心为[正式包名](arkui/AppScope/app.json5) `com.biliscript.app` 创建 HarmonyOS APP ID，并为该应用申请调试 Profile。包名须遵守[华为包名规范](https://developer.huawei.com/consumer/cn/doc/App/agc-help-create-app-0000002247955506/)，全局唯一性以后台校验为准。
 
 1. 通过[云调试](https://developer.huawei.com/consumer/cn/doc/app/agc-help-clouddebug-debugapp-0000002289629821/)使用远程真机时，准备同一源码的独立签名调试包，记录设备来源、型号和系统版本。只上传签名后的安装包，证书私钥、Profile 配置和密码留在本地。也可通过已授权的 HDC 连接安装到云端设备。先核对目标，再执行命令。
 2. 冷启动时传 `--pi rounds 2` 跑两轮。每轮在一个 JSVM 中建立独立的视频与普通对话环境，验证 Promise、计时器、二进制往返和系统分词。[流式样本](../../tests/fixtures/mobile-replay/stream.json)在四字节字符中间切块。首个完整事件后取消，等 HTTP 收到取消才返回下一块。核对迟到块无输出、重试只完成一次、销毁后回调被丢弃。第二轮只改变视频重试的一条应答，普通对话保持原样。
-3. 在同一设备预热后，使用[云调试的 Shell 脚本](https://developer.huawei.com/consumer/cn/agconnect/cloud-adjust/)或本地 HDC 对样本冷启动 10 轮，再改为 50 轮。每次单独导出含 `BiliScript` 的 UTF-8 HiLog 文本。网页 Shell 只支持部分命令，无法执行时保留默认两轮结果并注明缺测项。
+3. 在同一设备预热后，使用[云调试的 Shell 脚本](https://developer.huawei.com/consumer/cn/agconnect/cloud-adjust/)或本地 HDC 对应用冷启动 10 轮，再改为 50 轮。每次单独导出含 `BiliScript` 的 UTF-8 HiLog 文本。网页 Shell 只支持部分命令，无法执行时保留默认两轮结果并注明缺测项。
 
 ```sh
-hdc shell aa force-stop com.biliscript.sample
-hdc shell aa start -b com.biliscript.sample -a EntryAbility --pi rounds 10
+hdc shell aa force-stop com.biliscript.app
+hdc shell aa start -b com.biliscript.app -a EntryAbility --pi rounds 10
 ```
 
 4. 在本机用实际安装的包核对最近一次启动的日志。校验器比对脚本指纹、轮次、会话标识、字幕数量、变更应答和资源计数，输出安装包哈希、API、ABI、每轮耗时和 RSS。对照预热后的趋势，进程 RSS 包含界面和系统缓存。保存脱敏结果，单独记录界面截图。

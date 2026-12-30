@@ -12,7 +12,7 @@ internal class ServiceAsset(slot: String, hashed: Boolean = false) {
     private val alias = if (hashed) {
         "bs.asset.${slot.encodeToByteArray().sha256Hex().take(32)}"
     } else {
-        "com.biliscript.sample.http.$slot"
+        "com.biliscript.app.http.$slot"
     }
 
     fun save(endpoint: String, secret: String): String = write(endpoint, secret, Uuid.random().toString())

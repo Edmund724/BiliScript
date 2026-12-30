@@ -57,20 +57,7 @@ async function aboutPayload(platform) {
     platform: "node", format: "esm", bundle: true, write: false
   });
   const about = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
-  if (platform === "ios") return about.getAboutPayload("ios");
-  return {
-    appName: "BiliScript",
-    tagline: "鸿蒙双语阅读样本",
-    licenseName: about.BILISCRIPT_LICENSE_NAME,
-    licenseUrl: about.BILISCRIPT_ABOUT_URLS.license,
-    licenseText: about.BILISCRIPT_LICENSE_TEXT,
-    links: about.ABOUT_EXTERNAL_LINKS.filter(item => item.id === "github"),
-    attributions: about.ABOUT_ATTRIBUTIONS.filter(item => item.name === "Bilibili-Obsidian-Clipper"),
-    disclaimers: [{
-      title: "样本数据",
-      body: "双语字幕和公式可离线阅读。网络测试只连接本机测试端点，使用系统安全存储中的临时凭据，不访问外站或正式书架。"
-    }]
-  };
+  return about.getAboutPayload(platform);
 }
 
 export async function prepareSettingsAssets(platform, out) {
@@ -81,8 +68,8 @@ export async function prepareSettingsAssets(platform, out) {
     await copyReadingFont(resolve(out, "reading-font"));
     return;
   }
+  await copyReadingFont(out);
   if (platform === "ios") {
-    await copyReadingFont(out);
     const resources = resolve(root, "apps/android/native/app/src/main/resources/META-INF");
     for (const name of ["provider_icons_license.txt", "compose_latex_license.txt"]) {
       await copyFile(resolve(resources, name), resolve(out, name));

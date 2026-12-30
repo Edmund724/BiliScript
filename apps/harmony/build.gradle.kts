@@ -109,8 +109,10 @@ val prepareAssets = tasks.register<Exec>("prepareAssets") {
     inputs.property("modules", modules)
     inputs.files(
         "prepare-assets.mjs", "../../packages/mobile-core/scripts/prepare-assets.mjs",
+        "../../packages/reader/assets/reading-font/MiSans-LICENSE.pdf",
         "../../packages/reader/assets/reading-font/sample-15.webp",
         "../../packages/reader/assets/reading-font/sample-20.webp",
+        "../../assets/store/logo-300.png",
         "../../scripts/build-notices.mjs", "../../packages/core/package.json",
         "../../vendor/maradona/LICENSE", "../../vendor/maradona/NOTICE",
         "../../vendor/material-symbols.LICENSE.txt", "../../pnpm-lock.yaml",
@@ -120,8 +122,8 @@ val prepareAssets = tasks.register<Exec>("prepareAssets") {
     inputs.dir("../../packages/core/src")
     inputs.dir("../../vendor/notices")
     val raw = "arkui/entry/src/main/resources/rawfile"
-    outputs.files("$raw/about.json", "$raw/settings-search-index.json", "$raw/third-party-notices.txt")
-    outputs.files("$raw/reading-font.json", "$raw/sample-15.webp", "$raw/sample-20.webp")
+    outputs.files("$raw/about.json", "$raw/settings-search-index.json", "$raw/third-party-notices.txt", "$raw/logo.png")
+    outputs.files("$raw/reading-font.json", "$raw/MiSans-LICENSE.pdf", "$raw/sample-15.webp", "$raw/sample-20.webp")
     doFirst { environment("BILISCRIPT_HARMONY_MODULES", modules.get()) }
     commandLine("node", "prepare-assets.mjs")
 }

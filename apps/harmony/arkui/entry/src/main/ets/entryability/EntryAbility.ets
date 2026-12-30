@@ -1,4 +1,4 @@
-import { ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit'
+import { bundleManager, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
@@ -26,10 +26,13 @@ export default class EntryAbility extends UIAbility {
     }
     this.bridgeRegistered = true
     const ctx = this.context
+    const bundleInfo = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT)
     nativeApi.registerHostBridge(
       ctx.databaseDir,
       ctx.cacheDir,
       ctx.applicationInfo.name,
+      bundleInfo.versionName,
+      bundleInfo.versionCode,
       (requestId: number, actionJson: string) => {
         void handleHostAction(ctx, actionJson).then((resultJson: string) => {
           nativeApi.completeHostAction(requestId, resultJson)

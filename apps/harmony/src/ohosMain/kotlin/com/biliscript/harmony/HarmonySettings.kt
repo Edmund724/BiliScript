@@ -2,16 +2,23 @@
 
 package com.biliscript.harmony
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.internal.OhosAssetReader
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -21,8 +28,12 @@ import com.biliscript.mobile.core.isValidHttpsBaseUrl
 import com.biliscript.mobile.settings.*
 import com.biliscript.mobile.theme.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import org.jetbrains.skia.Image as SkiaImage
 
 private val defaultExportFormats = listOf(
     BiliSegmentOption("srt", "SRT"),
@@ -204,13 +215,16 @@ internal fun HarmonySettingsDialog(
             modifier = Modifier.fillMaxSize(),
             color = BiliScriptTheme.colors.canvas
         ) {
+            val hostPaths by HarmonyHostBridge.paths.collectAsState()
+            val appVersionName = hostPaths?.versionName.orEmpty()
+            val appVersionCode = hostPaths?.versionCode ?: 0
             val providerItems = remember(snapshot) { snapshot.providerItems }
             val asrProviderItems = remember(asrSnapshot) { asrSnapshot.providerItems }
-            val statuses = remember(providerItems, asrProviderItems) {
+            val statuses = remember(providerItems, asrProviderItems, appVersionName) {
                 deriveSettingsSectionStatuses(
                     aiProviders = providerItems,
                     asrProviders = asrProviderItems,
-                    versionName = "Harmony",
+                    versionName = appVersionName,
                     enabled = { it.chatAvailable || (it.type != null && it.enabled && (!it.requiresKey || it.hasSavedKey)) }
                 )
             }
@@ -284,7 +298,8 @@ internal fun HarmonySettingsDialog(
                     SettingsSection.SUBTITLE to "SRT / VTT / TXT · 日期与时间戳",
                     SettingsSection.OVERVIEW_CHAT to "系统分享打开方式 · 参考评论",
                     SettingsSection.APPEARANCE to "主题 · 阅读字体 · 朗读",
-                    SettingsSection.STORAGE to "分享或保存脱敏配置"
+                    SettingsSection.STORAGE to "分享或保存脱敏配置",
+                    SettingsSection.ABOUT to "版本 · 许可与第三方声明"
                 )
             ) {
                 put(SettingsSection.AI_PROVIDERS) {
@@ -421,9 +436,106 @@ internal fun HarmonySettingsDialog(
                         }
                     }
                 }
+                put(SettingsSection.ABOUT) {
+                    HarmonyAboutPanel(versionName = appVersionName, versionCode = appVersionCode)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun HarmonyAboutPanel(versionName: String, versionCode: Int) {
+    val scope = rememberCoroutineScope()
+    val about = remember {
+        runCatching {
+            Json { ignoreUnknownKeys = true }.decodeFromString<AboutInfoModel>(
+                OhosAssetReader.read("about.json").decodeToString()
+            )
+        }.getOrElse { AboutInfoModel(tagline = "HarmonyOS 视频伴读工作台") }
+    }
+    val logo = remember {
+        runCatching { SkiaImage.makeFromEncoded(OhosAssetReader.read("logo.png")).toComposeImageBitmap() }.getOrNull()
+    }
+    var linkError by remember { mutableStateOf<String?>(null) }
+    var showNotices by remember { mutableStateOf(false) }
+    val versionLabel = when {
+        versionName.isBlank() -> "未知"
+        versionCode > 0 -> "$versionName ($versionCode)"
+        else -> versionName
+    }
+    AboutSettings(
+        appName = about.appName,
+        tagline = about.tagline.orEmpty(),
+        versionName = versionLabel,
+        info = remember(about) { about.details() },
+        onCopyVersion = {
+            scope.launch {
+                val res = HarmonyHostBridge.copyText("${about.appName} v$versionLabel · HarmonyOS")
+                if (!res.ok) linkError = "无法复制版本信息，请稍后重试。"
+            }
+            true
+        },
+        onOpenUrl = { url ->
+            scope.launch {
+                val res = HarmonyHostBridge.openUrl(url)
+                linkError = if (res.ok) null else res.error ?: "无法打开此链接，请检查系统浏览器。"
+            }
+        },
+        appIcon = {
+            if (logo != null) {
+                Image(
+                    bitmap = logo,
+                    contentDescription = null,
+                    modifier = Modifier.size(64.dp).background(Color.White, MaterialTheme.shapes.large).padding(2.dp)
+                )
+            }
+        },
+        linkError = linkError,
+        onReadThirdPartyNotices = { showNotices = true }
+    )
+    if (showNotices) {
+        HarmonyThirdPartyNoticesDialog { showNotices = false }
+    }
+}
+
+@Composable
+private fun HarmonyThirdPartyNoticesDialog(onDismiss: () -> Unit) {
+    var sections by remember { mutableStateOf(listOf("正在读取第三方声明…")) }
+    LaunchedEffect(Unit) {
+        sections = withContext(Dispatchers.Default) {
+            runCatching {
+                OhosAssetReader.read("third-party-notices.txt").decodeToString()
+                    .lineSequence().chunked(20).map { it.joinToString("\n") }.toList()
+                    .ifEmpty { listOf("第三方声明内容为空，请重新安装完整版本。") }
+            }.getOrElse {
+                listOf("无法读取随安装包提供的第三方声明，请重新安装完整版本。")
+            }
+        }
+    }
+    val colors = BiliScriptTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = colors.dialogShape,
+        containerColor = colors.elevated,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        title = { Text("第三方声明", style = BiliScriptTheme.typography.dialogTitle) },
+        text = {
+            BiliLazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).testTag("settings_text_preview"),
+                compact = true,
+                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
+            ) {
+                items(sections) {
+                    SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        },
+        confirmButton = {
+            BiliSecondaryButton("关闭", onDismiss, Modifier.testTag("settings_text_close"))
+        }
+    )
 }
 
 @Composable

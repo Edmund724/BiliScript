@@ -1,5 +1,9 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.biliscript.harmony
 
+import androidx.compose.ui.res.internal.OhosAssetReader
+import com.biliscript.mobile.settings.AboutInfoModel
 import com.biliscript.mobile.settings.TransferStep
 import com.biliscript.mobile.settings.searchSettingsEntries
 import com.biliscript.mobile.theme.ReaderPalette
@@ -22,9 +26,24 @@ private suspend fun checkSearchAndFont() {
         check(searchSettingsEntries(entries, "API Key").any { it.entry.item.id == "transfer.receive" })
         check(searchSettingsEntries(entries, "MiSans").any { it.entry.item.id == "appearance.readingFont" })
         check(searchSettingsEntries(entries, "朗读").any { it.entry.item.id == "tts.platform" })
+        check(searchSettingsEntries(entries, "许可").any { it.entry.item.id == "about.license" })
+        check(searchSettingsEntries(entries, "版本").any { it.entry.item.id == "about.copyVersion" })
         val limited = harmonySettingsSearch(recognition = false, worker = false)
         check(limited.none { it.item.id.startsWith("tts.") })
         check(limited.none { it.item.id.startsWith("asr.") || it.item.id.startsWith("backup.") || it.item.id == "transfer.receive" })
+        check(limited.any { it.item.id == "about.license" } && limited.any { it.item.id == "about.copyVersion" })
+        val about = Json { ignoreUnknownKeys = true }.decodeFromString<AboutInfoModel>(
+            OhosAssetReader.read("about.json").decodeToString()
+        )
+        check(about.licenseText.contains("MITNC-1.0") && about.tagline.orEmpty().contains("HarmonyOS"))
+        val notices = OhosAssetReader.read("third-party-notices.txt").decodeToString()
+        for (required in listOf("@lobehub/icons-static-svg", "simple-icons", "Google Material Symbols", "KaTeX font files", "MiSans", "Compose LaTeX", "Maradona")) {
+            check(required in notices) { "缺少第三方声明: $required" }
+        }
+        check(OhosAssetReader.read("MiSans-LICENSE.pdf").isNotEmpty())
+        check(OhosAssetReader.read("logo.png").isNotEmpty())
+        val paths = checkNotNull(HarmonyHostBridge.paths.value)
+        check(paths.versionName.isNotBlank() && paths.versionCode > 0)
         harmonyFontSource()
     }
     val header = "bytes ${manifest.range}/${manifest.archiveBytes}"

@@ -7,11 +7,11 @@
 普通启动进入伴读首页。公式入口通过启动参数选择明暗配色。先按[设备验收说明](README.md#云端验收)核对目标、API、ABI 与签名，指定已授权的 `$target`。每次停止后确认旧进程已退出，再启动同一个包。
 
 ```powershell
-hdc -t $target shell aa force-stop com.biliscript.sample
-hdc -t $target shell aa start -b com.biliscript.sample -a EntryAbility --ps formula light
+hdc -t $target shell aa force-stop com.biliscript.app
+hdc -t $target shell aa start -b com.biliscript.app -a EntryAbility --ps formula light
 # 完成浅色检查并保存截图后再执行下两行
-hdc -t $target shell aa force-stop com.biliscript.sample
-hdc -t $target shell aa start -b com.biliscript.sample -a EntryAbility --ps formula dark
+hdc -t $target shell aa force-stop com.biliscript.app
+hdc -t $target shell aa start -b com.biliscript.app -a EntryAbility --ps formula dark
 ```
 
 两次都在[等比数列样本](src/ohosMain/kotlin/com/biliscript/harmony/FormulaSample.kt)检查下列内容。每次停止前保存一张截图，分别记录模拟器与远程真机的设备、系统、ABI、HAP 哈希和结果。

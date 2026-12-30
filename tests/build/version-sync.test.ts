@@ -17,9 +17,11 @@ function createTempWorkspace({
   androidPkgVersion = "0.0.0",
   includeAndroid = true,
   includeIos = true,
+  includeHarmony = true,
   gradleBody,
   iosXcconfigBody,
-  iosPbxprojBody
+  iosPbxprojBody,
+  harmonyAppJson5Body
 }: {
   rootVersion?: string;
   manifestVersion?: string;
@@ -27,9 +29,11 @@ function createTempWorkspace({
   androidPkgVersion?: string;
   includeAndroid?: boolean;
   includeIos?: boolean;
+  includeHarmony?: boolean;
   gradleBody?: string;
   iosXcconfigBody?: string;
   iosPbxprojBody?: string;
+  harmonyAppJson5Body?: string;
 } = {}): string {
   const dir = fs.mkdtempSync(path.resolve(os.tmpdir(), "biliscript-version-sync-"));
   tempDirs.push(dir);
@@ -94,6 +98,25 @@ function createTempWorkspace({
     );
   }
 
+  if (includeHarmony) {
+    const parsed = parseStrictSemver(rootVersion);
+    const buildNumber = parsed ? deriveAndroidVersionCode(parsed.normalized) : 1;
+    fs.mkdirSync(path.resolve(dir, "apps", "harmony", "arkui", "AppScope"), { recursive: true });
+    fs.writeFileSync(
+      path.resolve(dir, "apps", "harmony", "arkui", "AppScope", "app.json5"),
+      harmonyAppJson5Body ??
+        JSON.stringify({
+          app: {
+            bundleName: "com.biliscript.example",
+            vendor: "BiliScript",
+            versionCode: buildNumber,
+            versionName: rootVersion
+          }
+        }),
+      "utf8"
+    );
+  }
+
   return dir;
 }
 
@@ -104,13 +127,14 @@ afterEach(() => {
   }
 });
 
-describe("五源单源版本一致性守卫", () => {
-  it("当前仓库五源版本校验通过并确定性派生移动端构建号", () => {
+describe("六源单源版本一致性守卫", () => {
+  it("当前仓库六源版本校验通过并确定性派生移动端构建号", () => {
     const result = checkVersionSync();
     expect(result.ok).toBe(true);
-    expect(result.checkedSources).toBe(5);
+    expect(result.checkedSources).toBe(6);
     expect(result.androidChecked).toBe(true);
     expect(result.iosChecked).toBe(true);
+    expect(result.harmonyChecked).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(result.expectedVersionCode).toBe(deriveAndroidVersionCode(result.version!));
@@ -203,19 +227,69 @@ describe("五源单源版本一致性守卫", () => {
     expect(pbxHardcoded.errors.join("\n")).toContain("project.pbxproj");
   });
 
+  it("Harmony AppScope/app.json5 版本名漂移、版本码漂移或非整数时阻断", () => {
+    const nameDrift = checkVersionSync({
+      rootDir: createTempWorkspace({
+        rootVersion: "2.9.1",
+        manifestVersion: "2.9.1",
+        coreVersion: "2.9.1",
+        harmonyAppJson5Body: JSON.stringify({
+          app: { bundleName: "com.biliscript.example", versionName: "2.9.0", versionCode: 2009001 }
+        })
+      })
+    });
+    expect(nameDrift.ok).toBe(false);
+    expect(nameDrift.errors.join("\n")).toContain("app.versionName");
+
+    const codeDrift = checkVersionSync({
+      rootDir: createTempWorkspace({
+        rootVersion: "2.9.1",
+        manifestVersion: "2.9.1",
+        coreVersion: "2.9.1",
+        harmonyAppJson5Body: JSON.stringify({
+          app: { bundleName: "com.biliscript.example", versionName: "2.9.1", versionCode: 1 }
+        })
+      })
+    });
+    expect(codeDrift.ok).toBe(false);
+    expect(codeDrift.errors.join("\n")).toContain("app.versionCode");
+
+    const stringCode = checkVersionSync({
+      rootDir: createTempWorkspace({
+        rootVersion: "2.9.1",
+        manifestVersion: "2.9.1",
+        coreVersion: "2.9.1",
+        harmonyAppJson5Body: JSON.stringify({
+          app: { bundleName: "com.biliscript.example", versionName: "2.9.1", versionCode: "2009001" }
+        })
+      })
+    });
+    expect(stringCode.ok).toBe(false);
+    expect(stringCode.errors.join("\n")).toContain("non-integer app.versionCode");
+  });
+
   it("AMO 源码包缺少移动端宿主源码（含 pnpm install 产生的空壳 node_modules）时，仅显式 allowMissingAndroid 允许退化为三源校验", () => {
-    const amoDir = createTempWorkspace({ includeAndroid: false, includeIos: false });
+    const amoDir = createTempWorkspace({ includeAndroid: false, includeIos: false, includeHarmony: false });
     fs.mkdirSync(path.resolve(amoDir, "apps", "android", "node_modules"), { recursive: true });
+    fs.mkdirSync(path.resolve(amoDir, "apps", "harmony", "node_modules"), { recursive: true });
 
     const strictRes = checkVersionSync({ rootDir: amoDir, allowMissingAndroid: false });
     expect(strictRes.ok).toBe(false);
     expect(strictRes.errors.join("\n")).toContain("Missing Android host project");
     expect(strictRes.errors.join("\n")).toContain("Missing iOS host project");
+    expect(strictRes.errors.join("\n")).toContain("Missing Harmony host project");
 
     const amoRes = checkVersionSync({ rootDir: amoDir, allowMissingAndroid: true });
     expect(amoRes.ok).toBe(true);
     expect(amoRes.checkedSources).toBe(3);
     expect(amoRes.androidChecked).toBe(false);
     expect(amoRes.iosChecked).toBe(false);
+    expect(amoRes.harmonyChecked).toBe(false);
+
+    const noHarmonyDir = createTempWorkspace({ includeAndroid: true, includeIos: true, includeHarmony: false });
+    const allowNoHarmony = checkVersionSync({ rootDir: noHarmonyDir, allowMissingHarmony: true });
+    expect(allowNoHarmony.ok).toBe(true);
+    expect(allowNoHarmony.checkedSources).toBe(5);
+    expect(allowNoHarmony.harmonyChecked).toBe(false);
   });
 });

@@ -1,9 +1,9 @@
 {
   "app": {
-    "bundleName": "com.biliscript.sample",
+    "bundleName": "com.biliscript.app",
     "vendor": "BiliScript",
-    "versionCode": 1,
-    "versionName": "0.1.0",
+    "versionCode": 3002000,
+    "versionName": "3.2.0",
     "icon": "$media:biliscript",
     "label": "$string:app_name",
     "configuration": "$profile:configuration"

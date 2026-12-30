@@ -22,7 +22,7 @@ internal fun harmonySettingsSearch(recognition: Boolean, worker: Boolean): List<
             SettingsSection.SUBTITLE_RECOGNITION -> recognition
             SettingsSection.TRANSFER, SettingsSection.STORAGE -> worker
             SettingsSection.APPEARANCE -> worker || !it.item.id.startsWith("tts.")
-            SettingsSection.SUBTITLE, SettingsSection.AI_PROVIDERS, SettingsSection.OVERVIEW_CHAT -> true
+            SettingsSection.SUBTITLE, SettingsSection.AI_PROVIDERS, SettingsSection.OVERVIEW_CHAT, SettingsSection.ABOUT -> true
             else -> false
         }
     }

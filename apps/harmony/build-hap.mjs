@@ -3,6 +3,12 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
+import { checkVersionSync } from "../../scripts/check-version-sync.mjs";
+
+const versionSync = checkVersionSync({ allowMissingAndroid: true, allowMissingIos: true, allowMissingHarmony: false });
+if (!versionSync.ok) {
+  throw new Error(versionSync.errors.map(message => `[version-sync] ${message}`).join("\n"));
+}
 
 const arkui = resolve(import.meta.dirname, "arkui");
 const entry = join(arkui, "entry");
@@ -47,7 +53,7 @@ function assemble() {
 
 function check(hap) {
   const raw = ["biliscript-core.js", "replay.js", "network.js", "about.json", "settings-search-index.json",
-    "reading-font.json", "sample-15.webp", "sample-20.webp", "third-party-notices.txt"]
+    "reading-font.json", "MiSans-LICENSE.pdf", "sample-15.webp", "sample-20.webp", "logo.png", "third-party-notices.txt"]
     .map(name => "resources/rawfile/" + name);
   const fontDir = "resources/rawfile/composeResources/com.hrm.latex.fonts.katex.resources/font/";
   const fonts = readdirSync(join(entry, "src/main", fontDir)).filter(name => name.endsWith(".ttf"));
@@ -71,6 +77,9 @@ function check(hap) {
       !app.debug || app.minAPIVersion !== 50005017) {
     throw new Error("请核对离线样本的包名、HarmonyOS debug 模式和最低兼容版本 5.0.5(17)。");
   }
+  if (app.versionName !== versionSync.version || app.versionCode !== versionSync.expectedVersionCode) {
+    throw new Error(`HAP 版本 (${app.versionName}/${app.versionCode}) 与根 package.json (${versionSync.version}/${versionSync.expectedVersionCode}) 不一致。`);
+  }
   for (const path of raw) {
     const packed = readFileSync(join(temp.path, path));
     if (!packed.length || !packed.equals(readFileSync(join(entry, "src/main", path)))) {
@@ -83,7 +92,7 @@ function check(hap) {
     ], { env, stdio: "inherit" });
   }
   const sha256 = createHash("sha256").update(readFileSync(hap)).digest("hex");
-  return { hap, bundleName, sha256, abis: Object.keys(abis), minAPIVersion: app.minAPIVersion, targetAPIVersion: app.targetAPIVersion,
+  return { hap, bundleName, versionName: app.versionName, versionCode: app.versionCode, sha256, abis: Object.keys(abis), minAPIVersion: app.minAPIVersion, targetAPIVersion: app.targetAPIVersion,
     compileSdk: app.compileSdkVersion, cpf: version };
 }
 

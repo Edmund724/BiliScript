@@ -5,6 +5,8 @@ export const registerHostBridge: (
   databaseDir: string,
   cacheDir: string,
   bundleName: string,
+  versionName: string,
+  versionCode: number,
   handler: (requestId: number, actionJson: string) => void
 ) => void
 export const completeHostAction: (requestId: number, resultJson: string) => void

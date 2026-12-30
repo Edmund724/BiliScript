@@ -872,7 +872,7 @@ function Invoke-Acceptance {
             dirty = $dirty
             system = $version
             emulator = @{ pid = $device.Id; reused = !$started }
-            build = $build | Select-Object bundleName, sha256, abis, compileSdk, minAPIVersion, cpf
+            build = $build | Select-Object bundleName, versionName, versionCode, sha256, abis, compileSdk, minAPIVersion, cpf
             full = !$only
             scenarios = $selected
             failures = $failures

@@ -906,9 +906,10 @@ declare module "*/scripts/check-version-sync.mjs" {
     ok: boolean;
     version: string | null;
     expectedVersionCode: number | null;
-    checkedSources: 3 | 4 | 5;
+    checkedSources: 3 | 4 | 5 | 6;
     androidChecked: boolean;
     iosChecked: boolean;
+    harmonyChecked: boolean;
     errors: string[];
   }
 
@@ -918,6 +919,7 @@ declare module "*/scripts/check-version-sync.mjs" {
     rootDir?: string;
     allowMissingAndroid?: boolean;
     allowMissingIos?: boolean;
+    allowMissingHarmony?: boolean;
   }): VersionSyncResult;
 }
 

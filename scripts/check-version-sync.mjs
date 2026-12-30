@@ -128,10 +128,46 @@ function validateIosVersionConfig(xcconfigPath, pbxprojPath, parsedRoot, expecte
   }
 }
 
+function validateHarmonyVersionConfig(appJson5Path, parsedRoot, expectedVersionCode, errors) {
+  if (!fs.existsSync(appJson5Path)) {
+    errors.push(`Missing Harmony AppScope/app.json5: ${appJson5Path}`);
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(appJson5Path, "utf8"));
+  } catch (error) {
+    errors.push(
+      `Failed to parse Harmony AppScope/app.json5 (${appJson5Path}): ${error instanceof Error ? error.message : String(error)}`
+    );
+    return;
+  }
+  const app = parsed?.app;
+  const versionName = typeof app?.versionName === "string" ? app.versionName.trim() : null;
+  if (!versionName) {
+    errors.push(`Missing app.versionName in ${appJson5Path}`);
+  } else if (parsedRoot && versionName !== parsedRoot.normalized) {
+    errors.push(
+      `Version mismatch: root package.json has "${parsedRoot.normalized}", ` +
+        `but ${appJson5Path} declares app.versionName = "${versionName}"`
+    );
+  }
+  const versionCode = app?.versionCode;
+  if (typeof versionCode !== "number" || !Number.isInteger(versionCode)) {
+    errors.push(`Missing or non-integer app.versionCode in ${appJson5Path}`);
+  } else if (expectedVersionCode !== null && versionCode !== expectedVersionCode) {
+    errors.push(
+      `Version mismatch: expected Harmony app.versionCode = ${expectedVersionCode}, ` +
+        `but ${appJson5Path} declares ${versionCode}`
+    );
+  }
+}
+
 export function checkVersionSync({
   rootDir = REPO_ROOT,
   allowMissingAndroid = false,
-  allowMissingIos = allowMissingAndroid
+  allowMissingIos = allowMissingAndroid,
+  allowMissingHarmony = allowMissingAndroid
 } = {}) {
   const errors = [];
   const rootPkgPath = path.join(rootDir, "package.json");
@@ -143,6 +179,8 @@ export function checkVersionSync({
   const iosDir = path.join(rootDir, "apps", "ios");
   const iosXcconfigPath = path.join(iosDir, "iosApp", "Deployment.xcconfig");
   const iosPbxprojPath = path.join(iosDir, "iosApp", "BiliScript.xcodeproj", "project.pbxproj");
+  const harmonyDir = path.join(rootDir, "apps", "harmony");
+  const harmonyAppJson5Path = path.join(harmonyDir, "arkui", "AppScope", "app.json5");
 
   const rootVersion = readJsonVersion(rootPkgPath, "root package.json", errors);
   const parsedRoot = rootVersion ? parseStrictSemver(rootVersion) : null;
@@ -207,7 +245,16 @@ export function checkVersionSync({
     errors.push(`Missing iOS host project required for version sync: ${iosDir}`);
   }
 
-  const checkedSources = 3 + (androidChecked ? 1 : 0) + (iosChecked ? 1 : 0);
+  let harmonyChecked = false;
+  const hasHarmonyHost = fs.existsSync(harmonyAppJson5Path);
+  if (hasHarmonyHost) {
+    harmonyChecked = true;
+    validateHarmonyVersionConfig(harmonyAppJson5Path, parsedRoot, expectedVersionCode, errors);
+  } else if (!allowMissingHarmony) {
+    errors.push(`Missing Harmony host project required for version sync: ${harmonyDir}`);
+  }
+
+  const checkedSources = 3 + (androidChecked ? 1 : 0) + (iosChecked ? 1 : 0) + (harmonyChecked ? 1 : 0);
   return {
     ok: errors.length === 0,
     version: parsedRoot?.normalized ?? null,
@@ -215,6 +262,7 @@ export function checkVersionSync({
     checkedSources,
     androidChecked,
     iosChecked,
+    harmonyChecked,
     errors
   };
 }
@@ -222,8 +270,9 @@ export function checkVersionSync({
 function runCli(argv = process.argv.slice(2)) {
   const allowMissingAndroid = argv.includes("--allow-missing-android");
   const allowMissingIos = argv.includes("--allow-missing-ios") || allowMissingAndroid;
+  const allowMissingHarmony = argv.includes("--allow-missing-harmony") || allowMissingAndroid;
   const quiet = argv.includes("--quiet");
-  const result = checkVersionSync({ allowMissingAndroid, allowMissingIos });
+  const result = checkVersionSync({ allowMissingAndroid, allowMissingIos, allowMissingHarmony });
   if (!result.ok) {
     for (const message of result.errors) {
       console.error(`[version-sync] ${message}`);
