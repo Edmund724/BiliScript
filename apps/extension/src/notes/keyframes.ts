@@ -19,6 +19,13 @@ import {
   type VideoRef
 } from "@biliscript/core/shared/video-ref";
 import {
+  filterDistinctFrames,
+  isDarkFrame,
+  type FrameDedupeOptions,
+  type FrameVisualFingerprint
+} from "@biliscript/core/shared/frame-dedupe";
+import { drawSourceFrameFingerprint } from "../live/frame-fingerprint.js";
+import {
   DEFAULT_NOTE_KEYFRAME_CAPTION,
   parseNoteKeyframeMarkerLine,
   type ParsedNoteKeyframeMarkerLine
@@ -87,6 +94,8 @@ export interface ResolveNoteKeyframesOptions {
   jpegQuality?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+  dedupeOptions?: FrameDedupeOptions;
+  probeFingerprint?: (dataUrl: string) => Promise<FrameVisualFingerprint | null>;
   createHistoricalSession?: (input: {
     site: SiteId;
     bvid: string;
@@ -218,21 +227,56 @@ function scanKeyframeMarkers(lines: readonly string[]): ParsedNoteKeyframeMarker
   return markers;
 }
 
+interface PooledKeyframeCandidate extends NoteKeyframeCandidate {
+  fingerprint?: FrameVisualFingerprint;
+}
+
 function findClosestCandidateWithinTolerance(
-  pool: readonly NoteKeyframeCandidate[],
+  pool: readonly PooledKeyframeCandidate[],
   targetSeconds: number,
-  toleranceSeconds: number
-): NoteKeyframeCandidate | null {
-  let best: NoteKeyframeCandidate | null = null;
-  let bestDelta = Number.POSITIVE_INFINITY;
+  toleranceSeconds: number,
+  dedupeOptions?: FrameDedupeOptions
+): PooledKeyframeCandidate | null {
+  let bestLit: PooledKeyframeCandidate | null = null;
+  let bestLitDelta = Number.POSITIVE_INFINITY;
+  let bestAny: PooledKeyframeCandidate | null = null;
+  let bestAnyDelta = Number.POSITIVE_INFINITY;
   for (const candidate of pool) {
     const delta = Math.abs(candidate.seconds - targetSeconds);
-    if (delta <= toleranceSeconds && delta < bestDelta) {
-      best = candidate;
-      bestDelta = delta;
+    if (delta > toleranceSeconds) {
+      continue;
+    }
+    if (delta < bestAnyDelta) {
+      bestAny = candidate;
+      bestAnyDelta = delta;
+    }
+    if (!candidate.fingerprint || !isDarkFrame(candidate.fingerprint, dedupeOptions)) {
+      if (delta < bestLitDelta) {
+        bestLit = candidate;
+        bestLitDelta = delta;
+      }
     }
   }
-  return best;
+  return bestLit ?? bestAny;
+}
+
+async function probeKeyframeFingerprintDefault(
+  dataUrl: string
+): Promise<FrameVisualFingerprint | null> {
+  try {
+    const decoded = await decodeKeyframeDataUrlDefault(dataUrl);
+    try {
+      return (
+        drawSourceFrameFingerprint(decoded.source, () =>
+          getActiveReaderDocument().createElement("canvas")
+        ) ?? null
+      );
+    } finally {
+      decoded.dispose?.();
+    }
+  } catch {
+    return null;
+  }
 }
 
 function formatCaptionLine(
@@ -284,7 +328,7 @@ function formatEmbeddedKeyframe(
 
 function snapshotToCandidate(
   snapshot: ClipHistoricalFrameSnapshot
-): NoteKeyframeCandidate | null {
+): PooledKeyframeCandidate | null {
   if (!snapshot?.jpegBytes || snapshot.jpegBytes.length === 0) {
     return null;
   }
@@ -294,7 +338,8 @@ function snapshotToCandidate(
   }
   return {
     seconds,
-    dataUrl: `data:image/jpeg;base64,${bytesToBase64(snapshot.jpegBytes)}`
+    dataUrl: `data:image/jpeg;base64,${bytesToBase64(snapshot.jpegBytes)}`,
+    ...(snapshot.fingerprint ? { fingerprint: snapshot.fingerprint } : {})
   };
 }
 
@@ -380,8 +425,11 @@ export async function resolveNoteKeyframes(
         options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}
       ));
   const reencode = options.reencodeDataUrl ?? ((input) => reencodeKeyframeDataUrl(input));
+  const probeFingerprint =
+    options.probeFingerprint ??
+    (options.reencodeDataUrl === undefined ? probeKeyframeFingerprintDefault : undefined);
 
-  const candidatePool: NoteKeyframeCandidate[] = [];
+  const candidatePool: PooledKeyframeCandidate[] = [];
   for (const frame of context.capturedFrames ?? []) {
     if (
       frame &&
@@ -398,7 +446,44 @@ export async function resolveNoteKeyframes(
   const canCaptureHistorical = supportsHistorical && videoRef !== null;
 
   const encodedCache = new Map<string, string>();
+  const fingerprintCache = new Map<string, FrameVisualFingerprint | null>();
+  const selectedEntries: Array<{
+    marker: ParsedNoteKeyframeMarker;
+    candidate: PooledKeyframeCandidate;
+    fingerprint?: FrameVisualFingerprint;
+  }> = [];
   let historicalSession: NoteKeyframeHistoricalSession | null = null;
+
+  const resolveCandidateFingerprint = async (
+    candidate: PooledKeyframeCandidate
+  ): Promise<FrameVisualFingerprint | undefined> => {
+    if (candidate.fingerprint) {
+      return candidate.fingerprint;
+    }
+    if (!probeFingerprint) {
+      return undefined;
+    }
+    const cached = fingerprintCache.get(candidate.dataUrl);
+    if (cached !== undefined) {
+      if (cached) {
+        candidate.fingerprint = cached;
+        return cached;
+      }
+      return undefined;
+    }
+    try {
+      const probed = await probeFingerprint(candidate.dataUrl);
+      fingerprintCache.set(candidate.dataUrl, probed ?? null);
+      if (probed) {
+        candidate.fingerprint = probed;
+        return probed;
+      }
+      return undefined;
+    } catch {
+      fingerprintCache.set(candidate.dataUrl, null);
+      return undefined;
+    }
+  };
 
   try {
     for (const [index, marker] of markers.entries()) {
@@ -410,7 +495,8 @@ export async function resolveNoteKeyframes(
       let rawCandidate = findClosestCandidateWithinTolerance(
         candidatePool,
         marker.seconds,
-        toleranceSeconds
+        toleranceSeconds,
+        options.dedupeOptions
       );
 
       if (!rawCandidate && canCaptureHistorical && videoRef) {
@@ -422,7 +508,7 @@ export async function resolveNoteKeyframes(
             ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
             ...(options.signal !== undefined ? { signal: options.signal } : {})
           });
-          const captured: NoteKeyframeCandidate[] = [];
+          const captured: PooledKeyframeCandidate[] = [];
           for (const snapshot of snapshots ?? []) {
             const converted = snapshotToCandidate(snapshot);
             if (converted) {
@@ -431,8 +517,12 @@ export async function resolveNoteKeyframes(
             }
           }
           if (captured.length > 0) {
-            rawCandidate =
-              findClosestCandidateWithinTolerance(captured, marker.seconds, Number.POSITIVE_INFINITY);
+            rawCandidate = findClosestCandidateWithinTolerance(
+              captured,
+              marker.seconds,
+              Number.POSITIVE_INFINITY,
+              options.dedupeOptions
+            );
           }
         } catch (error) {
           logWarn("[BILISCRIPT] historical keyframe capture degraded", error);
@@ -444,11 +534,50 @@ export async function resolveNoteKeyframes(
         continue;
       }
 
+      const fingerprint = await resolveCandidateFingerprint(rawCandidate);
+      selectedEntries.push({
+        marker,
+        candidate: rawCandidate,
+        ...(fingerprint ? { fingerprint } : {})
+      });
+    }
+
+    const droppedLineIndices = new Set<number>();
+    const fingerprinted = selectedEntries
+      .filter(
+        (entry): entry is typeof entry & { fingerprint: FrameVisualFingerprint } =>
+          entry.fingerprint !== undefined
+      )
+      .map((entry) => ({
+        lineIndex: entry.marker.lineIndex,
+        timestampSec: entry.marker.seconds,
+        dhash: entry.fingerprint.dhash,
+        meanLuma: entry.fingerprint.meanLuma,
+        lumaStdDev: entry.fingerprint.lumaStdDev
+      }));
+    const hasUnfingerprinted = selectedEntries.length > fingerprinted.length;
+    if (fingerprinted.length > 0) {
+      const deduped = filterDistinctFrames(fingerprinted, {
+        ...options.dedupeOptions,
+        keepFallbackWhenEmpty:
+          options.dedupeOptions?.keepFallbackWhenEmpty ?? !hasUnfingerprinted
+      });
+      for (const dropped of deduped.dropped) {
+        droppedLineIndices.add(dropped.item.lineIndex);
+      }
+    }
+
+    for (const entry of selectedEntries) {
+      if (droppedLineIndices.has(entry.marker.lineIndex)) {
+        lines[entry.marker.lineIndex] = formatCaptionLine(entry.marker, context);
+        continue;
+      }
+
       try {
-        let encodedUrl = encodedCache.get(rawCandidate.dataUrl);
+        let encodedUrl = encodedCache.get(entry.candidate.dataUrl);
         if (!encodedUrl) {
           encodedUrl = await reencode({
-            dataUrl: rawCandidate.dataUrl,
+            dataUrl: entry.candidate.dataUrl,
             maxWidth,
             webpQuality,
             jpegQuality
@@ -456,12 +585,17 @@ export async function resolveNoteKeyframes(
           if (!encodedUrl || !encodedUrl.startsWith("data:image/")) {
             throw new Error("重编码结果不是有效的图片 Data URL");
           }
-          encodedCache.set(rawCandidate.dataUrl, encodedUrl);
+          encodedCache.set(entry.candidate.dataUrl, encodedUrl);
         }
-        lines[marker.lineIndex] = formatEmbeddedKeyframe(marker, encodedUrl, context, lineBreak);
+        lines[entry.marker.lineIndex] = formatEmbeddedKeyframe(
+          entry.marker,
+          encodedUrl,
+          context,
+          lineBreak
+        );
       } catch (error) {
         logWarn("[BILISCRIPT] keyframe re-encode degraded", error);
-        lines[marker.lineIndex] = formatCaptionLine(marker, context);
+        lines[entry.marker.lineIndex] = formatCaptionLine(entry.marker, context);
       }
     }
   } finally {

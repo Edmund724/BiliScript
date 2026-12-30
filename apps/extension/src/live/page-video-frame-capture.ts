@@ -8,6 +8,8 @@ import {
   type VideoFrameQualityWarning,
   type VideoFrameResolution
 } from "@biliscript/core/shared/video-frame-detail";
+import type { FrameVisualFingerprint } from "@biliscript/core/shared/frame-dedupe";
+import { readCanvasFrameFingerprint } from "./frame-fingerprint.js";
 import {
   MOSS_STANDARD_VIDEO_CONFIG,
   type MossVideoCaptureConfig
@@ -42,11 +44,14 @@ export interface PageVideoFrameSnapshot {
   sourceResolution: VideoFrameResolution;
   outputResolution: VideoFrameResolution;
   qualityWarning?: VideoFrameQualityWarning;
+  fingerprint?: FrameVisualFingerprint;
 }
 
 export async function capturePageVideoFrame(
   options: Pick<PageVideoFrameCaptureOptions, "getVideo" | "createCanvas"> & {
     detail?: VideoFrameDetail;
+    includeFingerprint?: boolean;
+    createProbeCanvas?: () => HTMLCanvasElement | null;
   } = {}
 ): Promise<PageVideoFrameSnapshot> {
   const video = (options.getVideo || getRuntimeVideoElement)();
@@ -83,6 +88,14 @@ export async function capturePageVideoFrame(
   if (!jpegBytes.byteLength) {
     throw new Error("视频画面编码为空");
   }
+  const fingerprint = options.includeFingerprint
+    ? readCanvasFrameFingerprint(canvas, context, {
+        hasCustomCanvas: options.createCanvas !== undefined,
+        ...(options.createProbeCanvas !== undefined
+          ? { createProbeCanvas: options.createProbeCanvas }
+          : {})
+      })
+    : undefined;
   const qualityWarning = getVideoFrameQualityWarning(profile.detail, sourceResolution);
   return {
     jpegBytes,
@@ -90,7 +103,8 @@ export async function capturePageVideoFrame(
     detail: profile.detail,
     sourceResolution,
     outputResolution,
-    ...(qualityWarning ? { qualityWarning } : {})
+    ...(qualityWarning ? { qualityWarning } : {}),
+    ...(fingerprint ? { fingerprint } : {})
   };
 }
 

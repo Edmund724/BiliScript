@@ -604,3 +604,149 @@ describe("chat-runtime 对话轮内存帧索引与生命周期隔离", () => {
     expect(getCapturedFramesForHistoryIndex(14)).toEqual([]);
   });
 });
+
+describe("notes/keyframes dHash 去重、暗帧过滤与稀疏回退", () => {
+  it("滤除暗帧与视觉重复 marker 帧，仅重编码保留帧并将剔除项降级为跳转图注", async () => {
+    const reencodeDataUrl = vi.fn(async ({ dataUrl }: { dataUrl: string }) =>
+      dataUrl.replace("data:image/jpeg", "data:image/webp")
+    );
+    const probeFingerprint = vi.fn(async (dataUrl: string) => {
+      if (dataUrl.endsWith("DARK")) {
+        return { dhash: "0000000000000000", meanLuma: 4, lumaStdDev: 1.2 };
+      }
+      if (dataUrl.endsWith("PPT_A1")) {
+        return { dhash: "ff00ff00ff00ff00", meanLuma: 185, lumaStdDev: 42 };
+      }
+      if (dataUrl.endsWith("PPT_A2")) {
+        return { dhash: "ff00ff00ff00ff03", meanLuma: 186, lumaStdDev: 41 };
+      }
+      return { dhash: "00ff00ff00ff00ff", meanLuma: 192, lumaStdDev: 50 };
+    });
+
+    const source = [
+      "{{frame:00:10 | 黑屏转场}}",
+      "{{frame:01:00 | 讲义A首次}}",
+      "{{frame:01:20 | 讲义A重复}}",
+      "{{frame:02:00 | 讲义B}}"
+    ].join("\n");
+
+    const output = await resolveNoteKeyframes(
+      source,
+      {
+        site: "bilibili",
+        bvid: "BV1dedupe01",
+        videoId: "BV1dedupe01",
+        cid: "1001",
+        pageUrl: "https://www.bilibili.com/video/BV1dedupe01/",
+        includeKeyframes: true,
+        capturedFrames: [
+          { seconds: 10, dataUrl: "data:image/jpeg;base64,DARK" },
+          { seconds: 60, dataUrl: "data:image/jpeg;base64,PPT_A1" },
+          { seconds: 80, dataUrl: "data:image/jpeg;base64,PPT_A2" },
+          { seconds: 120, dataUrl: "data:image/jpeg;base64,PPT_B" }
+        ]
+      },
+      { probeFingerprint, reencodeDataUrl }
+    );
+
+    expect(reencodeDataUrl).toHaveBeenCalledTimes(2);
+    expect(output).not.toContain("![00:10");
+    expect(output).toContain("*▲ [00:10](https://www.bilibili.com/video/BV1dedupe01/?t=10) 黑屏转场*");
+    expect(output).toContain("![01:00 讲义A首次](data:image/webp;base64,PPT_A1)");
+    expect(output).not.toContain("![01:20");
+    expect(output).toContain("*▲ [01:20](https://www.bilibili.com/video/BV1dedupe01/?t=80) 讲义A重复*");
+    expect(output).toContain("![02:00 讲义B](data:image/webp;base64,PPT_B)");
+  });
+
+  it("所有候选均为暗帧时触发稀疏回退，保留对比度最高的一帧避免空结果", async () => {
+    const reencodeDataUrl = vi.fn(async ({ dataUrl }: { dataUrl: string }) =>
+      dataUrl.replace("data:image/jpeg", "data:image/webp")
+    );
+    const probeFingerprint = vi.fn(async (dataUrl: string) => {
+      if (dataUrl.endsWith("D1")) {
+        return { dhash: "0000000000000000", meanLuma: 3, lumaStdDev: 0.5 };
+      }
+      if (dataUrl.endsWith("D2")) {
+        return { dhash: "0000000000000001", meanLuma: 11, lumaStdDev: 5.5 };
+      }
+      return { dhash: "0000000000000002", meanLuma: 15, lumaStdDev: 2.0 };
+    });
+
+    const output = await resolveNoteKeyframes(
+      "{{frame:00:10 | 暗1}}\n{{frame:00:20 | 暗2}}\n{{frame:00:30 | 暗3}}",
+      {
+        site: "bilibili",
+        bvid: "BV1darkfb01",
+        videoId: "BV1darkfb01",
+        cid: "1001",
+        pageUrl: "https://www.bilibili.com/video/BV1darkfb01/",
+        includeKeyframes: true,
+        capturedFrames: [
+          { seconds: 10, dataUrl: "data:image/jpeg;base64,D1" },
+          { seconds: 20, dataUrl: "data:image/jpeg;base64,D2" },
+          { seconds: 30, dataUrl: "data:image/jpeg;base64,D3" }
+        ]
+      },
+      { probeFingerprint, reencodeDataUrl }
+    );
+
+    expect(reencodeDataUrl).toHaveBeenCalledTimes(1);
+    expect(output).not.toContain("![00:10");
+    expect(output).toContain("![00:20 暗2](data:image/webp;base64,D2)");
+    expect(output).not.toContain("![00:30");
+  });
+
+  it("直接复用历史抽帧返回的 fingerprint 并优先避开暗帧候选", async () => {
+    const close = vi.fn();
+    const capture = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          jpegBytes: new Uint8Array([1]),
+          currentTime: 59.8,
+          targetTime: 60,
+          fingerprint: { dhash: "0000000000000000", meanLuma: 2, lumaStdDev: 0 }
+        },
+        {
+          jpegBytes: new Uint8Array([2]),
+          currentTime: 61.5,
+          targetTime: 60,
+          fingerprint: { dhash: "ff00ff00ff00ff00", meanLuma: 180, lumaStdDev: 40 }
+        }
+      ])
+      .mockResolvedValueOnce([
+        {
+          jpegBytes: new Uint8Array([3]),
+          currentTime: 120,
+          targetTime: 120,
+          fingerprint: { dhash: "ff00ff00ff00ff01", meanLuma: 180, lumaStdDev: 40 }
+        }
+      ]);
+    const reencodeDataUrl = vi.fn(async ({ dataUrl }: { dataUrl: string }) =>
+      `data:image/webp;base64,ENC_${dataUrl.slice(-4)}`
+    );
+
+    const output = await resolveNoteKeyframes(
+      "{{frame:01:00 | 首个PPT}}\n{{frame:02:00 | 重复PPT}}",
+      {
+        site: "bilibili",
+        bvid: "BV1fp000001",
+        videoId: "BV1fp000001",
+        cid: "1001",
+        pageUrl: "https://www.bilibili.com/video/BV1fp000001/",
+        includeKeyframes: true
+      },
+      {
+        supportsHistoricalFrameCapture: true,
+        createHistoricalSession: () => ({ capture, close }),
+        reencodeDataUrl
+      }
+    );
+
+    expect(capture).toHaveBeenCalledTimes(2);
+    expect(reencodeDataUrl).toHaveBeenCalledTimes(1);
+    expect(output).toContain("![01:00 首个PPT](data:image/webp;base64,");
+    expect(output).not.toContain("![02:00");
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+});

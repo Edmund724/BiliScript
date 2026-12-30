@@ -15,6 +15,10 @@ import {
   type VideoFrameDetail
 } from "@biliscript/core/shared/video-frame-detail";
 import {
+  filterDistinctFrames,
+  type FrameDedupeOptions
+} from "@biliscript/core/shared/frame-dedupe";
+import {
   capturePageVideoFrame,
   type PageVideoFrameCaptureOptions,
   type PageVideoFrameSnapshot
@@ -109,6 +113,8 @@ export interface HistoricalVideoFrameOptions {
   transport?: JsonTransport;
   createVideo?: () => HTMLVideoElement;
   createCanvas?: PageVideoFrameCaptureOptions["createCanvas"];
+  createProbeCanvas?: () => HTMLCanvasElement | null;
+  dedupeOptions?: FrameDedupeOptions;
   fetchYoutubeWindow?: (options: FetchYoutubeVideoWindowOptions) => Promise<YoutubeVideoWindowPayload>;
   createMediaSource?: () => MediaSource;
   timeoutMs?: number;
@@ -318,13 +324,62 @@ function appendBufferAsync(
   });
 }
 
+function filterDistinctSnapshots(
+  frames: readonly HistoricalVideoFrameSnapshot[],
+  dedupeOptions?: FrameDedupeOptions
+): HistoricalVideoFrameSnapshot[] {
+  if (frames.length <= 1) {
+    return frames.slice();
+  }
+  const withFingerprint: Array<{
+    snapshot: HistoricalVideoFrameSnapshot;
+    timestampSec: number;
+    dhash: string;
+    meanLuma: number;
+    lumaStdDev: number;
+  }> = [];
+  const withoutFingerprint: HistoricalVideoFrameSnapshot[] = [];
+
+  for (const snapshot of frames) {
+    const fp = snapshot.fingerprint;
+    if (!fp) {
+      withoutFingerprint.push(snapshot);
+      continue;
+    }
+    withFingerprint.push({
+      snapshot,
+      timestampSec: snapshot.currentTime,
+      dhash: fp.dhash,
+      meanLuma: fp.meanLuma,
+      lumaStdDev: fp.lumaStdDev
+    });
+  }
+
+  if (withFingerprint.length === 0) {
+    return frames.slice();
+  }
+
+  const deduped = filterDistinctFrames(withFingerprint, {
+    ...dedupeOptions,
+    keepFallbackWhenEmpty:
+      dedupeOptions?.keepFallbackWhenEmpty ?? withoutFingerprint.length === 0
+  });
+  const merged = [
+    ...deduped.kept.map((entry) => entry.snapshot),
+    ...withoutFingerprint
+  ];
+  merged.sort((a, b) => a.currentTime - b.currentTime);
+  return merged;
+}
+
 async function captureExpandedTargets(
   media: HTMLVideoElement,
   targets: readonly ExpandedFrameTarget[],
   timeoutMs: number,
   signal: AbortSignal,
   createCanvas?: PageVideoFrameCaptureOptions["createCanvas"],
-  detail?: VideoFrameDetail
+  detail?: VideoFrameDetail,
+  createProbeCanvas?: () => HTMLCanvasElement | null
 ): Promise<HistoricalVideoFrameSnapshot[]> {
   const frames: HistoricalVideoFrameSnapshot[] = [];
   for (const target of targets) {
@@ -342,7 +397,9 @@ async function captureExpandedTargets(
         ...(await capturePageVideoFrame({
           getVideo: () => media,
           ...(createCanvas !== undefined ? { createCanvas } : {}),
-          ...(detail !== undefined ? { detail } : {})
+          ...(detail !== undefined ? { detail } : {}),
+          includeFingerprint: true,
+          ...(createProbeCanvas !== undefined ? { createProbeCanvas } : {})
         })),
         anchorTime: target.anchorTime,
         targetTime: target.targetTime
@@ -543,7 +600,8 @@ export function createHistoricalVideoFrameSession(
           timeoutMs,
           signal,
           options.createCanvas,
-          spec.detail
+          spec.detail,
+          options.createProbeCanvas
         );
         allFrames.push(...captured);
       } finally {
@@ -587,7 +645,7 @@ export function createHistoricalVideoFrameSession(
       if (allFrames.length === 0) {
         throw new Error("目标时间点附近分片缺失，未截取到可用画面");
       }
-      return allFrames;
+      return filterDistinctSnapshots(allFrames, options.dedupeOptions);
     } finally {
       const leftover = activeSlot.current;
       if (leftover) {
@@ -669,7 +727,16 @@ export function createHistoricalVideoFrameSession(
     const media = video;
     const duration = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : undefined;
     const { targets } = expandAndDedupeFrameTargets(spec, duration);
-    return await captureExpandedTargets(media, targets, timeoutMs, signal, options.createCanvas, spec.detail);
+    const frames = await captureExpandedTargets(
+      media,
+      targets,
+      timeoutMs,
+      signal,
+      options.createCanvas,
+      spec.detail,
+      options.createProbeCanvas
+    );
+    return filterDistinctSnapshots(frames, options.dedupeOptions);
   };
 
   const capture = async (

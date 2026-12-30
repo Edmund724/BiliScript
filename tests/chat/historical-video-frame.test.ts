@@ -1078,3 +1078,103 @@ describe("YouTube 离屏 MSE/SABR 多时间点聚类与漂移守卫", () => {
     });
   });
 });
+
+function buildSolidOrGradientImageData(
+  width: number,
+  height: number,
+  mode: "black" | "dim" | "ramp_asc" | "ramp_desc"
+): ImageData {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = (y * width + x) * 4;
+      let val = 0;
+      if (mode === "black") {
+        val = 2;
+      } else if (mode === "dim") {
+        val = 8 + (x % 4);
+      } else if (mode === "ramp_asc") {
+        val = Math.round((x / Math.max(1, width - 1)) * 240);
+      } else {
+        val = Math.round(((width - 1 - x) / Math.max(1, width - 1)) * 240);
+      }
+      data[idx] = val;
+      data[idx + 1] = val;
+      data[idx + 2] = val;
+      data[idx + 3] = 255;
+    }
+  }
+  return { data, width, height } as ImageData;
+}
+
+describe("历史多帧采样 dHash 去重、暗帧过滤与稀疏回退", () => {
+  it("按像素指纹自动剔除黑屏与视觉重复帧，保留不同画面并保持时间序", async () => {
+    const media = makeVideo(120);
+    media.canPlay();
+    const modes: Array<"black" | "ramp_asc" | "ramp_asc" | "ramp_desc"> = [
+      "black",
+      "ramp_asc",
+      "ramp_asc",
+      "ramp_desc"
+    ];
+    let frameIndex = 0;
+    const canvas = document.createElement("canvas");
+    const context = {
+      drawImage: vi.fn(),
+      getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => {
+        const mode = modes[frameIndex] ?? "ramp_desc";
+        frameIndex += 1;
+        return buildSolidOrGradientImageData(Math.max(9, Math.min(w, 18)), Math.max(8, Math.min(h, 16)), mode);
+      })
+    };
+    canvas.getContext = vi.fn(() => context) as unknown as typeof canvas.getContext;
+    canvas.toBlob = vi.fn((callback: BlobCallback) => {
+      callback(new Blob([new Uint8Array([1, 2, 3])], { type: "image/jpeg" }));
+    });
+
+    const frames = await captureHistoricalVideoFrame(
+      { bvid: "BV1dedupe01", cid: "101", times: [10, 20, 30, 40] },
+      {
+        transport: async () => ({ code: 0, data: { durl: [{ url: "https://upos.example.com/video.mp4" }] } }),
+        createVideo: () => media.video,
+        createCanvas: () => canvas
+      }
+    );
+
+    expect(frames.map((frame) => frame.targetTime)).toEqual([20, 40]);
+    expect(frames[0]?.fingerprint?.dhash).toBe("ffffffffffffffff");
+    expect(frames[1]?.fingerprint?.dhash).toBe("0000000000000000");
+  });
+
+  it("所有采样帧均为暗帧时触发稀疏回退，保留对比度最高的一帧", async () => {
+    const media = makeVideo(120);
+    media.canPlay();
+    const modes: Array<"black" | "dim" | "black"> = ["black", "dim", "black"];
+    let frameIndex = 0;
+    const canvas = document.createElement("canvas");
+    const context = {
+      drawImage: vi.fn(),
+      getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => {
+        const mode = modes[frameIndex] ?? "black";
+        frameIndex += 1;
+        return buildSolidOrGradientImageData(Math.max(9, Math.min(w, 18)), Math.max(8, Math.min(h, 16)), mode);
+      })
+    };
+    canvas.getContext = vi.fn(() => context) as unknown as typeof canvas.getContext;
+    canvas.toBlob = vi.fn((callback: BlobCallback) => {
+      callback(new Blob([new Uint8Array([1, 2, 3])], { type: "image/jpeg" }));
+    });
+
+    const frames = await captureHistoricalVideoFrame(
+      { bvid: "BV1alldark", cid: "101", times: [10, 20, 30] },
+      {
+        transport: async () => ({ code: 0, data: { durl: [{ url: "https://upos.example.com/video.mp4" }] } }),
+        createVideo: () => media.video,
+        createCanvas: () => canvas
+      }
+    );
+
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.targetTime).toBe(20);
+  });
+});

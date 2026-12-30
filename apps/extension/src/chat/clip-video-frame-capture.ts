@@ -46,7 +46,7 @@ export interface ActiveClipVideoFrameCaptureDeps extends LocalClipVideoFrameCapt
 
 export type ClipHistoricalFrameSnapshot = Pick<
   HistoricalVideoFrameSnapshot,
-  "jpegBytes" | "currentTime" | "targetTime"
+  "jpegBytes" | "currentTime" | "targetTime" | "fingerprint"
 >;
 
 export interface ClipHistoricalFrameSession {

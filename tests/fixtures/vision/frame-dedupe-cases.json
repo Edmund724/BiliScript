@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 1,
+  "constants": {
+    "dhashWidth": 9,
+    "dhashHeight": 8,
+    "dhashGrayLength": 72,
+    "defaultMaxHammingDistance": 6,
+    "defaultDarkLumaThreshold": 18,
+    "defaultDarkStdDevThreshold": 12
+  },
+  "grayCases": [
+    {
+      "name": "all_black",
+      "gray": [
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0
+      ],
+      "expected": {
+        "dhash": "0000000000000000",
+        "meanLuma": 0,
+        "lumaStdDev": 0,
+        "isDark": true
+      }
+    },
+    {
+      "name": "horizontal_ramp_asc",
+      "gray": [
+        0, 10, 20, 30, 40, 50, 60, 70, 80,
+        0, 10, 20, 30, 40, 50, 60, 70, 80,
+        0, 10, 20, 30, 40, 50, 60, 70, 80,
+        0, 10, 20, 30, 40, 50, 60, 70, 80,
+        0, 10, 20, 30, 40, 50, 60, 70, 80,
+        0, 10, 20, 30, 40, 50, 60, 70, 80,
+        0, 10, 20, 30, 40, 50, 60, 70, 80,
+        0, 10, 20, 30, 40, 50, 60, 70, 80
+      ],
+      "expected": {
+        "dhash": "ffffffffffffffff",
+        "meanLuma": 40,
+        "lumaStdDev": 25.82,
+        "isDark": false
+      }
+    },
+    {
+      "name": "horizontal_ramp_desc",
+      "gray": [
+        200, 180, 160, 140, 120, 100, 80, 60, 40,
+        200, 180, 160, 140, 120, 100, 80, 60, 40,
+        200, 180, 160, 140, 120, 100, 80, 60, 40,
+        200, 180, 160, 140, 120, 100, 80, 60, 40,
+        200, 180, 160, 140, 120, 100, 80, 60, 40,
+        200, 180, 160, 140, 120, 100, 80, 60, 40,
+        200, 180, 160, 140, 120, 100, 80, 60, 40,
+        200, 180, 160, 140, 120, 100, 80, 60, 40
+      ],
+      "expected": {
+        "dhash": "0000000000000000",
+        "meanLuma": 120,
+        "lumaStdDev": 51.64,
+        "isDark": false
+      }
+    },
+    {
+      "name": "alternating_stripes",
+      "gray": [
+        0, 255, 0, 255, 0, 255, 0, 255, 0,
+        0, 255, 0, 255, 0, 255, 0, 255, 0,
+        0, 255, 0, 255, 0, 255, 0, 255, 0,
+        0, 255, 0, 255, 0, 255, 0, 255, 0,
+        0, 255, 0, 255, 0, 255, 0, 255, 0,
+        0, 255, 0, 255, 0, 255, 0, 255, 0,
+        0, 255, 0, 255, 0, 255, 0, 255, 0,
+        0, 255, 0, 255, 0, 255, 0, 255, 0
+      ],
+      "expected": {
+        "dhash": "aaaaaaaaaaaaaaaa",
+        "meanLuma": 113.333,
+        "lumaStdDev": 126.711,
+        "isDark": false
+      }
+    },
+    {
+      "name": "dark_ide_high_contrast",
+      "gray": [
+        10, 10, 10, 10, 10, 10, 10, 10, 10,
+        10, 10, 10, 10, 10, 10, 10, 10, 10,
+        10, 10, 10, 10, 10, 10, 10, 120, 120,
+        10, 10, 10, 10, 10, 10, 10, 120, 120,
+        10, 10, 10, 10, 10, 10, 10, 10, 10,
+        10, 10, 10, 10, 10, 10, 10, 10, 10,
+        10, 10, 10, 10, 10, 10, 10, 10, 10,
+        10, 10, 10, 10, 10, 10, 10, 10, 10
+      ],
+      "expected": {
+        "dhash": "0000020200000000",
+        "meanLuma": 16.111,
+        "lumaStdDev": 25.197,
+        "isDark": false
+      }
+    },
+    {
+      "name": "dim_fade_low_contrast",
+      "gray": [
+        8, 9, 10, 11, 12, 13, 14, 15, 16,
+        8, 9, 10, 11, 12, 13, 14, 15, 16,
+        8, 9, 10, 11, 12, 13, 14, 15, 16,
+        8, 9, 10, 11, 12, 13, 14, 15, 16,
+        8, 9, 10, 11, 12, 13, 14, 15, 16,
+        8, 9, 10, 11, 12, 13, 14, 15, 16,
+        8, 9, 10, 11, 12, 13, 14, 15, 16,
+        8, 9, 10, 11, 12, 13, 14, 15, 16
+      ],
+      "expected": {
+        "dhash": "ffffffffffffffff",
+        "meanLuma": 12,
+        "lumaStdDev": 2.582,
+        "isDark": true
+      }
+    }
+  ],
+  "rgbaCases": [
+    {
+      "name": "primary_rgb_columns_9x8",
+      "width": 9,
+      "height": 8,
+      "pattern": "rgb_columns",
+      "expected": {
+        "row0Gray": [76, 150, 29, 76, 150, 29, 76, 150, 29],
+        "dhash": "b6b6b6b6b6b6b6b6",
+        "meanLuma": 85,
+        "lumaStdDev": 49.806,
+        "isDark": false
+      }
+    },
+    {
+      "name": "non_divisible_box_sample_11x10",
+      "width": 11,
+      "height": 10,
+      "pattern": "diagonal_ramp",
+      "expected": {
+        "dhash": "ffffffffffffffff",
+        "meanLuma": 109.486,
+        "lumaStdDev": 63.349,
+        "isDark": false
+      }
+    }
+  ],
+  "hammingCases": [
+    { "a": "0000000000000000", "b": "0000000000000000", "distance": 0 },
+    { "a": "0000000000000000", "b": "ffffffffffffffff", "distance": 64 },
+    { "a": "aaaaaaaaaaaaaaaa", "b": "5555555555555555", "distance": 64 },
+    { "a": "0f0f0f0f0f0f0f0f", "b": "0f0f0f0f0f0f0f00", "distance": 4 },
+    { "a": "8000000000000001", "b": "0000000000000000", "distance": 2 },
+    { "a": "ffff0000ffff0000", "b": "0000ffff0000ffff", "distance": 64 },
+    { "a": "123456789abcdef0", "b": "123456789abcdeff", "distance": 4 }
+  ],
+  "dedupeCases": [
+    {
+      "name": "empty_input",
+      "candidates": [],
+      "expected": {
+        "keptTimestamps": [],
+        "droppedReasons": [],
+        "usedFallback": false,
+        "darkDroppedCount": 0,
+        "duplicateDroppedCount": 0
+      }
+    },
+    {
+      "name": "mixed_dark_duplicate_and_revisit",
+      "candidates": [
+        { "timestampSec": 0, "dhash": "0000000000000000", "meanLuma": 4, "lumaStdDev": 1 },
+        { "timestampSec": 10, "dhash": "ff00ff00ff00ff00", "meanLuma": 180, "lumaStdDev": 45 },
+        { "timestampSec": 20, "dhash": "ff00ff00ff00ff03", "meanLuma": 181, "lumaStdDev": 44 },
+        { "timestampSec": 30, "dhash": "00ff00ff00ff00ff", "meanLuma": 195, "lumaStdDev": 52 },
+        { "timestampSec": 40, "dhash": "ff00ff00ff00ff01", "meanLuma": 179, "lumaStdDev": 46 }
+      ],
+      "expected": {
+        "keptTimestamps": [10, 30],
+        "droppedReasons": [
+          { "timestampSec": 0, "reason": "dark" },
+          { "timestampSec": 20, "reason": "duplicate", "distance": 2, "matchedTimestampSec": 10 },
+          { "timestampSec": 40, "reason": "duplicate", "distance": 1, "matchedTimestampSec": 10 }
+        ],
+        "usedFallback": false,
+        "darkDroppedCount": 1,
+        "duplicateDroppedCount": 2
+      }
+    },
+    {
+      "name": "all_dark_sparse_fallback",
+      "candidates": [
+        { "timestampSec": 5, "dhash": "0000000000000000", "meanLuma": 3, "lumaStdDev": 0.5 },
+        { "timestampSec": 15, "dhash": "0000000000000001", "meanLuma": 10, "lumaStdDev": 4.2 },
+        { "timestampSec": 25, "dhash": "0000000000000002", "meanLuma": 14, "lumaStdDev": 2.1 }
+      ],
+      "expected": {
+        "keptTimestamps": [15],
+        "droppedReasons": [
+          { "timestampSec": 5, "reason": "dark" },
+          { "timestampSec": 25, "reason": "dark" }
+        ],
+        "usedFallback": true,
+        "darkDroppedCount": 2,
+        "duplicateDroppedCount": 0
+      }
+    },
+    {
+      "name": "all_similar_sparse_scene",
+      "candidates": [
+        { "timestampSec": 12, "dhash": "abcdef0123456789", "meanLuma": 200, "lumaStdDev": 30 },
+        { "timestampSec": 24, "dhash": "abcdef0123456788", "meanLuma": 201, "lumaStdDev": 31 },
+        { "timestampSec": 36, "dhash": "abcdef012345678b", "meanLuma": 199, "lumaStdDev": 29 }
+      ],
+      "expected": {
+        "keptTimestamps": [12],
+        "droppedReasons": [
+          { "timestampSec": 24, "reason": "duplicate", "distance": 1, "matchedTimestampSec": 12 },
+          { "timestampSec": 36, "reason": "duplicate", "distance": 1, "matchedTimestampSec": 12 }
+        ],
+        "usedFallback": false,
+        "darkDroppedCount": 0,
+        "duplicateDroppedCount": 2
+      }
+    },
+    {
+      "name": "unsorted_timestamps_ordered_before_dedupe",
+      "candidates": [
+        { "timestampSec": 30, "dhash": "1111111111111113", "meanLuma": 150, "lumaStdDev": 40 },
+        { "timestampSec": 10, "dhash": "1111111111111111", "meanLuma": 150, "lumaStdDev": 40 }
+      ],
+      "options": { "maxHammingDistance": 4 },
+      "expected": {
+        "keptTimestamps": [10],
+        "droppedReasons": [
+          { "timestampSec": 30, "reason": "duplicate", "distance": 1, "matchedTimestampSec": 10 }
+        ],
+        "usedFallback": false,
+        "darkDroppedCount": 0,
+        "duplicateDroppedCount": 1
+      }
+    }
+  ]
+}
