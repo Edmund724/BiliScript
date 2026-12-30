@@ -24,31 +24,38 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
 import org.json.JSONObject
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal suspend fun ReceiveChannel<String>.emitTranslationBatches(
-    preview: JSONArray,
-    emit: suspend (Int, JSONArray) -> Unit
+    preview: MutableList<TranslationCue>,
+    emit: suspend (Int, List<TranslationCue>) -> Unit
 ) {
     var first = true
     for (raw in this) {
-        val batch = JSONArray().put(JSONObject(raw))
+        val batch = mutableListOf(decodeWorker<TranslationCue>(raw))
         val started = TimeSource.Monotonic.markNow()
-        while (!first && batch.length() < 16) {
+        while (!first && batch.size < 16) {
             val remaining = 100L - started.elapsedNow().inWholeMilliseconds
             if (remaining <= 0) break
             val next = select<String?> {
                 onReceiveCatching { it.getOrNull() }
                 onTimeout(remaining) { null }
             } ?: break
-            batch.put(JSONObject(next))
+            batch.add(decodeWorker<TranslationCue>(next))
         }
         currentCoroutineContext().ensureActive()
         val start = synchronized(preview) {
-            val index = preview.length()
-            for (i in 0 until batch.length()) preview.put(batch.get(i))
+            val index = preview.size
+            preview.addAll(batch)
             index
         }
         emit(start, batch)
@@ -65,22 +72,25 @@ internal class ReaderTranslations(
     private val evaluate: suspend (String, String, String) -> String,
     private val publish: suspend (ReaderEvent) -> Unit
 ) {
-    private inner class Task(val clipKey: String, val id: String, val source: JSONObject, val network: NativeHttp) {
+    private inner class Task(
+        val clipKey: String,
+        val id: String,
+        val source: JsonObject,
+        val sourceView: TranslationSourceView,
+        val network: NativeHttp
+    ) {
         val diagnostic = feedback.task("translation")
-        val preview = JSONArray()
+        val preview = mutableListOf<TranslationCue>()
         val cues = Channel<String>(Channel.UNLIMITED)
         lateinit var job: Job
 
         fun selectSource(snapshot: JSONObject) {
             snapshot.editClip()
-                .put("selectedSubtitleId", source.getString("track"))
-                .put("selectedSubtitleLang", source.optString("source"))
-                .put("timestampsReliable", source.getBoolean("timestampsReliable"))
-                .put("subtitleBody", source.getJSONArray("items"))
+                .put("selectedSubtitleId", sourceView.track)
+                .put("selectedSubtitleLang", sourceView.source ?: "")
+                .put("timestampsReliable", sourceView.timestampsReliable)
+                .put("subtitleBody", sourceView.items.toOrgJsonValue())
         }
-
-        fun event(type: String) = JSONObject()
-            .put("clipKey", clipKey).put("requestId", id).put("type", type)
     }
 
     private val lifetime = SupervisorJob()
@@ -96,19 +106,29 @@ internal class ReaderTranslations(
         }
     }
 
-    suspend fun start(input: JSONObject): String = runtimeAccess.withLock {
-        require(input.optString("kind") == "translation") { "无效的字幕翻译任务。" }
-        val key = input.getString("clipKey")
-        val id = input.getString("requestId")
-        val target = input.opt("targetLanguage")
-        require(target is String && target.isNotBlank()) { "缺少翻译目标语言，请在阅读设置中重新选择。" }
+    suspend fun start(input: JsonObject): String = runtimeAccess.withLock {
+        require(input.stringOrNull("kind") == "translation") { "无效的字幕翻译任务。" }
+        val targetLanguage = input.stringOrNull("targetLanguage")
+        require(!targetLanguage.isNullOrBlank()) { "缺少翻译目标语言，请在阅读设置中重新选择。" }
+        val request = try {
+            decodeWorker<TranslationTaskRequest>(input)
+        } catch (error: Exception) {
+            throw IllegalArgumentException("无效的字幕翻译任务。", error)
+        }
+        val key = request.clipKey
+        val id = request.requestId
         require(current.value?.clipKey == key) { "当前视频已切换，请重新打开视频。" }
         check(!active.containsKey(key)) { "视频正在翻译，请等待完成或先停止翻译。" }
-        val args = JSONArray().put(key).put(input.opt("trackId")).put(target)
-        val source = try {
+        val args = buildJsonArray {
+            add(JsonPrimitive(key))
+            add(request.trackId ?: JsonNull)
+            add(JsonPrimitive(targetLanguage))
+        }
+        val sourceRaw = try {
             evaluate(
-                "biliscriptCore.reader.prepareTranslation(...JSON.parse(__winterInput())).then(JSON.stringify)",
-                "无法准备翻译，请检查字幕轨、目标语言和翻译平台设置。", args.toString()
+                WorkerScript.call("biliscriptCore.reader.prepareTranslation"),
+                "无法准备翻译，请检查字幕轨、目标语言和翻译平台设置。",
+                args.toJsonText()
             )
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) { finishTranslation(key, null) }
@@ -117,48 +137,70 @@ internal class ReaderTranslations(
             feedback.task("translation").finish(failed = true)
             throw error
         }
-        val task = Task(key, id, JSONObject(source), http.fork())
+        val source = try {
+            parseWorkerObject(sourceRaw)
+        } catch (error: Exception) {
+            feedback.task("translation").finish(failed = true)
+            throw error
+        }
+        val sourceView = decodeWorker<TranslationSourceView>(source)
+        val task = Task(key, id, source, sourceView, http.fork())
         active[key] = task
         task.job = scope.launch(start = CoroutineStart.UNDISPATCHED) { run(task) }
         "null"
     }
 
-    private suspend fun finishTranslation(key: String, result: JSONObject?) = evaluate(
-        "biliscriptCore.reader.finishTranslation(...JSON.parse(__winterInput())).then(() => 'null')",
-        "无法保存译文，请检查设备存储空间。", JSONArray().put(key).put(result).toString()
+    private suspend fun finishTranslation(key: String, result: TranslationResult?) = evaluate(
+        WorkerScript.call("biliscriptCore.reader.finishTranslation", "() => 'null'"),
+        "无法保存译文，请检查设备存储空间。",
+        buildJsonArray {
+            add(JsonPrimitive(key))
+            add(result?.let { workerJson.encodeToJsonElement(it) } ?: JsonNull)
+        }.toJsonText()
     )
 
-    suspend fun cancel(input: JSONObject): String {
-        val task = runtimeAccess.withLock { active[input.getString("clipKey")] } ?: return "null"
-        if (task.id == input.getString("requestId")) {
-            task.job.cancel()
-            task.network.close()
-            task.job.join()
+    suspend fun cancel(task: TaskIdentity): String {
+        val activeTask = runtimeAccess.withLock { active[task.clipKey] } ?: return "null"
+        if (activeTask.id == task.requestId) {
+            activeTask.job.cancel()
+            activeTask.network.close()
+            activeTask.job.join()
         }
         return "null"
     }
 
     fun replay(event: ReaderEvent, offsets: MutableMap<String, Long>): ReaderEvent {
         val task = active[event.clipKey] ?: return event
-        val preview = synchronized(task.preview) { task.preview.shallowCopy() }
-        offsets[task.id] = preview.length().toLong()
+        val preview = synchronized(task.preview) { task.preview.toList() }
+        offsets[task.id] = preview.size.toLong()
         return event.editSnapshot { snapshot ->
             task.selectSource(snapshot)
-            snapshot.editActiveTasks().put(JSONObject()
-                .put("kind", "translation").put("requestId", task.id).put("progress", "正在翻译…"))
-            snapshot.put("secondary", if (preview.length() == 0) null else JSONObject().put("body", preview))
+            snapshot.editActiveTasks().put(
+                workerJson.encodeToJsonElement(
+                    TranslationTaskSnapshot(requestId = task.id, progress = "正在翻译…")
+                ).toOrgJsonValue()
+            )
+            val secondary = if (preview.isEmpty()) null else buildJsonObject {
+                put("body", buildJsonArray {
+                    preview.forEach { add(workerJson.encodeToJsonElement(it)) }
+                })
+            }
+            snapshot.put("secondary", secondary?.toOrgJsonValue())
         }
     }
 
     private suspend fun run(task: Task) {
-        var result: JSONObject? = null
-        val terminal = try {
+        var result: TranslationResult? = null
+        var terminal = try {
             result = worker.withLock { translate(task) }
-            task.event("translation-ready").put("subtitles", result)
+            TranslationEvent("translation-ready", task.clipKey, task.id, subtitles = result)
         } catch (_: CancellationException) {
-            task.event("cancelled")
+            TranslationEvent("cancelled", task.clipKey, task.id)
         } catch (_: Exception) {
-            task.event("failed").put("error", task.network.failureMessage("字幕翻译服务", "字幕翻译失败，请检查网络或稍后重试。"))
+            TranslationEvent(
+                "failed", task.clipKey, task.id,
+                error = task.network.failureMessage("字幕翻译服务", "字幕翻译失败，请检查网络或稍后重试。")
+            )
         } finally {
             task.network.close()
         }
@@ -167,36 +209,50 @@ internal class ReaderTranslations(
                 try {
                     finishTranslation(task.clipKey, result)
                 } catch (_: Exception) {
-                    terminal.put("type", "failed").put("error", "无法保存译文，请检查设备存储空间后重试。")
-                    terminal.remove("subtitles")
+                    terminal = terminal.copy(
+                        type = "failed",
+                        error = "无法保存译文，请检查设备存储空间后重试。",
+                        subtitles = null
+                    )
                     result = null
                 }
                 active.remove(task.clipKey)
                 current.updateSnapshot(task.clipKey) { snapshot ->
                     task.selectSource(snapshot)
-                    snapshot.put("secondary", result)
+                    snapshot.put(
+                        "secondary",
+                        result?.let { workerJson.encodeToJsonElement(it).toOrgJsonObject() }
+                    )
                 }
             }
-            val event = ReaderEvent(terminal)
+            val event = ReaderEvent(workerJson.encodeToJsonElement(terminal).toOrgJsonObject())
             task.diagnostic.complete(event)
             publish(event)
         }
     }
 
     // QuickJS 会等所有异步绑定完成。独立上下文让切换视频和设置读写不必等整轨翻译。
-    private suspend fun translate(task: Task): JSONObject = coroutineScope {
+    private suspend fun translate(task: Task): TranslationResult = coroutineScope {
         val stream = launch {
             task.cues.emitTranslationBatches(task.preview) { start, batch ->
-                val delta = task.event("translation-delta").put("startIndex", start).put("items", batch)
-                publish(ReaderEvent(delta, (start + batch.length()).toLong()))
+                val delta = TranslationEvent(
+                    "translation-delta", task.clipKey, task.id,
+                    startIndex = start,
+                    items = batch
+                )
+                publish(ReaderEvent(
+                    workerJson.encodeToJsonElement(delta).toOrgJsonObject(),
+                    (start + batch.size).toLong()
+                ))
             }
         }
         try {
-            val result = runtimes.evaluate(
-                task, "biliscriptCore.translate(biliscriptCore.http, JSON.parse(__winterInput())).then(JSON.stringify)",
-                task.source.toString()
+            val raw = runtimes.evaluate(
+                task,
+                "biliscriptCore.translate(biliscriptCore.http, JSON.parse(__winterInput())).then(JSON.stringify)",
+                task.source.toJsonText()
             )
-            JSONObject(result)
+            decodeWorker<TranslationResult>(raw)
         } finally {
             task.cues.close()
             stream.join()

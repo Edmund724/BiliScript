@@ -32,6 +32,12 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -109,13 +115,14 @@ internal suspend fun KeepAliveLease?.finish(run: suspend (release: (ReaderEvent)
     }
 }
 
-private fun JSONArray.taskArgument(): JSONObject {
-    val task = opt(0)
-    require(length() == 1 && task is JSONObject &&
-        !(task.opt("clipKey") as? String).isNullOrBlank() &&
-        !(task.opt("requestId") as? String).isNullOrBlank()
-    ) { "任务参数无效，请指定视频标识和请求编号。" }
-    return task
+private fun JSONArray.taskArgument(): JsonObject {
+    val raw = if (length() == 1) opt(0) as? JSONObject else null
+    val task = raw?.toWorkerJsonObject()
+    val identity = task?.let { runCatching { decodeWorker<TaskIdentity>(it) }.getOrNull() }
+    require(identity != null && identity.clipKey.isNotBlank() && identity.requestId.isNotBlank()) {
+        "任务参数无效，请指定视频标识和请求编号。"
+    }
+    return checkNotNull(task)
 }
 
 internal class ReaderHost(
@@ -169,15 +176,17 @@ internal class ReaderHost(
         registerHistoryCommands(runtimeAccess, current, ::evaluate)
         register("canCompactConversation") { args ->
             evaluate(
-                "biliscriptCore.reader.history.canCompactConversation(...JSON.parse(__winterInput())).then(JSON.stringify)",
+                WorkerScript.call("biliscriptCore.reader.history.canCompactConversation"),
                 "无法读取对话，请检查设备存储空间后重试。", args.toString()
             )
         }
-        register("compactConversation") { args -> generations.compactConversation(args.getJSONObject(0)) }
+        register("compactConversation") { args ->
+            generations.compactConversation(args.getJSONObject(0).toWorkerJsonObject())
+        }
         registerAuthCommands()
         register("speechSettings") { args ->
             evaluate(
-                "biliscriptCore.speechSettings(JSON.parse(__winterInput())).then(JSON.stringify)",
+                WorkerScript.callSingle("biliscriptCore.speechSettings"),
                 "无法访问语音合成设置，请重试。", args.getJSONObject(0).toString()
             )
         }
@@ -198,9 +207,9 @@ internal class ReaderHost(
             http.fork().use { network ->
                 val voice = CoreRuntime(application, storage, session = CoreRuntime.Session(network) {})
                 try {
-                    val key = JSONObject.quote(args.getString(0))
-                    val before = JSONObject.quote(args.getString(2))
-                    val after = JSONObject.quote(args.getString(3))
+                    val key = WorkerScript.quote(args.getString(0))
+                    val before = WorkerScript.quote(args.getString(2))
+                    val after = WorkerScript.quote(args.getString(3))
                     voice.evaluate(
                         "biliscriptCore.transcribeDictation($key, __winterInput(), $before, $after).then(JSON.stringify)",
                         args.getString(1)
@@ -216,7 +225,7 @@ internal class ReaderHost(
                 val lookup = CoreRuntime(application) { network.bind(this) }
                 try {
                     lookup.evaluate(
-                        "biliscriptCore.resolvePlayback(JSON.parse(__winterInput())).then(JSON.stringify)",
+                        WorkerScript.callSingle("biliscriptCore.resolvePlayback"),
                         args.getJSONObject(0).toString()
                     )
                 } finally {
@@ -226,7 +235,7 @@ internal class ReaderHost(
         }
         register("startTask") { args ->
             val task = args.taskArgument()
-            when (task.opt("kind")) {
+            when (task.stringOrNull("kind")) {
                 "asr" -> startSubtitleTask(task)
                 "translation" -> translations.start(task)
                 "overview", "chat" -> generations.start(task)
@@ -235,11 +244,12 @@ internal class ReaderHost(
         }
         register("cancelTask") { args ->
             val task = args.taskArgument()
-            val subtitle = subtitleTasks[task.getString("clipKey")]
-            if (subtitle != null && subtitle.requestId == task.getString("requestId")) {
+            val identity = decodeWorker<TaskIdentity>(task)
+            val subtitle = subtitleTasks[identity.clipKey]
+            if (subtitle != null && subtitle.requestId == identity.requestId) {
                 withContext(NonCancellable + Dispatchers.IO) { subtitle.cancel() }
-            } else if (!generations.cancel(task)) {
-                translations.cancel(task)
+            } else if (!generations.cancel(identity)) {
+                translations.cancel(identity)
             }
             "null"
         }
@@ -354,9 +364,10 @@ internal class ReaderHost(
             }
         }
 
-    private suspend fun readVideo(expression: String, message: String) = observeSubtitle {
-        val result = JSONObject(evaluate(expression, message))
-        finish(failed = result.getJSONObject("clip").optString("subtitleFetchState") == "error")
+    private suspend fun readVideo(expression: String, message: String): JsonObject = observeSubtitle {
+        val result = parseWorkerObject(evaluate(expression, message))
+        val clip = result["clip"] as? JsonObject
+        finish(failed = clip?.stringOrNull("subtitleFetchState") == "error")
         result
     }
 
@@ -378,7 +389,7 @@ internal class ReaderHost(
             network.runSessionCommand {
                 readingRuntimes.evaluate(
                     network,
-                    "biliscriptCore.reader.searchParts(${JSONObject.quote(clipKey)}, JSON.parse(__winterInput())).then(JSON.stringify)",
+                    "biliscriptCore.reader.searchParts(${WorkerScript.quote(clipKey)}, JSON.parse(__winterInput())).then(JSON.stringify)",
                     request.json()
                 )
             }
@@ -393,11 +404,13 @@ internal class ReaderHost(
     suspend fun readForShare(input: String): VideoClip = runtimeAccess.withLock {
         check(!closed) { "阅读器已关闭，请重新打开应用。" }
         val result = readVideo(
-            "biliscriptCore.reader.readForShare(${JSONObject.quote(input)}).then(JSON.stringify)",
+            "biliscriptCore.reader.readForShare(${WorkerScript.quote(input)}).then(JSON.stringify)",
             "无法读取字幕，请检查视频链接、访问权限和网络连接。"
         )
-        val key = result.getString("clipKey")
-        val clip = result.getJSONObject("clip")
+        val key = result.stringOrNull("clipKey")
+            ?: error("无法读取字幕，请检查视频链接、访问权限和网络连接。")
+        val clip = (result["clip"] as? JsonObject)?.toOrgJsonObject()
+            ?: error("无法读取字幕，请检查视频链接、访问权限和网络连接。")
         withContext(Dispatchers.IO) { recordVisit(key, clip) }
         VideoClip.fromJson(key, clip)
     }
@@ -433,7 +446,10 @@ internal class ReaderHost(
             // JS 的字幕轨来源与原生快照必须一起切换。
             withContext(NonCancellable) {
                 withContext(Dispatchers.IO) { recordVisit(clipKey, snapshot.getJSONObject("clip")) }
-                evaluate("biliscriptCore.reader.finishOpen(${JSONObject.quote(clipKey)}), 'null'", "无法切换视频，请重新打开。")
+                evaluate(
+                    "biliscriptCore.reader.finishOpen(${WorkerScript.quote(clipKey)}), 'null'",
+                    "无法切换视频，请重新打开。"
+                )
                 synchronized(subtitleTasks) {
                     updateActiveSubtitles(clipKey, snapshot)
                     ReaderEvent(JSONObject()
@@ -450,18 +466,26 @@ internal class ReaderHost(
 
     private suspend fun readSnapshot(input: String): Pair<String, JSONObject> {
         val result = readVideo(
-            "biliscriptCore.reader.prepareOpen(${JSONObject.quote(input)}).then(JSON.stringify)",
+            "biliscriptCore.reader.prepareOpen(${WorkerScript.quote(input)}).then(JSON.stringify)",
             "无法读取 B 站视频信息，请检查视频链接、访问权限和网络连接。"
         )
-        val clipKey = result.getString("clipKey")
+        val clipKey = result.stringOrNull("clipKey")
+            ?: error("无法读取 B 站视频信息，请检查视频链接、访问权限和网络连接。")
+        val clip = (result["clip"] as? JsonObject)?.toOrgJsonObject()
+            ?: error("无法读取 B 站视频信息，请检查视频链接、访问权限和网络连接。")
+        val pages = (result["pages"] as? JsonArray)?.toOrgJsonValue()
+        val secondary = (result["secondary"] as? JsonObject)?.toOrgJsonObject()
+        val offline = result["offline"]
         return withContext(Dispatchers.IO) {
             val history = storage.history
             val snapshot = JSONObject()
-                .put("clip", result.getJSONObject("clip"))
-                .put("asrEligible", result.getBoolean("asrEligible"))
-                .put("offline", result.opt("offline"))
-                .put("pages", result.optJSONArray("pages"))
-                .put("secondary", result.optJSONObject("secondary"))
+                .put("clip", clip)
+                .put("asrEligible", result.booleanOrNull("asrEligible") ?: false)
+                .apply {
+                    if (offline != null) put("offline", offline.toOrgJsonValue())
+                    if (pages != null) put("pages", pages)
+                    if (secondary != null) put("secondary", secondary)
+                }
                 .put("conversationId", history.latestConversation(clipKey))
                 .put("overview", history.overview(clipKey)?.let(::JSONObject) ?: JSONObject.NULL)
                 .put("highlights", JSONArray(history.loadHighlights(clipKey)))
@@ -475,18 +499,20 @@ internal class ReaderHost(
         snapshot.put("activeTasks", active)
     }
 
-    private fun refresh(clipKey: String, fields: JSONObject? = null) = current.updateSnapshot(clipKey) { snapshot ->
+    private fun refresh(clipKey: String, fields: SubtitleTaskResult? = null) = current.updateSnapshot(clipKey) { snapshot ->
         if (fields != null && snapshot.getJSONObject("clip").getString("subtitleFetchState") != "ready") {
             val clip = snapshot.editClip()
-            fields.keys().forEach { clip.put(it, fields.get(it)) }
+            val values = fields.raw.toOrgJsonObject()
+            values.keys().forEach { clip.put(it, values.get(it)) }
             snapshot.put("asrEligible", false)
         }
         updateActiveSubtitles(clipKey, snapshot)
     }
 
-    private suspend fun startSubtitleTask(task: JSONObject): String {
-        val clipKey = task.getString("clipKey")
-        val kind = task.getString("kind")
+    private suspend fun startSubtitleTask(task: JsonObject): String {
+        val clipKey = task.stringOrNull("clipKey")
+            ?: error("任务参数无效，请指定视频标识和请求编号。")
+        val kind = task.stringOrNull("kind") ?: ""
         fun eligibleSnapshot(): JSONObject {
             val currentVideo = current.value
             require(currentVideo != null && currentVideo.clipKey == clipKey) { "当前视频已切换，请重新打开视频。" }
@@ -495,18 +521,23 @@ internal class ReaderHost(
             require(!subtitleTasks.containsKey(clipKey)) { "该视频正在生成字幕，请等待完成或取消后重试。" }
             return snapshot
         }
-        val request = JSONObject()
-            .put("kind", kind)
-            .put("clipKey", clipKey)
-            .put("requestId", task.getString("requestId"))
-        for (name in listOf("providerId", "language")) {
-            val option = task.opt(name) ?: continue
-            require(option is String) { "转写参数无效，请检查平台编号和语言。" }
-            request.put(name, option)
+        val start = try {
+            decodeWorker<SubtitleTaskStart>(task)
+        } catch (error: Exception) {
+            throw IllegalArgumentException("转写参数无效，请检查平台编号和语言。", error)
         }
+        val request = SubtitleTaskRequest(
+            kind = kind,
+            clipKey = start.clipKey,
+            requestId = start.requestId,
+            providerId = start.providerId,
+            language = start.language
+        )
         val clip = eligibleSnapshot().getJSONObject("clip")
-        val running = SubtitleTask(application, storage, http.fork(), subtitleRuntimes, scope, request, clip)
-        return keepAlive.submit(task, clip, running::cancel) { lease ->
+        val running = SubtitleTask(
+            application, storage, http.fork(), subtitleRuntimes, scope, request, clip.toWorkerJsonObject()
+        )
+        return keepAlive.submit(task.toOrgJsonObject(), clip, running::cancel) { lease ->
             // 字幕任务使用独立引擎，登记和停止不应等待其他视频的网络请求。
             synchronized(subtitleTasks) {
                 eligibleSnapshot()
@@ -521,17 +552,20 @@ internal class ReaderHost(
 
     private suspend fun transcribeForChat(
         chat: Generation,
-        input: JSONObject,
+        input: ChatTranscriptionRequest,
         progress: (String) -> Unit
     ): String {
         if (chat.finished.isCompleted) return "已停止回答。"
-        val clipKey = input.getString("clipKey")
-        val request = JSONObject().put("kind", "asr").put("clipKey", clipKey)
-            .put("requestId", "asr-${chat.id}").put("reuseTranscript", true)
+        val clipKey = input.clipKey
+        val request = SubtitleTaskRequest(
+            kind = "asr",
+            clipKey = clipKey,
+            requestId = "asr-${chat.id}",
+            reuseTranscript = true
+        )
         val (running, owned) = synchronized(subtitleTasks) {
             subtitleTasks[clipKey]?.let { return@synchronized it to false }
-            val clip = input.getJSONObject("clip")
-            SubtitleTask(application, storage, http.fork(), subtitleRuntimes, scope, request, clip).also {
+            SubtitleTask(application, storage, http.fork(), subtitleRuntimes, scope, request, input.clip).also {
                 subtitleTasks[clipKey] = it
                 refresh(clipKey)
             } to true
@@ -568,7 +602,7 @@ internal class ReaderHost(
         onProgress: (String) -> Unit = {}
     ): ReaderEvent {
         val clipKey = running.clipKey
-        var fields: JSONObject? = null
+        var fields: SubtitleTaskResult? = null
         try {
             fields = running.run(lease) { event ->
                 refresh(clipKey)
@@ -592,30 +626,33 @@ internal class ReaderHost(
 
     suspend fun loadSubtitles(clipKey: String, trackId: String? = null): String = runtimeAccess.withLock {
         require(clipKey == current.value?.clipKey) { "当前视频已切换，请重新打开视频。" }
-        val args = JSONArray().put(clipKey)
-        if (trackId != null) args.put(trackId)
+        val args = buildJsonArray {
+            add(JsonPrimitive(clipKey))
+            if (trackId != null) add(JsonPrimitive(trackId))
+        }
         observeSubtitle {
             evaluate(
-                "biliscriptCore.reader.loadSubtitles(...$args).then(JSON.stringify)",
-                "无法读取指定字幕，请检查轨道和网络连接后重试。"
+                WorkerScript.call("biliscriptCore.reader.loadSubtitles"),
+                "无法读取指定字幕，请检查轨道和网络连接后重试。",
+                args.toJsonText()
             ).also { finish(failed = false) }
         }.also { json ->
-            val track = JSONObject(json)
+            val track = decodeWorker<LoadedSubtitles>(json)
             current.updateSnapshot(clipKey) { snapshot ->
                 val clip = snapshot.editClip()
-                val body = track.getJSONArray("body")
-                val restored = track.optJSONObject("secondary")
+                val body = track.body.toOrgJsonArray()
+                val restored = track.secondary?.toOrgJsonObject()
                 if (restored != null) {
                     snapshot.put("secondary", restored)
                 } else if (snapshot.has("secondary") && (
-                    clip.optString("selectedSubtitleId") != track.optString("trackId") ||
+                    clip.optString("selectedSubtitleId") != track.trackId.orEmpty() ||
                         clip.optJSONArray("subtitleBody")?.toString() != body.toString()
                 )) {
                     snapshot.remove("secondary")
                 }
-                clip.put("selectedSubtitleId", track.opt("trackId"))
-                    .put("selectedSubtitleLang", track.opt("language"))
-                    .put("timestampsReliable", track.getBoolean("timestampsReliable"))
+                clip.put("selectedSubtitleId", track.trackId)
+                    .put("selectedSubtitleLang", track.language)
+                    .put("timestampsReliable", track.timestampsReliable)
                     .put("subtitleBody", body)
             }
         }

@@ -10,8 +10,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.encodeToJsonElement
 
 internal class ReaderCompactions(
     context: Context,
@@ -24,7 +27,7 @@ internal class ReaderCompactions(
     private class Pending(val network: NativeHttp, val result: Deferred<Boolean>, val manual: Boolean)
 
     // 每轮生成都会重建 QuickJS 模块，跨轮仅保留共享核心返回的用量校准数据。
-    private val budgets = LruCache<String, JSONObject>(64)
+    private val budgets = LruCache<String, JsonObject>(64)
     private val pending = ConcurrentHashMap<String, Pending>()
     private val runtimes = TaskRuntimes<NativeHttp>(context, storage) { current ->
         NativeHttp.bind(this, current)
@@ -38,11 +41,11 @@ internal class ReaderCompactions(
                 task.finished.onAwait {}
             }
         }
-        task.input.put("budgetState", budgets.get(id) ?: JSONObject())
+        task.setBudgetState(budgets.get(id) ?: JsonObject(emptyMap()))
     }
 
     fun rememberBudget(id: String, json: String) {
-        budgets.put(id, JSONObject(json))
+        budgets.put(id, parseWorkerObject(json))
     }
 
     suspend fun awaitBackground(id: String): Boolean {
@@ -52,23 +55,30 @@ internal class ReaderCompactions(
         return compressed
     }
 
-    suspend fun patch(key: String, id: String, anchor: JSONObject): Boolean = access.withLock {
+    suspend fun patch(key: String, id: String, anchor: JsonObject): Boolean = access.withLock {
         evaluate(
-            "biliscriptCore.reader.history.patchSummaryAnchor(...JSON.parse(__winterInput())).then(JSON.stringify)",
+            WorkerScript.call("biliscriptCore.reader.history.patchSummaryAnchor"),
             "无法保存对话摘要，请检查设备存储空间后重试。",
-            JSONArray().put(key).put(id).put(anchor).toString()
+            buildJsonArray {
+                add(JsonPrimitive(key))
+                add(JsonPrimitive(id))
+                add(anchor)
+            }.toJsonText()
         ) == "true"
     }
 
     // 由持有 runtimeAccess 的调用方登记。网络请求在独立引擎执行，不占用历史读写锁。
-    fun schedule(input: JSONObject, manual: Boolean): Deferred<Boolean> {
-        val id = input.getString("conversationId")
+    fun schedule(input: CompactionInput, manual: Boolean): Deferred<Boolean> {
+        val id = input.conversationId
         pending[id]?.let { return it.result }
-        val key = input.getString("clipKey")
-        val task = JSONObject()
-            .put("kind", "chat").put("clipKey", key).put("conversationId", id)
-            .put("providerId", input.opt("providerId")).put("model", input.opt("model"))
-            .put("budgetState", budgets.get(id) ?: JSONObject())
+        val key = input.clipKey
+        val task = CompactionTask(
+            clipKey = key,
+            conversationId = id,
+            providerId = input.providerId,
+            model = input.model,
+            budgetState = budgets.get(id) ?: JsonObject(emptyMap())
+        )
         val network = http.fork()
         val result = scope.async(start = CoroutineStart.LAZY) {
             val raw = runtimes.evaluate(network, """
@@ -78,8 +88,12 @@ internal class ReaderCompactions(
                     const anchor = await biliscriptCore.compactConversation(task, config, mode);
                     return JSON.stringify(anchor);
                 })()
-            """, JSONArray().put(task).put(if (manual) "manual" else "background").toString())
-            raw != "null" && patch(key, id, JSONObject(raw))
+            """, buildJsonArray {
+                add(workerJson.encodeToJsonElement(task))
+                add(JsonPrimitive(if (manual) "manual" else "background"))
+            }.toJsonText())
+            val anchor = parseWorkerElement(raw)
+            anchor is JsonObject && patch(key, id, anchor)
         }
         val job = Pending(network, result, manual)
         pending[id] = job

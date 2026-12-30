@@ -222,20 +222,27 @@ class DomainAndThemeTest {
     fun overviewRetryReplacesSnapshotAndPendingPreview() = runBlocking {
         val input = JSONObject().put("clipKey", "clip").put("requestId", "r1").put("kind", "overview")
         NativeHttp().use { http ->
-            val generation = Generation(input, http)
+            val generation = Generation(GenerationTask(input.toWorkerJsonObject()), http)
             val stream = GenerationStream(this)
-            fun push(delta: JSONObject) {
+            fun push(delta: GenerationEvent) {
                 generation.accept(delta)
-                stream.appendOverview((ReaderUiEvent.fromReaderEvent(ReaderEvent(delta)) as ReaderUiEvent.OverviewDelta).frame)
+                val event = ReaderEvent(delta.toJsonObject().toOrgJsonObject())
+                stream.appendOverview((ReaderUiEvent.fromReaderEvent(event) as ReaderUiEvent.OverviewDelta).frame)
             }
-            push(generation.event("overview-delta").put("text", "旧摘要").put("hasConclusion", true)
-                .put("chapter", JSONObject().put("title", "旧章").put("from", 32)))
+            push(generation.event("overview-delta").apply {
+                putString("text", "旧摘要")
+                putBoolean("hasConclusion", true)
+                putJson("chapter", JSONObject().put("title", "旧章").put("from", 32).toWorkerJsonObject())
+            })
             val resumed = readActiveTask(generation.preview(mutableMapOf()))
             assertEquals("旧章", resumed.partialChapters.single().title)
             assertTrue(resumed.hasConclusion)
-            push(generation.event("overview-delta").put("text", "未刷新片段"))
-            push(generation.event("overview-delta").put("text", "新").put("reset", true))
-            push(generation.event("overview-delta").put("text", "摘要"))
+            push(generation.event("overview-delta").apply { putString("text", "未刷新片段") })
+            push(generation.event("overview-delta").apply {
+                putString("text", "新")
+                putBoolean("reset", true)
+            })
+            push(generation.event("overview-delta").apply { putString("text", "摘要") })
             stream.flush()
             assertEquals("新摘要", generation.preview(mutableMapOf()).getString("partialText"))
             assertEquals("新摘要", stream.state.value?.partialText)

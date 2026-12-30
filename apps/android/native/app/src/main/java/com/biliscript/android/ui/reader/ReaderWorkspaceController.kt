@@ -20,10 +20,13 @@ import com.biliscript.android.model.TranslationLanguageView
 import com.biliscript.android.model.SubtitleCue
 import com.biliscript.android.model.VideoClip
 import com.biliscript.mobile.core.findCueIndexAt
+import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.mobile.reader.PartSearchActions
 import com.biliscript.mobile.reader.PartSearchTarget
 import com.biliscript.mobile.reader.ReaderJump
+import com.biliscript.mobile.reader.SubtitleAvailability
 import com.biliscript.mobile.reader.VideoPageItem
+import com.biliscript.mobile.reader.shouldAutoTranscribe
 import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.chat.ChatComposerDraft
@@ -542,10 +545,11 @@ internal class ReaderWorkspaceController(
 
     private fun deferVideoQuestion(turn: ChatTurn): Boolean {
         val current = currentMatchedSnapshot() ?: return true
-        if (effectiveSubtitles(current).isNotEmpty() || sharedReadingTarget(turn.messages.last().userInput.orEmpty()) != null) return false
+        val availability = subtitleAvailability(current)
+        if (availability.hasCues || sharedReadingTarget(turn.messages.last().userInput.orEmpty()) != null) return false
         val provider = turn.draft.overrideProviderId ?: settings.defaultModel
         chat.error = when {
-            !current.asrEligible -> "未获取到视频字幕，暂时无法提问。请在「字幕」页检查原因并重试。"
+            !availability.asrEligible -> "未获取到视频字幕，暂时无法提问。请在「字幕」页检查原因并重试。"
             store.aiProviders.value.none { it.id == provider && it.chatAvailable } ->
                 "请先设置可用的 AI 模型，再发送问题。"
             settings.activeAsrProviderId.isBlank() -> "视频没有可用字幕，请先设置语音转写。"
@@ -565,7 +569,8 @@ internal class ReaderWorkspaceController(
 
     private fun requestSubtitleTask(kind: SubtitleTaskKind, action: AfterTranscription?) {
         val current = currentMatchedSnapshot() ?: return
-        if (!current.asrEligible || effectiveSubtitles(current).isNotEmpty()) return
+        val availability = subtitleAvailability(current)
+        if (!availability.asrEligible || availability.hasCues) return
         val pending = pendingTranscription
         if (pending != null && (pending.requestId != null || pending.action != action)) return
         val running = taskLedger.activeTasks.firstOrNull { it.subtitleKind != null }
@@ -629,8 +634,9 @@ internal class ReaderWorkspaceController(
     fun prepareDelivery(pending: PendingTranscription, setup: AsrSetup?) {
         if (pending !== pendingTranscription || pending.requestId != null || setup == AsrSetup.CHECKING) return
         val current = currentMatchedSnapshot() ?: return
-        if (current.clipKey != pending.clipKey || effectiveSubtitles(current).isNotEmpty()) return
-        if (current.asrEligible && setup == null) {
+        val availability = subtitleAvailability(current)
+        if (current.clipKey != pending.clipKey || availability.hasCues) return
+        if (shouldAutoTranscribe(availability, hasRecognitionService = setup == null)) {
             requestTranscription(pending.action)
         } else dismissDelivery(pending)
     }
@@ -701,8 +707,9 @@ internal class ReaderWorkspaceController(
             return
         }
         if (pendingTranscription != null) return
-        if (effectiveSubtitles(current).isEmpty()) {
-            if (!current.asrEligible) return
+        val availability = subtitleAvailability(current)
+        if (!availability.hasCues) {
+            if (!availability.asrEligible) return
             overviewError = null
             overviewCostGuardMessage = null
             requestTranscription(AfterTranscription.Overview(forceRefresh, costConfirmed, deep))
@@ -1606,6 +1613,17 @@ internal class ReaderWorkspaceController(
 
     private fun effectiveSubtitles(matched: ReaderSnapshotModel?): List<SubtitleCue> =
         matched?.clip?.subtitleBody?.takeIf { it.isNotEmpty() } ?: loadedSubtitles
+
+    private fun subtitleAvailability(current: ReaderSnapshotModel): SubtitleAvailability =
+        SubtitleAvailability(
+            noSubtitleReason = current.clip.noSubtitleReason,
+            subtitleFetchState = current.clip.subtitleFetchState,
+            hasCues = effectiveSubtitles(current).isNotEmpty(),
+            asrEligible = current.asrEligible,
+            loggedIn = store.accountState.value is AuthAccountState.Authenticated,
+            loading = subtitleLoading,
+            transcribing = taskLedger.activeTasks.any { it.subtitleKind != null }
+        )
 
     private fun effectiveSecondary(matched: ReaderSnapshotModel?): List<SubtitleCue> {
         if (taskLedger.activeTasks.any { it.taskKind == TaskKind.Translation }) {

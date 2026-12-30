@@ -560,12 +560,12 @@ class ReaderHostTest {
         val cues = queuedCues(20)
         cues.close()
         val batches = mutableListOf<Pair<Int, Int>>()
-        val preview = JSONArray()
-        cues.emitTranslationBatches(preview) { start, items -> batches.add(start to items.length()) }
+        val preview = mutableListOf<TranslationCue>()
+        cues.emitTranslationBatches(preview) { start, items -> batches.add(start to items.size) }
         assertEquals(listOf(0 to 1, 1 to 16, 17 to 3), batches)
-        assertEquals("0", preview.getJSONObject(0).getString("content"))
-        assertEquals("16", preview.getJSONObject(16).getString("content"))
-        assertEquals("19", preview.getJSONObject(19).getString("content"))
+        assertEquals("0", preview[0].content)
+        assertEquals("16", preview[16].content)
+        assertEquals("19", preview[19].content)
     }
 
     @Test
@@ -573,7 +573,7 @@ class ReaderHostTest {
         withTimeout(10_000) {
             val stream = Channel<String>()
             val published = Channel<Int>(Channel.UNLIMITED)
-            val preview = JSONArray()
+            val preview = mutableListOf<TranslationCue>()
             val worker = launch {
                 stream.emitTranslationBatches(preview) { start, _ -> published.send(start) }
             }
@@ -583,7 +583,7 @@ class ReaderHostTest {
             assertEquals(1, published.receive())
             stream.send("""{"content":"已取消"}""")
             worker.cancelAndJoin()
-            assertEquals(2, preview.length())
+            assertEquals(2, preview.size)
             assertTrue(published.tryReceive().isFailure)
         }
     }

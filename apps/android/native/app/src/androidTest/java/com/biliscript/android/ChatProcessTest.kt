@@ -62,13 +62,16 @@ class ChatProcessTest {
         val request = JSONObject().put("clipKey", "clip").put("requestId", "r1")
             .put("conversationId", "conversation").put("kind", "chat")
         val saved = NativeHttp().use { http ->
-            val generation = Generation(request, http)
+            val generation = Generation(GenerationTask(request.toWorkerJsonObject()), http)
             runBlocking {
                 val stream = GenerationStream(this)
                 fun push(event: JSONObject) {
-                    val update = generation.event("chat").put("conversationId", "conversation").put("event", event)
+                    val update = generation.event("chat").apply {
+                        putString("conversationId", "conversation")
+                        putJson("event", event.toWorkerJsonObject())
+                    }
                     generation.accept(update)
-                    val delta = ReaderUiEvent.fromReaderEvent(ReaderEvent(update)) as ReaderUiEvent.ChatStream
+                    val delta = ReaderUiEvent.fromReaderEvent(ReaderEvent(update.toJsonObject().toOrgJsonObject())) as ReaderUiEvent.ChatStream
                     stream.acceptChat(delta.frame) { _, _ -> "正在联网搜索" }
                 }
                 fun search(id: String) = JSONObject().put("type", "tool-call").put("name", "web_search")
@@ -85,7 +88,9 @@ class ChatProcessTest {
                 assertEquals(listOf("searching", "done", "failed"), replay.partialToolSteps.map { it.status })
             }
             generation.stop()
-            ChatMessageRecord.fromJson(generation.result(generation.event("cancelled")) as JSONObject)
+            ChatMessageRecord.fromJson(
+                (generation.result(generation.event("cancelled")) as kotlinx.serialization.json.JsonObject).toOrgJsonObject()
+            )
         }
         assertNotNull(saved.processElapsedMs)
         assertEquals(saved.processElapsedMs, ChatMessageRecord.fromJson(saved.toJson()).processElapsedMs)

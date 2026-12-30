@@ -17,6 +17,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,7 +38,7 @@ internal class ReaderGenerations(
     private val current: MutableStateFlow<ReaderEvent?>,
     private val evaluate: suspend (String, String, String) -> String,
     private val publish: suspend (ReaderEvent) -> Unit,
-    private val transcribe: suspend (Generation, JSONObject, (String) -> Unit) -> String,
+    private val transcribe: suspend (Generation, ChatTranscriptionRequest, (String) -> Unit) -> String,
     private val takeSteers: (String) -> JSONArray?
 ) {
     private val lifetime = SupervisorJob()
@@ -61,26 +70,30 @@ internal class ReaderGenerations(
             val session = current()
             val task = session.task
             check(task.kind == "chat")
-            transcribe(task, JSONObject(args.single() as String)) { message ->
-                val event = task.event("chat").put("conversationId", task.conversationId)
-                    .put("event", JSONObject().put("type", "notice").put("data", message))
-                session.events.trySend(event.toString())
+            val request = decodeWorker<ChatTranscriptionRequest>(args.single() as String)
+            transcribe(task, request) { message ->
+                val event = task.event("chat")
+                    .apply { putString("conversationId", task.conversationId) }
+                    .apply {
+                        putJson("event", buildJsonObject {
+                            put("type", "notice")
+                            put("data", message)
+                        })
+                    }
+                session.events.trySend(event.toJsonObject().toString())
             }
         }
         function("__aiTranscriptMode") { args ->
-            current().task.input.put("transcriptMode", args.single() as String)
+            current().task.setTranscriptMode(args.single() as String)
             Unit
         }
         function("__aiDanmakuDigest") { args ->
-            val raw = args.single() as? String
-            val input = current().task.input
-            if (raw.isNullOrBlank()) input.remove("danmakuDigest")
-            else input.put("danmakuDigest", JSONObject(raw))
+            current().task.setDanmakuDigest(args.single() as? String)
             Unit
         }
         asyncFunction("__aiSummaryAnchor") { args ->
             val task = current().task
-            compactions.patch(task.key, checkNotNull(task.conversationId), JSONObject(args.single() as String))
+            compactions.patch(task.key, checkNotNull(task.conversationId), parseWorkerObject(args.single() as String))
             Unit
         }
         function("__aiComplete") { args ->
@@ -90,15 +103,16 @@ internal class ReaderGenerations(
         }
     }
 
-    suspend fun compactConversation(input: JSONObject): String {
-        val id = input.getString("conversationId")
-        val key = input.getString("clipKey")
+    suspend fun compactConversation(input: JsonObject): String {
+        val request = decodeWorker<CompactionInput>(input)
+        val id = request.conversationId
+        val key = request.clipKey
         if (compactions.awaitBackground(id)) return "true"
         return runtimeAccess.withLock {
             check(lifetime.isActive && active[key to "chat"]?.conversationId != id) {
                 "当前对话正在生成，请等待完成后再压缩。"
             }
-            compactions.schedule(input, manual = true)
+            compactions.schedule(request, manual = true)
         }.await().toString()
     }
 
@@ -108,17 +122,19 @@ internal class ReaderGenerations(
     fun activeChatPreview(clipKey: String): JSONObject? =
         active[clipKey to "chat"]?.preview(mutableMapOf())
 
-    private fun generalChatClipJson(): JSONObject = JSONObject()
-        .put("isVideoContext", false)
-        .put("title", "通用对话")
-        .put("url", "")
-        .put("subtitleBody", JSONArray())
-        .put("hotComments", JSONArray())
+    private fun generalChatClipJson(): JsonObject = buildJsonObject {
+        put("isVideoContext", false)
+        put("title", "通用对话")
+        put("url", "")
+        put("subtitleBody", buildJsonArray {})
+        put("hotComments", buildJsonArray {})
+    }
 
-    suspend fun start(input: JSONObject): String {
-        val key = input.getString("clipKey")
-        val kind = input.getString("kind")
-        val id = input.getString("requestId")
+    suspend fun start(input: JsonObject): String {
+        val payload = decodeWorker<GenerationTaskPayload>(input)
+        val key = payload.clipKey
+        val kind = payload.kind
+        val id = payload.requestId
         val isGeneralChat = key == GENERAL_CHAT_CONTEXT_KEY && kind == "chat"
         fun available(): ReaderEvent? {
             val snapshot = if (isGeneralChat) {
@@ -133,68 +149,81 @@ internal class ReaderGenerations(
             return snapshot
         }
         if (kind == "chat") {
-            val messages = input.getJSONArray("messages")
-            require(input.getString("conversationId").isNotBlank() &&
-                messages.optJSONObject(messages.length() - 1)?.optString("role") == "user") {
+            require(!payload.conversationId.isNullOrBlank() &&
+                payload.messages.lastOrNull()?.role == "user") {
                 "缺少对话或提问内容，请重新发送。"
             }
         }
+        val inputFields = LinkedHashMap<String, JsonElement>(input)
         val clip = if (isGeneralChat) {
             available()
             generalChatClipJson()
         } else {
-            val currentClip = checkNotNull(available()).payload.getJSONObject("snapshot").getJSONObject("clip")
-            if (kind == "chat") input.remove("chatClip") as? JSONObject ?: currentClip else currentClip
+            val currentClip = checkNotNull(available()).payload.getJSONObject("snapshot").getJSONObject("clip").toWorkerJsonObject()
+            if (kind == "chat") {
+                inputFields.remove("chatClip")
+                payload.chatClip as? JsonObject ?: currentClip
+            } else currentClip
         }
         if (kind == "chat" && !isGeneralChat) {
-            val messages = input.getJSONArray("messages")
-            val text = messages.getJSONObject(messages.length() - 1).optString("userInput")
-            require((clip.optJSONArray("subtitleBody")?.length() ?: 0) > 0 || sharedReadingTarget(text) != null) {
+            val text = payload.messages.lastOrNull()?.userInput.orEmpty()
+            val hasBody = ((clip["subtitleBody"] as? JsonArray)?.size ?: 0) > 0
+            require(hasBody || sharedReadingTarget(text) != null) {
                 "未获取到视频字幕，请先获取字幕或完成转写再提问。"
             }
         }
-        val task = Generation(input, http.fork())
-        return keepAlive.submit(input, clip, task::stop) { lease ->
+        val task = GenerationTask(inputFields, payload)
+        val generation = Generation(task, http.fork())
+        return keepAlive.submit(task.toJsonObject().toOrgJsonObject(), clip.toOrgJsonObject(), generation::stop) { lease ->
             runtimeAccess.withLock {
                 available()
                 if (kind == "overview") {
-                    storage.acquire(task, key)
+                    storage.acquire(generation, key)
                 } else {
                     val mode = try {
                         evaluate(
-                            "biliscriptCore.reader.history.begin(...JSON.parse(__winterInput())).then(mode => mode ?? '')",
-                            "无法读取对话，请检查设备存储后重试。", JSONArray().put(input).put(clip).toString()
+                            WorkerScript.call("biliscriptCore.reader.history.begin", "mode => mode ?? ''"),
+                            "无法读取对话，请检查设备存储后重试。",
+                            buildJsonArray {
+                                add(task.toJsonObject())
+                                add(clip)
+                            }.toJsonText()
                         )
                     } catch (cancelled: CancellationException) {
                         // begin 可能已取得缓存锁，但任务尚未交给后台执行。
                         withContext(NonCancellable) {
-                            finish(JSONArray().put(key).put(kind).put(JSONObject.NULL))
+                            finish(buildJsonArray {
+                                add(JsonPrimitive(key))
+                                add(JsonPrimitive(kind))
+                                add(JsonNull)
+                            })
                         }
                         throw cancelled
                     }
-                    input.put("transcriptMode", mode.ifEmpty { null })
+                    task.setTranscriptMode(mode.ifEmpty { null })
                 }
-                task.job = scope.launch(start = CoroutineStart.LAZY) {
-                    publish(run(task, clip, lease))
+                generation.job = scope.launch(start = CoroutineStart.LAZY) {
+                    publish(run(generation, clip, lease))
                 }
-                active[key to kind] = task
-                task.job.start()
+                active[key to kind] = generation
+                generation.job.start()
             }
         }
     }
 
-    private suspend fun finish(args: JSONArray) = evaluate(
-        "biliscriptCore.reader.history.finish(...JSON.parse(__winterInput())).then(JSON.stringify)",
-        "无法保存生成结果，请检查存储空间。", args.toString()
+    private suspend fun finish(args: JsonArray) = evaluate(
+        WorkerScript.call("biliscriptCore.reader.history.finish"),
+        "无法保存生成结果，请检查存储空间。",
+        args.toJsonText()
     )
 
-    suspend fun cancel(input: JSONObject): Boolean {
-        val key = input.getString("clipKey")
-        val id = input.getString("requestId")
+    suspend fun cancel(task: TaskIdentity): Boolean {
+        val key = task.clipKey
+        val id = task.requestId
         fun find() = active.values.find { it.key == key && it.id == id }
-        val task = find() ?: runtimeAccess.withLock { find() } ?: return false
-        task.stop()
-        task.job.join()
+        val generation = find() ?: runtimeAccess.withLock { find() } ?: return false
+        generation.stop()
+        generation.job.join()
         return true
     }
 
@@ -214,7 +243,7 @@ internal class ReaderGenerations(
         if (clipKey != GENERAL_CHAT_CONTEXT_KEY) return null
         val task = active[clipKey to "chat"] ?: return null
         val snapshot = JSONObject()
-            .put("clip", generalChatClipJson())
+            .put("clip", generalChatClipJson().toOrgJsonObject())
             .put("asrEligible", false)
             .put("conversationId", task.conversationId)
             .put("highlights", JSONArray())
@@ -227,7 +256,7 @@ internal class ReaderGenerations(
         )
     }
 
-    private suspend fun run(task: Generation, clip: JSONObject, lease: KeepAliveLease?) = lease.finish { release ->
+    private suspend fun run(task: Generation, clip: JsonObject, lease: KeepAliveLease?) = lease.finish { release ->
         val diagnostic = feedback.task(task.kind)
         var terminal = try {
             compactions.prepare(task)
@@ -241,7 +270,7 @@ internal class ReaderGenerations(
         if (task.finished.await()) {
             // 保存已停止的回答仍需共享引擎，资源清理完即可退出前台服务。
             terminal = task.event("cancelled")
-            release(ReaderEvent(terminal))
+            release(ReaderEvent(terminal.toJsonObject().toOrgJsonObject()))
         }
         runtimeAccess.withLock {
             try {
@@ -253,23 +282,24 @@ internal class ReaderGenerations(
                     }
                 } else task.result(terminal)
                 if (task.kind == "chat") {
-                    val saved = finish(JSONArray()
-                        .put(task.key)
-                        .put(task.kind)
-                        .put(result)
-                        .put(task.input.opt("transcriptMode"))
-                        .put(task.input.opt("danmakuDigest")))
+                    val saved = finish(buildJsonArray {
+                        add(JsonPrimitive(task.key))
+                        add(JsonPrimitive(task.kind))
+                        add(result ?: JsonNull)
+                        add(task.transcriptMode?.let(::JsonPrimitive) ?: JsonNull)
+                        add(task.danmakuDigest ?: JsonNull)
+                    })
                     if (saved == "null") return@withLock
-                    if (lifetime.isActive && saved == "true" && terminal.optJSONObject("event")?.optBoolean("checkHistory") == true) {
-                        compactions.schedule(task.input, manual = false)
+                    if (lifetime.isActive && saved == "true" && terminal.payload.event?.checkHistory == true) {
+                        compactions.schedule(task.compactionInput(), manual = false)
                     }
                 }
                 if (result != null) {
                     if (task.kind == "chat") current.updateSnapshot(task.key, "conversationId", task.conversationId)
                     else current.updateSnapshot(task.key) { snapshot ->
-                        snapshot.put("overview", result)
-                        task.input.optJSONObject("danmakuDigest")?.let { digest ->
-                            snapshot.editClip().put("danmakuDigest", digest).put("danmakuStatus", "present")
+                        snapshot.put("overview", result.toOrgJsonValue())
+                        task.danmakuDigest?.let { digest ->
+                            snapshot.editClip().put("danmakuDigest", digest.toOrgJsonObject()).put("danmakuStatus", "present")
                         }
                     }
                 }
@@ -279,21 +309,21 @@ internal class ReaderGenerations(
                 active.remove(task.key to task.kind, task)
             }
         }
-        ReaderEvent(terminal).also { diagnostic.complete(it) }
+        ReaderEvent(terminal.toJsonObject().toOrgJsonObject()).also { diagnostic.complete(it) }
     }
 
     private suspend fun generate(
-        task: Generation, clip: JSONObject, lease: KeepAliveLease?, diagnostic: FeedbackLog.Task
-    ): JSONObject = coroutineScope {
+        task: Generation, clip: JsonObject, lease: KeepAliveLease?, diagnostic: FeedbackLog.Task
+    ): GenerationEvent = coroutineScope {
         val events = Channel<String>(Channel.UNLIMITED)
-        var terminal: JSONObject? = null
+        var terminal: GenerationEvent? = null
         val stream = launch {
             for (raw in events) {
-                val event = JSONObject(raw)
+                val event = GenerationEvent.parse(raw)
                 val previous = task.progress
                 if (task.accept(event)) {
                     if (task.progress != previous) lease?.update(task.progress)
-                    publish(ReaderEvent(event, task.offset))
+                    publish(ReaderEvent(event.toJsonObject().toOrgJsonObject(), task.offset))
                 } else terminal = event
             }
         }
@@ -326,7 +356,10 @@ internal class ReaderGenerations(
                         __aiComplete(JSON.stringify(task.budgetState ?? {}));
                     }
                 })()
-            """, JSONArray().put(task.input).put(clip).toString())
+            """, buildJsonArray {
+                add(task.layerInput)
+                add(clip)
+            }.toJsonText())
         } finally {
             events.close()
             stream.join()
