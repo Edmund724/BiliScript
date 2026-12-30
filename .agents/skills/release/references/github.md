@@ -11,6 +11,9 @@ gh release upload "v<version>" "release/BiliScript-v<version>-Firefox.zip" --clo
 gh release upload "v<version>" "release/BiliScript-v<version>-Source.zip" --clobber
 # 本次发版包含 Android 安装包时追加上传：
 gh release upload "v<version>" "release/BiliScript-v<version>-Android.apk" --clobber
+# 本次发版附带 HarmonyOS 实验版未签名 HAP 时追加上传：
+gh release upload "v<version>" "release/BiliScript-v<version>-HarmonyOS-unsigned.hap" --clobber
+gh release upload "v<version>" "release/BiliScript-v<version>-HarmonyOS-unsigned.hap.sha256" --clobber
 ```
 
 通过 `gh release view "v<version>"` 核验发布链接与本次计划附件完整。上传超时先按[上传异常排查](upload.md)检查代理。若仍无法完成，可终止卡住的上传并提示维护者在 Release 编辑页手动拖拽补传，不阻断下一阶段。

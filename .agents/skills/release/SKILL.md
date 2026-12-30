@@ -1,6 +1,6 @@
 ---
 name: release
-description: 执行 BiliScript 版本升级、文档同步、桌面三端归档与按需 Android 签名 APK 构建校验、发行说明审批门禁、GitHub 与 CNB Release 发布及 Chrome / Edge / Firefox AMO 商店提交。
+description: 执行 BiliScript 版本升级、文档同步、桌面三端归档与按需 Android 签名 APK / HarmonyOS 未签名 HAP 构建校验、发行说明审批门禁、GitHub 与 CNB Release 发布及 Chrome / Edge / Firefox AMO 商店提交。
 disable-model-invocation: true
 ---
 
@@ -26,10 +26,10 @@ gh release view $lastTag
 ## 2. 升级版本号并同步文档
 
 1. 确认目标版本号：仅含修复或小幅改进且未特别指定时默认递增补丁位（`+0.0.1`）；若包含多项用户可感知的新增主功能或重大交互改动，先向维护者确认升级次版本号（`+0.1.0`）还是补丁位。
-2. 同步更新三处版本定义：`package.json`、`apps/extension/public/manifest.json`、`packages/core/src/settings/version.ts`（Android 的 `versionName` 与 `versionCode` 直接由根 `package.json` 单源自动派生，禁止手工写死），并运行 `pnpm version:check` 确认四源一致。
+2. 同步更新三处版本定义：`package.json`、`apps/extension/public/manifest.json`、`packages/core/src/settings/version.ts`（Android `versionName`/`versionCode` 由根 `package.json` 单源派生；iOS 与 HarmonyOS `app.json5` 按 `pnpm version:check` 六源校验保持同步），并运行 `pnpm version:check` 确认六源一致。
 3. 视变更范围同步更新 `README.md`（及受影响的用户使用文档），仅记录已确认的用户可感知能力。
 
-**完成条件**：`pnpm version:check` 四源校验通过且面向用户的文档已同步。
+**完成条件**：`pnpm version:check` 六源校验通过且面向用户的文档已同步。
 
 ## 3. 校验、体积预算审计并打包发布归档
 
@@ -43,9 +43,15 @@ pnpm run version:check && pnpm run typecheck && pnpm test && pnpm run build:rele
 pnpm run build:android
 ```
 
+若本次同时附带 HarmonyOS 实验版未签名 HAP（涉及 `@biliscript/core`、`@biliscript/reader` 或 `apps/harmony`，纯桌面浏览器扩展热修可跳过，且本机已按 `apps/harmony/README.md` 配置 `local.properties`），追加执行：
+
+```powershell
+pnpm run build:harmony
+```
+
 发版前是字节级产物体积预算的统一校验闸口：`build:release` 会开启双端构建的严格字节预算校验（常驻壳、后台、`g-core`、跨分组重复字节、双端运行时总包体、ORT 资产及三份发布 ZIP）。若任一预算超限，先基于 `$lastTag` 运行 `pnpm run size:diff -- --base "$lastTag"`（需要排查 Firefox 时加 `--target firefox`）归因增量：优先消除意外拉入或跨包重复打包；确认属于合法功能增长后，按 `docs/rules/release.md` 统一上调对应预算阈值并重新执行上述命令。
 
-**完成条件**：四源版本守卫、类型检查、全量测试、桌面发布打包（含全部字节级体积预算门禁）、Firefox 静态校验以及按需执行的 `pnpm build:android` 全部退出码为 `0`，产出三份桌面归档（及按需产出的 `release/BiliScript-v<version>-Android.apk`）。
+**完成条件**：六源版本守卫、类型检查、全量测试、桌面发布打包（含全部字节级体积预算门禁）、Firefox 静态校验以及按需执行的 `pnpm build:android` / `pnpm build:harmony` 全部退出码为 `0`，产出三份桌面归档（及按需产出的 `release/BiliScript-v<version>-Android.apk`、`release/BiliScript-v<version>-HarmonyOS-unsigned.hap` 及其 `.sha256`）。
 
 ### Chrome 商店权限理由预检
 
@@ -61,7 +67,7 @@ pnpm run build:android
 
 按 `docs/rules/release.md` 的 GitHub Release 口径起草完整中文发行说明（包含标签 `v<version>`、标题、核心摘要、主题变更条目、本次附带归档清单及「升级方式」区块；附带 Android 安装包时明确列出 `BiliScript-v<version>-Android.apk`、同签名覆盖安装说明及 APK SHA-256 校验值），呈现给维护者并**在此停止**。APK SHA-256 使用小写十六进制，可用 `(Get-FileHash -Algorithm SHA256 "release/BiliScript-v<version>-Android.apk").Hash.ToLowerInvariant()` 取得。涉及计费变更、默认行为调整或需要用户手动迁移的高影响变更，须在摘要与正文首节置顶并给出明确行动提醒，其余主题按用户感知优先级排序。若维护者要求修改，应用修改（涉及代码/文档改动时推送至 `main`）后再次确认。
 
-包含 Android APK 时，将 CNB 的标题、Android 发行说明和 APK 文件名一并交维护者审批；Android 发行说明使用与 GitHub 发行说明相同的 APK SHA-256 校验值。说明包含 Android 适用的变更、安装方式和同签名覆盖安装提示。
+包含 Android APK 或 HarmonyOS 未签名 HAP 时，将 CNB 的标题、移动端发行说明和对应文件名一并交维护者审批；CNB 说明使用与 GitHub 发行说明相同的校验值。附带 HarmonyOS 未签名 HAP 时标明实验版、`com.biliscript.app`、需用户自签安装、不上架华为应用市场及未在 ARM64 真机验证（如适用）。
 
 **完成条件**：维护者显式批准发行说明。
 

@@ -21,6 +21,7 @@
     "build": "node scripts/build.js",
     "build:firefox": "node scripts/build.js --target=firefox",
     "build:android": "node apps/android/scripts/build-release-apk.mjs",
+    "build:harmony": "node apps/harmony/scripts/build-release-hap.mjs",
     "build:agent-bridge": "node scripts/build-agent-bridge.mjs",
     "build:docs": "node scripts/build-docs.mjs",
     "version:check": "node scripts/check-version-sync.mjs",
