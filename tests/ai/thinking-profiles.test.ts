@@ -515,3 +515,49 @@ describe("表校验器（工单 AC 第 6 条）", () => {
     expect(errors[0]).toContain("tokenParam");
   });
 });
+
+describe("Magpie 预设与 declaredThinkingLevels", () => {
+  it("magpie 兜底命中 deepseek-flash / deepseek-pro 时开放四档且 off 发 reasoning_effort: none", () => {
+    for (const model of ["deepseek-flash", "deepseek/deepseek-flash", "deepseek-pro"]) {
+      const off = resolve({ presetId: "magpie", baseUrl: "http://127.0.0.1:3425/v1", model, level: "off" });
+      expect(off.thinkingClass, model).toBe("hybrid");
+      expect(off.effectiveLevel, model).toBe("off");
+      expect(openaiVocabularyFields(off.vocabulary), model).toEqual({ reasoning_effort: "none" });
+      const max = resolve({ presetId: "magpie", baseUrl: "http://127.0.0.1:3425/v1", model, level: "max" });
+      expect(openaiVocabularyFields(max.vocabulary), model).toEqual({ reasoning_effort: "max" });
+    }
+  });
+
+  it("magpie 命中声明档位时优先按 declaredThinkingLevels 裁定，空数组回退内置规则", () => {
+    const declared = resolve({
+      presetId: "magpie",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      model: "group/my-router",
+      level: "medium",
+      declaredThinkingLevels: ["low", "high", "max"]
+    });
+    expect(declared.thinkingClass).toBe("always");
+    expect(declared.effectiveLevel).toBe("low");
+    expect(openaiVocabularyFields(declared.vocabulary)).toEqual({ reasoning_effort: "low" });
+
+    const declaredOff = resolve({
+      presetId: "magpie",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      model: "group/my-router",
+      level: "off",
+      declaredThinkingLevels: ["low", "high", "max"]
+    });
+    expect(declaredOff.offUnavailable).toBe(true);
+    expect(declaredOff.effectiveLevel).toBe("low");
+
+    const fallback = resolve({
+      presetId: "magpie",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      model: "deepseek-flash",
+      level: "off",
+      declaredThinkingLevels: []
+    });
+    expect(fallback.effectiveLevel).toBe("off");
+    expect(openaiVocabularyFields(fallback.vocabulary)).toEqual({ reasoning_effort: "none" });
+  });
+});

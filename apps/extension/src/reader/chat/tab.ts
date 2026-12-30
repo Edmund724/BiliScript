@@ -9,6 +9,7 @@ import {
 import { toPermissionMatchPattern } from "../../core/host-permissions.js";
 import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
+import { MAGPIE_THINKING_LEVELS_STORAGE } from "../../ai/magpie-thinking-levels.js";
 import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
 import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
@@ -1461,7 +1462,8 @@ function activateSessionTriggers(): void {
   }));
 
   scope.track(watchStorageKeys(modelPanel.applyPreferenceChanges, {
-    sync: ["aiSystemPrompt", "chatThinkingLevel", "webSearchEnabled", "chatFollowUpMode"]
+    sync: ["aiSystemPrompt", "chatThinkingLevel", "webSearchEnabled", "chatFollowUpMode"],
+    local: [MAGPIE_THINKING_LEVELS_STORAGE]
   }));
   scope.track(watchStorageKeys(() => {
     void refreshProvidersAfterExternalChange();

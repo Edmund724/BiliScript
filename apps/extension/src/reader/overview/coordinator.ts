@@ -3,6 +3,7 @@ import { contentFetchJson } from "../../bilibili/content-transport.js";
 import { isReusableDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { OVERVIEW_THINKING_LEVEL } from "@biliscript/core/settings/thinking-levels";
 import { resolveOverviewDeepThinkingLevel } from "@biliscript/core/ai/overview-thinking";
+import { readMagpieModelThinkingLevels } from "../../ai/magpie-thinking-levels.js";
 import type { ChapterSource } from "@biliscript/core/shared/chapter-outline";
 import {
   extractDanmakuErrorReason,
@@ -1078,10 +1079,16 @@ export function createOverviewCoordinator(
       resolvedPermissionOrigin = toPermissionMatchPattern(provider?.baseUrl);
       diagnostic.setStage("model");
       diagnostic.useProvider(provider);
+      const declaredThinkingLevels =
+        deep && provider?.presetId === "magpie"
+          ? await readMagpieModelThinkingLevels(provider.baseUrl, provider.model)
+          : undefined;
+      if (!isCurrent()) return;
       const thinkingLevel = deep
         ? resolveOverviewDeepThinkingLevel({
             chatThinkingLevel: deps.getChatThinkingLevel?.(),
-            provider
+            provider,
+            ...(declaredThinkingLevels !== undefined ? { declaredThinkingLevels } : {})
           })
         : OVERVIEW_THINKING_LEVEL;
       const analysis = await runOverviewAnalysis(

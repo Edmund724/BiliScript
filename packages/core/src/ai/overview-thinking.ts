@@ -20,6 +20,7 @@ export interface OverviewDeepThinkingInput {
     model?: string | undefined;
   };
   stream?: boolean;
+  declaredThinkingLevels?: readonly ThinkingLevel[];
 }
 
 function rank(level: ThinkingLevel): number {
@@ -28,13 +29,15 @@ function rank(level: ThinkingLevel): number {
 
 function providerInput({
   provider,
-  stream = true
+  stream = true,
+  declaredThinkingLevels
 }: OverviewDeepThinkingInput): Omit<ResolveThinkingInput, "level"> {
   return {
     ...(provider.presetId !== undefined ? { presetId: provider.presetId } : {}),
     ...(provider.baseUrl !== undefined ? { baseUrl: provider.baseUrl } : {}),
     model: provider.model ?? "",
-    stream
+    stream,
+    ...(declaredThinkingLevels !== undefined ? { declaredThinkingLevels } : {})
   };
 }
 

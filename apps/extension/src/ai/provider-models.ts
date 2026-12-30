@@ -1,5 +1,6 @@
 import { aiProviderStore } from "../core/ai-provider-store.js";
 import { backgroundProviderHttp } from "../core/provider-http.js";
+import { saveMagpieModelThinkingLevels } from "./magpie-thinking-levels.js";
 import {
   listProviderModels,
   resolveAiModelListTarget,
@@ -33,7 +34,8 @@ export async function fetchProviderModels({
   protocol,
   preset
 }: FetchProviderModelsInput): Promise<FetchProviderModelsResult> {
-  if (preset && "id" in preset && preset.id === "magpie") protocol = "openai";
+  const isMagpie = Boolean(preset && "id" in preset && preset.id === "magpie");
+  if (isMagpie) protocol = "openai";
   const { baseUrl: normalizedBaseUrl } = resolveAiModelListTarget({
     ...(baseUrl !== undefined ? { baseUrl } : {}),
     ...(protocol !== undefined ? { protocol } : {}),
@@ -43,11 +45,15 @@ export async function fetchProviderModels({
     return { ok: false, error: "请填写 baseUrl" };
   }
   const resolvedApiKey = await aiProviderStore.resolveDraftApiKey(apiKey, providerId);
-  return await listProviderModels({
+  const result = await listProviderModels({
     baseUrl: normalizedBaseUrl,
     apiKey: resolvedApiKey,
     ...(protocol !== undefined ? { protocol } : {}),
     ...(preset !== undefined ? { preset } : {}),
     http: backgroundProviderHttp
   });
+  if (isMagpie && result.ok) {
+    await saveMagpieModelThinkingLevels(normalizedBaseUrl, result.modelThinkingLevels);
+  }
+  return result;
 }

@@ -14,6 +14,7 @@ import {
 import { resolveAdapter } from "./protocol-adapter.js";
 import { planThinkingWire } from "./plan-thinking.js";
 import { normalizeThinkingLevel, resolveThinkingProfile } from "./thinking-profiles.js";
+import type { ThinkingLevel } from "./thinking-levels.js";
 import { presetRequestHeaders } from "./preset-headers.js";
 import { noteUsageSample } from "./usage-stats.js";
 import type {
@@ -162,10 +163,12 @@ function isThinkingParamUnsupportedError(detail: string, fieldKeys: readonly str
 function canDowngradeThinkingForEmptyBody({
   provider,
   thinkingLevel,
+  declaredThinkingLevels,
   stream = true
 }: {
   provider: ProviderRequest;
   thinkingLevel?: ThinkingLevelInput;
+  declaredThinkingLevels?: readonly ThinkingLevel[];
   stream?: boolean;
 }): boolean {
   const currentLevel = normalizeThinkingLevel(thinkingLevel);
@@ -186,7 +189,8 @@ function canDowngradeThinkingForEmptyBody({
     baseUrl,
     model,
     level: currentLevel,
-    stream
+    stream,
+    ...(declaredThinkingLevels !== undefined ? { declaredThinkingLevels } : {})
   });
   if (profile.thinkingClass === "never" || profile.effectiveLevel === "off") {
     return false;
@@ -198,7 +202,8 @@ function canDowngradeThinkingForEmptyBody({
     baseUrl,
     level: currentLevel,
     stream,
-    probe: false
+    probe: false,
+    ...(declaredThinkingLevels !== undefined ? { declaredThinkingLevels } : {})
   });
   const offWire = planThinkingWire({
     protocol: adapter.protocol,
@@ -207,7 +212,8 @@ function canDowngradeThinkingForEmptyBody({
     baseUrl,
     level: "off",
     stream,
-    probe: false
+    probe: false,
+    ...(declaredThinkingLevels !== undefined ? { declaredThinkingLevels } : {})
   });
   return JSON.stringify(currentWire.fields) !== JSON.stringify(offWire.fields);
 }
@@ -333,6 +339,7 @@ export interface ChatCompletionInput {
   stream?: boolean;
   signal?: AbortSignal | null;
   thinkingLevel?: ThinkingLevelInput;
+  declaredThinkingLevels?: readonly ThinkingLevel[];
   retries?: number;
   retryPolicy?: (failure: Pick<RetryPayload, "kind" | "error"> & { retryAfterMs?: number }) => boolean | undefined;
   bindProviderTools?: (next: ProviderRequest) => Pick<ChatCompletionInput, "tools" | "nativeWebSearch" | "onNativeSearch">;
@@ -396,6 +403,7 @@ export async function chatCompletion({
   stream = false,
   signal,
   thinkingLevel,
+  declaredThinkingLevels,
   retries,
   retryPolicy,
   probe = false,
@@ -437,7 +445,8 @@ export async function chatCompletion({
     baseUrl,
     ...(thinkingLevel !== undefined ? { level: thinkingLevel } : {}),
     stream,
-    probe
+    probe,
+    ...(declaredThinkingLevels !== undefined ? { declaredThinkingLevels } : {})
   });
   const thinkingScope = thinkingScopeKey({ protocol: adapter.protocol, baseUrl, model });
   let thinkingWire =

@@ -2,7 +2,7 @@ import { resolvePlatformId } from "./platform-identity.js";
 import { resolveThinkingProfile, type ThinkingResolution } from "./thinking-profiles.js";
 import { THINKING_WIRE_MAPS, type ThinkingWireOutput } from "./thinking-wire-map.js";
 import type { AiProtocol } from "./protocol-vocab.js";
-import type { ThinkingLevelInput } from "./thinking-levels.js";
+import type { ThinkingLevel, ThinkingLevelInput } from "./thinking-levels.js";
 
 export interface ThinkingRequestFacts {
   protocol: AiProtocol;
@@ -12,6 +12,7 @@ export interface ThinkingRequestFacts {
   level?: ThinkingLevelInput;
   stream: boolean;
   probe: boolean;
+  declaredThinkingLevels?: readonly ThinkingLevel[];
 }
 
 interface ThinkingPlanInput {
@@ -27,7 +28,9 @@ function planOpenAiRow({ thinking }: ThinkingPlanInput): ThinkingWireOutput {
 }
 
 function planAnthropicRow({ facts, thinking }: ThinkingPlanInput): ThinkingWireOutput {
-  const platformId = resolvePlatformId(facts.presetId, facts.baseUrl);
+  const platformId =
+    resolvePlatformId(facts.presetId, facts.baseUrl) ??
+    (facts.presetId === "magpie" ? "magpie" : undefined);
   return THINKING_WIRE_MAPS.anthropic({
     vocabulary: thinking.vocabulary,
     probe: facts.probe,
@@ -57,7 +60,8 @@ export function planThinkingWire(facts: ThinkingRequestFacts): ThinkingWireOutpu
     ...(facts.baseUrl !== undefined ? { baseUrl: facts.baseUrl } : {}),
     model: facts.model,
     level: facts.level,
-    stream: facts.stream
+    stream: facts.stream,
+    ...(facts.declaredThinkingLevels !== undefined ? { declaredThinkingLevels: facts.declaredThinkingLevels } : {})
   });
   return PLANNING_ROWS[facts.protocol]({ facts, thinking });
 }

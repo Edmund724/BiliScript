@@ -217,7 +217,7 @@ export const TAXONOMY: readonly TaxonomyEntry[] = [
   { class: "qwen-hybrid-switch", patterns: ["qwen3-max", "qwen-plus", "qwen-flash", "qwen-turbo", "qwen3.5", "qwen3.6", "qwen3.7", "qwen3.8"] },
   { class: "deepseek-chat-never", patterns: ["deepseek-chat"] },
   { class: "deepseek-reasoner-always", patterns: ["deepseek-reasoner", "deepseek-r1"] },
-  { class: "deepseek-hybrid-effort", patterns: ["deepseek-v3.2", "deepseek-v4"] },
+  { class: "deepseek-hybrid-effort", patterns: ["deepseek-v3.2", "deepseek-v4", "deepseek-flash", "deepseek-pro"] },
   { class: "glm-hybrid-effort", patterns: ["glm-5.2"] },
   { class: "glm-hybrid-switch", patterns: ["glm-5", "glm-5.1", "glm-4.5", "glm-4.6", "glm-4.7"] },
   { class: "kimi-always", patterns: ["kimi-k2-thinking", "kimi-thinking"] },
@@ -364,6 +364,7 @@ export interface ResolveThinkingInput {
   model: string;
   level: unknown;
   stream: boolean;
+  declaredThinkingLevels?: readonly ThinkingLevel[];
 }
 
 export interface ThinkingResolution {
@@ -405,7 +406,58 @@ interface ResolvedRule {
   source: ThinkingRuleSource;
 }
 
-function ruleFor({ presetId, baseUrl, model }: ResolveThinkingInput): ResolvedRule {
+export function normalizeDeclaredThinkingLevels(raw: unknown): ThinkingLevel[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const seen = new Set<ThinkingLevel>();
+  for (const item of raw) {
+    const token =
+      typeof item === "string"
+        ? item
+        : item && typeof item === "object" && "effort" in item && typeof item.effort === "string"
+          ? item.effort
+          : "";
+    const normalized = token.trim().toLowerCase();
+    const mapped = normalized === "none" ? "off" : normalized;
+    if (isThinkingLevel(mapped)) {
+      seen.add(mapped);
+    }
+  }
+  return AI_THINKING_LEVELS.filter((level) => seen.has(level));
+}
+
+function ruleFromDeclaredLevels(levels: readonly ThinkingLevel[]): ClassRule {
+  const hasOff = levels.includes("off");
+  const rule: ClassRule = { thinkingClass: hasOff ? "hybrid" : "always" };
+  if (hasOff) {
+    rule.off = { vocabulary: reasoningEffort("none") };
+  }
+  for (const tier of NON_OFF_LEVELS) {
+    if (levels.includes(tier)) {
+      rule[tier] = { vocabulary: reasoningEffort(tier) };
+    }
+  }
+  return rule;
+}
+
+function withMagpieOffVocabulary(rule: ClassRule | undefined, presetId: string | undefined): ClassRule | undefined {
+  if (!rule || presetId !== "magpie") {
+    return rule;
+  }
+  const offKind = rule.off?.vocabulary?.kind;
+  if (offKind !== "thinkingType" && offKind !== "enableThinking") {
+    return rule;
+  }
+  return { ...rule, off: { ...rule.off, vocabulary: reasoningEffort("none") } };
+}
+
+function ruleFor({ presetId, baseUrl, model, declaredThinkingLevels }: ResolveThinkingInput): ResolvedRule {
+  const declared = normalizeDeclaredThinkingLevels(declaredThinkingLevels);
+  if (declared.length > 0) {
+    return { rule: ruleFromDeclaredLevels(declared), reason: "model-vocabulary", source: "upstream" };
+  }
+
   const normalizedModel = String(model || "").trim().toLowerCase();
   const providerId = resolveThinkingProviderId(presetId, baseUrl);
   const provider = providerRuleFor(providerId);
@@ -419,8 +471,9 @@ function ruleFor({ presetId, baseUrl, model }: ResolveThinkingInput): ResolvedRu
   }
 
   const className = matchHandwrittenClass(normalizedModel) ?? provider?.unknownClass;
+  const matchedRule = withMagpieOffVocabulary(className ? CLASSES[className] : undefined, presetId);
   return {
-    rule: className ? CLASSES[className] : undefined,
+    rule: matchedRule,
     reason: className ? "upstream-unlisted" : null,
     source: className ? "handwritten" : "unknown"
   };

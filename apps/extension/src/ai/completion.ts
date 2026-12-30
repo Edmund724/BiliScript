@@ -19,6 +19,7 @@ import {
   type RunWithEmptyBodyRecoveryInput
 } from "@biliscript/core/ai/completion";
 import { browserHttp } from "../shared/browser-http-stream.js";
+import { readMagpieModelThinkingLevels } from "./magpie-thinking-levels.js";
 
 export {
   EMPTY_STREAM_ERROR_MESSAGE,
@@ -43,6 +44,16 @@ export type {
   RunWithEmptyBodyRecoveryInput
 };
 
-export function chatCompletion(input: ChatCompletionInput): Promise<ChatCompletionResult> {
-  return coreChatCompletion({ ...input, http: input.http ?? browserHttp });
+export async function chatCompletion(input: ChatCompletionInput): Promise<ChatCompletionResult> {
+  const declaredThinkingLevels =
+    input.declaredThinkingLevels !== undefined
+      ? input.declaredThinkingLevels
+      : input.provider.presetId === "magpie"
+        ? await readMagpieModelThinkingLevels(input.provider.baseUrl, input.provider.model)
+        : undefined;
+  return coreChatCompletion({
+    ...input,
+    ...(declaredThinkingLevels !== undefined ? { declaredThinkingLevels } : {}),
+    http: input.http ?? browserHttp
+  });
 }

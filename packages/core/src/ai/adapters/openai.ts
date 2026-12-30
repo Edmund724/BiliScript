@@ -20,6 +20,8 @@ import type {
   ToolChatMessage,
   UserChatMessage
 } from "../types.js";
+import { normalizeDeclaredThinkingLevels } from "../thinking-profiles.js";
+import type { ThinkingLevel } from "../thinking-levels.js";
 import type { ChatRequest, ChatToolDefinition, DrainContext, DrainResult, ListModelsInput, ListModelsResult, ProtocolAdapter } from "../protocol-adapter.js";
 
 export const OPENAI_CHAT_PATH = "/chat/completions";
@@ -246,17 +248,34 @@ export async function listOpenAiCompatibleModels({ baseUrl, apiKey, http }: List
   }
   const payload: unknown = await resp.json();
   const models: string[] = [];
+  const modelThinkingLevels: Record<string, ThinkingLevel[]> = {};
   if (isRecord(payload) && Array.isArray(payload.data)) {
     for (const item of payload.data) {
       if (!isRecord(item)) continue;
-      if (typeof item.id === "string" && item.id) {
-        models.push(item.id);
-      } else if (typeof item.id === "number" && Number.isFinite(item.id)) {
-        models.push(String(item.id));
+      const id =
+        typeof item.id === "string" && item.id
+          ? item.id
+          : typeof item.id === "number" && Number.isFinite(item.id)
+            ? String(item.id)
+            : "";
+      if (!id) continue;
+      models.push(id);
+      const rawLevels = Array.isArray(item.reasoning_levels)
+        ? item.reasoning_levels
+        : Array.isArray(item.supported_reasoning_levels)
+          ? item.supported_reasoning_levels
+          : undefined;
+      if (rawLevels) {
+        const levels = normalizeDeclaredThinkingLevels(rawLevels);
+        if (levels.length > 0) {
+          modelThinkingLevels[id] = levels;
+        }
       }
     }
   }
-  return { ok: true, models };
+  return Object.keys(modelThinkingLevels).length > 0
+    ? { ok: true, models, modelThinkingLevels }
+    : { ok: true, models };
 }
 
 export const openaiAdapter: ProtocolAdapter = {

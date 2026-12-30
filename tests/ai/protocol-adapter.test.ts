@@ -88,6 +88,30 @@ describe("listModels（模型列表拉取归 adapter）", () => {
     expect(url).toBe("https://api.deepseek.com/v1/models");
     expect(init.headers.Authorization).toBe("Bearer sk-ant");
   });
+
+  it("openai：listModels 解析 reasoning_levels / supported_reasoning_levels，空数组或缺失不返回字段", async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      modelsJsonResponse(200, {
+        data: [
+          { id: "deepseek/deepseek-flash", reasoning_levels: ["none", "low", "high", "max", "unknown"] },
+          { id: "group/coder", supported_reasoning_levels: [{ effort: "low" }, { effort: "high" }] },
+          { id: "silent-model", reasoning_levels: [] }
+        ]
+      })
+    );
+    const resp = await PROTOCOL_ADAPTERS.openai.listModels({
+      baseUrl: "http://127.0.0.1:3425/v1",
+      http: createBrowserHttpStreamPort({ fetchImpl: fetchMock })
+    });
+    expect(resp).toEqual({
+      ok: true,
+      models: ["deepseek/deepseek-flash", "group/coder", "silent-model"],
+      modelThinkingLevels: {
+        "deepseek/deepseek-flash": ["off", "low", "high", "max"],
+        "group/coder": ["low", "high"]
+      }
+    });
+  });
   it("分发表键与词表叶完全一致（单源）", () => {
     expect(Object.keys(PROTOCOL_ADAPTERS).sort()).toEqual([...AI_PROTOCOLS].sort());
   });

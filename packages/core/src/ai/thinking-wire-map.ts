@@ -212,8 +212,19 @@ function ownExitCell<K extends string, V>(table: Readonly<Record<K, V>>, id: str
   return Object.prototype.hasOwnProperty.call(table, id) ? table[id as K] : undefined;
 }
 
+const MAGPIE_TIER_EXIT: MessagesTierExitCell = {
+  kind: "effort",
+  provenance: {
+    level: "文档",
+    source:
+      "yetone/magpie internal/gateway/anthropic.go（readAnthropic）：output_config.effort 仅在 thinking.type 为 enabled/adaptive 时写入 r.Effort；缺 thinking 时仅落 r.OutputEffort 且 r.Thinking=false"
+  }
+};
+
 export function messagesTierExitCell(platformId: string | undefined): MessagesTierExitCell {
-  return ownExitCell(MESSAGES_TIER_EXIT, String(platformId || "").trim()) ?? UNRESEARCHED_TIER_EXIT;
+  const id = String(platformId || "").trim();
+  if (id === "magpie") return MAGPIE_TIER_EXIT;
+  return ownExitCell(MESSAGES_TIER_EXIT, id) ?? UNRESEARCHED_TIER_EXIT;
 }
 
 export type MessagesOffExitKind = "native" | "silent" | "word" | "unresearched" | "non-messages";

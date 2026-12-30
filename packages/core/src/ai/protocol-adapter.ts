@@ -8,6 +8,7 @@ import type {
   ThinkingBlock
 } from "./types.js";
 import type { ThinkingWireOutput } from "./thinking-wire-map.js";
+import type { ThinkingLevel } from "./thinking-levels.js";
 import type { NativeWebSearchConfig, NativeWebSearchResult } from "./native-web-search.js";
 
 export type { NativeWebSearchConfig, NativeWebSearchResult } from "./native-web-search.js";
@@ -66,7 +67,7 @@ export interface ListModelsInput {
 }
 
 export type ListModelsResult =
-  | { ok: true; models: string[] }
+  | { ok: true; models: string[]; modelThinkingLevels?: Record<string, ThinkingLevel[]> }
   | { ok: false; error: string };
 
 export interface ProtocolAdapter {

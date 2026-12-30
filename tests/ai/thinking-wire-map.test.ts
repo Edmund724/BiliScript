@@ -559,6 +559,16 @@ describe("入参分型（宽松事实收口 01 的第 1、2 项）：每行只�
       }).fields
     ).toEqual({ thinking: { type: "enabled" }, output_config: { effort: "high" } });
   });
+  it("magpie Anthropic 出口携带 thinking.type=enabled 与 output_config.effort，off 发 disabled", () => {
+    expect(messagesTierExitCell("magpie").kind).toBe("effort");
+    expect(
+      THINKING_WIRE_MAPS.anthropic({ vocabulary: reasoningEffort("high"), probe: false, platformId: "magpie" }).fields
+    ).toEqual({ thinking: { type: "enabled" }, output_config: { effort: "high" } });
+    expect(
+      THINKING_WIRE_MAPS.anthropic({ vocabulary: reasoningEffort("none"), probe: false, platformId: "magpie" }).fields
+    ).toEqual({ thinking: { type: "disabled" } });
+  });
+
   it("isPlatformKey：词表内为真；表外 / 非串 / 原型链上的键为假", () => {
     for (const key of PLATFORM_IDENTITY_KEYS) {
       expect(isPlatformKey(key), key).toBe(true);

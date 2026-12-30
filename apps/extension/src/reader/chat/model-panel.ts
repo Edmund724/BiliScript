@@ -48,6 +48,13 @@ import {
   type ChatSessionProvider
 } from "@biliscript/reader/chat/chat-state";
 import {
+  MAGPIE_THINKING_LEVELS_STORAGE,
+  lookupMagpieModelThinkingLevels,
+  normalizeMagpieThinkingLevelsMap,
+  readMagpieThinkingLevelsMap,
+  type MagpieThinkingLevelsMap
+} from "../../ai/magpie-thinking-levels.js";
+import {
   thinkingLevelValueLabel,
   chatThinkingViewOf,
   type ThinkingPickerEntry,
@@ -190,6 +197,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   let chipLevelLabel: string | null = null;
   let chatLevel: ThinkingLevelValue | null = chatSessionState.chatThinkingLevel;
   let savedChatLevel: ThinkingLevelValue | null = null;
+  let magpieThinkingLevels: MagpieThinkingLevelsMap = {};
   let writeSequence = 0;
   let pendingWrites = 0;
   let committedSequence = 0;
@@ -441,12 +449,18 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   function refreshThinkingUi(): void {
     const selected = parseModelOptionValue(selectedValue);
     const provider = chatSessionState.providers.find((item) => item.id === selected.providerId);
+    const model = selected.model || String(provider?.model || "");
+    const declaredThinkingLevels =
+      provider?.presetId === "magpie"
+        ? lookupMagpieModelThinkingLevels(magpieThinkingLevels, provider.baseUrl, model)
+        : undefined;
     const view = chatThinkingViewOf({
       presetId: String(provider?.presetId || ""),
       baseUrl: String(provider?.baseUrl || ""),
-      model: selected.model || String(provider?.model || ""),
+      model,
       chatThinkingLevel: chatLevel,
-      stream: true
+      stream: true,
+      ...(declaredThinkingLevels !== undefined ? { declaredThinkingLevels } : {})
     });
     renderThinkingPicker(view);
   }
@@ -651,6 +665,10 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   }
 
   function applyPreferenceChanges(changes: Record<string, chrome.storage.StorageChange>): void {
+    if (changes[MAGPIE_THINKING_LEVELS_STORAGE]) {
+      magpieThinkingLevels = normalizeMagpieThinkingLevelsMap(changes[MAGPIE_THINKING_LEVELS_STORAGE].newValue);
+      refreshThinkingUi();
+    }
     if (changes.chatFollowUpMode) deps.onFollowUpMode?.(changes.chatFollowUpMode.newValue);
     if (changes.aiSystemPrompt) {
       const aiSystemPrompt = normalizeSettingField("aiSystemPrompt", changes.aiSystemPrompt.newValue).trim();
@@ -686,13 +704,15 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
   }
 
   async function reload({ preferredProviderId = "" }: { preferredProviderId?: string } = {}): Promise<void> {
-    const [providersResp, settingsResp, storedPrefs] = await Promise.all([
+    const [providersResp, settingsResp, storedPrefs, storedMagpieLevels] = await Promise.all([
       sendRuntimeMessage({ type: "ai-providers-list" }),
       sendRuntimeMessage({ type: "get-settings" }).catch(
         (): GetSettingsResponse => ({ ok: false, error: "" })
       ),
-      loadStoredPrefs()
+      loadStoredPrefs(),
+      readMagpieThinkingLevelsMap(storage)
     ]);
+    magpieThinkingLevels = storedMagpieLevels;
     storedSelectedProviderId = String(storedPrefs[SELECTED_PROVIDER_KEY] || "").trim();
     const providers = providersResp?.ok && Array.isArray(providersResp.providers) ? providersResp.providers : [];
     const settings = settingsResp?.ok ? settingsResp.settings : null;
