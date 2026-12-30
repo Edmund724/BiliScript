@@ -48,6 +48,7 @@ import {
   SUPPORTED_MCP_PROTOCOL_VERSIONS
 } from "./constants.mjs";
 import { formatDoctorReport, runDoctor } from "./doctor.mjs";
+import { AI_TOOL_IDS, buildToolSetupConfigs, formatToolSetupText } from "./setup-configs.mjs";
 import { createDaemon, startDaemon } from "./daemon.mjs";
 import {
   BRIDGE_ERROR_CODES,
@@ -433,6 +434,7 @@ const subtitleFlags = [...targetFlags, "from", "to", "index", "segment", "out"];
 const transcribeFlags = [...targetFlags, "from", "to", "out", "force"];
 const commandFlags = {
   doctor: ["json"],
+  setup: ["tool", "json"],
   pair: ["force"],
   tabs: [],
   mcp: [],
@@ -634,6 +636,46 @@ async function main() {
         })));
         process.exitCode = 1;
       }
+    }
+    return;
+  }
+  if (args[0] === "setup") {
+    let parsedSetup;
+    try {
+      parsedSetup = tokenizeCliCommand("setup", args);
+    } catch (error) {
+      console.error(JSON.stringify(buildBridgeErrorEnvelope(error, {
+        defaultCode: BRIDGE_ERROR_CODES.INVALID_URL
+      })));
+      process.exitCode = 1;
+      return;
+    }
+    if (!parsedSetup || parsedSetup.error) {
+      console.error(JSON.stringify(buildBridgeErrorEnvelope(
+        parsedSetup?.error || `用法：biliscript setup [--tool <${AI_TOOL_IDS.join("|")}>] [--port <n>] [--json]`,
+        { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }
+      )));
+      process.exitCode = 1;
+      return;
+    }
+    const toolId = parsedSetup.rawArgs.tool;
+    if (toolId !== undefined && !AI_TOOL_IDS.includes(toolId)) {
+      console.error(JSON.stringify(buildBridgeErrorEnvelope(
+        `不支持的工具标识：${toolId}（可选：${AI_TOOL_IDS.join(", ")}）`,
+        { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }
+      )));
+      process.exitCode = 1;
+      return;
+    }
+    const port = parsedSetup.port ?? configuredPort();
+    const result = buildToolSetupConfigs({ port });
+    if (parsedSetup.rawArgs.json) {
+      const payload = toolId
+        ? { ...result, tools: result.tools.filter((item) => item.id === toolId) }
+        : result;
+      console.log(JSON.stringify(payload));
+    } else {
+      console.log(formatToolSetupText(result, { toolId }));
     }
     return;
   }

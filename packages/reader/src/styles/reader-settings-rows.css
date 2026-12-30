@@ -532,6 +532,46 @@
     outline-offset: 2px;
   }
 
+  .agent-bridge-install-tool-guide {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bs-gap-related);
+    margin-top: var(--bs-gap-item);
+    padding-top: var(--bs-gap-item);
+    border-top: 1px solid var(--biliscript-reader-border);
+  }
+
+  .agent-bridge-install-tool-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--bs-gap-related);
+    flex-wrap: wrap;
+  }
+
+  .agent-bridge-install-tool-select {
+    min-height: 28px;
+    padding: 0 var(--biliscript-space-sm);
+    border: 1px solid var(--biliscript-reader-border);
+    border-radius: var(--biliscript-radius-control);
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+    font: inherit;
+    font-size: var(--biliscript-font-size-sm);
+  }
+
+  .agent-bridge-install-tool-summary {
+    margin: 0;
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.45;
+  }
+
+  .agent-bridge-install-tool-select:focus-visible {
+    outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
+    outline-offset: 2px;
+  }
+
   .agent-bridge-install-note {
     margin: var(--bs-gap-related) 0 0;
     color: var(--biliscript-reader-faint);

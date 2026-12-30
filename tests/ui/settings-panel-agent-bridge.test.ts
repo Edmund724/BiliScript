@@ -3,7 +3,8 @@ import { installSettingsPanelBus, type BusMessage, type BusResponder } from "../
 import {
   buildAgentBridgeDshConfig,
   buildAgentBridgeInstallPrompt,
-  buildAgentBridgeMcpConfig
+  buildAgentBridgeMcpConfig,
+  buildAgentBridgeToolConfigs
 } from "../../apps/extension/src/ui/agent-bridge-install-dialog.js";
 import { state } from "@biliscript/reader/state/page-state";
 import { openAgentSettings, openSettingsSection, renderReaderSettingsPanel } from "../../apps/extension/src/ui/settings-panel.js";
@@ -828,5 +829,59 @@ describe("本地 Agent 设置", () => {
     const beforeRefresh = statusCalls;
     host.querySelector<HTMLButtonElement>("#agentBridgeDiagRefreshBtn")!.click();
     await waitForFast(() => expect(statusCalls).toBe(beforeRefresh + 1));
+  });
+
+  it("安装弹窗提供 7 款 AI 编程工具分组配置、反映自定义端口并支持复制 doctor 命令", async () => {
+    const configs = buildAgentBridgeToolConfigs("ws://127.0.0.1:19000", "linux");
+    expect(configs.map((item) => item.id)).toEqual([
+      "dsh",
+      "pi",
+      "antigravity",
+      "codex",
+      "opencode",
+      "kimi-code",
+      "minimax-code"
+    ]);
+    const byId = Object.fromEntries(configs.map((item) => [item.id, item]));
+    expect(byId.dsh.recommendedMode).toBe("dsh");
+    expect(byId.pi.recommendedMode).toBe("cli");
+    expect(byId.antigravity.recommendedMode).toBe("mcp");
+    for (const dual of ["codex", "opencode", "kimi-code", "minimax-code"]) {
+      expect(byId[dual].modes).toEqual(["cli", "mcp"]);
+    }
+    expect(byId.codex.snippets.mcp).toContain("19000");
+    expect(byId.antigravity.doctorCommand).toBe("npx -y biliscript doctor --port 19000");
+
+    await mountPanel({
+      "get-settings": () => ({ ok: true, settings: { agentBridgeUrl: "ws://127.0.0.1:19000" } }),
+      "agent-bridge-connect": () => ({ ok: true, connected: false })
+    });
+    document.querySelector<HTMLButtonElement>("#agentBridgeConnectBtn")!.click();
+    await waitForFast(() => {
+      expect(document.querySelector(".agent-bridge-install-dialog")).not.toBeNull();
+    });
+
+    const select = document.querySelector<HTMLSelectElement>("#agentBridgeToolSelect")!;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual([
+      "dsh",
+      "pi",
+      "antigravity",
+      "codex",
+      "opencode",
+      "kimi-code",
+      "minimax-code"
+    ]);
+    select.value = "codex";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    const snippet = document.querySelector<HTMLTextAreaElement>(".agent-bridge-install-tool-snippet")!;
+    expect(snippet.value).toContain("npx -y biliscript");
+    expect(snippet.value).toContain("19000");
+
+    const copyDoctorBtn = document.querySelector<HTMLButtonElement>('[data-agent-install-action="copy-doctor"]')!;
+    copyDoctorBtn.click();
+    await waitForFast(() => {
+      expect(clipboardWrite).toHaveBeenCalledWith("npx -y biliscript doctor --port 19000");
+    });
+    document.querySelector<HTMLButtonElement>(".agent-bridge-install-close")!.click();
   });
 });

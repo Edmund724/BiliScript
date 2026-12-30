@@ -70,6 +70,29 @@
 
 ## 启用与安装本地桥接
 
+### 0. 零依赖 npm 包 `biliscript` 双轨入口（推荐与安装脚本并存）
+
+除下方 POSIX / PowerShell 一键安装脚本外，BiliScript 提供零第三方运行时依赖的 npm 包 `biliscript`，以双轨模式同时承载 CLI 与 MCP Server 入口（需 Node.js **22.20+**）：
+
+- **CLI 模式**：`npx -y biliscript <cmd>`（如 `status`、`doctor`、`fetch --video <BV>`、`subtitles --video <BV> --index`、`setup`）
+- **MCP Server 模式**：`npx -y biliscript mcp`
+- **一键诊断**：`npx -y biliscript doctor`（支持 `--json` 与 `--port <n>`）
+- **生成工具接入配置**：`npx -y biliscript setup [--tool <id>] [--port <n>] [--json]`
+
+自定义端口时传入 `--port <n>` 或设置环境变量 `BILISCRIPT_BRIDGE_PORT=<n>`。扩展离线时，公开 B 站 / YouTube 视频元信息与公开字幕以及公开网页正文抓取自动降级由本机 Bridge 直出；涉及登录态、当前播放页、截帧或扩展 ASR 转写的请求继续要求扩展在线。新版 CLI / `npx` 连上旧版 Daemon 时会自动发起平滑替换。
+
+| AI 编程工具 | 推荐接入方式 | 备选接入方式 | 验证命令 |
+| --- | --- | --- | --- |
+| `dsh` | 原生插件：`github:Edmund724/BiliScript#path:/packages/dsh-plugin`（免 CLI） | — | `npx -y biliscript doctor` |
+| `pi` | CLI + Skill（`npx -y biliscript` + Skill） | — | `npx -y biliscript doctor` |
+| `antigravity` | `npx` MCP（`npx -y biliscript mcp`） | — | `npx -y biliscript doctor` |
+| `Codex` | CLI + Skill | `npx` MCP（`tool_timeout_sec = 180`） | `npx -y biliscript doctor` |
+| `opencode` | CLI + Skill | `npx` MCP（`type: "local"`） | `npx -y biliscript doctor` |
+| `kimi code` | CLI + Skill | `npx` MCP | `npx -y biliscript doctor` |
+| `minimax code` | CLI + Skill | `npx` MCP | `npx -y biliscript doctor` |
+
+> 自定义端口（例如 `19000`）时，在 MCP 配置中补充 `env: { "BILISCRIPT_BRIDGE_PORT": "19000" }`（Codex 使用 `env = { BILISCRIPT_BRIDGE_PORT = "19000" }`，opencode 使用 `environment`），并执行 `npx -y biliscript doctor --port 19000` 验证连通性。
+
 ### 1. 开启扩展桥接并完成首次 4 位码配对
 
 打开任意 B 站或 YouTube 视频页的文摘面板，进入「设置 → 快捷键与数据 → 外部连接」，开启开关并点击「去连接」。

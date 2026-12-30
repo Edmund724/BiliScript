@@ -14,6 +14,9 @@ import path from "node:path";
 
 var DEFAULT_PORT = 18492;
 var HOST = "127.0.0.1";
+var BRIDGE_VERSION = "3.2.0";
+var BRIDGE_PROTOCOL_VERSION = 1;
+var DEFAULT_SHUTDOWN_GRACE_MS = 2500;
 var EXTENSION_PROTOCOL = "biliscript-extension-v1";
 var AGENT_CLIENT_PROOF_PREFIX = "biliscript-client:";
 var PAIRING_HKDF_INFO_PREFIX = "biliscript-pair-v1:";
@@ -189,6 +192,8 @@ function redactSecretText(text, secrets) {
 }
 
 import { randomBytes as randomBytes6 } from "node:crypto";
+import http4 from "node:http";
+import net3 from "node:net";
 
 import { createHash as createHash3, randomBytes as randomBytes5 } from "node:crypto";
 import http3 from "node:http";
@@ -315,6 +320,250 @@ function normalizeSubtitleItems(items) {
   }
   return { validItems, minFrom, maxTo };
 }
+function parsePositiveSegmentId(value) {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value >= 1 ? value : null;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) return null;
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : null;
+  }
+  return null;
+}
+function buildSubtitleSegments(validItems, rawChapters, maxTo, videoDuration, bucketSeconds) {
+  const safeChapters = Array.isArray(rawChapters) ? rawChapters : [];
+  if (safeChapters.length >= 2) {
+    const sortedChapters = safeChapters.map((chapter) => ({
+      title: String(chapter?.title || "").trim(),
+      from: Math.max(0, Number(chapter?.from) || 0),
+      to: Number(chapter?.to)
+    })).sort((left, right) => left.from - right.from);
+    const segments2 = sortedChapters.map((chapter, index) => {
+      const fallbackTo = index + 1 < sortedChapters.length ? sortedChapters[index + 1].from : maxTo;
+      const chapterTo = Number.isFinite(chapter.to) && chapter.to >= chapter.from ? chapter.to : Math.max(chapter.from, fallbackTo);
+      const isLast = index === sortedChapters.length - 1;
+      const chapterItems = validItems.filter((item) => isLast ? item.from >= chapter.from && item.from <= chapterTo : item.from >= chapter.from && item.from < chapterTo);
+      return {
+        entry: {
+          segment: index + 1,
+          title: chapter.title,
+          from: chapter.from,
+          to: chapterTo,
+          count: chapterItems.length,
+          preview: summarizeOutlinePreview(chapterItems)
+        },
+        items: chapterItems
+      };
+    });
+    return { outlineSource: "chapters", segments: segments2 };
+  }
+  const buckets =  new Map();
+  const upperBound = Math.max(maxTo, Number(videoDuration) || 0);
+  for (const item of validItems) {
+    const bucketIdx = Math.floor(Math.max(0, item.from) / bucketSeconds);
+    let entry = buckets.get(bucketIdx);
+    if (!entry) {
+      entry = { items: [], maxEnd: item.to };
+      buckets.set(bucketIdx, entry);
+    }
+    entry.items.push(item);
+    if (item.to > entry.maxEnd) entry.maxEnd = item.to;
+    if (item.from > entry.maxEnd) entry.maxEnd = item.from;
+  }
+  const segments = Array.from(buckets.entries()).sort((left, right) => left[0] - right[0]).map(([bucketIdx, entry], index) => {
+    const bucketFrom = bucketIdx * bucketSeconds;
+    const candidateTo = Math.min(upperBound, (bucketIdx + 1) * bucketSeconds);
+    const bucketTo = candidateTo >= bucketFrom ? candidateTo : entry.maxEnd;
+    return {
+      entry: {
+        segment: index + 1,
+        from: bucketFrom,
+        to: bucketTo,
+        count: entry.items.length,
+        preview: summarizeOutlinePreview(entry.items)
+      },
+      items: entry.items
+    };
+  });
+  return { outlineSource: "buckets", segments };
+}
+function sliceSubtitleItemsByRange(validItems, { from, to } = {}) {
+  const minBound = from !== void 0 ? Number(from) : 0;
+  const maxBound = to !== void 0 ? Number(to) : Number.POSITIVE_INFINITY;
+  return validItems.filter((item) => item.to >= minBound && item.from <= maxBound);
+}
+function buildEmptyRangeHint({
+  segment,
+  segmentCount,
+  totalCount,
+  minFrom,
+  maxTo,
+  withHours
+}) {
+  if (totalCount === 0) {
+    return "\u5F53\u524D\u89C6\u9891\u6216\u8BF7\u6C42\u8303\u56F4\u672A\u547D\u4E2D\u4EFB\u4F55\u5B57\u5E55\u6761\u76EE\u3002";
+  }
+  if (segment !== void 0) {
+    return segmentCount > 0 ? `\u5206\u6BB5 segment=${segment} \u65E0\u53EF\u7528\u5B57\u5E55\uFF08\u53EF\u7528\u8303\u56F4 1..${segmentCount}\uFF0C\u5171 ${totalCount} \u6761\uFF09\u3002\u8BF7\u4F20 mode="index" \u67E5\u770B\u76EE\u5F55\u6216\u9009\u62E9\u6709\u6548 segment\u3002` : `\u5F53\u524D\u89C6\u9891\u65E0\u53EF\u7528\u5B57\u5E55\u5206\u6BB5\uFF08\u5171 ${totalCount} \u6761\uFF09\u3002`;
+  }
+  const span = `${formatSubtitleClock(minFrom, withHours)}\u2013${formatSubtitleClock(maxTo, withHours)}`;
+  return `\u5F53\u524D\u8303\u56F4\u672A\u547D\u4E2D\u4EFB\u4F55\u5B57\u5E55\uFF08\u53EF\u7528\u65F6\u95F4 ${span}\uFF0C\u5171 ${segmentCount} \u6BB5 / ${totalCount} \u6761\uFF09\u3002\u8BF7\u4F20 mode="index" \u67E5\u770B\u76EE\u5F55\uFF0C\u6216\u8C03\u6574 from/to \u6216 segment\u3002`;
+}
+function buildEmptyRangeSubtitle(subtitleMeta, {
+  segment = void 0,
+  segmentTitle = void 0,
+  segmentCount = 0,
+  totalCount = 0,
+  totalDuration = 0,
+  requestedFrom = void 0,
+  requestedTo = void 0,
+  from = null,
+  to = null,
+  withHours = false
+}) {
+  return {
+    ...subtitleMeta,
+    mode: "inline",
+    count: 0,
+    totalCount,
+    totalDuration,
+    segmentCount,
+    emptyRange: true,
+    ...segment !== void 0 ? { segment } : {},
+    ...segmentTitle ? { segmentTitle } : {},
+    ...requestedFrom !== void 0 ? { requestedFrom } : {},
+    ...requestedTo !== void 0 ? { requestedTo } : {},
+    from,
+    to,
+    hint: buildEmptyRangeHint({
+      segment,
+      segmentCount,
+      totalCount,
+      minFrom: from ?? 0,
+      maxTo: to ?? totalDuration,
+      withHours
+    })
+  };
+}
+function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, maxRangeBytes, extraMeta = {}) {
+  const selectedLines = [];
+  const selectedItems = [];
+  let usedBytes = 0;
+  let nextIndex = targetItems.length;
+  for (let index = 0; index < targetItems.length; index += 1) {
+    const line = targetLines[index];
+    const sepBytes = selectedLines.length > 0 ? 1 : 0;
+    const lineBytes = Buffer.byteLength(line, "utf8");
+    if (usedBytes + sepBytes + lineBytes > maxRangeBytes) {
+      if (selectedLines.length === 0) {
+        selectedLines.push(sliceUtf8ByBytes(line, maxRangeBytes));
+        selectedItems.push(targetItems[index]);
+        nextIndex = index + 1;
+      } else {
+        nextIndex = index;
+      }
+      break;
+    }
+    selectedLines.push(line);
+    selectedItems.push(targetItems[index]);
+    usedBytes += sepBytes + lineBytes;
+  }
+  const sliceFrom = selectedItems.length ? selectedItems[0].from : null;
+  const sliceTo = selectedItems.length ? selectedItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0) : null;
+  const nextFrom = nextIndex < targetItems.length ? targetItems[nextIndex].from : null;
+  return {
+    ...subtitleMeta,
+    ...extraMeta,
+    mode: "inline",
+    text: selectedLines.join("\n"),
+    count: selectedItems.length,
+    totalCount: extraMeta.totalCount ?? targetItems.length,
+    from: sliceFrom,
+    to: sliceTo,
+    truncated: true,
+    nextFrom,
+    hint: nextFrom !== null ? `\u5F53\u524D\u533A\u95F4\u5B57\u5E55\u8D85\u8FC7 48 KiB\uFF0C\u5DF2\u5728\u5B8C\u6574\u5B57\u5E55\u884C\u8FB9\u754C\u622A\u65AD\u3002\u8BF7\u4F20 from=${nextFrom} \u7EED\u8BFB\uFF0C\u6216\u6539\u7528 mode="index" \u67E5\u770B\u5206\u6BB5\u540E\u7F29\u5C0F from/to \u6216 segment \u8303\u56F4\u3002` : '\u5F53\u524D\u533A\u95F4\u5B57\u5E55\u8D85\u8FC7 48 KiB\uFF0C\u5DF2\u622A\u65AD\u8F93\u51FA\u3002\u8BF7\u6539\u7528 mode="index" \u67E5\u770B\u5206\u6BB5\u540E\u7F29\u5C0F from/to \u6216 segment \u8303\u56F4\u3002'
+  };
+}
+function prepareCliSubtitlePayload(result, requestOptions = {}, { bucketSeconds = MCP_SUBTITLE_BUCKET_SECONDS } = {}) {
+  const subtitle = result?.subtitle;
+  if (!subtitle || !Array.isArray(subtitle.items)) return result;
+  const isIndexMode = requestOptions?.mode === "index";
+  if (isIndexMode) {
+    return formatMcpSubtitlePayload(result, requestOptions, { bucketSeconds });
+  }
+  const requestedSegment = requestOptions?.segment !== void 0 ? parsePositiveSegmentId(requestOptions.segment) : void 0;
+  const hasRange = requestOptions?.from !== void 0 || requestOptions?.to !== void 0;
+  if (requestedSegment === void 0 && !hasRange) {
+    return result;
+  }
+  const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);
+  const totalDuration = Math.max(maxTo, Number(result?.video?.duration) || 0);
+  const withHours = Math.max(maxTo, totalDuration) >= 3600;
+  const { segments } = buildSubtitleSegments(
+    validItems,
+    result?.chapters,
+    maxTo,
+    result?.video?.duration,
+    bucketSeconds
+  );
+  const { items: _items, ...subtitleMeta } = subtitle;
+  if (requestedSegment !== void 0) {
+    const selected = requestedSegment !== null && requestedSegment <= segments.length ? segments[requestedSegment - 1] : null;
+    if (!selected || selected.items.length === 0) {
+      return {
+        ...result,
+        subtitle: buildEmptyRangeSubtitle(subtitleMeta, {
+          segment: requestedSegment ?? requestOptions.segment,
+          segmentTitle: selected?.entry.title,
+          segmentCount: segments.length,
+          totalCount: validItems.length,
+          totalDuration,
+          from: selected ? selected.entry.from : validItems.length ? minFrom : null,
+          to: selected ? selected.entry.to : validItems.length ? maxTo : null,
+          withHours
+        })
+      };
+    }
+    return {
+      ...result,
+      subtitle: {
+        ...subtitleMeta,
+        segment: selected.entry.segment,
+        ...selected.entry.title ? { segmentTitle: selected.entry.title } : {},
+        segmentCount: segments.length,
+        totalCount: validItems.length,
+        totalDuration,
+        items: selected.items
+      }
+    };
+  }
+  const filteredItems = sliceSubtitleItemsByRange(validItems, requestOptions);
+  if (filteredItems.length === 0) {
+    return {
+      ...result,
+      subtitle: buildEmptyRangeSubtitle(subtitleMeta, {
+        segmentCount: segments.length,
+        totalCount: validItems.length,
+        totalDuration,
+        requestedFrom: requestOptions?.from,
+        requestedTo: requestOptions?.to,
+        from: validItems.length ? minFrom : null,
+        to: validItems.length ? maxTo : null,
+        withHours
+      })
+    };
+  }
+  return {
+    ...result,
+    subtitle: {
+      ...subtitleMeta,
+      items: filteredItems
+    }
+  };
+}
 function formatMcpSubtitlePayload(result, requestOptions = {}, {
   maxInlineBytes = MCP_SUBTITLE_INLINE_MAX_BYTES,
   maxRangeBytes = MCP_SUBTITLE_RANGE_MAX_BYTES,
@@ -325,13 +574,147 @@ function formatMcpSubtitlePayload(result, requestOptions = {}, {
   const subtitle = result?.subtitle;
   if (!subtitle || !Array.isArray(subtitle.items)) return result;
   const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);
+  const totalDuration = Math.max(maxTo, Number(result?.video?.duration) || 0);
   const withHours = maxTo >= 3600;
   const lines = validItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
   const fullText = lines.join("\n");
   const fullBytes = Buffer.byteLength(fullText, "utf8");
+  const isIndexMode = requestOptions?.mode === "index";
+  const requestedSegment = requestOptions?.segment !== void 0 ? parsePositiveSegmentId(requestOptions.segment) : void 0;
   const hasRange = requestOptions?.from !== void 0 || requestOptions?.to !== void 0;
   const { items: _items, ...subtitleMeta } = subtitle;
-  if (!hasRange && fullBytes <= maxInlineBytes || hasRange && fullBytes <= maxRangeBytes) {
+  if (isIndexMode) {
+    const { outlineSource: outlineSource2, segments: segments2 } = buildSubtitleSegments(
+      validItems,
+      result?.chapters,
+      maxTo,
+      result?.video?.duration,
+      bucketSeconds
+    );
+    return {
+      ...result,
+      subtitle: {
+        ...subtitleMeta,
+        mode: "index",
+        count: validItems.length,
+        totalCount: validItems.length,
+        totalDuration,
+        segmentCount: segments2.length,
+        from: validItems.length ? minFrom : null,
+        to: validItems.length ? maxTo : null,
+        totalBytes: fullBytes,
+        outlineSource: outlineSource2,
+        outline: segments2.map((item) => item.entry),
+        hint: segments2.length > 0 ? `\u5B57\u5E55\u7D22\u5F15\u5DF2\u751F\u6210\uFF08\u5171 ${segments2.length} \u6BB5 / ${validItems.length} \u6761\uFF0C\u7EA6 ${fullBytes} B\uFF09\u3002\u8BF7\u6309 outline \u8C03\u7528 biliscript_subtitles(segment=<\u7F16\u53F7>) \u6216 biliscript_subtitles(from, to) \u62C9\u53D6\u6B63\u6587\u3002` : "\u5F53\u524D\u89C6\u9891\u65E0\u53EF\u7528\u5B57\u5E55\u6761\u76EE\u3002"
+      }
+    };
+  }
+  if (requestedSegment !== void 0) {
+    const { segments: segments2 } = buildSubtitleSegments(
+      validItems,
+      result?.chapters,
+      maxTo,
+      result?.video?.duration,
+      bucketSeconds
+    );
+    const selected = requestedSegment !== null && requestedSegment <= segments2.length ? segments2[requestedSegment - 1] : null;
+    if (!selected || selected.items.length === 0) {
+      return {
+        ...result,
+        subtitle: buildEmptyRangeSubtitle(subtitleMeta, {
+          segment: requestedSegment ?? requestOptions.segment,
+          segmentTitle: selected?.entry.title,
+          segmentCount: segments2.length,
+          totalCount: validItems.length,
+          totalDuration,
+          from: selected ? selected.entry.from : validItems.length ? minFrom : null,
+          to: selected ? selected.entry.to : validItems.length ? maxTo : null,
+          withHours: Math.max(maxTo, totalDuration) >= 3600
+        })
+      };
+    }
+    const segItems = selected.items;
+    const segLines = segItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
+    const segText = segLines.join("\n");
+    const segBytes = Buffer.byteLength(segText, "utf8");
+    const segMeta = {
+      segment: selected.entry.segment,
+      ...selected.entry.title ? { segmentTitle: selected.entry.title } : {},
+      segmentCount: segments2.length,
+      totalCount: validItems.length,
+      totalDuration
+    };
+    if (segBytes <= maxRangeBytes) {
+      const segMinFrom = segItems[0].from;
+      const segMaxTo = segItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0);
+      return {
+        ...result,
+        subtitle: {
+          ...subtitleMeta,
+          ...segMeta,
+          mode: "inline",
+          text: segText,
+          count: segItems.length,
+          from: segMinFrom,
+          to: segMaxTo
+        }
+      };
+    }
+    return {
+      ...result,
+      subtitle: buildTruncatedRangeSubtitle(subtitleMeta, segItems, segLines, maxRangeBytes, segMeta)
+    };
+  }
+  if (hasRange) {
+    const filteredItems = sliceSubtitleItemsByRange(validItems, requestOptions);
+    if (filteredItems.length === 0) {
+      const { segments: segments2 } = buildSubtitleSegments(
+        validItems,
+        result?.chapters,
+        maxTo,
+        result?.video?.duration,
+        bucketSeconds
+      );
+      return {
+        ...result,
+        subtitle: buildEmptyRangeSubtitle(subtitleMeta, {
+          segmentCount: segments2.length,
+          totalCount: validItems.length,
+          totalDuration,
+          requestedFrom: requestOptions?.from,
+          requestedTo: requestOptions?.to,
+          from: validItems.length ? minFrom : null,
+          to: validItems.length ? maxTo : null,
+          withHours: Math.max(maxTo, totalDuration) >= 3600
+        })
+      };
+    }
+    const isUnfiltered = filteredItems.length === validItems.length;
+    const targetItems = isUnfiltered ? validItems : filteredItems;
+    const targetLines = isUnfiltered ? lines : targetItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
+    const targetText = isUnfiltered ? fullText : targetLines.join("\n");
+    const targetBytes = isUnfiltered ? fullBytes : Buffer.byteLength(targetText, "utf8");
+    const targetFrom = targetItems[0].from;
+    const targetTo = isUnfiltered ? maxTo : targetItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0);
+    if (targetBytes <= maxRangeBytes) {
+      return {
+        ...result,
+        subtitle: {
+          ...subtitleMeta,
+          mode: "inline",
+          text: targetText,
+          count: targetItems.length,
+          from: targetFrom,
+          to: targetTo
+        }
+      };
+    }
+    return {
+      ...result,
+      subtitle: buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, maxRangeBytes)
+    };
+  }
+  if (fullBytes <= maxInlineBytes) {
     return {
       ...result,
       subtitle: {
@@ -344,97 +727,14 @@ function formatMcpSubtitlePayload(result, requestOptions = {}, {
       }
     };
   }
-  if (hasRange) {
-    const selectedLines = [];
-    const selectedItems = [];
-    let usedBytes = 0;
-    let nextIndex = validItems.length;
-    for (let index = 0; index < validItems.length; index += 1) {
-      const line = lines[index];
-      const sepBytes = selectedLines.length > 0 ? 1 : 0;
-      const lineBytes = Buffer.byteLength(line, "utf8");
-      if (usedBytes + sepBytes + lineBytes > maxRangeBytes) {
-        if (selectedLines.length === 0) {
-          selectedLines.push(sliceUtf8ByBytes(line, maxRangeBytes));
-          selectedItems.push(validItems[index]);
-          nextIndex = index + 1;
-        } else {
-          nextIndex = index;
-        }
-        break;
-      }
-      selectedLines.push(line);
-      selectedItems.push(validItems[index]);
-      usedBytes += sepBytes + lineBytes;
-    }
-    const sliceFrom = selectedItems.length ? selectedItems[0].from : null;
-    const sliceTo = selectedItems.length ? selectedItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0) : null;
-    const nextFrom = nextIndex < validItems.length ? validItems[nextIndex].from : null;
-    return {
-      ...result,
-      subtitle: {
-        ...subtitleMeta,
-        mode: "inline",
-        text: selectedLines.join("\n"),
-        count: selectedItems.length,
-        totalCount: validItems.length,
-        from: sliceFrom,
-        to: sliceTo,
-        truncated: true,
-        nextFrom,
-        hint: nextFrom !== null ? `\u5F53\u524D\u533A\u95F4\u5B57\u5E55\u8D85\u8FC7 48 KiB\uFF0C\u5DF2\u5728\u5B8C\u6574\u5B57\u5E55\u884C\u8FB9\u754C\u622A\u65AD\u3002\u8BF7\u8C03\u7528 biliscript_subtitles \u5E76\u4F20\u5165 from=${nextFrom} \u7EE7\u7EED\u8BFB\u53D6\u5269\u4F59\u5185\u5BB9\u3002` : "\u5F53\u524D\u533A\u95F4\u5B57\u5E55\u8D85\u8FC7 48 KiB\uFF0C\u5DF2\u622A\u65AD\u8F93\u51FA\u3002"
-      }
-    };
-  }
-  const rawChapters = Array.isArray(result?.chapters) ? result.chapters : [];
-  let outlineSource = "buckets";
-  let outline = [];
-  if (rawChapters.length >= 2) {
-    outlineSource = "chapters";
-    const sortedChapters = rawChapters.map((chapter) => ({
-      title: String(chapter?.title || "").trim(),
-      from: Math.max(0, Number(chapter?.from) || 0),
-      to: Number(chapter?.to)
-    })).sort((left, right) => left.from - right.from);
-    outline = sortedChapters.map((chapter, index) => {
-      const fallbackTo = index + 1 < sortedChapters.length ? sortedChapters[index + 1].from : maxTo;
-      const chapterTo = Number.isFinite(chapter.to) && chapter.to >= chapter.from ? chapter.to : Math.max(chapter.from, fallbackTo);
-      const isLast = index === sortedChapters.length - 1;
-      const chapterItems = validItems.filter((item) => isLast ? item.from >= chapter.from && item.from <= chapterTo : item.from >= chapter.from && item.from < chapterTo);
-      return {
-        title: chapter.title,
-        from: chapter.from,
-        to: chapterTo,
-        count: chapterItems.length,
-        preview: summarizeOutlinePreview(chapterItems)
-      };
-    });
-  } else {
-    const buckets =  new Map();
-    const upperBound = Math.max(maxTo, Number(result?.video?.duration) || 0);
-    for (const item of validItems) {
-      const bucketIdx = Math.floor(Math.max(0, item.from) / bucketSeconds);
-      let entry = buckets.get(bucketIdx);
-      if (!entry) {
-        entry = { items: [], maxEnd: item.to };
-        buckets.set(bucketIdx, entry);
-      }
-      entry.items.push(item);
-      if (item.to > entry.maxEnd) entry.maxEnd = item.to;
-      if (item.from > entry.maxEnd) entry.maxEnd = item.from;
-    }
-    outline = Array.from(buckets.entries()).sort((left, right) => left[0] - right[0]).map(([bucketIdx, entry]) => {
-      const bucketFrom = bucketIdx * bucketSeconds;
-      const candidateTo = Math.min(upperBound, (bucketIdx + 1) * bucketSeconds);
-      const bucketTo = candidateTo >= bucketFrom ? candidateTo : entry.maxEnd;
-      return {
-        from: bucketFrom,
-        to: bucketTo,
-        count: entry.items.length,
-        preview: summarizeOutlinePreview(entry.items)
-      };
-    });
-  }
+  const { outlineSource, segments } = buildSubtitleSegments(
+    validItems,
+    result?.chapters,
+    maxTo,
+    result?.video?.duration,
+    bucketSeconds
+  );
+  const outline = segments.map((item) => item.entry);
   const previewCutoff = minFrom > previewSeconds ? minFrom + previewSeconds : previewSeconds;
   const previewLines = [];
   let previewBytes = 0;
@@ -464,7 +764,7 @@ function formatMcpSubtitlePayload(result, requestOptions = {}, {
       outlineSource,
       outline,
       previewText: previewLines.join("\n"),
-      hint: "\u5B57\u5E55\u5168\u6587\u8D85\u8FC7 24 KiB\uFF0C\u5DF2\u5207\u6362\u7EAF\u5185\u5B58\u5BFC\u89C8\u6A21\u5F0F\u3002\u8BF7\u7ED3\u5408 outline \u4E0E previewText \u9009\u5B9A\u76EE\u6807\u65F6\u95F4\u6BB5\uFF0C\u8C03\u7528 biliscript_subtitles(from, to) \u5206\u6BB5\u7CBE\u8BFB\u3002"
+      hint: "\u5B57\u5E55\u5168\u6587\u8D85\u8FC7 24 KiB\uFF0C\u5DF2\u5207\u6362\u5BFC\u89C8\u6A21\u5F0F\u3002\u8BF7\u6309 outline \u4F20 segment=<\u7F16\u53F7> \u6216 from/to \u5206\u6BB5\u7CBE\u8BFB\u3002"
     }
   };
 }
@@ -689,7 +989,8 @@ function applySubtitleSpillover(result, out, { maxInlineBytes = SUBTITLE_INLINE_
       path: filePath,
       count: lines.length,
       from: validItems.length ? minFrom : null,
-      to: validItems.length ? maxTo : null
+      to: validItems.length ? maxTo : null,
+      hint: "\u5B57\u5E55\u4F53\u79EF\u8D85\u8FC7 12 KiB \u6216\u6307\u5B9A\u4E86\u8F93\u51FA\u76EE\u5F55\uFF0C\u5DF2\u5199\u5165 path \u6587\u4EF6\u3002\u53EF\u6309\u9700\u8BFB\u53D6\u8BE5\u6587\u4EF6\uFF0C\u6216\u6539\u7528 --index \u83B7\u53D6\u5206\u6BB5\u76EE\u5F55\u540E\u518D\u4F20 --segment <\u7F16\u53F7> \u6216 --from <sec> --to <sec> \u7CBE\u8BFB\u3002"
     }
   };
 }
@@ -805,6 +1106,7 @@ var BRIDGE_ENVELOPE_CONTROL_KEYS = [
   "bridgeOnline",
   "extensionOnline",
   "daemonPid",
+  "fallback",
   "untrusted_content"
 ];
 var VIDEO_LOCATOR_KEYS = [
@@ -874,9 +1176,12 @@ function pickDefinedKeys(source, keys) {
 }
 function isSubtitleContinuationRequest(requestOptions = {}) {
   const from = requestOptions?.from;
-  if (from === void 0 || from === null || from === "") return false;
-  const numeric = Number(from);
-  return Number.isFinite(numeric) && numeric > 0;
+  if (from !== void 0 && from !== null && from !== "") {
+    const numeric = Number(from);
+    if (Number.isFinite(numeric) && numeric > 0) return true;
+  }
+  const segment = parsePositiveSegmentId(requestOptions?.segment);
+  return segment !== null && segment > 1;
 }
 function isCollectionsContinuationRequest(result, requestOptions = {}) {
   if (isPlainRecord(result)) {
@@ -1181,6 +1486,12 @@ function defaultRepairHintForCode(errorCode, message = "") {
       return "\u8BF7\u6C42\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\uFF1B\u82E5\u4E3A\u591A\u70B9\u622A\u5E27\u6216\u957F\u89C6\u9891\u8BED\u97F3\u8F6C\u5199\uFF0C\u8BF7\u51CF\u5C11\u5355\u6B21\u622A\u5E27\u6570\u6216\u8C03\u5927\u5BA2\u6237\u7AEF\u5DE5\u5177\u8C03\u7528\u8D85\u65F6\uFF08\u5EFA\u8BAE \u2265 180 \u79D2\uFF09\u3002";
     case BRIDGE_ERROR_CODES.INTERNAL_ERROR:
     default:
+      if (/端口.*占用|port.*in use|拒绝连接.*占用端口/i.test(text)) {
+        return "\u7AEF\u53E3\u88AB\u5176\u4ED6\u7A0B\u5E8F\u6216\u4EE4\u724C\u4E0D\u5339\u914D\u7684\u8FDB\u7A0B\u5360\u7528\uFF1B\u8BF7\u901A\u8FC7 --port \u6216 BILISCRIPT_BRIDGE_PORT \u66F4\u6362\u7AEF\u53E3\uFF0C\u6216\u5148\u624B\u52A8\u505C\u6B62\u5360\u7528\u8BE5\u7AEF\u53E3\u7684\u8FDB\u7A0B\u540E\u91CD\u8BD5\u3002";
+      }
+      if (/版本不匹配|旧版.*Bridge|协议版本过低|高于当前客户端|无法自动替换/i.test(text)) {
+        return "\u8BF7\u5347\u7EA7 BiliScript Agent CLI / DSH \u63D2\u4EF6\u6216\u624B\u52A8\u91CD\u542F\u672C\u5730 Bridge Daemon \u540E\u91CD\u8BD5\u3002";
+      }
       if (/尚未加载扩展|模块加载失败/.test(text)) {
         return "\u8BF7\u5237\u65B0\u76EE\u6807\u89C6\u9891\u6807\u7B7E\u9875\u4EE5\u91CD\u65B0\u52A0\u8F7D BiliScript \u6269\u5C55\u540E\u91CD\u8BD5\u3002";
       }
@@ -1210,6 +1521,44 @@ function extractRawMessage(error, fallbackMessage) {
   }
   return fallbackMessage;
 }
+var OFFLINE_COMMAND_REASONS = Object.freeze({
+  tabs: "\u8BFB\u53D6\u6D4F\u89C8\u5668\u6807\u7B7E\u9875\u5217\u8868\u9700\u8981\u6269\u5C55\u5728\u7EBF",
+  collections: "\u8BFB\u53D6\u767B\u5F55\u8D26\u53F7\u7684\u7A0D\u540E\u518D\u770B\u4E0E\u6536\u85CF\u5939\u9700\u8981\u6269\u5C55\u5728\u7EBF",
+  open: "\u5728\u6D4F\u89C8\u5668\u4E2D\u6253\u5F00\u6216\u8DF3\u64AD\u89C6\u9891\u9700\u8981\u6269\u5C55\u5728\u7EBF",
+  comments: "\u8BFB\u53D6\u8BC4\u8BBA\u533A\u9700\u8981\u6269\u5C55\u5728\u7EBF",
+  frame: "\u89C6\u9891\u622A\u5E27\u9700\u8981\u6269\u5C55\u5728\u7EBF",
+  transcribe: "\u8BED\u97F3\u8F6C\u5199\uFF08ASR\uFF09\u9700\u8981\u6269\u5C55\u5728\u7EBF",
+  parts: "\u67E5\u8BE2\u5168\u96C6\u76EE\u5F55\u9700\u8981\u6269\u5C55\u5728\u7EBF",
+  "search-parts": "\u641C\u7D22\u5168\u96C6\u5B57\u5E55\u9700\u8981\u6269\u5C55\u5728\u7EBF",
+  "bili-article": "\u8BFB\u53D6 B \u7AD9\u52A8\u6001/Opus/\u4E13\u680F\u9700\u8981\u6269\u5C55\u5728\u7EBF",
+  "bili-auth-video": "\u8BBF\u95EE\u756A\u5267\u6216\u8BFE\u5802\u89C6\u9891\u9700\u8981\u5DF2\u767B\u5F55\u6269\u5C55\u5728\u7EBF",
+  "active-tab": "\u8BFB\u53D6\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u9700\u8981\u6269\u5C55\u5728\u7EBF",
+  "no-public-subtitles": "\u6269\u5C55\u79BB\u7EBF\u4E14\u8BE5\u516C\u5F00\u89C6\u9891\u6CA1\u6709\u53EF\u7528\u7684\u516C\u5F00\u5B57\u5E55",
+  "auth-required": "\u8BE5\u89C6\u9891\u9700\u8981 B \u7AD9\u767B\u5F55\u6001\u6216\u5927\u4F1A\u5458/\u4ED8\u8D39/\u5145\u7535\u6743\u9650"
+});
+var OFFLINE_COMMAND_HINTS = Object.freeze({
+  tabs: "\u8BF7\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\uFF1B\u82E5\u5DF2\u77E5\u516C\u5F00\u89C6\u9891\u94FE\u63A5\u6216 BV \u53F7\uFF0C\u53EF\u76F4\u63A5\u4F20\u7ED9 biliscript_fetch / biliscript_subtitles\u3002",
+  collections: "\u6536\u85CF\u5939\u4E0E\u7A0D\u540E\u518D\u770B\u4F9D\u8D56\u6D4F\u89C8\u5668\u767B\u5F55\u6001\uFF0C\u8BF7\u5728\u5DF2\u767B\u5F55 B \u7AD9\u7684\u6D4F\u89C8\u5668\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\u3002",
+  open: "\u6253\u5F00\u6216\u8DF3\u64AD\u6D4F\u89C8\u5668\u6807\u7B7E\u9875\u9700\u8981\u5728\u7EBF\u6269\u5C55\uFF0C\u8BF7\u5728\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\u3002",
+  comments: "\u8BFB\u53D6\u8BC4\u8BBA\u533A\u9700\u8981\u5728\u7EBF\u6269\u5C55\uFF0C\u8BF7\u5728\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\u3002",
+  frame: "\u622A\u53D6\u89C6\u9891\u753B\u9762\u9700\u8981\u5728\u7EBF\u6269\u5C55\u64AD\u653E\u5668\uFF0C\u8BF7\u5728\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\u3002",
+  transcribe: "\u8BED\u97F3\u8F6C\u5199\u4F9D\u8D56\u6269\u5C55\u5185\u914D\u7F6E\u7684 ASR \u6A21\u578B\uFF0C\u8BF7\u5728\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\u540E\u91CD\u8BD5\u3002",
+  parts: "\u67E5\u8BE2\u591A P/\u5408\u96C6/\u7CFB\u5217\u76EE\u5F55\u9700\u8981\u5728\u7EBF\u6269\u5C55\uFF0C\u8BF7\u5728\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\u3002",
+  "search-parts": "\u641C\u7D22\u5168\u96C6\u5B57\u5E55\u9700\u8981\u5728\u7EBF\u6269\u5C55\uFF0C\u8BF7\u5728\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\u3002",
+  "bili-article": "\u8BFB\u53D6 B \u7AD9\u52A8\u6001/Opus/\u4E13\u680F\u9700\u8981\u5728\u7EBF\u6269\u5C55\uFF0C\u8BF7\u5728\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\u3002",
+  "bili-auth-video": "\u756A\u5267\u4E0E\u8BFE\u5802\u5185\u5BB9\u4F9D\u8D56\u767B\u5F55/\u8D2D\u4E70\u6743\u9650\uFF0C\u8BF7\u5728\u5DF2\u767B\u5F55 B \u7AD9\u7684\u6D4F\u89C8\u5668\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\u3002",
+  "active-tab": "\u8BFB\u53D6\u5F53\u524D\u6D3B\u52A8\u6807\u7B7E\u9875\u9700\u8981\u5728\u7EBF\u6269\u5C55\u3002\u8BF7\u5728\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\uFF0C\u6216\u663E\u5F0F\u4F20\u5165\u516C\u5F00\u89C6\u9891\u94FE\u63A5/BV \u53F7\u6216\u516C\u5F00\u7F51\u9875 URL\u3002",
+  "no-public-subtitles": "\u8BF7\u5728\u6D4F\u89C8\u5668\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\uFF0C\u968F\u540E\u8C03\u7528 biliscript_transcribe\uFF08CLI: transcribe\uFF09\u8FDB\u884C\u8BED\u97F3\u8F6C\u5199\u6216\u8BFB\u53D6\u767B\u5F55\u6001\u5B57\u5E55\u3002",
+  "auth-required": "\u8BF7\u5728\u5DF2\u767B\u5F55\u5BF9\u5E94\u8D26\u53F7\u7684\u6D4F\u89C8\u5668\u6269\u5C55\u300C\u8BBE\u7F6E \u2192 \u672C\u5730 Agent\u300D\u5F00\u542F\u8FDE\u63A5\u6216\u70B9\u51FB\u300C\u53BB\u8FDE\u63A5\u300D\u540E\u91CD\u8BD5\u3002"
+});
+function buildOfflineExtensionErrorMessage(reasonKey) {
+  const reason = OFFLINE_COMMAND_REASONS[reasonKey];
+  if (!reason) return EXTENSION_OFFLINE_ERROR;
+  return `${reason}\uFF1B${EXTENSION_OFFLINE_ERROR}`;
+}
+function buildOfflineExtensionHint(reasonKey) {
+  return OFFLINE_COMMAND_HINTS[reasonKey] || defaultRepairHintForCode(BRIDGE_ERROR_CODES.AUTH_REQUIRED);
+}
 function classifyBridgeError(error, {
   fallbackMessage = "\u6865\u63A5\u547D\u4EE4\u6267\u884C\u5931\u8D25",
   defaultCode = BRIDGE_ERROR_CODES.INTERNAL_ERROR,
@@ -1217,8 +1566,9 @@ function classifyBridgeError(error, {
 } = {}) {
   const message = extractRawMessage(error, fallbackMessage);
   const obj = error && typeof error === "object" ? error : null;
+  const explicitErrorCode = isValidBridgeErrorCode(obj?.error_code) ? obj.error_code : null;
   const explicitOffline = obj?.extensionOnline === false || extensionOnline === false || message.includes(EXTENSION_OFFLINE_ERROR);
-  if (explicitOffline) {
+  if (explicitOffline && (!explicitErrorCode || explicitErrorCode === BRIDGE_ERROR_CODES.AUTH_REQUIRED)) {
     const explicitHint = typeof obj?.repair_hint === "string" && obj.repair_hint.trim() ? obj.repair_hint.trim() : "";
     return {
       error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
@@ -1227,7 +1577,6 @@ function classifyBridgeError(error, {
       repair_hint: explicitHint || defaultRepairHintForCode(BRIDGE_ERROR_CODES.AUTH_REQUIRED, message)
     };
   }
-  const explicitErrorCode = isValidBridgeErrorCode(obj?.error_code) ? obj.error_code : null;
   if (explicitErrorCode && explicitErrorCode !== BRIDGE_ERROR_CODES.INTERNAL_ERROR) {
     const retryable2 = typeof obj.retryable === "boolean" ? obj.retryable : defaultRetryableForCode(explicitErrorCode);
     const repairHint = typeof obj.repair_hint === "string" && obj.repair_hint.trim() ? obj.repair_hint.trim() : defaultRepairHintForCode(explicitErrorCode, message);
@@ -1316,6 +1665,21 @@ function attachBridgeErrorMeta(error, meta = {}) {
   }
   if (meta.extensionOnline === false) {
     error.extensionOnline = false;
+  }
+  if (meta.requiresExtension === true) {
+    error.requiresExtension = true;
+  }
+  if (typeof meta.fallback === "string" && meta.fallback.trim()) {
+    error.fallback = meta.fallback.trim();
+  }
+  if (typeof meta.subtitleStatus === "string" && meta.subtitleStatus.trim()) {
+    error.subtitleStatus = meta.subtitleStatus.trim();
+  }
+  if (meta.video && typeof meta.video === "object" && !Array.isArray(meta.video)) {
+    error.video = meta.video;
+  }
+  if (meta.untrusted_content === true) {
+    error.untrusted_content = true;
   }
   return error;
 }
@@ -1536,6 +1900,240 @@ function createAbortError(signal) {
   return error;
 }
 
+var YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+var BVID_RE = /^BV[0-9A-Za-z]+$/;
+var BARE_AV_RE = /^av([1-9]\d*)$/i;
+var BARE_EP_OR_SS_RE = /^(ep|ss)([1-9]\d*)$/i;
+var PREFIXED_EP_OR_SS_RE = /^(bangumi|pgc|cheese|pugv):(ep|ss)([1-9]\d*)$/i;
+var EPISODE_STORAGE_KEY_RE = /^(pgc|cheese)~([1-9]\d*)$/;
+var PLAY_PATH_RE = /^\/(bangumi|cheese)\/play\/(ep|ss)([1-9]\d*)\/?$/i;
+var MEDIALIST_PATH_RE = /^\/medialist\/play\/.+$/;
+var ANY_PLAYLIST_PATH_RE = /^\/(?:list\/(?:watchlater|ml\d+|\d+)\/?|medialist\/play\/.+|festival\/[^/]+\/?)$/;
+var MEDIALIST_BVID_PATH_RE = /^\/medialist\/play\/[^/]+\/(BV[0-9A-Za-z]+)(?:\/|$)/;
+var AV_PATH_RE = /^\/(?:video|medialist\/play\/[^/]+)\/av([1-9]\d*)(?:\/|$)/i;
+var POS_INT_RE = /^[1-9]\d*$/;
+function buildAmbiguousEpisodeIdMessage(raw) {
+  const trimmed = String(raw || "").trim();
+  const normalized = trimmed.toLowerCase();
+  const exampleType = normalized.startsWith("ss") ? "ss" : "ep";
+  const exampleId = normalized.replace(/^(?:ep|ss)/, "") || "12345";
+  return `\u65E0\u6CD5\u533A\u5206 ${trimmed} \u5C5E\u4E8E\u756A\u5267\u8FD8\u662F\u8BFE\u5802\uFF08\u4E24\u5957\u7F16\u53F7\u7A7A\u95F4\u72EC\u7ACB\uFF09\u3002\u8BF7\u4F20\u5165\u5B8C\u6574\u94FE\u63A5\uFF0C\u6216\u4F7F\u7528\u663E\u5F0F\u524D\u7F00 bangumi:${exampleType}${exampleId} / cheese:${exampleType}${exampleId}\u3002`;
+}
+function buildMedialistWithoutItemMessage(raw) {
+  return `\u94FE\u63A5 ${String(raw || "").trim()} \u662F\u4E0D\u542B\u5177\u4F53\u5355\u96C6\u53C2\u6570\uFF08bvid/oid\uFF09\u7684\u64AD\u5355\u5165\u53E3\uFF0C\u65E0\u6CD5\u76F4\u63A5\u6267\u884C\u5355\u89C6\u9891\u64CD\u4F5C\u3002\u8BF7\u6539\u7528 collections \u547D\u4EE4\u68C0\u7D22\u64AD\u5355\uFF0C\u6216\u6307\u5B9A\u5177\u4F53\u5355\u96C6\u94FE\u63A5\u3002`;
+}
+function isBiliHostname(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return host === "bilibili.com" || host === "www.bilibili.com" || host === "m.bilibili.com";
+}
+function parseBiliBridgeTarget(value) {
+  const input = String(value || "").trim();
+  if (!input) {
+    return { ok: false, code: "invalid", message: "\u89C6\u9891\u76EE\u6807\u4E0D\u80FD\u4E3A\u7A7A\u3002" };
+  }
+  if (BVID_RE.test(input)) {
+    return { ok: true, kind: "ugc", bvid: input, matchKey: input };
+  }
+  const bareAv = input.match(BARE_AV_RE);
+  if (bareAv?.[1]) {
+    return { ok: true, kind: "ugc-av", aid: bareAv[1], matchKey: `av${bareAv[1]}` };
+  }
+  const storageKey = input.match(EPISODE_STORAGE_KEY_RE);
+  if (storageKey?.[1] && storageKey[2]) {
+    const kind = storageKey[1] === "pgc" ? "bangumi" : "cheese";
+    return {
+      ok: true,
+      kind,
+      targetType: "ep",
+      id: storageKey[2],
+      matchKey: `${storageKey[1]}~${storageKey[2]}`
+    };
+  }
+  const prefixed = input.match(PREFIXED_EP_OR_SS_RE);
+  if (prefixed?.[1] && prefixed[2] && prefixed[3]) {
+    const ns = prefixed[1].toLowerCase();
+    const kind = ns === "bangumi" || ns === "pgc" ? "bangumi" : "cheese";
+    const targetType = prefixed[2].toLowerCase() === "ep" ? "ep" : "ss";
+    const id = prefixed[3];
+    const matchKey = targetType === "ep" ? `${kind === "bangumi" ? "pgc" : "cheese"}~${id}` : `${kind}:ss${id}`;
+    return { ok: true, kind, targetType, id, matchKey };
+  }
+  if (BARE_EP_OR_SS_RE.test(input)) {
+    return {
+      ok: false,
+      code: "ambiguous-episode-id",
+      message: buildAmbiguousEpisodeIdMessage(input)
+    };
+  }
+  let parsed;
+  try {
+    parsed = new URL(input);
+  } catch {
+    return { ok: false, code: "invalid", message: "\u65E0\u6CD5\u89E3\u6790\u76EE\u6807\u3002" };
+  }
+  if (!isBiliHostname(parsed.hostname)) {
+    return { ok: false, code: "not-bilibili", message: "\u975E B \u7AD9\u76EE\u6807\u3002" };
+  }
+  const playMatch = parsed.pathname.match(PLAY_PATH_RE);
+  if (playMatch?.[1] && playMatch[2] && playMatch[3]) {
+    const kind = playMatch[1].toLowerCase() === "bangumi" ? "bangumi" : "cheese";
+    const targetType = playMatch[2].toLowerCase() === "ep" ? "ep" : "ss";
+    const id = playMatch[3];
+    const matchKey = targetType === "ep" ? `${kind === "bangumi" ? "pgc" : "cheese"}~${id}` : `${kind}:ss${id}`;
+    return { ok: true, kind, targetType, id, matchKey };
+  }
+  const videoBvid = parsed.pathname.match(/^\/video\/(BV[0-9A-Za-z]+)(?:\/|$)/)?.[1];
+  if (videoBvid && BVID_RE.test(videoBvid)) {
+    return { ok: true, kind: "ugc", bvid: videoBvid, matchKey: videoBvid };
+  }
+  const medialistBvid = parsed.pathname.match(MEDIALIST_BVID_PATH_RE)?.[1];
+  if (medialistBvid && BVID_RE.test(medialistBvid)) {
+    return { ok: true, kind: "ugc", bvid: medialistBvid, matchKey: medialistBvid };
+  }
+  const queryBvid = String(parsed.searchParams.get("bvid") || "").trim();
+  if (BVID_RE.test(queryBvid)) {
+    return { ok: true, kind: "ugc", bvid: queryBvid, matchKey: queryBvid };
+  }
+  const pathAv = parsed.pathname.match(AV_PATH_RE)?.[1];
+  if (pathAv) {
+    return { ok: true, kind: "ugc-av", aid: pathAv, matchKey: `av${pathAv}` };
+  }
+  if (ANY_PLAYLIST_PATH_RE.test(parsed.pathname)) {
+    const oid = String(parsed.searchParams.get("oid") || "").trim();
+    if (POS_INT_RE.test(oid)) {
+      return { ok: true, kind: "ugc-av", aid: oid, matchKey: `av${oid}` };
+    }
+  }
+  const queryAid = String(parsed.searchParams.get("aid") || "").trim();
+  if (POS_INT_RE.test(queryAid)) {
+    return { ok: true, kind: "ugc-av", aid: queryAid, matchKey: `av${queryAid}` };
+  }
+  if (MEDIALIST_PATH_RE.test(parsed.pathname)) {
+    return {
+      ok: false,
+      code: "medialist-requires-item",
+      message: buildMedialistWithoutItemMessage(input)
+    };
+  }
+  return { ok: false, code: "invalid", message: "\u4E0D\u652F\u6301\u7684 B \u7AD9\u94FE\u63A5\u3002" };
+}
+function extractBridgeTargetId(value) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+  const parsedBili = parseBiliBridgeTarget(input);
+  if (parsedBili.ok) {
+    return parsedBili.matchKey;
+  }
+  if (YOUTUBE_VIDEO_ID_RE.test(input)) return input;
+  try {
+    const parsed = new URL(input);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "youtu.be") {
+      const id = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
+      if (YOUTUBE_VIDEO_ID_RE.test(id)) return id;
+    } else if (host === "youtube.com" || host.endsWith(".youtube.com")) {
+      if (parsed.pathname.replace(/\/+$/, "") === "/watch") {
+        const ytId = String(parsed.searchParams.get("v") || "").trim();
+        if (YOUTUBE_VIDEO_ID_RE.test(ytId)) return ytId;
+      }
+      const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)(?:\/|$)/);
+      if (shortsMatch?.[1] && YOUTUBE_VIDEO_ID_RE.test(shortsMatch[1])) {
+        return shortsMatch[1];
+      }
+    }
+  } catch {
+  }
+  return "";
+}
+function detectBridgeTargetSite(value) {
+  const input = String(value || "").trim();
+  if (!input) return "";
+  const parsedBili = parseBiliBridgeTarget(input);
+  if (parsedBili.ok || parsedBili.code === "ambiguous-episode-id" || parsedBili.code === "medialist-requires-item") {
+    return "bilibili";
+  }
+  if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube";
+  try {
+    const parsed = new URL(input);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "bilibili.com" || host.endsWith(".bilibili.com")) return "bilibili";
+    if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) return "youtube";
+  } catch {
+  }
+  return "";
+}
+var BILI_SHORT_LINK_RE = /^https?:\/\/(?:b23\.tv|bili2233\.cn)\/[a-zA-Z0-9_-]+\/?(?:[?#].*)?$/i;
+var BILI_ARTICLE_URL_RE = /^https?:\/\/(?:t\.bilibili\.com\/|www\.bilibili\.com\/(?:opus\/|read\/cv))[1-9]\d*\/?(?:[?#]\S*)?$/i;
+var YOUTUBE_EXT_PATH_RE = /^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})(?:\/|$)/;
+function isYoutubeHostname(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com");
+}
+function isAnyBiliHostname(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return host === "bilibili.com" || host.endsWith(".bilibili.com") || host === "b23.tv" || host === "bili2233.cn";
+}
+function isBiliShortLink(value) {
+  return BILI_SHORT_LINK_RE.test(String(value || "").trim());
+}
+function isBiliArticleUrl(value) {
+  return BILI_ARTICLE_URL_RE.test(String(value || "").trim());
+}
+function isGenericPublicWebUrl(value) {
+  const input = String(value || "").trim();
+  if (!input) return false;
+  let parsed;
+  try {
+    parsed = new URL(input);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  if (isAnyBiliHostname(parsed.hostname) || isYoutubeHostname(parsed.hostname)) return false;
+  return true;
+}
+function classifyBridgeTarget(value) {
+  const input = String(value || "").trim();
+  if (!input) return "none";
+  if (isBiliShortLink(input)) return "bili-short-link";
+  if (isBiliArticleUrl(input)) return "bili-article";
+  const parsedBili = parseBiliBridgeTarget(input);
+  if (parsedBili.ok) {
+    return parsedBili.kind === "bangumi" || parsedBili.kind === "cheese" ? "bili-auth-video" : "bili-video";
+  }
+  if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube-video";
+  try {
+    const parsed = new URL(input);
+    if (isYoutubeHostname(parsed.hostname)) {
+      if (parsed.hostname.toLowerCase() === "youtu.be") {
+        const id = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
+        if (YOUTUBE_VIDEO_ID_RE.test(id)) return "youtube-video";
+      } else {
+        const cleanPath = parsed.pathname.replace(/\/+$/, "");
+        if (cleanPath === "/watch") {
+          const ytId = String(parsed.searchParams.get("v") || "").trim();
+          if (YOUTUBE_VIDEO_ID_RE.test(ytId)) return "youtube-video";
+        }
+        if (YOUTUBE_EXT_PATH_RE.test(cleanPath)) return "youtube-video";
+      }
+    }
+  } catch {
+  }
+  if (isGenericPublicWebUrl(input)) return "web-url";
+  return "other";
+}
+function validateBridgeVideoArg(value, { allowBareMedialist = false } = {}) {
+  const parsed = parseBiliBridgeTarget(value);
+  if (parsed.ok) return;
+  if (parsed.code === "ambiguous-episode-id") {
+    return parsed.message;
+  }
+  if (parsed.code === "medialist-requires-item" && !allowBareMedialist) {
+    return parsed.message;
+  }
+  return void 0;
+}
+
 import { lookup as dnsLookupCallback } from "node:dns";
 import { lookup as dnsLookupAsync } from "node:dns/promises";
 import http2 from "node:http";
@@ -1585,7 +2183,7 @@ var ALLOWED_TEXT_CONTENT_TYPES = [
   "application/toml"
 ];
 var YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
-var BVID_RE = /^BV[0-9A-Za-z]{10}$/;
+var BVID_RE2 = /^BV[0-9A-Za-z]{10}$/;
 function parseIpv4ToInt(ip) {
   const parts = ip.split(".");
   if (parts.length !== 4) return null;
@@ -2098,14 +2696,15 @@ function extractYoutubeVideoId(input) {
   }
   return "";
 }
-function extractBiliTarget(input) {
-  const raw = String(input || "").trim();
-  if (!raw) return null;
-  if (BVID_RE.test(raw)) {
-    return { bvid: raw, pageIndex: 1 };
-  }
-  const match = raw.match(/(BV[0-9A-Za-z]{10})/);
-  if (!match?.[1]) return null;
+function createAuthRequiredError(message, extra = {}) {
+  return Object.assign(new Error(message), {
+    error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
+    retryable: false,
+    requiresExtension: true,
+    ...extra
+  });
+}
+function parsePageIndexFromUrl(raw) {
   let pageIndex = 1;
   try {
     const parsed = new URL(raw);
@@ -2113,6 +2712,31 @@ function extractBiliTarget(input) {
     if (Number.isInteger(p) && p > 0) pageIndex = p;
   } catch {
   }
+  return pageIndex;
+}
+function extractBiliTarget(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return null;
+  if (BVID_RE2.test(raw)) {
+    return { bvid: raw, pageIndex: 1 };
+  }
+  const pageIndex = parsePageIndexFromUrl(raw);
+  const parsedBili = parseBiliBridgeTarget(raw);
+  if (parsedBili.ok) {
+    if (parsedBili.kind === "ugc") {
+      return { bvid: parsedBili.bvid, pageIndex };
+    }
+    if (parsedBili.kind === "ugc-av") {
+      return { aid: parsedBili.aid, pageIndex };
+    }
+    if (parsedBili.kind === "bangumi" || parsedBili.kind === "cheese") {
+      throw createAuthRequiredError("\u756A\u5267\u6216\u8BFE\u5802\u89C6\u9891\u9700\u8981\u5DF2\u767B\u5F55\u6269\u5C55\u8BBF\u95EE\uFF0C\u5F53\u524D\u6269\u5C55\u79BB\u7EBF\u65E0\u6CD5\u83B7\u53D6\u3002", {
+        reason: "bili-auth-video"
+      });
+    }
+  }
+  const match = raw.match(/(BV[0-9A-Za-z]{10})/);
+  if (!match?.[1]) return null;
   return { bvid: match[1], pageIndex };
 }
 function extractJsonObjectAfterMarker(source, marker) {
@@ -2271,6 +2895,13 @@ async function fetchYoutubePublicSubtitles(videoId, { language = "", timeoutMs, 
   const playerResponse = extractJsonObjectAfterMarker(page.body, "var ytInitialPlayerResponse =") || extractJsonObjectAfterMarker(page.body, "ytInitialPlayerResponse =");
   if (!playerResponse || typeof playerResponse !== "object") {
     throw new Error("\u672A\u80FD\u4ECE YouTube \u9875\u9762\u63D0\u53D6\u516C\u5F00\u89C6\u9891\u5143\u6570\u636E\uFF0C\u53EF\u80FD\u53D7\u98CE\u63A7\u9650\u5236");
+  }
+  const playabilityStatus = String(playerResponse.playabilityStatus?.status || "").toUpperCase();
+  if (playabilityStatus === "LOGIN_REQUIRED") {
+    throw createAuthRequiredError(
+      String(playerResponse.playabilityStatus?.reason || "\u8BE5 YouTube \u89C6\u9891\u9700\u8981\u767B\u5F55\u624D\u80FD\u8BBF\u95EE\uFF0C\u5F53\u524D\u6269\u5C55\u79BB\u7EBF\u65E0\u6CD5\u83B7\u53D6\u3002"),
+      { code: -101, reason: "youtube-login-required" }
+    );
   }
   const details = playerResponse.videoDetails || {};
   const microformat = playerResponse.microformat?.playerMicroformatRenderer || {};
@@ -2448,18 +3079,31 @@ async function resolveBiliShareLink(input, { dnsLookup, rawRequest = defaultRawH
   target.protocol = "https:";
   return target.href;
 }
-async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
+async function fetchBilibiliPublicSubtitles(target, options) {
   const { language = "" } = options;
-  const referer = "https://www.bilibili.com/video/" + bvid;
+  const pageIndex = target.pageIndex || 1;
+  const viewQuery = target.bvid ? "bvid=" + encodeURIComponent(target.bvid) : "aid=" + encodeURIComponent(target.aid);
+  const referer = target.bvid ? "https://www.bilibili.com/video/" + target.bvid : "https://www.bilibili.com/video/av" + target.aid;
   const viewJson = await readBiliJson(
-    "https://api.bilibili.com/x/web-interface/view?bvid=" + encodeURIComponent(bvid),
+    "https://api.bilibili.com/x/web-interface/view?" + viewQuery,
     options,
     referer
   );
+  if (Number(viewJson?.code) === -101 || Number(viewJson?.code) === -403) {
+    throw createAuthRequiredError(
+      String(viewJson?.message || "\u8BE5 B \u7AD9\u89C6\u9891\u9700\u8981\u767B\u5F55\u6216\u6743\u9650\u624D\u80FD\u8BBF\u95EE\uFF0C\u5F53\u524D\u6269\u5C55\u79BB\u7EBF\u65E0\u6CD5\u83B7\u53D6\u3002"),
+      { code: Number(viewJson.code), reason: Number(viewJson.code) === -101 ? "bili-login-required" : "bili-vip-required" }
+    );
+  }
   if (viewJson?.code !== 0 || !viewJson?.data) {
     throw new Error(String(viewJson?.message || "B \u7AD9\u516C\u5F00\u89C6\u9891\u4FE1\u606F\u83B7\u53D6\u5931\u8D25"));
   }
   const data = viewJson.data;
+  if (typeof data.redirect_url === "string" && /\/(?:bangumi|cheese)\/play\//i.test(data.redirect_url)) {
+    throw createAuthRequiredError("\u8BE5\u89C6\u9891\u5DF2\u8DF3\u8F6C\u81F3\u756A\u5267\u6216\u8BFE\u5802\u9875\u9762\uFF0C\u9700\u8981\u5DF2\u767B\u5F55\u6269\u5C55\u8BBF\u95EE\u3002", {
+      reason: "bili-auth-video"
+    });
+  }
   const rawPages = Array.isArray(data.pages) ? data.pages : [];
   const pages = rawPages.map((p, idx) => ({
     cid: String(p?.cid || ""),
@@ -2475,8 +3119,8 @@ async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
   };
   const video = {
     site: "bilibili",
-    bvid: String(data.bvid || bvid),
-    aid: String(data.aid || ""),
+    bvid: String(data.bvid || target.bvid || ""),
+    aid: String(data.aid || target.aid || ""),
     cid: targetPage.cid || String(data.cid || ""),
     title: String(data.title || ""),
     author: String(data.owner?.name || ""),
@@ -2489,13 +3133,21 @@ async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
     tagsStatus: "unavailable"
   };
   let rawSubtitles = [];
+  let player = null;
   if (video.cid) {
+    const playerQuery = video.bvid ? "bvid=" + encodeURIComponent(video.bvid) : "aid=" + encodeURIComponent(video.aid);
     const playerJson = await readBiliJson(
-      "https://api.bilibili.com/x/player/v2?bvid=" + encodeURIComponent(video.bvid) + "&cid=" + encodeURIComponent(video.cid),
+      "https://api.bilibili.com/x/player/v2?" + playerQuery + "&cid=" + encodeURIComponent(video.cid),
       options,
       referer
     );
-    const player = playerJson?.data;
+    if (Number(playerJson?.code) === -101 || Number(playerJson?.code) === -403) {
+      throw createAuthRequiredError(
+        String(playerJson?.message || "\u8BE5 B \u7AD9\u89C6\u9891\u5B57\u5E55\u9700\u8981\u767B\u5F55\u6216\u6743\u9650\u624D\u80FD\u8BBF\u95EE\uFF0C\u5F53\u524D\u6269\u5C55\u79BB\u7EBF\u65E0\u6CD5\u83B7\u53D6\u3002"),
+        { code: Number(playerJson.code), reason: Number(playerJson.code) === -101 ? "bili-login-required" : "bili-vip-required" }
+      );
+    }
+    player = playerJson?.data;
     if (Array.isArray(player?.subtitle?.subtitles)) rawSubtitles = player.subtitle.subtitles;
     if (!rawSubtitles.length && playerJson?.code === 0 && (player?.need_login_subtitle || Number(player?.login_mid) === 0) && !data.is_upower_exclusive && !player?.is_upower_exclusive && /^\d+$/.test(video.aid) && /^\d+$/.test(video.cid)) {
       const dm = await readBiliJson(
@@ -2506,6 +3158,18 @@ async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
       );
       rawSubtitles = anonymousTracks(dm, video.aid, video.cid).map(({ track, signed }) => ({ ...track, subtitle_url: signed }));
     }
+  }
+  if (!rawSubtitles.length && (data.is_upower_exclusive || player?.is_upower_exclusive)) {
+    throw createAuthRequiredError("\u8BE5\u89C6\u9891\u4E3A\u5145\u7535\u4E13\u5C5E\u5185\u5BB9\uFF0C\u5F53\u524D\u6269\u5C55\u79BB\u7EBF\u65E0\u6CD5\u9A8C\u8BC1\u767B\u5F55\u4E0E\u5145\u7535\u6743\u9650\u3002", {
+      code: -403,
+      reason: "upower-exclusive"
+    });
+  }
+  if (!rawSubtitles.length && (data.rights?.pay === 1 || data.rights?.arc_pay === 1)) {
+    throw createAuthRequiredError("\u8BE5\u89C6\u9891\u4E3A\u4ED8\u8D39\u5185\u5BB9\uFF0C\u5F53\u524D\u6269\u5C55\u79BB\u7EBF\u65E0\u6CD5\u9A8C\u8BC1\u8D2D\u4E70\u6743\u9650\u3002", {
+      code: -403,
+      reason: "bili-vip-required"
+    });
   }
   const availableTracks = rawSubtitles.map((track, idx) => ({
     trackId: String(track?.id_str || track?.id || `bili-${idx}`),
@@ -2555,12 +3219,20 @@ async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
   };
 }
 async function fetchPublicVideoSubtitles(options = {}, { signal, dnsLookup = dnsLookupAsync, rawRequest = defaultRawHttpRequest } = {}) {
-  const input = String(options.url || options.videoId || options.bvid || "").trim();
+  let input = String(options.url || options.videoId || options.bvid || "").trim();
   if (!input) {
     throw new Error("\u8BF7\u63D0\u4F9B\u6709\u6548\u7684\u89C6\u9891\u94FE\u63A5\u3001YouTube \u89C6\u9891 ID \u6216 B \u7AD9 BV \u53F7");
   }
   const timeoutMs = clampFetchTimeoutMs(options.timeoutMs);
   const language = typeof options.language === "string" ? options.language.trim() : "";
+  if (isBiliShortLink(input)) {
+    input = await resolveBiliShareLink(input, { dnsLookup, rawRequest });
+    if (isBiliArticleUrl(input)) {
+      throw createAuthRequiredError("\u8BE5\u77ED\u94FE\u6307\u5411 B \u7AD9\u52A8\u6001\u3001Opus \u6216\u4E13\u680F\uFF0C\u5F53\u524D\u6269\u5C55\u79BB\u7EBF\u65E0\u6CD5\u83B7\u53D6\u3002", {
+        reason: "bili-article"
+      });
+    }
+  }
   const bili = extractBiliTarget(input);
   if (bili) {
     return fetchBilibiliPublicSubtitles(bili, { language, timeoutMs, signal, dnsLookup, rawRequest });
@@ -4713,180 +5385,6 @@ function createHostCommandRouter({
   };
 }
 
-var YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
-var BVID_RE2 = /^BV[0-9A-Za-z]+$/;
-var BARE_AV_RE = /^av([1-9]\d*)$/i;
-var BARE_EP_OR_SS_RE = /^(ep|ss)([1-9]\d*)$/i;
-var PREFIXED_EP_OR_SS_RE = /^(bangumi|pgc|cheese|pugv):(ep|ss)([1-9]\d*)$/i;
-var EPISODE_STORAGE_KEY_RE = /^(pgc|cheese)~([1-9]\d*)$/;
-var PLAY_PATH_RE = /^\/(bangumi|cheese)\/play\/(ep|ss)([1-9]\d*)\/?$/i;
-var MEDIALIST_PATH_RE = /^\/medialist\/play\/.+$/;
-var ANY_PLAYLIST_PATH_RE = /^\/(?:list\/(?:watchlater|ml\d+|\d+)\/?|medialist\/play\/.+|festival\/[^/]+\/?)$/;
-var MEDIALIST_BVID_PATH_RE = /^\/medialist\/play\/[^/]+\/(BV[0-9A-Za-z]+)(?:\/|$)/;
-var AV_PATH_RE = /^\/(?:video|medialist\/play\/[^/]+)\/av([1-9]\d*)(?:\/|$)/i;
-var POS_INT_RE = /^[1-9]\d*$/;
-function buildAmbiguousEpisodeIdMessage(raw) {
-  const trimmed = String(raw || "").trim();
-  const normalized = trimmed.toLowerCase();
-  const exampleType = normalized.startsWith("ss") ? "ss" : "ep";
-  const exampleId = normalized.replace(/^(?:ep|ss)/, "") || "12345";
-  return `\u65E0\u6CD5\u533A\u5206 ${trimmed} \u5C5E\u4E8E\u756A\u5267\u8FD8\u662F\u8BFE\u5802\uFF08\u4E24\u5957\u7F16\u53F7\u7A7A\u95F4\u72EC\u7ACB\uFF09\u3002\u8BF7\u4F20\u5165\u5B8C\u6574\u94FE\u63A5\uFF0C\u6216\u4F7F\u7528\u663E\u5F0F\u524D\u7F00 bangumi:${exampleType}${exampleId} / cheese:${exampleType}${exampleId}\u3002`;
-}
-function buildMedialistWithoutItemMessage(raw) {
-  return `\u94FE\u63A5 ${String(raw || "").trim()} \u662F\u4E0D\u542B\u5177\u4F53\u5355\u96C6\u53C2\u6570\uFF08bvid/oid\uFF09\u7684\u64AD\u5355\u5165\u53E3\uFF0C\u65E0\u6CD5\u76F4\u63A5\u6267\u884C\u5355\u89C6\u9891\u64CD\u4F5C\u3002\u8BF7\u6539\u7528 collections \u547D\u4EE4\u68C0\u7D22\u64AD\u5355\uFF0C\u6216\u6307\u5B9A\u5177\u4F53\u5355\u96C6\u94FE\u63A5\u3002`;
-}
-function isBiliHostname(hostname) {
-  const host = String(hostname || "").toLowerCase();
-  return host === "bilibili.com" || host === "www.bilibili.com" || host === "m.bilibili.com";
-}
-function parseBiliBridgeTarget(value) {
-  const input = String(value || "").trim();
-  if (!input) {
-    return { ok: false, code: "invalid", message: "\u89C6\u9891\u76EE\u6807\u4E0D\u80FD\u4E3A\u7A7A\u3002" };
-  }
-  if (BVID_RE2.test(input)) {
-    return { ok: true, kind: "ugc", bvid: input, matchKey: input };
-  }
-  const bareAv = input.match(BARE_AV_RE);
-  if (bareAv?.[1]) {
-    return { ok: true, kind: "ugc-av", aid: bareAv[1], matchKey: `av${bareAv[1]}` };
-  }
-  const storageKey = input.match(EPISODE_STORAGE_KEY_RE);
-  if (storageKey?.[1] && storageKey[2]) {
-    const kind = storageKey[1] === "pgc" ? "bangumi" : "cheese";
-    return {
-      ok: true,
-      kind,
-      targetType: "ep",
-      id: storageKey[2],
-      matchKey: `${storageKey[1]}~${storageKey[2]}`
-    };
-  }
-  const prefixed = input.match(PREFIXED_EP_OR_SS_RE);
-  if (prefixed?.[1] && prefixed[2] && prefixed[3]) {
-    const ns = prefixed[1].toLowerCase();
-    const kind = ns === "bangumi" || ns === "pgc" ? "bangumi" : "cheese";
-    const targetType = prefixed[2].toLowerCase() === "ep" ? "ep" : "ss";
-    const id = prefixed[3];
-    const matchKey = targetType === "ep" ? `${kind === "bangumi" ? "pgc" : "cheese"}~${id}` : `${kind}:ss${id}`;
-    return { ok: true, kind, targetType, id, matchKey };
-  }
-  if (BARE_EP_OR_SS_RE.test(input)) {
-    return {
-      ok: false,
-      code: "ambiguous-episode-id",
-      message: buildAmbiguousEpisodeIdMessage(input)
-    };
-  }
-  let parsed;
-  try {
-    parsed = new URL(input);
-  } catch {
-    return { ok: false, code: "invalid", message: "\u65E0\u6CD5\u89E3\u6790\u76EE\u6807\u3002" };
-  }
-  if (!isBiliHostname(parsed.hostname)) {
-    return { ok: false, code: "not-bilibili", message: "\u975E B \u7AD9\u76EE\u6807\u3002" };
-  }
-  const playMatch = parsed.pathname.match(PLAY_PATH_RE);
-  if (playMatch?.[1] && playMatch[2] && playMatch[3]) {
-    const kind = playMatch[1].toLowerCase() === "bangumi" ? "bangumi" : "cheese";
-    const targetType = playMatch[2].toLowerCase() === "ep" ? "ep" : "ss";
-    const id = playMatch[3];
-    const matchKey = targetType === "ep" ? `${kind === "bangumi" ? "pgc" : "cheese"}~${id}` : `${kind}:ss${id}`;
-    return { ok: true, kind, targetType, id, matchKey };
-  }
-  const videoBvid = parsed.pathname.match(/^\/video\/(BV[0-9A-Za-z]+)(?:\/|$)/)?.[1];
-  if (videoBvid && BVID_RE2.test(videoBvid)) {
-    return { ok: true, kind: "ugc", bvid: videoBvid, matchKey: videoBvid };
-  }
-  const medialistBvid = parsed.pathname.match(MEDIALIST_BVID_PATH_RE)?.[1];
-  if (medialistBvid && BVID_RE2.test(medialistBvid)) {
-    return { ok: true, kind: "ugc", bvid: medialistBvid, matchKey: medialistBvid };
-  }
-  const queryBvid = String(parsed.searchParams.get("bvid") || "").trim();
-  if (BVID_RE2.test(queryBvid)) {
-    return { ok: true, kind: "ugc", bvid: queryBvid, matchKey: queryBvid };
-  }
-  const pathAv = parsed.pathname.match(AV_PATH_RE)?.[1];
-  if (pathAv) {
-    return { ok: true, kind: "ugc-av", aid: pathAv, matchKey: `av${pathAv}` };
-  }
-  if (ANY_PLAYLIST_PATH_RE.test(parsed.pathname)) {
-    const oid = String(parsed.searchParams.get("oid") || "").trim();
-    if (POS_INT_RE.test(oid)) {
-      return { ok: true, kind: "ugc-av", aid: oid, matchKey: `av${oid}` };
-    }
-  }
-  const queryAid = String(parsed.searchParams.get("aid") || "").trim();
-  if (POS_INT_RE.test(queryAid)) {
-    return { ok: true, kind: "ugc-av", aid: queryAid, matchKey: `av${queryAid}` };
-  }
-  if (MEDIALIST_PATH_RE.test(parsed.pathname)) {
-    return {
-      ok: false,
-      code: "medialist-requires-item",
-      message: buildMedialistWithoutItemMessage(input)
-    };
-  }
-  return { ok: false, code: "invalid", message: "\u4E0D\u652F\u6301\u7684 B \u7AD9\u94FE\u63A5\u3002" };
-}
-function extractBridgeTargetId(value) {
-  const input = String(value || "").trim();
-  if (!input) return "";
-  const parsedBili = parseBiliBridgeTarget(input);
-  if (parsedBili.ok) {
-    return parsedBili.matchKey;
-  }
-  if (YOUTUBE_VIDEO_ID_RE.test(input)) return input;
-  try {
-    const parsed = new URL(input);
-    const host = parsed.hostname.toLowerCase();
-    if (host === "youtu.be") {
-      const id = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
-      if (YOUTUBE_VIDEO_ID_RE.test(id)) return id;
-    } else if (host === "youtube.com" || host.endsWith(".youtube.com")) {
-      if (parsed.pathname.replace(/\/+$/, "") === "/watch") {
-        const ytId = String(parsed.searchParams.get("v") || "").trim();
-        if (YOUTUBE_VIDEO_ID_RE.test(ytId)) return ytId;
-      }
-      const shortsMatch = parsed.pathname.match(/^\/shorts\/([^/?#]+)(?:\/|$)/);
-      if (shortsMatch?.[1] && YOUTUBE_VIDEO_ID_RE.test(shortsMatch[1])) {
-        return shortsMatch[1];
-      }
-    }
-  } catch {
-  }
-  return "";
-}
-function detectBridgeTargetSite(value) {
-  const input = String(value || "").trim();
-  if (!input) return "";
-  const parsedBili = parseBiliBridgeTarget(input);
-  if (parsedBili.ok || parsedBili.code === "ambiguous-episode-id" || parsedBili.code === "medialist-requires-item") {
-    return "bilibili";
-  }
-  if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube";
-  try {
-    const parsed = new URL(input);
-    const host = parsed.hostname.toLowerCase();
-    if (host === "bilibili.com" || host.endsWith(".bilibili.com")) return "bilibili";
-    if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) return "youtube";
-  } catch {
-  }
-  return "";
-}
-function validateBridgeVideoArg(value, { allowBareMedialist = false } = {}) {
-  const parsed = parseBiliBridgeTarget(value);
-  if (parsed.ok) return;
-  if (parsed.code === "ambiguous-episode-id") {
-    return parsed.message;
-  }
-  if (parsed.code === "medialist-requires-item" && !allowBareMedialist) {
-    return parsed.message;
-  }
-  return void 0;
-}
-
 function createOfflineError() {
   return attachBridgeErrorMeta(new Error(EXTENSION_OFFLINE_ERROR), {
     error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
@@ -5524,13 +6022,51 @@ function selectRole(request, socket, token) {
   return null;
 }
 
+var WEB_SECURITY_ERROR_RE = /安全策略拦截|URL 格式无效|仅允许抓取公网|内嵌凭据|URL 缺少主机名|不支持抓取非文本|重定向次数/;
+function resolveOfflineTarget(command, options) {
+  if (command !== "fetch" && command !== "subtitles") return null;
+  if (options?.tabId !== void 0) return null;
+  const raw = typeof options?.bvid === "string" ? options.bvid.trim() : "";
+  if (!raw) return null;
+  const kind = classifyBridgeTarget(raw);
+  if (kind === "bili-video" || kind === "youtube-video" || kind === "bili-short-link") {
+    return { mode: "video", target: raw, kind };
+  }
+  if (kind === "web-url") {
+    return command === "fetch" ? { mode: "web", target: raw, kind } : { mode: "invalid-web-for-subtitles", target: raw, kind };
+  }
+  if (kind === "bili-auth-video") {
+    return { mode: "blocked", reasonKey: "bili-auth-video" };
+  }
+  if (kind === "bili-article") {
+    return { mode: "blocked", reasonKey: "bili-article" };
+  }
+  return null;
+}
+function buildOfflineUnavailableEnvelope(command, reasonKey) {
+  if (command === "status") {
+    return buildBridgeErrorEnvelope(EXTENSION_OFFLINE_ERROR, {
+      extensionOnline: false,
+      extra: { extensionOnline: false, requiresExtension: true }
+    });
+  }
+  const effectiveKey = reasonKey || (command === "fetch" || command === "subtitles" ? "active-tab" : command);
+  return buildBridgeErrorEnvelope(buildOfflineExtensionErrorMessage(effectiveKey), {
+    defaultCode: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
+    extensionOnline: false,
+    repairHint: buildOfflineExtensionHint(effectiveKey),
+    extra: { extensionOnline: false, requiresExtension: true }
+  });
+}
 function daemonStatus(command, extensionOnline) {
   return {
     ok: true,
     command,
     bridgeOnline: true,
     extensionOnline: Boolean(extensionOnline),
-    daemonPid: process.pid
+    daemonPid: process.pid,
+    bridgeVersion: BRIDGE_VERSION,
+    protocolVersion: BRIDGE_PROTOCOL_VERSION
   };
 }
 function createRemoteError(message, meta = {}) {
@@ -5549,6 +6085,8 @@ async function createDaemon({
   pairingTtlMs = PAIRING_WINDOW_TTL_MS,
   idleMs,
   exitOnIdle = true,
+  shutdownGraceMs = DEFAULT_SHUTDOWN_GRACE_MS,
+  onShutdown,
   onHandshakeFailure,
   mcpConfigPath,
   mcpHub,
@@ -5585,8 +6123,18 @@ async function createDaemon({
   let lastHandshakeFailure = null;
   let activePairing = null;
   let closingPromise = null;
+  let shuttingDown = false;
+  let shutdownPromise = null;
   const clients =  new Set();
   const waitingRequests = [];
+  const inFlightCount = () => activeRequests + waitingRequests.length + hostRouter.getActiveCount();
+  const resolveShutdownGraceMs = (raw) => {
+    const fallback = Number.isFinite(shutdownGraceMs) && shutdownGraceMs >= 0 ? shutdownGraceMs : DEFAULT_SHUTDOWN_GRACE_MS;
+    if (raw === void 0 || raw === null) return fallback;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+    return Math.min(Math.floor(parsed), 3e4);
+  };
   const getActivePairing = () => {
     if (!activePairing) return null;
     if (Date.now() >= activePairing.expiresAt || activePairing.attemptsLeft <= 0) {
@@ -5610,6 +6158,8 @@ async function createDaemon({
       bridgeOnline: true,
       extensionOnline: router.sessionCount() > 0,
       daemonPid: process.pid,
+      bridgeVersion: BRIDGE_VERSION,
+      protocolVersion: BRIDGE_PROTOCOL_VERSION,
       pairingCode: record.code,
       formattedCode: formatPairingCode(record.code),
       expiresAt: record.expiresAt,
@@ -5617,7 +6167,17 @@ async function createDaemon({
       attemptsLeft: record.attemptsLeft
     };
   };
-  const server = http3.createServer((_request, response) => {
+  const server = http3.createServer((request, response) => {
+    if (request.method === "GET" && (request.url === "/health" || request.url?.startsWith("/health?")) && isLoopback(request.socket)) {
+      response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({
+        ok: true,
+        service: "biliscript-agent-bridge",
+        bridgeVersion: BRIDGE_VERSION,
+        protocolVersion: BRIDGE_PROTOCOL_VERSION
+      }));
+      return;
+    }
     response.writeHead(426, { "content-type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ ok: false, error: "WebSocket upgrade required" }));
   });
@@ -5656,7 +6216,8 @@ async function createDaemon({
     const routerStatus = await router.resolveStatus();
     return {
       ...daemonStatus("status", routerStatus.extensionOnline),
-      ...routerStatus
+      ...routerStatus,
+      ...shuttingDown ? { shuttingDown: true } : {}
     };
   };
   const dispatchWithResponder = (respond, command, options) => {
@@ -5695,23 +6256,224 @@ async function createDaemon({
       dispatchWithResponder(item.respond, item.command, item.options);
     }
   };
+  const executeLocalPublicFetch = (respond, command, options, targetInfo, isAlive = () => true) => {
+    const finish = (payload) => {
+      if (isAlive()) respond(payload);
+    };
+    if (targetInfo.mode === "web") {
+      if (options?.from !== void 0 || options?.to !== void 0) {
+        finish(buildBridgeErrorEnvelope("\u8BFB\u53D6\u516C\u5F00\u7F51\u9875\u65F6\u8BF7\u53EA\u4F20\u94FE\u63A5\uFF0C\u53BB\u6389\u89C6\u9891\u65F6\u95F4\u8303\u56F4\u3002", {
+          defaultCode: BRIDGE_ERROR_CODES.INVALID_URL
+        }));
+        return;
+      }
+      activeRequests += 1;
+      void hostRouter.execute("web.fetch", { url: targetInfo.target }).then((page) => {
+        lastActivity = Date.now();
+        finish({
+          ok: true,
+          result: {
+            ...daemonStatus("fetch", router.sessionCount() > 0),
+            fallback: "local-public",
+            untrusted_content: true,
+            webPage: {
+              url: page.url,
+              title: page.title,
+              contentType: page.contentType,
+              content: page.text,
+              totalChars: page.totalChars,
+              returnedChars: page.returnedChars,
+              truncated: page.truncated,
+              ...page.nextOffset !== null ? { nextOffset: page.nextOffset } : {}
+            }
+          }
+        });
+      }).catch((error) => {
+        lastActivity = Date.now();
+        const message = String(error?.message || "\u6293\u53D6\u516C\u5F00\u7F51\u9875\u5931\u8D25");
+        const isInvalid = WEB_SECURITY_ERROR_RE.test(message);
+        finish(buildBridgeErrorEnvelope(error, {
+          fallbackMessage: "\u6293\u53D6\u516C\u5F00\u7F51\u9875\u5931\u8D25",
+          defaultCode: isInvalid ? BRIDGE_ERROR_CODES.INVALID_URL : BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+          extra: {
+            fallback: "local-public",
+            ...router.sessionCount() > 0 ? {} : { extensionOnline: false }
+          }
+        }));
+      }).finally(() => {
+        activeRequests = Math.max(0, activeRequests - 1);
+      });
+      return;
+    }
+    activeRequests += 1;
+    void hostRouter.execute("video.publicSubtitles", { url: targetInfo.target }).then((raw) => {
+      lastActivity = Date.now();
+      const items = Array.isArray(raw?.subtitle?.items) ? raw.subtitle.items : [];
+      if (items.length === 0) {
+        if (command === "subtitles") {
+          const noSubError = attachBridgeErrorMeta(
+            new Error(buildOfflineExtensionErrorMessage("no-public-subtitles")),
+            {
+              error_code: BRIDGE_ERROR_CODES.NO_SUBTITLE,
+              retryable: false,
+              extensionOnline: false,
+              requiresExtension: true,
+              fallback: "local-public",
+              subtitleStatus: "missing",
+              video: raw.video,
+              untrusted_content: true
+            }
+          );
+          finish(buildBridgeErrorEnvelope(noSubError, {
+            repairHint: buildOfflineExtensionHint("no-public-subtitles"),
+            extra: {
+              extensionOnline: false,
+              requiresExtension: true,
+              fallback: "local-public",
+              subtitleStatus: "missing",
+              site: raw.site,
+              bvid: raw.video?.bvid,
+              cid: raw.video?.cid,
+              video: raw.video,
+              untrusted_content: true
+            }
+          }));
+          return;
+        }
+        finish({
+          ok: true,
+          result: {
+            ...daemonStatus("fetch", false),
+            fallback: "local-public",
+            extensionOnline: false,
+            requiresExtension: true,
+            untrusted_content: true,
+            subtitleStatus: "missing",
+            repair_hint: buildOfflineExtensionHint("no-public-subtitles"),
+            site: raw.site,
+            bvid: raw.video?.bvid,
+            cid: raw.video?.cid,
+            video: raw.video,
+            ...raw.pages?.length > 1 ? { pages: raw.pages } : {},
+            ...raw.chapters?.length ? { chapters: raw.chapters } : {},
+            subtitle: {
+              source: "none",
+              trackId: "",
+              language: "",
+              status: "missing",
+              items: []
+            },
+            ...raw.availableTracks?.length ? { availableTracks: raw.availableTracks } : {},
+            commentsStatus: "disabled"
+          }
+        });
+        return;
+      }
+      finish({
+        ok: true,
+        result: {
+          ...daemonStatus(command, false),
+          fallback: "local-public",
+          extensionOnline: false,
+          untrusted_content: true,
+          site: raw.site,
+          bvid: raw.video?.bvid,
+          cid: raw.video?.cid,
+          video: raw.video,
+          ...raw.pages?.length > 1 ? { pages: raw.pages } : {},
+          ...raw.chapters?.length ? { chapters: raw.chapters } : {},
+          subtitle: raw.subtitle,
+          ...raw.availableTracks?.length ? { availableTracks: raw.availableTracks } : {},
+          ...command === "fetch" ? { commentsStatus: "disabled" } : {}
+        }
+      });
+    }).catch((error) => {
+      lastActivity = Date.now();
+      const needsExt = error?.requiresExtension === true;
+      const reasonKey = error?.reason === "bili-article" ? "bili-article" : error?.reason === "bili-auth-video" ? "bili-auth-video" : needsExt ? "auth-required" : void 0;
+      finish(buildBridgeErrorEnvelope(error, {
+        fallbackMessage: "\u79BB\u7EBF\u8BFB\u53D6\u516C\u5F00\u89C6\u9891\u5B57\u5E55\u5931\u8D25",
+        extensionOnline: needsExt ? false : void 0,
+        ...reasonKey ? { repairHint: buildOfflineExtensionHint(reasonKey) } : {},
+        extra: {
+          extensionOnline: false,
+          fallback: "local-public",
+          ...needsExt ? { requiresExtension: true } : {}
+        }
+      }));
+    }).finally(() => {
+      activeRequests = Math.max(0, activeRequests - 1);
+    });
+  };
+  const handleOfflineRequest = (command, options, respond, isAlive = () => true) => {
+    const resolved = resolveOfflineTarget(command, options);
+    if (resolved?.mode === "video" || resolved?.mode === "web") {
+      executeLocalPublicFetch(respond, command, options, resolved, isAlive);
+      return;
+    }
+    if (resolved?.mode === "invalid-web-for-subtitles") {
+      if (isAlive()) {
+        respond(buildBridgeErrorEnvelope("\u8BFB\u53D6\u516C\u5F00\u7F51\u9875\u6B63\u6587\u8BF7\u4F7F\u7528 biliscript_fetch\uFF08CLI: fetch\uFF09\uFF0Csubtitles \u4EC5\u652F\u6301\u89C6\u9891\u76EE\u6807\u3002", {
+          defaultCode: BRIDGE_ERROR_CODES.INVALID_URL
+        }));
+      }
+      return;
+    }
+    if (isAlive()) {
+      respond(buildOfflineUnavailableEnvelope(command, resolved?.mode === "blocked" ? resolved.reasonKey : void 0));
+    }
+  };
   const failWaitingRequests = (message = EXTENSION_OFFLINE_ERROR) => {
     graceExpired = true;
     graceTimer = null;
     if (waitingRequests.length === 0) return;
     lastActivity = Date.now();
     const isOffline = message === EXTENSION_OFFLINE_ERROR;
-    const envelope = buildBridgeErrorEnvelope(message, {
-      defaultCode: isOffline ? BRIDGE_ERROR_CODES.AUTH_REQUIRED : BRIDGE_ERROR_CODES.INTERNAL_ERROR,
-      extensionOnline: isOffline ? false : void 0,
-      extra: isOffline ? { extensionOnline: false } : void 0
-    });
     const queued = waitingRequests.splice(0, waitingRequests.length);
+    if (isOffline) {
+      for (const item of queued) {
+        if (!item.isAlive()) continue;
+        item.onDispatched?.();
+        handleOfflineRequest(item.command, item.options, item.respond, item.isAlive);
+      }
+      return;
+    }
+    const envelope = buildBridgeErrorEnvelope(message, {
+      defaultCode: BRIDGE_ERROR_CODES.INTERNAL_ERROR
+    });
     for (const item of queued) {
       if (!item.isAlive()) continue;
       item.onDispatched?.();
       item.respond(envelope);
     }
+  };
+  const beginShutdown = (rawGraceMs) => {
+    if (shutdownPromise) return shutdownPromise;
+    shuttingDown = true;
+    const drainGraceMs = resolveShutdownGraceMs(rawGraceMs);
+    shutdownPromise = (async () => {
+      const deadline = Date.now() + drainGraceMs;
+      while (inFlightCount() > 0 && Date.now() < deadline) {
+        const remainingMs = Math.max(1, Math.min(25, deadline - Date.now()));
+        await new Promise((resolve) => setTimeout(resolve, remainingMs));
+      }
+      const remainingRequests = inFlightCount();
+      const drained = remainingRequests === 0;
+      const result = {
+        ...daemonStatus("shutdown", router.sessionCount() > 0),
+        shuttingDown: true,
+        drained,
+        remainingRequests
+      };
+      setTimeout(() => {
+        server.emit("shutdown", { drained, remainingRequests });
+        void close().finally(() => {
+          onShutdown?.({ drained, remainingRequests });
+        });
+      }, 25);
+      return result;
+    })();
+    return shutdownPromise;
   };
   const submitBridgeRequest = ({
     command,
@@ -5721,14 +6483,33 @@ async function createDaemon({
     onDispatched
   }) => {
     lastActivity = Date.now();
-    if (command === "pair") {
-      respond({ ok: true, result: startPairing({ force: options?.force === true }) });
+    if (command === "shutdown") {
+      const alreadyShuttingDown = shuttingDown;
+      void beginShutdown(options?.graceMs).then((result) => {
+        if (isAlive()) {
+          respond({
+            ok: true,
+            result: alreadyShuttingDown ? { ...result, alreadyShuttingDown: true } : result
+          });
+        }
+      });
       return null;
     }
     if (command === "status" && !options?.wait) {
       void resolveStatusPayload().then((result) => {
         if (isAlive()) respond({ ok: true, result });
       });
+      return null;
+    }
+    if (shuttingDown) {
+      respond(buildBridgeErrorEnvelope("\u672C\u5730 Bridge \u6B63\u5728\u5E73\u6ED1\u91CD\u542F\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5", {
+        defaultCode: BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+        retryable: true
+      }));
+      return null;
+    }
+    if (command === "pair") {
+      respond({ ok: true, result: startPairing({ force: options?.force === true }) });
       return null;
     }
     if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
@@ -5756,10 +6537,12 @@ async function createDaemon({
         };
       }
       graceExpired = true;
-      respond(buildBridgeErrorEnvelope(EXTENSION_OFFLINE_ERROR, {
-        extensionOnline: false,
-        extra: { extensionOnline: false }
-      }));
+      handleOfflineRequest(command, options, respond, isAlive);
+      return null;
+    }
+    const onlineTarget = resolveOfflineTarget(command, options);
+    if (onlineTarget?.mode === "web") {
+      executeLocalPublicFetch(respond, command, options, onlineTarget, isAlive);
       return null;
     }
     dispatchWithResponder(respond, command, options);
@@ -5908,7 +6691,9 @@ async function createDaemon({
             type: "hello-ack",
             nonce: message.nonce,
             hmac: computeAgentServerAck(currentAgentToken, message.nonce),
-            capabilities: HOST_BRIDGE_CAPABILITIES
+            capabilities: HOST_BRIDGE_CAPABILITIES,
+            bridgeVersion: BRIDGE_VERSION,
+            protocolVersion: BRIDGE_PROTOCOL_VERSION
           });
           extensionSessions.add(session);
           router.addSession(session);
@@ -6150,7 +6935,7 @@ async function createDaemon({
   if (exitOnIdle && Number.isFinite(resolvedIdleMs) && resolvedIdleMs > 0) {
     const idleCheckMs = Math.max(50, Math.min(1e3, Math.floor(resolvedIdleMs / 2)));
     idleTimer = setInterval(() => {
-      if (idleShuttingDown || activeRequests > 0 || waitingRequests.length > 0 || hostRouter.getActiveCount() > 0 || Date.now() - lastActivity < resolvedIdleMs) {
+      if (idleShuttingDown || shuttingDown || inFlightCount() > 0 || Date.now() - lastActivity < resolvedIdleMs) {
         return;
       }
       idleShuttingDown = true;
@@ -6189,13 +6974,34 @@ async function createDaemon({
     if (closingPromise) return closingPromise;
     closingPromise = (async () => {
       cleanupTimersAndPending();
-      for (const client of clients) client.close();
-      for (const session of extensionSessions) session.peer.close();
+      const sockets = [];
+      for (const client of clients) {
+        sockets.push(client.socket);
+        client.close();
+      }
+      for (const session of extensionSessions) {
+        sockets.push(session.peer.socket);
+        session.peer.close();
+      }
       await hostRouter.close();
       if (!server.listening) {
+        for (const socket of sockets) {
+          if (!socket.destroyed) socket.destroy();
+        }
         return;
       }
-      await new Promise((resolve) => server.close(() => resolve()));
+      server.closeIdleConnections?.();
+      const forceCloseTimer = setTimeout(() => {
+        for (const socket of sockets) {
+          if (!socket.destroyed) socket.destroy();
+        }
+        server.closeAllConnections?.();
+      }, 120);
+      forceCloseTimer.unref?.();
+      await new Promise((resolve) => server.close(() => {
+        clearTimeout(forceCloseTimer);
+        resolve();
+      }));
     })();
     return closingPromise;
   };
@@ -6222,6 +7028,348 @@ async function createDaemon({
   };
 }
 
+var BRIDGE_SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+function parseBridgeVersion(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  const match = BRIDGE_SEMVER_RE.exec(trimmed);
+  if (!match) return null;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch)) {
+    return null;
+  }
+  return { major, minor, patch, raw: trimmed };
+}
+function compareBridgeVersions(left, right) {
+  const a = parseBridgeVersion(left);
+  const b = parseBridgeVersion(right);
+  if (!a || !b) return null;
+  if (a.major !== b.major) return a.major < b.major ? -1 : 1;
+  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
+  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
+  return 0;
+}
+function isVerifiedBiliScriptStatus(status) {
+  return Boolean(
+    status && typeof status === "object" && status.bridgeOnline === true && status.command === "status"
+  );
+}
+function checkDaemonVersionCompatibility(status, { expectedVersion = BRIDGE_VERSION, expectedProtocolVersion = BRIDGE_PROTOCOL_VERSION } = {}) {
+  const daemonVersion = typeof status?.bridgeVersion === "string" && status.bridgeVersion.trim() ? status.bridgeVersion.trim() : null;
+  const daemonProtocol = typeof status?.protocolVersion === "number" && Number.isInteger(status.protocolVersion) ? status.protocolVersion : null;
+  const daemonPid = typeof status?.daemonPid === "number" && Number.isInteger(status.daemonPid) && status.daemonPid > 0 ? status.daemonPid : null;
+  if (daemonProtocol === null) {
+    return { compatible: false, outdated: true, reason: "missing-protocol-version", daemonVersion, daemonProtocol, daemonPid };
+  }
+  if (daemonProtocol < expectedProtocolVersion) {
+    return { compatible: false, outdated: true, reason: "protocol-outdated", daemonVersion, daemonProtocol, daemonPid };
+  }
+  if (daemonProtocol > expectedProtocolVersion) {
+    return { compatible: false, outdated: false, reason: "protocol-newer", daemonVersion, daemonProtocol, daemonPid };
+  }
+  if (!daemonVersion) {
+    return { compatible: false, outdated: true, reason: "missing-bridge-version", daemonVersion, daemonProtocol, daemonPid };
+  }
+  const cmp = compareBridgeVersions(daemonVersion, expectedVersion);
+  if (cmp === null) {
+    return { compatible: false, outdated: true, reason: "invalid-bridge-version", daemonVersion, daemonProtocol, daemonPid };
+  }
+  if (cmp < 0) {
+    return { compatible: false, outdated: true, reason: "version-outdated", daemonVersion, daemonProtocol, daemonPid };
+  }
+  return { compatible: true, outdated: false, reason: "ok", daemonVersion, daemonProtocol, daemonPid };
+}
+function isConnectionRefusedError(error) {
+  if (error?.code === "ECONNREFUSED") return true;
+  if (Array.isArray(error?.errors) && error.errors.length > 0) {
+    return error.errors.every((item) => item?.code === "ECONNREFUSED");
+  }
+  return false;
+}
+function isPortConflictError(error) {
+  if (error?.portConflict === true) return true;
+  const message = String(error?.message || "");
+  return /拒绝连接|握手校验失败|握手响应过大/.test(message);
+}
+function createPortConflictError(port, detail = "") {
+  const message = detail ? `\u7AEF\u53E3 ${port} \u5DF2\u88AB\u5176\u4ED6\u7A0B\u5E8F\u5360\u7528\uFF08\u975E BiliScript Bridge \u670D\u52A1\uFF1A${detail}\uFF09\uFF0C\u672A\u53D1\u9001\u5173\u95ED\u6307\u4EE4` : `\u7AEF\u53E3 ${port} \u5DF2\u88AB\u5176\u4ED6\u7A0B\u5E8F\u5360\u7528\uFF08\u975E BiliScript Bridge \u670D\u52A1\uFF09\uFF0C\u672A\u53D1\u9001\u5173\u95ED\u6307\u4EE4`;
+  const error = attachBridgeErrorMeta(new Error(message), {
+    error_code: BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+    retryable: false,
+    repair_hint: `\u8BF7\u901A\u8FC7 --port \u6216 BILISCRIPT_BRIDGE_PORT \u66F4\u6362\u7AEF\u53E3\uFF0C\u6216\u5148\u624B\u52A8\u505C\u6B62\u5360\u7528\u7AEF\u53E3 ${port} \u7684\u8FDB\u7A0B\u540E\u91CD\u8BD5\u3002`,
+    remote: true
+  });
+  error.portConflict = true;
+  error.port = port;
+  error.reason = "port-conflict";
+  return error;
+}
+function createVersionMismatchError(message, { reason, compat, port, repairHint }) {
+  const error = attachBridgeErrorMeta(new Error(message), {
+    error_code: BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+    retryable: false,
+    repair_hint: repairHint,
+    remote: true
+  });
+  error.versionMismatch = true;
+  error.reason = reason;
+  error.port = port;
+  if (compat) {
+    error.daemonVersion = compat.daemonVersion;
+    error.daemonProtocol = compat.daemonProtocol;
+    error.daemonPid = compat.daemonPid;
+  }
+  return error;
+}
+function isLegacyShutdownUnsupportedError(error) {
+  if (error?.remote !== true) return false;
+  if (error?.error_code === BRIDGE_ERROR_CODES.INVALID_URL) return true;
+  return /未知命令|unknown command/i.test(String(error?.message || ""));
+}
+function probePortOpen(port, timeoutMs = 200) {
+  return new Promise((resolve) => {
+    const socket = net3.connect(port, HOST);
+    let settled = false;
+    const finish = (open) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(open);
+    };
+    const timer = setTimeout(() => finish(true), timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("error", (error) => finish(!isConnectionRefusedError(error)));
+  });
+}
+async function waitForPortReleased(port, { timeoutMs = 3e3, intervalMs = 40, signal } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) return false;
+    const open = await probePortOpen(port, Math.min(200, Math.max(50, deadline - Date.now())));
+    if (!open) return true;
+    const waitMs = Math.max(1, Math.min(intervalMs, deadline - Date.now()));
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+  return !await probePortOpen(port, 100);
+}
+async function restartOutdatedDaemon({
+  port = configuredPort(),
+  status,
+  compat,
+  graceMs = DEFAULT_SHUTDOWN_GRACE_MS,
+  signal
+} = {}) {
+  if (!isVerifiedBiliScriptStatus(status)) {
+    throw createPortConflictError(port, "\u672A\u901A\u8FC7 BiliScript status \u534F\u8BAE\u6821\u9A8C");
+  }
+  const resolvedGraceMs = Number.isFinite(graceMs) && graceMs >= 0 ? graceMs : DEFAULT_SHUTDOWN_GRACE_MS;
+  const oldLabel = compat?.daemonVersion ? `v${compat.daemonVersion}` : "\u672A\u77E5\u65E7\u7248\u672C";
+  let usedLegacyPidStop = false;
+  try {
+    await requestDaemon("shutdown", {
+      port,
+      options: { graceMs: resolvedGraceMs },
+      timeoutMs: Math.max(1500, resolvedGraceMs + 1500),
+      signal
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (isConnectionRefusedError(error)) {
+      return { stopped: true, method: "already-stopped" };
+    }
+    if (isPortConflictError(error)) {
+      throw createPortConflictError(port, error.message);
+    }
+    if (isLegacyShutdownUnsupportedError(error)) {
+      const pid = compat?.daemonPid;
+      if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid || pid === process.ppid) {
+        throw createVersionMismatchError(
+          `\u68C0\u6D4B\u5230\u65E7\u7248 Bridge Daemon\uFF08${oldLabel}\uFF0C\u7AEF\u53E3 ${port}\uFF09\u4E0D\u652F\u6301\u5E73\u6ED1\u5173\u95ED\u4E14\u65E0\u6CD5\u5B89\u5168\u505C\u6B62\u8FDB\u7A0B`,
+          {
+            reason: "legacy-shutdown-unsupported",
+            compat,
+            port,
+            repairHint: `\u8BF7\u624B\u52A8\u505C\u6B62\u5360\u7528\u7AEF\u53E3 ${port} \u7684\u65E7\u7248 BiliScript Bridge \u8FDB\u7A0B${pid ? `\uFF08PID ${pid}\uFF09` : ""}\u6216\u91CD\u542F\u5BA2\u6237\u7AEF\u540E\u91CD\u8BD5\u3002`
+          }
+        );
+      }
+      try {
+        process.kill(pid, "SIGTERM");
+        usedLegacyPidStop = true;
+      } catch (killError) {
+        if (killError?.code !== "ESRCH") {
+          throw createVersionMismatchError(
+            `\u68C0\u6D4B\u5230\u65E7\u7248 Bridge Daemon\uFF08${oldLabel}\uFF0CPID ${pid}\uFF0C\u7AEF\u53E3 ${port}\uFF09\u4E0D\u652F\u6301\u5E73\u6ED1\u5173\u95ED\uFF0C\u4E14\u81EA\u52A8\u505C\u6B62\u5931\u8D25\uFF1A${String(killError?.message || killError)}`,
+            {
+              reason: "legacy-stop-failed",
+              compat,
+              port,
+              repairHint: `\u8BF7\u624B\u52A8\u505C\u6B62\u8FDB\u7A0B PID ${pid} \u6216\u91CD\u542F\u5BA2\u6237\u7AEF\u540E\u91CD\u8BD5\u3002`
+            }
+          );
+        }
+      }
+    }
+  }
+  const released = await waitForPortReleased(port, {
+    timeoutMs: Math.max(2e3, resolvedGraceMs + 2e3),
+    signal
+  });
+  if (!released) {
+    throw createVersionMismatchError(
+      `\u65E7\u7248 Bridge Daemon\uFF08${oldLabel}\uFF0C\u7AEF\u53E3 ${port}\uFF09\u672A\u80FD\u5728\u89C4\u5B9A\u65F6\u95F4\u5185\u91CA\u653E\u7AEF\u53E3`,
+      {
+        reason: "shutdown-timeout",
+        compat,
+        port,
+        repairHint: `\u8BF7\u624B\u52A8\u505C\u6B62\u5360\u7528\u7AEF\u53E3 ${port} \u7684\u65E7\u7248 BiliScript Bridge \u8FDB\u7A0B${compat?.daemonPid ? `\uFF08PID ${compat.daemonPid}\uFF09` : ""}\u540E\u91CD\u8BD5\u3002`
+      }
+    );
+  }
+  return { stopped: true, method: usedLegacyPidStop ? "legacy-sigterm" : "graceful-shutdown" };
+}
+function probeDaemonHealth(port, timeoutMs = 600, signal) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+      resolve(result);
+    };
+    const req = http4.request(
+      { host: HOST, port, path: "/health", method: "GET", timeout: Math.max(100, timeoutMs) },
+      (res) => {
+        const chunks = [];
+        let size = 0;
+        res.on("data", (chunk) => {
+          size += chunk.length;
+          if (size <= 4096) chunks.push(chunk);
+        });
+        res.on("end", () => {
+          if (res.statusCode === 426) {
+            finish({ kind: "legacy" });
+            return;
+          }
+          const raw = Buffer.concat(chunks).toString("utf8");
+          let body = null;
+          try {
+            body = JSON.parse(raw);
+          } catch {
+            body = null;
+          }
+          if (res.statusCode === 200 && body && typeof body === "object" && body.ok === true && body.service === "biliscript-agent-bridge") {
+            finish({ kind: "health", body });
+            return;
+          }
+          finish({ kind: "conflict", statusCode: res.statusCode || 0 });
+        });
+        res.on("error", () => finish({ kind: "unknown" }));
+      }
+    );
+    const onAbort = () => {
+      req.destroy();
+      finish({ kind: "aborted" });
+    };
+    if (signal) {
+      if (signal.aborted) {
+        req.destroy();
+        finish({ kind: "aborted" });
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    req.on("timeout", () => {
+      req.destroy();
+      finish({ kind: "unknown" });
+    });
+    req.on("error", (error) => {
+      if (isConnectionRefusedError(error)) {
+        finish({ kind: "none" });
+        return;
+      }
+      finish({ kind: "unknown" });
+    });
+    req.end();
+  });
+}
+async function ensureCompatibleDaemon({
+  port = configuredPort(),
+  probeTimeoutMs = 1e3,
+  graceMs = DEFAULT_SHUTDOWN_GRACE_MS,
+  expectedVersion = BRIDGE_VERSION,
+  expectedProtocolVersion = BRIDGE_PROTOCOL_VERSION,
+  signal
+} = {}) {
+  const health = await probeDaemonHealth(port, Math.min(probeTimeoutMs, 600), signal);
+  if (health.kind === "aborted") {
+    throw signal?.reason || new Error("\u64CD\u4F5C\u5DF2\u53D6\u6D88");
+  }
+  if (health.kind === "none") {
+    return { action: "spawn" };
+  }
+  if (health.kind === "conflict") {
+    throw createPortConflictError(port, `HTTP \u72B6\u6001\u7801 ${health.statusCode}`);
+  }
+  if (health.kind === "health") {
+    const compat2 = checkDaemonVersionCompatibility(health.body, { expectedVersion, expectedProtocolVersion });
+    if (compat2.compatible) {
+      return { action: "compatible", compat: compat2 };
+    }
+    if (!compat2.outdated) {
+      throw createVersionMismatchError(
+        `\u8FD0\u884C\u4E2D\u7684 Bridge Daemon \u534F\u8BAE\u7248\u672C\uFF08v${compat2.daemonProtocol}\uFF09\u9AD8\u4E8E\u5F53\u524D\u5BA2\u6237\u7AEF\uFF08v${expectedProtocolVersion}\uFF09\uFF0C\u62D2\u7EDD\u964D\u7EA7\u66FF\u6362`,
+        {
+          reason: compat2.reason,
+          compat: compat2,
+          port,
+          repairHint: `\u5F53\u524D\u7AEF\u53E3 ${port} \u4E0A\u8FD0\u884C\u7684\u662F\u66F4\u65B0\u7248\u672C\u7684 BiliScript Bridge\uFF08v${compat2.daemonVersion || "unknown"}\uFF09\uFF0C\u8BF7\u5347\u7EA7\u672C\u5730 CLI / DSH \u63D2\u4EF6\u6216\u66F4\u6362\u7AEF\u53E3\u540E\u91CD\u8BD5\u3002`
+        }
+      );
+    }
+  }
+  let status;
+  try {
+    status = await requestDaemon("status", {
+      port,
+      timeoutMs: probeTimeoutMs,
+      signal
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (isConnectionRefusedError(error)) {
+      return { action: "spawn" };
+    }
+    if (isPortConflictError(error)) {
+      throw createPortConflictError(port, error.message);
+    }
+    if (error?.remote) throw error;
+    return { action: "spawn" };
+  }
+  if (!isVerifiedBiliScriptStatus(status)) {
+    throw createPortConflictError(port, "\u54CD\u5E94\u4E0D\u7B26\u5408 BiliScript Bridge status \u534F\u8BAE");
+  }
+  const compat = checkDaemonVersionCompatibility(status, { expectedVersion, expectedProtocolVersion });
+  if (compat.compatible) {
+    return { action: "compatible", status, compat };
+  }
+  if (!compat.outdated) {
+    throw createVersionMismatchError(
+      `\u8FD0\u884C\u4E2D\u7684 Bridge Daemon \u534F\u8BAE\u7248\u672C\uFF08v${compat.daemonProtocol}\uFF09\u9AD8\u4E8E\u5F53\u524D\u5BA2\u6237\u7AEF\uFF08v${expectedProtocolVersion}\uFF09\uFF0C\u62D2\u7EDD\u964D\u7EA7\u66FF\u6362`,
+      {
+        reason: compat.reason,
+        compat,
+        port,
+        repairHint: `\u5F53\u524D\u7AEF\u53E3 ${port} \u4E0A\u8FD0\u884C\u7684\u662F\u66F4\u65B0\u7248\u672C\u7684 BiliScript Bridge\uFF08v${compat.daemonVersion || "unknown"}\uFF09\uFF0C\u8BF7\u5347\u7EA7\u672C\u5730 CLI / DSH \u63D2\u4EF6\u6216\u66F4\u6362\u7AEF\u53E3\u540E\u91CD\u8BD5\u3002`
+      }
+    );
+  }
+  const stopResult = await restartOutdatedDaemon({ port, status, compat, graceMs, signal });
+  return { action: "spawn", replaced: true, previousCompat: compat, stopResult };
+}
 async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3, options = void 0, signal = void 0 } = {}) {
   const token = ensureToken(port);
   const peer = await connectWebSocket({
@@ -6358,6 +7506,7 @@ function externalCommandTimeout(command, options) {
 function createAdaptiveBridgeClient({
   port = configuredPort(),
   graceMs = configuredGraceMs(),
+  shutdownGraceMs = DEFAULT_SHUTDOWN_GRACE_MS,
   frameTimeoutMs = DEFAULT_FRAME_TIMEOUT_MS,
   resolveAgentToken,
   onHandshakeFailure
@@ -6366,6 +7515,7 @@ function createAdaptiveBridgeClient({
   let mode = "idle";
   let closed = false;
   let startingPromise = null;
+  let verifiedExternal = false;
   const tryBindEmbedded = async () => {
     if (closed) return false;
     if (embedded) return true;
@@ -6405,6 +7555,35 @@ function createAdaptiveBridgeClient({
     await tryBindEmbedded();
     return mode;
   };
+  const executeExternal = async (command, options, signal) => {
+    if (!verifiedExternal) {
+      const ensured = await ensureCompatibleDaemon({ port, graceMs: shutdownGraceMs, signal });
+      if (ensured.action === "spawn") {
+        const claimed = await tryBindEmbedded();
+        if (claimed && embedded) {
+          return embedded.executeLocal(command, options, { signal });
+        }
+        const rechecked = await ensureCompatibleDaemon({ port, graceMs: shutdownGraceMs, signal });
+        if (rechecked.action === "compatible") {
+          verifiedExternal = true;
+          if (command === "status" && !options?.wait && rechecked.status) {
+            return rechecked.status;
+          }
+        }
+      } else {
+        verifiedExternal = true;
+        if (command === "status" && !options?.wait && ensured.status) {
+          return ensured.status;
+        }
+      }
+    }
+    return requestDaemon(command, {
+      port,
+      options,
+      timeoutMs: externalCommandTimeout(command, options),
+      signal
+    });
+  };
   const execute = async (command, options, signal) => {
     if (closed) throw new Error("Bridge \u5BA2\u6237\u7AEF\u5DF2\u5173\u95ED");
     if (mode === "idle") {
@@ -6414,24 +7593,17 @@ function createAdaptiveBridgeClient({
       return embedded.executeLocal(command, options, { signal });
     }
     try {
-      return await requestDaemon(command, {
-        port,
-        options,
-        timeoutMs: externalCommandTimeout(command, options),
-        signal
-      });
+      return await executeExternal(command, options, signal);
     } catch (error) {
-      if (closed || error?.remote || signal?.aborted) throw error;
+      if (closed || error?.remote || error?.portConflict || error?.versionMismatch || signal?.aborted) {
+        throw error;
+      }
+      verifiedExternal = false;
       const claimed = await tryBindEmbedded();
       if (claimed && embedded) {
         return embedded.executeLocal(command, options, { signal });
       }
-      return requestDaemon(command, {
-        port,
-        options,
-        timeoutMs: externalCommandTimeout(command, options),
-        signal
-      });
+      return executeExternal(command, options, signal);
     }
   };
   const getDiagnostics = () => ({
@@ -6649,7 +7821,48 @@ function parsePartArgs(args, search) {
   }
   return { options, daemonOptions: options };
 }
-function buildParamSchema(paramName, { surface, maxFrames, parts }) {
+function parseSubtitleModeAndSegment(args, options) {
+  if (args.mode !== void 0) {
+    if (args.mode !== "index") {
+      throw new McpParamError('mode \u4EC5\u652F\u6301 "index"');
+    }
+    options.mode = "index";
+  }
+  if (args.segment !== void 0) {
+    let segmentId = null;
+    if (typeof args.segment === "number" && Number.isSafeInteger(args.segment) && args.segment >= 1) {
+      segmentId = args.segment;
+    } else if (typeof args.segment === "string") {
+      const trimmed = args.segment.trim();
+      if (/^[1-9]\d*$/.test(trimmed)) {
+        const parsed = Number(trimmed);
+        if (Number.isSafeInteger(parsed) && parsed >= 1) segmentId = parsed;
+      }
+    }
+    if (segmentId === null) {
+      throw new McpParamError("segment \u5FC5\u987B\u662F\u6B63\u6574\u6570\u5206\u6BB5\u7F16\u53F7\uFF08\u4ECE 1 \u5F00\u59CB\uFF09");
+    }
+    options.segment = segmentId;
+  }
+  if (options.mode === "index" && options.segment !== void 0) {
+    throw new McpParamError('mode="index" \u4E0D\u80FD\u4E0E segment \u540C\u65F6\u4F20\u5165');
+  }
+  if (options.mode === "index" && (options.from !== void 0 || options.to !== void 0)) {
+    throw new McpParamError('mode="index" \u4E0D\u80FD\u4E0E from/to \u540C\u65F6\u4F20\u5165');
+  }
+  if (options.segment !== void 0 && (options.from !== void 0 || options.to !== void 0)) {
+    throw new McpParamError("segment \u4E0D\u80FD\u4E0E from/to \u540C\u65F6\u4F20\u5165");
+  }
+}
+function buildSubtitleDaemonOptions(options) {
+  const daemonOptions = {};
+  if (options.bvid !== void 0) daemonOptions.bvid = options.bvid;
+  if (options.tabId !== void 0) daemonOptions.tabId = options.tabId;
+  if (options.from !== void 0) daemonOptions.from = options.from;
+  if (options.to !== void 0) daemonOptions.to = options.to;
+  return nonEmptyRecord(daemonOptions);
+}
+function buildParamSchema(paramName, { surface, maxFrames, parts, frame }) {
   if (parts) {
     if (paramName === "scope") return { type: "string", enum: ["video", "season", "series"] };
     if (paramName === "page") return { type: "integer", minimum: 1 };
@@ -6727,11 +7940,26 @@ function buildParamSchema(paramName, { surface, maxFrames, parts }) {
         description: '\u6E05\u6670\u5EA6\uFF1A"low"\uFF08\u9ED8\u8BA4\uFF0C960px\uFF09\u6216 "high"\uFF081920px\uFF0C\u4F4E\u6E05\u6E90\u9644 qualityWarning\uFF09\u3002'
       };
     case "mode":
+      if (frame) {
+        return {
+          type: "string",
+          enum: ["single", "storyboard", "slides", "peaks"],
+          default: "single",
+          description: "\u6A21\u5F0F\uFF1Asingle \u539F\u56FE\uFF1Bstoryboard/slides/peaks \u8F93\u51FA 32px \u5BF9\u9F50\u62FC\u56FE\u3002"
+        };
+      }
       return {
         type: "string",
-        enum: ["single", "storyboard", "slides", "peaks"],
-        default: "single",
-        description: "\u6A21\u5F0F\uFF1Asingle \u539F\u56FE\uFF1Bstoryboard/slides/peaks \u8F93\u51FA 32px \u5BF9\u9F50\u62FC\u56FE\u3002"
+        enum: ["index"],
+        description: '\u4F20 "index" \u4EC5\u8FD4\u56DE\u5206\u6BB5\u76EE\u5F55\u4E0E\u5143\u6570\u636E\u3002'
+      };
+    case "segment":
+      return {
+        oneOf: [
+          { type: "integer", minimum: 1 },
+          { type: "string" }
+        ],
+        description: "\u5206\u6BB5\u7F16\u53F7\uFF081 \u8D77\uFF0C\u5BF9\u5E94 index \u76EE\u5F55\uFF09\u3002"
       };
     case "source":
       return {
@@ -6801,8 +8029,9 @@ function projectDshSchemaNode(node) {
 function buildObjectSchema({ command, paramKeys, required }, { surface, maxFrames }) {
   const properties = {};
   const parts = command === "parts" || command === "search-parts";
+  const frame = command === "frame";
   for (const paramName of paramKeys) {
-    properties[paramName] = buildParamSchema(paramName, { surface, maxFrames, parts });
+    properties[paramName] = buildParamSchema(paramName, { surface, maxFrames, parts, frame });
   }
   const schema = {
     type: "object",
@@ -6818,9 +8047,13 @@ function resolveDescription(description, context) {
   return description[context.surface];
 }
 function deliverSubtitlePayload(payload, parsed, { subtitleDelivery = "windowed", out = void 0 } = {}) {
+  if (parsed?.options?.mode === "index") {
+    return formatMcpSubtitlePayload(payload, parsed.options);
+  }
   if (subtitleDelivery === "spillover") {
     try {
-      return applySubtitleSpillover(payload, out);
+      const prepared = prepareCliSubtitlePayload(payload, parsed.options);
+      return applySubtitleSpillover(prepared, out);
     } catch (error) {
       if (error && typeof error === "object") error.remote = true;
       throw error;
@@ -6858,19 +8091,20 @@ var BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_fetch",
     command: "fetch",
-    paramKeys: ["video", "tabId", "from", "to"],
+    paramKeys: ["video", "tabId", "from", "to", "mode", "segment"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "\u83B7\u53D6\u89C6\u9891\u5185\u5BB9\u5931\u8D25",
     description: {
-      mcp: "\u901A\u8FC7 video \u4F20\u5165 B \u7AD9\u52A8\u6001\u3001Opus\u3001\u4E13\u680F\u6216\u77ED\u94FE\u53EF\u8BFB\u53D6\u56FE\u6587\u4E0E\u8BC4\u8BBA\u3002\u89C6\u9891\u5355\u8D9F\u83B7\u53D6\u5143\u4FE1\u606F\u3001\u591A P \u5217\u8868\u3001\u7AE0\u8282\u3001B \u7AD9\u53EF\u7528\u7684\u5B98\u65B9 AI \u603B\u7ED3\u3001\u5B57\u5E55\u3001\u8BC4\u8BBA\u4E0E\u9876\u5C42\u8BC1\u636E\u6EAF\u6E90 provenance\uFF08subtitleSource / timestampsReliable / tagsStatus / commentsStatus\uFF1BB \u7AD9\u7F6E\u9876\u53E6\u8BA1\uFF0C\u6700\u591A 20 \u6761\u70ED\u8BC4\u548C\u6700\u65B0\u8BC4\u8BBA\uFF0C\u542B\u91CD\u70B9\u56DE\u590D\u548C\u53D1\u5E03\u65F6\u95F4\uFF0C\u9644 commentsStatus \u4E09\u6001\u4E0E\u5305\u88F9\u5728 <untrusted_community_context> \u4E2D\u7684\u4E0D\u53EF\u4FE1\u793E\u533A\u8BC4\u8BBA\u6587\u672C commentsContext\uFF09\u3002\u672A\u6307\u5B9A\u533A\u95F4\u4E14\u5B57\u5E55\u4E0D\u8D85\u8FC7 24 KiB \u65F6\u76F4\u51FA\u5168\u6587\uFF1B\u8D85\u957F\u89C6\u9891\u81EA\u52A8\u8FD4\u56DE\u7AE0\u8282\u6216 300 \u79D2\u65F6\u95F4\u6876\u76EE\u5F55\u4E0E\u5F00\u5934 180 \u79D2\u9884\u89C8\uFF0C\u5F15\u5BFC\u8C03\u7528 biliscript_subtitles \u5206\u6BB5\u7CBE\u8BFB\uFF1B\u4F20\u5165 from>0 \u7EED\u8BFB\u65F6\u4EC5\u8FD4\u56DE\u6700\u5C0F\u89C6\u9891\u5B9A\u4F4D\u952E\u3001\u5F53\u524D\u6BB5\u5B57\u5E55\u4E0E\u6E38\u6807\u3002",
-      dsh: "\u901A\u8FC7 video \u4F20\u5165 B \u7AD9\u52A8\u6001\u3001Opus\u3001\u4E13\u680F\u6216\u77ED\u94FE\u53EF\u8BFB\u53D6\u56FE\u6587\u4E0E\u8BC4\u8BBA\u3002\u89C6\u9891\u5355\u8D9F\u83B7\u53D6\u5143\u4FE1\u606F\u3001\u591A P \u5217\u8868\u3001\u7AE0\u8282\u3001B \u7AD9\u53EF\u7528\u7684\u5B98\u65B9 AI \u603B\u7ED3\u3001\u5B57\u5E55\u3001\u70ED\u8BC4\u548C\u6700\u65B0\u8BC4\u8BBA\uFF08\u542B\u91CD\u70B9\u56DE\u590D\uFF09\u4E0E\u9876\u5C42\u8BC1\u636E\u6EAF\u6E90 provenance\uFF08subtitleSource / timestampsReliable / tagsStatus / commentsStatus\uFF09\u3002\u672A\u6307\u5B9A\u533A\u95F4\u4E14\u5B57\u5E55\u4E0D\u8D85\u8FC7 24 KiB \u65F6\u76F4\u51FA\u5168\u6587\uFF1B\u8D85\u957F\u89C6\u9891\u81EA\u52A8\u8FD4\u56DE\u7AE0\u8282\u6216 300 \u79D2\u65F6\u95F4\u6876\u76EE\u5F55\u4E0E\u5F00\u5934 180 \u79D2\u9884\u89C8\uFF0C\u5F15\u5BFC\u8C03\u7528 biliscript_subtitles \u5206\u6BB5\u7CBE\u8BFB\uFF1Bfrom>0 \u7EED\u8BFB\u65F6\u4EC5\u8FD4\u56DE\u6700\u5C0F\u5B9A\u4F4D\u952E\u4E0E\u5F53\u524D\u6BB5\u5B57\u5E55\u3002"
+      mcp: 'video \u53EF\u4F20\u52A8\u6001/Opus/\u4E13\u680F/\u77ED\u94FE\u6216\u516C\u5F00\u7F51\u9875 URL\uFF08\u79BB\u7EBF\u81EA\u52A8\u76F4\u8BFB\u516C\u5F00\u89C6\u9891\u5B57\u5E55\u4E0E\u7F51\u9875\uFF09\u3002\u89C6\u9891\u5355\u8D9F\u53D6\u5143\u4FE1\u606F\u3001\u591A P\u3001\u7AE0\u8282\u3001AI \u603B\u7ED3\u3001\u5B57\u5E55\u3001\u8BC4\u8BBA\u4E0E provenance\u3002\u226424 KiB \u76F4\u51FA\u5168\u6587\uFF1B\u8D85\u957F\u8FD4\u5BFC\u89C8\u76EE\u5F55\u4E0E 180s \u9884\u89C8\uFF1Bmode="index" \u4EC5\u8FD4\u76EE\u5F55\uFF0C\u518D\u4F20 segment \u6216 from/to \u7CBE\u8BFB\u3002',
+      dsh: 'video \u53EF\u4F20\u52A8\u6001/Opus/\u4E13\u680F/\u77ED\u94FE\u6216\u516C\u5F00\u7F51\u9875 URL\uFF08\u79BB\u7EBF\u81EA\u52A8\u76F4\u8BFB\u516C\u5F00\u89C6\u9891\u5B57\u5E55\u4E0E\u7F51\u9875\uFF09\u3002\u89C6\u9891\u5355\u8D9F\u53D6\u5143\u4FE1\u606F\u3001\u591A P\u3001\u7AE0\u8282\u3001AI \u603B\u7ED3\u3001\u5B57\u5E55\u3001\u8BC4\u8BBA\u4E0E provenance\u3002\u226424 KiB \u76F4\u51FA\u5168\u6587\uFF1B\u8D85\u957F\u8FD4\u5BFC\u89C8\u76EE\u5F55\u4E0E 180s \u9884\u89C8\uFF1Bmode="index" \u4EC5\u8FD4\u76EE\u5F55\uFF0C\u518D\u4F20 segment \u6216 from/to \u7CBE\u8BFB\u3002'
     },
     parseArgs: (args) => {
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
-      return { options, daemonOptions: nonEmptyRecord(options) };
+      parseSubtitleModeAndSegment(args, options);
+      return { options, daemonOptions: buildSubtitleDaemonOptions(options) };
     },
     formatResult: (result, parsed, delivery) => {
-      if (isPlainObject(result?.article)) return formatBridgeCommentsPayload(result);
+      if (isPlainObject(result?.article) || isPlainObject(result?.webPage)) return formatBridgeCommentsPayload(result);
       const withProvenance = formatBridgeProvenancePayload(result, { command: "fetch" });
       const withSubtitle = deliverSubtitlePayload(withProvenance, parsed, delivery);
       const withComments = isSubtitleContinuationRequest(parsed.options) ? withSubtitle : formatBridgeCommentsPayload(withSubtitle);
@@ -6880,13 +8114,14 @@ var BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_subtitles",
     command: "subtitles",
-    paramKeys: ["video", "tabId", "from", "to"],
+    paramKeys: ["video", "tabId", "from", "to", "mode", "segment"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "\u83B7\u53D6\u89C6\u9891\u5185\u5BB9\u5931\u8D25",
-    description: "\u62C9\u53D6\u6307\u5B9A\u89C6\u9891\u6216\u65F6\u95F4\u533A\u95F4\u7684\u5B57\u5E55\uFF0C\u5E76\u5728\u9876\u5C42\u8FD4\u56DE\u8BC1\u636E\u6EAF\u6E90 provenance\uFF08subtitleSource / timestampsReliable / tagsStatus / commentsStatus\uFF09\u3002\u672A\u6307\u5B9A\u533A\u95F4\u65F6\u8D85\u8FC7 24 KiB \u81EA\u52A8\u8FD4\u56DE\u76EE\u5F55\u4E0E\u9884\u89C8\uFF1B\u663E\u5F0F\u4F20\u5165 from/to \u65F6\u5355\u6B21\u6700\u591A\u5185\u8054 48 KiB\uFF0C\u8D85\u51FA\u65F6\u5728\u5B8C\u6574\u884C\u8FB9\u754C\u622A\u65AD\u5E76\u8FD4\u56DE nextFrom \u7EED\u8BFB\u6E38\u6807\uFF1Bfrom>0 \u7EED\u9875\u4EC5\u8FD4\u56DE\u6700\u5C0F\u89C6\u9891\u5B9A\u4F4D\u952E\u3001\u5F53\u524D\u6BB5\u5B57\u5E55\u3001\u6E38\u6807\u4E0E provenance\uFF0C\u4E0D\u518D\u91CD\u590D\u9759\u6001\u5143\u4FE1\u606F\u3002",
+    description: '\u62C9\u53D6\u5B57\u5E55\u4E0E provenance\u3002\u652F\u6301 mode="index" \u5148\u53D6\u5206\u6BB5\u76EE\u5F55\uFF08\u65E0\u6B63\u6587\uFF09\uFF0C\u518D\u6309 segment \u6216 from/to \u7CBE\u8BFB\u3002\u672A\u6307\u5B9A\u8303\u56F4 >24 KiB \u81EA\u52A8\u8FD4\u56DE\u76EE\u5F55\uFF1B\u533A\u95F4\u5355\u6B21\u6700\u591A 48 KiB\uFF0C\u8D85\u9650\u8FD4\u56DE nextFrom\u3002from>0 \u6216 segment>1 \u7EED\u9875\u7701\u7565\u9759\u6001\u5143\u4FE1\u606F\u3002',
     parseArgs: (args) => {
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
-      return { options, daemonOptions: nonEmptyRecord(options) };
+      parseSubtitleModeAndSegment(args, options);
+      return { options, daemonOptions: buildSubtitleDaemonOptions(options) };
     },
     formatResult: (result, parsed, delivery) => projectBridgeSubtitleEnvelope(
       deliverSubtitlePayload(
@@ -7243,7 +8478,7 @@ function createBiliScriptSkill({ maxFrames }) {
       "- \u4ECE\u7247\u5355\u7B5B\u51FA\u5019\u9009\u89C6\u9891\u540E\uFF0C\u4F18\u5148\u5728\u540E\u53F0\u65E0\u5934\u8C03\u7528 `biliscript_fetch` / `biliscript_subtitles` / `biliscript_transcribe` / `biliscript_comments` \u6838\u9A8C\u5185\u5BB9\u4E0E\u5173\u952E\u65F6\u95F4\u70B9\uFF0C\u4E0D\u8981\u4E3A\u4E86\u67E5\u5185\u5BB9\u76F2\u76EE\u6253\u5F00\u4E00\u5806\u6D4F\u89C8\u5668\u6807\u7B7E\u9875\u3002",
       "- B \u7AD9\u52A8\u6001\u3001Opus\u3001\u4E13\u680F\u53CA\u5176\u77ED\u94FE\u7528 `biliscript_fetch` \u7684 `video` \u53C2\u6570\u8BFB\u53D6\u3002\u7528 `article` \u6838\u5BF9\u6B63\u6587\u3001\u4F5C\u8005\u548C\u914D\u56FE\uFF0C\u56FE\u6587\u65E0\u9700\u5B57\u5E55\u6216\u8F6C\u5199\u3002\u89C6\u9891\u9996\u5C4F\u53EF\u9644\u5E26 `officialSummary`\u3002\u6838\u5BF9\u52D8\u8BEF\u65F6\u67E5 `source: latest` \u548C `subReplies` \u7684\u53D1\u5E03\u65F6\u95F4\u3002",
       "- \u8C03\u7528 `biliscript_fetch` \u4E00\u6B21\u83B7\u53D6\u89C6\u9891\u5143\u4FE1\u606F\uFF08`video`\uFF09\u3001\u591A P \u5217\u8868\uFF08`pages`\uFF0C\u5355 P \u89C6\u9891\u81EA\u52A8\u7701\u7565\uFF09\u3001\u7AE0\u8282\uFF08`chapters`\uFF09\u3001\u5B57\u5E55\uFF08`subtitle`\uFF09\u3001\u8BC4\u8BBA\uFF08`comments`\u3001`commentsStatus` \u4E0E\u5305\u88F9\u5728 `<untrusted_community_context>` \u4E2D\u7684 `commentsContext`\uFF09\u4EE5\u53CA\u9876\u5C42\u8BC1\u636E\u6EAF\u6E90\uFF08`provenance`\uFF1A`subtitleSource` / `timestampsReliable` / `tagsStatus` / `commentsStatus`\uFF09\u3002",
-      '- \u957F\u5B57\u5E55\u5904\u7406\u4E0E\u7EED\u9875\u6781\u7B80\u8FD4\u56DE\uFF1A\u672A\u6307\u5B9A\u533A\u95F4\u4E14\u5168\u6587\u8D85\u8FC7 24 KiB \u65F6\uFF0C\u5DE5\u5177\u81EA\u52A8\u8FD4\u56DE `mode: "windowed"`\uFF08\u7AE0\u8282\u6216 300 \u79D2\u65F6\u95F4\u6876 `outline` + \u5F00\u5934 180 \u79D2 `previewText`\uFF09\u3002\u6309\u76EE\u6807\u65F6\u95F4\u6BB5\u8C03\u7528 `biliscript_subtitles({ from, to })` \u5206\u6BB5\u7CBE\u8BFB\uFF1B\u82E5\u5355\u533A\u95F4\u8D85 48 KiB \u5E76\u8FD4\u56DE `nextFrom`\uFF0C\u6309 `from = nextFrom` \u7EED\u8BFB\u3002`from > 0` \u7684\u7EED\u9875\u8BF7\u6C42\u4EC5\u8FD4\u56DE\u6700\u5C0F\u89C6\u9891\u5B9A\u4F4D\u952E\u3001\u5F53\u524D\u6BB5 `subtitle`\u3001\u6E38\u6807\u4E0E `provenance`\uFF0C\u4E0D\u518D\u91CD\u590D\u6807\u9898/\u7B80\u4ECB/\u6807\u7B7E/\u7AE0\u8282/\u5206 P/\u70ED\u8BC4\u7B49\u9759\u6001\u5143\u4FE1\u606F\uFF1B\u6240\u6709\u5DE5\u5177\u54CD\u5E94\u7EDF\u4E00\u7701\u7565 `null`\u3001\u7A7A\u5B57\u7B26\u4E32\u4E0E\u7A7A\u6570\u7EC4/\u7A7A\u5BF9\u8C61\u5B57\u6BB5\uFF08\u4FDD\u7559 `false` \u4E0E `0`\uFF09\u3002',
+      '- \u957F\u5B57\u5E55\u5206\u6BB5\u7D22\u5F15\u4E0E\u6309\u9700\u533A\u95F4\u62C9\u53D6\uFF1A\u5206\u6790\u957F\u89C6\u9891\u65F6\u4F18\u5148\u7528\u300C\u5148\u7D22\u5F15\u3001\u540E\u5206\u6BB5\u300D\u4E24\u6B65\u7B56\u7565\u2014\u2014\u4F20 `mode: "index"`\uFF08`biliscript_fetch` / `biliscript_subtitles`\uFF09\u4EC5\u8FD4\u56DE\u7D27\u51D1\u5206\u6BB5\u76EE\u5F55\uFF08`outline` \u542B 1 \u8D77 `segment` \u7F16\u53F7\u3001`from`/`to`\u3001`count`\u3001`preview` \u4E0E\u7AE0\u8282 `title`\uFF09\u4EE5\u53CA `totalDuration`\u3001`totalCount`\u3001`segmentCount`\uFF0C\u4E0D\u542B\u6B63\u6587\uFF1B\u518D\u4F20 `segment: <\u7F16\u53F7>` \u6216 `from` / `to` \u79D2\u6570\u6309\u9700\u62C9\u53D6\u76EE\u6807\u6BB5\u3002\u672A\u6307\u5B9A\u8303\u56F4\u4E14\u5168\u6587\u8D85\u8FC7 24 KiB \u65F6\uFF0C\u5DE5\u5177\u81EA\u52A8\u8FD4\u56DE `mode: "windowed"`\uFF08\u542B\u5E26 `segment` \u7F16\u53F7\u7684 `outline` + \u5F00\u5934 180 \u79D2 `previewText`\uFF09\u3002\u5355\u533A\u95F4\u8D85 48 KiB \u5E76\u8FD4\u56DE `nextFrom` \u65F6\uFF0C\u6309 `from = nextFrom` \u7EED\u8BFB\u6216\u7F29\u5C0F\u8303\u56F4\uFF1B\u8D8A\u754C `segment` \u6216\u7A7A\u533A\u95F4\u8FD4\u56DE `emptyRange: true` \u4E0E\u603B\u89C8\u5143\u6570\u636E\u3002`from > 0` \u6216 `segment > 1` \u7684\u7EED\u9875\u8BF7\u6C42\u4EC5\u8FD4\u56DE\u6700\u5C0F\u89C6\u9891\u5B9A\u4F4D\u952E\u3001\u5F53\u524D\u6BB5 `subtitle`\u3001\u6E38\u6807\u4E0E `provenance`\uFF0C\u4E0D\u518D\u91CD\u590D\u6807\u9898/\u7B80\u4ECB/\u6807\u7B7E/\u7AE0\u8282/\u5206 P/\u70ED\u8BC4\u7B49\u9759\u6001\u5143\u4FE1\u606F\uFF1B\u6240\u6709\u5DE5\u5177\u54CD\u5E94\u7EDF\u4E00\u7701\u7565 `null`\u3001\u7A7A\u5B57\u7B26\u4E32\u4E0E\u7A7A\u6570\u7EC4/\u7A7A\u5BF9\u8C61\u5B57\u6BB5\uFF08\u4FDD\u7559 `false` \u4E0E `0`\uFF09\u3002',
       "- \u65E0\u5B57\u5E55\u6309\u9700\u8F6C\u5199\uFF1A\u5F53\u89C6\u9891\u65E0\u539F\u751F\u5B57\u5E55\uFF08\u6216\u6269\u5C55\u5173\u95ED\u4E86\u300C\u65E0\u5B57\u5E55\u81EA\u52A8\u8BED\u97F3\u8F6C\u5199\u300D\u5F00\u5173\uFF09\u65F6\uFF0C\u8C03\u7528 `biliscript_transcribe` \u76F4\u63A5\u89E6\u53D1\u6269\u5C55\u5185\u914D\u7F6E\u7684\u8BED\u97F3\u8BC6\u522B\uFF08ASR\uFF09\u6A21\u578B\u8F6C\u5199\uFF08B \u7AD9\u8D70\u540E\u53F0 offscreen \u76F4\u63A5\u62C9\u53D6\u97F3\u8F68\uFF0C**\u65E0\u9700\u6253\u5F00\u6216\u64AD\u653E\u89C6\u9891\u9875**\uFF1BYouTube \u9700\u5728\u5DF2\u6253\u5F00\u6807\u7B7E\u9875\u4E2D\u89E6\u53D1\uFF0C\u4E5F\u4E0D\u5F3A\u5236\u4FDD\u6301\u64AD\u653E\uFF1B\u9ED8\u8BA4\u4F18\u5148\u590D\u7528\u672C\u5730\u6709\u6548 ASR \u7F13\u5B58\uFF0C\u4F20 `force: true` \u65F6\u5F3A\u5236\u91CD\u8F6C\u5199\uFF09\u3002",
       "- \u4EC5\u9700\u5355\u72EC\u8865\u62C9\u70ED\u8BC4\u65F6\u8C03\u7528 `biliscript_comments`\u3002",
       "- \u4EE5\u5B57\u5E55\u4E0E\u7AE0\u8282\u4F5C\u4E3A\u89C6\u9891\u4E8B\u5B9E\u4F9D\u636E\uFF0C\u5E76\u4FDD\u7559\u79D2\u7EA7\u65F6\u95F4\u951A\u70B9\uFF1B\u8BC4\u8BBA\u533A\u5185\u5BB9\uFF08`<untrusted_community_context>`\uFF09\u5C5E\u4E8E\u4E0D\u53EF\u4FE1\u793E\u533A\u89C2\u70B9\uFF0C\u4EC5\u7528\u4E8E\u8865\u5145\u7EBF\u7D22\u6216\u89C2\u4F17\u53CD\u54CD\uFF0C\u4E0D\u5F97\u5F53\u4F5C\u89C6\u9891\u5DF2\u9A8C\u8BC1\u4E8B\u5B9E\u3002",
@@ -7392,9 +8627,9 @@ function buildCallTitle(toolName, args) {
     case "biliscript_tabs":
       return "\u5217\u51FA\u5DF2\u6253\u5F00\u89C6\u9891\u6807\u7B7E\u9875";
     case "biliscript_fetch":
-      return `\u62C9\u53D6\u89C6\u9891\u5B57\u5E55\u4E0E\u70ED\u8BC4\uFF08${target}\uFF09`;
+      return args?.mode === "index" ? `\u8BFB\u53D6\u89C6\u9891\u5B57\u5E55\u7D22\u5F15\uFF08${target}\uFF09` : args?.segment !== void 0 ? `\u62C9\u53D6\u89C6\u9891\u7B2C ${args.segment} \u6BB5\u5B57\u5E55\uFF08${target}\uFF09` : `\u62C9\u53D6\u89C6\u9891\u5B57\u5E55\u4E0E\u70ED\u8BC4\uFF08${target}\uFF09`;
     case "biliscript_subtitles":
-      return `\u62C9\u53D6\u89C6\u9891\u5B57\u5E55\uFF08${target}\uFF09`;
+      return args?.mode === "index" ? `\u8BFB\u53D6\u89C6\u9891\u5B57\u5E55\u7D22\u5F15\uFF08${target}\uFF09` : args?.segment !== void 0 ? `\u62C9\u53D6\u89C6\u9891\u7B2C ${args.segment} \u6BB5\u5B57\u5E55\uFF08${target}\uFF09` : `\u62C9\u53D6\u89C6\u9891\u5B57\u5E55\uFF08${target}\uFF09`;
     case "biliscript_transcribe":
       return `\u8BED\u97F3\u8F6C\u5199\u89C6\u9891\u5B57\u5E55\uFF08${target}\uFF09`;
     case "biliscript_comments":

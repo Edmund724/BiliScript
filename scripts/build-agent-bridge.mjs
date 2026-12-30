@@ -30,7 +30,7 @@ function stripDisallowedComments(code) {
   return out;
 }
 
-async function bundleFile({ entryPoint, outfile, banner, external }) {
+async function bundleFile({ entryPoint, outfiles, outfile, banner, external }) {
   const result = await build({
     entryPoints: [path.join(root, entryPoint)],
     bundle: true,
@@ -44,27 +44,37 @@ async function bundleFile({ entryPoint, outfile, banner, external }) {
   });
   const raw = result.outputFiles[0].text;
   const cleaned = stripDisallowedComments(raw);
+  const targets = Array.isArray(outfiles) ? outfiles : [outfile];
   const remaining = scanComments(cleaned).filter((comment) => !isAllowedDirective(comment));
   if (remaining.length > 0) {
-    throw new Error(`Disallowed comment remained in ${outfile} at line ${remaining[0].startLine}`);
+    throw new Error(`Disallowed comment remained in ${targets[0]} at line ${remaining[0].startLine}`);
   }
-  const dest = path.join(root, outfile);
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest, cleaned, "utf8");
+  for (const target of targets) {
+    const dest = path.join(root, target);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, cleaned, "utf8");
+  }
 }
 
 async function main() {
   await bundleFile({
     entryPoint: "agent-bridge/cli-entry.mjs",
-    outfile: "skills/biliscript/scripts/biliscript.mjs",
+    outfiles: [
+      "skills/biliscript/scripts/biliscript.mjs",
+      "npm/biliscript/bin/biliscript.mjs"
+    ],
     banner: "#!/usr/bin/env node"
   });
+  fs.copyFileSync(
+    path.join(root, "skills/biliscript/SKILL.md"),
+    path.join(root, "npm/biliscript/SKILL.md")
+  );
   await bundleFile({
     entryPoint: "packages/dsh-plugin/src/index.mjs",
     outfile: "packages/dsh-plugin/index.js",
     external: ["@deepseek-ai/schemastery"]
   });
-  console.log("Built skills/biliscript/scripts/biliscript.mjs and packages/dsh-plugin/index.js");
+  console.log("Built skills/biliscript/scripts/biliscript.mjs, npm/biliscript/bin/biliscript.mjs and packages/dsh-plugin/index.js");
 }
 
 await main();

@@ -10,6 +10,25 @@ import { bindSubpageScrollState, type SubpageScrollStateController } from "@bili
 
 export type HostPlatform = "windows" | "macos" | "linux";
 export type AgentBridgeInstallTab = "skill" | "mcp" | "dsh";
+export type AgentBridgeAiToolId =
+  | "dsh"
+  | "pi"
+  | "antigravity"
+  | "codex"
+  | "opencode"
+  | "kimi-code"
+  | "minimax-code";
+export type AgentBridgeToolMode = "dsh" | "cli" | "mcp";
+
+export interface AgentBridgeToolSetupEntry {
+  id: AgentBridgeAiToolId;
+  label: string;
+  recommendedMode: AgentBridgeToolMode;
+  modes: readonly AgentBridgeToolMode[];
+  summary: string;
+  snippets: Partial<Record<AgentBridgeToolMode, string>>;
+  doctorCommand: string;
+}
 
 export interface AgentBridgeMcpConfig {
   installCommand: string;
@@ -24,10 +43,13 @@ export interface AgentBridgeDshConfig {
 const DEFAULT_BRIDGE_PORT = "18492";
 const DSH_PLUGIN_SOURCE = "github:Edmund724/BiliScript#path:/packages/dsh-plugin";
 const INSTALL_BASE_URL = "https://raw.githubusercontent.com/Edmund724/BiliScript/main/scripts";
+const SKILL_INSTALL_CMD = "pnpm dlx skills add Edmund724/BiliScript --skill biliscript -g -y";
 const INITIAL_COPY_LABEL = "复制指令";
 const INITIAL_COPY_CMD_LABEL = "复制命令";
 const INITIAL_COPY_MCP_LABEL = "复制配置";
 const INITIAL_COPY_DSH_SOURCE_LABEL = "复制地址";
+const INITIAL_COPY_TOOL_LABEL = "复制工具配置";
+const INITIAL_COPY_DOCTOR_LABEL = "复制命令";
 const COPIED_LABEL = "已复制";
 const COPY_FAILED_LABEL = "请手动复制";
 const SKILL_DESCRIPTION = "发给 Agent 安装，完成后回这里点「去连接」。";
@@ -147,6 +169,165 @@ export function buildAgentBridgeDshConfig(address: string): AgentBridgeDshConfig
   };
 }
 
+function buildDoctorCommandForPort(port: string): string {
+  return port === DEFAULT_BRIDGE_PORT
+    ? "npx -y biliscript doctor"
+    : `npx -y biliscript doctor --port ${port}`;
+}
+
+function buildNpxMcpJsonForPort(port: string): string {
+  const server: {
+    command: string;
+    args: string[];
+    env?: { BILISCRIPT_BRIDGE_PORT: string };
+  } = {
+    command: "npx",
+    args: ["-y", "biliscript", "mcp"]
+  };
+  if (port !== DEFAULT_BRIDGE_PORT) {
+    server.env = { BILISCRIPT_BRIDGE_PORT: port };
+  }
+  return JSON.stringify({ mcpServers: { biliscript: server } }, null, 2);
+}
+
+function buildCodexMcpTomlForPort(port: string): string {
+  const lines = [
+    "[mcp_servers.biliscript]",
+    'command = "npx"',
+    'args = ["-y", "biliscript", "mcp"]',
+    "startup_timeout_sec = 30",
+    "tool_timeout_sec = 180"
+  ];
+  if (port !== DEFAULT_BRIDGE_PORT) {
+    lines.push(`env = { BILISCRIPT_BRIDGE_PORT = "${port}" }`);
+  }
+  return lines.join("\n");
+}
+
+function buildOpenCodeMcpJsonForPort(port: string): string {
+  const entry: {
+    type: string;
+    command: string[];
+    enabled: boolean;
+    environment?: { BILISCRIPT_BRIDGE_PORT: string };
+  } = {
+    type: "local",
+    command: ["npx", "-y", "biliscript", "mcp"],
+    enabled: true
+  };
+  if (port !== DEFAULT_BRIDGE_PORT) {
+    entry.environment = { BILISCRIPT_BRIDGE_PORT: port };
+  }
+  return JSON.stringify({ mcp: { biliscript: entry } }, null, 2);
+}
+
+function buildCliSnippetForPort(port: string, platform: HostPlatform): string {
+  const portFlag = port === DEFAULT_BRIDGE_PORT ? "" : ` --port ${port}`;
+  const envPrefix = port === DEFAULT_BRIDGE_PORT
+    ? ""
+    : platform === "windows"
+      ? `$env:BILISCRIPT_BRIDGE_PORT='${port}'; `
+      : `BILISCRIPT_BRIDGE_PORT=${port} `;
+  return `${envPrefix}npx -y biliscript status${portFlag}\n${SKILL_INSTALL_CMD}`;
+}
+
+export function buildAgentBridgeToolConfigs(
+  address: string,
+  platform: HostPlatform = detectHostPlatform()
+): AgentBridgeToolSetupEntry[] {
+  const port = resolveBridgePort(address);
+  const doctorCommand = buildDoctorCommandForPort(port);
+  const cliSnippet = buildCliSnippetForPort(port, platform);
+  const standardMcpJson = buildNpxMcpJsonForPort(port);
+  const codexMcpToml = buildCodexMcpTomlForPort(port);
+  const opencodeMcpJson = buildOpenCodeMcpJsonForPort(port);
+  const dshPortHint = port === DEFAULT_BRIDGE_PORT ? "" : `\nconfig.port: ${port}`;
+
+  return [
+    {
+      id: "dsh",
+      label: "dsh",
+      recommendedMode: "dsh",
+      modes: ["dsh"],
+      summary: "推荐专属插件（免 CLI）。",
+      snippets: { dsh: `${DSH_PLUGIN_SOURCE}${dshPortHint}` },
+      doctorCommand
+    },
+    {
+      id: "pi",
+      label: "pi",
+      recommendedMode: "cli",
+      modes: ["cli"],
+      summary: "默认推荐 CLI + Skill。",
+      snippets: { cli: cliSnippet },
+      doctorCommand
+    },
+    {
+      id: "antigravity",
+      label: "antigravity",
+      recommendedMode: "mcp",
+      modes: ["mcp"],
+      summary: "默认推荐 npx MCP。",
+      snippets: { mcp: standardMcpJson },
+      doctorCommand
+    },
+    {
+      id: "codex",
+      label: "Codex",
+      recommendedMode: "cli",
+      modes: ["cli", "mcp"],
+      summary: "CLI + Skill / npx MCP 双轨。",
+      snippets: { cli: cliSnippet, mcp: codexMcpToml },
+      doctorCommand
+    },
+    {
+      id: "opencode",
+      label: "opencode",
+      recommendedMode: "cli",
+      modes: ["cli", "mcp"],
+      summary: "CLI + Skill / npx MCP 双轨。",
+      snippets: { cli: cliSnippet, mcp: opencodeMcpJson },
+      doctorCommand
+    },
+    {
+      id: "kimi-code",
+      label: "kimi code",
+      recommendedMode: "cli",
+      modes: ["cli", "mcp"],
+      summary: "CLI + Skill / npx MCP 双轨。",
+      snippets: { cli: cliSnippet, mcp: standardMcpJson },
+      doctorCommand
+    },
+    {
+      id: "minimax-code",
+      label: "minimax code",
+      recommendedMode: "cli",
+      modes: ["cli", "mcp"],
+      summary: "CLI + Skill / npx MCP 双轨。",
+      snippets: { cli: cliSnippet, mcp: standardMcpJson },
+      doctorCommand
+    }
+  ];
+}
+
+function formatToolModeLabel(mode: AgentBridgeToolMode): string {
+  if (mode === "dsh") return "DSH 插件";
+  if (mode === "mcp") return "npx MCP";
+  return "CLI + Skill";
+}
+
+function formatToolSnippetsText(tool: AgentBridgeToolSetupEntry): string {
+  return tool.modes
+    .map((mode) => {
+      const tag = mode === tool.recommendedMode ? "（推荐）" : "";
+      const snippet = tool.snippets[mode] ?? "";
+      return tool.modes.length > 1
+        ? `# ${formatToolModeLabel(mode)}${tag}\n${snippet}`
+        : snippet;
+    })
+    .join("\n\n");
+}
+
 interface DialogState {
   shell: PanelModalShell | null;
   tabsControl: SegmentedControlHandle | null;
@@ -217,6 +398,13 @@ export function openAgentBridgeInstallDialog(
   const prompt = buildAgentBridgeInstallPrompt(address, platform);
   const mcpConfig = buildAgentBridgeMcpConfig(address, platform);
   const dshConfig = buildAgentBridgeDshConfig(address);
+  const toolConfigs = buildAgentBridgeToolConfigs(address, platform);
+  const initialTool = toolConfigs[0];
+  const initialToolText = initialTool ? formatToolSnippetsText(initialTool) : "";
+  const doctorCommand = initialTool?.doctorCommand ?? buildDoctorCommandForPort(resolveBridgePort(address));
+  const toolOptionsHtml = toolConfigs
+    .map((tool) => `<option value="${escapeHtml(tool.id)}">${escapeHtml(tool.label)}</option>`)
+    .join("");
   const generation = state.generation + 1;
   state.generation = generation;
 
@@ -277,6 +465,21 @@ export function openAgentBridgeInstallDialog(
           </div>
         </div>
       </div>
+      <section class="agent-bridge-install-tool-guide" aria-label="按工具一键接入配置">
+        <div class="agent-bridge-install-tool-head">
+          <label class="agent-bridge-install-step-title" for="agentBridgeToolSelect">按工具配置（7 款 · npm 包 biliscript）</label>
+          <select id="agentBridgeToolSelect" class="agent-bridge-install-tool-select" aria-label="选择 AI 编程工具">${toolOptionsHtml}</select>
+        </div>
+        <p class="agent-bridge-install-tool-summary">${escapeHtml(initialTool?.summary ?? "")}</p>
+        <div class="agent-bridge-install-prompt-card">
+          <textarea class="agent-bridge-install-mcp-config agent-bridge-install-tool-snippet" readonly aria-label="所选工具接入配置">${escapeHtml(initialToolText)}</textarea>
+          <button type="button" class="agent-bridge-install-copy" data-agent-install-action="copy-tool" data-initial-label="${INITIAL_COPY_TOOL_LABEL}">${INITIAL_COPY_TOOL_LABEL}</button>
+        </div>
+        <div class="agent-bridge-install-cmd-card">
+          <input type="text" class="agent-bridge-install-cmd agent-bridge-install-doctor-cmd" readonly aria-label="doctor 连通性验证命令" value="${escapeHtml(doctorCommand)}" />
+          <button type="button" class="agent-bridge-install-copy agent-bridge-install-copy-inline" data-agent-install-action="copy-doctor" data-initial-label="${INITIAL_COPY_DOCTOR_LABEL}">${INITIAL_COPY_DOCTOR_LABEL}</button>
+        </div>
+      </section>
       <div class="biliscript-sr-only agent-bridge-install-status" role="status" aria-live="polite" aria-atomic="true"></div>
       <p class="agent-bridge-install-note">同一客户端仅需启用 DSH 插件、Skill 或 MCP 其一，无需同时开启。</p>
     </section>`,
@@ -293,6 +496,27 @@ export function openAgentBridgeInstallDialog(
   fitTextareaHeightFallback(shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-prompt"));
 
   let activeTab: AgentBridgeInstallTab = "skill";
+  let currentToolId: AgentBridgeAiToolId = initialTool?.id ?? "dsh";
+
+  const getCurrentTool = (): AgentBridgeToolSetupEntry | undefined =>
+    toolConfigs.find((item) => item.id === currentToolId) ?? toolConfigs[0];
+
+  const toolSelect = shell.host.querySelector<HTMLSelectElement>("#agentBridgeToolSelect");
+  toolSelect?.addEventListener("change", () => {
+    const next = toolConfigs.find((item) => item.id === toolSelect.value);
+    if (!next) return;
+    currentToolId = next.id;
+    const summaryEl = shell.host.querySelector<HTMLElement>(".agent-bridge-install-tool-summary");
+    if (summaryEl) {
+      summaryEl.textContent = next.summary;
+    }
+    const snippetEl = shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-tool-snippet");
+    if (snippetEl) {
+      snippetEl.value = formatToolSnippetsText(next);
+      fitTextareaHeightFallback(snippetEl);
+    }
+    state.scrollState?.sync();
+  });
 
   const resetCopyFeedback = (): void => {
     clearCopyTimer();
@@ -401,11 +625,14 @@ export function openAgentBridgeInstallDialog(
       && action !== "copy-mcp-command"
       && action !== "copy-dsh-pkg"
       && action !== "copy-dsh-prompt"
+      && action !== "copy-tool"
+      && action !== "copy-doctor"
     ) return;
     if (!isHtmlButton(actionEl)) return;
 
     const button = actionEl;
     const statusEl = shell.host.querySelector<HTMLElement>(".agent-bridge-install-status");
+    const selectedTool = getCurrentTool();
     const copySpec: {
       text: string;
       field: HTMLTextAreaElement | HTMLInputElement | null;
@@ -444,13 +671,29 @@ export function openAgentBridgeInstallDialog(
                 successMessage: "已复制 DSH 插件安装地址",
                 failMessage: "复制失败，已选中安装地址，请手动复制"
               }
-            : {
-                text: dshConfig.installPrompt,
-                field: shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-dsh-prompt"),
-                initialLabel: INITIAL_COPY_LABEL,
-                successMessage: "已复制 DSH 安装指令",
-                failMessage: "复制失败，已选中指令文本，请手动复制"
-              };
+            : action === "copy-tool"
+              ? {
+                  text: selectedTool ? formatToolSnippetsText(selectedTool) : "",
+                  field: shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-tool-snippet"),
+                  initialLabel: INITIAL_COPY_TOOL_LABEL,
+                  successMessage: `已复制 ${selectedTool?.label ?? "工具"} 接入配置`,
+                  failMessage: "复制失败，已选中配置文本，请手动复制"
+                }
+              : action === "copy-doctor"
+                ? {
+                    text: doctorCommand,
+                    field: shell.host.querySelector<HTMLInputElement>(".agent-bridge-install-doctor-cmd"),
+                    initialLabel: INITIAL_COPY_DOCTOR_LABEL,
+                    successMessage: "已复制 doctor 自检命令",
+                    failMessage: "复制失败，已选中自检命令，请手动复制"
+                  }
+                : {
+                    text: dshConfig.installPrompt,
+                    field: shell.host.querySelector<HTMLTextAreaElement>(".agent-bridge-install-dsh-prompt"),
+                    initialLabel: INITIAL_COPY_LABEL,
+                    successMessage: "已复制 DSH 安装指令",
+                    failMessage: "复制失败，已选中指令文本，请手动复制"
+                  };
 
     shell.host.querySelectorAll<HTMLButtonElement>(".agent-bridge-install-copy").forEach((btn) => {
       if (btn !== button) {

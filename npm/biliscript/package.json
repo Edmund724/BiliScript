@@ -1,0 +1,35 @@
+{
+  "name": "biliscript",
+  "version": "3.2.0",
+  "description": "BiliScript Agent Bridge CLI & MCP Server (zero runtime dependencies): read Bilibili/YouTube subtitles, metadata, comments, frames, and public web pages from AI coding tools.",
+  "type": "module",
+  "bin": {
+    "biliscript": "./bin/biliscript.mjs"
+  },
+  "files": [
+    "bin/biliscript.mjs",
+    "SKILL.md",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "keywords": [
+    "biliscript",
+    "bilibili",
+    "youtube",
+    "mcp",
+    "cli",
+    "subtitles",
+    "agent"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Edmund724/BiliScript.git"
+  },
+  "homepage": "https://edmund724.github.io/BiliScript/",
+  "bugs": {
+    "url": "https://github.com/Edmund724/BiliScript/issues"
+  },
+  "license": "SEE LICENSE IN LICENSE"
+}
