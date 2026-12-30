@@ -116,10 +116,6 @@ internal fun ChatUserMessageView(
     var editing by remember(id) { mutableStateOf(false) }
     var editDraft by remember(id) { mutableStateOf(displayText) }
     var menuOpen by remember(id) { mutableStateOf(false) }
-    var menuFromLongPress by remember(id) { mutableStateOf(false) }
-    var menuAnchorWindow by remember(id) { mutableStateOf<Offset?>(null) }
-    var selectionAnchorWindow by remember(id) { mutableStateOf<Offset?>(null) }
-    var bodyCoordinates by remember(id) { mutableStateOf<LayoutCoordinates?>(null) }
     var showSelection by remember(id) { mutableStateOf(false) }
     val hasText = displayText.isNotBlank()
 
