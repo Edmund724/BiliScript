@@ -13,6 +13,7 @@ import {
   formatMcpSubtitlePayload,
   isSubtitleContinuationRequest,
   parseTimestampSeconds,
+  prepareCliSubtitlePayload,
   projectBridgeCollectionsEnvelope,
   projectBridgeSubtitleEnvelope,
   writeFrameFiles
@@ -229,7 +230,50 @@ function parsePartArgs(args, search) {
   return { options, daemonOptions: options };
 }
 
-function buildParamSchema(paramName, { surface, maxFrames, parts }) {
+function parseSubtitleModeAndSegment(args, options) {
+  if (args.mode !== undefined) {
+    if (args.mode !== "index") {
+      throw new McpParamError('mode 仅支持 "index"');
+    }
+    options.mode = "index";
+  }
+  if (args.segment !== undefined) {
+    let segmentId = null;
+    if (typeof args.segment === "number" && Number.isSafeInteger(args.segment) && args.segment >= 1) {
+      segmentId = args.segment;
+    } else if (typeof args.segment === "string") {
+      const trimmed = args.segment.trim();
+      if (/^[1-9]\d*$/.test(trimmed)) {
+        const parsed = Number(trimmed);
+        if (Number.isSafeInteger(parsed) && parsed >= 1) segmentId = parsed;
+      }
+    }
+    if (segmentId === null) {
+      throw new McpParamError("segment 必须是正整数分段编号（从 1 开始）");
+    }
+    options.segment = segmentId;
+  }
+  if (options.mode === "index" && options.segment !== undefined) {
+    throw new McpParamError('mode="index" 不能与 segment 同时传入');
+  }
+  if (options.mode === "index" && (options.from !== undefined || options.to !== undefined)) {
+    throw new McpParamError('mode="index" 不能与 from/to 同时传入');
+  }
+  if (options.segment !== undefined && (options.from !== undefined || options.to !== undefined)) {
+    throw new McpParamError("segment 不能与 from/to 同时传入");
+  }
+}
+
+function buildSubtitleDaemonOptions(options) {
+  const daemonOptions = {};
+  if (options.bvid !== undefined) daemonOptions.bvid = options.bvid;
+  if (options.tabId !== undefined) daemonOptions.tabId = options.tabId;
+  if (options.from !== undefined) daemonOptions.from = options.from;
+  if (options.to !== undefined) daemonOptions.to = options.to;
+  return nonEmptyRecord(daemonOptions);
+}
+
+function buildParamSchema(paramName, { surface, maxFrames, parts, frame }) {
   if (parts) {
     if (paramName === "scope") return { type: "string", enum: ["video", "season", "series"] };
     if (paramName === "page") return { type: "integer", minimum: 1 };
@@ -309,11 +353,26 @@ function buildParamSchema(paramName, { surface, maxFrames, parts }) {
         description: "清晰度：\"low\"（默认，960px）或 \"high\"（1920px，低清源附 qualityWarning）。"
       };
     case "mode":
+      if (frame) {
+        return {
+          type: "string",
+          enum: ["single", "storyboard", "slides", "peaks"],
+          default: "single",
+          description: "模式：single 原图；storyboard/slides/peaks 输出 32px 对齐拼图。"
+        };
+      }
       return {
         type: "string",
-        enum: ["single", "storyboard", "slides", "peaks"],
-        default: "single",
-        description: "模式：single 原图；storyboard/slides/peaks 输出 32px 对齐拼图。"
+        enum: ["index"],
+        description: "传 \"index\" 仅返回分段目录与元数据。"
+      };
+    case "segment":
+      return {
+        oneOf: [
+          { type: "integer", minimum: 1 },
+          { type: "string" }
+        ],
+        description: "分段编号（1 起，对应 index 目录）。"
       };
     case "source":
       return {
@@ -385,8 +444,9 @@ function projectDshSchemaNode(node) {
 function buildObjectSchema({ command, paramKeys, required }, { surface, maxFrames }) {
   const properties = {};
   const parts = command === "parts" || command === "search-parts";
+  const frame = command === "frame";
   for (const paramName of paramKeys) {
-    properties[paramName] = buildParamSchema(paramName, { surface, maxFrames, parts });
+    properties[paramName] = buildParamSchema(paramName, { surface, maxFrames, parts, frame });
   }
   const schema = {
     type: "object",
@@ -404,9 +464,13 @@ function resolveDescription(description, context) {
 }
 
 function deliverSubtitlePayload(payload, parsed, { subtitleDelivery = "windowed", out = undefined } = {}) {
+  if (parsed?.options?.mode === "index") {
+    return formatMcpSubtitlePayload(payload, parsed.options);
+  }
   if (subtitleDelivery === "spillover") {
     try {
-      return applySubtitleSpillover(payload, out);
+      const prepared = prepareCliSubtitlePayload(payload, parsed.options);
+      return applySubtitleSpillover(prepared, out);
     } catch (error) {
       if (error && typeof error === "object") error.remote = true;
       throw error;
@@ -445,16 +509,17 @@ const BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_fetch",
     command: "fetch",
-    paramKeys: ["video", "tabId", "from", "to"],
+    paramKeys: ["video", "tabId", "from", "to", "mode", "segment"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "获取视频内容失败",
     description: {
-      mcp: "通过 video 传入 B 站动态、Opus、专栏或短链可读取图文与评论。视频单趟获取元信息、多 P 列表、章节、B 站可用的官方 AI 总结、字幕、评论与顶层证据溯源 provenance（subtitleSource / timestampsReliable / tagsStatus / commentsStatus；B 站置顶另计，最多 20 条热评和最新评论，含重点回复和发布时间，附 commentsStatus 三态与包裹在 <untrusted_community_context> 中的不可信社区评论文本 commentsContext）。未指定区间且字幕不超过 24 KiB 时直出全文；超长视频自动返回章节或 300 秒时间桶目录与开头 180 秒预览，引导调用 biliscript_subtitles 分段精读；传入 from>0 续读时仅返回最小视频定位键、当前段字幕与游标。",
-      dsh: "通过 video 传入 B 站动态、Opus、专栏或短链可读取图文与评论。视频单趟获取元信息、多 P 列表、章节、B 站可用的官方 AI 总结、字幕、热评和最新评论（含重点回复）与顶层证据溯源 provenance（subtitleSource / timestampsReliable / tagsStatus / commentsStatus）。未指定区间且字幕不超过 24 KiB 时直出全文；超长视频自动返回章节或 300 秒时间桶目录与开头 180 秒预览，引导调用 biliscript_subtitles 分段精读；from>0 续读时仅返回最小定位键与当前段字幕。"
+      mcp: "video 传动态/Opus/专栏/短链可读图文与评论。视频单趟取元信息、多 P、章节、官方 AI 总结、字幕、评论与 provenance（commentsStatus 与 <untrusted_community_context> commentsContext）。未指定范围且 ≤24 KiB 直出全文；超长返回导览目录与 180s 预览；mode=\"index\" 仅返分段目录，再传 segment 或 from/to 精读。",
+      dsh: "video 传动态/Opus/专栏/短链可读图文与评论。视频单趟取元信息、多 P、章节、官方 AI 总结、字幕、评论与 provenance。≤24 KiB 直出全文；超长返回导览目录与 180s 预览；mode=\"index\" 仅返目录，再传 segment 或 from/to 精读。"
     },
     parseArgs: (args) => {
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
-      return { options, daemonOptions: nonEmptyRecord(options) };
+      parseSubtitleModeAndSegment(args, options);
+      return { options, daemonOptions: buildSubtitleDaemonOptions(options) };
     },
     formatResult: (result, parsed, delivery) => {
       if (isPlainObject(result?.article)) return formatBridgeCommentsPayload(result);
@@ -469,13 +534,14 @@ const BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_subtitles",
     command: "subtitles",
-    paramKeys: ["video", "tabId", "from", "to"],
+    paramKeys: ["video", "tabId", "from", "to", "mode", "segment"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "获取视频内容失败",
-    description: "拉取指定视频或时间区间的字幕，并在顶层返回证据溯源 provenance（subtitleSource / timestampsReliable / tagsStatus / commentsStatus）。未指定区间时超过 24 KiB 自动返回目录与预览；显式传入 from/to 时单次最多内联 48 KiB，超出时在完整行边界截断并返回 nextFrom 续读游标；from>0 续页仅返回最小视频定位键、当前段字幕、游标与 provenance，不再重复静态元信息。",
+    description: "拉取字幕与 provenance。支持 mode=\"index\" 先取分段目录（无正文），再按 segment 或 from/to 精读。未指定范围 >24 KiB 自动返回目录；区间单次最多 48 KiB，超限返回 nextFrom。from>0 或 segment>1 续页省略静态元信息。",
     parseArgs: (args) => {
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
-      return { options, daemonOptions: nonEmptyRecord(options) };
+      parseSubtitleModeAndSegment(args, options);
+      return { options, daemonOptions: buildSubtitleDaemonOptions(options) };
     },
     formatResult: (result, parsed, delivery) => projectBridgeSubtitleEnvelope(
       deliverSubtitlePayload(

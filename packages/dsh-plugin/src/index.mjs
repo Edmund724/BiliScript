@@ -166,9 +166,17 @@ function buildCallTitle(toolName, args) {
     case "biliscript_tabs":
       return "列出已打开视频标签页";
     case "biliscript_fetch":
-      return `拉取视频字幕与热评（${target}）`;
+      return args?.mode === "index"
+        ? `读取视频字幕索引（${target}）`
+        : args?.segment !== undefined
+          ? `拉取视频第 ${args.segment} 段字幕（${target}）`
+          : `拉取视频字幕与热评（${target}）`;
     case "biliscript_subtitles":
-      return `拉取视频字幕（${target}）`;
+      return args?.mode === "index"
+        ? `读取视频字幕索引（${target}）`
+        : args?.segment !== undefined
+          ? `拉取视频第 ${args.segment} 段字幕（${target}）`
+          : `拉取视频字幕（${target}）`;
     case "biliscript_transcribe":
       return `语音转写视频字幕（${target}）`;
     case "biliscript_comments":
