@@ -115,7 +115,7 @@ export default class EntryAbility extends UIAbility {
   async onNewWant(want: Want): Promise<void> {
     this.ensureHostBridge()
     const mode = AppStorage.get<string>('readerMode')
-    if (mode === 'fixture' || mode === 'chat' || mode === 'media') {
+    if (mode === 'fixture' || mode === 'chat' || mode === 'media' || mode === 'share') {
       const requested = want.parameters?.['readerWidth']
       if (requested === 0) {
         AppStorage.setOrCreate('readerWidth', 0)

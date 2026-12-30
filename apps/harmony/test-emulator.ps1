@@ -195,6 +195,22 @@ function Set-ReaderWindow([string]$parameters) {
     if ($reply -notmatch 'start ability successfully') { throw "无法调整阅读窗口。$reply" }
 }
 
+function Set-ReaderOrientation([string]$orientation) {
+    Set-ReaderWindow "--ps orientation $orientation"
+    $file = "/data/local/tmp/biliscript-rotation-$run-$PID"
+    try {
+        $null = Wait-Ready "等待阅读器窗口 $orientation" 20 {
+            $surface = Read-ReaderNodes $file | Where-Object type -eq 'XComponent' | Select-Object -First 1
+            if ($surface.bounds -match '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$') {
+                $wide = ([int]$Matches[3] - [int]$Matches[1]) -gt ([int]$Matches[4] - [int]$Matches[2])
+                return $wide -eq ($orientation -eq 'landscape')
+            }
+        }
+    } finally {
+        $null = Invoke-DeviceShell "rm -f $file.json"
+    }
+}
+
 function Read-ReaderBounds {
     $file = "/data/local/tmp/biliscript-$run-$PID"
     try {

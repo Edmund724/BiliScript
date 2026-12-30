@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.DpRect
 import com.biliscript.mobile.reader.*
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.ReaderThemeMode
@@ -87,7 +88,10 @@ class QuoteCardTest {
 
     private fun exportedCard(
         width: Int, height: Int, scale: Int, palette: ReaderPalette, mode: ReaderThemeMode,
-        actionTag: String, action: QuoteCardAction
+        actionTag: String, action: QuoteCardAction, suffix: String = "",
+        checkPlacement: (DpRect, DpRect) -> Unit = { image, share ->
+            assertTrue("预览覆盖分享按钮", image.bottom <= share.top)
+        }
     ) = runDesktopComposeUiTest(width = width, height = height) {
         val track = Transcript("zh", listOf(
             Cue(12.25, 21.8, "清晰的模块边界让移动端与桌面端共享一套确定性契约。"),
@@ -128,9 +132,10 @@ class QuoteCardTest {
         val imageBounds = onNodeWithTag("quote_card_preview_image").getUnclippedBoundsInRoot()
         val share = onNodeWithTag("quote_card_share_button").getUnclippedBoundsInRoot()
         assertTrue("预览覆盖标题", imageBounds.top >= title.bottom)
-        assertTrue("预览覆盖分享按钮", imageBounds.bottom <= share.top)
+        assertTrue("预览未获得显示空间", imageBounds.bottom > imageBounds.top && imageBounds.right > imageBounds.left)
+        checkPlacement(imageBounds, share)
         val dir = File("build/reports/reader-screenshots").apply { mkdirs() }
-        val prefix = "quote-${palette.name.lowercase()}-${mode.name.lowercase()}"
+        val prefix = "quote-${palette.name.lowercase()}-${mode.name.lowercase()}$suffix"
         val preview = onNodeWithTag("quote_card_preview_dialog").captureToImage().toAwtImage()
         assertTrue(ImageIO.write(preview, "png", File(dir, "$prefix-preview.png")))
         onNodeWithTag(actionTag).assertIsDisplayed().performClick()
@@ -191,6 +196,12 @@ class QuoteCardTest {
     @Test fun landscapeFlymeDarkKeepsSaveAsVisible() = exportedCard(
         599, 360, 100, ReaderPalette.FLYME, ReaderThemeMode.DARK, "quote_card_save_as_button", QuoteCardAction.SAVE_AS
     )
+
+    @Test fun shortWideWindowKeepsPreviewBesideShareButton() = exportedCard(
+        809, 338, 100, ReaderPalette.FLYME, ReaderThemeMode.LIGHT, "quote_card_share_button", QuoteCardAction.SHARE, "-wide"
+    ) { image, share ->
+        assertTrue("横屏预览应在分享按钮左侧", image.right <= share.left)
+    }
 
     @Test fun editorialLightKeepsFullExportSizeAtTheTwoPaneThreshold() = exportedCard(
         600, 800, 70, ReaderPalette.EDITORIAL, ReaderThemeMode.LIGHT, "quote_card_share_button", QuoteCardAction.SHARE

@@ -16,13 +16,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.MediumButtonHeight
 import com.biliscript.mobile.theme.ReaderIcons
 import com.biliscript.mobile.theme.biliVerticalScroll
 
@@ -37,8 +41,14 @@ internal fun QuoteCardPreviewDialog(
     onDismiss: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
+    val window = LocalWindowInfo.current.containerSize
+    val horizontal = with(LocalDensity.current) {
+        window.width.toDp() >= WIDE_SCREEN_MIN_WIDTH_DP.dp && window.height.toDp() < ULTRA_SHORT_MAX_HEIGHT_DP.dp
+    }
+    val actionHeight = MediumButtonHeight * 2 + BiliScriptSpacing.detail
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = !horizontal),
         modifier = Modifier.testTag("quote_card_preview_dialog"),
         shape = RoundedCornerShape(BiliScriptRadius.xl),
         containerColor = colors.elevated,
@@ -53,14 +63,10 @@ internal fun QuoteCardPreviewDialog(
             )
         },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
-            ) {
+            val card: @Composable (Modifier) -> Unit = { modifier ->
                 if (preview == null && error == null) {
                     Box(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
+                        modifier = modifier
                             .fillMaxWidth()
                             .height(180.dp)
                             .clip(RoundedCornerShape(BiliScriptRadius.md))
@@ -79,9 +85,7 @@ internal fun QuoteCardPreviewDialog(
                         bitmap = preview,
                         contentDescription = "金句卡预览图",
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .align(Alignment.CenterHorizontally)
+                        modifier = modifier
                             .heightIn(max = 320.dp)
                             .aspectRatio(ratio)
                             .clip(RoundedCornerShape(BiliScriptRadius.md))
@@ -89,19 +93,21 @@ internal fun QuoteCardPreviewDialog(
                             .testTag("quote_card_preview_image")
                     )
                 }
-
-                if (!error.isNullOrBlank()) {
-                    Text(
-                        text = error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.danger
-                    )
-                }
-
+            }
+            val controls: @Composable (Modifier) -> Unit = { modifier ->
+                // 鸿蒙横屏弹窗可能按无限高度测量正文，滚动视口最多容纳两行操作。
                 Column(
-                    modifier = Modifier.fillMaxWidth().biliVerticalScroll(),
+                    modifier = modifier.heightIn(max = actionHeight).biliVerticalScroll(),
                     verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
                 ) {
+                    if (!error.isNullOrBlank()) {
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.danger
+                        )
+                    }
+
                     BiliPrimaryButton(
                         text = "系统分享",
                         enabled = preview != null,
@@ -141,6 +147,25 @@ internal fun QuoteCardPreviewDialog(
                                 .testTag("quote_card_save_as_button")
                         )
                     }
+                }
+            }
+            if (horizontal) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.group),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    card(Modifier.weight(1f, fill = false).heightIn(max = actionHeight))
+                    controls(Modifier.weight(1f))
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
+                ) {
+                    card(Modifier.weight(1f, fill = false))
+                    controls(Modifier.fillMaxWidth())
                 }
             }
         },

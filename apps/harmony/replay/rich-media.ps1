@@ -1,19 +1,3 @@
-function Set-MediaOrientation([string]$orientation) {
-    Set-ReaderWindow "--ps orientation $orientation"
-    $file = "/data/local/tmp/biliscript-media-$run-$PID"
-    try {
-        $null = Wait-Ready "等待图表窗口 $orientation" 20 {
-            $surface = Read-ReaderNodes $file | Where-Object type -eq 'XComponent' | Select-Object -First 1
-            if ($surface.bounds -match '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$') {
-                $wide = ([int]$Matches[3] - [int]$Matches[1]) -gt ([int]$Matches[4] - [int]$Matches[2])
-                return $wide -eq ($orientation -eq 'landscape')
-            }
-        }
-    } finally {
-        $null = Invoke-DeviceShell "rm -f $file.json"
-    }
-}
-
 function Test-MediaZoom([string]$name, [string]$label) {
     Press-Reader "全屏查看$label"
     $null = Save-Reader "media-$name-full" @('100%', '关闭全屏预览')
@@ -57,17 +41,17 @@ function Invoke-RichMedia {
         $narrow = Save-Reader 'media-narrow' $flow
         $zoom = Test-MediaZoom 'mermaid' '流程图'
         Press-Reader '深色'
-        Set-MediaOrientation 'landscape'
+        Set-ReaderOrientation 'landscape'
         $width = Measure-ReaderWidth $instance 601
         $wide = Save-Reader 'media-wide' ($flow + '浅色')
         Set-ReaderWindow '--pi readerWidth 0'
-        Set-MediaOrientation 'portrait'
+        Set-ReaderOrientation 'portrait'
         Press-Reader '下一例'
         $svg = Save-Reader 'media-overview-svg' @('概览 2 · 导航 0', '矢量图')
         Press-Reader '对话'
         $answer = Save-Reader 'media-chat-svg' @('对话 2 · 导航 0', '原草稿', '矢量图')
         $vector = Test-MediaZoom 'svg' '矢量图'
-        Set-MediaOrientation 'landscape'
+        Set-ReaderOrientation 'landscape'
         $chatWide = Save-Reader 'media-chat-wide' @('对话 2 · 导航 0', '原草稿', '矢量图')
         # 横屏的对话列表跟随回答末尾，向下滑到公式和图表同时可见的位置。
         $file = "/data/local/tmp/biliscript-formula-$run-$PID"
@@ -82,7 +66,7 @@ function Invoke-RichMedia {
         } finally {
             $null = Invoke-DeviceShell "rm -f $file.json"
         }
-        Set-MediaOrientation 'portrait'
+        Set-ReaderOrientation 'portrait'
         Press-Reader '下一例'
         Press-Reader '概览'
         $null = Save-Reader 'media-overview-unclosed' @('概览 3 · 导航 0', '复制代码')
@@ -93,9 +77,9 @@ function Invoke-RichMedia {
         $partial = Test-MediaSource 'stream' 'Mermaid' '对话 3' 'Mermaid 生成中'
         Press-Reader '暖色'
         Press-Reader '浅色'
-        Set-MediaOrientation 'landscape'
+        Set-ReaderOrientation 'landscape'
         $stream = Save-Reader 'media-stream-wide' @('对话 3 · 导航 0 · 复制一致', '蓝色', '深色', '原草稿')
-        Set-MediaOrientation 'portrait'
+        Set-ReaderOrientation 'portrait'
         Press-Reader '下一例'
         $complete = Save-Reader 'media-finished' @('对话 4 · 导航 0', '完成', '全屏查看流程图', '原草稿')
         Press-Reader '下一例'
