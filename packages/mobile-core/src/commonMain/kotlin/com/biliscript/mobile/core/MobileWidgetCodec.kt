@@ -12,6 +12,7 @@ internal val MobileWidgetJson = Json {
     classDiscriminator = "kind"
     encodeDefaults = true
     explicitNulls = false
+    ignoreUnknownKeys = true
 }
 
 @Serializable

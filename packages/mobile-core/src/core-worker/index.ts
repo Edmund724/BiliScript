@@ -2,6 +2,7 @@ import "./wintercg";
 import { captionClose, captionMessage, openLiveCaption, sendCaptionAudio } from "./live-captions";
 import { prepareSpeech, previewSpeechDraft, speechSettings, synthesizeSpeech } from "./tts";
 import { buildAnkiExport, parseNativeWidgetBlock, type NativeWidgetKind } from "@biliscript/core/ai/native-widget-schema";
+import { evaluateUiExpression, type UiStateValues } from "@biliscript/core/ai/ui-primitives";
 import { renderSubtitleBatch, subtitleFileName } from "@biliscript/core/subtitle/export";
 import { decodeUtf8TextAttachment, TextAttachmentRejectError } from "@biliscript/core/shared/text-attachment-reader";
 import { abortGeneration, compactConversation, generate } from "./ai";
@@ -42,6 +43,9 @@ const biliscriptCore = {
   parseNativeWidgetBlock(kind: NativeWidgetKind, source: string) {
     const result = parseNativeWidgetBlock(kind, source);
     return result.ok ? { kind: result.kind, data: result.data } : { kind: "invalid", lines: result.lines };
+  },
+  evaluateUiExpression(expr: string, env: UiStateValues) {
+    return evaluateUiExpression(expr, env);
   },
   readTextAttachment(name: string, mime: string, base64: string, existingCount: number) {
     try {

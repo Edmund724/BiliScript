@@ -11,12 +11,22 @@ export function setWidgetFollowUpHandler(handler: WidgetFollowUp | undefined): v
   followUp = handler;
 }
 
+export function hasWidgetFollowUpHandler(): boolean {
+  return Boolean(followUp);
+}
+
 export function getWidgetParameters(block: Element): WidgetParameters {
   return parameters.get(block) ?? {};
 }
 
 function quoteData(value: unknown): string {
   return JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
+}
+
+export function quoteWidgetStateParameters(block: Element, state: WidgetParameters): boolean {
+  if (!followUp || !Object.keys(state).length) return false;
+  followUp(block, "交互工具当前参数\n" + quoteData(state), false);
+  return true;
 }
 
 export function setWidgetParameters(block: Element, state: WidgetParameters): void {

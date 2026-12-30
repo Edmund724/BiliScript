@@ -1,5 +1,6 @@
 import { state } from "../state/page-state.js";
 import { renderNativeDiagram, type NativeDiagramViewState } from "./native-diagram.js";
+import { renderNativeUiWidget, type NativeUiInteractionState } from "./native-ui.js";
 import {
   widgetHost,
   type VideoPlayerController,
@@ -74,7 +75,8 @@ type WidgetInteractionState =
   | { kind: "cards"; currentIndex: number; flippedByKey: Record<string, boolean> }
   | { kind: "clips"; widgetId: string }
   | ({ kind: "chart" } & NativeDiagramViewState)
-  | ({ kind: "flow" } & NativeDiagramViewState);
+  | ({ kind: "flow" } & NativeDiagramViewState)
+  | NativeUiInteractionState;
 
 const streamScopeTokens = new WeakMap<Element, object>();
 const streamPairRoots = new WeakMap<object, { stableEl: Element; tailEl: Element }>();
@@ -1333,6 +1335,20 @@ function renderParsedNativeWidget(
     renderQuizWidget(block, parsed.data);
   } else if (parsed.kind === "cards") {
     renderCardsWidget(block, parsed.data);
+  } else if (parsed.kind === "ui") {
+    const existing = readInteractionState(block, "ui");
+    const saved: NativeUiInteractionState = existing?.kind === "ui"
+      ? existing
+      : { kind: "ui", values: {}, byId: {} };
+    saveInteractionState(block, saved);
+    const stage = renderNativeUiWidget(block, parsed.data, saved, {
+      seek: seekAndPlayVideo,
+      applyTimestampRangeGuard,
+      getOutOfRangeLimit
+    });
+    disposeWidgetBlock(block);
+    block.querySelector(".biliscript-nw-stage")?.remove();
+    block.appendChild(stage);
   } else {
     const existing = readInteractionState(block, parsed.kind);
     const viewState = existing?.kind === parsed.kind
