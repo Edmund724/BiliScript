@@ -125,7 +125,7 @@ internal fun HarmonyReader(directory: String, bundle: String, segments: COpaqueP
                                         workerSource = { workerSource },
                                         chatReplay = mode == "chat"
                                     )
-                                    if (mode == "chat") seedHarmonyChatWindow(checkNotNull(controller?.chat))
+                                    if (mode == "chat") seedHarmonyChatWindow(checkNotNull(controller?.chat), checkNotNull(workerSource))
                                     if (account != null) {
                                         launch { account.restoreSync() }
                                     }
@@ -155,18 +155,22 @@ internal fun HarmonyReader(directory: String, bundle: String, segments: COpaqueP
     val account = biliAccount
     val screens = rememberSaveableStateHolder()
     HarmonyReaderTheme(store) {
-        when {
-            offline -> SampleContent(
-                store = store,
-                asrStore = recognitionStore,
-                workerSource = workerSource
-            ) { offline = false }
-            unavailable -> Column(Modifier.padding(BiliScriptTheme.pageGutter)) {
-                BiliStatusDot("书架打开失败，请检查设备存储后重启。", tone = BiliStatusTone.WARN)
-                BiliSecondaryButton("打开离线双语样本", { offline = true })
-            }
-            reader != null -> screens.SaveableStateProvider("library") {
-                ReadingHome(reader, store, recognitionStore, account, workerSource, mode, incomingShare) { offline = true }
+        HarmonyRichMedia(workerSource) {
+            HarmonySpeechHost(store, workerSource) {
+                when {
+                    offline -> SampleContent(
+                        store = store,
+                        asrStore = recognitionStore,
+                        workerSource = workerSource
+                    ) { offline = false }
+                    unavailable -> Column(Modifier.padding(BiliScriptTheme.pageGutter)) {
+                        BiliStatusDot("书架打开失败，请检查设备存储后重启。", tone = BiliStatusTone.WARN)
+                        BiliSecondaryButton("打开离线双语样本", { offline = true })
+                    }
+                    reader != null -> screens.SaveableStateProvider("library") {
+                        ReadingHome(reader, store, recognitionStore, account, workerSource, mode, incomingShare) { offline = true }
+                    }
+                }
             }
         }
     }
@@ -701,8 +705,16 @@ private fun ReaderContent(
         },
         selectionActions = {
             val indices = selection.indices
+            val speech = LocalHarmonySpeech.current
             Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
+                    if (speech != null) {
+                        val text = buildSubtitleQuoteDraft(key, indices, analysisUi.cues) { it.endTime() }?.text.orEmpty()
+                        DisposableEffect(speech, text) {
+                            onDispose { if (speech.active == "quote") speech.stop() }
+                        }
+                        SpeechButton(speech.active, "quote", "朗读", speech::toggle) { text }
+                    }
                     BiliSecondaryButton(if (marks.containsAll(indices)) "取消高亮" else "高亮", {
                         onMark(indices)
                         selection.clear()

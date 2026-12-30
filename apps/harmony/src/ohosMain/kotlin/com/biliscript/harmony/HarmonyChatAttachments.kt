@@ -12,12 +12,27 @@ import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.jetbrains.skia.Image
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.Surface
+import org.jetbrains.skia.impl.use
 import platform.posix.*
 
 internal class AttachmentError(message: String) : Exception(message)
 
-internal val harmonyImageDecoder: ChatImageDecoder = { url, _ ->
-    runCatching { Image.makeFromEncoded(Base64.decode(url.substringAfter(','))).toComposeImageBitmap() }.getOrNull()
+internal val harmonyImageDecoder: ChatImageDecoder = { url, maxEdge ->
+    runCatching {
+        val image = Image.makeFromEncoded(Base64.decode(url.substringAfter(',')))
+        val edge = maxOf(image.width, image.height)
+        if (edge <= maxEdge) return@runCatching image.toComposeImageBitmap()
+        image.use {
+            val width = (image.width * maxEdge / edge).coerceAtLeast(1)
+            val height = (image.height * maxEdge / edge).coerceAtLeast(1)
+            Surface.makeRasterN32Premul(width, height).use { surface ->
+                surface.canvas.drawImageRect(image, Rect.makeWH(width.toFloat(), height.toFloat()))
+                surface.makeImageSnapshot().toComposeImageBitmap()
+            }
+        }
+    }.getOrNull()
 }
 
 internal suspend fun harmonyAttachmentLimits(worker: String): TextAttachmentLimits =
@@ -35,7 +50,7 @@ internal suspend fun readHarmonyAttachment(
     if (photo) {
         if (draft.images.size >= CHAT_IMAGE_MAX_COUNT || bytes.size > CHAT_IMAGE_MAX_BYTES ||
             draft.images.sumOf { it.sizeBytes } + bytes.size > CHAT_IMAGE_MAX_TOTAL_BYTES
-        ) throw AttachmentError("最多添加 4 张图片，每张不超过 1 MB。")
+        ) throw AttachmentError("最多添加 $CHAT_IMAGE_MAX_COUNT 张图片，每张不超过 ${formatAttachmentByteSize(CHAT_IMAGE_MAX_BYTES.toLong())}。")
         val image = ChatImageAttachment(
             id, name, "image/jpeg", "data:image/jpeg;base64,${Base64.encode(bytes)}", bytes.size.toLong()
         )

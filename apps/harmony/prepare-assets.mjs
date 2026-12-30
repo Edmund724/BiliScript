@@ -12,6 +12,7 @@ for (const name of ["sample-15.webp", "sample-20.webp"]) {
 
 const anchors = new Set([
   "ai.addProvider", "ai.costGuard", "asr.addProvider", "asr.defaultProvider", "asr.language",
+  "tts.platform", "tts.voice", "tts.rate", "tts.volume", "tts.preview", "tts.addProvider",
   "appearance.theme", "appearance.palette", "appearance.fontSizeScale", "appearance.readingFont",
   "overview.videoOpenMode", "subtitle.exportFormat", "subtitle.exportIncludeDate", "subtitle.includeTimestamp",
   "backup.share", "backup.saveLocal", "transfer.receive"

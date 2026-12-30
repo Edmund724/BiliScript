@@ -32,6 +32,9 @@ function Test-ChatWindow($endpoint) {
     $window = Start-Sample '--ps reader chat'
     Press-Reader '对话'
     $ready = Save-Reader 'chat-window-ready' @('窗口提问', '发送提问')
+    . "$PSScriptRoot\attachment-ui.ps1"
+    $attachments = Test-AttachmentCancellation
+    $preview = Test-AttachmentPreview
     Press-Reader '发送提问'
     $first = Save-ChatStream 'chat-window-first'
     Press-Reader '伴读'
@@ -81,7 +84,8 @@ function Test-ChatWindow($endpoint) {
     Press-Reader $retry
     $retried = Save-Reader 'chat-window-retry' @('窗口完成', '窗口草稿', '发送提问')
     return @{
-        instance = $window; ready = $ready; first = $first; home = $homePage; resumed = $resumed
+        instance = $window; ready = $ready; attachments = $attachments; first = $first; home = $homePage; resumed = $resumed
+        preview = $preview
         widths = @($wide, $narrow); expanded = $expanded; compact = $compact
         foreground = $foreground; stopped = $stopped; retried = $retried
     }

@@ -42,7 +42,9 @@ private fun mediaCases() = listOf(
     MediaCase("mermaid", "flowchart LR\n" + "a".repeat(12001)),
     MediaCase("biliscript-clips", """{"clips":[{"title":"回看片段","from":9,"to":15}]}"""),
     MediaCase("biliscript-quiz", """[{"question":"二加三","options":["四","五"],"answer":1}]"""),
-    MediaCase("biliscript-cards", """{"cards":[{"front":"等比数列","back":"公比恒定"}]}""")
+    MediaCase("biliscript-cards", """{"cards":[{"front":"等比数列","back":"公比恒定"}]}"""),
+    MediaCase("mermaid", "unsupportedDiagram\n  A ---> B"),
+    MediaCase("svg", "<svg><rect></svg>")
 )
 
 @Composable
@@ -57,7 +59,7 @@ internal fun RichMediaReplay() {
     var dark by remember { mutableStateOf(false) }
     var editorial by remember { mutableStateOf(false) }
     var chat by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(0.0) }
+    var selected by remember(scene, chat) { mutableStateOf(0.0) }
     val scope = rememberCoroutineScope()
     val thread = remember {
         HarmonyChatThread(HarmonyThreadId(sampleClip, "zh"), scope, emptyList()).also {
@@ -117,6 +119,7 @@ internal fun RichMediaReplay() {
                             if (checked) " · 复制一致" else "",
                         color = colors.textPrimary
                     )
+                    if (!chat && selected > 0) Text("概览定位 ${selected.toInt()} 秒", color = colors.textPrimary)
                     if (chat) {
                         MobileChat(
                             turns = state.displaying(frame), busy = state.requestId != null,
@@ -127,16 +130,18 @@ internal fun RichMediaReplay() {
                         )
                     } else {
                         val overview = remember(text) {
-                            HarmonyOverview(buildJsonObject {
+                            HarmonyOverviewPresentation(HarmonyOverview(buildJsonObject {
                                 put("summary", text)
                                 put("chapters", JsonArray(emptyList()))
-                            })
+                            }))
                         }
-                        OverviewPanel(
-                            overview = overview, activeOverviewTask = null, errorMessage = null,
-                            onGenerateOverview = {}, onCancelTask = {}, onJumpToBilibili = { selected = it },
-                            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(BiliScriptTheme.pageGutter)
-                        )
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(BiliScriptTheme.pageGutter)) {
+                            overview.Intro(60.0) { selected = it }
+                            OverviewPanel(
+                                overview = overview, activeOverviewTask = null, errorMessage = null,
+                                onGenerateOverview = {}, onCancelTask = {}, onJumpToBilibili = { selected = it }
+                            )
+                        }
                     }
                 }
             }

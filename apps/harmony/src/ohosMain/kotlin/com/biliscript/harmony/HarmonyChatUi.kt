@@ -116,6 +116,10 @@ private fun ChatPanel(
     video: VideoChatContext?
 ) {
     val state by thread.state.collectAsState()
+    val speech = LocalHarmonySpeech.current
+    DisposableEffect(thread, speech) {
+        onDispose { if (speech?.active != "quote") speech?.stop() }
+    }
     val frame by thread.stream.state.collectAsState()
     val draft by thread.draft.collectAsState()
     val scope = rememberCoroutineScope()
@@ -172,6 +176,8 @@ private fun ChatPanel(
         onStop = { chat.stop(thread) },
         onRetry = { chat.retry(thread, page, it) },
         imageDecoder = harmonyImageDecoder,
+        activeSpeechId = speech?.active,
+        onRead = speech?.let { it::toggle },
         attachmentActions = ChatAttachmentActions(
             images = draft.images, attachments = draft.attachments,
             onImagesChange = { images -> thread.draft.update { it.copy(images = images) } },

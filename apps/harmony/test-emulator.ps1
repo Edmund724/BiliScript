@@ -704,6 +704,9 @@ function Invoke-Acceptance {
         $chat = Invoke-Check '对话' { Invoke-Chat }
         $analysis = Invoke-Check '概览' { Invoke-ReaderScenario 'Analysis' @('verify') 19281 }
         $preferences = Invoke-Check '设置' { Invoke-ReaderScenario 'Settings' @('seed', 'verify') }
+        $speech = Invoke-Check '朗读' { Invoke-ReaderScenario 'Speech' @('seed', 'verify') 19285 }
+        . "$PSScriptRoot\replay\rich-media.ps1"
+        $media = Invoke-Check '富媒体' { Invoke-RichMedia }
         $share = Invoke-Check '分享' { Invoke-Share }
         $auth = Invoke-Check '账号' { Invoke-Auth }
         $asr = Invoke-Check '语音配置' { Invoke-Asr }
@@ -750,6 +753,8 @@ function Invoke-Acceptance {
         asr = $asr
         analysis = $analysis
         settings = $preferences
+        speech = $speech
+        media = $media
         chat = $chat
         transcription = $transcription
         failures = $failures

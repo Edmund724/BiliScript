@@ -32,10 +32,10 @@ internal fun seedHarmonyChatModel(store: HarmonyModelStore) {
     store.setCostGuard(true)
 }
 
-internal suspend fun CoroutineScope.seedHarmonyChatWindow(chat: HarmonyChat) {
+internal suspend fun CoroutineScope.seedHarmonyChatWindow(chat: HarmonyChat, worker: String) {
     chat.newGeneral().join()
     val thread = checkNotNull(chat.general.value)
-    thread.draft.value = ChatComposerDraft("窗口提问")
+    thread.draft.value = attachmentSample(worker, "窗口提问")
     launch {
         thread.stream.state.first { it?.partialText == "窗口首块" }
         thread.draft.value = ChatComposerDraft("窗口草稿")
@@ -156,18 +156,23 @@ private suspend fun seedChat(chat: HarmonyChat, archive: ArkVideoArchive, store:
     return "ok seed first=$first retry=$second stopped=1 completed=4 video_messages=4 general_messages=2 article_messages=2"
 }
 
-private suspend fun verifyAttachments(
-    worker: String, chat: HarmonyChat, archive: ArkVideoArchive, page: ReaderPage
-) {
+private suspend fun attachmentSample(worker: String, question: String): ChatComposerDraft {
     val jpeg = Surface.makeRasterN32Premul(8, 8).use { surface ->
         surface.canvas.clear(0xff73a4d8.toInt())
         surface.makeImageSnapshot().use { image ->
             checkNotNull(image.encodeToData(EncodedImageFormat.JPEG, 85)).use { it.bytes }
         }
     }
-    val draft = readHarmonyAttachment(worker, ChatComposerDraft("attachment-general"), true, "图片.jpg", jpeg)
-    val mixed = readHarmonyAttachment(worker, draft, false, "说明.txt", "附件回放文本".encodeToByteArray())
+    val draft = readHarmonyAttachment(worker, ChatComposerDraft(question), true, "图片.jpg", jpeg)
+    return readHarmonyAttachment(worker, draft, false, "说明.txt", "附件回放文本".encodeToByteArray())
+}
+
+private suspend fun verifyAttachments(
+    worker: String, chat: HarmonyChat, archive: ArkVideoArchive, page: ReaderPage
+) {
+    val mixed = attachmentSample(worker, " attachment-general ")
     check(harmonyImageDecoder(mixed.images.single().dataUrl, 256)?.width == 8)
+    check(harmonyImageDecoder(mixed.images.single().dataUrl, 4)?.width == 4)
     check(mixed.attachments.single().text == "附件回放文本")
     chat.newGeneral().join()
     val ordinary = checkNotNull(chat.general.value)
@@ -190,7 +195,7 @@ private suspend fun verifyAttachments(
     chat.retry(ordinary, null, 0).join()
     ordinary.session.awaitReply()
     val restored = archive.chatTurns(ordinary.id).single()
-    check(restored.answer == "附件重试完成" && !ordinary.draft.value.hasPayload)
+    check(ordinary.state.value.error == null && restored.answer == "附件重试完成" && !ordinary.draft.value.hasPayload)
     check(restored.images == mixed.images && restored.attachments == mixed.attachments)
     video.draft.value = mixed.copy(text = "attachment-video")
     chat.submit(video, page, 0, video.draft.value).join()

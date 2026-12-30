@@ -192,7 +192,11 @@ internal class HarmonyChat(
             val original = thread.state.value.turns.getOrNull(index) ?: return@launch
             val text = replacement?.trim() ?: original.question
             if (text.isEmpty()) return@launch
-            val draft = ChatComposerDraft(text, original.quote, original.images, original.attachments)
+            val submitted = ChatComposerDraft(text, original.quote, original.images, original.attachments)
+            // 附件单独提交时问题由 chatQuestion 补全，重试成功后仍需清掉未编辑的原草稿。
+            val draft = thread.draft.value.takeIf {
+                replacement == null && it.copy(text = chatQuestion(it.text, it.quote, page != null)) == submitted
+            } ?: submitted
             start(thread, page, 0, draft, false, index)
         }
 

@@ -110,6 +110,24 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 - `--ps analysis verify` 通过 [19281 回环端点](replay/analysis-server.mjs)验证费用确认、翻译缓存、停止和重试、章节定位、切轨及字幕修订。回放核对评论开关对模型输入的影响，检查评论请求不带模型或账号凭据，拦截无字幕、离线与分享打开期间的自动外发请求。
 - `--ps chat seed` 和 `--ps chat verify` 通过 [19282 回环端点](replay/chat-server.mjs)核对请求标识、完成次数、删除和重启恢复。视频追问按标题筛选第二集，核对匿名请求、原句、时间链接和不可信内容标记。`--ps reader chat` 在独立书架预填问题和草稿，[窗口回放](replay/chat-ui.ps1)从首块开始检查切页、旋转、599 与 601 vp 窗口、前后台、停止和重试。
 
+### 图表和互动卡片
+
+概览和对话使用共享 Compose 的 LaTeX、Mermaid 和白名单 SVG 渲染器。点图表进入全屏，双击缩放。概览摘要和对话中的 Clips、Quiz、Cards 使用独立的本地 JSVM 解析，和正在生成回答的会话分开。
+
+`--ps reader media` 使用固定的概览和对话样本。[图表回放](replay/rich-media.ps1)核对窗口与主题切换、全屏、源码复制、流式续写和卡片操作。脚本将外链样本的 19287 端口转发到临时监听器，连接和导航分别计数。
+
+### 图片与文本附件
+
+在视频或普通对话中打开「对话工具」，每次选择一张图片或一个文本文件。图片由系统解码、缩放并编码为 JPEG，文本通过共享 worker 校验。发送前可以预览或移除。图片会随问题交给所选模型，服务可能收到请求后才拒绝图片。失败后可修改草稿或重试原消息。
+
+`--ps chat verify` 用合成 JPEG 和固定文本核对超限、解码失败、会话隔离、服务拒绝、重试和历史恢复。[系统选择器回放](replay/attachment-ui.ps1)从普通对话进入图片和文件选择器，检查取消后草稿和请求次数。文件内容回放与系统选择器交互分别记录。
+
+### 朗读
+
+在「外观」中选择系统音色或添加 OpenAI 兼容的语音合成接口，调整语速和音量。选中字幕后可朗读选段，概览支持朗读全文或单章，对话支持朗读回答。系统朗读使用本地引擎，音色和暂停能力取决于系统版本与已安装资源。云端朗读和试听在确认后才发送文字，凭据由宿主按服务地址读取。合成端已处理语速时播放器保持 1 倍。
+
+`--ps speech seed` 和 `--ps speech verify` 用独立配置库和 [19285 回环端点](replay/speech-server.mjs)检查设置恢复、拒绝上传、合成参数和播放控制。端点忽略合成语速，固定返回 5 秒 WAV。回放分别检查合成端标记已控速和未控速时的播放器回调。兼容服务忽略参数时，客户端不能据此推断音频的实际语速。
+
 ### 系统分享、字幕导出与金句卡
 
 `module.json5` 声明 `ohos.want.action.sendData`，[HostBridge](arkui/entry/src/main/ets/entryability/HostBridge.ets) 接入 `ShareKit`、`pasteboard` 与 `DocumentViewPicker`。 [HarmonyShareLink](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyShareLink.kt) 提取 B 站链接并保留分 P 参数，拒绝伪造域名与非法分 P；按打开方式进入应用内阅读（零上传）、复制或系统分享，有字幕时无需配置聊天模型。字幕导出始终使用当前轨道完整字幕，支持 SRT、VTT、TXT、文件名日期开关、纯文本时间戳开关及 Skia 渲染的 PNG 金句卡，系统分享/保存完成或取消后自动清理沙箱临时文件。

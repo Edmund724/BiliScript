@@ -21,8 +21,9 @@ private suspend fun checkSearchAndFont() {
         val entries = harmonySettingsSearch(recognition = true, worker = true)
         check(searchSettingsEntries(entries, "API Key").any { it.entry.item.id == "transfer.receive" })
         check(searchSettingsEntries(entries, "MiSans").any { it.entry.item.id == "appearance.readingFont" })
-        check(searchSettingsEntries(entries, "朗读").isEmpty())
+        check(searchSettingsEntries(entries, "朗读").any { it.entry.item.id == "tts.platform" })
         val limited = harmonySettingsSearch(recognition = false, worker = false)
+        check(limited.none { it.item.id.startsWith("tts.") })
         check(limited.none { it.item.id.startsWith("asr.") || it.item.id.startsWith("backup.") || it.item.id == "transfer.receive" })
         harmonyFontSource()
     }

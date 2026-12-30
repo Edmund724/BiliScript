@@ -21,7 +21,8 @@ internal fun harmonySettingsSearch(recognition: Boolean, worker: Boolean): List<
         when (SettingsSection.fromWireOrNull(it.meta.section)) {
             SettingsSection.SUBTITLE_RECOGNITION -> recognition
             SettingsSection.TRANSFER, SettingsSection.STORAGE -> worker
-            SettingsSection.APPEARANCE, SettingsSection.SUBTITLE, SettingsSection.AI_PROVIDERS, SettingsSection.OVERVIEW_CHAT -> true
+            SettingsSection.APPEARANCE -> worker || !it.item.id.startsWith("tts.")
+            SettingsSection.SUBTITLE, SettingsSection.AI_PROVIDERS, SettingsSection.OVERVIEW_CHAT -> true
             else -> false
         }
     }

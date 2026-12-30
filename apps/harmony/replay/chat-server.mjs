@@ -18,6 +18,8 @@ const plan = [
   ["article-retry", "图文重试完成", true],
   ["article-follow", "图文追问完成", true],
   ["reopen-request", "重开首块"],
+  // 400 后共享工具循环会去掉工具重发。两次均拒绝，下一轮才接受手动重试。
+  ["attachment-general", "reject-image"],
   ["attachment-general", "reject-image"],
   ["attachment-general", "附件重试完成", true],
   ["attachment-video", "视频附件完成", true],
@@ -83,7 +85,7 @@ const server = createServer(async (req, res) => {
     const images = messages.flatMap(message => Array.isArray(message.content)
       ? message.content.filter(part => part.type === "image_url") : []);
     const attachments = context.split("附件回放文本").length - 1;
-    Object.assign(event, { images: images.length, attachments });
+    Object.assign(event, { images: images.length, attachments, tools: tools?.length ?? 0 });
     const hasHistory = context.includes("视频完成");
     const article = question?.startsWith("article-");
     const articleCount = context.split("图文样本正文与最新评论勘误").length - 1;
@@ -98,6 +100,8 @@ const server = createServer(async (req, res) => {
       prompt.includes(question) && !prompt.includes("草稿") && hasVideo === expectedVideo &&
       hasHistory === (question === "follow-request" || question === "reopen-request") &&
       articleCount === (article ? 1 : 0) &&
+      (question !== "attachment-general" ||
+        (plan[index - 1][1] === "reject-image" && answer === "reject-image" ? !tools?.length : tools?.length > 0)) &&
       images.length === (mixed ? 1 : 0) && attachments === (mixed ? 1 : 0) &&
       (!mixed || images[0].image_url?.url?.startsWith("data:image/jpeg;base64,/9j/")) &&
       context.includes("短链引用正文") === (question === "article-follow") &&

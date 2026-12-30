@@ -37,7 +37,7 @@ struct Index {
     .height('100%')
     .onSizeChange((_: SizeOptions, size: SizeOptions) => {
       const mode = AppStorage.get<string>('readerMode')
-      if (mode === 'fixture' || mode === 'chat') {
+      if (mode === 'fixture' || mode === 'chat' || mode === 'media') {
         hilog.info(0, 'BiliScript', 'Reader vp=%{public}s x %{public}s', String(size.width), String(size.height))
       }
     })

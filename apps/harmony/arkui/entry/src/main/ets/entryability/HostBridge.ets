@@ -6,9 +6,13 @@ import { hilog } from '@kit.PerformanceAnalysisKit'
 import { systemShare } from '@kit.ShareKit'
 import { scanBarcode, scanCore } from '@kit.ScanKit'
 import { createReceiver, openCredentialEnvelope } from './CredentialEnvelope'
+import { pickAttachment } from './AttachmentPicker'
+import { speechAction } from './SpeechPlayer'
 
 interface HostActionRequest {
   action: string
+  maxBytes?: number
+  maxEdge?: number
   code?: string
   text?: string
   title?: string
@@ -18,7 +22,7 @@ interface HostActionRequest {
   url?: string
 }
 
-interface HostActionResponse {
+export interface HostActionResponse {
   ok: boolean
   content?: string
   cancelled?: boolean
@@ -171,6 +175,13 @@ export async function handleHostAction(
     const request = JSON.parse(rawJson) as HostActionRequest
     let response: HostActionResponse
     switch (request.action) {
+      case 'pickImage':
+      case 'pickText':
+        response = await pickAttachment(context, request.action === 'pickImage', Number(request.maxBytes), Number(request.maxEdge))
+        break
+      case 'speech':
+        response = await speechAction(context, rawJson)
+        break
       case 'createReceiver':
         response = { ok: true, content: await createReceiver() }
         break

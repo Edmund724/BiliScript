@@ -4,6 +4,7 @@ import { BusinessError, deviceInfo } from '@kit.BasicServicesKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
 import nativeApi from 'libentry.so'
 import { extractIncomingShareText, handleHostAction } from './HostBridge'
+import { stopSpeech } from './SpeechPlayer'
 
 export default class EntryAbility extends UIAbility {
   private rounds: number = 0
@@ -72,7 +73,7 @@ export default class EntryAbility extends UIAbility {
     if (typeof asr === 'string' && (asr === 'seed' || asr === 'verify')) {
       this.asrReplay = asr
     }
-    for (const name of ['Analysis', 'Chat', 'Settings', 'Transcription']) {
+    for (const name of ['Analysis', 'Chat', 'Settings', 'Transcription', 'Speech']) {
       const phase = want.parameters?.[name.toLowerCase()]
       if (typeof phase === 'string' && (phase === 'verify' || (name !== 'Analysis' && phase === 'seed'))) {
         this.readerScenario = name
@@ -93,11 +94,16 @@ export default class EntryAbility extends UIAbility {
     const replay = this.rounds > 0 || this.network !== '' || this.archive !== '' || this.readerScenario !== '' ||
       this.modelReplay !== '' || this.shareReplay || this.authReplay !== '' || this.asrReplay !== ''
     const reader = want.parameters?.['reader']
-    const page = reader === 'fixture' || reader === 'restore' || reader === 'chat' || reader === 'share' ? reader : 'home'
+    const page = reader === 'fixture' || reader === 'restore' || reader === 'chat' ||
+      reader === 'media' || reader === 'share' ? reader : 'home'
     AppStorage.setOrCreate('readerMode', mode || (replay ? 'sample' : page))
     if (!replay && (page === 'home' || page === 'share')) {
       this.pendingShareWant = want
     }
+  }
+
+  onDestroy(): void {
+    stopSpeech()
   }
 
   onBackground(): void {
@@ -109,7 +115,7 @@ export default class EntryAbility extends UIAbility {
   async onNewWant(want: Want): Promise<void> {
     this.ensureHostBridge()
     const mode = AppStorage.get<string>('readerMode')
-    if (mode === 'fixture' || mode === 'chat') {
+    if (mode === 'fixture' || mode === 'chat' || mode === 'media') {
       const requested = want.parameters?.['readerWidth']
       if (requested === 0) {
         AppStorage.setOrCreate('readerWidth', 0)

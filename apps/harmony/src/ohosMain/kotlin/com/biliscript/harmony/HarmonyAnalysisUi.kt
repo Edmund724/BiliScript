@@ -10,7 +10,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.chat.ChatQuickPromptsColumn
+import com.biliscript.mobile.chat.stripMarkdownToPlainText
+import com.biliscript.mobile.markdown.MarkdownBlock
+import com.biliscript.mobile.markdown.MarkdownView
+import com.biliscript.mobile.markdown.parseMarkdownBlocks
 import com.biliscript.mobile.reader.*
+import com.biliscript.mobile.richmedia.fenceLangToRichMediaKind
 import com.biliscript.mobile.theme.*
 
 internal class HarmonyAnalysisUi(
@@ -105,6 +110,26 @@ internal fun rememberHarmonyAnalysis(
     )
 }
 
+// OverviewPanel 不解析互动块，也不为未闭合的图表提供复制入口。这两类摘要用共享 MarkdownView 保留正文顺序。
+internal class HarmonyOverviewPresentation(private val source: HarmonyOverview) : OverviewContent by source {
+    private val useMarkdown = "```" in source.summary && parseMarkdownBlocks(source.summary).any {
+        it is MarkdownBlock.NativeWidget ||
+            it is MarkdownBlock.CodeBlock && !it.closed && fenceLangToRichMediaKind(it.language) != null
+    }
+    override val summary = if (useMarkdown) "" else source.summary
+
+    @Composable
+    fun Intro(duration: Double, onJump: (Double) -> Unit) {
+        if (useMarkdown) MarkdownView(
+            source.summary, onJumpToTime = onJump, diagramSeekLimit = duration.takeIf { it > 0 }
+        )
+    }
+
+    fun speechText(id: String, text: String): String =
+        if (useMarkdown && id == "overview") (stripMarkdownToPlainText(source.summary) + "\n" + text).trim()
+        else text
+}
+
 @Composable
 private fun AnalysisDialog(
     analysis: HarmonyAnalysis,
@@ -121,6 +146,8 @@ private fun AnalysisDialog(
         onJump(page.track.analysisJump(chapter))
     }
     val task by analysis.stream.state.collectAsState()
+    val speech = LocalHarmonySpeech.current
+    val overview = remember(state.overview) { state.overview?.let(::HarmonyOverviewPresentation) }
     val configured = modelSnapshot.selected != null
     val generating = state.running == AnalysisTask.OVERVIEW
     val officialSummary = page.loadOfficialSummary?.takeIf { state.overview == null && !generating }?.let {
@@ -145,8 +172,13 @@ private fun AnalysisDialog(
                     )
                 }
                 if (!allowed) Text("字幕准备完成后可生成概览。", color = colors.textSecondary)
+                overview?.Intro(page.clip.duration) { jump(OverviewChapter("", it)) }
                 OverviewPanel(
-                    overview = state.overview,
+                    overview = overview,
+                    activeSpeechId = speech?.active,
+                    onRead = speech?.let { player ->
+                        { id, text -> player.toggle(id, overview?.speechText(id, text) ?: text) }
+                    },
                     sourceChapters = page.sourceChapters,
                     officialSummary = officialSummary,
                     summaryIncludeComments = modelSnapshot.includeComments,

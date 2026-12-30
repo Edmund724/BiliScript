@@ -21,6 +21,7 @@ fun replayReader(
             "Analysis" -> replayAnalysis(worker, directory, bundle)
             "Chat" -> replayHarmonyChat(worker, directory, bundle, phase)
             "Settings" -> replayHarmonySettings(directory, bundle, worker, phase)
+            "Speech" -> replayHarmonySpeech(worker, directory, bundle, phase)
             "Transcription" -> replayTranscription(segments, worker, directory, bundle, phase)
             else -> error("未知阅读器回放")
         }

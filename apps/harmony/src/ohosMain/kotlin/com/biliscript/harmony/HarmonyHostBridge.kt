@@ -75,7 +75,7 @@ internal object HarmonyHostBridge {
         deferred.complete(parsed)
     }
 
-    private suspend fun invokeHost(payload: JsonObject): HarmonyHostResult = withContext(Dispatchers.Main.immediate) {
+    suspend fun invokeHost(payload: JsonObject): HarmonyHostResult = withContext(Dispatchers.Main.immediate) {
         val call = dispatcher ?: return@withContext HarmonyHostResult(ok = false, error = "宿主能力尚未初始化")
         val id = ++requestSerial
         val deferred = CompletableDeferred<HarmonyHostResult>()

@@ -5,12 +5,7 @@ import { image } from '@kit.ImageKit'
 import { util } from '@kit.ArkTS'
 import { hilog } from '@kit.PerformanceAnalysisKit'
 
-interface PickResult {
-  ok: boolean
-  cancelled?: boolean
-  error?: string
-  content?: string
-}
+import type { HostActionResponse } from './HostBridge'
 
 async function selectUri(context: common.UIAbilityContext, photo: boolean): Promise<string | undefined> {
   if (photo) {
@@ -67,7 +62,7 @@ async function readSelection(uri: string, photo: boolean, maxBytes: number, maxE
 }
 
 export async function pickAttachment(context: common.UIAbilityContext, photo: boolean, maxBytes: number,
-  maxEdge: number): Promise<PickResult> {
+  maxEdge: number): Promise<HostActionResponse> {
   if (!(maxBytes > 0 && maxEdge > 0)) return { ok: false, error: '无法读取附件限制，请重新打开对话。' }
   const uri = await selectUri(context, photo)
   if (!uri) {

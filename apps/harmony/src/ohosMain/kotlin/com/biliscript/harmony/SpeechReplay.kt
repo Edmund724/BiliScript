@@ -48,7 +48,7 @@ private suspend fun seedSpeech(service: HarmonySpeechService) {
     })
 }
 
-private suspend fun verifySpeech(service: HarmonySpeechService) {
+private suspend fun verifySpeech(service: HarmonySpeechService): String {
     val settings = service.configure()
     val row = settings.providers.single()
     check(row.id == settings.activeId && row.hasKey && row.normalizeNumbers)
@@ -65,9 +65,16 @@ private suspend fun verifySpeech(service: HarmonySpeechService) {
     check(completed)
     val cleared = service.configure(buildJsonObject { put("remove", row.id) })
     check(cleared.activeId.isBlank() && cleared.providers.isEmpty())
+    val response = speechHost("voices", "")
+    check(response.ok)
+    val voices = Json.parseToJsonElement(checkNotNull(response.content)).jsonArray
+    var played = false
     service.speak("系统语音", null, "", { error("系统朗读不应访问云端平台") }) {
         check(it.text == "系统语音" && it.audio == null)
+        played = withTimeoutOrNull(15000) { it.play(Uuid.random().toString()).ok } == true
     }
+    check(voices.isEmpty() || played)
+    return "voices=${voices.size} system=$played"
 }
 
 internal suspend fun replayHarmonySpeech(worker: String, directory: String, bundle: String, phase: String): String =
@@ -82,8 +89,8 @@ internal suspend fun replayHarmonySpeech(worker: String, directory: String, bund
                 "ok seed rate=1.5 volume=0.4"
             }
             "verify" -> {
-                verifySpeech(service)
-                "ok verify restored=1 declined=1 backend=1 playback=1.5 pause=1 resume=1 stop=1"
+                val system = verifySpeech(service)
+                "ok verify restored=1 declined=1 backend=1 playback=1.5 pause=1 resume=1 stop=1 $system"
             }
             else -> error("speech phase")
         }

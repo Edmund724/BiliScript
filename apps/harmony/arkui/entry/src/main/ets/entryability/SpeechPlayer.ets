@@ -5,6 +5,8 @@ import { fileIo as fs } from '@kit.CoreFileKit'
 import { media } from '@kit.MediaKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
 
+import type { HostActionResponse } from './HostBridge'
+
 interface SpeechRequest {
   op: string
   id: string
@@ -14,13 +16,6 @@ interface SpeechRequest {
   speed: number
   speedApplied: boolean
   volume: number
-}
-
-interface SpeechResponse {
-  ok: boolean
-  content?: string
-  cancelled?: boolean
-  error?: string
 }
 
 interface Voice {
@@ -75,12 +70,12 @@ let active: SpeechSession | undefined
 
 class SpeechSession {
   readonly status: Playback
-  private resolve: (value: SpeechResponse) => void
+  private resolve: (value: HostActionResponse) => void
   private engine: textToSpeech.TextToSpeechEngine | undefined
   private player: media.AVPlayer | undefined
   private file: fs.File | undefined
 
-  constructor(id: string, resolve: (value: SpeechResponse) => void) {
+  constructor(id: string, resolve: (value: HostActionResponse) => void) {
     this.status = new Playback(id)
     this.resolve = resolve
   }
@@ -120,7 +115,7 @@ class SpeechSession {
     this.resolve({ ok: state === 'completed', cancelled: state === 'stopped', content, error })
   }
 
-  async control(op: string): Promise<SpeechResponse> {
+  async control(op: string): Promise<HostActionResponse> {
     if (op === 'stop') {
       await this.finish('stopped')
       return { ok: true, content: JSON.stringify(this.status) }
@@ -171,9 +166,11 @@ class SpeechSession {
       onStop: () => { void this.finish('stopped') },
       onError: () => { void this.finish('error', '系统朗读失败，请检查离线音色是否已安装。') }
     })
-    const extraParams: Record<string, Object> = {
-      speed: request.speed, volume: request.volume, languageContext: language, playType: 1
-    }
+    const extraParams: Record<string, Object> = {}
+    extraParams['speed'] = request.speed
+    extraParams['volume'] = request.volume
+    extraParams['languageContext'] = language
+    extraParams['playType'] = 1
     engine.speak(request.text, { requestId: request.id.replace(/-/g, ''), extraParams })
   }
 
@@ -242,12 +239,12 @@ export function stopSpeech(): void {
   if (active) void active.finish('stopped')
 }
 
-export async function speechAction(context: common.UIAbilityContext, raw: string): Promise<SpeechResponse> {
+export async function speechAction(context: common.UIAbilityContext, raw: string): Promise<HostActionResponse> {
   const request = JSON.parse(raw) as SpeechRequest
   if (request.op === 'voices') return { ok: true, content: JSON.stringify(await systemVoices()) }
   if (request.op === 'system' || request.op === 'play') {
     stopSpeech()
-    return new Promise<SpeechResponse>((resolve) => {
+    return new Promise<HostActionResponse>((resolve) => {
       const session = new SpeechSession(request.id, resolve)
       active = session
       const system = request.op === 'system'

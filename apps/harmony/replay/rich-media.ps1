@@ -52,7 +52,8 @@ function Invoke-RichMedia {
         if ($reply -notmatch 'OK') { throw "图表请求观测端口转发失败。$reply" }
         $route = $pair
         $instance = Start-Sample '--ps reader media'
-        $flow = @('概览 1 · 导航 0', '公式 a+b=c', '读入', '处理', '全屏查看流程图')
+        # 原生公式绘制在画布上，布局树只提供图表节点，公式以窄屏和宽屏截图对照。
+        $flow = @('概览 1 · 导航 0', '读入', '处理', '全屏查看流程图')
         $narrow = Save-Reader 'media-narrow' $flow
         $zoom = Test-MediaZoom 'mermaid' '流程图'
         Press-Reader '深色'
@@ -62,11 +63,20 @@ function Invoke-RichMedia {
         Set-ReaderWindow '--pi readerWidth 0'
         Set-MediaOrientation 'portrait'
         Press-Reader '下一例'
-        $svg = Save-Reader 'media-overview-svg' @('概览 2 · 导航 0', '公式 a+b=c', '矢量图')
+        $svg = Save-Reader 'media-overview-svg' @('概览 2 · 导航 0', '矢量图')
         Press-Reader '对话'
-        $answer = Save-Reader 'media-chat-svg' @('对话 2 · 导航 0', '原草稿', '公式 a+b=c', '矢量图')
+        $answer = Save-Reader 'media-chat-svg' @('对话 2 · 导航 0', '原草稿', '矢量图')
         $vector = Test-MediaZoom 'svg' '矢量图'
+        Set-MediaOrientation 'landscape'
+        $chatWide = Save-Reader 'media-chat-wide' @('对话 2 · 导航 0', '原草稿', '矢量图')
+        Set-MediaOrientation 'portrait'
         Press-Reader '下一例'
+        Press-Reader '概览'
+        $null = Save-Reader 'media-overview-unclosed' @('概览 3 · 导航 0', '复制代码')
+        Press-Reader '复制代码'
+        Press-Reader '核对'
+        $unclosed = Save-Reader 'media-overview-unclosed-copy' @('概览 3 · 导航 0 · 复制一致')
+        Press-Reader '对话'
         $partial = Test-MediaSource 'stream' 'Mermaid' '对话 3' 'Mermaid 生成中'
         Press-Reader '暖色'
         Press-Reader '浅色'
@@ -85,7 +95,14 @@ function Invoke-RichMedia {
         Press-Reader '下一例'
         Press-Reader '回看片段'
         $clips = Save-Reader 'media-clips' @('对话 7 · 导航 0', '已选 0:09')
+        Press-Reader '概览'
+        Press-Reader '回看片段'
+        $overviewClips = Save-Reader 'media-overview-clips' @('概览 7 · 导航 0', '概览定位 9 秒')
         Press-Reader '下一例'
+        Press-Reader '五'
+        Press-Reader '检查答案'
+        $overviewQuiz = Save-Reader 'media-overview-quiz' @('概览 8 · 导航 0', '回答正确')
+        Press-Reader '对话'
         Press-Reader '五'
         Press-Reader '检查答案'
         Press-Reader '深色'
@@ -93,6 +110,14 @@ function Invoke-RichMedia {
         Press-Reader '下一例'
         Press-Reader '翻看背面'
         $cards = Save-Reader 'media-cards' @('对话 9 · 导航 0', '公比恒定', '原草稿')
+        Press-Reader '概览'
+        Press-Reader '翻看背面'
+        $overviewCards = Save-Reader 'media-overview-cards' @('概览 9 · 导航 0', '公比恒定')
+        Press-Reader '下一例'
+        $unsupported = Test-MediaSource 'unsupported' 'Mermaid' '概览 10' 'Mermaid 无法渲染，已显示源码'
+        Press-Reader '对话'
+        Press-Reader '下一例'
+        $malformed = Test-MediaSource 'malformed' 'SVG' '对话 11' 'SVG 无法渲染，已显示源码'
         if ($listener.Pending()) { throw '图表尝试连接外链样本地址。' }
         if ((Invoke-DeviceShell "pidof $bundle") -ne $instance.appPid) { throw '图表回放中应用进程发生变化。' }
         $log = Invoke-DeviceShell "hilog -x -P $($instance.appPid) -T BiliScript -v epoch"
@@ -103,6 +128,8 @@ function Invoke-RichMedia {
             partial = $partial; stream = $stream; complete = $complete
             blocked = $blocked; fallback = $fallback; oversize = $oversize
             clips = $clips; quiz = $quiz; cards = $cards; externalConnections = 0
+            overviewClips = $overviewClips; overviewQuiz = $overviewQuiz; overviewCards = $overviewCards
+            chatWide = $chatWide; unclosed = $unclosed; unsupported = $unsupported; malformed = $malformed
         }
     } finally {
         $listener.Stop()
