@@ -1,6 +1,40 @@
 import { repairTruncatedJson } from "./json-repair.js";
 import { normalizeChartData, normalizeFlowData, type NativeChartData, type NativeFlowData } from "./diagram.js";
 export type { NativeChartData, NativeChartSeries, NativeFlowData, NativeFlowStep } from "./diagram.js";
+import { MAX_UI_RAW_BYTES, normalizeUiData, type NativeUiData } from "./ui-primitives.js";
+export type {
+  NativeUiData,
+  UiAlign,
+  UiBadgeNode,
+  UiChecklistItem,
+  UiChecklistNode,
+  UiEmphasis,
+  UiEvalResult,
+  UiEvalValue,
+  UiGap,
+  UiGridNode,
+  UiJustify,
+  UiMetricNode,
+  UiNode,
+  UiNumberFormat,
+  UiProgressNode,
+  UiQuoteSnapshot,
+  UiRowNode,
+  UiSectionNode,
+  UiSelectNode,
+  UiSelectOption,
+  UiSliderNode,
+  UiStackNode,
+  UiStateDecl,
+  UiStateValue,
+  UiStateValues,
+  UiTableCell,
+  UiTableNode,
+  UiTextNode,
+  UiTimestampNode,
+  UiToggleNode,
+  UiTone
+} from "./ui-primitives.js";
 import { escapeHtml } from "../shared/string-utils.js";
 import {
   formatPlayerClock,
@@ -15,7 +49,8 @@ const NATIVE_WIDGET_FENCE_MAP: Readonly<Record<string, NativeWidgetKind>> = Obje
   "biliscript-quiz": "quiz",
   "biliscript-cards": "cards",
   "biliscript-chart": "chart",
-  "biliscript-flow": "flow"
+  "biliscript-flow": "flow",
+  "biliscript-ui": "ui"
 });
 
 export function nativeWidgetKindForFence(language: string): NativeWidgetKind | undefined {
@@ -70,7 +105,8 @@ export type NativeWidgetParsedData =
   | { kind: "flow"; data: NativeFlowData; repaired: boolean }
   | { kind: "clips"; data: NativeClipsData; repaired: boolean }
   | { kind: "quiz"; data: NativeQuizData; repaired: boolean }
-  | { kind: "cards"; data: NativeCardsData; repaired: boolean };
+  | { kind: "cards"; data: NativeCardsData; repaired: boolean }
+  | { kind: "ui"; data: NativeUiData; repaired: boolean };
 
 export interface NativeWidgetFallbackResult {
   kind: NativeWidgetKind;
@@ -640,6 +676,29 @@ export function parseNativeWidgetBlock(
     }
     lines.push(kind === "chart" ? "图表数据不完整，请让助手用表格重列数据。" : "图解数据不完整，请让助手按步骤重述。");
     return { ok: false, kind, lines, rawText };
+  }
+  if (kind === "ui") {
+    if (rawText.length <= MAX_UI_RAW_BYTES) {
+      const parsed = parseTolerantNativeJson("ui", rawText, streaming);
+      if (parsed.ok) {
+        const data = normalizeUiData(parsed.value);
+        if (data) {
+          return { ok: true, kind: "ui", data, repaired: parsed.repaired };
+        }
+        return {
+          ok: false,
+          kind,
+          lines: extractReadableFallbackLines(rawText, parsed.value),
+          rawText
+        };
+      }
+    }
+    return {
+      ok: false,
+      kind,
+      lines: extractReadableFallbackLines(rawText),
+      rawText
+    };
   }
   const parsed = parseTolerantNativeJson(kind, rawText, kind === "quiz" || streaming);
   if (parsed.ok) {

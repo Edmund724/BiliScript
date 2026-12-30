@@ -4,6 +4,7 @@ import { resolveStaticEvidenceProvenance } from "@biliscript/core/shared/provena
 import { jumpReadingTarget } from "../reader/sync.js";
 import { getActiveVideoPlayerController } from "../reader/video-player-controller.js";
 import { hydrateWidget, setWidgetSeekHandler } from "./lazy-widget.js";
+import { hasWidgetFollowUpHandler, quoteWidgetStateParameters } from "./widget-actions.js";
 
 function getDiagramSeekLimit(): number | null {
   const { contextData, currentContextKey, liveContextKey } = chatSessionState;
@@ -29,6 +30,8 @@ export function installDesktopReaderWidgets(): void {
     canSeekDiagram,
     getDiagramSeekLimit,
     getController: getActiveVideoPlayerController,
-    seek: jumpReadingTarget
+    seek: jumpReadingTarget,
+    canQuoteWidgetState: hasWidgetFollowUpHandler,
+    quoteWidgetState: quoteWidgetStateParameters
   });
 }

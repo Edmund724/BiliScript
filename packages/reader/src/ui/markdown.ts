@@ -74,7 +74,8 @@ const NATIVE_WIDGET_STREAMING_LABELS: Readonly<Record<NativeWidgetKind, string>>
   quiz: "正在生成自测题卡",
   cards: "正在生成知识抽认卡",
   chart: "正在生成图表",
-  flow: "正在生成流程图"
+  flow: "正在生成流程图",
+  ui: "正在生成交互卡片"
 });
 
 interface CodeFence {

@@ -67,6 +67,8 @@ export interface WidgetHost {
   getDiagramSeekLimit?(): number | null;
   getController?(): VideoPlayerController | null;
   seek?(seconds: number): boolean | Promise<boolean>;
+  canQuoteWidgetState?(): boolean;
+  quoteWidgetState?(block: Element, state: Record<string, number | boolean | string>): void;
 }
 
 export let widgetHost: WidgetHost | undefined;

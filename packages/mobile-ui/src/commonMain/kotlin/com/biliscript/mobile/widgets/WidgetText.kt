@@ -7,7 +7,8 @@ internal enum class NativeWidgetKind(val wireName: String, val label: String) {
     QUIZ("quiz", "互动测验"),
     CARDS("cards", "知识闪卡"),
     CHART("chart", "交互图表"),
-    FLOW("flow", "流程图解");
+    FLOW("flow", "流程图解"),
+    UI("ui", "交互卡片");
 
     companion object {
         fun fromFenceLanguage(language: String): NativeWidgetKind? =

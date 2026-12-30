@@ -3,6 +3,7 @@ package com.biliscript.mobile.widgets
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 @Serializable
 @Immutable
@@ -116,6 +117,86 @@ internal data class NativeFlowData(
 )
 
 @Serializable
+@Immutable
+internal data class NativeUiStateDecl(
+    val type: String,
+    val value: JsonElement,
+    val min: Double? = null,
+    val max: Double? = null,
+    val step: Double? = null,
+    val options: List<String> = emptyList()
+)
+
+@Serializable
+@Immutable
+internal data class NativeUiTableCell(
+    val text: String? = null,
+    val expr: String? = null,
+    val tone: String? = null
+)
+
+@Serializable
+@Immutable
+internal data class NativeUiSelectOption(
+    val value: String,
+    val label: String
+)
+
+@Serializable
+@Immutable
+internal data class NativeUiChecklistItem(
+    val id: String,
+    val label: String,
+    val detail: String? = null
+)
+
+@Serializable
+@Immutable
+internal data class NativeUiNode(
+    val type: String,
+    val id: String? = null,
+    val bind: String? = null,
+    val title: String? = null,
+    val subtitle: String? = null,
+    val label: String? = null,
+    val content: String? = null,
+    val description: String? = null,
+    val expr: String? = null,
+    val value: JsonElement? = null,
+    val unit: String? = null,
+    val format: String? = null,
+    val decimals: Int? = null,
+    val delta: String? = null,
+    val deltaExpr: String? = null,
+    val tone: String? = null,
+    val emphasis: String? = null,
+    val gap: String? = null,
+    val align: String? = null,
+    val justify: String? = null,
+    val wrap: Boolean? = null,
+    val columns: JsonElement? = null,
+    val rows: List<List<NativeUiTableCell>> = emptyList(),
+    val max: Double? = null,
+    val maxExpr: String? = null,
+    val showPercent: Boolean? = null,
+    val seconds: Double? = null,
+    val min: Double? = null,
+    val step: Double? = null,
+    val options: List<NativeUiSelectOption> = emptyList(),
+    val items: List<NativeUiChecklistItem> = emptyList(),
+    val children: List<NativeUiNode> = emptyList()
+)
+
+@Serializable
+@Immutable
+internal data class NativeUiData(
+    val title: String? = null,
+    val subtitle: String? = null,
+    val state: Map<String, NativeUiStateDecl> = emptyMap(),
+    val body: List<NativeUiNode> = emptyList()
+)
+
+@Serializable
 internal sealed interface NativeWidgetResult {
     @Serializable
     @SerialName("clips")
@@ -136,6 +217,10 @@ internal sealed interface NativeWidgetResult {
     @Serializable
     @SerialName("flow")
     data class Flow(val data: NativeFlowData) : NativeWidgetResult
+
+    @Serializable
+    @SerialName("ui")
+    data class Ui(val data: NativeUiData) : NativeWidgetResult
 
     @Serializable
     @SerialName("invalid")

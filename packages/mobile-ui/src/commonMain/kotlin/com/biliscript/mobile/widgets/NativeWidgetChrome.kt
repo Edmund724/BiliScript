@@ -99,6 +99,7 @@ internal fun NativeWidgetCard(
             )
             is NativeWidgetResult.Chart -> ChartWidgetCard(result.data, diagramSeekLimit, onJumpToTime, host::formatChartValue)
             is NativeWidgetResult.Flow -> FlowWidgetCard(result.data, diagramSeekLimit, onJumpToTime)
+            is NativeWidgetResult.Ui -> UiWidgetCard(result.data, diagramSeekLimit, onJumpToTime)
         }
     }
 }
