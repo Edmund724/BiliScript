@@ -1,9 +1,10 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.experimental.ExperimentalNativeApi::class)
 
 package com.biliscript.harmony
 
 import kotlinx.cinterop.*
 import kotlin.math.*
+import kotlin.native.setFloatAt
 
 internal const val ASR_SAMPLE_RATE = 16_000
 private const val RADIUS = 32
@@ -33,39 +34,57 @@ internal class HarmonyAudioPcm(private val rate: Int, private val channels: Int)
     private var cursor = 0
     private var frames = 0L
     private var time = 0L
-    private val out = FloatArray(ASR_SAMPLE_RATE)
+    private var out = ByteArray(ASR_SAMPLE_RATE * Float.SIZE_BYTES)
     private var count = 0
+    private var peak = 0f
 
     suspend fun convert(input: CPointer<ShortVar>?, bytes: Int, emit: suspend (ByteArray, Double) -> Unit) {
         val limit = if (input == null) frames * ASR_SAMPLE_RATE else Long.MAX_VALUE
         if (bytes % (channels * 2) != 0) throw HarmonyAudioFailure("解码输出长度 $bytes 与声道数 $channels 不符。")
         var index = 0
-        while (time + (rate + 1) / 2 <= limit) {
+        while (true) {
+            index = fill(input, index, bytes / 2, limit)
+            if (count < ASR_SAMPLE_RATE) break
+            deliver(emit)
+        }
+        if (input == null && count > 0) deliver(emit)
+    }
+
+    private fun fill(input: CPointer<ShortVar>?, start: Int, end: Int, limit: Long): Int {
+        val samples = history
+        val output = out
+        var index = start
+        while (count < ASR_SAMPLE_RATE && time + (rate + 1) / 2 <= limit) {
             val last = time / ASR_SAMPLE_RATE + RADIUS
             while (frames <= last) {
                 var sum = 0
                 if (input != null) {
-                    if (index >= bytes / 2) return
+                    if (index >= end) return index
                     repeat(channels) { sum += input[index++] }
                 }
-                history[cursor] = sum.toFloat() / channels
+                samples[cursor] = sum.toFloat() / channels
                 cursor = (cursor + 1) and (TAPS - 1)
                 frames++
             }
             val kernel = kernels[(time % ASR_SAMPLE_RATE).toInt() / step]
+            val base = cursor
             var sample = 0f
-            for (i in kernel.indices) sample += kernel[i] * history[(cursor + i) and (TAPS - 1)]
-            out[count++] = (sample / 32768f).coerceIn(-1f, 1f)
+            for (i in kernel.indices) sample += kernel[i] * samples[(base + i) and (TAPS - 1)]
+            val normalized = (sample / 32768f).coerceIn(-1f, 1f)
+            output.setFloatAt(count++ * Float.SIZE_BYTES, normalized)
+            peak = maxOf(peak, abs(normalized))
             time += rate
-            if (count == out.size) deliver(emit)
         }
-        if (count > 0) deliver(emit)
+        return index
     }
 
     private suspend fun deliver(emit: suspend (ByteArray, Double) -> Unit) {
-        val bytes = out.usePinned { it.addressOf(0).reinterpret<ByteVar>().readBytes(count * 4) }
-        val peak = (0 until count).maxOf { abs(out[it]) }.toDouble()
+        // 消费端可能仍在向 JS 复制上一块，完整缓冲区交出后不再写入。
+        val bytes = if (count == ASR_SAMPLE_RATE) {
+            out.also { out = ByteArray(it.size) }
+        } else out.copyOf(count * Float.SIZE_BYTES)
+        emit(bytes, peak.toDouble())
         count = 0
-        emit(bytes, peak)
+        peak = 0f
     }
 }
