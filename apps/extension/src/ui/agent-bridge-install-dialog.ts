@@ -103,13 +103,13 @@ export function buildAgentBridgeInstallPrompt(
 ): string {
   const installCommand = buildAgentBridgeInstallCommand(address, platform);
   if (platform === "windows") {
-    return `请在运行浏览器的 Windows 宿主机（非沙箱、非容器、非 WSL）执行；无法访问时请让我自行在本机 PowerShell 运行：
+    return `请在运行浏览器的 Windows 宿主机（非沙箱、非容器、非 WSL）执行；无法访问时请让我自行在本机 PowerShell 运行，切勿在其他环境启动 Bridge：
 ${installCommand}
 完成后提醒我点「去连接」；失败请贴完整错误。`;
   }
 
   const hostLabel = platform === "macos" ? "macOS" : "Linux";
-  return `请在运行浏览器的 ${hostLabel} 宿主机（非沙箱、非容器）执行；无法访问时请让我自行在本机终端运行：
+  return `请在运行浏览器的 ${hostLabel} 宿主机（非沙箱、非容器）执行；无法访问时请让我自行在本机终端运行，切勿在其他环境启动 Bridge：
 ${installCommand}
 完成后提醒我点「去连接」；失败请贴完整错误。`;
 }

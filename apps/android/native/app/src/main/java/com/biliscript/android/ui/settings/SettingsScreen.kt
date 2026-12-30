@@ -296,7 +296,7 @@ internal fun SettingsScreen(
         put(SettingsSection.SUBTITLE_RECOGNITION) {
             SubtitleRecognitionSettingsPanel(
                 settings = settings,
-                uploadNotice = "无字幕时，发链接、提问、总结或导出会按需上传音频转写，可能计费。",
+                uploadNotice = "无字幕时，发链接、提问、总结、分享或复制字幕会按需上传音频转写，可能计费。",
                 asrProviders = asrProviders,
                 asrPresets = asrPresets,
                 providerActions = providerActions,

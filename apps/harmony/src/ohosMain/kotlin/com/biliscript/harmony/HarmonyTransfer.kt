@@ -13,7 +13,7 @@ import kotlinx.serialization.json.*
 
 private const val LIFETIME_MS = 600_000L
 private const val INVALID_QR = "二维码无效或不匹配，请核对指纹后重试。"
-private const val EXPIRED = "接收码已过期，请重新接收。"
+private const val EXPIRED = "接收码已过期，请重新接收并在电脑重生成二维码。"
 
 internal class HarmonyTransfer(
     private val store: HarmonyModelStore,

@@ -39,7 +39,7 @@ interface CredentialCameraListener {
     fun rejected(message: String)
 }
 
-private const val EXPIRED = "接收码已过期，请重新接收。"
+private const val EXPIRED = "接收码已过期，请重新接收并在电脑重生成二维码。"
 private const val INVALID = "二维码无效或不匹配，请核对指纹后重试。"
 
 internal class TransferState(private val entry: ConfigurationEntry, private val scope: CoroutineScope) {

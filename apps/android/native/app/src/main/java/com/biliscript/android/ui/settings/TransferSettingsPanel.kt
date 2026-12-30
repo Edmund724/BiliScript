@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val EXPIRED = "接收码已过期，请重新接收。"
+private const val EXPIRED = "接收码已过期，请重新接收并在电脑重生成二维码。"
 
 internal class TransferReceiver(private val store: ReaderStore) : ViewModel() {
     private val imported = MutableSharedFlow<Unit>()

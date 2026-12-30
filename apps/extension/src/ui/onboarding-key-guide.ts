@@ -112,7 +112,7 @@ export const KEY_GUIDE_PROVIDERS: readonly KeyGuideProviderSpec[] = [
           { x: 196, y: 164, text: "1" },
           { x: 392, y: 106, text: "2" }
         ],
-        note: "未绑定阿里云账号会返回 401。"
+        note: "未绑定阿里云账号会返回 401，请先在「账号基础信息」绑定。"
       }
     ]
   },
