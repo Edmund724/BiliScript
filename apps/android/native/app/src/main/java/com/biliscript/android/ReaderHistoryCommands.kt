@@ -77,15 +77,17 @@ internal fun ReaderHost.registerHistoryCommands(
     }
     register("listAllConversations") { args ->
         val keyword = if (args.length() >= 1 && !args.isNull(0)) (args.opt(0) as? String).orEmpty() else ""
-        history("listAllConversations", JSONArray().put(keyword))
+        withContext(Dispatchers.IO) { storage.history.listConversations(null, keyword) }
     }
     register("listConversations") { args ->
         val key = args.optNonBlankString(0) ?: current.value?.clipKey ?: return@register "[]"
-        history("listConversations", JSONArray().put(key).put(args.optNonBlankString(1).orEmpty()))
+        val keyword = args.optNonBlankString(1).orEmpty()
+        withContext(Dispatchers.IO) { storage.history.listConversations(key, keyword) }
     }
     register("loadConversation") { args ->
         val key = args.optNonBlankString(1) ?: current.value?.clipKey ?: return@register "null"
-        history("loadConversation", JSONArray().put(key).put(args.getString(0)))
+        val id = args.getString(0)
+        withContext(Dispatchers.IO) { storage.history.loadConversation(key, id) ?: "null" }
     }
     register("saveConversation") { args ->
         access.withLock {
@@ -100,7 +102,7 @@ internal fun ReaderHost.registerHistoryCommands(
         access.withLock {
             val key = args.optNonBlankString(1) ?: current.value?.clipKey ?: return@withLock "null"
             val id = args.getString(0)
-            history("deleteConversation", JSONArray().put(key).put(id))
+            withContext(Dispatchers.IO) { storage.history.deleteConversation(key, id) }
             val currentSnapshot = current.value
                 ?.takeIf { it.clipKey == key }
                 ?.snapshotModel

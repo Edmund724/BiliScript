@@ -41,6 +41,12 @@ internal class ReadingHistory(private val store: MobileStorage) {
 
     fun latestConversation(clip: String) = conversations.latest(clip)
 
+    fun listConversations(clip: String?, keyword: String = "") = conversations.list(clip, keyword)
+
+    fun loadConversation(clip: String, id: String) = conversations.load(clip, id)
+
+    fun deleteConversation(clip: String, id: String) = conversations.remove(clip, id)
+
     private fun highlights(data: String?): JsonArray {
         val rows = data?.let { Json.parseToJsonElement(it) as? JsonArray } ?: return JsonArray(emptyList())
         val seen = mutableSetOf<String>()

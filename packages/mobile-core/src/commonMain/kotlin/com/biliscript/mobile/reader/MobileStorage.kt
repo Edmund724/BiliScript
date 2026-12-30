@@ -128,6 +128,9 @@ internal abstract class MobileStorage {
 
     internal fun chatTask(owner: Any, clip: String) = tasks[owner]?.get(Task("chat", clip))
 
+    internal fun activeChatTask(clip: String): String? =
+        tasks.values.firstNotNullOfOrNull { it[Task("chat", clip)] }
+
     internal fun updateChatTasks(edit: (String) -> String) {
         for (rows in tasks.values) {
             for ((task, data) in rows) if (task.kind == "chat") rows[task] = edit(data)

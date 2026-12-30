@@ -260,4 +260,76 @@ class NativeStorageTest {
             assertEquals("""["chat"]""", it.read("user-asset", "history"))
         }
     }
+
+    @Test
+    fun nativeConversationHistoryMatchesWorkerSearchLoadAndDelete() {
+        withStorage { runtime ->
+            runtime.evaluate("""(async () => {
+                const history = biliscriptCore.reader.history;
+                await history.saveConversation("clip-a", {
+                  id: "conv-think", kind: "chat", contextKey: "clip-a",
+                  title: "普通标题", contextTitle: "B站视频A", contextUrl: "https://www.bilibili.com/video/BV1testA",
+                  isVideoContext: true, createdAt: 10, updatedAt: 100, contextRef: { bvid: "BV1testA", cid: "1001" },
+                  messages: [
+                    { role: "user", content: "<quoted_message>引文</quoted_message> 真实问题量子计算", quote: { role: "assistant", text: "引文" } },
+                    { role: "assistant", content: "<think>隐藏思考secret词</think>正式回答包含可见结论" }
+                  ]
+                });
+                await history.saveConversation("clip-a", {
+                  id: "conv-skill", kind: "chat", contextKey: "clip-a",
+                  title: "斜杠会话", contextTitle: "B站视频A", contextUrl: "https://www.bilibili.com/video/BV1testA",
+                  isVideoContext: true, createdAt: 20, updatedAt: 200, contextRef: null,
+                  messages: [
+                    { role: "user", content: "展开提示词", userInput: "总结重点", slashSkill: { id: "builtin:sum", command: "sum", name: "/sum", source: "builtin" } }
+                  ]
+                });
+                await history.saveConversation("general", {
+                  id: "conv-gen", kind: "chat", contextKey: "general",
+                  title: "跨视频元信息命中", contextTitle: "", contextUrl: "",
+                  isVideoContext: false, createdAt: 30, updatedAt: 150, contextRef: null,
+                  messages: [{ role: "user", content: "你好" }]
+                });
+                return "";
+            })()""")
+
+            assertEquals(
+                runtime.evaluate("""biliscriptCore.reader.history.listAllConversations("").then(JSON.stringify)"""),
+                history.listConversations(null, "")
+            )
+            assertEquals(
+                runtime.evaluate("""biliscriptCore.reader.history.listConversations("clip-a", "量子计算").then(JSON.stringify)"""),
+                history.listConversations("clip-a", "量子计算")
+            )
+            assertEquals(
+                runtime.evaluate("""biliscriptCore.reader.history.listConversations("clip-a", "secret词").then(JSON.stringify)"""),
+                history.listConversations("clip-a", "secret词")
+            )
+            assertEquals(
+                runtime.evaluate("""biliscriptCore.reader.history.listConversations("clip-a", "/sum").then(JSON.stringify)"""),
+                history.listConversations("clip-a", "/sum")
+            )
+            assertEquals(
+                runtime.evaluate("""biliscriptCore.reader.history.listAllConversations("元信息命中").then(JSON.stringify)"""),
+                history.listConversations(null, "元信息命中")
+            )
+
+            assertTrue(runCatching { history.loadConversation("clip-a", " conv-think ") }.isFailure)
+            assertEquals(
+                JSONObject(runtime.evaluate("""biliscriptCore.reader.history.loadConversation("clip-a", "conv-think").then(JSON.stringify)""")).toString(),
+                JSONObject(checkNotNull(history.loadConversation("clip-a", "conv-think"))).toString()
+            )
+
+            runtime.evaluate("""biliscriptCore.reader.history.begin({
+                kind: "chat", clipKey: "clip-a", requestId: "req-1", conversationId: "conv-live",
+                messages: [{ role: "user", content: "进行中的消息" }]
+            }, { title: "B站视频A", url: "https://www.bilibili.com/video/BV1testA", isVideoContext: true }).then(() => "")""")
+            val live = JSONObject(checkNotNull(history.loadConversation("clip-a", "conv-live")))
+            assertEquals("conv-live", live.getString("id"))
+            assertEquals("进行中的消息", live.getJSONArray("messages").getJSONObject(0).getString("content"))
+
+            history.deleteConversation("clip-a", "conv-think")
+            assertEquals(null, history.loadConversation("clip-a", "conv-think"))
+            assertEquals(1, JSONArray(history.listConversations("clip-a", "")).length())
+        }
+    }
 }
