@@ -1,5 +1,4 @@
 import { existsSync, readFileSync } from "node:fs";
-import http from "node:http";
 import {
   agentTokenPath,
   configuredPort,
@@ -8,14 +7,15 @@ import {
 } from "./auth.mjs";
 import {
   checkDaemonVersionCompatibility,
+  isConnectionRefusedError,
   isPortConflictError,
   isVerifiedBiliScriptStatus,
+  probeDaemonHealth,
   requestDaemon
 } from "./client.mjs";
 import {
   BRIDGE_PROTOCOL_VERSION,
-  BRIDGE_VERSION,
-  HOST
+  BRIDGE_VERSION
 } from "./constants.mjs";
 import {
   createMcpConfigStore,
@@ -40,14 +40,6 @@ const BILI_COOKIE_RE = /\b((?:SESSDATA|bili_jct|DedeUserID__ckMd5|ac_time_value)
 const API_KEY_RE = /\b(?:sk-[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,})\b/g;
 const KV_SECRET_RE = /\b((?:api[_-]?key|agent[_-]?token|pairing[_-]?token|access[_-]?token|auth[_-]?token|ws[_-]?token|client[_-]?secret|secret|cookie|password|passwd|pwd)\s*[:=]\s*["']?)(?!\[redacted\])[^\s"',}\]]+/gi;
 const SENSITIVE_DETAIL_KEY_RE = /(?:api[_-]?key|token|secret|cookie|password|passwd|pwd|auth(?:orization)?|bearer|headers|env|credential|session|signature)/i;
-
-function isConnectionRefusedError(error) {
-  if (error?.code === "ECONNREFUSED") return true;
-  if (Array.isArray(error?.errors) && error.errors.length > 0) {
-    return error.errors.every((item) => item?.code === "ECONNREFUSED");
-  }
-  return false;
-}
 
 function isAuthFailureError(error) {
   if (error?.error_code === "AUTH_REQUIRED") return true;
@@ -105,78 +97,6 @@ function safeReadTokenFile(filePath) {
   } catch (error) {
     return { exists: true, readable: false, raw: "", error };
   }
-}
-
-function defaultProbeHealth(port, timeoutMs = DEFAULT_HEALTH_TIMEOUT_MS, signal) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
-      resolve(result);
-    };
-    const req = http.request(
-      { host: HOST, port, path: "/health", method: "GET", timeout: Math.max(100, timeoutMs) },
-      (res) => {
-        const chunks = [];
-        let size = 0;
-        res.on("data", (chunk) => {
-          size += chunk.length;
-          if (size <= 4096) chunks.push(chunk);
-        });
-        res.on("end", () => {
-          if (res.statusCode === 426) {
-            finish({ kind: "legacy" });
-            return;
-          }
-          const raw = Buffer.concat(chunks).toString("utf8");
-          let body = null;
-          try {
-            body = JSON.parse(raw);
-          } catch {
-            body = null;
-          }
-          if (
-            res.statusCode === 200 &&
-            body &&
-            typeof body === "object" &&
-            body.ok === true &&
-            body.service === "biliscript-agent-bridge"
-          ) {
-            finish({ kind: "health", body });
-            return;
-          }
-          finish({ kind: "conflict", statusCode: res.statusCode || 0 });
-        });
-        res.on("error", () => finish({ kind: "unknown" }));
-      }
-    );
-    const onAbort = () => {
-      req.destroy();
-      finish({ kind: "aborted" });
-    };
-    if (signal) {
-      if (signal.aborted) {
-        req.destroy();
-        finish({ kind: "aborted" });
-        return;
-      }
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
-    req.on("timeout", () => {
-      req.destroy();
-      finish({ kind: "unknown" });
-    });
-    req.on("error", (error) => {
-      if (isConnectionRefusedError(error)) {
-        finish({ kind: "none" });
-        return;
-      }
-      finish({ kind: "unknown" });
-    });
-    req.end();
-  });
 }
 
 function makeCheck({ id, group, label, status, summary, repairHint, details }, secrets) {
@@ -568,7 +488,7 @@ export async function runDoctor({
   mcpTimeoutMs = DEFAULT_MCP_TIMEOUT_MS,
   expectedVersion = BRIDGE_VERSION,
   expectedProtocolVersion = BRIDGE_PROTOCOL_VERSION,
-  probeHealth = defaultProbeHealth,
+  probeHealth = probeDaemonHealth,
   requestStatus = (targetPort, timeoutMs, signal) => requestDaemon("status", { port: targetPort, timeoutMs, signal }),
   extraSecrets = [],
   signal

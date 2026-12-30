@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { BRIDGE_VERSION } from "../agent-bridge/constants.mjs";
 import { isAllowedDirective, scanComments } from "./check-no-comments.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -57,6 +58,10 @@ async function bundleFile({ entryPoint, outfiles, outfile, banner, external }) {
 }
 
 async function main() {
+  const npmPkg = JSON.parse(fs.readFileSync(path.join(root, "npm/biliscript/package.json"), "utf8"));
+  if (npmPkg.version !== BRIDGE_VERSION) {
+    throw new Error(`npm/biliscript/package.json version (${npmPkg.version}) does not match BRIDGE_VERSION (${BRIDGE_VERSION})`);
+  }
   await bundleFile({
     entryPoint: "agent-bridge/cli-entry.mjs",
     outfiles: [

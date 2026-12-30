@@ -164,18 +164,36 @@ function buildSubtitleSegments(validItems, rawChapters, maxTo, videoDuration, bu
         to: Number(chapter?.to)
       }))
       .sort((left, right) => left.from - right.from);
-    const segments = sortedChapters.map((chapter, index) => {
-      const fallbackTo = index + 1 < sortedChapters.length ? sortedChapters[index + 1].from : maxTo;
-      const chapterTo = Number.isFinite(chapter.to) && chapter.to >= chapter.from ? chapter.to : Math.max(chapter.from, fallbackTo);
+    const segments = [];
+    const leadingItems = validItems.filter((item) => item.from < sortedChapters[0].from);
+    if (leadingItems.length > 0) {
+      segments.push({
+        entry: {
+          segment: 1,
+          title: "开场",
+          from: 0,
+          to: sortedChapters[0].from,
+          count: leadingItems.length,
+          preview: summarizeOutlinePreview(leadingItems)
+        },
+        items: leadingItems
+      });
+    }
+    const baseIndex = segments.length;
+    for (let index = 0; index < sortedChapters.length; index += 1) {
+      const chapter = sortedChapters[index];
       const isLast = index === sortedChapters.length - 1;
+      const nextFrom = isLast ? maxTo : sortedChapters[index + 1].from;
+      const rawTo = Number.isFinite(chapter.to) && chapter.to >= chapter.from ? chapter.to : Math.max(chapter.from, nextFrom);
+      const chapterTo = isLast ? Math.max(rawTo, maxTo) : Math.max(rawTo, nextFrom);
       const chapterItems = validItems.filter((item) => (
         isLast
           ? item.from >= chapter.from && item.from <= chapterTo
-          : item.from >= chapter.from && item.from < chapterTo
+          : item.from >= chapter.from && item.from < nextFrom
       ));
-      return {
+      segments.push({
         entry: {
-          segment: index + 1,
+          segment: baseIndex + index + 1,
           title: chapter.title,
           from: chapter.from,
           to: chapterTo,
@@ -183,8 +201,8 @@ function buildSubtitleSegments(validItems, rawChapters, maxTo, videoDuration, bu
           preview: summarizeOutlinePreview(chapterItems)
         },
         items: chapterItems
-      };
-    });
+      });
+    }
     return { outlineSource: "chapters", segments };
   }
 
@@ -475,7 +493,7 @@ export function formatMcpSubtitlePayload(
         outline: segments.map((item) => item.entry),
         hint: segments.length > 0
           ? `字幕索引已生成（共 ${segments.length} 段 / ${validItems.length} 条，约 ${fullBytes} B）。请按 outline 调用 biliscript_subtitles(segment=<编号>) 或 biliscript_subtitles(from, to) 拉取正文。`
-          : "当前视频无可用字幕条目。"
+          : (subtitleMeta.hint || "当前视频无可用字幕条目。")
       }
     };
   }

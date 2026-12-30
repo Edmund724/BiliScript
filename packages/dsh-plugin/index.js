@@ -340,14 +340,32 @@ function buildSubtitleSegments(validItems, rawChapters, maxTo, videoDuration, bu
       from: Math.max(0, Number(chapter?.from) || 0),
       to: Number(chapter?.to)
     })).sort((left, right) => left.from - right.from);
-    const segments2 = sortedChapters.map((chapter, index) => {
-      const fallbackTo = index + 1 < sortedChapters.length ? sortedChapters[index + 1].from : maxTo;
-      const chapterTo = Number.isFinite(chapter.to) && chapter.to >= chapter.from ? chapter.to : Math.max(chapter.from, fallbackTo);
-      const isLast = index === sortedChapters.length - 1;
-      const chapterItems = validItems.filter((item) => isLast ? item.from >= chapter.from && item.from <= chapterTo : item.from >= chapter.from && item.from < chapterTo);
-      return {
+    const segments2 = [];
+    const leadingItems = validItems.filter((item) => item.from < sortedChapters[0].from);
+    if (leadingItems.length > 0) {
+      segments2.push({
         entry: {
-          segment: index + 1,
+          segment: 1,
+          title: "\u5F00\u573A",
+          from: 0,
+          to: sortedChapters[0].from,
+          count: leadingItems.length,
+          preview: summarizeOutlinePreview(leadingItems)
+        },
+        items: leadingItems
+      });
+    }
+    const baseIndex = segments2.length;
+    for (let index = 0; index < sortedChapters.length; index += 1) {
+      const chapter = sortedChapters[index];
+      const isLast = index === sortedChapters.length - 1;
+      const nextFrom = isLast ? maxTo : sortedChapters[index + 1].from;
+      const rawTo = Number.isFinite(chapter.to) && chapter.to >= chapter.from ? chapter.to : Math.max(chapter.from, nextFrom);
+      const chapterTo = isLast ? Math.max(rawTo, maxTo) : Math.max(rawTo, nextFrom);
+      const chapterItems = validItems.filter((item) => isLast ? item.from >= chapter.from && item.from <= chapterTo : item.from >= chapter.from && item.from < nextFrom);
+      segments2.push({
+        entry: {
+          segment: baseIndex + index + 1,
           title: chapter.title,
           from: chapter.from,
           to: chapterTo,
@@ -355,8 +373,8 @@ function buildSubtitleSegments(validItems, rawChapters, maxTo, videoDuration, bu
           preview: summarizeOutlinePreview(chapterItems)
         },
         items: chapterItems
-      };
-    });
+      });
+    }
     return { outlineSource: "chapters", segments: segments2 };
   }
   const buckets =  new Map();
@@ -605,7 +623,7 @@ function formatMcpSubtitlePayload(result, requestOptions = {}, {
         totalBytes: fullBytes,
         outlineSource: outlineSource2,
         outline: segments2.map((item) => item.entry),
-        hint: segments2.length > 0 ? `\u5B57\u5E55\u7D22\u5F15\u5DF2\u751F\u6210\uFF08\u5171 ${segments2.length} \u6BB5 / ${validItems.length} \u6761\uFF0C\u7EA6 ${fullBytes} B\uFF09\u3002\u8BF7\u6309 outline \u8C03\u7528 biliscript_subtitles(segment=<\u7F16\u53F7>) \u6216 biliscript_subtitles(from, to) \u62C9\u53D6\u6B63\u6587\u3002` : "\u5F53\u524D\u89C6\u9891\u65E0\u53EF\u7528\u5B57\u5E55\u6761\u76EE\u3002"
+        hint: segments2.length > 0 ? `\u5B57\u5E55\u7D22\u5F15\u5DF2\u751F\u6210\uFF08\u5171 ${segments2.length} \u6BB5 / ${validItems.length} \u6761\uFF0C\u7EA6 ${fullBytes} B\uFF09\u3002\u8BF7\u6309 outline \u8C03\u7528 biliscript_subtitles(segment=<\u7F16\u53F7>) \u6216 biliscript_subtitles(from, to) \u62C9\u53D6\u6B63\u6587\u3002` : subtitleMeta.hint || "\u5F53\u524D\u89C6\u9891\u65E0\u53EF\u7528\u5B57\u5E55\u6761\u76EE\u3002"
       }
     };
   }
@@ -7088,6 +7106,10 @@ function isConnectionRefusedError(error) {
   }
   return false;
 }
+function isDisconnectDuringShutdownError(error) {
+  if (error?.code === "ECONNRESET" || error?.code === "EPIPE") return true;
+  return /已断开|已关闭|socket hang up|unexpected end/i.test(String(error?.message || ""));
+}
 function isPortConflictError(error) {
   if (error?.portConflict === true) return true;
   const message = String(error?.message || "");
@@ -7185,7 +7207,7 @@ async function restartOutdatedDaemon({
     }
     if (isLegacyShutdownUnsupportedError(error)) {
       const pid = compat?.daemonPid;
-      if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid || pid === process.ppid) {
+      if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1 || pid === process.pid || pid === process.ppid) {
         throw createVersionMismatchError(
           `\u68C0\u6D4B\u5230\u65E7\u7248 Bridge Daemon\uFF08${oldLabel}\uFF0C\u7AEF\u53E3 ${port}\uFF09\u4E0D\u652F\u6301\u5E73\u6ED1\u5173\u95ED\u4E14\u65E0\u6CD5\u5B89\u5168\u505C\u6B62\u8FDB\u7A0B`,
           {
@@ -7212,6 +7234,8 @@ async function restartOutdatedDaemon({
           );
         }
       }
+    } else if (!isDisconnectDuringShutdownError(error)) {
+      throw error;
     }
   }
   const released = await waitForPortReleased(port, {

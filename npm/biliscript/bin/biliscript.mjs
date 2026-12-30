@@ -378,14 +378,32 @@ function buildSubtitleSegments(validItems, rawChapters, maxTo, videoDuration, bu
       from: Math.max(0, Number(chapter?.from) || 0),
       to: Number(chapter?.to)
     })).sort((left, right) => left.from - right.from);
-    const segments2 = sortedChapters.map((chapter, index) => {
-      const fallbackTo = index + 1 < sortedChapters.length ? sortedChapters[index + 1].from : maxTo;
-      const chapterTo = Number.isFinite(chapter.to) && chapter.to >= chapter.from ? chapter.to : Math.max(chapter.from, fallbackTo);
-      const isLast = index === sortedChapters.length - 1;
-      const chapterItems = validItems.filter((item) => isLast ? item.from >= chapter.from && item.from <= chapterTo : item.from >= chapter.from && item.from < chapterTo);
-      return {
+    const segments2 = [];
+    const leadingItems = validItems.filter((item) => item.from < sortedChapters[0].from);
+    if (leadingItems.length > 0) {
+      segments2.push({
         entry: {
-          segment: index + 1,
+          segment: 1,
+          title: "\u5F00\u573A",
+          from: 0,
+          to: sortedChapters[0].from,
+          count: leadingItems.length,
+          preview: summarizeOutlinePreview(leadingItems)
+        },
+        items: leadingItems
+      });
+    }
+    const baseIndex = segments2.length;
+    for (let index = 0; index < sortedChapters.length; index += 1) {
+      const chapter = sortedChapters[index];
+      const isLast = index === sortedChapters.length - 1;
+      const nextFrom = isLast ? maxTo : sortedChapters[index + 1].from;
+      const rawTo = Number.isFinite(chapter.to) && chapter.to >= chapter.from ? chapter.to : Math.max(chapter.from, nextFrom);
+      const chapterTo = isLast ? Math.max(rawTo, maxTo) : Math.max(rawTo, nextFrom);
+      const chapterItems = validItems.filter((item) => isLast ? item.from >= chapter.from && item.from <= chapterTo : item.from >= chapter.from && item.from < nextFrom);
+      segments2.push({
+        entry: {
+          segment: baseIndex + index + 1,
           title: chapter.title,
           from: chapter.from,
           to: chapterTo,
@@ -393,8 +411,8 @@ function buildSubtitleSegments(validItems, rawChapters, maxTo, videoDuration, bu
           preview: summarizeOutlinePreview(chapterItems)
         },
         items: chapterItems
-      };
-    });
+      });
+    }
     return { outlineSource: "chapters", segments: segments2 };
   }
   const buckets =  new Map();
@@ -643,7 +661,7 @@ function formatMcpSubtitlePayload(result, requestOptions = {}, {
         totalBytes: fullBytes,
         outlineSource: outlineSource2,
         outline: segments2.map((item) => item.entry),
-        hint: segments2.length > 0 ? `\u5B57\u5E55\u7D22\u5F15\u5DF2\u751F\u6210\uFF08\u5171 ${segments2.length} \u6BB5 / ${validItems.length} \u6761\uFF0C\u7EA6 ${fullBytes} B\uFF09\u3002\u8BF7\u6309 outline \u8C03\u7528 biliscript_subtitles(segment=<\u7F16\u53F7>) \u6216 biliscript_subtitles(from, to) \u62C9\u53D6\u6B63\u6587\u3002` : "\u5F53\u524D\u89C6\u9891\u65E0\u53EF\u7528\u5B57\u5E55\u6761\u76EE\u3002"
+        hint: segments2.length > 0 ? `\u5B57\u5E55\u7D22\u5F15\u5DF2\u751F\u6210\uFF08\u5171 ${segments2.length} \u6BB5 / ${validItems.length} \u6761\uFF0C\u7EA6 ${fullBytes} B\uFF09\u3002\u8BF7\u6309 outline \u8C03\u7528 biliscript_subtitles(segment=<\u7F16\u53F7>) \u6216 biliscript_subtitles(from, to) \u62C9\u53D6\u6B63\u6587\u3002` : subtitleMeta.hint || "\u5F53\u524D\u89C6\u9891\u65E0\u53EF\u7528\u5B57\u5E55\u6761\u76EE\u3002"
       }
     };
   }
@@ -7126,6 +7144,10 @@ function isConnectionRefusedError(error) {
   }
   return false;
 }
+function isDisconnectDuringShutdownError(error) {
+  if (error?.code === "ECONNRESET" || error?.code === "EPIPE") return true;
+  return /已断开|已关闭|socket hang up|unexpected end/i.test(String(error?.message || ""));
+}
 function isPortConflictError(error) {
   if (error?.portConflict === true) return true;
   const message = String(error?.message || "");
@@ -7223,7 +7245,7 @@ async function restartOutdatedDaemon({
     }
     if (isLegacyShutdownUnsupportedError(error)) {
       const pid = compat?.daemonPid;
-      if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid || pid === process.ppid) {
+      if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1 || pid === process.pid || pid === process.ppid) {
         throw createVersionMismatchError(
           `\u68C0\u6D4B\u5230\u65E7\u7248 Bridge Daemon\uFF08${oldLabel}\uFF0C\u7AEF\u53E3 ${port}\uFF09\u4E0D\u652F\u6301\u5E73\u6ED1\u5173\u95ED\u4E14\u65E0\u6CD5\u5B89\u5168\u505C\u6B62\u8FDB\u7A0B`,
           {
@@ -7250,6 +7272,8 @@ async function restartOutdatedDaemon({
           );
         }
       }
+    } else if (!isDisconnectDuringShutdownError(error)) {
+      throw error;
     }
   }
   const released = await waitForPortReleased(port, {
@@ -7539,7 +7563,6 @@ async function executeFrameRequest(executeDaemon, { target = {}, daemonOptions, 
 }
 
 import { existsSync as existsSync2, readFileSync as readFileSync3 } from "node:fs";
-import http5 from "node:http";
 var DOCTOR_GROUPS = [
   "\u8FDE\u63A5\u4E0E\u8FDB\u7A0B",
   "\u9274\u6743\u4E0E\u6269\u5C55",
@@ -7555,13 +7578,6 @@ var BILI_COOKIE_RE = /\b((?:SESSDATA|bili_jct|DedeUserID__ckMd5|ac_time_value)=)
 var API_KEY_RE = /\b(?:sk-[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,})\b/g;
 var KV_SECRET_RE = /\b((?:api[_-]?key|agent[_-]?token|pairing[_-]?token|access[_-]?token|auth[_-]?token|ws[_-]?token|client[_-]?secret|secret|cookie|password|passwd|pwd)\s*[:=]\s*["']?)(?!\[redacted\])[^\s"',}\]]+/gi;
 var SENSITIVE_DETAIL_KEY_RE = /(?:api[_-]?key|token|secret|cookie|password|passwd|pwd|auth(?:orization)?|bearer|headers|env|credential|session|signature)/i;
-function isConnectionRefusedError2(error) {
-  if (error?.code === "ECONNREFUSED") return true;
-  if (Array.isArray(error?.errors) && error.errors.length > 0) {
-    return error.errors.every((item) => item?.code === "ECONNREFUSED");
-  }
-  return false;
-}
 function isAuthFailureError(error) {
   if (error?.error_code === "AUTH_REQUIRED") return true;
   const text = String(error?.message || "");
@@ -7609,71 +7625,6 @@ function safeReadTokenFile(filePath) {
   } catch (error) {
     return { exists: true, readable: false, raw: "", error };
   }
-}
-function defaultProbeHealth(port, timeoutMs = DEFAULT_HEALTH_TIMEOUT_MS, signal) {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
-      resolve(result);
-    };
-    const req = http5.request(
-      { host: HOST, port, path: "/health", method: "GET", timeout: Math.max(100, timeoutMs) },
-      (res) => {
-        const chunks = [];
-        let size = 0;
-        res.on("data", (chunk) => {
-          size += chunk.length;
-          if (size <= 4096) chunks.push(chunk);
-        });
-        res.on("end", () => {
-          if (res.statusCode === 426) {
-            finish({ kind: "legacy" });
-            return;
-          }
-          const raw = Buffer.concat(chunks).toString("utf8");
-          let body = null;
-          try {
-            body = JSON.parse(raw);
-          } catch {
-            body = null;
-          }
-          if (res.statusCode === 200 && body && typeof body === "object" && body.ok === true && body.service === "biliscript-agent-bridge") {
-            finish({ kind: "health", body });
-            return;
-          }
-          finish({ kind: "conflict", statusCode: res.statusCode || 0 });
-        });
-        res.on("error", () => finish({ kind: "unknown" }));
-      }
-    );
-    const onAbort = () => {
-      req.destroy();
-      finish({ kind: "aborted" });
-    };
-    if (signal) {
-      if (signal.aborted) {
-        req.destroy();
-        finish({ kind: "aborted" });
-        return;
-      }
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
-    req.on("timeout", () => {
-      req.destroy();
-      finish({ kind: "unknown" });
-    });
-    req.on("error", (error) => {
-      if (isConnectionRefusedError2(error)) {
-        finish({ kind: "none" });
-        return;
-      }
-      finish({ kind: "unknown" });
-    });
-    req.end();
-  });
 }
 function makeCheck({ id, group, label, status, summary, repairHint, details }, secrets) {
   const safeSummary = sanitizeDoctorText(summary, secrets);
@@ -8038,7 +7989,7 @@ async function runDoctor({
   mcpTimeoutMs = DEFAULT_MCP_TIMEOUT_MS,
   expectedVersion = BRIDGE_VERSION,
   expectedProtocolVersion = BRIDGE_PROTOCOL_VERSION,
-  probeHealth = defaultProbeHealth,
+  probeHealth = probeDaemonHealth,
   requestStatus = (targetPort, timeoutMs, signal2) => requestDaemon("status", { port: targetPort, timeoutMs, signal: signal2 }),
   extraSecrets = [],
   signal
@@ -8081,7 +8032,7 @@ async function runDoctor({
         statusError = error;
       } else if (isAuthFailureError(error)) {
         statusAuthError = error;
-      } else if (isConnectionRefusedError2(error)) {
+      } else if (isConnectionRefusedError(error)) {
         portState = "free";
       } else {
         statusError = error;
@@ -9598,7 +9549,7 @@ async function startMcpServer({
   });
   await Promise.all(inFlight);
 }
-var CLI_USAGE = "\u7528\u6CD5\uFF1Anode biliscript.mjs <doctor [--json] [--port <n>]|pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bparts | search-parts --keyword <text> [--title-keyword <text>] [--video <BV/URL>|--mid <uid> --list-id <id>] [--scope <video|season|series>] [--page <n>] [--port <n>]\uFF1Bcollections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]\uFF1Bopen [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Btranscribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
+var CLI_USAGE = "\u7528\u6CD5\uFF1Anode biliscript.mjs <version|--version|setup [--tool <id>] [--port <n>] [--json]|doctor [--json] [--port <n>]|pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>\uFF1Bparts | search-parts --keyword <text> [--title-keyword <text>] [--video <BV/URL>|--mid <uid> --list-id <id>] [--scope <video|season|series>] [--page <n>] [--port <n>]\uFF1Bcollections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]\uFF1Bopen [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]\uFF1Bfetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Bsubtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]\uFF1Btranscribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]\uFF1Bcomments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]\uFF1Bframe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
 var CLI_PARAM_FLAG_LABELS = {
   video: "--video/--bvid",
   tabId: "--tab",

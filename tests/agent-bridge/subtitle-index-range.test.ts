@@ -472,4 +472,59 @@ describe("字幕分段索引与按需区间拉取 (#324)", () => {
     expect(skillMd).toContain("--index");
     expect(skillMd).toContain("--segment <编号>");
   });
+
+  it("章节存在前置开场、章间空隙或尾部超时字幕时不静默丢弃，且空字幕索引保留上游 hint", async () => {
+    const raw = {
+      ok: true,
+      command: "fetch",
+      site: "bilibili",
+      bvid: "BV1gap0000001",
+      video: { site: "bilibili", bvid: "BV1gap0000001", title: "章节空隙样本", duration: 400 },
+      chapters: [
+        { title: "第一章", from: 30, to: 100 },
+        { title: "第二章", from: 150, to: 220 }
+      ],
+      subtitle: {
+        source: "bilibili",
+        items: [
+          { from: 5, to: 12, content: "开场白" },
+          { from: 40, to: 50, content: "第一章内容" },
+          { from: 120, to: 130, content: "章间过渡" },
+          { from: 160, to: 170, content: "第二章内容" },
+          { from: 260, to: 270, content: "片尾补充" }
+        ]
+      }
+    };
+    const indexRes = await executeBridgeTool(
+      "biliscript_subtitles",
+      { video: "BV1gap0000001", mode: "index" },
+      async () => raw,
+      { surfaceLabel: "MCP", subtitleDelivery: "windowed" }
+    );
+    expect(indexRes.subtitle.totalCount).toBe(5);
+    const totalSegmented = indexRes.subtitle.outline.reduce(
+      (sum: number, seg: { count: number }) => sum + seg.count,
+      0
+    );
+    expect(totalSegmented).toBe(5);
+    expect(indexRes.subtitle.outline[0].title).toBe("开场");
+    expect(indexRes.subtitle.outline[0].count).toBe(1);
+    expect(indexRes.subtitle.outline[1].count).toBe(2);
+    expect(indexRes.subtitle.outline[2].count).toBe(2);
+
+    const emptyWithHint = await executeBridgeTool(
+      "biliscript_fetch",
+      { video: "BV1emptyHint1", mode: "index" },
+      async () => ({
+        ok: true,
+        command: "fetch",
+        site: "bilibili",
+        bvid: "BV1emptyHint1",
+        video: { site: "bilibili", bvid: "BV1emptyHint1", title: "无公开字幕" },
+        subtitle: { items: [], hint: "请打开浏览器扩展使用 ASR 转写。" }
+      }),
+      { surfaceLabel: "MCP", subtitleDelivery: "windowed" }
+    );
+    expect(emptyWithHint.subtitle.hint).toBe("请打开浏览器扩展使用 ASR 转写。");
+  });
 });

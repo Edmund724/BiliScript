@@ -29,6 +29,9 @@ describe("零依赖 npm 包 biliscript 与 7 款工具接入配置 (#326)", () =
     expect(existsSync(NPM_BIN)).toBe(true);
     expect(readFileSync(NPM_BIN, "utf8").startsWith("#!/usr/bin/env node")).toBe(true);
     expect(existsSync(path.join(NPM_PKG_DIR, "SKILL.md"))).toBe(true);
+    expect(readFileSync(path.join(NPM_PKG_DIR, "SKILL.md"), "utf8")).toBe(
+      readFileSync(path.join(ROOT, "skills", "biliscript", "SKILL.md"), "utf8")
+    );
     expect(existsSync(path.join(NPM_PKG_DIR, "README.md"))).toBe(true);
   });
 

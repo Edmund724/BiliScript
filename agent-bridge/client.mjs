@@ -86,12 +86,17 @@ export function checkDaemonVersionCompatibility(
   return { compatible: true, outdated: false, reason: "ok", daemonVersion, daemonProtocol, daemonPid };
 }
 
-function isConnectionRefusedError(error) {
+export function isConnectionRefusedError(error) {
   if (error?.code === "ECONNREFUSED") return true;
   if (Array.isArray(error?.errors) && error.errors.length > 0) {
     return error.errors.every((item) => item?.code === "ECONNREFUSED");
   }
   return false;
+}
+
+function isDisconnectDuringShutdownError(error) {
+  if (error?.code === "ECONNRESET" || error?.code === "EPIPE") return true;
+  return /已断开|已关闭|socket hang up|unexpected end/i.test(String(error?.message || ""));
 }
 
 export function isPortConflictError(error) {
@@ -199,7 +204,7 @@ export async function restartOutdatedDaemon({
     }
     if (isLegacyShutdownUnsupportedError(error)) {
       const pid = compat?.daemonPid;
-      if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid || pid === process.ppid) {
+      if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1 || pid === process.pid || pid === process.ppid) {
         throw createVersionMismatchError(
           `检测到旧版 Bridge Daemon（${oldLabel}，端口 ${port}）不支持平滑关闭且无法安全停止进程`,
           {
@@ -226,6 +231,8 @@ export async function restartOutdatedDaemon({
           );
         }
       }
+    } else if (!isDisconnectDuringShutdownError(error)) {
+      throw error;
     }
   }
   const released = await waitForPortReleased(port, {
@@ -246,7 +253,7 @@ export async function restartOutdatedDaemon({
   return { stopped: true, method: usedLegacyPidStop ? "legacy-sigterm" : "graceful-shutdown" };
 }
 
-function probeDaemonHealth(port, timeoutMs = 600, signal) {
+export function probeDaemonHealth(port, timeoutMs = 600, signal) {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (result) => {

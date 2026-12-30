@@ -176,7 +176,7 @@ const DIAG_BEARER_RE = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}/gi;
 const DIAG_AUTH_HEADER_RE = /\b(Authorization\s*:\s*)(?:Bearer\s+|Basic\s+)?[^\s,;'"}\]]+/gi;
 const DIAG_COOKIE_RE = /\b((?:SESSDATA|bili_jct|DedeUserID__ckMd5|ac_time_value)=)[^;\s&"']+/gi;
 const DIAG_API_KEY_RE = /\b(?:sk-[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,})\b/g;
-const DIAG_KV_SECRET_RE = /\b((?:api[_-]?key|agent[_-]?token|pairing[_-]?token|access[_-]?token|auth[_-]?token|ws[_-]?token|secret|cookie|password)\s*[:=]\s*["']?)[^\s"',}\]]+/gi;
+const DIAG_KV_SECRET_RE = /\b((?:api[_-]?key|agent[_-]?token|pairing[_-]?token|access[_-]?token|auth[_-]?token|ws[_-]?token|client[_-]?secret|secret|cookie|password|passwd|pwd)\s*[:=]\s*["']?)(?!\[redacted\])[^\s"',}\]]+/gi;
 
 export function redactAgentBridgeDiagnosticText(text: string): string {
   return text
