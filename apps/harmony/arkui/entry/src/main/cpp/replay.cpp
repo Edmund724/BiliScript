@@ -271,6 +271,7 @@ void* ReaderSegments() { return &segments; }
 
 void RegisterHarmonyNativeBridges() {
     HarmonyRegisterSegments(&segments);
+    RegisterAudioPcm();
 }
 
 napi_value RunArchiveReplay(napi_env env, napi_callback_info info) {

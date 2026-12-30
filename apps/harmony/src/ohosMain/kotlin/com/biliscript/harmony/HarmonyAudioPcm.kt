@@ -4,12 +4,23 @@ package com.biliscript.harmony
 
 import kotlinx.cinterop.*
 import kotlin.math.*
-import kotlin.native.setFloatAt
 
 internal const val ASR_SAMPLE_RATE = 16_000
 private const val RADIUS = 32
 private const val TAPS = RADIUS * 2
 private tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+
+private typealias FillPcm = CFunction<(
+    CPointer<ByteVar>?, Int, Int, Int, Int, Int, Int, CPointer<FloatVar>,
+    CPointer<FloatVar>, CPointer<LongVar>, Long, Long, CPointer<ByteVar>, Int, CPointer<FloatVar>
+) -> Int>
+
+private var registeredFill: CPointer<FillPcm>? = null
+
+@CName("HarmonyRegisterAudioPcm")
+fun harmonyRegisterAudioPcm(fill: COpaquePointer) {
+    registeredFill = fill.reinterpret()
+}
 
 internal class HarmonyAudioPcm(private val rate: Int, private val channels: Int) {
     init {
@@ -20,18 +31,21 @@ internal class HarmonyAudioPcm(private val rate: Int, private val channels: Int)
 
     // 与 Android 统一使用 64 抽头 Blackman 窗。时钟跨帧累积，避免 44.1 kHz 各块单独舍入造成时间漂移。
     private val step = gcd(rate, ASR_SAMPLE_RATE)
-    private val kernels = Array(ASR_SAMPLE_RATE / step) { phase ->
+    private val fill = checkNotNull(registeredFill) { "音频重采样未初始化。" }
+    private val kernels = FloatArray(ASR_SAMPLE_RATE / step * TAPS).also { table ->
         val cutoff = minOf(1.0, 14_000.0 / rate)
-        val weights = DoubleArray(TAPS) { tap ->
-            val x = PI * (tap - RADIUS + 1 - phase.toDouble() * step / ASR_SAMPLE_RATE)
-            val sinc = if (x == 0.0) cutoff else sin(cutoff * x) / x
-            sinc * (0.42 + 0.5 * cos(x / RADIUS) + 0.08 * cos(2 * x / RADIUS))
+        val weights = DoubleArray(TAPS)
+        repeat(ASR_SAMPLE_RATE / step) { phase ->
+            for (tap in weights.indices) {
+                val x = PI * (tap - RADIUS + 1 - phase.toDouble() * step / ASR_SAMPLE_RATE)
+                val sinc = if (x == 0.0) cutoff else sin(cutoff * x) / x
+                weights[tap] = sinc * (0.42 + 0.5 * cos(x / RADIUS) + 0.08 * cos(2 * x / RADIUS))
+            }
+            val sum = weights.sum()
+            for (tap in weights.indices) table[phase * TAPS + tap] = (weights[tap] / sum).toFloat()
         }
-        val sum = weights.sum()
-        FloatArray(TAPS) { (weights[it] / sum).toFloat() }
     }
     private val history = FloatArray(TAPS)
-    private var cursor = 0
     private var frames = 0L
     private var time = 0L
     private var out = ByteArray(ASR_SAMPLE_RATE * Float.SIZE_BYTES)
@@ -39,43 +53,40 @@ internal class HarmonyAudioPcm(private val rate: Int, private val channels: Int)
     private var peak = 0f
 
     suspend fun convert(input: CPointer<ShortVar>?, bytes: Int, emit: suspend (ByteArray, Double) -> Unit) {
+        val frameBytes = channels * Short.SIZE_BYTES
+        if (bytes < 0 || bytes % frameBytes != 0 || (input == null && bytes != 0)) {
+            throw HarmonyAudioFailure("解码输出长度 $bytes 与声道数 $channels 不符。")
+        }
+        // 尾帧补零会推进 frames，输出截止时间须固定在真实音轨末尾。
         val limit = if (input == null) frames * ASR_SAMPLE_RATE else Long.MAX_VALUE
-        if (bytes % (channels * 2) != 0) throw HarmonyAudioFailure("解码输出长度 $bytes 与声道数 $channels 不符。")
-        var index = 0
+        val start = frames
         while (true) {
-            index = fill(input, index, bytes / 2, limit)
+            val consumed = if (input == null) 0 else (frames - start).toInt()
+            fillBlock(input?.reinterpret<ByteVar>()?.plus(consumed * frameBytes), bytes / frameBytes - consumed, limit)
             if (count < ASR_SAMPLE_RATE) break
             deliver(emit)
         }
         if (input == null && count > 0) deliver(emit)
     }
 
-    private fun fill(input: CPointer<ShortVar>?, start: Int, end: Int, limit: Long): Int {
-        val samples = history
-        val output = out
-        var index = start
-        while (count < ASR_SAMPLE_RATE && time + (rate + 1) / 2 <= limit) {
-            val last = time / ASR_SAMPLE_RATE + RADIUS
-            while (frames <= last) {
-                var sum = 0
-                if (input != null) {
-                    if (index >= end) return index
-                    repeat(channels) { sum += input[index++] }
+    private fun fillBlock(input: CPointer<ByteVar>?, inputFrames: Int, limit: Long) = memScoped {
+        val position = alloc<LongVar> { value = frames }
+        val maximum = alloc<FloatVar> { value = peak }
+        val written = kernels.usePinned { table ->
+            history.usePinned { samples ->
+                out.usePinned { buffer ->
+                    fill(
+                        input, inputFrames, rate, channels, ASR_SAMPLE_RATE, step, TAPS, table.addressOf(0),
+                        samples.addressOf(0), position.ptr, time, limit, buffer.addressOf(count * Float.SIZE_BYTES),
+                        ASR_SAMPLE_RATE - count, maximum.ptr
+                    )
                 }
-                samples[cursor] = sum.toFloat() / channels
-                cursor = (cursor + 1) and (TAPS - 1)
-                frames++
             }
-            val kernel = kernels[(time % ASR_SAMPLE_RATE).toInt() / step]
-            val base = cursor
-            var sample = 0f
-            for (i in kernel.indices) sample += kernel[i] * samples[(base + i) and (TAPS - 1)]
-            val normalized = (sample / 32768f).coerceIn(-1f, 1f)
-            output.setFloatAt(count++ * Float.SIZE_BYTES, normalized)
-            peak = maxOf(peak, abs(normalized))
-            time += rate
         }
-        return index
+        frames = position.value
+        peak = maximum.value
+        count += written
+        time += written.toLong() * rate
     }
 
     private suspend fun deliver(emit: suspend (ByteArray, Double) -> Unit) {

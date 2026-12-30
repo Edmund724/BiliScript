@@ -26,7 +26,8 @@ set_target_properties(kn PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include/${ABI}"
 )
 
-add_library(entry SHARED napi_init.cpp replay.cpp)
+add_library(entry SHARED napi_init.cpp replay.cpp audio_pcm.cpp)
+set_source_files_properties(audio_pcm.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=off")
 target_compile_features(entry PRIVATE cxx_std_17)
 # Skia 的桥接符号由 libkn.so 引用，--as-needed 会从 entry 里移除它们的提供方。
 target_link_libraries(entry PRIVATE
