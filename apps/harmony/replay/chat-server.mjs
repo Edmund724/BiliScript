@@ -18,6 +18,9 @@ const plan = [
   ["article-retry", "图文重试完成", true],
   ["article-follow", "图文追问完成", true],
   ["reopen-request", "重开首块"],
+  ["attachment-general", "reject-image"],
+  ["attachment-general", "附件重试完成", true],
+  ["attachment-video", "视频附件完成", true],
   ["窗口提问", "窗口首块"],
   ["窗口提问", "窗口完成", true]
 ];
@@ -75,7 +78,12 @@ const server = createServer(async (req, res) => {
     const context = JSON.stringify(messages);
     const expectedModel = index >= 2 && question !== "窗口提问" ? "fixture-second" : "fixture-model";
     const hasVideo = context.includes("中文第");
-    const expectedVideo = ["video-request", "follow-request", "reopen-request"].includes(question);
+    const expectedVideo = ["video-request", "follow-request", "reopen-request", "attachment-video"].includes(question);
+    const mixed = question?.startsWith("attachment-");
+    const images = messages.flatMap(message => Array.isArray(message.content)
+      ? message.content.filter(part => part.type === "image_url") : []);
+    const attachments = context.split("附件回放文本").length - 1;
+    Object.assign(event, { images: images.length, attachments });
     const hasHistory = context.includes("视频完成");
     const article = question?.startsWith("article-");
     const articleCount = context.split("图文样本正文与最新评论勘误").length - 1;
@@ -90,6 +98,8 @@ const server = createServer(async (req, res) => {
       prompt.includes(question) && !prompt.includes("草稿") && hasVideo === expectedVideo &&
       hasHistory === (question === "follow-request" || question === "reopen-request") &&
       articleCount === (article ? 1 : 0) &&
+      images.length === (mixed ? 1 : 0) && attachments === (mixed ? 1 : 0) &&
+      (!mixed || images[0].image_url?.url?.startsWith("data:image/jpeg;base64,/9j/")) &&
       context.includes("短链引用正文") === (question === "article-follow") &&
       context.includes("短链最新勘误") === (question === "article-follow") &&
       context.includes("图文重试完成") === (question === "article-follow") &&
@@ -100,6 +110,11 @@ const server = createServer(async (req, res) => {
       return;
     }
     Object.assign(event, { valid: true, complete });
+    if (answer === "reject-image") {
+      event.rejected = true;
+      return res.writeHead(400, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ error: { message: "Image input is not supported" } }));
+    }
     res.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
     if (answer === null) {
       const args = JSON.stringify({ scope: "video", keyword, titleKeyword: "应用" });
