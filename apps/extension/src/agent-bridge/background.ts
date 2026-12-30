@@ -24,6 +24,7 @@ import type {
 import {
   AGENT_BRIDGE_ALARM,
   AGENT_BRIDGE_PROTOCOL,
+  AGENT_BRIDGE_PROTOCOL_VERSION,
   type AgentBridgeConnectResult,
   type AgentBridgePairErrorReason,
   type AgentBridgePairResult,
@@ -85,7 +86,7 @@ interface AuthenticatedBridgeSocketOptions {
   token: string | null;
   timeoutMs?: number;
   keepAlive: boolean;
-  onAuthenticated?: () => void;
+  onAuthenticated?: (versionInfo: { bridgeVersion?: string; protocolVersion?: number }) => void;
   onRequest?: (request: WireRequest, reply: (payload: WireResponse) => void) => void;
   onClose?: (result: AgentBridgeConnectResult, wasAuthenticated: boolean) => void;
 }
@@ -127,6 +128,27 @@ function isWireHelloAck(value: unknown): value is AgentBridgeWireHelloAck {
     typeof value.nonce === "string" &&
     typeof value.hmac === "string"
   );
+}
+
+interface ParsedHelloAckVersion {
+  bridgeVersion?: string;
+  protocolVersion?: number;
+  outdated: boolean;
+}
+
+function evaluateHelloAckVersion(ack: AgentBridgeWireHelloAck): ParsedHelloAckVersion {
+  const bridgeVersion = typeof ack.bridgeVersion === "string" && ack.bridgeVersion.trim()
+    ? ack.bridgeVersion.trim()
+    : undefined;
+  const protocolVersion = typeof ack.protocolVersion === "number" && Number.isInteger(ack.protocolVersion)
+    ? ack.protocolVersion
+    : undefined;
+  const outdated = protocolVersion === undefined || protocolVersion < AGENT_BRIDGE_PROTOCOL_VERSION;
+  return {
+    ...(bridgeVersion !== undefined ? { bridgeVersion } : {}),
+    ...(protocolVersion !== undefined ? { protocolVersion } : {}),
+    outdated
+  };
 }
 
 function isWireAuthRequired(value: unknown): value is AgentBridgeWireAuthRequired {
@@ -367,6 +389,19 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
           return;
         }
         clearTimer();
+        const versionInfo = evaluateHelloAckVersion(parsed);
+        const versionFields = {
+          ...(versionInfo.bridgeVersion !== undefined ? { bridgeVersion: versionInfo.bridgeVersion } : {}),
+          ...(versionInfo.protocolVersion !== undefined ? { protocolVersion: versionInfo.protocolVersion } : {})
+        };
+        if (versionInfo.outdated) {
+          closeWithResult({
+            connected: false,
+            bridgeOutdated: true,
+            ...versionFields
+          });
+          return;
+        }
         authenticated = true;
         hostCapabilities = Array.isArray(parsed.capabilities)
           ? parsed.capabilities.filter((item): item is string => typeof item === "string")
@@ -374,11 +409,11 @@ function connectAuthenticatedBridgeSocket(options: AuthenticatedBridgeSocketOpti
         if (!keepAlive) {
           closed = true;
           detachAndCloseSocket(active);
-          resolveReady({ connected: true });
+          resolveReady({ connected: true, ...versionFields });
           return;
         }
-        onAuthenticated?.();
-        resolveReady({ connected: true });
+        onAuthenticated?.(versionFields);
+        resolveReady({ connected: true, ...versionFields });
       })();
       return;
     }
@@ -661,6 +696,9 @@ export function createAgentBridge({
   let session: AuthenticatedBridgeSession | null = null;
   let needsPairing = false;
   let pairingWindowOpen = false;
+  let bridgeOutdated = false;
+  let bridgeVersion: string | undefined;
+  let protocolVersion: number | undefined;
   let reconnectEnabled = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempt = 0;
@@ -727,10 +765,13 @@ export function createAgentBridge({
       token,
       timeoutMs: CONNECTION_TIMEOUT_MS,
       keepAlive: true,
-      onAuthenticated: () => {
+      onAuthenticated: (versionInfo) => {
         if (session !== created) return;
         needsPairing = false;
         pairingWindowOpen = false;
+        bridgeOutdated = false;
+        bridgeVersion = versionInfo.bridgeVersion;
+        protocolVersion = versionInfo.protocolVersion;
         reconnectAttempt = 0;
         if (commands) return;
         if (!created.getCapabilities().includes("bili-public-json")) {
@@ -773,8 +814,16 @@ export function createAgentBridge({
         if (!result.connected && result.needsPairing) {
           needsPairing = true;
           pairingWindowOpen = result.pairingWindowOpen === true;
+          bridgeOutdated = false;
+          bridgeVersion = undefined;
+          protocolVersion = undefined;
           clearReconnectTimer();
           return;
+        }
+        if (!result.connected && result.bridgeOutdated) {
+          bridgeOutdated = true;
+          bridgeVersion = result.bridgeVersion;
+          protocolVersion = result.protocolVersion;
         }
         scheduleReconnect();
       }
@@ -796,6 +845,9 @@ export function createAgentBridge({
       reconnectAttempt = 0;
       needsPairing = false;
       pairingWindowOpen = false;
+      bridgeOutdated = false;
+      bridgeVersion = undefined;
+      protocolVersion = undefined;
     }
 
     const config = await getConfig();
@@ -806,6 +858,9 @@ export function createAgentBridge({
     if (!enabled && !isConnect) {
       needsPairing = false;
       pairingWindowOpen = false;
+      bridgeOutdated = false;
+      bridgeVersion = undefined;
+      protocolVersion = undefined;
       stopConnection();
       return { connected: false };
     }
@@ -979,13 +1034,20 @@ export function createAgentBridge({
   return {
     sync,
     stop,
-    getStatus: (): AgentBridgeConnectResult =>
-      activeSession()
-        ? { connected: true }
-        : {
-            connected: false,
-            ...(needsPairing ? { needsPairing: true, pairingWindowOpen } : {})
-          },
+    getStatus: (): AgentBridgeConnectResult => {
+      const versionFields = {
+        ...(bridgeVersion !== undefined ? { bridgeVersion } : {}),
+        ...(protocolVersion !== undefined ? { protocolVersion } : {})
+      };
+      if (activeSession()) {
+        return { connected: true, ...versionFields };
+      }
+      return {
+        connected: false,
+        ...(needsPairing ? { needsPairing: true, pairingWindowOpen } : {}),
+        ...(bridgeOutdated ? { bridgeOutdated: true, ...versionFields } : {})
+      };
+    },
     connect,
     pair,
     invokeHost: <C extends AgentBridgeHostCommand>(

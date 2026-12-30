@@ -10,6 +10,8 @@ import {
   createAgentBridgeHostClient,
   createRuntimeAgentBridgeHostClient
 } from "../../apps/extension/src/agent-bridge/host-client.js";
+import { AGENT_BRIDGE_PROTOCOL_VERSION } from "../../apps/extension/src/agent-bridge/protocol.js";
+import { BILISCRIPT_VERSION } from "@biliscript/core/settings/version";
 
 const TEST_TOKEN = "d".repeat(64);
 const activeBridges: Array<ReturnType<typeof createRawAgentBridge>> = [];
@@ -69,7 +71,14 @@ async function authenticateSocket(ws: FakeWebSocket, capabilities = ["host-rpc-v
   const hello = JSON.parse(ws.sent[0]) as { nonce: string; clientProof: string };
   expect(hello.clientProof).toBe(await computeAgentBridgeClientProof(TEST_TOKEN, hello.nonce));
   const hmac = await computeAgentBridgeServerAck(TEST_TOKEN, hello.nonce);
-  ws.receive(JSON.stringify({ type: "hello-ack", nonce: hello.nonce, hmac, capabilities }));
+  ws.receive(JSON.stringify({
+    type: "hello-ack",
+    nonce: hello.nonce,
+    hmac,
+    capabilities,
+    bridgeVersion: BILISCRIPT_VERSION,
+    protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION
+  }));
   await Promise.resolve();
   await Promise.resolve();
 }
@@ -96,7 +105,11 @@ async function beginPublicRequest() {
   await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
   const ws = FakeWebSocket.instances[0];
   await authenticateSocket(ws, ["host-rpc-v1", "bili-public-json"]);
-  expect(await connecting).toEqual({ connected: true });
+  expect(await connecting).toEqual({
+    connected: true,
+    bridgeVersion: BILISCRIPT_VERSION,
+    protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION
+  });
   ws.receive(JSON.stringify({ type: "request", command: "subtitles", id: "read", options: { bvid: "BV1xx411c7mD" } }));
   return ws;
 }
@@ -158,7 +171,11 @@ describe("扩展端宿主机桥接 RPC 客户端", () => {
     const connecting = bridge.connect();
     await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
     await authenticateSocket(FakeWebSocket.instances[0]);
-    expect(await connecting).toEqual({ connected: true });
+    expect(await connecting).toEqual({
+    connected: true,
+    bridgeVersion: BILISCRIPT_VERSION,
+    protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION
+  });
     expect(bridge.getHostCapabilities()).toEqual(["host-rpc-v1", "mcp-hub"]);
 
     const client = createAgentBridgeHostClient(bridge);

@@ -30,6 +30,7 @@ import type { AgentBridgeErrorCode } from "./error-meta.js";
 
 export const AGENT_BRIDGE_URL = DEFAULT_SETTINGS.agentBridgeUrl;
 export const AGENT_BRIDGE_PROTOCOL = "biliscript-extension-v1";
+export const AGENT_BRIDGE_PROTOCOL_VERSION = 1;
 export const AGENT_BRIDGE_ALARM = "biliscript-agent-bridge-reconnect";
 export const MAX_BRIDGE_FRAMES_PER_REQUEST = 12;
 
@@ -46,6 +47,8 @@ export interface AgentBridgeWireHelloAck {
   nonce: string;
   hmac: string;
   capabilities?: string[];
+  bridgeVersion?: string;
+  protocolVersion?: number;
 }
 
 export interface AgentBridgeWireAuthRequired {
@@ -74,12 +77,18 @@ export interface AgentBridgeWirePairError {
 }
 
 export type AgentBridgeConnectResult =
-  | { connected: true }
+  | {
+      connected: true;
+      bridgeVersion?: string;
+      protocolVersion?: number;
+    }
   | {
       connected: false;
       needsPairing?: boolean;
       pairingWindowOpen?: boolean;
       bridgeOutdated?: boolean;
+      bridgeVersion?: string;
+      protocolVersion?: number;
     };
 
 export type AgentBridgePairErrorReason =
