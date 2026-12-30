@@ -18,9 +18,8 @@ const plan = [
   ["article-retry", "图文重试完成", true],
   ["article-follow", "图文追问完成", true],
   ["reopen-request", "重开首块"],
-  // 400 后共享工具循环会去掉工具重发。两次均拒绝，下一轮才接受手动重试。
   ["attachment-general", "reject-image"],
-  ["attachment-general", "reject-image"],
+  ["attachment-general", "reject-image-without-tools"],
   ["attachment-general", "附件重试完成", true],
   ["attachment-video", "视频附件完成", true],
   ["窗口提问", "窗口首块"],
@@ -101,7 +100,7 @@ const server = createServer(async (req, res) => {
       hasHistory === (question === "follow-request" || question === "reopen-request") &&
       articleCount === (article ? 1 : 0) &&
       (question !== "attachment-general" ||
-        (plan[index - 1][1] === "reject-image" && answer === "reject-image" ? !tools?.length : tools?.length > 0)) &&
+        (answer === "reject-image-without-tools" ? !tools?.length : tools?.length > 0)) &&
       images.length === (mixed ? 1 : 0) && attachments === (mixed ? 1 : 0) &&
       (!mixed || images[0].image_url?.url?.startsWith("data:image/jpeg;base64,/9j/")) &&
       context.includes("短链引用正文") === (question === "article-follow") &&
@@ -114,7 +113,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     Object.assign(event, { valid: true, complete });
-    if (answer === "reject-image") {
+    if (answer === "reject-image" || answer === "reject-image-without-tools") {
       event.rejected = true;
       return res.writeHead(400, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: { message: "Image input is not supported" } }));
