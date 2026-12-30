@@ -116,6 +116,12 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 
 `--ps reader media` 使用固定的概览和对话样本。[图表回放](replay/rich-media.ps1)核对窗口与主题切换、全屏、源码复制、流式续写和卡片操作。脚本将外链样本的 19287 端口转发到临时监听器，连接和导航分别计数。
 
+### 对话与软键盘
+
+首次回放前，在 `BiliScript_API26` 中完成系统输入法设置，确认点输入框能调出软键盘。小艺输入法基本模式和默认 26 键布局即可。脚本不代为接受输入法协议。
+
+[对话回放](replay/chat-ui.ps1)在普通对话中点按草稿，检查窗口可用高度缩小、输入框获得焦点并上移、发送按钮未被遮挡。按系统返回键后检查窗口和草稿位置恢复，再发送原问题。报告的 `chat.window.keyboard` 记录键盘弹出前、弹出后、收起后的像素坐标和截图。
+
 ### 图片与文本附件
 
 在视频或普通对话中打开「对话工具」，每次选择一张图片或一个文本文件。图片由系统解码、缩放并编码为 JPEG，文本通过共享 worker 校验。发送前可以预览或移除。图片会随问题交给所选模型，服务可能收到请求后才拒绝图片。失败后可修改草稿或重试原消息。
@@ -132,7 +138,7 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 
 `module.json5` 声明 `ohos.want.action.sendData`，[HostBridge](arkui/entry/src/main/ets/entryability/HostBridge.ets) 接入 `ShareKit`、`pasteboard` 与 `DocumentViewPicker`。 [HarmonyShareLink](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyShareLink.kt) 提取 B 站链接并保留分 P 参数，拒绝伪造域名与非法分 P；按打开方式进入应用内阅读（零上传）、复制或系统分享，有字幕时无需配置聊天模型。字幕导出始终使用当前轨道完整字幕，支持 SRT、VTT、TXT、文件名日期开关、纯文本时间戳开关及 Skia 渲染的 PNG 金句卡，系统分享/保存完成或取消后自动清理沙箱临时文件。
 
-`--ps share verify` 用固定响应核对专栏转 Opus 后的正文、配图和评论，再打开第二集并切轨，核对官方总结、章节、完整字幕及导出文件。在系统分享面板按返回键，检查取消与临时目录清理。[分享入口回放](replay/share-ui.ps1)用 `sendData` Want 打开独立书架，检查金句卡预览和非法分 P。外部应用实际发送与接收单独在真机验收。
+`--ps share verify` 用固定响应核对专栏转 Opus 后的正文、配图和评论，再打开第二集并切轨，核对官方总结、章节、完整字幕及导出文件。在系统分享面板按返回键，检查取消与临时目录清理。[分享入口回放](replay/share-ui.ps1)用 `sendData` Want 打开独立书架，在竖屏和横屏分别预览同一条英文字幕的金句卡。取消系统分享后核对分 P、轨道、原字幕和应用进程，再检查非法分 P。外部应用实际发送与接收单独在真机验收。
 
 ### B 站扫码登录与个人库
 

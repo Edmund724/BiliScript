@@ -28,6 +28,46 @@ function Save-ChatStream([string]$page) {
     Save-Reader $page @('窗口首块', '窗口草稿', $stop)
 }
 
+function Read-ComposerBounds([string]$path) {
+    $nodes = @(Read-ReaderNodes $path)
+    $root = $nodes | Where-Object type -eq 'root' | Select-Object -First 1
+    $inputNode = $nodes | Where-Object { $_.type -eq 'TextInput' -and $_.text -eq '窗口提问' } | Select-Object -First 1
+    $send = $nodes | Where-Object { $_.text -eq '发送提问' -or $_.description -eq '发送提问' } | Select-Object -First 1
+    if ($root.bounds -notmatch '\[(\d+),(\d+)\]$') { return }
+    $bottom = [int]$Matches[2]
+    if ($inputNode.bounds -notmatch '^\[\d+,(\d+)\]\[\d+,(\d+)\]$') { return }
+    $top = [int]$Matches[1]
+    $inputBottom = [int]$Matches[2]
+    if ($send.bounds -notmatch '\[\d+,(\d+)\]$') { return }
+    return @{
+        bottom = $bottom; top = $top; inputBottom = $inputBottom; sendBottom = [int]$Matches[1]
+        focused = $inputNode.focused -eq 'true'
+    }
+}
+
+function Test-ChatKeyboard {
+    $path = "/data/local/tmp/biliscript-keyboard-$run-$PID"
+    try {
+        $before = Wait-Ready '定位输入框和发送按钮' 15 { Read-ComposerBounds $path }
+        Press-Reader '窗口提问'
+        $shown = Wait-Ready '等待软键盘弹出并避让，请确认模拟器已完成输入法设置' 20 {
+            $current = Read-ComposerBounds $path
+            if ($current.focused -and $current.bottom -lt $before.bottom -and $current.top -lt $before.top -and
+                $current.inputBottom -le $current.bottom -and $current.sendBottom -le $current.bottom) { return $current }
+        }
+        $opened = Save-Reader 'chat-keyboard-open' @('窗口提问', '发送提问')
+        $null = Invoke-DeviceShell 'uitest uiInput keyEvent Back'
+        $hidden = Wait-Ready '等待键盘收起并恢复输入区' 15 {
+            $current = Read-ComposerBounds $path
+            if ($current.bottom -eq $before.bottom -and $current.top -eq $before.top) { return $current }
+        }
+        $closed = Save-Reader 'chat-keyboard-closed' @('窗口提问', '发送提问')
+        return @{ before = $before; shown = $shown; hidden = $hidden; opened = $opened; closed = $closed }
+    } finally {
+        $null = Invoke-DeviceShell "rm -f $path.json"
+    }
+}
+
 function Test-ChatWindow($endpoint) {
     $window = Start-Sample '--ps reader chat'
     Press-Reader '对话'
@@ -35,37 +75,20 @@ function Test-ChatWindow($endpoint) {
     . "$PSScriptRoot\attachment-ui.ps1"
     $preview = Test-AttachmentPreview
     $attachments = Test-AttachmentCancellation
+    $keyboard = Test-ChatKeyboard
     Press-Reader '发送提问'
     $first = Save-ChatStream 'chat-window-first'
     Press-Reader '伴读'
     $homePage = Save-Reader 'chat-window-home' @('打开伴读', '最近')
     Press-Reader '对话'
     $resumed = Save-ChatStream 'chat-window-resume'
-    Set-ReaderWindow '--ps orientation landscape'
-    $path = "/data/local/tmp/biliscript-chat-$run-$PID"
-    try {
-        $null = Wait-Ready '等待对话窗口横屏' 15 {
-            $surface = Read-ReaderNodes $path | Where-Object type -eq 'XComponent' | Select-Object -First 1
-            $surface.bounds -match '^\[0,0\]\[(\d+),(\d+)\]$' -and [int]$Matches[1] -gt [int]$Matches[2]
-        }
-    } finally {
-        $null = Invoke-DeviceShell "rm -f $path.json"
-    }
+    Set-ReaderOrientation 'landscape'
     $wide = Measure-ReaderWidth $window 601
     $expanded = Save-ChatStream 'chat-window-601'
     $narrow = Measure-ReaderWidth $window 599
     $compact = Save-ChatStream 'chat-window-599'
     Set-ReaderWindow '--pi readerWidth 0'
-    Set-ReaderWindow '--ps orientation portrait'
-    try {
-        $null = Wait-Ready '等待对话窗口竖屏' 15 {
-            $surface = Read-ReaderNodes $path | Where-Object type -eq 'XComponent' | Select-Object -First 1
-            $surface.bounds -match '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$' -and
-                ([int]$Matches[3] - [int]$Matches[1]) -lt ([int]$Matches[4] - [int]$Matches[2])
-        }
-    } finally {
-        $null = Invoke-DeviceShell "rm -f $path.json"
-    }
+    Set-ReaderOrientation 'portrait'
     $background = @{ appPid = $window.appPid; since = [long](Invoke-DeviceShell 'date +%s%3N') }
     $null = Invoke-DeviceShell 'uitest uiInput keyEvent Home'
     Wait-SampleLog $background 'ChatBackground' "$reports\chat-background.log" 15
@@ -85,7 +108,7 @@ function Test-ChatWindow($endpoint) {
     $retried = Save-Reader 'chat-window-retry' @('窗口完成', '窗口草稿', '发送提问')
     return @{
         instance = $window; ready = $ready; attachments = $attachments; first = $first; home = $homePage; resumed = $resumed
-        preview = $preview
+        preview = $preview; keyboard = $keyboard
         widths = @($wide, $narrow); expanded = $expanded; compact = $compact
         foreground = $foreground; stopped = $stopped; retried = $retried
     }
