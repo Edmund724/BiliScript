@@ -311,12 +311,12 @@ export function doesPromptNeedVisualFrame(prompt: unknown): boolean {
 
 export function isLongVideoForHybridChat(
   l0Lines: readonly L0SubtitleLine[],
-  context?: LongVideoChatContextInput | null
+  context?: LongVideoChatContextInput | null,
+  totalChars = l0Lines.reduce((sum, line) => sum + line.content.length, 0)
 ): boolean {
   if (l0Lines.length === 0) {
     return false;
   }
-  const totalChars = l0Lines.reduce((sum, line) => sum + line.content.length, 0);
   if (totalChars > MATERIAL_BUDGET_CHARS) {
     return true;
   }

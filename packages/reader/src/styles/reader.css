@@ -2492,7 +2492,7 @@
     min-height: 28px;
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--btn-radius);
-    corner-shape: var(--biliscript-corner-shape);
+    corner-shape: round;
     background: var(--biliscript-reader-surface-2);
     font: inherit;
     font-size: var(--biliscript-font-size-sm);
@@ -3470,7 +3470,7 @@
   .biliscript-nw-ui-title-block {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--bs-gap-detail);
     min-width: 0;
   }
 
@@ -3561,7 +3561,7 @@
   .biliscript-nw-ui-section-head {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--bs-gap-detail);
   }
 
   .biliscript-nw-ui-section-title {
@@ -3766,6 +3766,7 @@
   .biliscript-nw-ui-progress-fill {
     height: 100%;
     border-radius: inherit;
+    corner-shape: inherit;
     background: var(--biliscript-reader-accent);
     transition: width var(--bs-tr-fast) var(--bs-tr-out);
   }
@@ -3798,20 +3799,6 @@
     cursor: pointer;
   }
 
-  .biliscript-nw-ui-select {
-    width: 100%;
-    min-height: 36px;
-    padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
-    border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-sm);
-    corner-shape: var(--biliscript-corner-shape);
-    background: var(--biliscript-reader-card);
-    color: var(--biliscript-reader-text);
-    font: inherit;
-    font-size: var(--biliscript-font-size-sm);
-    cursor: pointer;
-  }
-
   .biliscript-nw-ui-toggle-row {
     display: flex;
     align-items: center;
@@ -3823,7 +3810,7 @@
   .biliscript-nw-ui-toggle-copy {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--bs-gap-detail);
     min-width: 0;
   }
 
@@ -3912,7 +3899,7 @@
   .biliscript-nw-ui-check-copy {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--bs-gap-detail);
     min-width: 0;
   }
 
@@ -3927,7 +3914,6 @@
   }
 
   .biliscript-nw-ui-range:focus-visible,
-  .biliscript-nw-ui-select:focus-visible,
   .biliscript-nw-ui-switch:focus-visible,
   .biliscript-nw-ui-checkbox:focus-visible {
     outline: 2px solid var(--biliscript-reader-accent);

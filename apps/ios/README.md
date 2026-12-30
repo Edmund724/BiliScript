@@ -86,6 +86,10 @@ xcodebuild -project apps/ios/iosApp/BiliScript.xcodeproj -scheme BiliScript \
 
 常规启动的首页不显示测试样本入口。传入启动参数 `-ShowOfflineSample` 可在伴读首页显示“打开离线双语样本”；传入 `-OfflineSample` 可直接进入离线样本运行测试素材。样本在内存中提供合成字幕、存储和分块 SSE 应答，不连接 B 站或模型服务。切换字幕轨会保留各轨的对话。同时传入 `-OfflineSample -RichMediaReply` 时，样本的对话应答包含公式和 Mermaid 流程图。使用 `-OfflineSample -GeneralChat` 从主页进入普通对话回放。`-PauseFirstReply` 用于复现首次视频回答的停止与重试。
 
+### 转写音轨读取
+
+iOS 通过连续 Range 请求边下载边解码。AVFoundation 优先读取临时文件中的缓存数据。向前跳过的未下载区间超过 512 KiB 时，应用才会为远处的索引另发请求。服务器忽略 Range 并返回 HTTP 200 时，应用顺序缓存音轨。若响应未声明长度，或解码所需的索引在文件末尾且服务器不支持跳读，首片可能要等下载完成。单条音轨上限为 512 MiB。
+
 ## 在 Apple Silicon Mac 上验收
 
 安装完整 Xcode，并准备同时支持 iPhone 和 iPad 的 iOS 18.5 或更高版本模拟器运行时。
@@ -103,7 +107,7 @@ bash apps/ios/verify-ios.sh
 
 - 用合成数据在 Kotlin/Native 验证 MiSans 分段边界、重定向拒绝、取消、解压和摘要校验。用离线图片验证封面请求限制、解码和取消。把四字节字符分到两个传输块，核对 QuickJS 文本桥接和系统字素偏移。
 - `AppleWorkerReplayTest` 在模拟器读取 `prepareSample` 生成的 worker 和[固定应答](../../tests/fixtures/mobile-replay/stream.json)。与 JVM 执行[同一套断言](src/commonTest/kotlin/com/biliscript/reader/WorkerReplay.kt)，核对双语段数、字节切片、计时器、异常、首个事件后停止、迟到回调和重试。测试文件从仓库读取，不打入应用或分享扩展。
-- 在测试进程本地生成双声道 AAC，用应用的 AVFoundation 解码器读取 16 kHz 单声道 PCM。无需麦克风或网络。
+- 在测试进程本地生成双声道 AAC，用应用的 AVFoundation 解码器读取 16 kHz 单声道 PCM。逐字节核对 HTTP 206、HTTP 200 和本地文件三种输入的解码结果。无需麦克风或外部网络。
 - 用独立临时 SQLite 书架验证重启后保留分片、清除过期分片、按分 P 隔离、完整转写入库和删除。验证重访会恢复最近记录，收藏与概览标记仍在，删除后迟到的写入不能恢复旧记录。通过 `testDerivedCacheSurvivesRestartAndRejectsWritesToRecreatedVideo` 检查派生缓存的跨连接恢复、写入失败回滚和同一视频重建后的旧会话隔离。
 - 普通对话与视频内容分开保存。切换标签再返回时保留普通对话回答和未发草稿。设备横屏进入双栏，切到后台后再返回，仍能停止并重试原任务。
 - 系统分享链接解析保留分 P，非法链接在发给 AI 和阅读入口都被拒绝。

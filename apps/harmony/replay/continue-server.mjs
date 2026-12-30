@@ -76,7 +76,6 @@ async function handleAsrUpload(req, res) {
   totalAsrUploads++;
   const cid = lastAudioCid;
   inc(uploadsByCid, cid);
-  // 停止、切上下文、模型失效三个长音轨场景首片后放慢后续分片，保证中断时机稳定。
   if (longCids.has(cid) && uploadsByCid[cid] > 1) {
     await new Promise(resolve => {
       const timer = setTimeout(resolve, 4000);
@@ -117,7 +116,6 @@ async function handleChat(req, res) {
     return;
   }
 
-  // 模型自行查找无字幕视频：首轮返回 tool_call，第二轮校验工具结果未触发转写。
   if (userText.includes("model-lookup-only")) {
     const toolMessage = messages.find(m => m.role === "tool");
     if (!toolMessage) {

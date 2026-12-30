@@ -132,9 +132,9 @@ describe("Chromium 浏览器侧边栏模式设置与关联控件联动", () => {
     });
     expect(document.documentElement.getAttribute("data-biliscript-split-layout")).toBe(null);
     expectOverlayControlsDisabled(host, true);
-    expect(requireElement<HTMLElement>(host, "#autoOpenReaderSidePanelHint").textContent).toContain(
-      "首次点击或快捷键唤起"
-    );
+    const hint = requireElement<HTMLElement>(host, "#autoOpenReaderSidePanelHint").textContent;
+    expect(hint).toContain("新标签页需点击或快捷键唤起");
+    expect(hint).toContain("同页换片自动保持");
 
     toggle.checked = false;
     toggle.dispatchEvent(new Event("change", { bubbles: true }));

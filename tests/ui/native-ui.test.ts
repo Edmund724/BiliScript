@@ -151,20 +151,24 @@ describe("biliscript-ui Web 渲染、交互联动与追问引用", () => {
 
     const slider = container.querySelector<HTMLInputElement>('input[type="range"][data-ui-id="total"]');
     const toggle = container.querySelector<HTMLButtonElement>('button[role="switch"][data-ui-id="tax"]');
-    const select = container.querySelector<HTMLSelectElement>('select[data-ui-id="mode"]');
+    const trigger = container.querySelector<HTMLButtonElement>(".biliscript-nw-ui-select-field .custom-select-trigger");
+    const fastOption = container.querySelector<HTMLElement>('[role="option"][data-value="fast"]');
     const secondCheck = container.querySelector<HTMLInputElement>('input[type="checkbox"][data-ui-item-id="c2"]');
     const resetBtn = container.querySelector<HTMLButtonElement>(".biliscript-nw-ui-reset");
 
     expect(resetBtn?.hidden).toBe(true);
-    if (!slider || !toggle || !select || !secondCheck || !resetBtn) {
+    if (!slider || !toggle || !trigger || !fastOption || !secondCheck || !resetBtn) {
       throw new Error("missing interactive controls");
     }
 
     slider.value = "6000";
     slider.dispatchEvent(new Event("input", { bubbles: true }));
     toggle.click();
-    select.value = "fast";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(trigger.textContent).toContain("稳健");
+    trigger.click();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    fastOption.click();
+    expect(trigger.textContent).toContain("进取");
     secondCheck.checked = true;
     secondCheck.dispatchEvent(new Event("change", { bubbles: true }));
 
@@ -176,6 +180,8 @@ describe("biliscript-ui Web 渲染、交互联动与追问引用", () => {
     expect(resetBtn.hidden).toBe(false);
 
     resetBtn.click();
+    expect(trigger.textContent).toContain("稳健");
+    expect(fastOption.getAttribute("aria-selected")).toBe("false");
     expect(metricValues()).toEqual(["4000 元", "--", "4000 元"]);
     expect(container.querySelector(".biliscript-nw-ui-progress-value")?.textContent).toBe("50%");
     expect(resetBtn.hidden).toBe(true);

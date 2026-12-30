@@ -90,9 +90,9 @@ export function tokenizeLexicalText(text: unknown): string[] {
   return tokens;
 }
 
-export function normalizeL0SubtitleLines(
-  items: ReadonlyArray<{ from?: unknown; to?: unknown; content?: unknown; lineNumber?: unknown }> | null | undefined
-): L0SubtitleLine[] {
+type SubtitleRows = ReadonlyArray<{ from?: unknown; to?: unknown; content?: unknown; lineNumber?: unknown }>;
+
+export function normalizeL0SubtitleLines(items: SubtitleRows | null | undefined): L0SubtitleLine[] {
   if (!Array.isArray(items) || items.length === 0) {
     return [];
   }
@@ -1007,26 +1007,33 @@ export interface ResolvedL0SubtitleLines {
 
 export { stripCommunityFlagsFromContextSignature };
 
-function computeL0SubtitleCacheKey(
-  rawLines: ReadonlyArray<{ from?: unknown; to?: unknown; content?: unknown }> | null | undefined,
-  meta?: L0SubtitleCacheKeyMeta
-): string {
+const reusableSubtitleKeys = new WeakMap<readonly L0SubtitleLine[], { scope: string; subtitleKey: string }>();
+
+function subtitleKeyScope(meta: L0SubtitleCacheKeyMeta | undefined, count: number): string {
   const sig = stripCommunityFlagsFromContextSignature(meta?.signature);
   const bvid = String(meta?.bvid ?? "").trim();
   const cid = String(meta?.cid ?? "").trim();
-  const count = Array.isArray(rawLines) ? rawLines.length : 0;
-  let hash = fnv1a32(`${bvid}|${cid}|${sig}|${count}`);
-  if (Array.isArray(rawLines) && count > 0) {
-    for (let i = 0; i < count; i += 1) {
-      const item = rawLines[i];
-      const content = String(item?.content ?? "").trim();
-      if (!content) {
-        continue;
-      }
-      hash = fnv1a32(`${Number(item?.from) || 0}:${Number(item?.to) || 0}:${content}`, hash);
-    }
+  return `${bvid}|${cid}|${sig}|${count}`;
+}
+
+function computeL0SubtitleCacheKey(rawLines: SubtitleRows, scope: string): string {
+  let hash = fnv1a32(scope);
+  for (const item of rawLines) {
+    const content = String(item?.content ?? "").trim();
+    if (!content) continue;
+    hash = fnv1a32(`${Number(item?.from) || 0}:${Number(item?.to) || 0}:${content}`, hash);
   }
-  return `${bvid}|${cid}|${sig}|${count}:${hash.toString(16)}`;
+  return `${scope}:${hash.toString(16)}`;
+}
+
+function matchesSubtitleRows(raw: SubtitleRows, lines: readonly L0SubtitleLine[]): boolean {
+  if (raw.length !== lines.length) return false;
+  for (let i = 0; i < raw.length; i++) {
+    const row = raw[i];
+    const line = lines[i];
+    if (!row || !line || row.from !== line.from || row.to !== line.to || row.content !== line.content) return false;
+  }
+  return true;
 }
 
 function computeDirectoryFingerprint(
@@ -1059,32 +1066,36 @@ function findCachedL0SubtitleLines(subtitleKey: string): readonly L0SubtitleLine
 }
 
 export function resolveCachedL0SubtitleLines(
-  rawLines: ReadonlyArray<{ from?: unknown; to?: unknown; content?: unknown; lineNumber?: unknown }> | null | undefined,
+  rawLines: SubtitleRows | null | undefined,
   meta?: L0SubtitleCacheKeyMeta,
   options?: ResolveCachedL0SubtitleLinesOptions
 ): ResolvedL0SubtitleLines {
   const preNormalized = options?.preNormalizedLines;
-  const subtitleKey =
-    options?.subtitleCacheKey ||
-    computeL0SubtitleCacheKey(preNormalized ?? rawLines, meta);
+  const rows: SubtitleRows = preNormalized ?? (Array.isArray(rawLines) ? rawLines : []);
+  const providedKey = options?.subtitleCacheKey;
+  if (providedKey && preNormalized) return { subtitleKey: providedKey, lines: preNormalized };
 
-  if (preNormalized) {
-    return { subtitleKey, lines: preNormalized };
+  const scope = subtitleKeyScope(meta, rows.length);
+  if (!providedKey && rows.length && contextualBm25Cache) {
+    for (const { lines } of contextualBm25Cache.values()) {
+      const saved = reusableSubtitleKeys.get(lines);
+      if (saved?.scope === scope && matchesSubtitleRows(rows, lines)) {
+        return { subtitleKey: saved.subtitleKey, lines: preNormalized ?? lines };
+      }
+    }
   }
 
-  if (!Array.isArray(rawLines) || rawLines.length === 0) {
-    return { subtitleKey, lines: [] };
-  }
-
+  const subtitleKey = providedKey || computeL0SubtitleCacheKey(rows, scope);
+  if (preNormalized) return { subtitleKey, lines: preNormalized };
+  if (!rows.length) return { subtitleKey, lines: [] };
   const cached = findCachedL0SubtitleLines(subtitleKey);
-  if (cached) {
-    return { subtitleKey, lines: cached };
-  }
+  if (cached) return { subtitleKey, lines: cached };
 
-  return {
-    subtitleKey,
-    lines: normalizeL0SubtitleLines(rawLines)
-  };
+  const lines = normalizeL0SubtitleLines(rows);
+  if (!providedKey && matchesSubtitleRows(rows, lines)) {
+    reusableSubtitleKeys.set(lines, { scope, subtitleKey });
+  }
+  return { subtitleKey, lines };
 }
 
 export interface GetOrCreateL0ContextualBm25IndexInput extends CreateL0ContextualBm25IndexOptions {
