@@ -52,7 +52,7 @@ function Invoke-RichMedia {
         if ($reply -notmatch 'OK') { throw "图表请求观测端口转发失败。$reply" }
         $route = $pair
         $instance = Start-Sample '--ps reader media'
-        # 原生公式绘制在画布上，布局树只提供图表节点，公式以窄屏和宽屏截图对照。
+        # 概览公式绘制在画布上，布局树只提供图表节点，公式以窄屏和宽屏截图对照。
         $flow = @('概览 1 · 导航 0', '读入', '处理', '全屏查看流程图')
         $narrow = Save-Reader 'media-narrow' $flow
         $zoom = Test-MediaZoom 'mermaid' '流程图'
@@ -69,7 +69,7 @@ function Invoke-RichMedia {
         $vector = Test-MediaZoom 'svg' '矢量图'
         Set-MediaOrientation 'landscape'
         $chatWide = Save-Reader 'media-chat-wide' @('对话 2 · 导航 0', '原草稿', '矢量图')
-        # 横屏的对话列表跟随回答末尾，向下滑回到公式所在的开头。
+        # 横屏的对话列表跟随回答末尾，向下滑到公式和图表同时可见的位置。
         $file = "/data/local/tmp/biliscript-formula-$run-$PID"
         try {
             $surface = Read-ReaderNodes $file | Where-Object type -eq 'XComponent' | Select-Object -First 1
@@ -78,7 +78,7 @@ function Invoke-RichMedia {
             $y = [int]([int]$Matches[2] * 0.4)
             $end = [int]([int]$Matches[2] * 0.85)
             $null = Invoke-DeviceShell "uitest uiInput swipe $x $y $x $end 900"
-            $formula = Save-Reader 'media-chat-wide-formula' @('对话 2 · 导航 0', '示例', '原草稿')
+            $formula = Save-Reader 'media-chat-wide-formula' @('对话 2 · 导航 0', '公式 a+b=c', '原草稿')
         } finally {
             $null = Invoke-DeviceShell "rm -f $file.json"
         }
