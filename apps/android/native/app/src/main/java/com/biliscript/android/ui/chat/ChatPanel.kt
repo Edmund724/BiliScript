@@ -85,7 +85,8 @@ internal data class ChatPanelInput(
     val isVideoContext: Boolean = true,
     val diagramSeekLimit: Double? = null,
     val autoFocusInput: Boolean = false,
-    val imeVisibleOverride: Boolean? = null
+    val imeVisibleOverride: Boolean? = null,
+    val contactSheetActions: ContactSheetActions? = null
 )
 
 

@@ -33,7 +33,14 @@ import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.android.ui.chat.ChatSessionEngine
 import com.biliscript.android.ui.chat.ChatTarget
 import com.biliscript.android.ui.chat.ChatTurn
+import com.biliscript.android.ui.chat.ImageWebpCompressor
+import com.biliscript.android.ui.chat.RenderedContactSheet
+import com.biliscript.android.ui.chat.VideoFrameExtractor
+import com.biliscript.mobile.chat.CHAT_IMAGE_MAX_COUNT
+import com.biliscript.mobile.chat.CHAT_IMAGE_MAX_TOTAL_BYTES
+import com.biliscript.mobile.chat.formatAttachmentByteSize
 import com.biliscript.mobile.chat.resolveModelChoices
+import com.biliscript.mobile.reader.ContactSheetMode
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.mobile.reader.READER_TAB_CHAT
 import kotlinx.coroutines.CancellationException
@@ -119,6 +126,7 @@ internal data class ReaderWorkspaceUiState(
     val currentChatDraft: ChatComposerDraft = ChatComposerDraft(),
     val chatError: String? = null,
     val chatCostGuardMessage: String? = null,
+    val generatingContactSheetMode: ContactSheetMode? = null,
     val highlights: List<HighlightItem> = emptyList(),
     val activeConversationJson: String = ""
 ) {
@@ -239,6 +247,8 @@ internal class ReaderWorkspaceController(
     private var clipEventsJob: Job? = null
     private var subtitleLoadJob: Job? = null
     private var conversationLoadJob: Job? = null
+    private var contactSheetJob: Job? = null
+    private var generatingContactSheetMode: ContactSheetMode? = null
 
     private var subscribedClipKey: String? = null
     private var lastOpenTargetKey: Pair<String, String>? = null
@@ -298,6 +308,7 @@ internal class ReaderWorkspaceController(
     }
 
     fun close() {
+        contactSheetJob?.cancel()
         chat.pauseFollowUps()
         scope.cancel()
     }
@@ -739,6 +750,115 @@ internal class ReaderWorkspaceController(
     fun updateChatDraft(next: ChatComposerDraft) {
         drafts.chatByClip[activeDraftClipKey()] = next
         publishState()
+    }
+
+    fun generateContactSheet(mode: ContactSheetMode, onNotice: (String) -> Unit = {}) {
+        if (generatingContactSheetMode != null) return
+        val matched = currentMatchedSnapshot() ?: return
+        val clip = matched.clip
+        val draft = currentChatDraft()
+        if (draft.images.size >= CHAT_IMAGE_MAX_COUNT) {
+            onNotice("最多可添加 $CHAT_IMAGE_MAX_COUNT 张图片附件，请先移除部分图片。")
+            return
+        }
+        val digest = chat.conversation
+            ?.takeIf { it.contextKey == matched.clipKey && it.id == session.conversationId }
+            ?.rawExtraJson?.optJSONObject("danmakuDigest")
+            ?: clip.rawClipJson.optJSONObject("danmakuDigest")
+        val targetClipKey = matched.clipKey
+        generatingContactSheetMode = mode
+        publishState()
+        contactSheetJob = scope.launch {
+            try {
+                val result = VideoFrameExtractor.buildContactSheetFromClip(
+                    host = store.host,
+                    clip = clip,
+                    mode = mode,
+                    danmakuDigest = digest
+                )
+                if (currentMatchedSnapshot()?.clipKey != targetClipKey) return@launch
+                result.onSuccess { sheet ->
+                    appendContactSheetAttachment(sheet, onNotice)
+                }.onFailure { err ->
+                    onNotice(err.message?.takeIf { it.isNotBlank() } ?: "生成拼图失败，请稍后重试。")
+                }
+            } finally {
+                if (generatingContactSheetMode == mode) {
+                    generatingContactSheetMode = null
+                    publishState()
+                }
+            }
+        }
+    }
+
+    fun mergeDraftImagesToContactSheet(onNotice: (String) -> Unit = {}) {
+        if (generatingContactSheetMode != null) return
+        val matched = currentMatchedSnapshot() ?: return
+        val draft = currentChatDraft()
+        if (draft.images.size < 2) {
+            onNotice("至少需要 2 张图片才能合成为拼图。")
+            return
+        }
+        val targetClipKey = matched.clipKey
+        val snapshotImages = draft.images.toList()
+        generatingContactSheetMode = ContactSheetMode.SLIDES
+        publishState()
+        contactSheetJob = scope.launch {
+            try {
+                val result = VideoFrameExtractor.buildContactSheetFromAttachments(
+                    attachments = snapshotImages,
+                    mode = ContactSheetMode.SLIDES
+                )
+                if (currentMatchedSnapshot()?.clipKey != targetClipKey) return@launch
+                result.onSuccess { sheet ->
+                    val attachment = sheet.toChatImageAttachment("merged-frames-${sheet.meta.cellCount}f")
+                    val latestDraft = currentChatDraft()
+                    if (latestDraft.images == snapshotImages) {
+                        updateChatDraft(latestDraft.copy(images = listOf(attachment)))
+                        onNotice(formatContactSheetNotice(sheet, merged = true))
+                    } else {
+                        appendContactSheetAttachment(sheet, onNotice)
+                    }
+                }.onFailure { err ->
+                    onNotice(err.message?.takeIf { it.isNotBlank() } ?: "合并拼图失败，请稍后重试。")
+                }
+            } finally {
+                generatingContactSheetMode = null
+                publishState()
+            }
+        }
+    }
+
+    private fun appendContactSheetAttachment(sheet: RenderedContactSheet, onNotice: (String) -> Unit) {
+        val latest = currentChatDraft()
+        if (latest.images.size >= ImageWebpCompressor.IMAGE_MAX_COUNT) {
+            onNotice("最多可添加 ${ImageWebpCompressor.IMAGE_MAX_COUNT} 张图片附件，请先移除部分图片。")
+            return
+        }
+        val attachment = sheet.toChatImageAttachment()
+        val currentTotal = latest.images.sumOf { it.sizeBytes }
+        if (currentTotal + attachment.sizeBytes > CHAT_IMAGE_MAX_TOTAL_BYTES) {
+            onNotice("图片附件总大小不能超过 4 MB，请先移除部分图片。")
+            return
+        }
+        updateChatDraft(latest.copy(images = latest.images + attachment))
+        onNotice(formatContactSheetNotice(sheet, merged = false))
+    }
+
+    private fun formatContactSheetNotice(sheet: RenderedContactSheet, merged: Boolean): String {
+        val modeLabel = when (sheet.meta.mode) {
+            ContactSheetMode.STORYBOARD -> "分镜拼图"
+            ContactSheetMode.SLIDES -> "板书拼图"
+            ContactSheetMode.PEAKS -> "高能拼图"
+        }
+        val details = buildList {
+            if (sheet.meta.droppedDuplicateCount > 0) add("去重 ${sheet.meta.droppedDuplicateCount} 帧")
+            if (sheet.meta.droppedDarkCount > 0) add("过滤 ${sheet.meta.droppedDarkCount} 暗帧")
+            if (sheet.meta.usedPeakFallback) add("弹幕稀疏已回退均分")
+            add(formatAttachmentByteSize(sheet.meta.byteSize.toLong()))
+        }.joinToString(" · ")
+        val prefix = if (merged) "已合并为" else "已生成"
+        return "$prefix ${sheet.meta.cellCount} 帧$modeLabel（$details）"
     }
 
     fun followUpActions() = currentMatchedSnapshot()?.takeIf { pendingTranscription == null }?.let { current ->
@@ -1558,6 +1678,7 @@ internal class ReaderWorkspaceController(
             currentChatDraft = if (turn?.clearDraft == true && draft == turn.draft) draft.cleared() else draft,
             chatError = chat.errorFor(draft),
             chatCostGuardMessage = chat.costGuard,
+            generatingContactSheetMode = generatingContactSheetMode,
             highlights = highlights,
             activeConversationJson = activeConversationJson
         )
