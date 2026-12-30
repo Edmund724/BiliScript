@@ -183,6 +183,8 @@ internal class HarmonyModelStore(
         appearance = next
     }
 
+    internal fun speechAsset(id: String) = ServiceAsset("$assetPrefix.speech:$id", hashed = true)
+
     internal fun assetFor(providerId: String): ServiceAsset = ServiceAsset("$assetPrefix:$providerId", hashed = true)
 
     fun readSnapshot(): HarmonyModelSnapshot {

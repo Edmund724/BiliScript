@@ -283,7 +283,7 @@ internal fun HarmonySettingsDialog(
                     SettingsSection.SUBTITLE_RECOGNITION to "语音转写与听写共用 · 平台与语种",
                     SettingsSection.SUBTITLE to "SRT / VTT / TXT · 日期与时间戳",
                     SettingsSection.OVERVIEW_CHAT to "系统分享打开方式 · 参考评论",
-                    SettingsSection.APPEARANCE to "主题 · 色板 · 阅读字体与字号",
+                    SettingsSection.APPEARANCE to "主题 · 阅读字体 · 朗读",
                     SettingsSection.STORAGE to "分享或保存脱敏配置"
                 )
             ) {
@@ -371,7 +371,12 @@ internal fun HarmonySettingsDialog(
                         }
                     }
                 }
-                put(SettingsSection.APPEARANCE) { HarmonyAppearancePanel(store) }
+                put(SettingsSection.APPEARANCE) {
+                    Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.section)) {
+                        HarmonyAppearancePanel(store)
+                        LocalHarmonySpeech.current?.let { HarmonySpeechSettings(it) }
+                    }
+                }
                 if (transfer != null) {
                     put(SettingsSection.TRANSFER) { HarmonyTransferPanel(transfer, onRefresh) }
                     put(SettingsSection.STORAGE) { HarmonyBackupPanel(store, asrStore, checkNotNull(workerSource)) }
