@@ -43,10 +43,17 @@ internal object HarmonyHostBridge {
     private val _incomingShare = MutableStateFlow<HarmonySharedPayload?>(null)
     val incomingShare: StateFlow<HarmonySharedPayload?> = _incomingShare.asStateFlow()
 
+    private val _appForeground = MutableStateFlow(true)
+    val appForeground: StateFlow<Boolean> = _appForeground.asStateFlow()
+
     fun init(databaseDir: String, cacheDir: String, bundleName: String, dispatch: NativeHostDispatch?) {
         _paths.value = HarmonyHostPaths(databaseDir, cacheDir, bundleName)
         dispatcher = dispatch
         runCatching { HarmonyExportTempFiles(cacheDir).cleanupAll() }
+    }
+
+    fun updateForeground(foreground: Boolean) {
+        _appForeground.value = foreground
     }
 
     fun deliverSharedPayload(rawText: String) {
@@ -164,6 +171,19 @@ internal object HarmonyHostBridge {
             }
         )
     }
+
+    suspend fun dictationHost(
+        op: String,
+        id: String? = null,
+        maxSeconds: Int? = null
+    ): HarmonyHostResult = invokeHost(
+        buildJsonObject {
+            put("action", "dictation")
+            put("op", op)
+            id?.let { put("id", it) }
+            maxSeconds?.let { put("maxSeconds", it) }
+        }
+    )
 }
 
 @CName("HarmonyInitHost")
@@ -189,4 +209,9 @@ fun harmonyCompleteHostAction(requestId: Int, resultJson: String) {
 @CName("HarmonyDeliverSharedPayload")
 fun harmonyDeliverSharedPayload(rawText: String) {
     HarmonyHostBridge.deliverSharedPayload(rawText)
+}
+
+@CName("HarmonyUpdateForeground")
+fun harmonyUpdateForeground(foreground: Int) {
+    HarmonyHostBridge.updateForeground(foreground != 0)
 }

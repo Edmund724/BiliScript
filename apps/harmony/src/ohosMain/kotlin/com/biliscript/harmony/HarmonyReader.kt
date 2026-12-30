@@ -225,6 +225,7 @@ private fun ReadingHome(
         asrStore?.let { asrSnapshot = it.readSnapshot(nextModels) }
         subtitlePrefs = active.readSubtitlePrefs()
         openMode = active.readVideoOpenMode()
+        reader.refreshServices()
     }
 
     LaunchedEffect(incomingShare?.serial) {
@@ -277,6 +278,7 @@ private fun ReadingHome(
                         onMark = { reader.highlight(page, it) },
                         onSelect = { reader.select(page, it) },
                         store = store,
+                        asrStore = asrStore,
                         modelSnapshot = modelSnapshot,
                         subtitlePrefs = subtitlePrefs,
                         workerSource = workerSource,
@@ -303,9 +305,18 @@ private fun ReadingHome(
                             subtitleActions = {
                                 state.notice?.let { BiliStatusDot(it, tone = BiliStatusTone.SUCCESS) }
                                 state.transcription?.let {
-                                    HarmonyTranscriptionPanel(it, asrSnapshot, reader::transcribe, reader::stopTranscription) {
-                                        settingsSection = SettingsSection.SUBTITLE_RECOGNITION
-                                    }
+                                    HarmonyTranscriptionPanel(
+                                        state = it,
+                                        snapshot = asrSnapshot,
+                                        onStart = reader::transcribe,
+                                        onStop = reader::stopTranscription,
+                                        onSettings = { settingsSection = SettingsSection.SUBTITLE_RECOGNITION },
+                                        hasModel = modelSnapshot.selected != null,
+                                        onAsk = reader::askCurrent,
+                                        onSummarize = reader::summarizeCurrent,
+                                        onCopy = { reader.deliverCurrent(VideoOpenMode.COPY) },
+                                        onShare = { reader.deliverCurrent(VideoOpenMode.SHARE) }
+                                    )
                                 }
                             },
                             history = state.items, historyKeyword = keyword, onHistoryKeywordChange = { keyword = it },
@@ -328,9 +339,15 @@ private fun ReadingHome(
                         onOpenSettings = { settingsSection = SettingsSection.SUBTITLE_RECOGNITION }
                     )
                     MainTab.CHAT -> if (reader.chat != null) {
-                        HarmonyGeneralChat(reader.chat, modelSnapshot, ::refreshStore) {
-                            settingsSection = SettingsSection.AI_PROVIDERS
-                        }
+                        HarmonyGeneralChat(
+                            chat = reader.chat,
+                            models = modelSnapshot,
+                            onRefresh = ::refreshStore,
+                            onSettings = { settingsSection = SettingsSection.AI_PROVIDERS },
+                            asrStore = if (mode == "chat") null else asrStore,
+                            modelStore = if (mode == "chat") null else store,
+                            workerSource = if (mode == "chat") null else workerSource
+                        )
                     } else Column(
                         Modifier.fillMaxSize().padding(BiliScriptTheme.pageGutter),
                         verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
@@ -447,6 +464,7 @@ private fun SampleContent(
             marks = active,
             onMark = { marks[language] = if (active.containsAll(it)) active - it else active + it },
             store = store,
+            asrStore = asrStore,
             modelSnapshot = modelSnapshot,
             subtitlePrefs = subtitlePrefs,
             workerSource = workerSource,
@@ -564,6 +582,7 @@ private fun ReaderContent(
     marks: Set<Int>,
     onMark: (Set<Int>) -> Unit,
     store: HarmonyModelStore?,
+    asrStore: HarmonyAsrStore?,
     modelSnapshot: HarmonyModelSnapshot,
     subtitlePrefs: HarmonySubtitlePrefs,
     workerSource: String?,
@@ -574,7 +593,7 @@ private fun ReaderContent(
     val scope = rememberCoroutineScope()
     val palette = BiliScriptTheme.palette
     val isDark = BiliScriptTheme.isDark
-    val tab = rememberSaveable { mutableStateOf(READER_TAB_SUBTITLES) }
+    val tab = rememberSaveable(key, track.id) { mutableStateOf(page?.initialTab ?: READER_TAB_SUBTITLES) }
     val query = rememberSaveable(key) { mutableStateOf(if (replay) "AI" else "") }
     val selection = rememberSubtitleSelection(key, track.id, false, track.cues.size)
     var picker by remember { mutableStateOf(false) }
@@ -589,7 +608,8 @@ private fun ReaderContent(
                 tab.value = READER_TAB_CHAT
             }
         },
-        onJump = { jump = it }
+        onJump = { jump = it },
+        initialOverview = page?.openOverview == true
     )
     var exportDialogOpen by remember { mutableStateOf(false) }
     var quoteCardTarget by remember { mutableStateOf<SelectedQuoteCard?>(null) }
@@ -776,7 +796,10 @@ private fun ReaderContent(
             HarmonyVideoChat(
                 chat, page, index, modelSnapshot, onRefreshStore,
                 onSettings = { onOpenSettings(SettingsSection.AI_PROVIDERS) },
-                onJump = { jump = ReaderJump(it) }
+                onJump = { jump = ReaderJump(it) },
+                asrStore = asrStore,
+                modelStore = store,
+                workerSource = workerSource
             )
             return@VideoReader
         }

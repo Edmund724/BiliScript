@@ -4,6 +4,7 @@ import { BusinessError, deviceInfo } from '@kit.BasicServicesKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
 import nativeApi from 'libentry.so'
 import { extractIncomingShareText, handleHostAction } from './HostBridge'
+import { stopDictation } from './DictationRecorder'
 import { stopSpeech } from './SpeechPlayer'
 
 export default class EntryAbility extends UIAbility {
@@ -73,9 +74,9 @@ export default class EntryAbility extends UIAbility {
     if (typeof asr === 'string' && (asr === 'seed' || asr === 'verify')) {
       this.asrReplay = asr
     }
-    for (const name of ['Analysis', 'Chat', 'Settings', 'Transcription', 'Speech']) {
+    for (const name of ['Analysis', 'Chat', 'Continue', 'Dictation', 'Settings', 'Transcription', 'Speech']) {
       const phase = want.parameters?.[name.toLowerCase()]
-      if (typeof phase === 'string' && (phase === 'verify' || (name !== 'Analysis' && phase === 'seed'))) {
+      if (typeof phase === 'string' && (phase === 'verify' || (name !== 'Analysis' && name !== 'Continue' && name !== 'Dictation' && phase === 'seed'))) {
         this.readerScenario = name
         this.readerPhase = phase
         break
@@ -103,10 +104,18 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    stopDictation()
+    nativeApi.updateForeground(false)
     stopSpeech()
   }
 
+  onForeground(): void {
+    nativeApi.updateForeground(true)
+  }
+
   onBackground(): void {
+    stopDictation()
+    nativeApi.updateForeground(false)
     if (AppStorage.get<string>('readerMode') === 'chat') {
       hilog.info(0, 'BiliScript', 'ChatBackground end ok')
     }

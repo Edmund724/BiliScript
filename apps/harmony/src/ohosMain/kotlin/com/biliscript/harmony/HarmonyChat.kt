@@ -69,7 +69,9 @@ internal class HarmonyChat(
     private val archive: ArkVideoArchive,
     private val store: HarmonyModelStore,
     private val workerSource: () -> String?,
-    private val replay: Boolean = false
+    private val replay: Boolean = false,
+    private val loopbackRoutes: Map<String, String> = if (replay) chatReplayRoutes else emptyMap(),
+    private val onVideoTranscript: (suspend (HarmonyChatVideoRequest) -> String?)? = null
 ) : AutoCloseable {
     private val reader = scope.coroutineContext.minusKey(Job)
     private val sessions = mutableMapOf<HarmonyThreadId, HarmonyChatThread>()
@@ -251,8 +253,8 @@ internal class HarmonyChat(
             var error: String? = null
             val complete = try {
                 val finished = runHarmonyGeneration(
-                    worker, authority, if (replay) chatReplayRoutes else emptyMap(),
-                    task, context, settings, stop, thread::confirm
+                    worker, authority, loopbackRoutes,
+                    task, context, settings, stop, thread::confirm, onVideoTranscript
                 ) { message ->
                     if (message.optRawString("type") != "chat" || !thread.session.available || thread.session.stopping)
                         return@runHarmonyGeneration
@@ -265,10 +267,15 @@ internal class HarmonyChat(
                 finished && done != null
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (!thread.session.stopping) {
-                    error = if (draft.images.isNotEmpty()) "图片提问失败，请检查模型是否支持图片，或移除图片后重试。"
-                        else "回答失败，请检查网络和模型设置后重试。"
+                    error = when {
+                        failure.message?.contains("字幕识别") == true ||
+                            failure.message?.contains("登录") == true ||
+                            failure.message?.contains("转写") == true -> failure.message
+                        draft.images.isNotEmpty() -> "图片提问失败，请检查模型是否支持图片，或移除图片后重试。"
+                        else -> "回答失败，请检查网络和模型设置后重试。"
+                    }
                     if (cleared && (draft.images.isNotEmpty() || draft.attachments.isNotEmpty())) {
                         thread.draft.compareAndSet(draft.cleared(), draft)
                     }

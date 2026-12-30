@@ -20,6 +20,8 @@ fun replayReader(
         when (scenario) {
             "Analysis" -> replayAnalysis(worker, directory, bundle)
             "Chat" -> replayHarmonyChat(worker, directory, bundle, phase)
+            "Continue" -> replayContinue(segments, worker, directory, bundle)
+            "Dictation" -> replayDictation(worker, directory, bundle)
             "Settings" -> replayHarmonySettings(directory, bundle, worker, phase)
             "Speech" -> replayHarmonySpeech(worker, directory, bundle, phase)
             "Transcription" -> replayTranscription(segments, worker, directory, bundle, phase)
