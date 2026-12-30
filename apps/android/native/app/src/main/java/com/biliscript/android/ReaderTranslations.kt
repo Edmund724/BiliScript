@@ -1,7 +1,6 @@
 package com.biliscript.android
 
 import android.content.Context
-import com.dokar.quickjs.binding.function
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException

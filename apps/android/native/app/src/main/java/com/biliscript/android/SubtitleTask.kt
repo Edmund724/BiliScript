@@ -3,7 +3,6 @@ package com.biliscript.android
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.util.Log
-import com.dokar.quickjs.binding.function
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope

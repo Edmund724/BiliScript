@@ -1,13 +1,9 @@
-@file:OptIn(ExperimentalUnsignedTypes::class)
-
 package com.biliscript.android
 
 import android.content.Context
 import com.biliscript.mobile.core.SAMBERT_FAILURE_MESSAGE
 import com.biliscript.mobile.core.SambertEvent
 import com.biliscript.mobile.core.SambertSpeechSession
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
@@ -31,14 +27,14 @@ internal fun speechRuntimes(context: Context, storage: NativeStorage) = TaskRunt
     NativeHttp.bind(this) { task().http }
     bindDiagnostics { task().diagnostic }
     function("__speechAudio") { args ->
-        task().result = (args.single() as UByteArray).toByteArray()
+        task().result = args.single() as ByteArray
     }
     function("__speechMeta") { args ->
         val meta = JSONObject(args.single() as String)
         task().speedApplied = meta.optBoolean("speedApplied", false)
     }
     asyncFunction("__sambert") { args ->
-        synthesizeSambert(JSONObject(args.single() as String)).asUByteArray()
+        synthesizeSambert(JSONObject(args.single() as String))
     }
 }
 

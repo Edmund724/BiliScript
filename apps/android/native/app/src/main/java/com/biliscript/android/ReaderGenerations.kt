@@ -3,8 +3,6 @@ package com.biliscript.android
 import android.content.Context
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
 import com.biliscript.mobile.reader.SubtitleIndexCache
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

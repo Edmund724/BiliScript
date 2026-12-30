@@ -1,13 +1,10 @@
-@file:OptIn(ExperimentalUnsignedTypes::class)
-
 package com.biliscript.android
 
 import android.icu.text.BreakIterator
 import android.os.SystemClock
 import android.util.Base64
+import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.core.utf8IncompleteTail
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.function
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -21,12 +18,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal fun QuickJs.installWinterBindings() {
+internal fun JsRuntimePort.installWinterBindings() {
     val random = SecureRandom()
     function("__winterNow") { SystemClock.elapsedRealtimeNanos() / 1e6 }
-    function("__winterEncode") { (it[0] as String).toByteArray().asUByteArray() }
+    function("__winterEncode") { (it[0] as String).toByteArray() }
     function("__winterDecode") { args ->
-        val bytes = (args[0] as UByteArray).asByteArray()
+        val bytes = args[0] as ByteArray
         val pending = if (args[2] as Boolean) bytes.utf8IncompleteTail() else 0
         val input = ByteBuffer.wrap(bytes, 0, bytes.size - pending)
         val action = if (args[1] as Boolean) CodingErrorAction.REPORT else CodingErrorAction.REPLACE
@@ -38,19 +35,19 @@ internal fun QuickJs.installWinterBindings() {
         }
     }
     function("__winterBase64") { args ->
-        Base64.encodeToString((args[0] as UByteArray).asByteArray(), Base64.NO_WRAP)
+        Base64.encodeToString(args[0] as ByteArray, Base64.NO_WRAP)
     }
     function("__winterUnbase64") { args ->
-        Base64.decode(args[0] as String, Base64.DEFAULT).asUByteArray()
+        Base64.decode(args[0] as String, Base64.DEFAULT)
     }
     function("__winterSha256") { args ->
-        MessageDigest.getInstance("SHA-256").digest((args[0] as UByteArray).asByteArray()).asUByteArray()
+        MessageDigest.getInstance("SHA-256").digest(args[0] as ByteArray)
     }
     fun bindHmac(name: String, algorithm: String) {
         function(name) { args ->
             val mac = Mac.getInstance(algorithm)
-            mac.init(SecretKeySpec((args[0] as UByteArray).asByteArray(), mac.algorithm))
-            mac.doFinal((args[1] as UByteArray).asByteArray()).asUByteArray()
+            mac.init(SecretKeySpec(args[0] as ByteArray, mac.algorithm))
+            mac.doFinal(args[1] as ByteArray)
         }
     }
     bindHmac("__winterHmac", "HmacSHA256")
@@ -58,7 +55,7 @@ internal fun QuickJs.installWinterBindings() {
     function("__winterRandom") { args ->
         val count = (args[0] as Number).toInt()
         require(count in 0..65536)
-        ByteArray(count).also(random::nextBytes).asUByteArray()
+        ByteArray(count).also(random::nextBytes)
     }
     function("__winterUuid") { UUID.randomUUID().toString() }
     function("__winterSegments") { args ->

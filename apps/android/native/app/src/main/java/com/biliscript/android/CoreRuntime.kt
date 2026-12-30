@@ -2,11 +2,8 @@ package com.biliscript.android
 
 import android.content.Context
 import android.content.res.AssetManager
+import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.reader.matchPartSubtitles
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.QuickJsException
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -27,7 +24,7 @@ internal class CoreRuntime(
     private val storage: NativeStorage? = null,
     private val isolatedTasks: Boolean = false,
     private val session: Session? = null,
-    private val bind: QuickJs.() -> Unit = {}
+    private val bind: JsRuntimePort.() -> Unit = {}
 ) {
     class Session(val http: NativeHttp, val invalidate: () -> Unit)
 
@@ -48,7 +45,7 @@ internal class CoreRuntime(
     }.asCoroutineDispatcher()
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
     private val mutex = Mutex()
-    private var engine: QuickJs? = null
+    private var engine: JsRuntimePort? = null
     private var result: String? = null
     @Volatile
     private var closed = false
@@ -74,10 +71,10 @@ internal class CoreRuntime(
         try {
             input = json
             // quickjs-kt drains jobs but converts the Promise itself to a diagnostic string.
-            js.evaluate<Any?>("void __winterEvaluate(() => (\n$script\n)).then(__winterResolve)")
+            js.evaluate("void __winterEvaluate(() => (\n$script\n)).then(__winterResolve)", "evaluate.js")
             if (isolatedTasks) {
                 storage?.unbind(js)
-                js.evaluate<Any?>("__winterStart()")
+                js.evaluate("__winterStart()", "biliscript-core.js")
             }
             return checkNotNull(result) { "QuickJS 表达式未返回字符串" }
         } catch (error: CancellationException) {
@@ -92,8 +89,8 @@ internal class CoreRuntime(
         }
     }
 
-    private suspend fun start(): QuickJs {
-        val js = QuickJs.create(dispatcher)
+    private suspend fun start(): JsRuntimePort {
+        val js = createJsRuntime(dispatcher)
         try {
             js.function("__winterResolve") { args -> result = args.single() as? String }
             js.function("__winterInput") { checkNotNull(input) }
@@ -103,7 +100,7 @@ internal class CoreRuntime(
             storage?.bind(js)
             session?.http?.bind(js)
             js.bind()
-            js.evaluate<Any?>(worker(assets), filename = "biliscript-core.js")
+            js.evaluate(worker(assets), "biliscript-core.js")
             return js
         } catch (error: Throwable) {
             dispose(js)
@@ -111,13 +108,13 @@ internal class CoreRuntime(
         }
     }
 
-    private fun dispose(js: QuickJs) {
+    private fun dispose(js: JsRuntimePort) {
         // 取消 evaluate 会直接销毁引擎，JS 的 finally 此时可能没有机会释放锁。
         storage?.unbind(js)
         js.close()
     }
 
-    private fun QuickJs.installTimers() {
+    private fun JsRuntimePort.installTimers() {
         // quickjs-kt waits for every async binding. Detached timers must wake the idle runtime separately.
         function("__winterSchedule") { args ->
             val milliseconds = (args[0] as Number).toLong()
@@ -129,8 +126,10 @@ internal class CoreRuntime(
                 if (!evaluating && token == generation) {
                     wake = null
                     try {
-                        evaluate("__winterTick()")
-                    } catch (_: QuickJsException) {
+                        this@installTimers.evaluate("__winterTick()", "timer.js")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
                         // Detached callbacks have no caller. Raw JS exceptions may contain input or credentials.
                     }
                 }
@@ -165,7 +164,7 @@ internal class CoreRuntime(
 internal class TaskRuntimes<T : Any>(
     private val context: Context,
     private val storage: NativeStorage?,
-    private val bind: QuickJs.(() -> T) -> Unit
+    private val bind: JsRuntimePort.(() -> T) -> Unit
 ) {
     private inner class Worker {
         var task: T? = null

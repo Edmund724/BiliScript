@@ -1,8 +1,6 @@
 package com.biliscript.android
 
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -12,7 +10,6 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-@OptIn(ExperimentalUnsignedTypes::class)
 internal class NativeAudio(private val cacheDir: File, private val http: NativeHttp) : Closeable {
     @Volatile private var closed = false
     @Volatile private var source: ProgressiveAudioSource? = null
@@ -22,10 +19,10 @@ internal class NativeAudio(private val cacheDir: File, private val http: NativeH
     private var pending: ByteArray? = null
     @Volatile private var pendingPeak = 0.0
 
-    fun bind(js: QuickJs) = Companion.bind(js) { this }
+    fun bind(js: JsRuntimePort) = Companion.bind(js) { this }
 
     companion object {
-        fun bind(js: QuickJs, current: () -> NativeAudio) {
+        fun bind(js: JsRuntimePort, current: () -> NativeAudio) {
             js.asyncFunction("__audioOpen") { args ->
                 val audio = current()
                 withContext(Dispatchers.IO) { audio.open(args.single() as String) }
@@ -36,13 +33,13 @@ internal class NativeAudio(private val cacheDir: File, private val http: NativeH
             }
             js.function("__audioTake") {
                 val audio = current()
-                checkNotNull(audio.pending).also { audio.pending = null }.asUByteArray()
+                checkNotNull(audio.pending).also { audio.pending = null }
             }
             js.function("__audioPeak") { current().pendingPeak }
             js.function("__encodeWav") { args ->
-                val pcm = (args[0] as UByteArray).asByteArray()
+                val pcm = args[0] as ByteArray
                 val sampleRate = (args[1] as Number).toInt()
-                current().encodeWav(pcm, sampleRate).asUByteArray()
+                current().encodeWav(pcm, sampleRate)
             }
             js.function("__audioClose") { current().close() }
         }

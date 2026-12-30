@@ -77,7 +77,7 @@ class NativeAudioTest {
                 val runtime = CoreRuntime(context) {
                     audio.bind(this)
                     function("__capture") {
-                        val bytes = (it.single() as UByteArray).asByteArray()
+                        val bytes = it.single() as ByteArray
                         capture.sizes += bytes.size
                         capture.pcm.write(bytes)
                     }

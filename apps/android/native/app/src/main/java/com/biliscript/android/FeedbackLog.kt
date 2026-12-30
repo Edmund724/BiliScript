@@ -3,8 +3,7 @@ package com.biliscript.android
 import android.content.res.AssetManager
 import android.database.sqlite.SQLiteDatabase
 import androidx.core.database.sqlite.transaction
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -236,7 +235,7 @@ internal class FeedbackLog(private val assets: AssetManager, open: () -> SQLiteD
     }
 }
 
-internal fun QuickJs.bindDiagnostics(current: () -> FeedbackLog.Task?) {
+internal fun JsRuntimePort.bindDiagnostics(current: () -> FeedbackLog.Task?) {
     function("__diagnostic") { args ->
         current()?.signal(args[0] as String, args[1] as String)
     }

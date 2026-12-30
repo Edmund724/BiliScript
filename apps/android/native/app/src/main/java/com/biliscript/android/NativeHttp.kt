@@ -1,8 +1,6 @@
 package com.biliscript.android
 
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
+import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -108,7 +106,6 @@ internal class HttpExchange : Closeable {
     }
 }
 
-@OptIn(ExperimentalUnsignedTypes::class)
 internal class NativeHttp private constructor(private val network: HttpNetwork) : Closeable {
     constructor(
         client: OkHttpClient = sharedHttpClient,
@@ -227,10 +224,10 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
         }
     }
 
-    fun bind(js: QuickJs) = Companion.bind(js) { this }
+    fun bind(js: JsRuntimePort) = Companion.bind(js) { this }
 
     companion object {
-        fun bind(js: QuickJs, current: () -> NativeHttp) {
+        fun bind(js: JsRuntimePort, current: () -> NativeHttp) {
             js.function("__httpHasBiliSession") { current().network.hasBiliSession() }
             js.function("__httpTakeLocalFailure") { current().localConnectionFailed.getAndSet(false) }
             js.function("__httpLocalNotice") { args -> localNetworkNotice(args.single() as String) }
@@ -241,7 +238,6 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
                     val options = JSONObject(args[1] as String)
                     val bytes = when (val body = args[2]) {
                         null -> null
-                        is UByteArray -> body.asByteArray()
                         is ByteArray -> body
                         else -> throw IllegalArgumentException()
                     }
@@ -259,7 +255,7 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
                 }
             }
             js.asyncFunction("__httpRead") { args ->
-                current().withExchange(args[0] as String) { it.read()?.asUByteArray() }
+                current().withExchange(args[0] as String) { it.read() }
             }
             js.function("__httpCancel") { args ->
                 current().active.remove(args[0] as String)?.close()

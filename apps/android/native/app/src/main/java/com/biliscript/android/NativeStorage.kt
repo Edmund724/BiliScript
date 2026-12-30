@@ -5,12 +5,10 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDoneException
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.ParcelFileDescriptor
-import com.biliscript.mobile.core.JsFunctions
+import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.reader.CacheMetadata
 import com.biliscript.mobile.reader.LocalRecord
 import com.biliscript.mobile.reader.MobileStorage
-import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.define
 import java.io.Closeable
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -161,9 +159,9 @@ internal class NativeStorage(
         )
     }
 
-    fun bind(js: QuickJs) {
+    fun bind(js: JsRuntimePort) {
         js.define("__bsStorage") {
-            install(js, JsFunctions { name, call -> function(name) { call(it) } })
+            install(js, this)
         }
     }
 
