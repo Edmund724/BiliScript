@@ -10,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.biliscript.mobile.markdown.MarkdownView
 import com.biliscript.mobile.richmedia.*
 import com.biliscript.mobile.sample.SampleTheme
@@ -40,12 +39,10 @@ private val diagrams = """
     ~~~
 """.trimIndent()
 
-private val formulaRenderer = LatexRichMediaRenderer(DialogProperties())
-
 @Composable
 internal fun FormulaSample(mode: ReaderThemeMode) {
     SampleTheme(mode = mode) {
-        CompositionLocalProvider(LocalRichMediaRenderer provides formulaRenderer) {
+        HarmonyRichMedia(null) {
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
                 Column(
                     Modifier.padding(BiliScriptTheme.pageGutter).widthIn(max = 280.dp).fillMaxWidth(),
@@ -70,8 +67,8 @@ internal fun FormulaSample(mode: ReaderThemeMode) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val size = type.bodyLarge.fontSize * BiliType.MATH_SCALE
                         val color = colors.textPrimary
-                        val natural = formulaRenderer.formulaMeasurer(size, color, false)(SERIES)?.placeholder
-                        val narrow = formulaRenderer.formulaMeasurer(size, color, false, constraints.maxWidth)
+                        val natural = harmonyMediaRenderer.formulaMeasurer(size, color, false)(SERIES)?.placeholder
+                        val narrow = harmonyMediaRenderer.formulaMeasurer(size, color, false, constraints.maxWidth)
                         val wrapped = narrow(SERIES)?.placeholder
                         val fits = with(LocalDensity.current) {
                             natural != null && wrapped != null && natural.width.toPx() > constraints.maxWidth &&
