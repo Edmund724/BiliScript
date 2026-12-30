@@ -202,7 +202,8 @@ internal class HttpNetwork(
             }
             val outgoing = request.newBuilder().apply {
                 if (mediaRange != null) {
-                    header("Range", "bytes=${mediaRange.first}-${mediaRange.last}")
+                    val last = if (mediaRange.last == Long.MAX_VALUE) "" else mediaRange.last.toString()
+                    header("Range", "bytes=${mediaRange.first}-$last")
                     header("Accept-Encoding", "identity")
                 }
                 // Respect caller-provided User-Agent/Origin (e.g. Index-Translate on *.bilibili.com).

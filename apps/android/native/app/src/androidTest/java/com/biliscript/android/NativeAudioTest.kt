@@ -4,9 +4,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.Pipe
+import okio.buffer
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,9 +25,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import java.util.Collections
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -105,22 +109,27 @@ class NativeAudioTest {
         })()
     """)
 
-    private fun Request.mediaPage(bytes: ByteArray, truncate: Boolean = false): Response {
+    private fun Request.mediaRange(bytes: ByteArray): Response {
         val range = checkNotNull(header("Range"))
-        val (start, end) = requireNotNull(Regex("""bytes=(\d+)-(\d+)""").matchEntire(range)).destructured
+        val (start, end) = requireNotNull(Regex("""bytes=(\d+)-(\d*)""").matchEntire(range)).destructured
         val first = start.toInt()
-        val last = minOf(bytes.lastIndex, end.toInt())
-        val page = bytes.copyOfRange(first, if (truncate) last else last + 1)
-        return reply(206, page, "Content-Range", "bytes $first-$last/${bytes.size}")
+        val last = end.toIntOrNull() ?: bytes.lastIndex
+        return reply(206, bytes.copyOfRange(first, last + 1), "Content-Range", "bytes $first-$last/${bytes.size}")
+    }
+
+    private fun Request.paused(bytes: ByteArray, prefix: Int, pipe: Pipe): Response {
+        pipe.sink.write(Buffer().write(bytes, 0, prefix), prefix.toLong())
+        pipe.source.timeout().timeout(10, TimeUnit.SECONDS)
+        return reply(206, headers = arrayOf("Content-Range", "bytes 0-${bytes.lastIndex}/${bytes.size}"))
+            .newBuilder().body(pipe.source.buffer().asResponseBody(null, bytes.size.toLong())).build()
     }
 
     @Test
     fun firstPcmArrivesBeforeTheEntireTrackIsFetched() {
         val bytes = aacFixture(seconds = 600)
-        val served = AtomicLong()
-        exercise({
-            mediaPage(bytes).also { served.addAndGet(it.body.contentLength()) }
-        }) { runtime, _ ->
+        val prefix = 256 * 1024
+        val pipe = Pipe(prefix.toLong())
+        exercise({ paused(bytes, prefix, pipe) }) { runtime, capture ->
             val size = runtime.evaluate("""
                 (async () => {
                     try {
@@ -133,44 +142,50 @@ class NativeAudioTest {
                 })()
             """)
             assertEquals("256000", size)
-            assertTrue("首秒 PCM 前已请求 ${served.get()} / ${bytes.size} 字节", served.get() in 1L until bytes.size.toLong())
+            assertEquals("bytes=0-", capture.requests.single().header("Range"))
         }
     }
 
     @Test
-    fun prefetchesTheNextRangePageAfterTheFirstBlock() {
-        val bytes = aacFixture(seconds = 600)
-        val prefetchStarted = CountDownLatch(1)
-        exercise({
-            if (checkNotNull(header("Range")).startsWith("bytes=1048576-")) prefetchStarted.countDown()
-            mediaPage(bytes)
-        }) { runtime, _ ->
-            val size = runtime.evaluate("""
-                (async () => {
-                    try {
-                        await __audioOpen(JSON.stringify(["https://upos-a.bilivideo.com/audio.m4s"]));
-                        await __audioRead();
-                        return String(__audioTake().byteLength);
-                    } finally {
-                        __audioClose();
-                    }
-                })()
-            """)
-            assertEquals("256000", size)
-            assertTrue("首块解码后未预取下一页", prefetchStarted.await(5, TimeUnit.SECONDS))
+    fun readsDistantIndexThenOnlyRequestsMissingBytes() {
+        val bytes = aacFixture(seconds = 90)
+        val pipe = Pipe(1)
+        val requests = Collections.synchronizedList(mutableListOf<String>())
+        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                pipe.sink.close()
+            }
+        }).addInterceptor {
+            val req = it.request()
+            val range = checkNotNull(req.header("Range"))
+            requests += range
+            if (range == "bytes=0-") req.paused(bytes, 1, pipe) else req.mediaRange(bytes)
+        }.build()
+        val directory = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val tail = 512 * 1024 + 2
+        val result = ByteArray(bytes.size)
+        NativeHttp(client).use { http ->
+            ProgressiveAudioSource(http, "https://upos-a.bilivideo.com/audio.m4s", directory).use { source ->
+                assertEquals(1, source.readAt(0, result, 0, 1))
+                assertEquals(bytes.size - tail, source.readAt(tail.toLong(), result, tail, bytes.size - tail))
+                assertEquals(bytes.size, source.readAt(0, result, 0, result.size))
+            }
         }
+        assertTrue(bytes.contentEquals(result))
+        assertEquals(listOf("bytes=0-", "bytes=$tail-", "bytes=1-${tail - 1}"), requests)
     }
 
     @Test
     fun rejectsTruncatedMediaInsteadOfReportingSuccessfulEndOfStream() {
         val bytes = aacFixture(seconds = 90)
         exercise({
-            mediaPage(bytes, truncate = !checkNotNull(header("Range")).startsWith("bytes=0-"))
-        }) { runtime, capture ->
+            val truncated = Buffer().write(bytes, 0, bytes.size / 2)
+            reply(206, headers = arrayOf("Content-Range", "bytes 0-${bytes.lastIndex}/${bytes.size}"))
+                .newBuilder().body(truncated.asResponseBody(null, -1)).build()
+        }) { runtime, _ ->
             val attempt = runCatching { runtime.decode("https://upos-a.bilivideo.com/audio.m4s?private-query") }
             assertTrue(attempt.isFailure)
             assertFalse(attempt.exceptionOrNull().toString().contains("private-query"))
-            assertTrue(capture.requests.size > 1)
         }
     }
 
@@ -178,7 +193,7 @@ class NativeAudioTest {
         when (url.encodedPath) {
             "/offset" -> aacFixture().let { reply(206, it, "Content-Range", "bytes 1-${it.size}/${it.size + 1}") }
             "/redirect" -> reply(302, headers = arrayOf("Location", "https://b.akamaized.net/audio.m4s"))
-            else -> mediaPage(aacFixture())
+            else -> mediaRange(aacFixture())
         }
 
     @Test

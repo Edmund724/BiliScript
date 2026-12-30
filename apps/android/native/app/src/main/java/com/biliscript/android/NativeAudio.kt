@@ -15,7 +15,7 @@ import java.nio.ByteOrder
 @OptIn(ExperimentalUnsignedTypes::class)
 internal class NativeAudio(private val cacheDir: File, private val http: NativeHttp) : Closeable {
     @Volatile private var closed = false
-    @Volatile private var source: ProgressiveMediaSource? = null
+    @Volatile private var source: ProgressiveAudioSource? = null
     private var decoder: AudioDecoder? = null
 
     // quickjs-kt 会保留异步返回的 PCM；异步解码让出任务线程，再同步取走单块数据。
@@ -82,7 +82,7 @@ internal class NativeAudio(private val cacheDir: File, private val http: NativeH
         pendingPeak = 0.0
         val urls = JSONArray(json)
         for (index in 0 until urls.length()) {
-            val candidate = ProgressiveMediaSource(http, urls.getString(index), cacheDir)
+            val candidate = ProgressiveAudioSource(http, urls.getString(index), cacheDir)
             source = candidate
             try {
                 checkActive()
