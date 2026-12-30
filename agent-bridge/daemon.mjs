@@ -19,9 +19,12 @@ import {
 } from "./auth.mjs";
 import {
   ALLOWED_BRIDGE_COMMANDS,
+  BRIDGE_PROTOCOL_VERSION,
+  BRIDGE_VERSION,
   DEFAULT_EXTENSION_GRACE_MS,
   DEFAULT_FRAME_TIMEOUT_MS,
   DEFAULT_IDLE_MS,
+  DEFAULT_SHUTDOWN_GRACE_MS,
   EXTENSION_HANDSHAKE_TIMEOUT_MS,
   EXTENSION_OFFLINE_ERROR,
   HOST,
@@ -39,7 +42,7 @@ import {
   HOST_BRIDGE_CAPABILITIES
 } from "./host-router.mjs";
 import { createExtensionRouter } from "./instance-router.mjs";
-import { selectRole, WebSocketPeer } from "./ws.mjs";
+import { isLoopback, selectRole, WebSocketPeer } from "./ws.mjs";
 
 function daemonStatus(command, extensionOnline) {
   return {
@@ -47,7 +50,9 @@ function daemonStatus(command, extensionOnline) {
     command,
     bridgeOnline: true,
     extensionOnline: Boolean(extensionOnline),
-    daemonPid: process.pid
+    daemonPid: process.pid,
+    bridgeVersion: BRIDGE_VERSION,
+    protocolVersion: BRIDGE_PROTOCOL_VERSION
   };
 }
 
@@ -68,6 +73,8 @@ export async function createDaemon({
   pairingTtlMs = PAIRING_WINDOW_TTL_MS,
   idleMs,
   exitOnIdle = true,
+  shutdownGraceMs = DEFAULT_SHUTDOWN_GRACE_MS,
+  onShutdown,
   onHandshakeFailure,
   mcpConfigPath,
   mcpHub,
@@ -112,8 +119,22 @@ export async function createDaemon({
   let lastHandshakeFailure = null;
   let activePairing = null;
   let closingPromise = null;
+  let shuttingDown = false;
+  let shutdownPromise = null;
   const clients = new Set();
   const waitingRequests = [];
+
+  const inFlightCount = () => activeRequests + waitingRequests.length + hostRouter.getActiveCount();
+
+  const resolveShutdownGraceMs = (raw) => {
+    const fallback = Number.isFinite(shutdownGraceMs) && shutdownGraceMs >= 0
+      ? shutdownGraceMs
+      : DEFAULT_SHUTDOWN_GRACE_MS;
+    if (raw === undefined || raw === null) return fallback;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+    return Math.min(Math.floor(parsed), 30000);
+  };
 
   const getActivePairing = () => {
     if (!activePairing) return null;
@@ -141,6 +162,8 @@ export async function createDaemon({
       bridgeOnline: true,
       extensionOnline: router.sessionCount() > 0,
       daemonPid: process.pid,
+      bridgeVersion: BRIDGE_VERSION,
+      protocolVersion: BRIDGE_PROTOCOL_VERSION,
       pairingCode: record.code,
       formattedCode: formatPairingCode(record.code),
       expiresAt: record.expiresAt,
@@ -148,7 +171,21 @@ export async function createDaemon({
       attemptsLeft: record.attemptsLeft
     };
   };
-  const server = http.createServer((_request, response) => {
+  const server = http.createServer((request, response) => {
+    if (
+      request.method === "GET" &&
+      (request.url === "/health" || request.url?.startsWith("/health?")) &&
+      isLoopback(request.socket)
+    ) {
+      response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({
+        ok: true,
+        service: "biliscript-agent-bridge",
+        bridgeVersion: BRIDGE_VERSION,
+        protocolVersion: BRIDGE_PROTOCOL_VERSION
+      }));
+      return;
+    }
     response.writeHead(426, { "content-type": "application/json; charset=utf-8" });
     response.end(JSON.stringify({ ok: false, error: "WebSocket upgrade required" }));
   });
@@ -207,7 +244,8 @@ export async function createDaemon({
     const routerStatus = await router.resolveStatus();
     return {
       ...daemonStatus("status", routerStatus.extensionOnline),
-      ...routerStatus
+      ...routerStatus,
+      ...(shuttingDown ? { shuttingDown: true } : {})
     };
   };
 
@@ -271,6 +309,35 @@ export async function createDaemon({
     }
   };
 
+  const beginShutdown = (rawGraceMs) => {
+    if (shutdownPromise) return shutdownPromise;
+    shuttingDown = true;
+    const drainGraceMs = resolveShutdownGraceMs(rawGraceMs);
+    shutdownPromise = (async () => {
+      const deadline = Date.now() + drainGraceMs;
+      while (inFlightCount() > 0 && Date.now() < deadline) {
+        const remainingMs = Math.max(1, Math.min(25, deadline - Date.now()));
+        await new Promise((resolve) => setTimeout(resolve, remainingMs));
+      }
+      const remainingRequests = inFlightCount();
+      const drained = remainingRequests === 0;
+      const result = {
+        ...daemonStatus("shutdown", router.sessionCount() > 0),
+        shuttingDown: true,
+        drained,
+        remainingRequests
+      };
+      setTimeout(() => {
+        server.emit("shutdown", { drained, remainingRequests });
+        void close().finally(() => {
+          onShutdown?.({ drained, remainingRequests });
+        });
+      }, 25);
+      return result;
+    })();
+    return shutdownPromise;
+  };
+
   const submitBridgeRequest = ({
     command,
     options,
@@ -279,14 +346,33 @@ export async function createDaemon({
     onDispatched
   }) => {
     lastActivity = Date.now();
-    if (command === "pair") {
-      respond({ ok: true, result: startPairing({ force: options?.force === true }) });
+    if (command === "shutdown") {
+      const alreadyShuttingDown = shuttingDown;
+      void beginShutdown(options?.graceMs).then((result) => {
+        if (isAlive()) {
+          respond({
+            ok: true,
+            result: alreadyShuttingDown ? { ...result, alreadyShuttingDown: true } : result
+          });
+        }
+      });
       return null;
     }
     if (command === "status" && !options?.wait) {
       void resolveStatusPayload().then((result) => {
         if (isAlive()) respond({ ok: true, result });
       });
+      return null;
+    }
+    if (shuttingDown) {
+      respond(buildBridgeErrorEnvelope("本地 Bridge 正在平滑重启，请稍后重试", {
+        defaultCode: BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+        retryable: true
+      }));
+      return null;
+    }
+    if (command === "pair") {
+      respond({ ok: true, result: startPairing({ force: options?.force === true }) });
       return null;
     }
     if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
@@ -472,7 +558,9 @@ export async function createDaemon({
             type: "hello-ack",
             nonce: message.nonce,
             hmac: computeAgentServerAck(currentAgentToken, message.nonce),
-            capabilities: HOST_BRIDGE_CAPABILITIES
+            capabilities: HOST_BRIDGE_CAPABILITIES,
+            bridgeVersion: BRIDGE_VERSION,
+            protocolVersion: BRIDGE_PROTOCOL_VERSION
           });
           extensionSessions.add(session);
           router.addSession(session);
@@ -739,9 +827,8 @@ export async function createDaemon({
     idleTimer = setInterval(() => {
       if (
         idleShuttingDown ||
-        activeRequests > 0 ||
-        waitingRequests.length > 0 ||
-        hostRouter.getActiveCount() > 0 ||
+        shuttingDown ||
+        inFlightCount() > 0 ||
         Date.now() - lastActivity < resolvedIdleMs
       ) {
         return;
@@ -785,13 +872,34 @@ export async function createDaemon({
     if (closingPromise) return closingPromise;
     closingPromise = (async () => {
       cleanupTimersAndPending();
-      for (const client of clients) client.close();
-      for (const session of extensionSessions) session.peer.close();
+      const sockets = [];
+      for (const client of clients) {
+        sockets.push(client.socket);
+        client.close();
+      }
+      for (const session of extensionSessions) {
+        sockets.push(session.peer.socket);
+        session.peer.close();
+      }
       await hostRouter.close();
       if (!server.listening) {
+        for (const socket of sockets) {
+          if (!socket.destroyed) socket.destroy();
+        }
         return;
       }
-      await new Promise((resolve) => server.close(() => resolve()));
+      server.closeIdleConnections?.();
+      const forceCloseTimer = setTimeout(() => {
+        for (const socket of sockets) {
+          if (!socket.destroyed) socket.destroy();
+        }
+        server.closeAllConnections?.();
+      }, 120);
+      forceCloseTimer.unref?.();
+      await new Promise((resolve) => server.close(() => {
+        clearTimeout(forceCloseTimer);
+        resolve();
+      }));
     })();
     return closingPromise;
   };

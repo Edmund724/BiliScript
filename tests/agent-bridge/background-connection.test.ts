@@ -18,7 +18,11 @@ import {
   testAgentBridgeConnection
 } from "../../apps/extension/src/agent-bridge/background.js";
 import { createBridgeError } from "../../apps/extension/src/agent-bridge/error-meta.js";
-import { AGENT_BRIDGE_ALARM } from "../../apps/extension/src/agent-bridge/protocol.js";
+import {
+  AGENT_BRIDGE_ALARM,
+  AGENT_BRIDGE_PROTOCOL_VERSION
+} from "../../apps/extension/src/agent-bridge/protocol.js";
+import { BILISCRIPT_VERSION } from "@biliscript/core/settings/version";
 import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
 
 const TEST_TOKEN = "a".repeat(64);
@@ -85,7 +89,13 @@ async function openAndAuthenticate(ws: FakeWebSocket, token = TEST_TOKEN): Promi
   expect(hello.nonce).toMatch(/^[a-f0-9]{64}$/);
   expect(hello.clientProof).toBe(await computeAgentBridgeClientProof(token, hello.nonce));
   const hmac = await computeAgentBridgeServerAck(token, hello.nonce);
-  ws.receive(JSON.stringify({ type: "hello-ack", nonce: hello.nonce, hmac }));
+  ws.receive(JSON.stringify({
+    type: "hello-ack",
+    nonce: hello.nonce,
+    hmac,
+    bridgeVersion: BILISCRIPT_VERSION,
+    protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION
+  }));
   await Promise.resolve();
   await Promise.resolve();
   return { nonce: hello.nonce, clientProof: hello.clientProof };
@@ -117,7 +127,11 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
 
     const connecting = bridge.connect();
     await openAndAuthenticate(FakeWebSocket.instances[0]);
-    expect(await connecting).toEqual({ connected: true });
+    expect(await connecting).toEqual({
+      connected: true,
+      bridgeVersion: BILISCRIPT_VERSION,
+      protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION
+    });
     expect(bridge.getStatus().connected).toBe(true);
   });
 
@@ -718,6 +732,68 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
         error: "无法连接本地 Bridge，请确认服务已启动"
       });
       expect(FakeWebSocket.instances[2].readyState).toBe(FakeWebSocket.CLOSED);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hello-ack 缺少或协议版本过低时判定为 bridgeOutdated 并在后续退避重连中平滑接通新版 Daemon", async () => {
+    vi.useFakeTimers();
+    try {
+      const missingProbe = probeAgentBridgeConnection("ws://127.0.0.1:19036", {
+        hasPermission: async () => true
+      });
+      await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+      const missingWs = FakeWebSocket.instances[0];
+      missingWs.open();
+      await vi.waitFor(() => expect(missingWs.sent).toHaveLength(1));
+      const missingHello = JSON.parse(missingWs.sent[0]) as { nonce: string };
+      missingWs.receive(JSON.stringify({
+        type: "hello-ack",
+        nonce: missingHello.nonce,
+        hmac: await computeAgentBridgeServerAck(TEST_TOKEN, missingHello.nonce)
+      }));
+      expect(await missingProbe).toEqual({ connected: false, bridgeOutdated: true });
+      expect(missingWs.readyState).toBe(FakeWebSocket.CLOSED);
+
+      const bridge = createAgentBridge({
+        getConfig: async () => ({ enabled: true, url: "ws://127.0.0.1:19037" }),
+        hasPermission: async () => true
+      });
+      const firstConnect = bridge.connect();
+      await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+      const oldWs = FakeWebSocket.instances[1];
+      oldWs.open();
+      await vi.waitFor(() => expect(oldWs.sent).toHaveLength(1));
+      const oldHello = JSON.parse(oldWs.sent[0]) as { nonce: string };
+      oldWs.receive(JSON.stringify({
+        type: "hello-ack",
+        nonce: oldHello.nonce,
+        hmac: await computeAgentBridgeServerAck(TEST_TOKEN, oldHello.nonce),
+        bridgeVersion: "3.1.0",
+        protocolVersion: 0
+      }));
+      expect(await firstConnect).toEqual({
+        connected: false,
+        bridgeOutdated: true,
+        bridgeVersion: "3.1.0",
+        protocolVersion: 0
+      });
+      expect(bridge.getStatus()).toEqual({
+        connected: false,
+        bridgeOutdated: true,
+        bridgeVersion: "3.1.0",
+        protocolVersion: 0
+      });
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(FakeWebSocket.instances).toHaveLength(3);
+      await openAndAuthenticate(FakeWebSocket.instances[2]);
+      await vi.waitFor(() => expect(bridge.getStatus()).toEqual({
+        connected: true,
+        bridgeVersion: BILISCRIPT_VERSION,
+        protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION
+      }));
     } finally {
       vi.useRealTimers();
     }

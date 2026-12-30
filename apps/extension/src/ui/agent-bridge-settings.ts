@@ -43,6 +43,22 @@ export interface AgentBridgeSettingsController {
   dispose(): void;
 }
 
+function formatBridgeOutdatedMessage(response: object): string {
+  const version = "bridgeVersion" in response && typeof response.bridgeVersion === "string" && response.bridgeVersion.trim()
+    ? response.bridgeVersion.trim()
+    : "";
+  const protocol = "protocolVersion" in response && typeof response.protocolVersion === "number" && Number.isInteger(response.protocolVersion)
+    ? response.protocolVersion
+    : null;
+  if (version && protocol !== null) {
+    return `检测到旧版 Bridge（v${version}，协议 v${protocol}），请完全重启客户端或运行新版 CLI 自动替换后重试`;
+  }
+  if (version) {
+    return `检测到旧版 Bridge（v${version}），请完全重启客户端或运行新版 CLI 自动替换后重试`;
+  }
+  return "检测到旧版 Bridge 或 DSH 插件，请完全重启客户端或运行新版 CLI 自动替换后重试";
+}
+
 export function bindAgentBridgeSettings(
   elements: AgentBridgeSettingsElements,
   setStatus: (text: string, isError?: boolean) => void,
@@ -254,7 +270,7 @@ export function bindAgentBridgeSettings(
           return;
         }
         if (response?.ok === true && response.bridgeOutdated === true) {
-          setStatus("检测到旧版 Bridge 或 DSH 插件，请完全重启客户端或更新后重试", true);
+          setStatus(formatBridgeOutdatedMessage(response), true);
           return;
         }
         pending = null;
@@ -304,7 +320,7 @@ export function bindAgentBridgeSettings(
         return;
       }
       if (response?.ok === true && response.bridgeOutdated === true) {
-        setAddressStatus("检测到旧版 Bridge 或 DSH 插件，请完全重启客户端或更新后重试", true);
+        setAddressStatus(formatBridgeOutdatedMessage(response), true);
         return;
       }
       setAddressStatus(

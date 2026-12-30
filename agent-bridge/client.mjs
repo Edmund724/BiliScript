@@ -1,10 +1,297 @@
 import { randomBytes } from "node:crypto";
+import net from "node:net";
 import { configuredGraceMs, configuredPort, ensureToken } from "./auth.mjs";
-import { CLI_PROTOCOL_PREFIX, DEFAULT_FRAME_TIMEOUT_MS } from "./constants.mjs";
+import {
+  BRIDGE_PROTOCOL_VERSION,
+  BRIDGE_VERSION,
+  CLI_PROTOCOL_PREFIX,
+  DEFAULT_FRAME_TIMEOUT_MS,
+  DEFAULT_SHUTDOWN_GRACE_MS,
+  HOST
+} from "./constants.mjs";
 import { createDaemon } from "./daemon.mjs";
 import { attachBridgeErrorMeta, BRIDGE_ERROR_CODES } from "./error-envelope.mjs";
 import { selectClosestFrame, validateFrameData } from "./formatting.mjs";
 import { connectWebSocket } from "./ws.mjs";
+
+const BRIDGE_SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+export function parseBridgeVersion(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  const match = BRIDGE_SEMVER_RE.exec(trimmed);
+  if (!match) return null;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch)) {
+    return null;
+  }
+  return { major, minor, patch, raw: trimmed };
+}
+
+export function compareBridgeVersions(left, right) {
+  const a = parseBridgeVersion(left);
+  const b = parseBridgeVersion(right);
+  if (!a || !b) return null;
+  if (a.major !== b.major) return a.major < b.major ? -1 : 1;
+  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
+  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
+  return 0;
+}
+
+export function isVerifiedBiliScriptStatus(status) {
+  return Boolean(
+    status &&
+    typeof status === "object" &&
+    status.bridgeOnline === true &&
+    status.command === "status"
+  );
+}
+
+export function checkDaemonVersionCompatibility(
+  status,
+  { expectedVersion = BRIDGE_VERSION, expectedProtocolVersion = BRIDGE_PROTOCOL_VERSION } = {}
+) {
+  const daemonVersion = typeof status?.bridgeVersion === "string" && status.bridgeVersion.trim()
+    ? status.bridgeVersion.trim()
+    : null;
+  const daemonProtocol = typeof status?.protocolVersion === "number" && Number.isInteger(status.protocolVersion)
+    ? status.protocolVersion
+    : null;
+  const daemonPid = typeof status?.daemonPid === "number" && Number.isInteger(status.daemonPid) && status.daemonPid > 0
+    ? status.daemonPid
+    : null;
+
+  if (daemonProtocol === null) {
+    return { compatible: false, outdated: true, reason: "missing-protocol-version", daemonVersion, daemonProtocol, daemonPid };
+  }
+  if (daemonProtocol < expectedProtocolVersion) {
+    return { compatible: false, outdated: true, reason: "protocol-outdated", daemonVersion, daemonProtocol, daemonPid };
+  }
+  if (daemonProtocol > expectedProtocolVersion) {
+    return { compatible: false, outdated: false, reason: "protocol-newer", daemonVersion, daemonProtocol, daemonPid };
+  }
+  if (!daemonVersion) {
+    return { compatible: false, outdated: true, reason: "missing-bridge-version", daemonVersion, daemonProtocol, daemonPid };
+  }
+  const cmp = compareBridgeVersions(daemonVersion, expectedVersion);
+  if (cmp === null) {
+    return { compatible: false, outdated: true, reason: "invalid-bridge-version", daemonVersion, daemonProtocol, daemonPid };
+  }
+  if (cmp < 0) {
+    return { compatible: false, outdated: true, reason: "version-outdated", daemonVersion, daemonProtocol, daemonPid };
+  }
+  return { compatible: true, outdated: false, reason: "ok", daemonVersion, daemonProtocol, daemonPid };
+}
+
+function isConnectionRefusedError(error) {
+  if (error?.code === "ECONNREFUSED") return true;
+  if (Array.isArray(error?.errors) && error.errors.length > 0) {
+    return error.errors.every((item) => item?.code === "ECONNREFUSED");
+  }
+  return false;
+}
+
+export function isPortConflictError(error) {
+  if (error?.portConflict === true) return true;
+  const message = String(error?.message || "");
+  return /拒绝连接|握手校验失败|握手响应过大/.test(message);
+}
+
+export function createPortConflictError(port, detail = "") {
+  const message = detail
+    ? `端口 ${port} 已被其他程序占用（非 BiliScript Bridge 服务：${detail}），未发送关闭指令`
+    : `端口 ${port} 已被其他程序占用（非 BiliScript Bridge 服务），未发送关闭指令`;
+  const error = attachBridgeErrorMeta(new Error(message), {
+    error_code: BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+    retryable: false,
+    repair_hint: `请通过 --port 或 BILISCRIPT_BRIDGE_PORT 更换端口，或先手动停止占用端口 ${port} 的进程后重试。`,
+    remote: true
+  });
+  error.portConflict = true;
+  error.port = port;
+  error.reason = "port-conflict";
+  return error;
+}
+
+function createVersionMismatchError(message, { reason, compat, port, repairHint }) {
+  const error = attachBridgeErrorMeta(new Error(message), {
+    error_code: BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+    retryable: false,
+    repair_hint: repairHint,
+    remote: true
+  });
+  error.versionMismatch = true;
+  error.reason = reason;
+  error.port = port;
+  if (compat) {
+    error.daemonVersion = compat.daemonVersion;
+    error.daemonProtocol = compat.daemonProtocol;
+    error.daemonPid = compat.daemonPid;
+  }
+  return error;
+}
+
+function isLegacyShutdownUnsupportedError(error) {
+  if (error?.remote !== true) return false;
+  if (error?.error_code === BRIDGE_ERROR_CODES.INVALID_URL) return true;
+  return /未知命令|unknown command/i.test(String(error?.message || ""));
+}
+
+function probePortOpen(port, timeoutMs = 200) {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, HOST);
+    let settled = false;
+    const finish = (open) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(open);
+    };
+    const timer = setTimeout(() => finish(true), timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("error", (error) => finish(!isConnectionRefusedError(error)));
+  });
+}
+
+export async function waitForPortReleased(port, { timeoutMs = 3000, intervalMs = 40, signal } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) return false;
+    const open = await probePortOpen(port, Math.min(200, Math.max(50, deadline - Date.now())));
+    if (!open) return true;
+    const waitMs = Math.max(1, Math.min(intervalMs, deadline - Date.now()));
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+  return !(await probePortOpen(port, 100));
+}
+
+export async function restartOutdatedDaemon({
+  port = configuredPort(),
+  status,
+  compat,
+  graceMs = DEFAULT_SHUTDOWN_GRACE_MS,
+  signal
+} = {}) {
+  if (!isVerifiedBiliScriptStatus(status)) {
+    throw createPortConflictError(port, "未通过 BiliScript status 协议校验");
+  }
+  const resolvedGraceMs = Number.isFinite(graceMs) && graceMs >= 0 ? graceMs : DEFAULT_SHUTDOWN_GRACE_MS;
+  const oldLabel = compat?.daemonVersion ? `v${compat.daemonVersion}` : "未知旧版本";
+  let usedLegacyPidStop = false;
+  try {
+    await requestDaemon("shutdown", {
+      port,
+      options: { graceMs: resolvedGraceMs },
+      timeoutMs: Math.max(1500, resolvedGraceMs + 1500),
+      signal
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (isConnectionRefusedError(error)) {
+      return { stopped: true, method: "already-stopped" };
+    }
+    if (isPortConflictError(error)) {
+      throw createPortConflictError(port, error.message);
+    }
+    if (isLegacyShutdownUnsupportedError(error)) {
+      const pid = compat?.daemonPid;
+      if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid || pid === process.ppid) {
+        throw createVersionMismatchError(
+          `检测到旧版 Bridge Daemon（${oldLabel}，端口 ${port}）不支持平滑关闭且无法安全停止进程`,
+          {
+            reason: "legacy-shutdown-unsupported",
+            compat,
+            port,
+            repairHint: `请手动停止占用端口 ${port} 的旧版 BiliScript Bridge 进程${pid ? `（PID ${pid}）` : ""}或重启客户端后重试。`
+          }
+        );
+      }
+      try {
+        process.kill(pid, "SIGTERM");
+        usedLegacyPidStop = true;
+      } catch (killError) {
+        if (killError?.code !== "ESRCH") {
+          throw createVersionMismatchError(
+            `检测到旧版 Bridge Daemon（${oldLabel}，PID ${pid}，端口 ${port}）不支持平滑关闭，且自动停止失败：${String(killError?.message || killError)}`,
+            {
+              reason: "legacy-stop-failed",
+              compat,
+              port,
+              repairHint: `请手动停止进程 PID ${pid} 或重启客户端后重试。`
+            }
+          );
+        }
+      }
+    }
+  }
+  const released = await waitForPortReleased(port, {
+    timeoutMs: Math.max(2000, resolvedGraceMs + 2000),
+    signal
+  });
+  if (!released) {
+    throw createVersionMismatchError(
+      `旧版 Bridge Daemon（${oldLabel}，端口 ${port}）未能在规定时间内释放端口`,
+      {
+        reason: "shutdown-timeout",
+        compat,
+        port,
+        repairHint: `请手动停止占用端口 ${port} 的旧版 BiliScript Bridge 进程${compat?.daemonPid ? `（PID ${compat.daemonPid}）` : ""}后重试。`
+      }
+    );
+  }
+  return { stopped: true, method: usedLegacyPidStop ? "legacy-sigterm" : "graceful-shutdown" };
+}
+
+export async function ensureCompatibleDaemon({
+  port = configuredPort(),
+  probeTimeoutMs = 1000,
+  graceMs = DEFAULT_SHUTDOWN_GRACE_MS,
+  expectedVersion = BRIDGE_VERSION,
+  expectedProtocolVersion = BRIDGE_PROTOCOL_VERSION,
+  signal
+} = {}) {
+  let status;
+  try {
+    status = await requestDaemon("status", {
+      port,
+      timeoutMs: probeTimeoutMs,
+      signal
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (isConnectionRefusedError(error)) {
+      return { action: "spawn" };
+    }
+    if (isPortConflictError(error)) {
+      throw createPortConflictError(port, error.message);
+    }
+    if (error?.remote) throw error;
+    return { action: "spawn" };
+  }
+  if (!isVerifiedBiliScriptStatus(status)) {
+    throw createPortConflictError(port, "响应不符合 BiliScript Bridge status 协议");
+  }
+  const compat = checkDaemonVersionCompatibility(status, { expectedVersion, expectedProtocolVersion });
+  if (compat.compatible) {
+    return { action: "compatible", status, compat };
+  }
+  if (!compat.outdated) {
+    throw createVersionMismatchError(
+      `运行中的 Bridge Daemon 协议版本（v${compat.daemonProtocol}）高于当前客户端（v${expectedProtocolVersion}），拒绝降级替换`,
+      {
+        reason: compat.reason,
+        compat,
+        port,
+        repairHint: `当前端口 ${port} 上运行的是更新版本的 BiliScript Bridge（v${compat.daemonVersion || "unknown"}），请升级本地 CLI / DSH 插件或更换端口后重试。`
+      }
+    );
+  }
+  const stopResult = await restartOutdatedDaemon({ port, status, compat, graceMs, signal });
+  return { action: "spawn", replaced: true, previousCompat: compat, stopResult };
+}
 
 export async function requestDaemon(
   command,
@@ -164,6 +451,7 @@ function externalCommandTimeout(command, options) {
 export function createAdaptiveBridgeClient({
   port = configuredPort(),
   graceMs = configuredGraceMs(),
+  shutdownGraceMs = DEFAULT_SHUTDOWN_GRACE_MS,
   frameTimeoutMs = DEFAULT_FRAME_TIMEOUT_MS,
   resolveAgentToken,
   onHandshakeFailure
@@ -172,6 +460,7 @@ export function createAdaptiveBridgeClient({
   let mode = "idle";
   let closed = false;
   let startingPromise = null;
+  let verifiedExternal = false;
 
   const tryBindEmbedded = async () => {
     if (closed) return false;
@@ -214,6 +503,36 @@ export function createAdaptiveBridgeClient({
     return mode;
   };
 
+  const executeExternal = async (command, options, signal) => {
+    if (!verifiedExternal) {
+      const ensured = await ensureCompatibleDaemon({ port, graceMs: shutdownGraceMs, signal });
+      if (ensured.action === "spawn") {
+        const claimed = await tryBindEmbedded();
+        if (claimed && embedded) {
+          return embedded.executeLocal(command, options, { signal });
+        }
+        const rechecked = await ensureCompatibleDaemon({ port, graceMs: shutdownGraceMs, signal });
+        if (rechecked.action === "compatible") {
+          verifiedExternal = true;
+          if (command === "status" && !options?.wait && rechecked.status) {
+            return rechecked.status;
+          }
+        }
+      } else {
+        verifiedExternal = true;
+        if (command === "status" && !options?.wait && ensured.status) {
+          return ensured.status;
+        }
+      }
+    }
+    return requestDaemon(command, {
+      port,
+      options,
+      timeoutMs: externalCommandTimeout(command, options),
+      signal
+    });
+  };
+
   const execute = async (command, options, signal) => {
     if (closed) throw new Error("Bridge 客户端已关闭");
     if (mode === "idle") {
@@ -223,24 +542,17 @@ export function createAdaptiveBridgeClient({
       return embedded.executeLocal(command, options, { signal });
     }
     try {
-      return await requestDaemon(command, {
-        port,
-        options,
-        timeoutMs: externalCommandTimeout(command, options),
-        signal
-      });
+      return await executeExternal(command, options, signal);
     } catch (error) {
-      if (closed || error?.remote || signal?.aborted) throw error;
+      if (closed || error?.remote || error?.portConflict || error?.versionMismatch || signal?.aborted) {
+        throw error;
+      }
+      verifiedExternal = false;
       const claimed = await tryBindEmbedded();
       if (claimed && embedded) {
         return embedded.executeLocal(command, options, { signal });
       }
-      return requestDaemon(command, {
-        port,
-        options,
-        timeoutMs: externalCommandTimeout(command, options),
-        signal
-      });
+      return executeExternal(command, options, signal);
     }
   };
 

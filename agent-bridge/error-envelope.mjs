@@ -91,6 +91,12 @@ export function defaultRepairHintForCode(errorCode, message = "") {
       return "请求超时，请稍后重试；若为多点截帧或长视频语音转写，请减少单次截帧数或调大客户端工具调用超时（建议 ≥ 180 秒）。";
     case BRIDGE_ERROR_CODES.INTERNAL_ERROR:
     default:
+      if (/端口.*占用|port.*in use|拒绝连接.*占用端口/i.test(text)) {
+        return "端口被其他程序或令牌不匹配的进程占用；请通过 --port 或 BILISCRIPT_BRIDGE_PORT 更换端口，或先手动停止占用该端口的进程后重试。";
+      }
+      if (/版本不匹配|旧版.*Bridge|协议版本过低|高于当前客户端|无法自动替换/i.test(text)) {
+        return "请升级 BiliScript Agent CLI / DSH 插件或手动重启本地 Bridge Daemon 后重试。";
+      }
       if (/尚未加载扩展|模块加载失败/.test(text)) {
         return "请刷新目标视频标签页以重新加载 BiliScript 扩展后重试。";
       }

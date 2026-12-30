@@ -1,5 +1,8 @@
 export const DEFAULT_PORT = 18492;
 export const HOST = "127.0.0.1";
+export const BRIDGE_VERSION = "3.2.0";
+export const BRIDGE_PROTOCOL_VERSION = 1;
+export const DEFAULT_SHUTDOWN_GRACE_MS = 2500;
 export const EXTENSION_PROTOCOL = "biliscript-extension-v1";
 export const AGENT_CLIENT_PROOF_PREFIX = "biliscript-client:";
 export const PAIRING_HKDF_INFO_PREFIX = "biliscript-pair-v1:";

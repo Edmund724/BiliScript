@@ -20,8 +20,20 @@ import {
   formatPairingCode,
   normalizePairingCode
 } from "./auth.mjs";
-import { requestDaemon } from "./client.mjs";
 import {
+  checkDaemonVersionCompatibility,
+  compareBridgeVersions,
+  createPortConflictError,
+  ensureCompatibleDaemon,
+  isPortConflictError,
+  parseBridgeVersion,
+  requestDaemon,
+  restartOutdatedDaemon,
+  waitForPortReleased
+} from "./client.mjs";
+import {
+  BRIDGE_PROTOCOL_VERSION,
+  BRIDGE_VERSION,
   DEFAULT_FRAME_TIMEOUT_MS,
   FRAME_DEDUPE_TOLERANCE_SECONDS,
   MAX_CLI_FRAMES,
@@ -106,6 +118,8 @@ import { connectWebSocket } from "./ws.mjs";
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 
 export {
+  BRIDGE_VERSION,
+  BRIDGE_PROTOCOL_VERSION,
   SUBTITLE_INLINE_MAX_BYTES,
   MCP_SUBTITLE_INLINE_MAX_BYTES,
   MCP_SUBTITLE_RANGE_MAX_BYTES,
@@ -131,6 +145,14 @@ export {
   normalizePairingCode,
   connectWebSocket,
   requestDaemon,
+  parseBridgeVersion,
+  compareBridgeVersions,
+  checkDaemonVersionCompatibility,
+  ensureCompatibleDaemon,
+  restartOutdatedDaemon,
+  waitForPortReleased,
+  isPortConflictError,
+  createPortConflictError,
   createDaemon,
   startDaemon,
   createHostCommandRouter,
@@ -195,7 +217,8 @@ async function waitForDaemon(command, port, options) {
     try {
       return await requestDaemon(command, { port, options, timeoutMs: commandTimeout(command, options) });
     } catch (error) {
-      if (error.remote) throw error;
+      if (error.remote || error.portConflict || error.versionMismatch) throw error;
+      if (isPortConflictError(error)) throw createPortConflictError(port, error.message);
       lastError = error;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
@@ -203,25 +226,39 @@ async function waitForDaemon(command, port, options) {
   throw lastError || new Error("本地 Bridge 启动失败");
 }
 
+function spawnDaemonProcess(port) {
+  const child = spawn(process.execPath, [SCRIPT_PATH, "--daemon"], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    env: { ...process.env, BILISCRIPT_BRIDGE_PORT: String(port) }
+  });
+  child.unref();
+}
+
 async function runCommand(command, options, { port = configuredPort() } = {}) {
   ensureToken(port);
-  try {
-    return await requestDaemon(command, {
-      port,
-      options,
-      timeoutMs: commandTimeout(command, options, { initialProbe: true })
-    });
-  } catch (error) {
-    if (error.remote) throw error;
-    const child = spawn(process.execPath, [SCRIPT_PATH, "--daemon"], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-      env: { ...process.env, BILISCRIPT_BRIDGE_PORT: String(port) }
-    });
-    child.unref();
-    return waitForDaemon(command, port, options);
+  const ensured = await ensureCompatibleDaemon({
+    port,
+    probeTimeoutMs: commandTimeout("status", undefined, { initialProbe: true })
+  });
+  if (ensured.action === "compatible") {
+    if (command === "status" && !options?.wait && ensured.status) {
+      return ensured.status;
+    }
+    try {
+      return await requestDaemon(command, {
+        port,
+        options,
+        timeoutMs: commandTimeout(command, options)
+      });
+    } catch (error) {
+      if (error.remote || error.portConflict || error.versionMismatch) throw error;
+      if (isPortConflictError(error)) throw createPortConflictError(port, error.message);
+    }
   }
+  spawnDaemonProcess(port);
+  return waitForDaemon(command, port, options);
 }
 
 const MCP_SERVER_INSTRUCTIONS =
@@ -269,7 +306,7 @@ export async function startMcpServer({
           result: {
             protocolVersion,
             capabilities: { tools: {} },
-            serverInfo: { name: "biliscript", version: "1.0.0" },
+            serverInfo: { name: "biliscript", version: BRIDGE_VERSION },
             instructions: MCP_SERVER_INSTRUCTIONS
           }
         });
@@ -556,9 +593,23 @@ function parseMcpArgs(args) {
 
 async function main() {
   const args = process.argv.slice(2);
+  if (args[0] === "--version" || args[0] === "version") {
+    console.log(JSON.stringify({
+      ok: true,
+      command: "version",
+      bridgeVersion: BRIDGE_VERSION,
+      protocolVersion: BRIDGE_PROTOCOL_VERSION
+    }));
+    return;
+  }
   if (args[0] === "--daemon") {
     try {
-      const handle = await createDaemon({ exitOnIdle: true });
+      const handle = await createDaemon({
+        exitOnIdle: true,
+        onShutdown: () => {
+          process.exit(0);
+        }
+      });
       const shutdown = () => {
         void handle.close().finally(() => process.exit(0));
         setTimeout(() => process.exit(0), 2500).unref();

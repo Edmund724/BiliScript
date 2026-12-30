@@ -709,6 +709,34 @@ describe("本地 Agent 设置", () => {
     });
   });
 
+  it("连上带版本号的旧版 Bridge 时展示具体版本与协议及自动替换提示", async () => {
+    const { host } = await mountPanel({
+      "agent-bridge-connect": () => ({
+        ok: true,
+        connected: false,
+        bridgeOutdated: true,
+        bridgeVersion: "3.1.0",
+        protocolVersion: 0
+      }),
+      "agent-bridge-test": () => ({
+        ok: true,
+        connected: false,
+        bridgeOutdated: true,
+        bridgeVersion: "3.1.0",
+        protocolVersion: 0
+      })
+    });
+
+    host.querySelector<HTMLButtonElement>("#agentBridgeConnectBtn")!.click();
+    await waitForFast(() => {
+      const text = host.querySelector<HTMLElement>("#biliscriptSettingsStatus")!.textContent!;
+      expect(text).toContain("v3.1.0");
+      expect(text).toContain("协议 v0");
+      expect(text).toContain("自动替换");
+    });
+    expect(document.querySelector(".agent-bridge-install-dialog")).toBeNull();
+  });
+
   it("语音转写设置页展示 B 站直播间权限状态并支持按需授权与撤销", async () => {
     let granted = false;
     const { host, sent } = await mountPanel({
