@@ -1,0 +1,225 @@
+name: Build HarmonyOS Unsigned HAP
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      attach_tag:
+        description: 'Optional existing GitHub Release tag (e.g. v3.2.0) to attach the unsigned HAP; missing Release only emits a warning'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-hap:
+    runs-on: ${{ fromJSON(vars.HARMONY_RUNNER_LABELS || '["ubuntu-latest"]') }}
+    timeout-minutes: 45
+    env:
+      HARMONY_CLI_HOME: ${{ vars.HARMONY_CLI_HOME }}
+      DEVECO_SDK_HOME: ${{ vars.DEVECO_SDK_HOME }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Check HarmonyOS Command Line Tools availability
+        id: toolchain
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          CLI_HOME="${HARMONY_CLI_HOME:-}"
+          SDK_HOME="${DEVECO_SDK_HOME:-}"
+          if [ -n "$CLI_HOME" ]; then
+            if [ -d "$CLI_HOME/bin" ]; then
+              echo "$CLI_HOME/bin" >> "$GITHUB_PATH"
+              export PATH="$CLI_HOME/bin:$PATH"
+            fi
+            if [ -z "$SDK_HOME" ] && [ -d "$CLI_HOME/sdk" ]; then
+              SDK_HOME="$CLI_HOME/sdk"
+            fi
+          fi
+          if [ -n "$SDK_HOME" ]; then
+            echo "DEVECO_SDK_HOME=$SDK_HOME" >> "$GITHUB_ENV"
+            export DEVECO_SDK_HOME="$SDK_HOME"
+          fi
+
+          MISSING=()
+          if [ -z "$SDK_HOME" ] || [ ! -d "$SDK_HOME" ]; then
+            MISSING+=("DEVECO_SDK_HOME (or HARMONY_CLI_HOME/sdk)")
+          fi
+          if ! command -v ohpm >/dev/null 2>&1; then
+            MISSING+=("ohpm")
+          fi
+          if ! command -v hvigorw >/dev/null 2>&1; then
+            MISSING+=("hvigorw")
+          fi
+
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            MSG="HarmonyOS toolchain unavailable (missing: ${MISSING[*]}). Configure repository variable HARMONY_RUNNER_LABELS for a preconfigured runner or set HARMONY_CLI_HOME/DEVECO_SDK_HOME on the runner."
+            if [ "$EVENT_NAME" = "push" ]; then
+              echo "available=false" >> "$GITHUB_OUTPUT"
+              echo "::warning::${MSG} Skipping unsigned HAP build so desktop releases are not blocked."
+              {
+                echo "### HarmonyOS 未签名 HAP 构建已跳过"
+                echo ""
+                echo "- 原因：当前 runner 缺少 HarmonyOS Command Line Tools（缺失：\`${MISSING[*]}\`）。"
+                echo "- 影响：不阻断桌面端发布与 \`v*\` 标签流程。"
+                echo "- 处理：在仓库变量中配置 \`HARMONY_RUNNER_LABELS\` 指向预装工具链的 runner（并按需设置 \`HARMONY_CLI_HOME\` / \`DEVECO_SDK_HOME\`），之后通过 \`workflow_dispatch\` 触发补建，并按需传入 \`attach_tag\` 补挂到目标 Release。"
+                echo "- 安全约定：私钥、证书、Profile 与密码不得进入仓库或 CI。"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::${MSG}"
+            exit 1
+          fi
+
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          echo "DEVECO_SDK_HOME=$SDK_HOME"
+          ohpm --version
+          hvigorw --version
+          uname -m
+
+      - name: Install dependencies
+        if: ${{ steps.toolchain.outputs.available == 'true' }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Check six-source version sync and resolve version
+        id: version
+        if: ${{ steps.toolchain.outputs.available == 'true' }}
+        run: |
+          set -euo pipefail
+          pnpm run version:check
+          VERSION="$(node -p "require('./package.json').version")"
+          VERSION_CODE="$(node -e "const [M,m,p]=require('./package.json').version.split('.').map(Number); console.log(M*1000000+m*1000+p)")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "hap_name=BiliScript-v${VERSION}-HarmonyOS-unsigned.hap" >> "$GITHUB_OUTPUT"
+
+      - name: Build unsigned HarmonyOS HAP (arm64-v8a + x86_64)
+        if: ${{ steps.toolchain.outputs.available == 'true' }}
+        run: sh apps/harmony/gradlew -p apps/harmony assembleUnsignedHap --no-daemon
+
+      - name: Package unsigned HAP and verify metadata and native checks
+        id: package
+        if: ${{ steps.toolchain.outputs.available == 'true' }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          HAP_NAME: ${{ steps.version.outputs.hap_name }}
+        run: |
+          set -euo pipefail
+          SRC_HAP="$PWD/apps/harmony/arkui/entry/build/default/outputs/default/entry-default-unsigned.hap"
+          REPORT="$PWD/apps/harmony/build/reports/unsigned-hap.json"
+          test -s "$SRC_HAP"
+          test -s "$REPORT"
+
+          OUT_DIR="$PWD/release"
+          mkdir -p "$OUT_DIR"
+          HAP_PATH="$OUT_DIR/$HAP_NAME"
+          rm -f "$HAP_PATH" "$HAP_PATH.sha256"
+          cp "$SRC_HAP" "$HAP_PATH"
+
+          if command -v sha256sum >/dev/null 2>&1; then
+            SHA256="$(sha256sum "$HAP_PATH" | awk '{print $1}')"
+          else
+            SHA256="$(shasum -a 256 "$HAP_PATH" | awk '{print $1}')"
+          fi
+          BYTES="$(node -e "console.log(require('node:fs').statSync(process.argv[1]).size)" "$HAP_PATH")"
+
+          node -e '
+            const fs = require("node:fs");
+            const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const expectedVersion = process.argv[2];
+            const expectedCode = Number(process.argv[3]);
+            const expectedSha = process.argv[4];
+            if (report.bundleName !== "com.biliscript.app") {
+              throw new Error(`Unexpected bundleName: ${report.bundleName}`);
+            }
+            if (report.versionName !== expectedVersion || report.versionCode !== expectedCode) {
+              throw new Error(`Report version mismatch: ${report.versionName}/${report.versionCode} vs ${expectedVersion}/${expectedCode}`);
+            }
+            const abis = Array.isArray(report.abis) ? [...report.abis].sort().join(",") : "";
+            if (abis !== "arm64-v8a,x86_64") {
+              throw new Error(`Unexpected ABIs in unsigned-hap.json: ${abis}`);
+            }
+            if (String(report.sha256).toLowerCase() !== expectedSha.toLowerCase()) {
+              throw new Error(`HAP SHA-256 mismatch: report=${report.sha256}, actual=${expectedSha}`);
+            }
+            console.log(`Verified unsigned-hap.json: ${report.bundleName} ${report.versionName} (${report.versionCode}) [${abis}]`);
+          ' "$REPORT" "$VERSION" "$VERSION_CODE" "$SHA256"
+
+          echo "${SHA256}  ${HAP_NAME}" > "$HAP_PATH.sha256"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "bytes=$BYTES" >> "$GITHUB_OUTPUT"
+
+          META="$(node -e 'const r=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); console.log(`compileSdk=${r.compileSdk}, minAPIVersion=${r.minAPIVersion}, cpf=${r.cpf}`);' "$REPORT")"
+          {
+            echo "### HarmonyOS 未签名 HAP 构建完成"
+            echo ""
+            echo "- 文件：\`$HAP_NAME\`"
+            echo "- 大小：\`$BYTES\` bytes"
+            echo "- SHA-256：\`$SHA256\`"
+            echo "- 包信息：\`com.biliscript.app\` / \`$VERSION\` (\`$VERSION_CODE\`) / \`arm64-v8a, x86_64\`"
+            echo "- 构建参数：\`$META\`"
+            echo "- 说明：未签名调试分发包，需在本机使用自有华为调试证书与 Profile 自行签名安装；私钥、证书与 Profile 绝不进入仓库或 CI。产物在 workflow artifacts 保留 30 天，目标 GitHub Release 缺失时可安全补挂。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload unsigned HAP artifact
+        if: ${{ steps.toolchain.outputs.available == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.hap_name }}
+          path: |
+            release/${{ steps.version.outputs.hap_name }}
+            release/${{ steps.version.outputs.hap_name }}.sha256
+            apps/harmony/build/reports/unsigned-hap.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload unsigned HAP to GitHub Release
+        if: ${{ steps.toolchain.outputs.available == 'true' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.attach_tag != '')) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.attach_tag }}
+          HAP_NAME: ${{ steps.version.outputs.hap_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid target release tag: $TAG"
+            exit 1
+          fi
+          for i in $(seq 1 12); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "release/$HAP_NAME" "release/$HAP_NAME.sha256" --clobber
+              echo "Uploaded $HAP_NAME and checksum to GitHub Release $TAG"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::warning::GitHub Release $TAG not found after waiting; HAP remains in workflow artifacts for safe re-attach."

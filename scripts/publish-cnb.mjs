@@ -17,6 +17,11 @@ const IPA_ACCEPTED_CONTENT_TYPES = new Set([
   "application/x-itunes-ipa",
   "application/zip",
 ]);
+const HAP_CONTENT_TYPE = "application/octet-stream";
+const HAP_ACCEPTED_CONTENT_TYPES = new Set([
+  "application/octet-stream",
+  "application/zip",
+]);
 const ANDROID_USER_AGENT =
   "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
@@ -28,6 +33,7 @@ function parseArgs(argv) {
     notesFile: "",
     apk: "",
     ipa: "",
+    hap: "",
     prerelease: false,
     skipGithubCheck: false,
     dryRun: false,
@@ -52,6 +58,8 @@ function parseArgs(argv) {
       opts.apk = argv[++i];
     } else if (arg === "--ipa" && argv[i + 1]) {
       opts.ipa = argv[++i];
+    } else if (arg === "--hap" && argv[i + 1]) {
+      opts.hap = argv[++i];
     } else {
       throw new Error(`Unknown or incomplete argument: ${arg}`);
     }
@@ -193,7 +201,7 @@ function verifyGithubDigest(tag, assetName, expectedSha) {
     { encoding: "utf8", windowsHide: true }
   );
   if (result.error?.code === "ENOENT") {
-    throw new Error("未找到 gh，无法核对 GitHub Release APK digest；获批 CNB 单独预览版请加 --skip-github-check");
+    throw new Error(`未找到 gh，无法核对 GitHub Release ${assetName} digest；获批 CNB 单独预览版请加 --skip-github-check`);
   }
   if (result.error) throw result.error;
   if (result.status !== 0) {
@@ -217,7 +225,7 @@ function verifyGithubDigest(tag, assetName, expectedSha) {
   const actualSha = digest.startsWith("sha256:") ? digest.slice(7) : digest;
   if (actualSha !== expectedSha) {
     throw new Error(
-      `GitHub APK digest 与本地 SHA-256 不一致：GitHub=${actualSha}，本地=${expectedSha}`
+      `GitHub ${assetName} digest 与本地 SHA-256 不一致：GitHub=${actualSha}，本地=${expectedSha}`
     );
   }
 }
@@ -464,8 +472,9 @@ async function main() {
 
   const apkName = `BiliScript-v${version}-Android.apk`;
   const ipaName = `BiliScript-v${version}-iOS-unsigned.ipa`;
+  const hapName = `BiliScript-v${version}-HarmonyOS-unsigned.hap`;
   const targets = [];
-  if (opts.apk || !opts.ipa) {
+  if (opts.apk || (!opts.ipa && !opts.hap)) {
     targets.push(
       loadReleaseAsset({
         filePath: opts.apk || path.join(ROOT, "release", apkName),
@@ -487,6 +496,19 @@ async function main() {
         acceptedContentTypes: IPA_ACCEPTED_CONTENT_TYPES,
         extension: ".ipa",
         label: "iOS unsigned IPA",
+        notes,
+      })
+    );
+  }
+  if (opts.hap) {
+    targets.push(
+      loadReleaseAsset({
+        filePath: opts.hap,
+        expectedName: hapName,
+        contentType: HAP_CONTENT_TYPE,
+        acceptedContentTypes: HAP_ACCEPTED_CONTENT_TYPES,
+        extension: ".hap",
+        label: "HarmonyOS unsigned HAP",
         notes,
       })
     );

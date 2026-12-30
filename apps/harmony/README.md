@@ -237,6 +237,39 @@ hdc -t $target shell aa start -b com.biliscript.app -a EntryAbility --pi rounds 
 
 每次冷启动后用 `hdc -t $target shell pidof com.biliscript.app` 获取新进程号，看到 `JSVM end` 或 `JSVM failed` 后用 `hdc -t $target shell hilog -x -P <进程号> -T BiliScript` 单独导出该次日志，传给 `verify-replay.mjs` 的包为 `$hap`。确认实例由本轮独占后，使用 `& $emulator -stop BiliScript_API26 -instancePath $instances` 关机。
 
+## 签名材料、备案口径与发布挂载
+
+签名私钥、证书（`.cer`）、调试 Profile（`.p7b`）与密码仅保留在本机，绝不提交到仓库或上传到 CI。同一候选提交应分别保留未签名分发包和本机独立签名副本的构建记录、版本与 SHA-256。
+
+| 材料 | 作用 | 有效期与核对口径 |
+| --- | --- | --- |
+| 调试证书（`.cer`） | 绑定开发者身份与公钥，用于签署调试 HAP | 已实名账号通常 1 年、未实名账号通常 14 天，实际以 AGC 导出文件为准 |
+| 调试 Profile（`.p7b`） | 绑定 `com.biliscript.app`、调试证书与设备 UDID（单份最多 100 台） | 到期时间可能与证书不同，必须按导出文件单独核对 |
+
+1. 在华为 AGC 为 `com.biliscript.app` 申请调试证书与绑定目标设备 UDID 的调试 Profile。在命令行核对实际到期时间（不套用默认期限）：
+
+```powershell
+# 查看证书 NotBefore / NotAfter
+keytool -printcert -file <debug.cer>
+# 查看 Profile 签名与 JSON 载荷（含 validity.not-before / not-after 与 UDID 列表）
+java -jar <command-line-tools>/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar verify-profile `
+  -inFile <debug.p7b> -outFile <profile.json>
+```
+
+2. 在本机使用 Command Line Tools 自带的 `hap-sign-tool.jar` 对未签名 HAP（`entry-default-unsigned.hap` 或下载的 `BiliScript-v<version>-HarmonyOS-unsigned.hap`）执行调试签名，产出独立测试副本：
+
+```powershell
+java -jar <command-line-tools>/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar sign-app `
+  -mode localSign -signAlg SHA256withECDSA `
+  -keyAlias <alias> -keystoreFile <debug.p12> -keystorePwd <storePwd> -keyPwd <keyPwd> `
+  -appCertFile <debug.cer> -profileFile <debug.p7b> `
+  -compatibleVersion 17 `
+  -inFile <unsigned.hap> -outFile <signed-debug.hap>
+```
+
+3. **备案适用性说明**（仅陈述平台技术门禁，不做法律结论）：在华为 AGC 申请调试证书与调试 Profile、以及对未签名 HAP 执行本机自签安装调试，不触发 AppGallery 上架备案校验；仅在上架华为应用市场提交正式 Release 包时，平台要求完成工信部 App 备案。
+4. **Release 挂载与缺失补挂**：`.github/workflows/harmony-release.yml` 在 `push` `v*` 标签或 `workflow_dispatch` 下校验六源版本、双架构原生库与 `unsigned-hap.json`，输出 `BiliScript-v<version>-HarmonyOS-unsigned.hap` 及其 `.sha256`，artifact 保留 30 天。GitHub-hosted runner 默认未预装华为 HarmonyOS Command Line Tools；未通过仓库变量 `HARMONY_RUNNER_LABELS`（及 `HARMONY_CLI_HOME` / `DEVECO_SDK_HOME`）配置可用工具链时，`push` 标签事件仅输出 warning 跳过，不阻断桌面热修。目标 GitHub Release 尚未创建时等待重试后仅输出 warning，不会导致 workflow 失败；Release 创建后可从 artifact 手动补挂，或在 `workflow_dispatch` 传入 `attach_tag` 重新挂载。CNB 镜像使用 `node scripts/publish-cnb.mjs --hap <path>`，自动核对文件名、SHA-256 与 GitHub Release digest 一致性。
+
 ## 云端验收
 
 在开发者中心为[正式包名](arkui/AppScope/app.json5) `com.biliscript.app` 创建 HarmonyOS APP ID，并为该应用申请调试 Profile。包名须遵守[华为包名规范](https://developer.huawei.com/consumer/cn/doc/App/agc-help-create-app-0000002247955506/)，全局唯一性以后台校验为准。
