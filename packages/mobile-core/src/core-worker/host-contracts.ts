@@ -6,6 +6,7 @@ import type { ConversationBudgetState } from "@biliscript/core/ai/ladder";
 import type { AsrPreviewSessionSnapshot } from "@biliscript/core/asr/preview-session";
 import type { KnownSettings } from "@biliscript/core/settings/defaults";
 import type { ConversationId } from "@biliscript/core/shared/brand";
+import type { ContactSheetLayoutKind, ContactSheetMode } from "@biliscript/core/shared/contact-sheet";
 import type { OverviewAiSections } from "@biliscript/core/shared/overview-sections";
 import type { SubtitleBodyItem } from "@biliscript/core/shared/video-dto";
 
@@ -128,6 +129,29 @@ export type ReaderTaskEvent = ReaderTaskId & (
   | { type: "cancelled" }
   | { type: "failed"; error: string; permissionOrigin?: string }
 );
+
+export interface ContactSheetRequest {
+  mode: ContactSheetMode;
+  times?: readonly number[];
+  spanSeconds?: number;
+  maxFrames?: number;
+  detail?: "low" | "high";
+}
+
+export interface ContactSheetAttachmentMeta {
+  mode: ContactSheetMode;
+  layoutKind: ContactSheetLayoutKind;
+  canvasWidth: number;
+  canvasHeight: number;
+  timestamps: readonly number[];
+  cellCount: number;
+  droppedDarkCount?: number;
+  droppedDuplicateCount?: number;
+  usedDedupeFallback?: boolean;
+  usedPeakFallback?: boolean;
+  mime?: string;
+  byteSize?: number;
+}
 
 export interface ReaderHost {
   getSettings(): Promise<KnownSettings>;
