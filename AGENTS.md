@@ -14,7 +14,9 @@ Android 在仓库根用 `pnpm --dir apps/android` 执行 `build:instrument` 和 
 
 macOS 首选 `ssh -i ~/.ssh/id_ed25519_devin_biliscript devin-7e48414cebfa4f99be159edb65c1f6b9@ssh.devin.ai`，查 Xcode，独立目录验收。
 
-测试前记录模拟器与进程。结束或中断仅清理本轮独占的模拟器、浏览器、服务、空闲编译守护进程，复查并报告遗留及原因。保留原有、指定或归属不明的资源，禁按进程名批量终止。手动关机前核实序列号、AVD、占用与排队，见 `docs/rules/verification.md`。
+鸿蒙用 `pnpm test:harmony`，日常优先加 `--only <场景>`。连续调试首次加 `--keep-emulator` 复用模拟器，结束后单独传入 `--stop-emulator`。合入前无参跑全量。
+
+按 `docs/rules/verification.md` 管理测试资源，仅清理本轮独占资源。手动关机前核实序列号、AVD、占用与排队。
 
 ## 审批
 
