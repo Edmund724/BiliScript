@@ -786,6 +786,48 @@ describe("createAsrDecodeSession：直走 VAD、自适应切换、纯静音完�
     expect(results[1].result.text).toContain("纯文本片-");
   });
 
+  it("后台计时器暂停时，VAD 仍让出事件循环并在端口断开后停止切片", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout"] });
+    const { port, posted, disconnect } = createMemoryPort();
+    const cancel = new MessageChannel();
+    cancel.port1.onmessage = disconnect;
+    onTestFinished(() => {
+      cancel.port1.close();
+      cancel.port2.close();
+      vi.useRealTimers();
+    });
+    const pcm = makeSpeechPcm(6);
+    const closed = vi.fn();
+    const { handler, defaultAdapter } = createDecodeFixture({
+      pcmSegments: [pcm],
+      loadRuntimeConfig: async () => ({
+        ...RUNTIME_CONFIG_BASE,
+        providers: [{
+          id: "p1", name: "自定义", type: "openai-transcriptions", presetId: "custom",
+          model: "voice", baseUrl: "https://asr.example/v1", supportsTimestamps: false, enabled: true
+        }]
+      }),
+      createAudioDecoder: () => ({
+        async decode() {
+          vi.advanceTimersByTime(12);
+          cancel.port2.postMessage(null);
+          return pcm;
+        },
+        close: closed
+      })
+    });
+
+    await handler({ audioUrl: "https://cdn.example/speech.m4s", trigger: "manual" }, port);
+
+    expect(closed).toHaveBeenCalledOnce();
+    expect(defaultAdapter).not.toHaveBeenCalled();
+    const types = posted.map(message => message.type);
+    expect(types).toContain("progress");
+    expect(types).not.toContain("chunk-queued");
+    expect(types).not.toContain("done");
+    expect(types).not.toContain("error");
+  });
+
   it("纯静音音频在 Silero 初始化失败后自动降级能量阈值 VAD，零片完结为 DONE 且不调用云端适配器", async () => {
     const adapterSpy = vi.fn<AsrAdapterFn>(async () => ({ text: "should-not-call" }));
     const brokenRunner: SileroVadRunner = {

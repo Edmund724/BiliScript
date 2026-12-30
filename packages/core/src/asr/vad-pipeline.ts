@@ -42,6 +42,7 @@ export interface WavChunk extends ChunkSpec, Pick<TranscribeChunk, "speechRanges
 interface StreamAsrAudioChunksBaseOptions {
   readonly decodeSegment: (segment: unknown) => Promise<Float32Array>;
   readonly onChunk: (chunk: WavChunk) => boolean | void | Promise<boolean | void>;
+  readonly vadScheduler?: typeof timerVadScheduler;
   readonly skipWavEncode?: boolean;
   readonly encodeWav?: (
     pcm: Float32Array,
@@ -91,19 +92,16 @@ const VAD_GAP_MIN_EMIT_SEC = 8.0;
 const VAD_GAP_CONTINUATION_TAIL_MIN_SEC = 1.5;
 const VAD_GAP_CHUNK_SEARCH_START_SEC = 14.0;
 const VAD_GAP_CHUNK_MAX_SEC = 20.0;
-const VAD_YIELD_FRAME_INTERVAL = 64;
-const VAD_YIELD_MIN_ELAPSED_MS = 10;
+const timerVadScheduler = {
+  frameInterval: 64,
+  minElapsedMs: 10,
+  yieldToEventLoop: () => new Promise<void>(resolve => setTimeout(resolve, 0))
+};
 
 function nowMs(): number {
   return typeof performance !== "undefined" && typeof performance.now === "function"
     ? performance.now()
     : Date.now();
-}
-
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 }
 
 function decideAudioChunkCut(chunkSamplesBuf: Float32Array): { cutSamples: number; nextOverlapSamples: number } {
@@ -343,6 +341,7 @@ function readDeclaredPeak(value: unknown): number | undefined {
 
 class AsrAudioStream {
   readonly buffer = new SlidingPcmBuffer();
+  readonly vadScheduler: typeof timerVadScheduler;
   peak = 0;
   skippedSegments = 0;
   emittedChunks = 0;
@@ -355,6 +354,7 @@ class AsrAudioStream {
   constructor(segments: Iterable<unknown> | AsyncIterable<unknown>, options: StreamAsrAudioChunksOptions) {
     this.iterator = toAsyncIterator(segments);
     this.options = options;
+    this.vadScheduler = options.vadScheduler ?? timerVadScheduler;
     this.skipWavEncode = Boolean(options.skipWavEncode);
   }
 
@@ -785,7 +785,7 @@ async function runVadStage(
   startSample: number,
   mergeShortChunks: boolean
 ): Promise<VadFrameScorer["kind"]> {
-  const { buffer } = stream;
+  const { buffer, vadScheduler } = stream;
   const scorer = createScorer ? await createScorer() : createEnergyVadScorer();
   const segmenter = createStreamingVadSegmenter(
     { sampleRate: SAMPLE_RATE, frameSamples: VAD_FRAME_SAMPLES },
@@ -871,11 +871,11 @@ async function runVadStage(
         await emitSegments(segmenter.pushFrame(await scorer.scoreFrame(frameBuf)));
         await advanceVadBuffer();
         framesSinceYield += 1;
-        if (framesSinceYield >= VAD_YIELD_FRAME_INTERVAL) {
+        if (framesSinceYield >= vadScheduler.frameInterval) {
           framesSinceYield = 0;
           const now = nowMs();
-          if (now - lastYieldAt >= VAD_YIELD_MIN_ELAPSED_MS) {
-            await yieldToEventLoop();
+          if (now - lastYieldAt >= vadScheduler.minElapsedMs) {
+            await vadScheduler.yieldToEventLoop();
             lastYieldAt = nowMs();
           }
         }

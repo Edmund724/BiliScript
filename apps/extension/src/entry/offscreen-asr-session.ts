@@ -437,6 +437,21 @@ function createChunk0ProbeLatch() {
   };
 }
 
+async function yieldForVad(channel: MessageChannel, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  await new Promise<void>(resolve => {
+    const resume = () => {
+      channel.port1.onmessage = null;
+      signal.removeEventListener("abort", resume);
+      resolve();
+    };
+    signal.addEventListener("abort", resume);
+    channel.port1.onmessage = resume;
+    channel.port2.postMessage(null);
+  });
+  signal.throwIfAborted();
+}
+
 export function createAsrDecodeSession(ports: AsrSessionPorts) {
   const { onTaskTerminal, loadOfflineRuntime, loadSileroVadRunner } = ports;
   return async function handleAsrDecodeTask(rawTask: unknown, port: AsrDecodePort): Promise<void> {
@@ -657,6 +672,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       });
 
       const decoder = ports.createAudioDecoder();
+      let vadChannel: MessageChannel | undefined;
       let totalDecodedDurationSec = 0;
       try {
         const stop = () => {
@@ -738,6 +754,11 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
                   }
                 : { mode: "fixed", plan: chunkPlan }),
           ...(offlineEngine ? { skipWavEncode: true } : {}),
+          vadScheduler: {
+            frameInterval: 32,
+            minElapsedMs: 5,
+            yieldToEventLoop: () => yieldForVad(vadChannel ??= new MessageChannel(), abortController.signal)
+          },
           decodeSegment: decodeSeg,
           onChunk: (chunk) =>
             vadModeActive || isBcut || task.retryChunks ? enqueueWithBackpressure(chunk) : enqueueChunk(chunk),
@@ -755,6 +776,8 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
           });
         }
       } finally {
+        vadChannel?.port1.close();
+        vadChannel?.port2.close();
         chunk0Probe.settle(null);
         decoder.close();
         if (task.retryChunks) await source.return?.();
