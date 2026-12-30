@@ -57,13 +57,23 @@ pnpm test:harmony --only chat,analysis
 
 [验收脚本](test-emulator.ps1)使用 PowerShell 7.2 及以上版本，按 `BiliScript_API26` 排队。无参数执行 `assembleUnsignedHap`，构建并检查 ARM64 和 x86_64。`--only` 传入 `-PharmonyEmulatorOnly=true`，只编译和链接 `ohosX64`，由 Hvigor 的 `entry@emulator` 目标打包。局部包写入 `arkui/entry/build/default/outputs/emulator/entry-emulator-unsigned.hap`，只允许 x86_64 原生库。两种模式分别写入 `build/reports/unsigned-hap.json` 和 `build/reports/emulator-hap.json`，本轮 `summary.json` 的 `build.abis` 记录已检查的架构。
 
-脚本复用或无窗口启动指定实例，核对模拟器进程、实例路径、HDC 端口、镜像版本、API 和架构后覆盖安装样本。端口被其他程序占用时停止。脚本只关闭自己启动的实例和空闲 HDC 服务。
+脚本取得设备锁后并行构建 HAP 和准备模拟器。已有实例可复用时直接连接，否则无窗口冷启动。只有构建通过且模拟器进程、实例路径、HDC 端口、镜像版本、API 和架构核对成功后，才覆盖安装样本。端口被其他程序占用时停止。默认只关闭本轮启动的实例和空闲 HDC 服务。
+
+连续调试时，第一次运行加 `--keep-emulator`。后续命令自动复用同一实例，仍会构建、安装并按场景冷启动应用。结束开发时单独运行 `--stop-emulator`。
+
+```powershell
+pnpm test:harmony --only settings --keep-emulator
+pnpm test:harmony --only chat,analysis
+pnpm test:harmony --stop-emulator
+```
+
+`--keep-emulator` 在安装成功后保留本轮启动的实例，回放失败也可复用。构建或安装失败时仍清理本轮资源。`--stop-emulator` 与验收共用设备锁，按 `harmony.home` 下的 `emulator/BiliScript_API26.session.json` 核对进程号、启动时间和程序路径，只关闭脚本保留的实例及其启动的空闲 HDC 服务。手动启动的实例仍由使用者关闭。
 
 每组回放前停止应用，分别冷启动 2 轮、10 轮、50 轮。每次冷启动在后台线程先执行[共享 Kotlin 协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，再进入 JSVM 轮次。按设备时间、新进程号和日志标签提取本次记录，调用 [verify-replay.mjs](verify-replay.mjs) 检查协议结果、HAP 指纹、会话与资源计数。报告的 `protocols` 字段可与 JVM 的 `MobileProtocolTest` 对照。最后核对应用窗口中可见的「69 段」「字幕」「摘录」「英文」并截图。验收失败返回非零退出码。
 
 `formula` 分别冷启动浅色和深色公式页，检查字体、基线、换行、源码回退及原生 Mermaid、SVG 图表。每次运行在 `apps/harmony/build/reports/emulator/` 下新建独立目录，保留构建记录、各组 HiLog、JSON 和截图。对外同步仅摘录脱敏数据。本地 x86_64 与 ARM64 真机分开记录。
 
-`timings.json` 按毫秒记录排队、准备、构建、设备启动或复用、安装、各场景、清理和总耗时。总耗时从排队算到清理结束。构建或回放提前报错时，仍记录已执行的阶段。执行到汇总步骤时，`summary.json` 中的 `full` 标明是否全量，`scenarios` 列出本轮场景，`timingsMs` 保存同一份计时。请同时检查 `failures` 和退出码。
+`timings.json` 按毫秒记录各阶段耗时。`startup` 是并行准备到安装前的实际耗时，包含构建 `build` 和设备准备 `emulator`，汇总时只计 `startup`。`total` 从排队算到清理结束。构建或回放提前报错时，仍记录已执行的阶段。执行到汇总步骤时，`summary.json` 中的 `full` 标明是否全量，`scenarios` 列出本轮场景，`emulator.pid` 和 `emulator.reused` 分别记录模拟器进程号和是否复用，`timingsMs` 保存同一份计时。请同时检查 `failures` 和退出码。
 
 在同一份源码上执行以下命令，把 `$summary` 设为本次模拟器输出的 `summary.json` 路径。对照脚本保留会话类型，按轮次调整编号和各端打包指纹，逐轮核对字幕、事件顺序、错误、迟到回调和资源计数。第二轮仅视频会话使用替换应答。
 

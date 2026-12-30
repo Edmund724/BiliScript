@@ -33,12 +33,16 @@ $scenarios = [ordered]@{
     }
 }
 
-$only = $args.Count -gt 0
+$stopEmulator = $args.Count -eq 1 -and $args[0] -eq '--stop-emulator'
+$keepEmulator = $args -contains '--keep-emulator'
+$options = @($args | Where-Object { $_ -ne '--keep-emulator' })
+$only = !$stopEmulator -and $options.Count -gt 0
 $selected = @($scenarios.Keys)
+$usage = "用法：pnpm test:harmony [--only chat,analysis] [--keep-emulator] 或 pnpm test:harmony --stop-emulator。可选场景：$($selected -join ', ')。"
+if ($args.Count - $options.Count -gt 1) { throw $usage }
 if ($only) {
-    $usage = "用法：pnpm test:harmony --only chat,analysis。可选场景：$($selected -join ', ')。"
-    if ($args.Count -ne 2 -or $args[0] -ne '--only') { throw $usage }
-    $requested = ($args[1] -split ',').Trim()
+    if ($options.Count -ne 2 -or $options[0] -ne '--only') { throw $usage }
+    $requested = ($options[1] -split ',').Trim()
     foreach ($id in $requested) {
         if (!$scenarios.Contains($id)) { throw "未知场景「$id」。$usage" }
     }
@@ -78,6 +82,7 @@ $null = [IO.Directory]::CreateDirectory($env:HOME)
 $name = 'BiliScript_API26'
 $instances = "$root\emulator\instances"
 $images = "$root\emulator\images"
+$sessionFile = "$root\emulator\$name.session.json"
 $port = 15626
 $target = "127.0.0.1:$port"
 $server = '127.0.0.1:8710'
@@ -97,9 +102,10 @@ function Set-Stage([string]$next) {
     if (!$next) { $timings.total = $now }
 }
 
-function Wait-Ready([string]$step, [int]$seconds, [scriptblock]$check) {
+function Wait-Ready([string]$step, [int]$seconds, [scriptblock]$check, $buildJob) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
+        if ($buildJob.State -eq 'Failed') { throw "构建失败，停止$step。" }
         $value = & $check
         if ($value) { return $value }
         if ($device -and $device.WaitForExit(300)) { throw "$step 时模拟器已退出。" }
@@ -151,16 +157,16 @@ function Assert-Instance([switch]$Stopping) {
     }
 }
 
-function Build-Sample {
+function Build-Sample([string]$project, [string]$reports, [bool]$only) {
+    $ErrorActionPreference = 'Stop'
+    $PSNativeCommandUseErrorActionPreference = $false
     $report = if ($only) { 'emulator-hap.json' } else { 'unsigned-hap.json' }
     $abis = if ($only) { 'x86_64' } else { 'arm64-v8a,x86_64' }
-    Write-Host "[harmony] 构建未签名 HAP，检查 $abis。"
     $env:JAVA_TOOL_OPTIONS = '-Dfile.encoding=UTF-8 -Dsun.stdout.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8 -Djava.io.tmpdir="' + $env:TEMP + '" -Duser.home="' + $env:HOME + '"'
-    & "$PSScriptRoot\gradlew.bat" -p $PSScriptRoot --no-daemon --console=plain --max-workers=3 '-Pkotlin.compiler.execution.strategy=in-process' "-PharmonyEmulatorOnly=$($only.ToString().ToLowerInvariant())" assembleUnsignedHap 2>&1 |
+    & "$project\gradlew.bat" -p $project --no-daemon --console=plain --max-workers=3 '-Pkotlin.compiler.execution.strategy=in-process' "-PharmonyEmulatorOnly=$($only.ToString().ToLowerInvariant())" assembleUnsignedHap 2>&1 |
         Where-Object { $_ -notmatch 'Picked up .*OPTIONS' } | Set-Content -LiteralPath "$reports\build.log"
-    $env:JAVA_TOOL_OPTIONS = $null
     if ($LASTEXITCODE) { throw "构建失败，请检查 $reports\build.log。" }
-    $build = Get-Content -Raw -LiteralPath "$PSScriptRoot\build\reports\$report" | ConvertFrom-Json
+    $build = Get-Content -Raw -LiteralPath "$project\build\reports\$report" | ConvertFrom-Json
     if (($build.abis -join ',') -ne $abis) { throw "本次 HAP 应包含 $abis，请检查 $reports\build.log。" }
     if (!$build.sha256 -or (Get-FileHash -LiteralPath $build.hap).Hash -ne $build.sha256) { throw '实际 HAP 与本次构建输出不一致。' }
     return $build
@@ -733,6 +739,45 @@ function Invoke-Check([string]$scenarioLabel, [scriptblock]$check) {
     }
 }
 
+function Stop-OwnedProcesses($device, $hdcProcess) {
+    try {
+        if ($device -and !$device.HasExited) {
+            Assert-Instance -Stopping
+            & $emulator -stop $name -instancePath $instances
+            if ($LASTEXITCODE -or !$device.WaitForExit(30000)) { throw "请检查本轮模拟器进程 $($device.Id) 是否退出。" }
+        }
+    } finally {
+        if ($hdcProcess -and !$hdcProcess.HasExited -and (Get-Listener 8710) -eq $hdcProcess.Id) {
+            if ((Invoke-Hdc @('list', 'targets')) -eq '[Empty]') {
+                $null = Invoke-Hdc @('kill')
+                if (!$hdcProcess.WaitForExit(10000)) { throw '本轮 HDC 服务未退出。' }
+            } else { Write-Warning 'HDC 仍有连接，保留服务。' }
+        }
+    }
+}
+
+function Get-SessionProcess($record, [string]$path) {
+    if (!$record) { return }
+    $process = Get-Process -Id $record.id -ErrorAction SilentlyContinue
+    if ($process -and $process.Path -eq $path -and $process.StartTime.ToUniversalTime().Ticks -eq $record.start) {
+        return $process
+    }
+}
+
+function Stop-EmulatorSession {
+    if (!(Test-Path -LiteralPath $sessionFile)) {
+        Write-Host "[harmony] 没有脚本保留的 $name。"
+        return
+    }
+    $session = Get-Content -LiteralPath $sessionFile -Raw | ConvertFrom-Json
+    $device = Get-SessionProcess $session.device $emulator
+    $hdcProcess = Get-SessionProcess $session.hdc $hdc
+    if ($device) { Assert-Instance }
+    Stop-OwnedProcesses $device $hdcProcess
+    Remove-Item -LiteralPath $sessionFile
+    Write-Host "[harmony] 已结束 $name 的开发会话。"
+}
+
 function Invoke-Acceptance {
     Set-Stage 'prepare'
     Write-Host "[harmony] 报告目录 $reports"
@@ -758,48 +803,70 @@ function Invoke-Acceptance {
 
     $revision = git -C $PSScriptRoot rev-parse HEAD
     $dirty = [bool](git -C $PSScriptRoot status --porcelain)
-    Set-Stage 'build'
-    $build = Build-Sample
-    $bundle = $build.bundleName
     $started = $hdcProcess = $null
+    $retained = $false
     $failures = [Collections.Generic.List[string]]::new()
     try {
-        Set-Stage 'emulator'
         $hdcOwner = Get-Listener 8710
         if ($hdcOwner -and (Get-Process -Id $hdcOwner).Path -ne $hdc) { throw '端口 8710 已被其他程序占用，请先核实 HDC 服务。' }
-        if (!$hdcOwner) {
-            $hdcProcess = Start-Process -FilePath $hdc -ArgumentList '-m', '-s', $server -WindowStyle Hidden -PassThru
-            $null = Wait-Ready '启动 HDC' 15 { (Get-Listener 8710) -eq $hdcProcess.Id }
+        Set-Stage 'startup'
+        Write-Host '[harmony] 并行构建未签名 HAP 和准备模拟器。'
+        $job = Start-Job -ScriptBlock ${function:Build-Sample} -ArgumentList $PSScriptRoot, $reports, $only
+        try {
+            if (!$hdcOwner) {
+                $hdcProcess = Start-Process -FilePath $hdc -ArgumentList '-m', '-s', $server -WindowStyle Hidden -PassThru
+                $null = Wait-Ready '启动 HDC' 15 { (Get-Listener 8710) -eq $hdcProcess.Id }
+            }
+            if (!$device) {
+                if (Get-Listener $port) { throw "端口 $port 已被占用。" }
+                Write-Host "[harmony] 无窗口启动 $name。"
+                $params = @('-start', $name, '-instancePath', ('"' + $instances + '"'), '-imageRoot', ('"' + $images + '"'),
+                    '-hdcPort', $port, '-bootMode', 'coldboot', '-noWindow')
+                $started = $device = Start-Process -FilePath $emulator -WorkingDirectory (Split-Path $emulator) -ArgumentList $params -WindowStyle Hidden -PassThru
+                $null = Wait-Ready '等待模拟器端口' 90 { (Get-Listener $port) -eq $device.Id }
+            }
+            Assert-Instance
+            $null = Wait-Ready '连接指定模拟器' 120 {
+                if (((Invoke-Hdc @('list', 'targets')) -split '\r*\n') -contains $target) { return $true }
+                $null = Invoke-Hdc @('tconn', $target)
+            } $job
+            $null = Wait-Ready '等待系统启动' 150 { (Invoke-DeviceShell 'param get bootevent.boot.completed') -eq 'true' } $job
+            $api = Invoke-DeviceShell 'param get const.ohos.apiversion'
+            $arch = Invoke-DeviceShell 'uname -m'
+            $version = Invoke-DeviceShell 'param get const.product.software.version'
+            if ($api -ne '26' -or $arch -ne 'x86_64' -or $version -notlike "emulator $($info.'os.softwareVersion')*") {
+                throw "设备与 API 26 x86_64 镜像不符，取消安装。"
+            }
+        } finally {
+            $timings.emulator = $clock.ElapsedMilliseconds - $stage.start
+            # 即使设备准备失败，也要等构建释放共享输出目录后再交出设备锁。
+            try {
+                $build = Receive-Job $job -Wait -AutoRemoveJob
+            } finally {
+                $timings.build = [long]($job.PSEndTime - $job.PSBeginTime).TotalMilliseconds
+                Write-Host "[harmony] 构建 $($timings.build) ms，模拟器 $($timings.emulator) ms。"
+            }
         }
-        if (!$device) {
-            if (Get-Listener $port) { throw "端口 $port 已被占用。" }
-            Write-Host "[harmony] 无窗口启动 $name。"
-            $params = @('-start', $name, '-instancePath', ('"' + $instances + '"'), '-imageRoot', ('"' + $images + '"'),
-                '-hdcPort', $port, '-bootMode', 'coldboot', '-noWindow')
-            $started = $device = Start-Process -FilePath $emulator -WorkingDirectory (Split-Path $emulator) -ArgumentList $params -WindowStyle Hidden -PassThru
-            $null = Wait-Ready '等待模拟器端口' 90 { (Get-Listener $port) -eq $device.Id }
-        }
-        Assert-Instance
-        $null = Wait-Ready '连接指定模拟器' 120 {
-            if (((Invoke-Hdc @('list', 'targets')) -split '\r*\n') -contains $target) { return $true }
-            $null = Invoke-Hdc @('tconn', $target)
-        }
-        $null = Wait-Ready '等待系统启动' 150 { (Invoke-DeviceShell 'param get bootevent.boot.completed') -eq 'true' }
-        $api = Invoke-DeviceShell 'param get const.ohos.apiversion'
-        $arch = Invoke-DeviceShell 'uname -m'
-        $version = Invoke-DeviceShell 'param get const.product.software.version'
-        if ($api -ne '26' -or $arch -ne 'x86_64' -or $version -notlike "emulator $($info.'os.softwareVersion')*") {
-            throw "设备与 API 26 x86_64 镜像不符，取消安装。"
-        }
+        $bundle = $build.bundleName
         Assert-Instance
         Set-Stage 'install'
         Write-Host "[harmony] $version API $api $arch，安装 $bundle。"
         $install = Invoke-Hdc @('-t', $target, 'install', '-r', $build.hap) 120
         if ($install -notmatch 'install bundle successfully') { throw "安装失败。$install" }
+        if ($keepEmulator -and $started) {
+            $session = @{ device = @{ id = $started.Id; start = $started.StartTime.ToUniversalTime().Ticks } }
+            if ($hdcProcess) {
+                $session.hdc = @{ id = $hdcProcess.Id; start = $hdcProcess.StartTime.ToUniversalTime().Ticks }
+            }
+            $session | ConvertTo-Json | Set-Content -LiteralPath $sessionFile
+            $retained = $true
+            Write-Host "[harmony] 保留 $name。开发结束后运行 pnpm test:harmony --stop-emulator。"
+        }
         $summary = [ordered]@{
             revision = $revision
             dirty = $dirty
             system = $version
+            emulator = @{ pid = $device.Id; reused = !$started }
             build = $build | Select-Object bundleName, sha256, abis, compileSdk, minAPIVersion, cpf
             full = !$only
             scenarios = $selected
@@ -811,20 +878,7 @@ function Invoke-Acceptance {
         }
     } finally {
         Set-Stage 'cleanup'
-        try {
-            if ($started -and !$started.HasExited) {
-                Assert-Instance -Stopping
-                & $emulator -stop $name -instancePath $instances
-                if ($LASTEXITCODE -or !$started.WaitForExit(30000)) { throw "请检查本轮模拟器进程 $($started.Id) 是否退出。" }
-            }
-        } finally {
-            if ($hdcProcess -and !$hdcProcess.HasExited -and (Get-Listener 8710) -eq $hdcProcess.Id) {
-                if ((Invoke-Hdc @('list', 'targets')) -eq '[Empty]') {
-                    $null = Invoke-Hdc @('kill')
-                    if (!$hdcProcess.WaitForExit(10000)) { throw '本轮 HDC 服务未退出。' }
-                } else { Write-Warning 'HDC 仍有连接，保留服务。' }
-            }
-        }
+        if (!$retained) { Stop-OwnedProcesses $started $hdcProcess }
     }
     Set-Stage
     $summary.timingsMs = $timings
@@ -839,7 +893,7 @@ $stage = @{ name = 'queue'; start = 0 }
 $clock = [Diagnostics.Stopwatch]::StartNew()
 try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-    Write-Host "[harmony] 本次场景：$($selected -join ', ')。"
+    if (!$stopEmulator) { Write-Host "[harmony] 本次场景：$($selected -join ', ')。" }
     try {
         if (!$lock.WaitOne(0)) {
             Write-Host "[harmony] $name 正在验收，排队等待。"
@@ -847,6 +901,10 @@ try {
         }
     } catch [Threading.AbandonedMutexException] { Write-Warning '上次任务意外退出，重新核对实例归属。' }
     try {
+        if ($stopEmulator) {
+            Stop-EmulatorSession
+            return
+        }
         $null = New-Item -ItemType Directory -Path $reports
         try { Invoke-Acceptance } finally {
             if ($stage.name) { Set-Stage }
