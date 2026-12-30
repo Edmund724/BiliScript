@@ -77,6 +77,7 @@ internal class AudioDecoder(private val source: ProgressiveAudioSource) : Closea
                         .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_MultipleFrames)
                 if (batch) {
                     format.setInteger(MediaFormat.KEY_BUFFER_BATCH_MAX_OUTPUT_SIZE, MAX_OUTPUT_BYTES)
+                    format.setInteger(MediaFormat.KEY_BUFFER_BATCH_THRESHOLD_OUTPUT_SIZE, MAX_OUTPUT_BYTES)
                 }
                 codec.configure(format, null, null, 0)
                 codec.start()
