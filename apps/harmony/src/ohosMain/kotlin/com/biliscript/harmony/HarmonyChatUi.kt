@@ -11,6 +11,7 @@ import com.biliscript.mobile.chat.*
 import com.biliscript.mobile.core.buildChatModelPicker
 import com.biliscript.mobile.core.findCueIndexAt
 import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
+import com.biliscript.mobile.settings.TextAttachmentLimits
 import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
@@ -119,6 +120,36 @@ private fun ChatPanel(
     val draft by thread.draft.collectAsState()
     val scope = rememberCoroutineScope()
     val busy = state.requestId != null
+    var limits by remember(chat) { mutableStateOf<TextAttachmentLimits?>(null) }
+    var picking by remember(thread) { mutableStateOf(false) }
+    var attachmentError by remember(thread) { mutableStateOf<String?>(null) }
+    LaunchedEffect(chat) {
+        try {
+            limits = chat.attachmentLimits()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            attachmentError = "无法读取文本附件限制，请重新进入对话。"
+        }
+    }
+    fun pick(photo: Boolean, limit: Int) {
+        if (busy || picking) return
+        picking = true
+        attachmentError = null
+        scope.launch {
+            try {
+                chat.pick(thread, photo, limit)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: AttachmentError) {
+                attachmentError = error.message
+            } catch (_: Exception) {
+                attachmentError = "无法读取所选附件，请检查文件后重试。"
+            } finally {
+                picking = false
+            }
+        }
+    }
     val picker = remember(models) {
         buildChatModelPicker(models.providerItems, models.selectedProviderId, models.selectedModel, null, false)
     }
@@ -129,18 +160,25 @@ private fun ChatPanel(
         ChatCostGuardDialog(cost.message, { cost.answer.complete(true) }, { cost.answer.complete(false) })
     }
     MobileChat(
-        turns = state.displaying(frame), busy = busy, draft = draft, error = state.error,
+        turns = state.displaying(frame), busy = busy, blocked = picking,
+        draft = draft, error = attachmentError ?: state.error,
         conversationKey = thread.id.key, video = video, modifier = Modifier.fillMaxSize(),
         onDraft = { thread.draft.value = it },
-        onSubmit = { chat.submit(thread, page, selected, draft.copy(text = it)) },
+        onSubmit = {
+            attachmentError = null
+            chat.submit(thread, page, selected, draft.copy(text = it))
+        },
         onEdit = { index, text -> chat.retry(thread, page, index, text) },
         onStop = { chat.stop(thread) },
         onRetry = { chat.retry(thread, page, it) },
-        attachmentActions = if (draft.attachments.isEmpty()) null else ChatAttachmentActions(
-            images = emptyList(), attachments = draft.attachments,
-            onImagesChange = {},
+        imageDecoder = harmonyImageDecoder,
+        attachmentActions = ChatAttachmentActions(
+            images = draft.images, attachments = draft.attachments,
+            onImagesChange = { images -> thread.draft.update { it.copy(images = images) } },
             onAttachmentsChange = { files -> thread.draft.update { it.copy(attachments = files) } },
-            onPickImages = null, onPickFiles = null, maxFiles = 1
+            onPickImages = { pick(true, CHAT_IMAGE_MAX_BYTES) },
+            onPickFiles = limits?.let { bound -> { pick(false, bound.maxBytes) } },
+            maxFiles = limits?.maxCount ?: 0
         ),
         unconfigured = setup,
         composerAction = {

@@ -14,6 +14,9 @@ internal data class HarmonyThreadId(val clip: String?, val thread: String) {
 
 private fun JsonObjectBuilder.writeMaterials(turn: MobileChatTurn) {
     turn.quote?.let { put("quote", encodeChatQuote(it)) }
+    if (turn.images.isNotEmpty()) putJsonArray("images") {
+        turn.images.forEach { add(encodeChatImage(it)) }
+    }
     if (turn.attachments.isNotEmpty()) putJsonArray("attachments") {
         turn.attachments.forEach { add(encodeChatTextAttachment(it)) }
     }
@@ -37,6 +40,9 @@ private fun JsonObject.turn() = MobileChatTurn(
     seconds = optFiniteDouble("at") ?: 0.0,
     stopped = optBooleanOrFalse("stopped"),
     quote = decodeChatQuote(get("quote")),
+    images = get("images")?.jsonArray.orEmpty().mapIndexedNotNull { index, value ->
+        decodeChatImage(value.jsonObject, fallbackIndex = index)
+    },
     attachments = get("attachments")?.jsonArray.orEmpty().mapIndexedNotNull { index, value ->
         decodeChatTextAttachment(value.jsonObject, fallbackIndex = index)
     },

@@ -166,6 +166,18 @@ internal class HarmonyChat(
         withVideo(page) { start(it, page, selected, ChatComposerDraft(text), false, null) }
     }
 
+    suspend fun attachmentLimits() = harmonyAttachmentLimits(checkNotNull(workerSource()))
+
+    suspend fun pick(thread: HarmonyChatThread, photo: Boolean, maxBytes: Int) {
+        val draft = thread.draft.value
+        val picked = pickHarmonyAttachment(checkNotNull(workerSource()), draft, photo, maxBytes) ?: return
+        currentCoroutineContext().ensureActive()
+        thread.draft.update {
+            if (it.images != draft.images || it.attachments != draft.attachments) it
+            else it.copy(images = picked.images, attachments = picked.attachments)
+        }
+    }
+
     suspend fun selectModel(choice: ChatModelChoice) = withContext(reader) {
         store.selectModel(choice.providerId, choice.model)
     }
@@ -180,7 +192,7 @@ internal class HarmonyChat(
             val original = thread.state.value.turns.getOrNull(index) ?: return@launch
             val text = replacement?.trim() ?: original.question
             if (text.isEmpty()) return@launch
-            val draft = ChatComposerDraft(text, original.quote, attachments = original.attachments)
+            val draft = ChatComposerDraft(text, original.quote, original.images, original.attachments)
             start(thread, page, 0, draft, false, index)
         }
 
@@ -195,6 +207,7 @@ internal class HarmonyChat(
         val turn = MobileChatTurn(
             question = chatQuestion(draft.text, draft.quote, page != null),
             quote = draft.quote,
+            images = draft.images,
             attachments = draft.attachments,
             seconds = state.turns.getOrNull(index)?.seconds ?: page?.track?.cues?.getOrNull(selected)?.from ?: 0.0
         )
@@ -213,7 +226,7 @@ internal class HarmonyChat(
         val stop = CompletableDeferred<Boolean>()
         thread.signal = stop
         thread.state.value = HarmonyChatState(prior + turn, requestId)
-        if (fromComposer) thread.draft.compareAndSet(draft, draft.cleared())
+        val cleared = fromComposer && thread.draft.compareAndSet(draft, draft.cleared())
         thread.session.launchReply {
             val task = buildJsonObject {
                 put("kind", "chat")
@@ -249,7 +262,13 @@ internal class HarmonyChat(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (!thread.session.stopping) error = "回答失败，请检查网络和模型设置后重试。"
+                if (!thread.session.stopping) {
+                    error = if (draft.images.isNotEmpty()) "图片提问失败，请检查模型是否支持图片，或移除图片后重试。"
+                        else "回答失败，请检查网络和模型设置后重试。"
+                    if (cleared && (draft.images.isNotEmpty() || draft.attachments.isNotEmpty())) {
+                        thread.draft.compareAndSet(draft.cleared(), draft)
+                    }
+                }
                 false
             } finally {
                 thread.signal = null
@@ -261,6 +280,9 @@ internal class HarmonyChat(
                 suggestions = done?.questions.orEmpty(),
                 processStartedAtMs = null
             )
+            if (complete && retry != null && (draft.images.isNotEmpty() || draft.attachments.isNotEmpty())) {
+                thread.draft.compareAndSet(draft, draft.cleared())
+            }
             val updated = prior + result + later
             if (thread.session.available) {
                 if (!runCatching { archive.saveChat(thread.id, updated) }.getOrDefault(false)) {
