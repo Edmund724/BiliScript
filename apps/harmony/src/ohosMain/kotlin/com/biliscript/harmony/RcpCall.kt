@@ -7,6 +7,7 @@ import cnames.structs.Rcp_Session
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.trySendBlocking
 import platform.RemoteCommunicationKit.RemoteCommunication.*
 import platform.posix.RTLD_NOW
 import platform.posix.dlclose
@@ -20,7 +21,8 @@ internal data class ResponseHead(
     val setCookies: List<String> = emptyList(),
     val contentRange: String? = null,
     val contentLength: Long? = null,
-    val etag: String? = null
+    val etag: String? = null,
+    val contentEncoding: String? = null
 )
 
 // 状态码回调从 API 21 提供，旧系统仍可启动离线阅读器。
@@ -54,12 +56,13 @@ private data class ParsedResponseHeaders(
     val setCookies: List<String>,
     val contentRange: String?,
     val contentLength: Long?,
-    val etag: String?
+    val etag: String?,
+    val contentEncoding: String?
 )
 
 internal val replayRequestGuard = kotlinx.coroutines.flow.MutableStateFlow<((String) -> Unit)?>(null)
 
-internal class RcpCall {
+internal class RcpCall(private val backpressure: Boolean = false) {
     val head = CompletableDeferred<ResponseHead>()
     private val status = CompletableDeferred<Int>()
     private val headers = CompletableDeferred<ParsedResponseHeaders>()
@@ -106,7 +109,8 @@ internal class RcpCall {
         job?.cancel()
     }
 
-    fun receive(bytes: ByteArray): Boolean = chunks.trySend(bytes).isSuccess
+    fun receive(bytes: ByteArray): Boolean =
+        if (backpressure) chunks.trySendBlocking(bytes).isSuccess else chunks.trySend(bytes).isSuccess
 
     private fun onHeaders(raw: CPointer<Rcp_Headers>?) {
         headers.complete(
@@ -116,7 +120,8 @@ internal class RcpCall {
                 setCookies = raw.headerValues("Set-Cookie"),
                 contentRange = raw.header("Content-Range"),
                 contentLength = raw.header("Content-Length")?.toLongOrNull(),
-                etag = raw.header("ETag")
+                etag = raw.header("ETag"),
+                contentEncoding = raw.header("Content-Encoding")
             )
         )
     }
@@ -216,7 +221,7 @@ internal class RcpCall {
             val parsed = headers.await()
             head.complete(ResponseHead(
                 status.await(), parsed.contentType, parsed.location, parsed.setCookies, parsed.contentRange, parsed.contentLength,
-                parsed.etag
+                parsed.etag, parsed.contentEncoding
             ))
             val error = finished.await()
             check(error == 0u) { "RCP $error" }

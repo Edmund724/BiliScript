@@ -2,11 +2,7 @@ package com.biliscript.android
 
 import android.media.MediaDataSource
 import android.util.LruCache
-import okhttp3.ResponseBody
-import java.io.Closeable
-import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -21,22 +17,19 @@ private val contentRange = Regex("""bytes (\d+)-(\d+)/(\d+)""", RegexOption.IGNO
 
 internal class ProgressiveMediaSource(
     private val http: NativeHttp,
-    private val url: String,
-    private val audioCacheDir: File? = null
+    private val url: String
 ) : MediaDataSource() {
     private val pages = LruCache<Long, ByteArray>(PAGE_CACHE_COUNT)
     private val exchanges = ConcurrentHashMap.newKeySet<HttpExchange>()
     private val prefetches = ConcurrentHashMap<Long, CompletableFuture<ByteArray>>()
     private val prefetchExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "biliscript-audio-prefetch").apply { isDaemon = true }
+        Thread(runnable, "biliscript-video-prefetch").apply { isDaemon = true }
     }
     @Volatile private var total = -1L
     @Volatile private var closed = false
-    private var stream: SequentialAudio? = null
     @Volatile private var failed = false
 
-    // MediaExtractor 可能把回调的 IOException 转成普通的轨道结束。
-    fun checkFailure() {
+    private fun checkFailure() {
         if (failed) throw IOException(READ_ERROR)
     }
 
@@ -44,7 +37,7 @@ internal class ProgressiveMediaSource(
         checkFailure()
         try {
             check(!closed)
-            if (total < 0 && stream == null) loadInitialPage()
+            if (total < 0) loadInitialPage()
             block()
         } catch (_: Exception) {
             failed = true
@@ -57,10 +50,9 @@ internal class ProgressiveMediaSource(
     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
         if (size == 0) return 0
         return read {
-            if (total >= 0 && position >= total) return@read -1
-            stream?.let { return@read it.readAt(position, buffer, offset, size) }
+            if (position >= total) return@read -1
             var copied = 0
-            while (copied < size && (total < 0 || position + copied < total)) {
+            while (copied < size && position + copied < total) {
                 val pos = position + copied
                 val start = pos - pos % PAGE_BYTES
                 val page = pages.get(start) ?: pageAt(start)
@@ -85,13 +77,6 @@ internal class ProgressiveMediaSource(
             require(response.header("Content-Encoding", "identity").equals("identity", ignoreCase = true))
             val declared = response.header("Content-Length")?.toLong() ?: body.contentLength()
             require(body.contentLength() < 0 || body.contentLength() == declared)
-            if (response.code == 200 && audioCacheDir != null) {
-                require(response.header("Content-Range") == null && declared >= -1L && declared != 0L)
-                total = declared
-                stream = SequentialAudio(audioCacheDir, body)
-                return
-            }
-
             require(response.code == 206)
             val value = response.headers("Content-Range").single()
             val (first, last, length) = requireNotNull(contentRange.matchEntire(value)).destructured
@@ -104,10 +89,8 @@ internal class ProgressiveMediaSource(
             total = bytes
             pages.put(0L, data)
         } finally {
-            if (stream == null) {
-                exchanges.remove(exchange)
-                exchange.close()
-            }
+            exchanges.remove(exchange)
+            exchange.close()
         }
     }
 
@@ -127,7 +110,7 @@ internal class ProgressiveMediaSource(
     }
 
     private fun maybePrefetch(pageStart: Long) {
-        if (closed || stream != null) return
+        if (closed) return
         val size = total
         if (size <= 0) return
         val nextStart = pageStart + PAGE_BYTES
@@ -202,45 +185,6 @@ internal class ProgressiveMediaSource(
         }
     }
 
-    // 忽略 Range 的音频 CDN 只建立一次连接。按需落盘已读部分供解封装器回查索引。
-    private inner class SequentialAudio(dir: File, private val body: ResponseBody) : Closeable {
-        private val scratch = ByteArray(32 * 1024)
-        private val cache = File.createTempFile("biliscript-audio-", ".m4s", dir).let {
-            try {
-                RandomAccessFile(it, "rw")
-            } finally {
-                it.delete()
-            }
-        }
-
-        fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-            val end = if (total < 0) position + size else minOf(position + size, total)
-            var written = cache.length()
-            cache.seek(written)
-            while (written < end) {
-                val count = body.source().read(scratch, 0, minOf(scratch.size.toLong(), end - written).toInt())
-                if (count == -1) {
-                    require(total < 0)
-                    total = written
-                    break
-                }
-                cache.write(scratch, 0, count)
-                written += count
-            }
-            if (position >= written) return -1
-            cache.seek(position)
-            return cache.read(buffer, offset, size)
-        }
-
-        override fun close() {
-            try {
-                body.close()
-            } finally {
-                cache.close()
-            }
-        }
-    }
-
     override fun close() {
         closed = true
         val stopped = IOException(READ_ERROR)
@@ -253,8 +197,6 @@ internal class ProgressiveMediaSource(
         exchanges.clear()
         synchronized(this) {
             pages.evictAll()
-            stream?.close()
-            stream = null
         }
     }
 }

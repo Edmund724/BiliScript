@@ -59,7 +59,7 @@ Gradle Wrapper 9.8.2 使用 AGP 9.4.1 的内置 Kotlin 支持，Kotlin、Compose
 
 ## 媒体读取
 
-音轨使用 OkHttp 和系统 MediaDataSource。每个媒体源按 256 KiB 分段，最多缓存 8 段，每次跳转都重新核对 CDN。音轨若只返回完整的 HTTP 200 响应，按解封装器需要逐步写入临时文件。索引在文件尾时仍可能提前读到末尾。
+音轨使用 OkHttp 和系统 MediaDataSource。连续 Range 边下载边写入临时文件，解封装器优先读取缓存，前向缺口超过 512 KiB 时从目标位置重新请求。每次跳转都重新核对 CDN。只返回 HTTP 200 的音轨按顺序下载，尾部索引可能需要等到下载结束。
 
 ## 与桌面扩展的能力边界
 

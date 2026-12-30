@@ -39,13 +39,13 @@ const tracks = new Map([
   ["/other.m4a", track(alternate, 240)]
 ]);
 
-export function serveAudio(req, res) {
+export function serveAudio(req, res, firstPcm) {
   const bytes = tracks.get(req.url);
   if (!bytes) return false;
-  const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? "");
+  const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
   const start = Number(range?.[1]);
-  const end = Math.min(Number(range?.[2]), bytes.length - 1);
-  if (req.method !== "GET" || !range || start > end || end - start >= 128 * 1024) {
+  const end = Math.min(Number(range?.[2] || bytes.length - 1), bytes.length - 1);
+  if (req.method !== "GET" || !range || start > end) {
     res.writeHead(416).end();
     return true;
   }
@@ -54,6 +54,14 @@ export function serveAudio(req, res) {
     "Content-Range": `bytes ${start}-${end}/${bytes.length}`,
     "Content-Length": end - start + 1
   });
-  res.end(bytes.subarray(start, end + 1));
+  const split = 1024 * 1024;
+  if (firstPcm && start < split && end >= split) {
+    res.write(bytes.subarray(start, split));
+    firstPcm.then(() => {
+      if (!res.destroyed) res.end(bytes.subarray(split, end + 1));
+    });
+  } else {
+    res.end(bytes.subarray(start, end + 1));
+  }
   return true;
 }

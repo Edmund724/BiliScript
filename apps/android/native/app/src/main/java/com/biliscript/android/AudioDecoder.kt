@@ -21,7 +21,7 @@ private const val PCM_READ_SECONDS = 4
 private const val MAX_INPUT_FRAMES = 16
 private const val MAX_OUTPUT_BYTES = 64 * 1024
 
-internal class AudioDecoder(private val source: ProgressiveMediaSource) : Closeable {
+internal class AudioDecoder(private val source: ProgressiveAudioSource) : Closeable {
     private val extractor = MediaExtractor()
     private val codec: MediaCodec
     private val callbacks = HandlerThread("biliscript-audio-codec")
