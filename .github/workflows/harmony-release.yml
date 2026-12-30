@@ -116,7 +116,7 @@ jobs:
           set -euo pipefail
           pnpm run version:check
           VERSION="$(node -p "require('./package.json').version")"
-          VERSION_CODE="$(node -e "const [M,m,p]=require('./package.json').version.split('.').map(Number); console.log(M*1000000+m*1000+p)")"
+          VERSION_CODE="$(node --input-type=module -e "import { readFileSync } from 'node:fs'; import { deriveAndroidVersionCode } from './scripts/check-version-sync.mjs'; console.log(deriveAndroidVersionCode(JSON.parse(readFileSync('package.json', 'utf8')).version));")"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "hap_name=BiliScript-v${VERSION}-HarmonyOS-unsigned.hap" >> "$GITHUB_OUTPUT"
@@ -207,11 +207,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.attach_tag }}
+          VERSION: ${{ steps.version.outputs.version }}
           HAP_NAME: ${{ steps.version.outputs.hap_name }}
         run: |
           set -euo pipefail
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Invalid target release tag: $TAG"
+            exit 1
+          fi
+          if [[ "$TAG" != "v$VERSION" ]]; then
+            echo "::error::Target release tag $TAG does not match package.json version v$VERSION"
             exit 1
           fi
           for i in $(seq 1 12); do

@@ -26,9 +26,28 @@ function writeAsset(dir: string, filename: string, content: string | Buffer) {
   return { filePath, sha256, size: buffer.length };
 }
 
-function runPublishCnb(args: string[]) {
-  return spawnSync(process.execPath, [SCRIPT, ...args], {
-    cwd: ROOT,
+function makeIsolatedRepo() {
+  const repoDir = makeTempDir();
+  const scriptsDir = path.join(repoDir, "scripts");
+  fs.mkdirSync(scriptsDir, { recursive: true });
+  fs.copyFileSync(SCRIPT, path.join(scriptsDir, "publish-cnb.mjs"));
+  fs.writeFileSync(path.join(repoDir, "package.json"), JSON.stringify({ version: VERSION }, null, 2));
+  const git = (args: string[]) => {
+    const res = spawnSync("git", args, { cwd: repoDir, encoding: "utf8", windowsHide: true });
+    if (res.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${res.stderr || res.stdout}`);
+  };
+  git(["init", "-q"]);
+  git(["config", "user.name", "test"]);
+  git(["config", "user.email", "test@example.com"]);
+  git(["add", "package.json", "scripts/publish-cnb.mjs"]);
+  git(["commit", "-q", "-m", "fixture"]);
+  git(["tag", TAG]);
+  return repoDir;
+}
+
+function runPublishCnb(args: string[], repoDir = makeIsolatedRepo()) {
+  return spawnSync(process.execPath, [path.join(repoDir, "scripts/publish-cnb.mjs"), ...args], {
+    cwd: repoDir,
     encoding: "utf8",
     windowsHide: true
   });

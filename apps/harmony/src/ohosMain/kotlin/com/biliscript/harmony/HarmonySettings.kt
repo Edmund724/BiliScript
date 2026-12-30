@@ -447,18 +447,26 @@ internal fun HarmonySettingsDialog(
 @Composable
 private fun HarmonyAboutPanel(versionName: String, versionCode: Int) {
     val scope = rememberCoroutineScope()
-    val about = remember {
-        runCatching {
-            Json { ignoreUnknownKeys = true }.decodeFromString<AboutInfoModel>(
-                OhosAssetReader.read("about.json").decodeToString()
-            )
-        }.getOrElse { AboutInfoModel(tagline = "HarmonyOS 视频伴读工作台") }
-    }
-    val logo = remember {
-        runCatching { SkiaImage.makeFromEncoded(OhosAssetReader.read("logo.png")).toComposeImageBitmap() }.getOrNull()
-    }
+    var about by remember { mutableStateOf(AboutInfoModel(tagline = "HarmonyOS 视频伴读工作台")) }
+    var logo by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var linkError by remember { mutableStateOf<String?>(null) }
     var showNotices by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.Default) {
+            val aboutResult = runCatching {
+                Json { ignoreUnknownKeys = true }.decodeFromString<AboutInfoModel>(
+                    OhosAssetReader.read("about.json").decodeToString()
+                )
+            }
+            val logoBitmap = runCatching {
+                SkiaImage.makeFromEncoded(OhosAssetReader.read("logo.png")).toComposeImageBitmap()
+            }.getOrNull()
+            aboutResult to logoBitmap
+        }
+        loaded.first.onSuccess { about = it }
+            .onFailure { linkError = "无法读取关于信息，请重新安装完整版本。" }
+        logo = loaded.second
+    }
     val versionLabel = when {
         versionName.isBlank() -> "未知"
         versionCode > 0 -> "$versionName ($versionCode)"
@@ -472,7 +480,7 @@ private fun HarmonyAboutPanel(versionName: String, versionCode: Int) {
         onCopyVersion = {
             scope.launch {
                 val res = HarmonyHostBridge.copyText("${about.appName} v$versionLabel · HarmonyOS")
-                if (!res.ok) linkError = "无法复制版本信息，请稍后重试。"
+                linkError = if (res.ok) null else "无法复制版本信息，请稍后重试。"
             }
             true
         },
@@ -483,9 +491,10 @@ private fun HarmonyAboutPanel(versionName: String, versionCode: Int) {
             }
         },
         appIcon = {
-            if (logo != null) {
+            val currentLogo = logo
+            if (currentLogo != null) {
                 Image(
-                    bitmap = logo,
+                    bitmap = currentLogo,
                     contentDescription = null,
                     modifier = Modifier.size(64.dp).background(Color.White, MaterialTheme.shapes.large).padding(2.dp)
                 )
