@@ -93,9 +93,14 @@ private fun TableFields(header: TableRow, row: TableRow, available: Dp) {
                     text = label,
                     style = typography.labelMedium,
                     color = colors.textSecondary,
-                    modifier = if (stacked) Modifier else Modifier.width(labelWidth)
+                    modifier = (if (stacked) Modifier else Modifier.width(labelWidth)).trackMarkdownSegment(label.length)
                 )
-                MathText(cell, style = typography.bodyMedium, color = colors.textPrimary)
+                MathText(
+                    cell,
+                    style = typography.bodyMedium,
+                    color = colors.textPrimary,
+                    modifier = Modifier.trackMarkdownSegment(cell.length)
+                )
             }
             if (stacked) {
                 Column(verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)) { field() }
@@ -186,7 +191,7 @@ private fun GridRow(row: TableRow, columns: TableColumns, style: TextStyle, isHe
                     TableAlignment.CENTER -> TextAlign.Center
                     TableAlignment.RIGHT -> TextAlign.End
                 },
-                modifier = Modifier.width(columns.widths[index]).then(
+                modifier = Modifier.width(columns.widths[index]).trackMarkdownSegment(cell.length).then(
                     if (isHeader) Modifier.semantics { heading() } else Modifier
                 )
             )

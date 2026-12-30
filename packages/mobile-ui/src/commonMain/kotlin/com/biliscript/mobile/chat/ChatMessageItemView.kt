@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
@@ -33,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,9 +54,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -67,7 +75,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.biliscript.mobile.markdown.LocalMarkdownSegmentTracker
+import com.biliscript.mobile.markdown.MarkdownSegmentTracker
 import com.biliscript.mobile.markdown.MarkdownView
+import kotlinx.coroutines.awaitCancellation
 import com.biliscript.mobile.reader.LocalCompactVideoReader
 import com.biliscript.mobile.theme.BiliPrimaryButton
 import com.biliscript.mobile.theme.BiliScriptRadius
@@ -105,6 +116,10 @@ internal fun ChatUserMessageView(
     var editing by remember(id) { mutableStateOf(false) }
     var editDraft by remember(id) { mutableStateOf(displayText) }
     var menuOpen by remember(id) { mutableStateOf(false) }
+    var menuFromLongPress by remember(id) { mutableStateOf(false) }
+    var menuAnchorWindow by remember(id) { mutableStateOf<Offset?>(null) }
+    var selectionAnchorWindow by remember(id) { mutableStateOf<Offset?>(null) }
+    var bodyCoordinates by remember(id) { mutableStateOf<LayoutCoordinates?>(null) }
     var showSelection by remember(id) { mutableStateOf(false) }
     val hasText = displayText.isNotBlank()
 
@@ -298,6 +313,10 @@ internal fun ChatAssistantMessageView(
     val compactReader = LocalCompactVideoReader.current
     var copiedLabel by remember(id) { mutableStateOf<String?>(null) }
     var menuOpen by remember(id) { mutableStateOf(false) }
+    var menuFromLongPress by remember(id) { mutableStateOf(false) }
+    var menuAnchorWindow by remember(id) { mutableStateOf<Offset?>(null) }
+    var selectionAnchorWindow by remember(id) { mutableStateOf<Offset?>(null) }
+    var bodyCoordinates by remember(id) { mutableStateOf<LayoutCoordinates?>(null) }
 
     LaunchedEffect(copiedLabel) {
         if (copiedLabel != null) {
@@ -337,11 +356,13 @@ internal fun ChatAssistantMessageView(
                     timestampsEnabled = isVideoContext,
                     diagramSeekLimit = diagramSeekLimit,
                     citationUrls = citationUrls,
+                    initialAnchorWindow = selectionAnchorWindow,
                     onCopy = { selected ->
                         if (copyText("AI 回复片段", selected)) {
                             onCopyFeedback(selected)
                             copiedLabel = "已复制"
                         }
+                        selectionAnchorWindow = null
                         onExitSelection()
                     },
                     onQuote = { selected ->
@@ -352,15 +373,20 @@ internal fun ChatAssistantMessageView(
                                 sourceRole = "assistant"
                             )
                         )
+                        selectionAnchorWindow = null
                         onExitSelection()
                     },
                     onRead = onReadSelection?.let { read ->
                         { selected ->
                             read(selected)
+                            selectionAnchorWindow = null
                             onExitSelection()
                         }
                     },
-                    onExit = onExitSelection,
+                    onExit = {
+                        selectionAnchorWindow = null
+                        onExitSelection()
+                    },
                     onBoundsChanged = onSelectionBoundsChanged,
                     modifier = Modifier.testTag("chat_msg_body_$id")
                 )
@@ -368,14 +394,23 @@ internal fun ChatAssistantMessageView(
                 val longPressModifier = if (isStreaming) {
                     Modifier
                 } else {
-                    Modifier.pointerInput(isStreaming) {
-                        detectTapGestures(
-                            onLongPress = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menuOpen = true
-                            }
-                        )
-                    }
+                    Modifier
+                        .onGloballyPositioned { bodyCoordinates = it }
+                        .pointerInput(isStreaming) {
+                            detectTapGestures(
+                                onLongPress = { offset ->
+                                    val coords = bodyCoordinates
+                                    menuAnchorWindow = if (coords != null && coords.isAttached) {
+                                        coords.localToWindow(offset)
+                                    } else {
+                                        null
+                                    }
+                                    menuFromLongPress = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    menuOpen = true
+                                }
+                            )
+                        }
                 }
                 Box(
                     modifier = Modifier
@@ -423,22 +458,25 @@ internal fun ChatAssistantMessageView(
                             },
                             modifier = Modifier.testTag("chat_msg_menu_copy_$id")
                         )
-                        DropdownMenuItem(
-                            text = { Text("选择文本", color = if (hasText) colors.textPrimary else colors.textFaint) },
-                            leadingIcon = {
-                                Icon(
-                                    ReaderIcons.textFields,
-                                    null,
-                                    tint = if (hasText) colors.textSecondary else colors.textFaint
-                                )
-                            },
-                            enabled = hasText,
-                            onClick = {
-                                menuOpen = false
-                                onEnterSelection()
-                            },
-                            modifier = Modifier.testTag("chat_msg_menu_select_$id")
-                        )
+                        if (menuFromLongPress) {
+                            DropdownMenuItem(
+                                text = { Text("选择文本", color = if (hasText) colors.textPrimary else colors.textFaint) },
+                                leadingIcon = {
+                                    Icon(
+                                        ReaderIcons.textFields,
+                                        null,
+                                        tint = if (hasText) colors.textSecondary else colors.textFaint
+                                    )
+                                },
+                                enabled = hasText,
+                                onClick = {
+                                    menuOpen = false
+                                    selectionAnchorWindow = menuAnchorWindow
+                                    onEnterSelection()
+                                },
+                                modifier = Modifier.testTag("chat_msg_menu_select_$id")
+                            )
+                        }
                         HorizontalDivider(color = colors.border)
                         DropdownMenuItem(
                             text = { Text("重新生成", color = if (busy) colors.textFaint else colors.textPrimary) },
@@ -565,6 +603,8 @@ internal fun ChatAssistantMessageView(
                         BiliTouchIconButton(
                             onClick = {
                                 onExitSelection()
+                                menuFromLongPress = false
+                                menuAnchorWindow = null
                                 menuOpen = true
                             },
                             contentDescription = "更多回答操作",
@@ -612,6 +652,7 @@ private fun AssistantSelectionContent(
     timestampsEnabled: Boolean,
     diagramSeekLimit: Double?,
     citationUrls: List<String>,
+    initialAnchorWindow: Offset?,
     onCopy: (String) -> Unit,
     onQuote: (String) -> Unit,
     onRead: ((String) -> Unit)?,
@@ -620,16 +661,77 @@ private fun AssistantSelectionContent(
     modifier: Modifier = Modifier
 ) {
     val selectionState = rememberSelectionState()
+    val segmentTracker = remember { MarkdownSegmentTracker() }
     var hadSelection by remember { mutableStateOf(false) }
+    var selectionBounds by remember { mutableStateOf<Rect?>(null) }
+    var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var activeSegmentBounds by remember { mutableStateOf<Rect?>(null) }
+    var contextDataProvider by remember { mutableStateOf<TextContextMenuDataProvider?>(null) }
+    var legacyToolbarRect by remember { mutableStateOf<Rect?>(null) }
+    var legacyToolbarVisible by remember { mutableStateOf(false) }
+    var selectedAll by remember { mutableStateOf(false) }
+
     val selectedText = selectionState.selectedTexts.joinToString("\n") { it.text }.trim()
 
-    LaunchedEffect(selectionState) {
+    val toolbarCaptureProvider = remember {
+        object : TextContextMenuProvider {
+            override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
+                contextDataProvider = dataProvider
+                try {
+                    awaitCancellation()
+                } finally {
+                    if (contextDataProvider === dataProvider) contextDataProvider = null
+                }
+            }
+        }
+    }
+    val legacyToolbarCapture = remember {
+        object : TextToolbar {
+            override val status: TextToolbarStatus
+                get() = if (legacyToolbarVisible) TextToolbarStatus.Shown else TextToolbarStatus.Hidden
+
+            override fun showMenu(
+                rect: Rect,
+                onCopyRequested: (() -> Unit)?,
+                onPasteRequested: (() -> Unit)?,
+                onCutRequested: (() -> Unit)?,
+                onSelectAllRequested: (() -> Unit)?
+            ) {
+                legacyToolbarRect = rect
+                legacyToolbarVisible = true
+            }
+
+            override fun hide() {
+                legacyToolbarVisible = false
+            }
+        }
+    }
+
+    LaunchedEffect(selectionState, initialAnchorWindow) {
         var frames = 0
-        while (selectionState.getSelectableTexts().isEmpty() && frames < 30) {
+        while (
+            (selectionState.getSelectableTexts().isEmpty() || segmentTracker.ordered().isEmpty()) &&
+            frames < 30
+        ) {
             withFrameNanos { }
             frames += 1
         }
-        if (selectionState.getSelectableTexts().isNotEmpty()) {
+        val selectables = selectionState.getSelectableTexts()
+        if (selectables.isEmpty()) return@LaunchedEffect
+        val segments = segmentTracker.ordered()
+        val anchor = initialAnchorWindow
+        val targetSegment = if (anchor != null) segmentTracker.findAt(anchor) else segments.firstOrNull()
+        val targetIndex = targetSegment?.let { target -> segments.indexOfFirst { it.key === target.key } } ?: -1
+        if (targetIndex in selectables.indices) {
+            val start = selectables.take(targetIndex).sumOf { it.length }
+            val end = start + selectables[targetIndex].length
+            activeSegmentBounds = targetSegment?.bounds
+            if (end > start) {
+                selectionState.select(TextRange(start, end))
+            } else {
+                selectionState.selectAll()
+            }
+        } else {
             selectionState.selectAll()
         }
     }
@@ -642,45 +744,78 @@ private fun AssistantSelectionContent(
         }
     }
 
-    var selectionBounds by remember { mutableStateOf<Rect?>(null) }
     DisposableEffect(Unit) {
         onDispose { onBoundsChanged(null) }
     }
 
     Box(modifier = modifier.fillMaxWidth()) {
-        SelectionContainer(
-            state = selectionState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .onGloballyPositioned { coordinates ->
-                    val origin = coordinates.localToWindow(Offset.Zero)
-                    val size = coordinates.size
-                    val bounds = Rect(origin.x, origin.y, origin.x + size.width, origin.y + size.height)
-                    selectionBounds = bounds
-                    onBoundsChanged(bounds)
-                }
+        CompositionLocalProvider(
+            LocalMarkdownSegmentTracker provides segmentTracker,
+            LocalTextContextMenuToolbarProvider provides toolbarCaptureProvider,
+            LocalTextToolbar provides legacyToolbarCapture
         ) {
-            MarkdownView(
-                markdown = markdown,
-                isStreaming = isStreaming,
-                videoTitle = videoTitle,
-                onJumpToTime = onJumpToTime,
-                onOpenUrl = onOpenUrl,
-                timestampsEnabled = timestampsEnabled,
-                diagramSeekLimit = diagramSeekLimit,
-                citationUrls = citationUrls
-            )
+            SelectionContainer(
+                state = selectionState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coordinates ->
+                        rootCoordinates = coordinates
+                        val origin = coordinates.localToWindow(Offset.Zero)
+                        val size = coordinates.size
+                        val bounds = Rect(origin.x, origin.y, origin.x + size.width, origin.y + size.height)
+                        selectionBounds = bounds
+                        onBoundsChanged(bounds)
+                        if (initialAnchorWindow != null && !selectedAll) {
+                            activeSegmentBounds = segmentTracker.findAt(initialAnchorWindow)?.bounds ?: activeSegmentBounds
+                        }
+                    }
+            ) {
+                MarkdownView(
+                    markdown = markdown,
+                    isStreaming = isStreaming,
+                    videoTitle = videoTitle,
+                    onJumpToTime = onJumpToTime,
+                    onOpenUrl = onOpenUrl,
+                    timestampsEnabled = timestampsEnabled,
+                    diagramSeekLimit = diagramSeekLimit,
+                    citationUrls = citationUrls
+                )
+            }
         }
 
         val bodyBounds = selectionBounds
-        if (selectedText.isNotEmpty() && bodyBounds != null) {
+        val anchorRect = run {
+            val coords = rootCoordinates
+            val fromProvider = if (coords != null && coords.isAttached) {
+                contextDataProvider?.let { provider ->
+                    val local = provider.contentBounds(coords)
+                    val topLeft = coords.localToWindow(local.topLeft)
+                    val bottomRight = coords.localToWindow(local.bottomRight)
+                    Rect(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y)
+                }
+            } else {
+                null
+            }
+            when {
+                selectedAll -> bodyBounds
+                fromProvider != null && fromProvider.height > 0f -> fromProvider
+                legacyToolbarVisible && legacyToolbarRect != null -> legacyToolbarRect
+                activeSegmentBounds != null -> activeSegmentBounds
+                else -> bodyBounds
+            }
+        }
+        if (selectedText.isNotEmpty() && anchorRect != null) {
             SelectionToolbarPopup(
                 anchor = SelectionToolbarAnchor(
-                    centerX = bodyBounds.center.x,
-                    top = bodyBounds.top,
-                    bottom = bodyBounds.top
+                    centerX = anchorRect.center.x,
+                    top = anchorRect.top,
+                    bottom = anchorRect.bottom
                 ),
                 onCopy = { onCopy(selectedText) },
+                onSelectAll = {
+                    selectedAll = true
+                    selectionState.selectAll()
+                },
                 onQuote = { onQuote(selectedText) },
                 onRead = onRead?.let { read -> { read(selectedText) } }
             )
@@ -692,6 +827,7 @@ private fun AssistantSelectionContent(
 private fun SelectionToolbarPopup(
     anchor: SelectionToolbarAnchor,
     onCopy: () -> Unit,
+    onSelectAll: () -> Unit,
     onQuote: () -> Unit,
     onRead: (() -> Unit)?
 ) {
@@ -712,8 +848,12 @@ private fun SelectionToolbarPopup(
                 val x = (anchor.centerX - popupContentSize.width / 2f).toInt().coerceIn(margin, maxLeft)
                 val above = (anchor.top - gapPx - popupContentSize.height).toInt()
                 val below = (anchor.bottom + gapPx).toInt()
-                val desiredY = if (above >= margin) above else below
                 val maxTop = (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin)
+                val desiredY = when {
+                    above >= margin -> above
+                    below <= maxTop -> below
+                    else -> margin
+                }
                 val y = desiredY.coerceIn(margin, maxTop)
                 return IntOffset(x, y)
             }
@@ -744,6 +884,7 @@ private fun SelectionToolbarPopup(
                 horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
             ) {
                 SelectionToolbarAction(ReaderIcons.contentCopy, "复制", "chat_selection_copy", onCopy)
+                SelectionToolbarAction(ReaderIcons.selectAll, "全选", "chat_selection_select_all", onSelectAll)
                 SelectionToolbarAction(ReaderIcons.formatQuote, "引用", "chat_selection_quote", onQuote)
                 if (onRead != null) SelectionToolbarAction(ReaderIcons.volumeUp, "朗读", "chat_selection_read", onRead)
             }
@@ -761,7 +902,7 @@ private fun SelectionToolbarAction(
     val colors = BiliScriptTheme.colors
     Column(
         modifier = Modifier
-            .widthIn(min = 60.dp)
+            .widthIn(min = 52.dp)
             .heightIn(min = BiliScriptTouchMin)
             .clip(RoundedCornerShape(BiliScriptRadius.sm))
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)

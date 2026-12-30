@@ -540,8 +540,11 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("chat_msg_menu_select_a-1").performClick()
         composeRule.onNodeWithTag("chat_selection_toolbar").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_selection_copy").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_selection_select_all").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_selection_quote").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_selection_read").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_selection_select_all").performClick()
+        composeRule.onNodeWithTag("chat_selection_toolbar").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_selection_quote").performClick()
         composeRule.waitForIdle()
         assertNotNull(draftState.quote)
@@ -807,9 +810,13 @@ class MultimodalChatWorkspaceTest {
         composeRule.onNodeWithTag("chat_msg_body_a1").performScrollTo().performTouchInput { longClick() }
         composeRule.onNodeWithTag("chat_msg_menu_select_a1").performClick()
         composeRule.onNodeWithTag("chat_selection_toolbar").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_selection_copy").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_selection_quote").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat_selection_read").assertIsDisplayed()
+        val copyLeft = composeRule.onNodeWithTag("chat_selection_copy").assertIsDisplayed().fetchSemanticsNode().boundsInWindow.left
+        val selectAllLeft = composeRule.onNodeWithTag("chat_selection_select_all").assertIsDisplayed().fetchSemanticsNode().boundsInWindow.left
+        val quoteLeft = composeRule.onNodeWithTag("chat_selection_quote").assertIsDisplayed().fetchSemanticsNode().boundsInWindow.left
+        val readLeft = composeRule.onNodeWithTag("chat_selection_read").assertIsDisplayed().fetchSemanticsNode().boundsInWindow.left
+        assertTrue(copyLeft < selectAllLeft && selectAllLeft < quoteLeft && quoteLeft < readLeft)
+        composeRule.onNodeWithTag("chat_selection_select_all").performClick()
+        composeRule.onNodeWithTag("chat_selection_toolbar").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_selection_read").performClick()
         composeRule.waitForIdle()
         assertTrue(engine.spoken.isNotEmpty())
@@ -842,7 +849,9 @@ class MultimodalChatWorkspaceTest {
         composeRule.waitForIdle()
         assertNotNull(draft.quote)
         assertEquals("assistant", draft.quote?.sourceRole)
-        assertTrue(draft.quote!!.text.contains("核心总结"))
+        assertTrue(draft.quote!!.text.contains("架构演进"))
+        assertFalse(draft.quote!!.text.contains("核心总结"))
+        assertFalse(draft.quote!!.text.contains("val answer"))
         assertEquals(1, fullSheetCount)
 
         composeRule.onNodeWithTag("chat_msg_user_menu_u2").performScrollTo().performTouchInput { longClick() }
@@ -982,6 +991,7 @@ class MultimodalChatWorkspaceTest {
 
         composeRule.onNodeWithTag("chat_msg_regenerate_a_17").assertDoesNotExist()
         composeRule.onNodeWithTag("chat_msg_more_a_17").performScrollTo().performClick()
+        composeRule.onNodeWithTag("chat_msg_menu_select_a_17").assertDoesNotExist()
         composeRule.onNodeWithTag("chat_msg_menu_read_a_17").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_auto_read").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_msg_menu_regenerate_a_17").assertIsDisplayed().performClick()

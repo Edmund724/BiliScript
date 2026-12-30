@@ -316,7 +316,10 @@ class ChatFollowUpsTest {
         reply.performTouchInput { longClick() }
         select.performTouchInput { click() }
         toolbar.assertIsDisplayed()
-        onNodeWithTag("chat_selection_copy").assertIsDisplayed()
+        val copyBounds = onNodeWithTag("chat_selection_copy").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        val selectAllBounds = onNodeWithTag("chat_selection_select_all").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        val quoteBounds = onNodeWithTag("chat_selection_quote").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        assertTrue("工具栏顺序应为 复制 / 全选 / 引用", copyBounds.left < selectAllBounds.left && selectAllBounds.left < quoteBounds.left)
         val body = onNodeWithTag("chat_msg_body_answer-1")
         val before = body.getUnclippedBoundsInRoot().top
         val toolbarTop = toolbar.fetchSemanticsNode().boundsInWindow.top
@@ -331,6 +334,8 @@ class ChatFollowUpsTest {
         messages.performScrollToIndex(3)
         reply.performTouchInput { longClick() }
         select.performTouchInput { click() }
+        onNodeWithTag("chat_selection_select_all").performTouchInput { click() }
+        toolbar.assertIsDisplayed()
         onNodeWithTag("chat_selection_quote").performTouchInput { click() }
         toolbar.assertDoesNotExist()
         onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()

@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -33,16 +34,19 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -71,6 +75,58 @@ internal const val TAG_MARKDOWN_CODE_BLOCK = "markdown_code_block"
 internal const val TAG_MARKDOWN_CODE_COPY = "markdown_code_copy"
 internal const val TAG_MARKDOWN_TABLE = "markdown_table"
 internal const val TAG_MARKDOWN_BLOCKQUOTE = "markdown_blockquote"
+
+internal data class MarkdownSegment(
+    val key: Any,
+    val length: Int,
+    val bounds: Rect
+)
+
+internal class MarkdownSegmentTracker {
+    private val entries = LinkedHashMap<Any, MarkdownSegment>()
+
+    fun update(key: Any, length: Int, bounds: Rect) {
+        if (length > 0) entries[key] = MarkdownSegment(key, length, bounds)
+    }
+
+    fun remove(key: Any) {
+        entries.remove(key)
+    }
+
+    fun ordered(): List<MarkdownSegment> =
+        entries.values.sortedWith(compareBy({ it.bounds.top }, { it.bounds.left }))
+
+    fun findAt(anchorWindow: Offset): MarkdownSegment? {
+        val list = ordered()
+        if (list.isEmpty()) return null
+        list.firstOrNull { it.bounds.contains(anchorWindow) }?.let { return it }
+        list.firstOrNull { anchorWindow.y in it.bounds.top..it.bounds.bottom }?.let { return it }
+        return list.minByOrNull { seg ->
+            when {
+                anchorWindow.y < seg.bounds.top -> seg.bounds.top - anchorWindow.y
+                anchorWindow.y > seg.bounds.bottom -> anchorWindow.y - seg.bounds.bottom
+                else -> 0f
+            }
+        }
+    }
+}
+
+internal val LocalMarkdownSegmentTracker = staticCompositionLocalOf<MarkdownSegmentTracker?> { null }
+
+@Composable
+internal fun Modifier.trackMarkdownSegment(length: Int): Modifier {
+    val tracker = LocalMarkdownSegmentTracker.current ?: return this
+    val key = remember { Any() }
+    DisposableEffect(tracker, key) {
+        onDispose { tracker.remove(key) }
+    }
+    return this.onGloballyPositioned { coordinates ->
+        if (!coordinates.isAttached || length <= 0) return@onGloballyPositioned
+        val origin = coordinates.localToWindow(Offset.Zero)
+        val size = coordinates.size
+        tracker.update(key, length, Rect(origin.x, origin.y, origin.x + size.width, origin.y + size.height))
+    }
+}
 
 @Composable
 internal fun MarkdownView(
@@ -227,7 +283,7 @@ private fun MarkdownBlockView(
                 text = annotated,
                 style = headingStyle,
                 color = headingColor,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().trackMarkdownSegment(annotated.length)
             )
         }
 
@@ -312,7 +368,7 @@ private fun MarkdownBlockView(
                             text = annotated.readingBody(),
                             style = typography.bodyLarge,
                             color = baseTextColor,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).trackMarkdownSegment(annotated.length)
                         )
                     }
                 }
@@ -349,7 +405,7 @@ private fun MarkdownBlockView(
                             text = annotated.readingBody(),
                             style = typography.bodyLarge,
                             color = baseTextColor,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).trackMarkdownSegment(annotated.length)
                         )
                     }
                 }
@@ -393,7 +449,7 @@ private fun MarkdownBlockView(
                             text = annotated.readingBody(),
                             style = typography.bodyLarge,
                             color = taskColor,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).trackMarkdownSegment(annotated.length)
                         )
                     }
                 }
@@ -410,10 +466,12 @@ private fun MarkdownBlockView(
 
         is MarkdownBlock.CodeBlock -> {
             if (block.language == "widget") {
+                val widgetNotice = "此图解需要浏览器扩展，请让助手改用分步图解或静态图。"
                 Text(
-                    "此图解需要浏览器扩展，请让助手改用分步图解或静态图。",
+                    widgetNotice,
                     style = typography.bodySmall,
-                    color = colors.textSecondary
+                    color = colors.textSecondary,
+                    modifier = Modifier.trackMarkdownSegment(widgetNotice.length)
                 )
                 return
             }
@@ -481,7 +539,7 @@ private fun ParagraphText(text: AnnotatedString, color: Color, streaming: Boolea
         onTextLayout = { layout ->
             if (tail != null) tail.path = layout.getPathForRange(tail.start, text.length)
         },
-        modifier = Modifier.fillMaxWidth().drawWithContent {
+        modifier = Modifier.fillMaxWidth().trackMarkdownSegment(text.length).drawWithContent {
             drawContent()
             val path = tail?.path
             if (path != null && tail.opacity.value > 0f) {
@@ -586,7 +644,8 @@ internal fun CodeBlockView(
                     text = highlighted,
                     style = codeTextStyle(MaterialTheme.typography.bodySmall),
                     softWrap = false,
-                    maxLines = if (expanded) Int.MAX_VALUE else CODE_PREVIEW_LINES
+                    maxLines = if (expanded) Int.MAX_VALUE else CODE_PREVIEW_LINES,
+                    modifier = Modifier.trackMarkdownSegment(highlighted.length)
                 )
             }
             if (collapsible) {
