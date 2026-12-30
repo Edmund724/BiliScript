@@ -7,6 +7,7 @@ import { READING_HEADER_ICONS } from "@biliscript/reader/ui/reading-header-icons
 import { mountPanelModalShell, type PanelModalShell } from "@biliscript/reader/ui/focus-scope";
 import { attachSegmentedControl, type SegmentedControlHandle } from "@biliscript/reader/ui/segmented-control";
 import { bindSubpageScrollState, type SubpageScrollStateController } from "@biliscript/reader/ui/subpage-scroll-state";
+import { initCustomSelect } from "@biliscript/reader/ui/custom-select";
 
 export type HostPlatform = "windows" | "macos" | "linux";
 export type AgentBridgeInstallTab = "skill" | "mcp" | "dsh";
@@ -502,6 +503,9 @@ export function openAgentBridgeInstallDialog(
     toolConfigs.find((item) => item.id === currentToolId) ?? toolConfigs[0];
 
   const toolSelect = shell.host.querySelector<HTMLSelectElement>("#agentBridgeToolSelect");
+  if (toolSelect) {
+    initCustomSelect(toolSelect, "custom-select-wrapper");
+  }
   toolSelect?.addEventListener("change", () => {
     const next = toolConfigs.find((item) => item.id === toolSelect.value);
     if (!next) return;

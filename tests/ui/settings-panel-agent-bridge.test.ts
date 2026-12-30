@@ -862,6 +862,8 @@ describe("本地 Agent 设置", () => {
     });
 
     const select = document.querySelector<HTMLSelectElement>("#agentBridgeToolSelect")!;
+    expect(select.dataset.customSelectInitialized).toBe("1");
+    expect(select.closest(".custom-select-wrapper")).not.toBeNull();
     expect(Array.from(select.options).map((o) => o.value)).toEqual([
       "dsh",
       "pi",
