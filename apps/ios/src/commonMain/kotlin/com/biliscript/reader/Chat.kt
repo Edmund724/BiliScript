@@ -9,6 +9,7 @@ import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.VideoChatContext
+import com.biliscript.mobile.reader.ContactSheetAttachmentMeta
 import com.biliscript.mobile.reader.OverviewChapter
 import com.biliscript.mobile.reader.rememberOfficialSummary
 import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
@@ -39,6 +40,21 @@ internal class ChatState(
         private set
     var summaryError by mutableStateOf<String?>(null)
         private set
+    private val contactSheetMetaByImageId = mutableStateMapOf<String, ContactSheetAttachmentMeta>()
+    val lastContactSheetMeta: ContactSheetAttachmentMeta?
+        get() = input.images.asReversed().firstNotNullOfOrNull { contactSheetMetaByImageId[it.id] }
+
+    internal fun recordContactSheetMeta(imageId: String, meta: ContactSheetAttachmentMeta) {
+        contactSheetMetaByImageId[imageId] = meta
+    }
+
+    internal fun contactSheetMetaFor(imageId: String): ContactSheetAttachmentMeta? =
+        contactSheetMetaByImageId[imageId]
+
+    internal fun launchAttachmentTask(block: suspend CoroutineScope.() -> Unit) {
+        scope.launch(block = block)
+    }
+
     val translation = TranslationState(reader, scope, track)
     override val generating get() = super.generating || summarizing || translation.running
 
@@ -117,7 +133,8 @@ internal class ChatState(
 internal fun ChatState.Chat(
     selected: Int, title: String, duration: Double, onModels: (() -> Unit)?,
     openVideo: ((Double) -> Unit)?, initialQuestions: List<String> = emptyList(),
-    sourceChapters: List<OverviewChapter> = emptyList(), overviewRequest: Long = 0L, jump: (Int) -> Unit
+    sourceChapters: List<OverviewChapter> = emptyList(), overviewRequest: Long = 0L,
+    canCaptureFrames: Boolean = false, jump: (Int) -> Unit
 ) {
     val jumpToTime: (Double) -> Unit = openVideo ?: { jump(track.indexAt(it)) }
     val speech = LocalSpeech.current
@@ -192,7 +209,7 @@ internal fun ChatState.Chat(
         listState = scroll,
         unconfigured = setup,
         voice = voice,
-        autoReadMenu = speech?.autoReadMenu(),
+        autoReadMenu = videoFrameSheetMenu(duration, canCaptureFrames, speech?.autoReadMenu()),
         activeSpeechId = speech?.active,
         onRead = speech?.let { it::toggle }
     )

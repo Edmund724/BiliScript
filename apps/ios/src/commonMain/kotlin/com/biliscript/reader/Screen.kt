@@ -392,7 +392,9 @@ private fun Workspace(
             companionContent = { index ->
                 key(track.code) {
                     chat.Chat(index, video.title, video.duration, onModels, openVideo,
-                        video.initialQuestions, video.sourceChapters, overviewRequest) { jump = ReaderJump(it) }
+                        video.initialQuestions, video.sourceChapters, overviewRequest,
+                        canCaptureFrames = !reader.sample && !video.offline && video.bvid.isNotBlank() && video.cid.isNotBlank()
+                    ) { jump = ReaderJump(it) }
                 }
             }
         )

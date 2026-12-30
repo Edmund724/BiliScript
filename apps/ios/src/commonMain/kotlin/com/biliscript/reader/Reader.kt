@@ -45,7 +45,10 @@ internal data class Video(
     val sourceChapters: List<OverviewChapter> = emptyList(),
     val offline: Boolean = false,
     val multiPart: Boolean = false,
-    val inSeason: Boolean = false
+    val inSeason: Boolean = false,
+    val bvid: String = "",
+    val cid: String = "",
+    val aid: String = ""
 )
 internal typealias Turn = MobileChatTurn
 
@@ -131,6 +134,7 @@ internal interface Reader {
     val clipKey: String
     val chatSettings: MobileSettings get() = defaultChatSettings
     fun danmaku(track: Transcript): JsonObject? = null
+    suspend fun videoStreamUrls(): List<String> = emptyList()
     val translations: TranslationStore? get() = null
     val translationProfile: TranslationProfile?
     suspend fun translationTargets(track: Transcript): TranslationTargets
