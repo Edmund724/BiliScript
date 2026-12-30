@@ -1734,6 +1734,105 @@
     gap: var(--bs-gap-related);
   }
 
+  .biliscript-agent-diag-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--bs-gap-related);
+    flex-wrap: wrap;
+  }
+
+  .biliscript-agent-diag-summary {
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .biliscript-agent-diag-summary[data-state="error"] {
+    color: var(--biliscript-reader-danger);
+  }
+
+  .biliscript-agent-diag-summary[data-state="warn"] {
+    color: var(--biliscript-reader-warning);
+  }
+
+  .biliscript-agent-diag-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .biliscript-agent-diag-list > :not(:last-child) {
+    border-bottom: 1px solid var(--biliscript-reader-border);
+  }
+
+  .biliscript-agent-diag-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bs-gap-detail);
+    padding: var(--biliscript-space-sm) var(--biliscript-space-lg);
+  }
+
+  .biliscript-agent-diag-main {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--bs-gap-related);
+    min-width: 0;
+  }
+
+  .biliscript-agent-diag-dot[data-status="ok"] {
+    background: var(--biliscript-reader-success);
+  }
+
+  .biliscript-agent-diag-dot[data-status="warn"] {
+    background: var(--biliscript-reader-warning);
+  }
+
+  .biliscript-agent-diag-dot[data-status="error"] {
+    background: var(--biliscript-reader-danger);
+  }
+
+  .biliscript-agent-diag-dot[data-status="skip"] {
+    background: var(--biliscript-reader-faint);
+  }
+
+  .biliscript-agent-diag-label {
+    flex: 0 0 auto;
+    font-size: var(--biliscript-font-size-base);
+    font-weight: 500;
+    color: var(--biliscript-reader-text);
+  }
+
+  .biliscript-agent-diag-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .biliscript-agent-diag-text[data-status="error"] {
+    color: var(--biliscript-reader-danger);
+  }
+
+  .biliscript-agent-diag-text[data-status="warn"] {
+    color: var(--biliscript-reader-warning);
+  }
+
+  .biliscript-agent-diag-hint {
+    padding-left: calc(var(--bs-gap-related) + var(--biliscript-space-xs));
+    font-size: var(--biliscript-font-size-sm);
+    color: var(--biliscript-reader-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .biliscript-agent-diag-hint[data-status="error"] {
+    color: var(--biliscript-reader-danger);
+  }
+
+  .biliscript-agent-diag-hint[data-status="warn"] {
+    color: var(--biliscript-reader-warning);
+  }
+
   .biliscript-agent-mcp-head-actions {
     display: inline-flex;
     align-items: center;

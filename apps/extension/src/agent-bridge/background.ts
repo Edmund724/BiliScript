@@ -25,7 +25,13 @@ import {
   AGENT_BRIDGE_ALARM,
   AGENT_BRIDGE_PROTOCOL,
   AGENT_BRIDGE_PROTOCOL_VERSION,
+  buildAgentBridgeDiagnostics,
+  redactAgentBridgeDiagnosticText,
+  sanitizeAgentBridgeAsrDiagnostics,
+  type AgentBridgeAsrDiagnostics,
   type AgentBridgeConnectResult,
+  type AgentBridgeDiagnosticCheck,
+  type AgentBridgeDiagnosticContext,
   type AgentBridgePairErrorReason,
   type AgentBridgePairResult,
   type AgentBridgeWireAuthRequired,
@@ -34,6 +40,12 @@ import {
   type AgentBridgeWirePairComplete,
   type AgentBridgeWirePairError
 } from "./protocol.js";
+
+export {
+  buildAgentBridgeDiagnostics,
+  redactAgentBridgeDiagnosticText,
+  type AgentBridgeDiagnosticContext
+};
 
 const RECONNECT_BACKOFF_DELAYS_MS = [1000, 2000, 4000, 8000] as const;
 const CONNECTION_TIMEOUT_MS = 3000;
@@ -48,6 +60,7 @@ export interface AgentBridgeDeps {
   saveToken?: (token: string) => Promise<string>;
   onPaired?: () => Promise<void>;
   hasPermission?: (url: string) => Promise<boolean>;
+  getAsrDiagnostics?: () => Promise<AgentBridgeAsrDiagnostics | undefined>;
   router?: Pick<AgentBridgeCommandRouter, "execute">;
 }
 
@@ -691,6 +704,7 @@ export function createAgentBridge({
   saveToken = setAgentBridgeToken,
   onPaired,
   hasPermission = defaultHasBridgePermission,
+  getAsrDiagnostics,
   router
 }: AgentBridgeDeps) {
   let session: AuthenticatedBridgeSession | null = null;
@@ -1031,23 +1045,54 @@ export function createAgentBridge({
 
   const activeSession = () => (session?.isAuthenticated() ? session : null);
 
+  const getStatus = (): AgentBridgeConnectResult => {
+    const versionFields = {
+      ...(bridgeVersion !== undefined ? { bridgeVersion } : {}),
+      ...(protocolVersion !== undefined ? { protocolVersion } : {})
+    };
+    if (activeSession()) {
+      return { connected: true, ...versionFields };
+    }
+    return {
+      connected: false,
+      ...(needsPairing ? { needsPairing: true, pairingWindowOpen } : {}),
+      ...(bridgeOutdated ? { bridgeOutdated: true, ...versionFields } : {})
+    };
+  };
+
+  const getStatusWithDiagnostics = async (): Promise<
+    AgentBridgeConnectResult & {
+      asr?: AgentBridgeAsrDiagnostics;
+      diagnostics: AgentBridgeDiagnosticCheck[];
+    }
+  > => {
+    const status = getStatus();
+    const config = await getConfig().catch(() => ({ enabled: false, url: "" }));
+    const url = config.url ? normalizeAgentBridgeUrl(config.url) : undefined;
+    const [permissionGranted, token, rawAsr] = await Promise.all([
+      url ? hasPermission(url).catch(() => false) : Promise.resolve(undefined),
+      getToken().catch(() => null),
+      getAsrDiagnostics ? getAsrDiagnostics().catch(() => undefined) : Promise.resolve(undefined)
+    ]);
+    const asr = rawAsr ? sanitizeAgentBridgeAsrDiagnostics(rawAsr) : undefined;
+    const diagnostics = buildAgentBridgeDiagnostics(status, {
+      ...(url ? { url } : {}),
+      ...(permissionGranted !== undefined ? { permissionGranted } : {}),
+      hasToken: Boolean(token),
+      ...(asr ? { asr } : {})
+    });
+    return {
+      ...status,
+      ...(asr ? { asr } : {}),
+      diagnostics
+    };
+  };
+
   return {
     sync,
     stop,
-    getStatus: (): AgentBridgeConnectResult => {
-      const versionFields = {
-        ...(bridgeVersion !== undefined ? { bridgeVersion } : {}),
-        ...(protocolVersion !== undefined ? { protocolVersion } : {})
-      };
-      if (activeSession()) {
-        return { connected: true, ...versionFields };
-      }
-      return {
-        connected: false,
-        ...(needsPairing ? { needsPairing: true, pairingWindowOpen } : {}),
-        ...(bridgeOutdated ? { bridgeOutdated: true, ...versionFields } : {})
-      };
-    },
+    getStatus,
+    getStatusWithDiagnostics,
     connect,
     pair,
     invokeHost: <C extends AgentBridgeHostCommand>(

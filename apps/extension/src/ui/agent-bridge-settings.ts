@@ -1,4 +1,9 @@
-import { AGENT_BRIDGE_ORIGIN_PATTERN } from "../agent-bridge/protocol.js";
+import {
+  AGENT_BRIDGE_ORIGIN_PATTERN,
+  buildAgentBridgeDiagnostics,
+  redactAgentBridgeDiagnosticText,
+  type AgentBridgeDiagnosticCheck
+} from "../agent-bridge/protocol.js";
 import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
@@ -18,6 +23,9 @@ export interface AgentBridgeSettingsElements {
   agentBridgeTestBtn: HTMLButtonElement;
   agentBridgeSaveBtn: HTMLButtonElement;
   agentBridgeAddressStatus: HTMLElement;
+  agentBridgeDiagRefreshBtn?: HTMLButtonElement;
+  agentBridgeDiagSummary?: HTMLElement;
+  agentBridgeDiagList?: HTMLElement;
 }
 
 export interface AgentBridgeSettingsState {
@@ -67,10 +75,88 @@ export function bindAgentBridgeSettings(
   let disposed = false;
   let savedUrl = DEFAULT_SETTINGS.agentBridgeUrl;
   let connected = false;
+  let diagnostics: AgentBridgeDiagnosticCheck[] = [];
   let pending: "connect" | "disconnect" | null = null;
   let addressOpen = false;
   let statusGeneration = 0;
   let addressBusy = false;
+  let diagBusy = false;
+
+  function renderDiagnostics(): void {
+    const list = elements.agentBridgeDiagList;
+    const summaryEl = elements.agentBridgeDiagSummary;
+    if (!list) return;
+    list.replaceChildren();
+    let errorCount = 0;
+    let warnCount = 0;
+    let okCount = 0;
+    for (const check of diagnostics) {
+      if (check.status === "error") errorCount += 1;
+      else if (check.status === "warn") warnCount += 1;
+      else if (check.status === "ok") okCount += 1;
+
+      const row = document.createElement("div");
+      row.className = "biliscript-agent-diag-row";
+      row.dataset.diagId = check.id;
+      row.dataset.status = check.status;
+
+      const main = document.createElement("div");
+      main.className = "biliscript-agent-diag-main";
+
+      const dot = document.createElement("span");
+      dot.className = "provider-row-dot biliscript-agent-diag-dot";
+      dot.dataset.status = check.status;
+      dot.setAttribute("aria-hidden", "true");
+
+      const label = document.createElement("span");
+      label.className = "biliscript-agent-diag-label";
+      label.textContent = check.label;
+
+      const text = document.createElement("span");
+      text.className = "biliscript-agent-diag-text";
+      text.dataset.status = check.status;
+      text.textContent = redactAgentBridgeDiagnosticText(check.summary);
+
+      main.append(dot, label, text);
+      row.append(main);
+
+      if (check.repairHint && (check.status === "error" || check.status === "warn" || check.status === "skip")) {
+        const hint = document.createElement("div");
+        hint.className = "biliscript-agent-diag-hint";
+        hint.dataset.status = check.status;
+        hint.textContent = redactAgentBridgeDiagnosticText(check.repairHint);
+        row.append(hint);
+      }
+      list.append(row);
+    }
+    if (summaryEl) {
+      if (diagnostics.length === 0) {
+        summaryEl.textContent = "";
+        delete summaryEl.dataset.state;
+      } else if (errorCount > 0) {
+        summaryEl.textContent = `${errorCount} 项异常`;
+        summaryEl.dataset.state = "error";
+      } else if (warnCount > 0) {
+        summaryEl.textContent = `${warnCount} 项待处理`;
+        summaryEl.dataset.state = "warn";
+      } else {
+        summaryEl.textContent = `${okCount} 项正常`;
+        summaryEl.dataset.state = "ok";
+      }
+    }
+  }
+
+  function setDiagBusy(busy: boolean): void {
+    diagBusy = busy;
+    const button = elements.agentBridgeDiagRefreshBtn;
+    if (!button) return;
+    button.disabled = busy;
+    if (busy) {
+      button.setAttribute("aria-busy", "true");
+    } else {
+      button.removeAttribute("aria-busy");
+    }
+  }
 
   function getSummaryState(): AgentBridgeSettingsState {
     return {
@@ -107,15 +193,42 @@ export function bindAgentBridgeSettings(
   async function refresh(): Promise<void> {
     if (disposed || pending) return;
     const generation = ++statusGeneration;
+    setDiagBusy(true);
     try {
       const response = await sendRuntimeMessage({ type: "agent-bridge-status" });
       if (disposed || generation !== statusGeneration) return;
       connected = response?.ok === true && response.connected === true;
+      if (response?.ok === true && Array.isArray(response.diagnostics)) {
+        diagnostics = response.diagnostics;
+      } else if (response?.ok === true) {
+        diagnostics = buildAgentBridgeDiagnostics(
+          {
+            connected: response.connected === true,
+            ...(response.needsPairing ? { needsPairing: true } : {}),
+            ...(response.pairingWindowOpen ? { pairingWindowOpen: true } : {}),
+            ...(response.bridgeOutdated ? { bridgeOutdated: true } : {}),
+            ...(response.bridgeVersion ? { bridgeVersion: response.bridgeVersion } : {}),
+            ...(response.protocolVersion !== undefined ? { protocolVersion: response.protocolVersion } : {})
+          },
+          {
+            url: savedUrl,
+            ...(response.asr ? { asr: response.asr } : {})
+          }
+        );
+      } else {
+        diagnostics = buildAgentBridgeDiagnostics({ connected: false }, { url: savedUrl });
+      }
     } catch {
       if (disposed || generation !== statusGeneration) return;
       connected = false;
+      diagnostics = buildAgentBridgeDiagnostics({ connected: false }, { url: savedUrl });
+    } finally {
+      if (!disposed && generation === statusGeneration) {
+        setDiagBusy(false);
+      }
     }
     renderConnection();
+    renderDiagnostics();
     emitStateChange();
   }
 
@@ -235,6 +348,8 @@ export function bindAgentBridgeSettings(
         elements.enableAgentBridge.checked = false;
         syncToggleSwitch(elements.enableAgentBridge);
         connected = false;
+        diagnostics = buildAgentBridgeDiagnostics({ connected: false }, { url: savedUrl });
+        renderDiagnostics();
         setStatus("已断开本地 Agent");
       } catch (error) {
         if (disposed) return;
@@ -264,21 +379,48 @@ export function bindAgentBridgeSettings(
       connected = response?.ok === true && response.connected === true;
       if (!connected) {
         if (response?.ok === true && response.needsPairing === true) {
+          diagnostics = buildAgentBridgeDiagnostics(
+            {
+              connected: false,
+              needsPairing: true,
+              pairingWindowOpen: response.pairingWindowOpen === true
+            },
+            { url: savedUrl }
+          );
+          renderDiagnostics();
           pending = null;
           renderConnection();
           promptPairing(response.pairingWindowOpen === true);
           return;
         }
         if (response?.ok === true && response.bridgeOutdated === true) {
+          diagnostics = buildAgentBridgeDiagnostics(
+            {
+              connected: false,
+              bridgeOutdated: true,
+              ...(response.bridgeVersion ? { bridgeVersion: response.bridgeVersion } : {}),
+              ...(response.protocolVersion !== undefined ? { protocolVersion: response.protocolVersion } : {})
+            },
+            { url: savedUrl }
+          );
+          renderDiagnostics();
           setStatus(formatBridgeOutdatedMessage(response), true);
           return;
         }
+        diagnostics = buildAgentBridgeDiagnostics({ connected: false }, { url: savedUrl });
+        renderDiagnostics();
         pending = null;
         renderConnection();
         openAgentBridgeInstallDialog(savedUrl, { returnFocus: elements.agentBridgeConnectBtn });
         return;
       }
       await enableBridgeAfterConnected();
+      if (!disposed) {
+        pending = null;
+        renderConnection();
+        emitStateChange();
+        await refresh();
+      }
     } catch {
       if (disposed) return;
       connected = false;
@@ -373,9 +515,13 @@ export function bindAgentBridgeSettings(
   });
   elements.agentBridgeTestBtn.addEventListener("click", () => void testAddress());
   elements.agentBridgeSaveBtn.addEventListener("click", () => void saveAddress());
+  elements.agentBridgeDiagRefreshBtn?.addEventListener("click", () => {
+    if (!diagBusy) void refresh();
+  });
   elements.agentBridgeUrl.value = savedUrl;
   renderConnection();
   renderAddressSummary();
+  renderDiagnostics();
 
   return {
     sync(settings) {
@@ -406,6 +552,7 @@ export function bindAgentBridgeSettings(
       pending = null;
       addressOpen = false;
       addressBusy = false;
+      diagBusy = false;
     }
   };
 }

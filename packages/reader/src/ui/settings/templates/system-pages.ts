@@ -301,6 +301,19 @@ ${shortcuts}
         </div>
       </section>
 
+      <section id="${ids.agentBridgeDiagSection}" class="biliscript-set-group" data-settings-section="agent-diagnostics">
+        <div class="biliscript-set-header-row">
+          <div class="biliscript-set-h">诊断状态</div>
+          <div class="biliscript-agent-diag-head-actions">
+            <span id="${ids.agentBridgeDiagSummary}" class="biliscript-agent-diag-summary" role="status"></span>
+            <button id="${ids.agentBridgeDiagRefreshBtn}" data-setting-key="agent.diagnosticsRefresh" type="button" class="add-property-btn">重新诊断</button>
+          </div>
+        </div>
+        <div class="biliscript-set-card biliscript-agent-diag-card">
+          <div id="${ids.agentBridgeDiagList}" class="biliscript-agent-diag-list" data-search-ignore="true"></div>
+        </div>
+      </section>
+
       <section id="${ids.agentMcpSection}" class="biliscript-set-group" data-settings-section="agent-mcp">
         <div class="biliscript-set-header-row">
           <div class="biliscript-set-h">外部 MCP 服务</div>

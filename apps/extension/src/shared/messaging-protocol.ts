@@ -48,8 +48,10 @@ import { SUPPORT_PATHS } from "./support-paths.js";
 import type { FeedbackCatalog, FeedbackRecord } from "@biliscript/core/shared/feedback";
 import type { DanmakuDigest, DanmakuStatus, HotComment, HotCommentsStatus } from "@biliscript/core/shared/video-dto";
 import type {
+  AgentBridgeAsrDiagnostics,
   AgentBridgeContentCommentsResult,
   AgentBridgeContentSubtitlesResult,
+  AgentBridgeDiagnosticCheck,
   AgentBridgeErrorCode,
   AgentBridgeFramesResult,
   AgentBridgePairErrorReason,
@@ -449,15 +451,41 @@ export type ReadingFontResponse =
   | { ok: false; error: string };
 export type AgentBridgeStatusMessage = { type: "agent-bridge-status" };
 export type AgentBridgeStatusResponse =
-  | { ok: true; connected: boolean; needsPairing?: boolean; pairingWindowOpen?: boolean }
+  | {
+      ok: true;
+      connected: boolean;
+      needsPairing?: boolean;
+      pairingWindowOpen?: boolean;
+      bridgeOutdated?: boolean;
+      bridgeVersion?: string;
+      protocolVersion?: number;
+      asr?: AgentBridgeAsrDiagnostics;
+      diagnostics?: AgentBridgeDiagnosticCheck[];
+    }
   | { ok: false; error?: string };
 export type AgentBridgeConnectMessage = { type: "agent-bridge-connect" };
 export type AgentBridgeConnectResponse =
-  | { ok: true; connected: boolean; needsPairing?: boolean; pairingWindowOpen?: boolean; bridgeOutdated?: boolean }
+  | {
+      ok: true;
+      connected: boolean;
+      needsPairing?: boolean;
+      pairingWindowOpen?: boolean;
+      bridgeOutdated?: boolean;
+      bridgeVersion?: string;
+      protocolVersion?: number;
+    }
   | { ok: false; error?: string };
 export type AgentBridgeTestMessage = { type: "agent-bridge-test"; url?: unknown };
 export type AgentBridgeTestResponse =
-  | { ok: true; connected: boolean; needsPairing?: boolean; pairingWindowOpen?: boolean; bridgeOutdated?: boolean }
+  | {
+      ok: true;
+      connected: boolean;
+      needsPairing?: boolean;
+      pairingWindowOpen?: boolean;
+      bridgeOutdated?: boolean;
+      bridgeVersion?: string;
+      protocolVersion?: number;
+    }
   | { ok: false; error?: string };
 export type AgentBridgePairMessage = { type: "agent-bridge-pair"; code?: string; url?: unknown };
 export type AgentBridgePairResponse =

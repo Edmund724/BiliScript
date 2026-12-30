@@ -798,4 +798,48 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
       vi.useRealTimers();
     }
   });
+
+  it("getStatusWithDiagnostics 返回脱敏 ASR 与统一诊断项且不改变 getStatus 契约", async () => {
+    const secretKey = "sk-proj-backgroundSecret1234567890";
+    const bridge = createAgentBridge({
+      getConfig: async () => ({ enabled: true, url: "ws://127.0.0.1:19038" }),
+      hasPermission: async () => true,
+      getAsrDiagnostics: async () => ({
+        configured: true,
+        ready: false,
+        autoFallback: false,
+        providerCount: 1,
+        providerName: "百炼",
+        hasApiKey: true,
+        issue: "permission-denied",
+        hint: `Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.bad; apiKey=${secretKey}; SESSDATA=secret_cookie_abc`
+      })
+    });
+    const connectPromise = bridge.connect();
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    await openAndAuthenticate(FakeWebSocket.instances[0]);
+    expect(await connectPromise).toEqual({
+      connected: true,
+      bridgeVersion: BILISCRIPT_VERSION,
+      protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION
+    });
+
+    expect(bridge.getStatus()).toEqual({
+      connected: true,
+      bridgeVersion: BILISCRIPT_VERSION,
+      protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION
+    });
+
+    const diagResult = await bridge.getStatusWithDiagnostics();
+    expect(diagResult.connected).toBe(true);
+    expect(diagResult.diagnostics.map((item) => item.id)).toEqual(["port", "daemon", "pairing", "extension", "asr"]);
+    expect(diagResult.diagnostics.find((item) => item.id === "port")?.status).toBe("ok");
+    expect(diagResult.diagnostics.find((item) => item.id === "daemon")?.status).toBe("ok");
+    expect(diagResult.diagnostics.find((item) => item.id === "asr")?.status).toBe("warn");
+    const serialized = JSON.stringify(diagResult);
+    expect(serialized).not.toContain(secretKey);
+    expect(serialized).not.toContain("secret_cookie_abc");
+    expect(serialized).not.toContain("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.bad");
+    expect(serialized).toContain("[redacted]");
+  });
 });
