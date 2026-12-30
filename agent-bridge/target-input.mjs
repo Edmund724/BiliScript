@@ -189,6 +189,75 @@ export function detectBridgeTargetSite(value) {
   return "";
 }
 
+const BILI_SHORT_LINK_RE = /^https?:\/\/(?:b23\.tv|bili2233\.cn)\/[a-zA-Z0-9_-]+\/?(?:[?#].*)?$/i;
+const BILI_ARTICLE_URL_RE = /^https?:\/\/(?:t\.bilibili\.com\/|www\.bilibili\.com\/(?:opus\/|read\/cv))[1-9]\d*\/?(?:[?#]\S*)?$/i;
+const YOUTUBE_EXT_PATH_RE = /^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})(?:\/|$)/;
+
+function isYoutubeHostname(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com");
+}
+
+function isAnyBiliHostname(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return host === "bilibili.com" || host.endsWith(".bilibili.com") || host === "b23.tv" || host === "bili2233.cn";
+}
+
+export function isBiliShortLink(value) {
+  return BILI_SHORT_LINK_RE.test(String(value || "").trim());
+}
+
+export function isBiliArticleUrl(value) {
+  return BILI_ARTICLE_URL_RE.test(String(value || "").trim());
+}
+
+export function isGenericPublicWebUrl(value) {
+  const input = String(value || "").trim();
+  if (!input) return false;
+  let parsed;
+  try {
+    parsed = new URL(input);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  if (isAnyBiliHostname(parsed.hostname) || isYoutubeHostname(parsed.hostname)) return false;
+  return true;
+}
+
+export function classifyBridgeTarget(value) {
+  const input = String(value || "").trim();
+  if (!input) return "none";
+  if (isBiliShortLink(input)) return "bili-short-link";
+  if (isBiliArticleUrl(input)) return "bili-article";
+  const parsedBili = parseBiliBridgeTarget(input);
+  if (parsedBili.ok) {
+    return parsedBili.kind === "bangumi" || parsedBili.kind === "cheese"
+      ? "bili-auth-video"
+      : "bili-video";
+  }
+  if (YOUTUBE_VIDEO_ID_RE.test(input)) return "youtube-video";
+  try {
+    const parsed = new URL(input);
+    if (isYoutubeHostname(parsed.hostname)) {
+      if (parsed.hostname.toLowerCase() === "youtu.be") {
+        const id = parsed.pathname.replace(/^\/+/, "").split("/")[0] || "";
+        if (YOUTUBE_VIDEO_ID_RE.test(id)) return "youtube-video";
+      } else {
+        const cleanPath = parsed.pathname.replace(/\/+$/, "");
+        if (cleanPath === "/watch") {
+          const ytId = String(parsed.searchParams.get("v") || "").trim();
+          if (YOUTUBE_VIDEO_ID_RE.test(ytId)) return "youtube-video";
+        }
+        if (YOUTUBE_EXT_PATH_RE.test(cleanPath)) return "youtube-video";
+      }
+    }
+  } catch {
+  }
+  if (isGenericPublicWebUrl(input)) return "web-url";
+  return "other";
+}
+
 export function validateBridgeVideoArg(value, { allowBareMedialist = false } = {}) {
   const parsed = parseBiliBridgeTarget(value);
   if (parsed.ok) return;

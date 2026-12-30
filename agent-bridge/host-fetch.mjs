@@ -1,6 +1,8 @@
 import { isBridgePublicBiliUrl, publicDmUrl } from "@biliscript/core/bilibili/bridge-public";
 import { proxyAgent, requestBili } from "./bili-network.mjs";
+import { BRIDGE_ERROR_CODES } from "./error-envelope.mjs";
 import { createAbortError } from "./shared.mjs";
+import { isBiliArticleUrl, isBiliShortLink, parseBiliBridgeTarget } from "./target-input.mjs";
 import { lookup as dnsLookupCallback } from "node:dns";
 import { lookup as dnsLookupAsync } from "node:dns/promises";
 import http from "node:http";
@@ -627,14 +629,16 @@ function extractYoutubeVideoId(input) {
   return "";
 }
 
-function extractBiliTarget(input) {
-  const raw = String(input || "").trim();
-  if (!raw) return null;
-  if (BVID_RE.test(raw)) {
-    return { bvid: raw, pageIndex: 1 };
-  }
-  const match = raw.match(/(BV[0-9A-Za-z]{10})/);
-  if (!match?.[1]) return null;
+function createAuthRequiredError(message, extra = {}) {
+  return Object.assign(new Error(message), {
+    error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
+    retryable: false,
+    requiresExtension: true,
+    ...extra
+  });
+}
+
+function parsePageIndexFromUrl(raw) {
   let pageIndex = 1;
   try {
     const parsed = new URL(raw);
@@ -642,6 +646,32 @@ function extractBiliTarget(input) {
     if (Number.isInteger(p) && p > 0) pageIndex = p;
   } catch {
   }
+  return pageIndex;
+}
+
+function extractBiliTarget(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return null;
+  if (BVID_RE.test(raw)) {
+    return { bvid: raw, pageIndex: 1 };
+  }
+  const pageIndex = parsePageIndexFromUrl(raw);
+  const parsedBili = parseBiliBridgeTarget(raw);
+  if (parsedBili.ok) {
+    if (parsedBili.kind === "ugc") {
+      return { bvid: parsedBili.bvid, pageIndex };
+    }
+    if (parsedBili.kind === "ugc-av") {
+      return { aid: parsedBili.aid, pageIndex };
+    }
+    if (parsedBili.kind === "bangumi" || parsedBili.kind === "cheese") {
+      throw createAuthRequiredError("番剧或课堂视频需要已登录扩展访问，当前扩展离线无法获取。", {
+        reason: "bili-auth-video"
+      });
+    }
+  }
+  const match = raw.match(/(BV[0-9A-Za-z]{10})/);
+  if (!match?.[1]) return null;
   return { bvid: match[1], pageIndex };
 }
 
@@ -828,6 +858,13 @@ async function fetchYoutubePublicSubtitles(
     extractJsonObjectAfterMarker(page.body, "ytInitialPlayerResponse =");
   if (!playerResponse || typeof playerResponse !== "object") {
     throw new Error("未能从 YouTube 页面提取公开视频元数据，可能受风控限制");
+  }
+  const playabilityStatus = String(playerResponse.playabilityStatus?.status || "").toUpperCase();
+  if (playabilityStatus === "LOGIN_REQUIRED") {
+    throw createAuthRequiredError(
+      String(playerResponse.playabilityStatus?.reason || "该 YouTube 视频需要登录才能访问，当前扩展离线无法获取。"),
+      { code: -101, reason: "youtube-login-required" }
+    );
   }
 
   const details = playerResponse.videoDetails || {};
@@ -1021,18 +1058,35 @@ export async function resolveBiliShareLink(input, { dnsLookup, rawRequest = defa
   return target.href;
 }
 
-async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
+async function fetchBilibiliPublicSubtitles(target, options) {
   const { language = "" } = options;
-  const referer = "https://www.bilibili.com/video/" + bvid;
+  const pageIndex = target.pageIndex || 1;
+  const viewQuery = target.bvid
+    ? "bvid=" + encodeURIComponent(target.bvid)
+    : "aid=" + encodeURIComponent(target.aid);
+  const referer = target.bvid
+    ? "https://www.bilibili.com/video/" + target.bvid
+    : "https://www.bilibili.com/video/av" + target.aid;
   const viewJson = await readBiliJson(
-    "https://api.bilibili.com/x/web-interface/view?bvid=" + encodeURIComponent(bvid),
+    "https://api.bilibili.com/x/web-interface/view?" + viewQuery,
     options,
     referer
   );
+  if (Number(viewJson?.code) === -101 || Number(viewJson?.code) === -403) {
+    throw createAuthRequiredError(
+      String(viewJson?.message || "该 B 站视频需要登录或权限才能访问，当前扩展离线无法获取。"),
+      { code: Number(viewJson.code), reason: Number(viewJson.code) === -101 ? "bili-login-required" : "bili-vip-required" }
+    );
+  }
   if (viewJson?.code !== 0 || !viewJson?.data) {
     throw new Error(String(viewJson?.message || "B 站公开视频信息获取失败"));
   }
   const data = viewJson.data;
+  if (typeof data.redirect_url === "string" && /\/(?:bangumi|cheese)\/play\//i.test(data.redirect_url)) {
+    throw createAuthRequiredError("该视频已跳转至番剧或课堂页面，需要已登录扩展访问。", {
+      reason: "bili-auth-video"
+    });
+  }
   const rawPages = Array.isArray(data.pages) ? data.pages : [];
   const pages = rawPages.map((p, idx) => ({
     cid: String(p?.cid || ""),
@@ -1048,8 +1102,8 @@ async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
   };
   const video = {
     site: "bilibili",
-    bvid: String(data.bvid || bvid),
-    aid: String(data.aid || ""),
+    bvid: String(data.bvid || target.bvid || ""),
+    aid: String(data.aid || target.aid || ""),
     cid: targetPage.cid || String(data.cid || ""),
     title: String(data.title || ""),
     author: String(data.owner?.name || ""),
@@ -1063,13 +1117,23 @@ async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
   };
 
   let rawSubtitles = [];
+  let player = null;
   if (video.cid) {
+    const playerQuery = video.bvid
+      ? "bvid=" + encodeURIComponent(video.bvid)
+      : "aid=" + encodeURIComponent(video.aid);
     const playerJson = await readBiliJson(
-      "https://api.bilibili.com/x/player/v2?bvid=" + encodeURIComponent(video.bvid) + "&cid=" + encodeURIComponent(video.cid),
+      "https://api.bilibili.com/x/player/v2?" + playerQuery + "&cid=" + encodeURIComponent(video.cid),
       options,
       referer
     );
-    const player = playerJson?.data;
+    if (Number(playerJson?.code) === -101 || Number(playerJson?.code) === -403) {
+      throw createAuthRequiredError(
+        String(playerJson?.message || "该 B 站视频字幕需要登录或权限才能访问，当前扩展离线无法获取。"),
+        { code: Number(playerJson.code), reason: Number(playerJson.code) === -101 ? "bili-login-required" : "bili-vip-required" }
+      );
+    }
+    player = playerJson?.data;
     if (Array.isArray(player?.subtitle?.subtitles)) rawSubtitles = player.subtitle.subtitles;
     if (!rawSubtitles.length && playerJson?.code === 0 && (player?.need_login_subtitle || Number(player?.login_mid) === 0)
       && !data.is_upower_exclusive && !player?.is_upower_exclusive && /^\d+$/.test(video.aid) && /^\d+$/.test(video.cid)) {
@@ -1081,6 +1145,18 @@ async function fetchBilibiliPublicSubtitles({ bvid, pageIndex }, options) {
       );
       rawSubtitles = anonymousTracks(dm, video.aid, video.cid).map(({ track, signed }) => ({ ...track, subtitle_url: signed }));
     }
+  }
+  if (!rawSubtitles.length && (data.is_upower_exclusive || player?.is_upower_exclusive)) {
+    throw createAuthRequiredError("该视频为充电专属内容，当前扩展离线无法验证登录与充电权限。", {
+      code: -403,
+      reason: "upower-exclusive"
+    });
+  }
+  if (!rawSubtitles.length && (data.rights?.pay === 1 || data.rights?.arc_pay === 1)) {
+    throw createAuthRequiredError("该视频为付费内容，当前扩展离线无法验证购买权限。", {
+      code: -403,
+      reason: "bili-vip-required"
+    });
   }
 
   const availableTracks = rawSubtitles.map((track, idx) => ({
@@ -1146,12 +1222,21 @@ export async function fetchPublicVideoSubtitles(
   options = {},
   { signal, dnsLookup = dnsLookupAsync, rawRequest = defaultRawHttpRequest } = {}
 ) {
-  const input = String(options.url || options.videoId || options.bvid || "").trim();
+  let input = String(options.url || options.videoId || options.bvid || "").trim();
   if (!input) {
     throw new Error("请提供有效的视频链接、YouTube 视频 ID 或 B 站 BV 号");
   }
   const timeoutMs = clampFetchTimeoutMs(options.timeoutMs);
   const language = typeof options.language === "string" ? options.language.trim() : "";
+
+  if (isBiliShortLink(input)) {
+    input = await resolveBiliShareLink(input, { dnsLookup, rawRequest });
+    if (isBiliArticleUrl(input)) {
+      throw createAuthRequiredError("该短链指向 B 站动态、Opus 或专栏，当前扩展离线无法获取。", {
+        reason: "bili-article"
+      });
+    }
+  }
 
   const bili = extractBiliTarget(input);
   if (bili) {

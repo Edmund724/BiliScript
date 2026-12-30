@@ -683,7 +683,12 @@ async function main() {
       extra: {
         command: parsed.command,
         bridgeOnline: error?.remote === true,
-        ...(extensionOnline ? {} : { extensionOnline: false })
+        ...(extensionOnline ? {} : { extensionOnline: false }),
+        ...(error?.requiresExtension === true ? { requiresExtension: true } : {}),
+        ...(typeof error?.fallback === "string" && error.fallback ? { fallback: error.fallback } : {}),
+        ...(typeof error?.subtitleStatus === "string" && error.subtitleStatus ? { subtitleStatus: error.subtitleStatus } : {}),
+        ...(error?.video && typeof error.video === "object" && !Array.isArray(error.video) ? { video: error.video } : {}),
+        ...(error?.untrusted_content === true ? { untrusted_content: true } : {})
       }
     })));
     process.exitCode = 1;

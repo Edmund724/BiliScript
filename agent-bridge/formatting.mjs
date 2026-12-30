@@ -1067,6 +1067,7 @@ const BRIDGE_ENVELOPE_CONTROL_KEYS = [
   "bridgeOnline",
   "extensionOnline",
   "daemonPid",
+  "fallback",
   "untrusted_content"
 ];
 const VIDEO_LOCATOR_KEYS = [

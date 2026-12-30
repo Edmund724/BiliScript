@@ -513,8 +513,8 @@ const BRIDGE_TOOL_CATALOG = [
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "获取视频内容失败",
     description: {
-      mcp: "video 传动态/Opus/专栏/短链可读图文与评论。视频单趟取元信息、多 P、章节、官方 AI 总结、字幕、评论与 provenance（commentsStatus 与 <untrusted_community_context> commentsContext）。未指定范围且 ≤24 KiB 直出全文；超长返回导览目录与 180s 预览；mode=\"index\" 仅返分段目录，再传 segment 或 from/to 精读。",
-      dsh: "video 传动态/Opus/专栏/短链可读图文与评论。视频单趟取元信息、多 P、章节、官方 AI 总结、字幕、评论与 provenance。≤24 KiB 直出全文；超长返回导览目录与 180s 预览；mode=\"index\" 仅返目录，再传 segment 或 from/to 精读。"
+      mcp: "video 可传动态/Opus/专栏/短链或公开网页 URL（离线自动直读公开视频字幕与网页）。视频单趟取元信息、多 P、章节、AI 总结、字幕、评论与 provenance。≤24 KiB 直出全文；超长返导览目录与 180s 预览；mode=\"index\" 仅返目录，再传 segment 或 from/to 精读。",
+      dsh: "video 可传动态/Opus/专栏/短链或公开网页 URL（离线自动直读公开视频字幕与网页）。视频单趟取元信息、多 P、章节、AI 总结、字幕、评论与 provenance。≤24 KiB 直出全文；超长返导览目录与 180s 预览；mode=\"index\" 仅返目录，再传 segment 或 from/to 精读。"
     },
     parseArgs: (args) => {
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
@@ -522,7 +522,7 @@ const BRIDGE_TOOL_CATALOG = [
       return { options, daemonOptions: buildSubtitleDaemonOptions(options) };
     },
     formatResult: (result, parsed, delivery) => {
-      if (isPlainObject(result?.article)) return formatBridgeCommentsPayload(result);
+      if (isPlainObject(result?.article) || isPlainObject(result?.webPage)) return formatBridgeCommentsPayload(result);
       const withProvenance = formatBridgeProvenancePayload(result, { command: "fetch" });
       const withSubtitle = deliverSubtitlePayload(withProvenance, parsed, delivery);
       const withComments = isSubtitleContinuationRequest(parsed.options)
@@ -838,7 +838,10 @@ export async function executeBridgeTool(
 }
 
 async function buildMcpErrorEnvelope(error, executeDaemon, fallback) {
-  let repairHint;
+  const existingHint = typeof error?.repair_hint === "string" && error.repair_hint.trim()
+    ? error.repair_hint.trim()
+    : "";
+  let repairHint = existingHint || undefined;
   let pairingCode;
   if (error?.extensionOnline === false) {
     try {
@@ -848,7 +851,8 @@ async function buildMcpErrorEnvelope(error, executeDaemon, fallback) {
         pairingCode = typeof pair?.pairingCode === "string" && pair.pairingCode.trim()
           ? pair.pairingCode.trim()
           : code.trim();
-        repairHint = `首次配对或重新配对：请在浏览器扩展「设置 → 本地 Agent 连接」点击「去连接」，输入配对码 ${code.trim()}（2 分钟内有效）。`;
+        const pairHint = `首次配对或重新配对：请在浏览器扩展「设置 → 本地 Agent 连接」点击「去连接」，输入配对码 ${code.trim()}（2 分钟内有效）。`;
+        repairHint = existingHint ? `${existingHint} ${pairHint}` : pairHint;
       }
     } catch {
     }
@@ -858,6 +862,11 @@ async function buildMcpErrorEnvelope(error, executeDaemon, fallback) {
     ...(repairHint ? { repairHint } : {}),
     extra: {
       ...(error?.extensionOnline === false ? { extensionOnline: false } : {}),
+      ...(error?.requiresExtension === true ? { requiresExtension: true } : {}),
+      ...(typeof error?.fallback === "string" && error.fallback ? { fallback: error.fallback } : {}),
+      ...(typeof error?.subtitleStatus === "string" && error.subtitleStatus ? { subtitleStatus: error.subtitleStatus } : {}),
+      ...(error?.video && typeof error.video === "object" && !Array.isArray(error.video) ? { video: error.video } : {}),
+      ...(error?.untrusted_content === true ? { untrusted_content: true } : {}),
       ...(pairingCode ? { pairingCode } : {})
     }
   });

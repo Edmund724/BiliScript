@@ -133,6 +133,48 @@ function extractRawMessage(error, fallbackMessage) {
   return fallbackMessage;
 }
 
+const OFFLINE_COMMAND_REASONS = Object.freeze({
+  tabs: "读取浏览器标签页列表需要扩展在线",
+  collections: "读取登录账号的稍后再看与收藏夹需要扩展在线",
+  open: "在浏览器中打开或跳播视频需要扩展在线",
+  comments: "读取评论区需要扩展在线",
+  frame: "视频截帧需要扩展在线",
+  transcribe: "语音转写（ASR）需要扩展在线",
+  parts: "查询全集目录需要扩展在线",
+  "search-parts": "搜索全集字幕需要扩展在线",
+  "bili-article": "读取 B 站动态/Opus/专栏需要扩展在线",
+  "bili-auth-video": "访问番剧或课堂视频需要已登录扩展在线",
+  "active-tab": "读取当前活动标签页需要扩展在线",
+  "no-public-subtitles": "扩展离线且该公开视频没有可用的公开字幕",
+  "auth-required": "该视频需要 B 站登录态或大会员/付费/充电权限"
+});
+
+const OFFLINE_COMMAND_HINTS = Object.freeze({
+  tabs: "请在浏览器扩展「设置 → 本地 Agent」开启连接或点击「去连接」；若已知公开视频链接或 BV 号，可直接传给 biliscript_fetch / biliscript_subtitles。",
+  collections: "收藏夹与稍后再看依赖浏览器登录态，请在已登录 B 站的浏览器扩展「设置 → 本地 Agent」开启连接或点击「去连接」。",
+  open: "打开或跳播浏览器标签页需要在线扩展，请在扩展「设置 → 本地 Agent」开启连接或点击「去连接」。",
+  comments: "读取评论区需要在线扩展，请在扩展「设置 → 本地 Agent」开启连接或点击「去连接」。",
+  frame: "截取视频画面需要在线扩展播放器，请在扩展「设置 → 本地 Agent」开启连接或点击「去连接」。",
+  transcribe: "语音转写依赖扩展内配置的 ASR 模型，请在扩展「设置 → 本地 Agent」开启连接或点击「去连接」后重试。",
+  parts: "查询多 P/合集/系列目录需要在线扩展，请在扩展「设置 → 本地 Agent」开启连接或点击「去连接」。",
+  "search-parts": "搜索全集字幕需要在线扩展，请在扩展「设置 → 本地 Agent」开启连接或点击「去连接」。",
+  "bili-article": "读取 B 站动态/Opus/专栏需要在线扩展，请在扩展「设置 → 本地 Agent」开启连接或点击「去连接」。",
+  "bili-auth-video": "番剧与课堂内容依赖登录/购买权限，请在已登录 B 站的浏览器扩展「设置 → 本地 Agent」开启连接或点击「去连接」。",
+  "active-tab": "读取当前活动标签页需要在线扩展。请在扩展「设置 → 本地 Agent」开启连接或点击「去连接」，或显式传入公开视频链接/BV 号或公开网页 URL。",
+  "no-public-subtitles": "请在浏览器扩展「设置 → 本地 Agent」开启连接或点击「去连接」，随后调用 biliscript_transcribe（CLI: transcribe）进行语音转写或读取登录态字幕。",
+  "auth-required": "请在已登录对应账号的浏览器扩展「设置 → 本地 Agent」开启连接或点击「去连接」后重试。"
+});
+
+export function buildOfflineExtensionErrorMessage(reasonKey) {
+  const reason = OFFLINE_COMMAND_REASONS[reasonKey];
+  if (!reason) return EXTENSION_OFFLINE_ERROR;
+  return `${reason}；${EXTENSION_OFFLINE_ERROR}`;
+}
+
+export function buildOfflineExtensionHint(reasonKey) {
+  return OFFLINE_COMMAND_HINTS[reasonKey] || defaultRepairHintForCode(BRIDGE_ERROR_CODES.AUTH_REQUIRED);
+}
+
 export function classifyBridgeError(
   error,
   {
@@ -143,12 +185,13 @@ export function classifyBridgeError(
 ) {
   const message = extractRawMessage(error, fallbackMessage);
   const obj = error && typeof error === "object" ? error : null;
+  const explicitErrorCode = isValidBridgeErrorCode(obj?.error_code) ? obj.error_code : null;
   const explicitOffline =
     obj?.extensionOnline === false ||
     extensionOnline === false ||
     message.includes(EXTENSION_OFFLINE_ERROR);
 
-  if (explicitOffline) {
+  if (explicitOffline && (!explicitErrorCode || explicitErrorCode === BRIDGE_ERROR_CODES.AUTH_REQUIRED)) {
     const explicitHint = typeof obj?.repair_hint === "string" && obj.repair_hint.trim()
       ? obj.repair_hint.trim()
       : "";
@@ -160,7 +203,6 @@ export function classifyBridgeError(
     };
   }
 
-  const explicitErrorCode = isValidBridgeErrorCode(obj?.error_code) ? obj.error_code : null;
   if (explicitErrorCode && explicitErrorCode !== BRIDGE_ERROR_CODES.INTERNAL_ERROR) {
     const retryable = typeof obj.retryable === "boolean"
       ? obj.retryable
@@ -282,6 +324,21 @@ export function attachBridgeErrorMeta(error, meta = {}) {
   }
   if (meta.extensionOnline === false) {
     error.extensionOnline = false;
+  }
+  if (meta.requiresExtension === true) {
+    error.requiresExtension = true;
+  }
+  if (typeof meta.fallback === "string" && meta.fallback.trim()) {
+    error.fallback = meta.fallback.trim();
+  }
+  if (typeof meta.subtitleStatus === "string" && meta.subtitleStatus.trim()) {
+    error.subtitleStatus = meta.subtitleStatus.trim();
+  }
+  if (meta.video && typeof meta.video === "object" && !Array.isArray(meta.video)) {
+    error.video = meta.video;
+  }
+  if (meta.untrusted_content === true) {
+    error.untrusted_content = true;
   }
   return error;
 }

@@ -35,14 +35,58 @@ import {
 import {
   attachBridgeErrorMeta,
   BRIDGE_ERROR_CODES,
-  buildBridgeErrorEnvelope
+  buildBridgeErrorEnvelope,
+  buildOfflineExtensionErrorMessage,
+  buildOfflineExtensionHint
 } from "./error-envelope.mjs";
 import {
   createHostCommandRouter,
   HOST_BRIDGE_CAPABILITIES
 } from "./host-router.mjs";
 import { createExtensionRouter } from "./instance-router.mjs";
+import { classifyBridgeTarget } from "./target-input.mjs";
 import { isLoopback, selectRole, WebSocketPeer } from "./ws.mjs";
+
+const WEB_SECURITY_ERROR_RE = /安全策略拦截|URL 格式无效|仅允许抓取公网|内嵌凭据|URL 缺少主机名|不支持抓取非文本|重定向次数/;
+
+function resolveOfflineTarget(command, options) {
+  if (command !== "fetch" && command !== "subtitles") return null;
+  if (options?.tabId !== undefined) return null;
+  const raw = typeof options?.bvid === "string" ? options.bvid.trim() : "";
+  if (!raw) return null;
+  const kind = classifyBridgeTarget(raw);
+  if (kind === "bili-video" || kind === "youtube-video" || kind === "bili-short-link") {
+    return { mode: "video", target: raw, kind };
+  }
+  if (kind === "web-url") {
+    return command === "fetch"
+      ? { mode: "web", target: raw, kind }
+      : { mode: "invalid-web-for-subtitles", target: raw, kind };
+  }
+  if (kind === "bili-auth-video") {
+    return { mode: "blocked", reasonKey: "bili-auth-video" };
+  }
+  if (kind === "bili-article") {
+    return { mode: "blocked", reasonKey: "bili-article" };
+  }
+  return null;
+}
+
+function buildOfflineUnavailableEnvelope(command, reasonKey) {
+  if (command === "status") {
+    return buildBridgeErrorEnvelope(EXTENSION_OFFLINE_ERROR, {
+      extensionOnline: false,
+      extra: { extensionOnline: false, requiresExtension: true }
+    });
+  }
+  const effectiveKey = reasonKey || (command === "fetch" || command === "subtitles" ? "active-tab" : command);
+  return buildBridgeErrorEnvelope(buildOfflineExtensionErrorMessage(effectiveKey), {
+    defaultCode: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
+    extensionOnline: false,
+    repairHint: buildOfflineExtensionHint(effectiveKey),
+    extra: { extensionOnline: false, requiresExtension: true }
+  });
+}
 
 function daemonStatus(command, extensionOnline) {
   return {
@@ -290,18 +334,206 @@ export async function createDaemon({
     }
   };
 
+  const executeLocalPublicFetch = (respond, command, options, targetInfo, isAlive = () => true) => {
+    const finish = (payload) => {
+      if (isAlive()) respond(payload);
+    };
+    if (targetInfo.mode === "web") {
+      if (options?.from !== undefined || options?.to !== undefined) {
+        finish(buildBridgeErrorEnvelope("读取公开网页时请只传链接，去掉视频时间范围。", {
+          defaultCode: BRIDGE_ERROR_CODES.INVALID_URL
+        }));
+        return;
+      }
+      activeRequests += 1;
+      void hostRouter.execute("web.fetch", { url: targetInfo.target })
+        .then((page) => {
+          lastActivity = Date.now();
+          finish({
+            ok: true,
+            result: {
+              ...daemonStatus("fetch", router.sessionCount() > 0),
+              fallback: "local-public",
+              untrusted_content: true,
+              webPage: {
+                url: page.url,
+                title: page.title,
+                contentType: page.contentType,
+                content: page.text,
+                totalChars: page.totalChars,
+                returnedChars: page.returnedChars,
+                truncated: page.truncated,
+                ...(page.nextOffset !== null ? { nextOffset: page.nextOffset } : {})
+              }
+            }
+          });
+        })
+        .catch((error) => {
+          lastActivity = Date.now();
+          const message = String(error?.message || "抓取公开网页失败");
+          const isInvalid = WEB_SECURITY_ERROR_RE.test(message);
+          finish(buildBridgeErrorEnvelope(error, {
+            fallbackMessage: "抓取公开网页失败",
+            defaultCode: isInvalid ? BRIDGE_ERROR_CODES.INVALID_URL : BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+            extra: {
+              fallback: "local-public",
+              ...(router.sessionCount() > 0 ? {} : { extensionOnline: false })
+            }
+          }));
+        })
+        .finally(() => {
+          activeRequests = Math.max(0, activeRequests - 1);
+        });
+      return;
+    }
+
+    activeRequests += 1;
+    void hostRouter.execute("video.publicSubtitles", { url: targetInfo.target })
+      .then((raw) => {
+        lastActivity = Date.now();
+        const items = Array.isArray(raw?.subtitle?.items) ? raw.subtitle.items : [];
+        if (items.length === 0) {
+          if (command === "subtitles") {
+            const noSubError = attachBridgeErrorMeta(
+              new Error(buildOfflineExtensionErrorMessage("no-public-subtitles")),
+              {
+                error_code: BRIDGE_ERROR_CODES.NO_SUBTITLE,
+                retryable: false,
+                extensionOnline: false,
+                requiresExtension: true,
+                fallback: "local-public",
+                subtitleStatus: "missing",
+                video: raw.video,
+                untrusted_content: true
+              }
+            );
+            finish(buildBridgeErrorEnvelope(noSubError, {
+              repairHint: buildOfflineExtensionHint("no-public-subtitles"),
+              extra: {
+                extensionOnline: false,
+                requiresExtension: true,
+                fallback: "local-public",
+                subtitleStatus: "missing",
+                site: raw.site,
+                bvid: raw.video?.bvid,
+                cid: raw.video?.cid,
+                video: raw.video,
+                untrusted_content: true
+              }
+            }));
+            return;
+          }
+          finish({
+            ok: true,
+            result: {
+              ...daemonStatus("fetch", false),
+              fallback: "local-public",
+              extensionOnline: false,
+              requiresExtension: true,
+              untrusted_content: true,
+              subtitleStatus: "missing",
+              repair_hint: buildOfflineExtensionHint("no-public-subtitles"),
+              site: raw.site,
+              bvid: raw.video?.bvid,
+              cid: raw.video?.cid,
+              video: raw.video,
+              ...(raw.pages?.length > 1 ? { pages: raw.pages } : {}),
+              ...(raw.chapters?.length ? { chapters: raw.chapters } : {}),
+              subtitle: {
+                source: "none",
+                trackId: "",
+                language: "",
+                status: "missing",
+                items: []
+              },
+              ...(raw.availableTracks?.length ? { availableTracks: raw.availableTracks } : {}),
+              commentsStatus: "disabled"
+            }
+          });
+          return;
+        }
+        finish({
+          ok: true,
+          result: {
+            ...daemonStatus(command, false),
+            fallback: "local-public",
+            extensionOnline: false,
+            untrusted_content: true,
+            site: raw.site,
+            bvid: raw.video?.bvid,
+            cid: raw.video?.cid,
+            video: raw.video,
+            ...(raw.pages?.length > 1 ? { pages: raw.pages } : {}),
+            ...(raw.chapters?.length ? { chapters: raw.chapters } : {}),
+            subtitle: raw.subtitle,
+            ...(raw.availableTracks?.length ? { availableTracks: raw.availableTracks } : {}),
+            ...(command === "fetch" ? { commentsStatus: "disabled" } : {})
+          }
+        });
+      })
+      .catch((error) => {
+        lastActivity = Date.now();
+        const needsExt = error?.requiresExtension === true;
+        const reasonKey = error?.reason === "bili-article"
+          ? "bili-article"
+          : error?.reason === "bili-auth-video"
+            ? "bili-auth-video"
+            : needsExt
+              ? "auth-required"
+              : undefined;
+        finish(buildBridgeErrorEnvelope(error, {
+          fallbackMessage: "离线读取公开视频字幕失败",
+          extensionOnline: needsExt ? false : undefined,
+          ...(reasonKey ? { repairHint: buildOfflineExtensionHint(reasonKey) } : {}),
+          extra: {
+            extensionOnline: false,
+            fallback: "local-public",
+            ...(needsExt ? { requiresExtension: true } : {})
+          }
+        }));
+      })
+      .finally(() => {
+        activeRequests = Math.max(0, activeRequests - 1);
+      });
+  };
+
+  const handleOfflineRequest = (command, options, respond, isAlive = () => true) => {
+    const resolved = resolveOfflineTarget(command, options);
+    if (resolved?.mode === "video" || resolved?.mode === "web") {
+      executeLocalPublicFetch(respond, command, options, resolved, isAlive);
+      return;
+    }
+    if (resolved?.mode === "invalid-web-for-subtitles") {
+      if (isAlive()) {
+        respond(buildBridgeErrorEnvelope("读取公开网页正文请使用 biliscript_fetch（CLI: fetch），subtitles 仅支持视频目标。", {
+          defaultCode: BRIDGE_ERROR_CODES.INVALID_URL
+        }));
+      }
+      return;
+    }
+    if (isAlive()) {
+      respond(buildOfflineUnavailableEnvelope(command, resolved?.mode === "blocked" ? resolved.reasonKey : undefined));
+    }
+  };
+
   const failWaitingRequests = (message = EXTENSION_OFFLINE_ERROR) => {
     graceExpired = true;
     graceTimer = null;
     if (waitingRequests.length === 0) return;
     lastActivity = Date.now();
     const isOffline = message === EXTENSION_OFFLINE_ERROR;
-    const envelope = buildBridgeErrorEnvelope(message, {
-      defaultCode: isOffline ? BRIDGE_ERROR_CODES.AUTH_REQUIRED : BRIDGE_ERROR_CODES.INTERNAL_ERROR,
-      extensionOnline: isOffline ? false : undefined,
-      extra: isOffline ? { extensionOnline: false } : undefined
-    });
     const queued = waitingRequests.splice(0, waitingRequests.length);
+    if (isOffline) {
+      for (const item of queued) {
+        if (!item.isAlive()) continue;
+        item.onDispatched?.();
+        handleOfflineRequest(item.command, item.options, item.respond, item.isAlive);
+      }
+      return;
+    }
+    const envelope = buildBridgeErrorEnvelope(message, {
+      defaultCode: BRIDGE_ERROR_CODES.INTERNAL_ERROR
+    });
     for (const item of queued) {
       if (!item.isAlive()) continue;
       item.onDispatched?.();
@@ -400,10 +632,12 @@ export async function createDaemon({
         };
       }
       graceExpired = true;
-      respond(buildBridgeErrorEnvelope(EXTENSION_OFFLINE_ERROR, {
-        extensionOnline: false,
-        extra: { extensionOnline: false }
-      }));
+      handleOfflineRequest(command, options, respond, isAlive);
+      return null;
+    }
+    const onlineTarget = resolveOfflineTarget(command, options);
+    if (onlineTarget?.mode === "web") {
+      executeLocalPublicFetch(respond, command, options, onlineTarget, isAlive);
       return null;
     }
     dispatchWithResponder(respond, command, options);
