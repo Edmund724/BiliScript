@@ -94,17 +94,28 @@ describe("识别优先级：例外表 >> 模式表 >> unknownClass >> UNKNOWN", 
     });
   });
 
-  it("无任何事实 → 显式 UNKNOWN 哨兵：三档均不发、offUnavailable=false（UI 无提示）", () => {
-    for (const level of ["off", "low", "high"]) {
+  it("无任何事实的非空未知模型 → 默认提供 low/medium/high；off 不级联到 low（保持不发参）", () => {
+    expect(resolve({ baseUrl: "https://api.example.com/v1", model: "totally-unknown", level: "off" })).toEqual({
+      vocabulary: { kind: "noFields" },
+      requestedLevel: "off",
+      effectiveLevel: "default",
+      offUnavailable: true,
+      offFallback: null,
+      thinkingClass: "always"
+    });
+    for (const level of ["low", "medium", "high"] as const) {
       expect(resolve({ baseUrl: "https://api.example.com/v1", model: "totally-unknown", level })).toEqual({
-        vocabulary: UNKNOWN_VOCABULARY,
+        vocabulary: reasoningEffort(level),
         requestedLevel: level,
-        effectiveLevel: null,
+        effectiveLevel: level,
         offUnavailable: false,
         offFallback: null,
-        thinkingClass: "unknown"
+        thinkingClass: "always"
       });
     }
+    expect(openaiVocabularyFields(resolve({ baseUrl: "https://api.example.com/v1", model: "totally-unknown", level: "max" }).vocabulary)).toEqual({
+      reasoning_effort: "high"
+    });
   });
 
   it("模型名空串 → unknown（不发任何字段）", () => {
@@ -230,25 +241,25 @@ describe("baseUrl host 推断（本票生效的 provider 识别路径）", () =>
     expect(r.thinkingClass).toBe("hybrid");
   });
 
-  it("已死的 api.doubao.com 不是现 preset 的 host（现 baseUrl 是 opencode.ai）→ 该域名仍落 unknown", () => {
+  it("已死的 api.doubao.com 不是现 preset 的 host（现 baseUrl 是 opencode.ai）→ 按未知模型默认处理（off 不发参）", () => {
     expect(resolve({ baseUrl: "https://api.doubao.com/v1", model: "skylark-2-pro", level: "off" })).toEqual({
-      vocabulary: UNKNOWN_VOCABULARY,
+      vocabulary: { kind: "noFields" },
       requestedLevel: "off",
-      effectiveLevel: null,
-      offUnavailable: false,
+      effectiveLevel: "default",
+      offUnavailable: true,
       offFallback: null,
-      thinkingClass: "unknown"
+      thinkingClass: "always"
     });
   });
 
-  it("未知 host 等价于无 provider 规则（custom 平台指向陌生网关）", () => {
+  it("未知 host 等价于无 provider 规则（custom 平台指向陌生网关 → 默认 low/medium/high）", () => {
     expect(resolve({ baseUrl: "https://gateway.internal.example/v1", model: "vendor-model", level: "low" })).toEqual({
-      vocabulary: UNKNOWN_VOCABULARY,
+      vocabulary: reasoningEffort("low"),
       requestedLevel: "low",
-      effectiveLevel: null,
+      effectiveLevel: "low",
       offUnavailable: false,
       offFallback: null,
-      thinkingClass: "unknown"
+      thinkingClass: "always"
     });
   });
 
@@ -279,13 +290,13 @@ describe("18 号票：OpenRouter 走上游词表投影（平台 override 已删�
     expect(r.thinkingClass).toBe("always");
   });
 
-  it("上游目录外 id 回落手写表；手写侧也无结论 → UNKNOWN 哨兵（不再有平台声明兜底）", () => {
+  it("上游目录外 id 回落手写表；手写侧也无结论 → 默认 low/medium/high（不再有平台声明兜底）", () => {
     expect(openaiVocabularyFields(resolve({ baseUrl: OPENROUTER_URL, model: "deepseek-v4-pro", level: "off" }).vocabulary)).toEqual({
       thinking: { type: "disabled" }
     });
     const unknown = resolve({ baseUrl: OPENROUTER_URL, model: "vendor/some-future-model", level: "low" });
-    expect(openaiVocabularyFields(unknown.vocabulary)).toEqual({});
-    expect(unknown.thinkingClass).toBe("unknown");
+    expect(openaiVocabularyFields(unknown.vocabulary)).toEqual({ reasoning_effort: "low" });
+    expect(unknown.thinkingClass).toBe("always");
   });
 
   it("永不思考模型不再被平台声明覆盖：手写 never 静默不发（关思考天然成立）", () => {
@@ -326,10 +337,10 @@ describe("18 号票：SenseNova 商汤走上游词表投影", () => {
     expect(r.thinkingClass).toBe("always");
   });
 
-  it("目录外的原生 id（sensenova-6.7-flash-lite）无词表也无手写结论 → UNKNOWN 不发参", () => {
+  it("目录外的原生 id（sensenova-6.7-flash-lite）无词表也无手写结论 → 默认 low/medium/high", () => {
     const r = resolve({ baseUrl: SENSENOVA_URL, model: "sensenova-6.7-flash-lite", level: "high" });
-    expect(openaiVocabularyFields(r.vocabulary)).toEqual({});
-    expect(r.thinkingClass).toBe("unknown");
+    expect(openaiVocabularyFields(r.vocabulary)).toEqual({ reasoning_effort: "high" });
+    expect(r.thinkingClass).toBe("always");
   });
 });
 

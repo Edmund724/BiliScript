@@ -83,6 +83,7 @@ export interface ThinkingPatch {
 
 export interface ClassRule {
   thinkingClass: "always" | "hybrid" | "never";
+  noOffCascade?: boolean;
   off?: ThinkingPatch;
   on?: ThinkingPatch;
   minimal?: ThinkingPatch;
@@ -452,6 +453,14 @@ function withMagpieOffVocabulary(rule: ClassRule | undefined, presetId: string |
   return { ...rule, off: { ...rule.off, vocabulary: reasoningEffort("none") } };
 }
 
+const UNKNOWN_MODEL_DEFAULT_RULE: ClassRule = {
+  thinkingClass: "always",
+  noOffCascade: true,
+  low: { vocabulary: reasoningEffort("low") },
+  medium: { vocabulary: reasoningEffort("medium") },
+  high: { vocabulary: reasoningEffort("high") }
+};
+
 function ruleFor({ presetId, baseUrl, model, declaredThinkingLevels }: ResolveThinkingInput): ResolvedRule {
   const declared = normalizeDeclaredThinkingLevels(declaredThinkingLevels);
   if (declared.length > 0) {
@@ -459,6 +468,9 @@ function ruleFor({ presetId, baseUrl, model, declaredThinkingLevels }: ResolveTh
   }
 
   const normalizedModel = String(model || "").trim().toLowerCase();
+  if (!normalizedModel) {
+    return { rule: undefined, reason: null, source: "unknown" };
+  }
   const providerId = resolveThinkingProviderId(presetId, baseUrl);
   const provider = providerRuleFor(providerId);
   const upstreamId = providerId ? UPSTREAM_PROVIDER_BY_PRESET[providerId] : undefined;
@@ -472,10 +484,13 @@ function ruleFor({ presetId, baseUrl, model, declaredThinkingLevels }: ResolveTh
 
   const className = matchHandwrittenClass(normalizedModel) ?? provider?.unknownClass;
   const matchedRule = withMagpieOffVocabulary(className ? CLASSES[className] : undefined, presetId);
+  if (matchedRule) {
+    return { rule: matchedRule, reason: "upstream-unlisted", source: "handwritten" };
+  }
   return {
-    rule: matchedRule,
-    reason: className ? "upstream-unlisted" : null,
-    source: className ? "handwritten" : "unknown"
+    rule: UNKNOWN_MODEL_DEFAULT_RULE,
+    reason: "upstream-unlisted",
+    source: "unknown"
   };
 }
 
@@ -581,6 +596,8 @@ export function applyClassRule(rule: ClassRule, level: ThinkingLevelValue, strea
       candidate = offPatch.vocabulary;
     } else if (rule.thinkingClass === "never") {
       decision = "never";
+    } else if (rule.noOffCascade) {
+      decision = "off-cascade";
     } else {
       decision = "off-cascade";
       candidate = streamEnabledPatch(patchForLevel(rule, effective), stream)?.vocabulary;

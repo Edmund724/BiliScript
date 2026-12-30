@@ -408,13 +408,21 @@ describe("buildChatRequestBody / normalizeThinkingLevel（主人：adapters/open
     expect(buildOpenAiChatBody({ ...base, maxTokens: 1 })).toMatchObject({ max_completion_tokens: 1 });
   });
 
-  it("未知平台 × 未知模型：省略/非法/三档均不发思考字段（UNKNOWN 哨兵）；stream 缺省 false", () => {
+  it("未知平台 × 未知非空模型：省略/off 不发思考字段，low/medium/high 按 reasoning_effort 发送；stream 缺省 false", () => {
     const base = { model: "test-model", messages: [], baseUrl: "https://api.example.com/v1" };
-    for (const thinkingLevel of [undefined, "off", "low", "high", "medium"]) {
+    for (const thinkingLevel of [undefined, "off"]) {
       expect(buildOpenAiChatBody({ ...base, thinkingLevel })).toEqual({
         model: "test-model",
         messages: [],
         stream: false
+      });
+    }
+    for (const thinkingLevel of ["low", "medium", "high"] as const) {
+      expect(buildOpenAiChatBody({ ...base, thinkingLevel })).toEqual({
+        model: "test-model",
+        messages: [],
+        stream: false,
+        reasoning_effort: thinkingLevel
       });
     }
   });
@@ -1710,7 +1718,7 @@ describe("runWithEmptyBodyRecovery 空正文恢复编排", () => {
       onNotice: (notice) => notices.push(notice)
     });
 
-    const nonThinkingProvider = { baseUrl: "https://api.openai.com/v1", model: "gpt-4o", apiKey: "sk-test" };
+    const nonThinkingProvider = { baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", apiKey: "sk-test" };
     noteLearnedMaxTokens(nonThinkingProvider, 8192);
     const runNonThinking = vi.fn(async () => ({ done: true as const, finishReason: "length" }));
 

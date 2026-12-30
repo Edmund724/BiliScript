@@ -96,7 +96,7 @@ describe("A' = 上游词表在平台已登记方言下可表达的部分（2026-
     ["custom", CUSTOM_URL, "deepseek-v4-pro", ["off", "low", "high", "max"], "handwritten"],
     ["modelscope", "https://api-inference.modelscope.cn/v1", "deepseek-ai/DeepSeek-V4.1-Flash-1017", ["off", "low", "high", "max"], "upstream"],
     ["moonshot", KIMI_URL, "kimi-k2.7-code", [], "handwritten"],
-    ["custom", CUSTOM_URL, "vendor-future-1", [], "unknown"],
+    ["custom", CUSTOM_URL, "vendor-future-1", ["low", "medium", "high"], "unknown"],
     ["openrouter", OPENROUTER_URL, "anthropic/claude-opus-4.5", ["low", "medium", "high"], "upstream"],
     ["sensenova", SENSENOVA_URL, "sensenova-6.8-flash-lite", ["off", "low", "medium", "high"], "upstream"],
     ["amd", AMD_URL, "Qwen3.8-27B", ["low", "medium"], "upstream"],
@@ -337,11 +337,16 @@ describe("无上游平台仍显示今日三档（ollama / custom）", () => {
     expect(adj.availableLevels).toEqual([]);
   });
 
-  it("custom：模式表命中的模型仍三档；模式表也不命中的模型隐藏档位", () => {
+  it("custom：模式表命中的模型仍三档；模式表也不命中的模型默认 low/medium/high 且 off 不发参", () => {
     expect(adjustment("custom", CUSTOM_URL, "gpt-5.1").availableLevels).toEqual(["off", "low", "high"]);
     const unknown = adjustment("custom", CUSTOM_URL, "vendor-future-1");
     expect(unknown.source).toBe("unknown");
-    expect(unknown.availableLevels).toEqual([]);
+    expect(unknown.availableLevels).toEqual(["low", "medium", "high"]);
+    const off = sent("custom", CUSTOM_URL, "vendor-future-1", "off");
+    expect(off.effectiveLevel).toBe("default");
+    expect(off.offUnavailable).toBe(true);
+    expect(off.offFallback).toBeNull();
+    expect(openaiVocabularyFields(off.vocabulary)).toEqual({});
   });
 });
 

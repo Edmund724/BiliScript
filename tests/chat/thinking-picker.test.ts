@@ -280,12 +280,18 @@ describe("thinkingViewOf：一次解析直接给视图值（一级行 · chip �
     expect(thinkingViewOf({ ...zero, level: "high" }).hint).toBe("当前模型不支持「高」，已使用「默认」");
   });
 
-  it("unknown 哨兵（没有解析结论）：一级行回落偏好词、无人打勾、无提示", () => {
-    const view = thinkingViewOf(realInput("custom", CUSTOM_URL, "vendor-future-1", "high"));
-    expect(view.label).toBe("高");
-    expect(levelsOf(view.entries)).toEqual(["default"]);
-    expect(effectiveOf(view.entries)).toEqual([]);
-    expect(view.hint).toBe(null);
+  it("unknown 哨兵（空模型名无解析结论）：一级行回落偏好词、无人打勾、无提示；非空未知模型提供默认 low/medium/high", () => {
+    const empty = thinkingViewOf(realInput("custom", CUSTOM_URL, "", "high"));
+    expect(empty.label).toBe("高");
+    expect(levelsOf(empty.entries)).toEqual(["default"]);
+    expect(effectiveOf(empty.entries)).toEqual([]);
+    expect(empty.hint).toBe(null);
+
+    const unknown = thinkingViewOf(realInput("custom", CUSTOM_URL, "vendor-future-1", "high"));
+    expect(unknown.label).toBe("高");
+    expect(levelsOf(unknown.entries)).toEqual(["default", "low", "medium", "high"]);
+    expect(effectiveOf(unknown.entries)).toEqual(["high"]);
+    expect(unknown.hint).toBe(null);
   });
 
   it("缺省 / 脏值一律按 默认 显示（不显示成 off，也不报「已调整」）", () => {

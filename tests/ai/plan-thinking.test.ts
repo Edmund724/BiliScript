@@ -44,9 +44,9 @@ const CASES: readonly WireCase[] = [
     tokenParam: "max_tokens"
   },
   {
-    name: "openai · 哨兵 unknown（未命中任何档位规则）：一个字段都不发",
+    name: "openai · 未知非空模型（未命中任何档位规则）：默认 low/medium/high（显式 high 发 reasoning_effort）",
     facts: { protocol: "openai", model: "no-such-model-xyz", ...CUSTOM, level: "high", stream: true, probe: false },
-    fields: {},
+    fields: { reasoning_effort: "high" },
     tokenParam: "max_tokens"
   },
   {
@@ -151,9 +151,9 @@ const CASES: readonly WireCase[] = [
     tokenParam: "max_tokens"
   },
   {
-    name: "anthropic · 哨兵 unknown（未命中任何档位规则）：一个字段都不发",
+    name: "anthropic · 未知非空模型（未命中任何档位规则）：默认 low/medium/high（表外平台发裸 output_config.effort）",
     facts: { protocol: "anthropic", model: "no-such-model-xyz", ...CUSTOM, level: "high", stream: true, probe: false },
-    fields: {},
+    fields: { output_config: { effort: "high" } },
     tokenParam: "max_tokens"
   },
   {
@@ -181,9 +181,9 @@ const CASES: readonly WireCase[] = [
     tokenParam: "maxOutputTokens"
   },
   {
-    name: "gemini · 目录外模型：无档位事实，不按偏好补发 thinkingLevel",
+    name: "gemini · 目录外非空模型：默认 low/medium/high（显式 high 发 thinkingLevel: HIGH）",
     facts: { protocol: "gemini", model: "gemini-3-flash", ...GEMINI, level: "high", stream: true, probe: false },
-    fields: {},
+    fields: { thinkingConfig: { thinkingLevel: "HIGH", includeThoughts: true } },
     tokenParam: "maxOutputTokens"
   },
   {
