@@ -7,6 +7,7 @@ import com.biliscript.mobile.core.optRawString
 import com.biliscript.mobile.reader.ActiveTaskItem
 import com.biliscript.mobile.reader.ContactSheetMode
 import com.biliscript.mobile.reader.ConversationSession
+import com.biliscript.mobile.reader.SubtitleIndexCache
 import com.biliscript.mobile.reader.SubtitleQuoteDraft
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.*
@@ -76,6 +77,7 @@ internal class HarmonyChat(
 ) : AutoCloseable {
     private val reader = scope.coroutineContext.minusKey(Job)
     private val sessions = mutableMapOf<HarmonyThreadId, HarmonyChatThread>()
+    private val subtitleIndex = SubtitleIndexCache()
     val general = MutableStateFlow<HarmonyChatThread?>(null)
     val entries = MutableStateFlow<List<ConversationEntry>>(emptyList())
     val historyError = MutableStateFlow<String?>(null)
@@ -279,7 +281,7 @@ internal class HarmonyChat(
             val complete = try {
                 val finished = runHarmonyGeneration(
                     worker, authority, loopbackRoutes,
-                    task, context, settings, stop, thread::confirm, onVideoTranscript
+                    task, context, settings, stop, thread::confirm, onVideoTranscript, subtitleIndex
                 ) { message ->
                     if (message.optRawString("type") != "chat" || !thread.session.available || thread.session.stopping)
                         return@runHarmonyGeneration
@@ -332,6 +334,7 @@ internal class HarmonyChat(
     }
 
     override fun close() {
+        subtitleIndex.close()
         sessions.values.forEach { it.release() }
         sessions.clear()
     }

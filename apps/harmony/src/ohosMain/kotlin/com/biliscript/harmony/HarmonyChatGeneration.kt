@@ -2,6 +2,7 @@ package com.biliscript.harmony
 
 import com.biliscript.mobile.core.optRawString
 import com.biliscript.mobile.reader.ReadingSubtitleUnavailable
+import com.biliscript.mobile.reader.SubtitleIndexCache
 import com.biliscript.mobile.reader.matchPartSubtitles
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -49,6 +50,7 @@ internal suspend fun runHarmonyGeneration(
     stop: CompletableDeferred<Boolean>,
     confirmCost: suspend (String) -> Boolean,
     onVideoTranscript: (suspend (HarmonyChatVideoRequest) -> String?)? = null,
+    subtitleIndex: SubtitleIndexCache? = null,
     onEvent: (JsonObject) -> Unit
 ): Boolean = coroutineScope {
     val reader = coroutineContext.minusKey(Job)
@@ -69,6 +71,10 @@ internal suspend fun runHarmonyGeneration(
         val status = withIsolatedJsvm(worker, "BiliScript-Generation", installExtra = { scope, js ->
             val reads = when {
                 task.optRawString("kind") == "chat" -> if (context.optRawString("bvid")?.startsWith("BV") == true) {
+                    if (subtitleIndex != null) {
+                        js.function("__readSubtitleIndex") { subtitleIndex.read(it.single() as String) }
+                        js.function("__writeSubtitleIndex") { subtitleIndex.write(it[0] as String, it[1] as String) }
+                    }
                     js.asyncFunction("__matchPartSubtitles") { matchPartSubtitles(it.single() as String) }
                     GenerationReads.VIDEO_CHAT
                 } else GenerationReads.CHAT_LINKS

@@ -11,7 +11,7 @@ import { runCostGuard } from "./cost-guard.js";
 import { estimateTokensFromChars } from "./usage-stats.js";
 import { normalizeImageParts } from "./conversation.js";
 import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
-import { clearL0Bm25Cache, resolveCachedL0SubtitleLines } from "./l0-bm25.js";
+import { clearL0Bm25Cache, resolveCachedL0SubtitleLines, type SubtitleIndexStore } from "./l0-bm25.js";
 export { clearL0Bm25Cache };
 import {
   detectInteractionAnchorPlan,
@@ -110,6 +110,7 @@ export interface RunLadderChatArgs {
 }
 
 export interface RunLadderChatDeps {
+  indexStore?: SubtitleIndexStore | undefined;
   onRetry?: (error: unknown) => void;
   streamChat?: typeof _streamChat;
   orchestrateMapReduce?: typeof _orchestrateMapReduce;
@@ -538,6 +539,7 @@ export async function runLadderChat(
         : msg.context ?? args.baseContext
     );
     const resolution = await resolveLongVideoHybridContext({
+      indexStore: deps.indexStore,
       context: {
         ...args.baseContext,
         subtitleSource: staticProvenance.subtitleSource,

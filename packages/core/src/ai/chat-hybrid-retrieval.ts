@@ -23,7 +23,8 @@ import {
   stripCommunityFlagsFromContextSignature,
   tokenizeLexicalText,
   type L0ContextualBm25Index,
-  type L0ContextualBm25SearchResult
+  type L0ContextualBm25SearchResult,
+  type SubtitleIndexStore
 } from "./l0-bm25.js";
 import {
   findL1ChapterForTime,
@@ -155,11 +156,17 @@ function scanChapterKeywords(
   if (title) countWords(title);
   let end = start;
   let line = lines[end];
+  let batch = "";
   while (line && (inclusive ? line.from <= to : line.from < to)) {
-    countWords(line.content);
+    if (batch && batch.length + 1 + line.content.length > 8192) {
+      countWords(batch);
+      batch = "";
+    }
+    batch = batch ? batch + "\n" + line.content : line.content;
     end += 1;
     line = lines[end];
   }
+  if (batch) countWords(batch);
   const keywords = [...counts.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
@@ -227,6 +234,7 @@ function buildFallbackChapters(
 }
 
 export interface BuildLocalFallbackDirectoryInput {
+  indexStore?: SubtitleIndexStore | undefined;
   context?: LongVideoChatContextInput | null;
   lines: readonly L0SubtitleLine[];
   bucketSeconds?: number;
@@ -264,7 +272,8 @@ export function buildLocalFallbackDirectory(
         input.subtitleCacheKey,
         lines,
         JSON.stringify([endSeconds, interval, validGivenChapters]),
-        build
+        build,
+        input.indexStore
       )
     : build();
 
@@ -1418,6 +1427,7 @@ function collectRoutedL1ChunkRanks(input: {
 export type HybridChatMode = "interaction-anchor" | "direct-answer" | "hybrid-single-hop" | "degraded-bm25";
 
 export interface ResolveLongVideoHybridContextInput {
+  indexStore?: SubtitleIndexStore | undefined;
   context: LongVideoChatContextInput;
   userPrompt: string;
   history?: readonly ChatMessage[];
@@ -1574,7 +1584,7 @@ export async function resolveLongVideoHybridContext(
     subtitleBody: rawBody.length > 0 ? rawBody : l0Lines
   }).timestampsReliable;
   const effectiveDirectory = l1Index ?? (timestampsReliable
-    ? buildLocalFallbackDirectory({ context, lines: l0Lines, subtitleCacheKey: subtitleKey })
+    ? buildLocalFallbackDirectory({ context, lines: l0Lines, subtitleCacheKey: subtitleKey, indexStore: input.indexStore })
     : null);
   const usedLocalFallbackDirectory = !l1Index && effectiveDirectory !== null;
   const lastL0Line = l0Lines[l0Lines.length - 1];
@@ -1636,7 +1646,7 @@ export async function resolveLongVideoHybridContext(
     subtitleKey,
     lines: l0Lines,
     ...(effectiveDirectory?.chapters !== undefined ? { chapters: effectiveDirectory.chapters } : {})
-  });
+  }, input.indexStore);
   const chunks = bm25Index.getChunks();
   const { expansionTerms } = extractPriorTurnExpansion(history, l0Lines);
 

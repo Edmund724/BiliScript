@@ -2,6 +2,7 @@ package com.biliscript.android
 
 import android.content.Context
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.mobile.reader.SubtitleIndexCache
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
 import java.util.concurrent.ConcurrentHashMap
@@ -41,7 +42,10 @@ internal class ReaderGenerations(
 
     private class Session(val task: Generation, val events: Channel<String>, val diagnostic: FeedbackLog.Task)
 
+    private val subtitleIndex = SubtitleIndexCache()
     private val runtimes = TaskRuntimes<Session>(context, storage) { current ->
+        function("__readSubtitleIndex") { subtitleIndex.read(it.single() as String) }
+        function("__writeSubtitleIndex") { subtitleIndex.write(it[0] as String, it[1] as String) }
         NativeHttp.bind(this) { current().task.network }
         bindDiagnostics { current().diagnostic }
         function("__aiEvent") { args ->
@@ -339,6 +343,7 @@ internal class ReaderGenerations(
             active.values.forEach { it.stop() }
         }
         lifetime.join()
+        subtitleIndex.close()
         compactions.close()
         runtimes.close()
     }

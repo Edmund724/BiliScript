@@ -31,6 +31,7 @@ import {
 import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { readGenerated } from "./public-reader";
 import { partSearchTools } from "./part-search";
+import { subtitleIndexStore } from "./subtitle-index";
 import { formatDisplayedOverview } from "./video-questions";
 
 declare function __aiEvent(json: string): void;
@@ -371,6 +372,7 @@ export async function generate(
       http: diagnosticHttp(this.http),
       onRetry: taskRetry,
       askCostGuard: (_, message) => confirmCost(message),
+      indexStore: isGeneral ? undefined : subtitleIndexStore(clipKey, clip.selectedSubtitleId),
       ...(onSummaryAnchor ? { onSummaryAnchor: anchor => onSummaryAnchor(JSON.stringify(anchor)) } : {}),
       ...(onTranscriptMode ? { onTranscriptMode } : {}),
       loadL1Index: context => cache.loadL1(buildClipOverviewIdentity(context).l1Key)

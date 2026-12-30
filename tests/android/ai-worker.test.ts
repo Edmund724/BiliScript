@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
+import { clearL0Bm25Cache } from "@biliscript/core/ai/l0-bm25";
 import { createHistory } from "../../packages/mobile-core/src/core-worker/history";
 import { generateConversationId } from "@biliscript/core/ai/conversation";
 import { abortGeneration, generate, type GenerationConfig } from "../../packages/mobile-core/src/core-worker/ai";
@@ -500,6 +501,29 @@ const longClip = {
     { from: 912, to: 1900, content: "后段内容" }
   ]
 };
+
+it("生成任务重置后仅在同分 P、同字幕轨复用检索数据", async ({ onTestFinished }) => {
+  clearL0Bm25Cache();
+  onTestFinished(clearL0Bm25Cache);
+  const { worker } = nativeBindings(answer("首次"), answer("追问"), answer("换轨"), answer("换分 P"));
+  const snapshots = new Map<string, string>();
+  const hits: boolean[] = [];
+  vi.stubGlobal("__readSubtitleIndex", (key: string) => {
+    hits.push(snapshots.has(key));
+    return snapshots.get(key) ?? null;
+  });
+  vi.stubGlobal("__writeSubtitleIndex", (key: string, value: string) => snapshots.set(key, value));
+  const video = { ...clip, selectedSubtitleId: "zh" };
+  const initial = { ...chat(), transcriptMode: "hybrid" as const };
+  await worker.generate(initial, video, config);
+  clearL0Bm25Cache();
+  await worker.generate({ ...initial, requestId: "next" }, video, config);
+  clearL0Bm25Cache();
+  await worker.generate({ ...initial, requestId: "track" }, { ...video, selectedSubtitleId: "en" }, config);
+  clearL0Bm25Cache();
+  await worker.generate({ ...initial, requestId: "part", clipKey: "p2" }, { ...video, cid: "13" }, config);
+  expect(hits).toEqual([false, false, true, true, false, false, false, false]);
+});
 
 it("按时间提问后，重开会话追问仍保留首轮的目录前缀", async () => {
   const { worker, requests } = nativeBindings(answer("第一轮"), answer("第二轮"));

@@ -773,30 +773,24 @@ function buildWeightedQueryTerms(
   };
 }
 
-interface Posting {
-  docIdx: number;
-  tf: number;
+export interface SubtitleIndexStore {
+  read(key: string): string | null;
+  write(key: string, value: string): void;
 }
 
-export function createL0ContextualBm25Index(
-  lines: readonly L0SubtitleLine[],
-  options: CreateL0ContextualBm25IndexOptions = {}
-): L0ContextualBm25Index {
-  const k1 = Number.isFinite(Number(options.k1)) && Number(options.k1) >= 0 ? Number(options.k1) : DEFAULT_BM25_K1;
-  const b = Number.isFinite(Number(options.b)) && Number(options.b) >= 0 && Number(options.b) <= 1 ? Number(options.b) : DEFAULT_BM25_B;
-  const chunks = buildL0SemanticChunks(lines, options.chapters, options.chunkOptions);
-  const docCount = chunks.length;
-  const docLengths = new Array<number>(docCount).fill(0);
-  const chunkWordSets: Array<Set<string>> = new Array(docCount);
-  const invertedIndex = new Map<string, Posting[]>();
+type Postings = [documents: number[], frequencies: number[]];
+
+interface IndexData {
+  docLengths: number[];
+  invertedIndex: Map<string, Postings>;
+}
+
+function buildIndexData(chunks: readonly L0SemanticChunk[]): IndexData {
+  const docLengths: number[] = [];
+  const invertedIndex = new Map<string, Postings>();
   const prefixTokens = new Map<string, { words: DualGranularityToken[]; bigrams: DualGranularityToken[] }>();
 
-  let totalDocLength = 0;
-  for (let docIdx = 0; docIdx < docCount; docIdx += 1) {
-    const chunk = chunks[docIdx];
-    if (!chunk) {
-      continue;
-    }
+  for (const [docIdx, chunk] of chunks.entries()) {
     const tokens = tokenizeDualGranularity(chunk.bodyText);
     const prefix = chunk.contextPrefix;
     let context = prefixTokens.get(prefix);
@@ -805,41 +799,54 @@ export function createL0ContextualBm25Index(
       context = { words: parts.filter((part) => !part.isBigram), bigrams: parts.filter((part) => part.isBigram) };
       prefixTokens.set(prefix, context);
     }
-    const wordSet = new Set<string>();
-    chunkWordSets[docIdx] = wordSet;
-
     let docLen = 0;
     const termFreq = new Map<string, number>();
     const addToken = (token: DualGranularityToken): void => {
       docLen += token.weight;
-      if (!token.isBigram) {
-        wordSet.add(token.term);
-      }
       termFreq.set(token.key, (termFreq.get(token.key) ?? 0) + token.weight);
     };
     context?.words.forEach(addToken);
     tokens.forEach(addToken);
     context?.bigrams.forEach(addToken);
-    docLengths[docIdx] = docLen;
-    totalDocLength += docLen;
+    docLengths.push(docLen);
 
-    for (const [termKey, tf] of termFreq.entries()) {
+    for (const [termKey, tf] of termFreq) {
       let postings = invertedIndex.get(termKey);
       if (!postings) {
-        postings = [];
+        postings = [[], []];
         invertedIndex.set(termKey, postings);
       }
-      postings.push({ docIdx, tf });
+      postings[0].push(docIdx);
+      postings[1].push(tf);
     }
   }
+  return { docLengths, invertedIndex };
+}
 
-  const avgDocLength = docCount > 0 && totalDocLength > 0 ? totalDocLength / docCount : 1;
-  const idfMap = new Map<string, number>();
-  for (const [termKey, postings] of invertedIndex.entries()) {
-    const df = postings.length;
-    const idf = Math.log(1 + (docCount - df + 0.5) / (df + 0.5));
-    idfMap.set(termKey, idf);
+function loadIndexData(chunks: readonly L0SemanticChunk[], store: SubtitleIndexStore): IndexData {
+  const key = JSON.stringify(chunks.map(chunk => [chunk.contextPrefix, chunk.bodyText]));
+  const raw = store.read(key);
+  if (raw !== null) {
+    const [docLengths, entries]: [number[], [string, Postings][]] = JSON.parse(raw);
+    return { docLengths, invertedIndex: new Map(entries) };
   }
+  const data = buildIndexData(chunks);
+  store.write(key, JSON.stringify([data.docLengths, [...data.invertedIndex]]));
+  return data;
+}
+
+export function createL0ContextualBm25Index(
+  lines: readonly L0SubtitleLine[],
+  options: CreateL0ContextualBm25IndexOptions = {},
+  store?: SubtitleIndexStore
+): L0ContextualBm25Index {
+  const k1 = Number.isFinite(Number(options.k1)) && Number(options.k1) >= 0 ? Number(options.k1) : DEFAULT_BM25_K1;
+  const b = Number.isFinite(Number(options.b)) && Number(options.b) >= 0 && Number(options.b) <= 1 ? Number(options.b) : DEFAULT_BM25_B;
+  const chunks = buildL0SemanticChunks(lines, options.chapters, options.chunkOptions);
+  const docCount = chunks.length;
+  const { docLengths, invertedIndex } = store ? loadIndexData(chunks, store) : buildIndexData(chunks);
+  const totalDocLength = docLengths.reduce((sum, length) => sum + length, 0);
+  const avgDocLength = docCount > 0 && totalDocLength > 0 ? totalDocLength / docCount : 1;
 
   return {
     lineCount: lines.length,
@@ -877,17 +884,23 @@ export function createL0ContextualBm25Index(
       const totalChunksScanned = inRange ? inRange.reduce((n, match) => n + Number(match), 0) : docCount;
       const scores = new Map<number, number>();
       const matchedMap = new Map<number, Set<string>>();
+      const coreCounts = new Map<number, number>();
+      const coreTerms = new Set(primaryCoreTerms);
 
       for (const [termKey, meta] of queryWeights.entries()) {
         const postings = invertedIndex.get(termKey);
         if (!postings) {
           continue;
         }
-        const idf = idfMap.get(termKey) ?? 0;
-        for (const { docIdx, tf } of postings) {
+        const [documents, frequencies] = postings;
+        const df = documents.length;
+        const idf = Math.log(1 + (docCount - df + 0.5) / (df + 0.5));
+        const isCore = !meta.isBigram && coreTerms.has(meta.term);
+        for (const [position, docIdx] of documents.entries()) {
           if (inRange && !inRange[docIdx]) {
             continue;
           }
+          const tf = frequencies[position] ?? 0;
           const dl = docLengths[docIdx] ?? 0;
           const norm = 1 - b + b * (dl / avgDocLength);
           const denom = tf + k1 * norm;
@@ -896,6 +909,7 @@ export function createL0ContextualBm25Index(
             continue;
           }
           scores.set(docIdx, (scores.get(docIdx) ?? 0) + termScore);
+          if (isCore) coreCounts.set(docIdx, (coreCounts.get(docIdx) ?? 0) + 1);
           let matched = matchedMap.get(docIdx);
           if (!matched) {
             matched = new Set<string>();
@@ -937,15 +951,7 @@ export function createL0ContextualBm25Index(
           if (!chunk) {
             return [];
           }
-          const wordSet = chunkWordSets[docIdx];
-          let matchedCore = 0;
-          if (primaryCoreTerms.length > 0 && wordSet) {
-            for (const coreTerm of primaryCoreTerms) {
-              if (wordSet.has(coreTerm)) {
-                matchedCore += 1;
-              }
-            }
-          }
+          const matchedCore = coreCounts.get(docIdx) ?? 0;
           const coreTermCoverage = primaryCoreTerms.length > 0 ? matchedCore / primaryCoreTerms.length : 0;
           return [{
             chunk,
@@ -1107,7 +1113,8 @@ export function getOrCreateL0FallbackChapters(
   subtitleKey: string,
   lines: readonly L0SubtitleLine[],
   fingerprint: string,
-  build: () => L1ChapterNode[]
+  build: () => L1ChapterNode[],
+  store?: SubtitleIndexStore
 ): L1ChapterNode[] {
   const cache = getContextualBm25Cache();
   for (const [key, entry] of cache) {
@@ -1117,17 +1124,21 @@ export function getOrCreateL0FallbackChapters(
       return entry.fallback.chapters;
     }
   }
-  const chapters = build();
+  const key = store ? JSON.stringify([fingerprint, lines.map(line => [line.from, line.to, line.content])]) : "";
+  const raw = store?.read(key);
+  const chapters: L1ChapterNode[] = raw == null ? build() : JSON.parse(raw);
+  if (store && raw === null) store.write(key, JSON.stringify(chapters));
   const entry = getOrCreateL0Entry({ subtitleKey, lines, chapters });
   entry.fallback = { fingerprint, chapters };
   return chapters;
 }
 
 export function getOrCreateL0ContextualBm25Index(
-  input: GetOrCreateL0ContextualBm25IndexInput
+  input: GetOrCreateL0ContextualBm25IndexInput,
+  store?: SubtitleIndexStore
 ): L0ContextualBm25Index {
   const entry = getOrCreateL0Entry(input);
-  entry.index ??= createL0ContextualBm25Index(entry.lines, input);
+  entry.index ??= createL0ContextualBm25Index(entry.lines, input, store);
   return entry.index;
 }
 

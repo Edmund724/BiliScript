@@ -1014,6 +1014,75 @@ describe("意图感知分流、纯本地伪目录、单次归一化、指代扩�
     expect(buildLocalFallbackDirectory(input)?.chapters).not.toBe(first?.chapters);
   });
 
+  function memoryIndexStore() {
+    const data = new Map<string, string>();
+    return {
+      hits: 0,
+      read(key: string) {
+        const value = data.get(key);
+        if (value !== undefined) this.hits += 1;
+        return value ?? null;
+      },
+      write(key: string, value: string) {
+        data.set(key, value);
+      }
+    };
+  }
+
+  it("任务重置后复用目录和索引，追问的召回窗口与独立检索一致", async () => {
+    const context = { subtitleBody: buildLongVideoFixture().rawBody, timestampsReliable: true };
+    const indexStore = memoryIndexStore();
+    const userPrompt = "WebAssembly SIMD 有什么性能影响？";
+    await resolveLongVideoHybridContext({ context, userPrompt: "Softmax 的数值稳定性", indexStore });
+    clearL0Bm25Cache();
+    const next = await resolveLongVideoHybridContext({ context, userPrompt, indexStore });
+    expect(indexStore.hits).toBe(2);
+    expect(next.hybridRetrievalMarkdown).toContain("WebAssembly SIMD");
+    clearL0Bm25Cache();
+    expect(next).toEqual(await resolveLongVideoHybridContext({ context, userPrompt }));
+  });
+
+  it("同一字幕轨替换正文后，旧关键词和词频均失效", async () => {
+    const indexStore = memoryIndexStore();
+    const context = {
+      bvid: "BV1index", cid: "1", signature: "same", timestampsReliable: true,
+      subtitleBody: [{ from: 0, to: 10, content: "alpha" }]
+    };
+    await resolveLongVideoHybridContext({ context, userPrompt: "alpha", indexStore });
+    clearL0Bm25Cache();
+    const result = await resolveLongVideoHybridContext({
+      context: { ...context, subtitleBody: [{ from: 0, to: 10, content: "omega" }] },
+      userPrompt: "omega", indexStore
+    });
+    expect(indexStore.hits).toBe(0);
+    expect(result.staticDirectoryMarkdown).toContain("omega");
+    expect(result.hybridRetrievalMarkdown).toContain("omega");
+  });
+
+  it("复用相同正文的词频时按本次时间范围、权重和扩展词打分", () => {
+    const store = memoryIndexStore();
+    const content = "alpha gamma gamma";
+    const before = normalizeL0SubtitleLines([{ from: 1, to: 3, content }]);
+    const shifted = normalizeL0SubtitleLines([{ from: 101, to: 103, content }]);
+    const query = { query: "alpha beta", expansionTerms: ["gamma"], timeRanges: [{ from: 100, to: 105 }] };
+    l0Bm25.createL0ContextualBm25Index(before, {}, store);
+    const actual = l0Bm25.createL0ContextualBm25Index(shifted, { k1: 2 }, store).search(query);
+    expect(store.hits).toBe(1);
+    expect(actual.hits[0]).toMatchObject({ coreTermCoverage: 0.5, chunk: { fromSeconds: 101 } });
+    expect(actual).toEqual(l0Bm25.createL0ContextualBm25Index(shifted, { k1: 2 }).search(query));
+  });
+
+  it("批量分词保留相邻字幕的词界、分批前后的词频和并列顺序", () => {
+    const lines = normalizeL0SubtitleLines([
+      { from: 0, to: 1, content: "alpha" },
+      { from: 1, to: 2, content: "beta" },
+      { from: 2, to: 3, content: "gamma ".repeat(1363) },
+      { from: 3, to: 4, content: "delta delta alpha" }
+    ]);
+    const result = buildLocalFallbackDirectory({ lines });
+    expect(result?.chapters[0]?.keyEntities).toEqual(["gamma", "alpha", "delta", "beta"]);
+  });
+
   it("字幕不变时，热评时间轴变化仍刷新静态目录", async () => {
     const context = {
       subtitleBody: [
