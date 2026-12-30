@@ -13,6 +13,11 @@ import { enhanceMarkdownTables, TABLE_SHELL_CLASS } from "./markdown-table.js";
 import { hydrateMermaid } from "./lazy-mermaid.js";
 import { hydrateMath } from "./lazy-math.js";
 import { hydrateNativeWidgets } from "./lazy-native-widget.js";
+import {
+  hydrateStreamingNativeWidgets,
+  registerNativeWidgetStreamPair,
+  reuseStreamingNativeWidgets
+} from "./native-widget-render.js";
 import { hydrateSvg } from "./lazy-svg.js";
 import { widgetHost } from "./widget-player.js";
 import { nativeWidgetKindForFence, type NativeWidgetKind } from "@biliscript/core/ai/native-widget-schema";
@@ -28,6 +33,7 @@ import {
   NATIVE_WIDGET_KIND_ATTR,
   NATIVE_WIDGET_SOURCE_CLASS,
   NATIVE_WIDGET_SOURCE_SELECTOR,
+  NATIVE_WIDGET_STREAM_SRC_ATTR,
   SVG_BLOCK_ATTR,
   SVG_BLOCK_SELECTOR,
   SVG_SOURCE_CLASS,
@@ -144,7 +150,7 @@ function extractCodeFences(
         index += 1;
         continue;
       }
-      const body = allowUnclosed && opening.nativeKind ? "" : lines.slice(index + 1).join("\n");
+      const body = lines.slice(index + 1).join("\n");
       codeBlocks.push({
         lang: opening.info,
         nativeKind: opening.nativeKind,
@@ -384,8 +390,9 @@ export function renderMarkdownStripped(text: string, options: MarkdownRenderOpti
       if (nativeKind) {
         if (fence.unclosed) {
           const ariaLabel = NATIVE_WIDGET_STREAMING_LABELS[nativeKind];
+          const streamSrcAttr = fence.code ? ` ${NATIVE_WIDGET_STREAM_SRC_ATTR}="${fence.code}"` : "";
           out.push(
-            `<div class="biliscript-md-native biliscript-md-native-${nativeKind} biliscript-md-graphic-card" ${NATIVE_WIDGET_BLOCK_ATTR}="streaming" ${NATIVE_WIDGET_KIND_ATTR}="${nativeKind}" data-streaming-open="true" role="status" aria-live="polite" aria-label="${ariaLabel}">` +
+            `<div class="biliscript-md-native biliscript-md-native-${nativeKind} biliscript-md-graphic-card" ${NATIVE_WIDGET_BLOCK_ATTR}="streaming" ${NATIVE_WIDGET_KIND_ATTR}="${nativeKind}"${streamSrcAttr} data-streaming-open="true" role="status" aria-live="polite" aria-label="${ariaLabel}">` +
               `<div class="biliscript-md-graphic-skeleton">` +
               `<div class="biliscript-md-graphic-skeleton-bar"></div>` +
               `<div class="biliscript-md-graphic-skeleton-canvas"></div>` +
@@ -1138,6 +1145,7 @@ export function createMarkdownStreamSession(
   options: MarkdownStreamSessionOptions = {}
 ): MarkdownStreamSession {
   const render = options.renderMarkdown || renderMarkdownStripped;
+  registerNativeWidgetStreamPair(stableEl, tailEl);
   let stripCursor = createThinkStripCursor();
   let tailCursor = createMarkdownTailCursor();
   const commitCursor = createMarkdownCommitCursor();
@@ -1187,30 +1195,47 @@ export function createMarkdownStreamSession(
       hrAdjacentBefore: lastStableNonBlankLine
     });
     if (cursor && cursor.parentNode === tailEl) {
-      while (tailEl.firstChild && tailEl.firstChild !== cursor) {
-        tailEl.removeChild(tailEl.firstChild);
-      }
-      while (cursor.nextSibling) {
-        tailEl.removeChild(cursor.nextSibling);
-      }
       if (html) {
         const doc = tailEl.ownerDocument || (typeof document !== "undefined" ? document : null);
         if (doc) {
           const temp = doc.createElement("div");
           temp.innerHTML = html;
+          reuseStreamingNativeWidgets(tailEl, temp);
+          while (tailEl.firstChild && tailEl.firstChild !== cursor) {
+            tailEl.removeChild(tailEl.firstChild);
+          }
+          while (cursor.nextSibling) {
+            tailEl.removeChild(cursor.nextSibling);
+          }
           while (temp.firstChild) {
             tailEl.insertBefore(temp.firstChild, cursor);
           }
         }
+      } else {
+        while (tailEl.firstChild && tailEl.firstChild !== cursor) {
+          tailEl.removeChild(tailEl.firstChild);
+        }
+        while (cursor.nextSibling) {
+          tailEl.removeChild(cursor.nextSibling);
+        }
       }
     } else {
-      tailEl.innerHTML = html;
+      const doc = tailEl.ownerDocument || (typeof document !== "undefined" ? document : null);
+      if (html && doc) {
+        const temp = doc.createElement("div");
+        temp.innerHTML = html;
+        reuseStreamingNativeWidgets(tailEl, temp);
+        tailEl.replaceChildren(...Array.from(temp.childNodes));
+      } else {
+        tailEl.innerHTML = html;
+      }
       if (cursor) {
         tailEl.appendChild(cursor);
       }
     }
     enhanceMarkdownCodeBlocks(tailEl);
     enhanceMarkdownTables(tailEl);
+    hydrateStreamingNativeWidgets(tailEl);
   }
 
   function flush(

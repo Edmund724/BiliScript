@@ -64,6 +64,7 @@ export interface VideoPlayerController {
 export interface WidgetHost {
   hydrateWidget?(root: ParentNode): void;
   canSeekDiagram?(seconds: number): boolean;
+  getDiagramSeekLimit?(): number | null;
   getController?(): VideoPlayerController | null;
   seek?(seconds: number): boolean | Promise<boolean>;
 }

@@ -79,6 +79,10 @@ export interface NativeWidgetFallbackResult {
   rawText: string;
 }
 
+export interface NativeWidgetParseOptions {
+  streaming?: boolean;
+}
+
 export type NativeWidgetParseResult =
   | ({ ok: true } & NativeWidgetParsedData)
   | NativeWidgetFallbackResult;
@@ -194,7 +198,8 @@ function extractBalancedSlice(cleaned: string): string[] {
 
 function parseTolerantNativeJson(
   kind: NativeWidgetKind,
-  raw: string
+  raw: string,
+  dropIncompleteItem = kind === "quiz"
 ): { ok: true; value: unknown; repaired: boolean } | { ok: false } {
   let cleaned = String(raw ?? "").replace(/^\uFEFF/, "").trim();
   if (!cleaned) {
@@ -219,7 +224,7 @@ function parseTolerantNativeJson(
       } catch {
       }
       const trimmedTail = stripTrailingIncompleteFragment(noTrailingComma);
-      const repaired = repairTruncatedJson(trimmedTail, { dropIncompleteItem: kind === "quiz" })
+      const repaired = repairTruncatedJson(trimmedTail, { dropIncompleteItem })
         .replace(/,(\s*[}\]])/g, "$1");
       try {
         return { ok: true, value: JSON.parse(repaired), repaired: true };
@@ -591,21 +596,35 @@ function extractReadableFallbackLines(raw: string, parsedValue?: unknown): strin
   return lines;
 }
 
-export function parseNativeWidgetBlock(kind: NativeWidgetKind, rawText: string): NativeWidgetParseResult {
+export function parseNativeWidgetBlock(
+  kind: NativeWidgetKind,
+  rawText: string,
+  options?: NativeWidgetParseOptions
+): NativeWidgetParseResult {
+  const streaming = options?.streaming === true;
   if (kind === "chart" || kind === "flow") {
     let value: unknown;
+    let repaired = false;
     if (rawText.length <= 64 * 1024) {
-      try {
-        value = JSON.parse(rawText);
-      } catch {
+      if (streaming) {
+        const parsed = parseTolerantNativeJson(kind, rawText, true);
+        if (parsed.ok) {
+          value = parsed.value;
+          repaired = parsed.repaired;
+        }
+      } else {
+        try {
+          value = JSON.parse(rawText);
+        } catch {
+        }
       }
     }
     if (kind === "chart") {
       const data = normalizeChartData(value);
-      if (data) return { ok: true, kind, data, repaired: false };
+      if (data) return { ok: true, kind, data, repaired };
     } else {
       const data = normalizeFlowData(value);
-      if (data) return { ok: true, kind, data, repaired: false };
+      if (data) return { ok: true, kind, data, repaired };
     }
     const lines: string[] = [];
     if (isPlainRecord(value)) {
@@ -622,7 +641,7 @@ export function parseNativeWidgetBlock(kind: NativeWidgetKind, rawText: string):
     lines.push(kind === "chart" ? "图表数据不完整，请让助手用表格重列数据。" : "图解数据不完整，请让助手按步骤重述。");
     return { ok: false, kind, lines, rawText };
   }
-  const parsed = parseTolerantNativeJson(kind, rawText);
+  const parsed = parseTolerantNativeJson(kind, rawText, kind === "quiz" || streaming);
   if (parsed.ok) {
     if (kind === "clips") {
       const data = normalizeClipsData(parsed.value);

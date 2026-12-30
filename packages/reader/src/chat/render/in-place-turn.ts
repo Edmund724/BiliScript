@@ -1,5 +1,8 @@
 import { isHtmlElement } from "../../shared/cross-doc.js";
-import { reuseNativeWidgets } from "../../ui/native-widget-render.js";
+import {
+  clearNativeWidgetInteractionState,
+  reuseNativeWidgets
+} from "../../ui/native-widget-render.js";
 import type { TokenStreamController } from "./token-stream.js";
 import { syncScrollTopRecedeState } from "../../ui/spring-motion.js";
 import type {
@@ -59,6 +62,7 @@ export function createInPlaceTurnController(deps: InPlaceTurnControllerDeps): In
     const originalStreaming = node.classList.contains("chat-msg-streaming");
     const originalChildren = Array.from(node.childNodes);
     let restoreWidgets: (() => void) | undefined;
+    let restoreWidgetState: (() => void) | undefined;
     const following = createFollowingVisibilityScope(node);
 
     deps.tokenStream.cancelFlush();
@@ -66,6 +70,7 @@ export function createInPlaceTurnController(deps: InPlaceTurnControllerDeps): In
     deps.tokenStream.resetState(node);
 
     if (options.mode === "replace") {
+      restoreWidgetState = clearNativeWidgetInteractionState(node);
       originalChildren.forEach((child) => {
         if (child.parentNode === node) {
           node.removeChild(child);
@@ -113,6 +118,7 @@ export function createInPlaceTurnController(deps: InPlaceTurnControllerDeps): In
       settled = true;
       baseTurn.discard();
       restoreWidgets?.();
+      restoreWidgetState?.();
       restoreThoughtChain();
       node.innerHTML = "";
       originalChildren.forEach((child) => node.appendChild(child));

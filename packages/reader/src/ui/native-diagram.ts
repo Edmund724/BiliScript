@@ -3,14 +3,19 @@ import { formatPlayerClock } from "@biliscript/core/shared/video-player-control"
 import { setInnerHtmlPreservingOpenerRealm } from "../shared/cross-doc.js";
 import { expandGraphic } from "./graphic-card-shell.js";
 import { renderUiIcon } from "./icon-registry.js";
-import { renderNativeChart } from "./native-chart.js";
+import { renderNativeChart, type NativeChartViewState } from "./native-chart.js";
 import { widgetHost } from "./widget-player.js";
+
+export interface NativeDiagramViewState extends NativeChartViewState {
+  currentStep?: number;
+}
 
 function renderFlow(
   content: HTMLElement,
   data: NativeFlowData,
   readout: HTMLElement,
-  select: (label: string, timestamp?: number) => void
+  select: (label: string, timestamp?: number) => void,
+  viewState?: NativeDiagramViewState
 ): void {
   const doc = content.ownerDocument;
   const diagram = doc.createElement("div");
@@ -36,12 +41,13 @@ function renderFlow(
   const slider = doc.createElement("input");
   const previous = doc.createElement("button");
   const next = doc.createElement("button");
-  let current = 0;
+  let current = Math.max(0, Math.min(data.steps.length - 1, viewState?.currentStep ?? 0));
 
   function show(index: number): void {
     const step = data.steps[index];
     if (!step) return;
     current = index;
+    if (viewState) viewState.currentStep = index;
     select(step.label, step.timestamp);
     detail.textContent = step.detail;
     position.textContent = `${index + 1} / ${data.steps.length}`;
@@ -77,7 +83,7 @@ function renderFlow(
     slider.type = "range";
     slider.min = "0";
     slider.max = String(data.steps.length - 1);
-    slider.value = "0";
+    slider.value = String(current);
     slider.addEventListener("input", () => show(slider.valueAsNumber));
     controls.append(label);
   } else {
@@ -93,13 +99,14 @@ function renderFlow(
 
   readout.append(detail);
   content.append(diagram, readout, controls);
-  show(0);
+  show(current);
 }
 
 export function renderNativeDiagram(
   block: Element,
   data: NativeChartData | NativeFlowData,
-  seek: (seconds: number) => Promise<string | null>
+  seek: (seconds: number) => Promise<string | null>,
+  viewState?: NativeDiagramViewState
 ): void {
   const doc = block.ownerDocument;
   const stage = doc.createElement("div");
@@ -162,13 +169,14 @@ export function renderNativeDiagram(
   row.append(label, jump);
   readout.append(row);
   if ("series" in data) {
-    renderNativeChart(content, data, readout, select);
+    renderNativeChart(content, data, readout, select, viewState);
   } else {
     readout.setAttribute("aria-live", "polite");
-    renderFlow(content, data, readout, select);
+    renderFlow(content, data, readout, select, viewState);
   }
   content.append(error);
   expand.addEventListener("click", () => expandGraphic(content, data.title, expand, "biliscript-nw-dialog"));
   stage.append(header, content);
+  block.querySelector(".biliscript-nw-stage")?.remove();
   block.appendChild(stage);
 }

@@ -18,6 +18,7 @@ export const WIDGET_SOURCE_SELECTOR = `.${WIDGET_SOURCE_CLASS}`;
 
 export const NATIVE_WIDGET_BLOCK_ATTR = "data-biliscript-native-widget";
 export const NATIVE_WIDGET_KIND_ATTR = "data-biliscript-native-kind";
+export const NATIVE_WIDGET_STREAM_SRC_ATTR = "data-biliscript-native-stream-src";
 export const NATIVE_WIDGET_BLOCK_SELECTOR = `[${NATIVE_WIDGET_BLOCK_ATTR}]`;
 export const NATIVE_WIDGET_SOURCE_CLASS = "biliscript-md-native-src";
 export const NATIVE_WIDGET_SOURCE_SELECTOR = `.${NATIVE_WIDGET_SOURCE_CLASS}`;

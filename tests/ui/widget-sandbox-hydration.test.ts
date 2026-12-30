@@ -599,8 +599,17 @@ describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放�
     const encoder = new TextEncoder();
     expect(WIDGET_SANDBOX_CSS.startsWith(tokens)).toBe(true);
     expect(encoder.encode(tokens).byteLength).toBeLessThanOrEqual(3072);
-    expect(encoder.encode(WIDGET_SANDBOX_CSS.slice(tokens.length)).byteLength).toBeLessThanOrEqual(2688);
-    expect(encoder.encode(WIDGET_SANDBOX_CSS).byteLength).toBeLessThanOrEqual(5632);
+    expect(encoder.encode(WIDGET_SANDBOX_CSS.slice(tokens.length)).byteLength).toBeLessThanOrEqual(4224);
+    expect(encoder.encode(WIDGET_SANDBOX_CSS).byteLength).toBeLessThanOrEqual(7168);
+    expect(WIDGET_SANDBOX_CSS).toContain(".table-wrap");
+    expect(WIDGET_SANDBOX_CSS).toContain(".badge-primary");
+    expect(WIDGET_SANDBOX_CSS).toContain(".meter>span");
+    expect(WIDGET_SANDBOX_CSS).toContain(".tabs");
+    expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain("100vh");
+    expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain(".table-wrap");
+    expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain(".badge");
+    expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain(".meter");
+    expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain(".tabs");
 
     const { rootEl, posted } = createSandboxBootstrapSession(
       '<script type="application/json" id="payload">{"answer":42}</script>' +
@@ -688,6 +697,7 @@ describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放�
     const sys1 = String(turn1[0]?.content ?? "");
     const sys2 = String(turn2[0]?.content ?? "");
     expect(sys1).toContain(INTERACTIVE_WIDGET_GUIDANCE_PROMPT);
+    expect(sys1).toContain("先给 1–2 句结论或已确定要点，再输出代码块");
     expect(sys1).toContain("widget");
     expect(sys1).toContain("--chart-1");
     expect(sys1).toContain("themechange");

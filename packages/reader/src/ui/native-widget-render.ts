@@ -1,5 +1,5 @@
 import { state } from "../state/page-state.js";
-import { renderNativeDiagram } from "./native-diagram.js";
+import { renderNativeDiagram, type NativeDiagramViewState } from "./native-diagram.js";
 import {
   widgetHost,
   type VideoPlayerController,
@@ -24,7 +24,8 @@ import {
   NATIVE_WIDGET_BLOCK_ATTR,
   NATIVE_WIDGET_BLOCK_SELECTOR,
   NATIVE_WIDGET_KIND_ATTR,
-  NATIVE_WIDGET_SOURCE_SELECTOR
+  NATIVE_WIDGET_SOURCE_SELECTOR,
+  NATIVE_WIDGET_STREAM_SRC_ATTR
 } from "./markdown-block-constants.js";
 import {
   buildAnkiExport,
@@ -58,6 +59,124 @@ interface ActiveWidgetEntry {
 
 const activeEntries = new Set<ActiveWidgetEntry>();
 const blockDisposers = new WeakMap<Element, () => void>();
+const streamSignatures = new WeakMap<Element, string>();
+
+interface QuizItemInteractionState {
+  stem: string;
+  selected: number[];
+  submitted: boolean;
+  revealedOnly: boolean;
+  isCorrect: boolean;
+}
+
+type WidgetInteractionState =
+  | { kind: "quiz"; items: Record<string, QuizItemInteractionState> }
+  | { kind: "cards"; currentIndex: number; flippedByKey: Record<string, boolean> }
+  | { kind: "clips"; widgetId: string }
+  | ({ kind: "chart" } & NativeDiagramViewState)
+  | ({ kind: "flow" } & NativeDiagramViewState);
+
+const streamScopeTokens = new WeakMap<Element, object>();
+const streamPairRoots = new WeakMap<object, { stableEl: Element; tailEl: Element }>();
+const scopeInteractionStates = new WeakMap<object, Map<string, WidgetInteractionState>>();
+
+export function registerNativeWidgetStreamPair(stableEl: Element, tailEl: Element): void {
+  const token = streamScopeTokens.get(stableEl) ?? streamScopeTokens.get(tailEl) ?? {};
+  streamScopeTokens.set(stableEl, token);
+  streamScopeTokens.set(tailEl, token);
+  streamPairRoots.set(token, { stableEl, tailEl });
+}
+
+function resolveScopeForBlock(block: Element): { token: object; roots: Element[] } | null {
+  const msg = block.closest(".chat-msg-assistant");
+  if (msg) {
+    return { token: msg, roots: [msg] };
+  }
+  let cursor: Element | null = block;
+  while (cursor) {
+    const token = streamScopeTokens.get(cursor);
+    if (token) {
+      const pair = streamPairRoots.get(token);
+      return { token, roots: pair ? [pair.stableEl, pair.tailEl] : [cursor] };
+    }
+    cursor = cursor.parentElement;
+  }
+  return null;
+}
+
+function resolveInteractionStateKey(block: Element, kind: NativeWidgetKind): { token: object; key: string } {
+  const scope = resolveScopeForBlock(block);
+  if (!scope) {
+    return { token: block, key: `${kind}:0` };
+  }
+  let index = 0;
+  let matched = false;
+  for (const root of scope.roots) {
+    const blocks = root.querySelectorAll(NATIVE_WIDGET_BLOCK_SELECTOR);
+    for (const candidate of blocks) {
+      if (candidate === block) {
+        matched = true;
+        break;
+      }
+      if (readKind(candidate) === kind) {
+        index += 1;
+      }
+    }
+    if (matched) break;
+  }
+  return { token: scope.token, key: `${kind}:${index}` };
+}
+
+function readInteractionState(block: Element, kind: NativeWidgetKind): WidgetInteractionState | undefined {
+  const { token, key } = resolveInteractionStateKey(block, kind);
+  const existing = scopeInteractionStates.get(token)?.get(key);
+  return existing && existing.kind === kind ? existing : undefined;
+}
+
+function saveInteractionState(block: Element, state: WidgetInteractionState): void {
+  const { token, key } = resolveInteractionStateKey(block, state.kind);
+  let table = scopeInteractionStates.get(token);
+  if (!table) {
+    table = new Map();
+    scopeInteractionStates.set(token, table);
+  }
+  table.set(key, state);
+}
+
+export function clearNativeWidgetInteractionState(scope: Element): () => void {
+  const snapshot = scopeInteractionStates.get(scope);
+  scopeInteractionStates.delete(scope);
+  return () => {
+    if (snapshot) {
+      scopeInteractionStates.set(scope, snapshot);
+    } else {
+      scopeInteractionStates.delete(scope);
+    }
+  };
+}
+
+function getOutOfRangeLimit(seconds: number): number | null {
+  const limit = widgetHost?.getDiagramSeekLimit?.();
+  return typeof limit === "number" && Number.isFinite(limit) && limit > 0 && seconds > limit
+    ? limit
+    : null;
+}
+
+function applyTimestampRangeGuard(btn: HTMLButtonElement, seconds: number): boolean {
+  const limit = getOutOfRangeLimit(seconds);
+  if (limit === null) {
+    btn.disabled = false;
+    btn.classList.remove("is-out-of-range");
+    btn.removeAttribute("title");
+    return false;
+  }
+  const limitClock = formatPlayerClock(limit);
+  btn.disabled = true;
+  btn.classList.add("is-out-of-range");
+  btn.title = `超出当前视频时长（${limitClock}）`;
+  btn.setAttribute("aria-label", `${formatPlayerClock(seconds)}（超出当前视频时长 ${limitClock}）`);
+  return true;
+}
 
 function disposeWidgetBlock(block: Element): void {
   blockDisposers.get(block)?.();
@@ -163,7 +282,12 @@ function triggerCrossDocTsvDownload(triggerEl: Element, tsvContent: string, file
 
 function renderClipsWidget(block: Element, data: NativeClipsData): void {
   const doc = resolveNodeDocument(block);
-  const widgetId = `nw-clips-${++nextWidgetInstanceId}`;
+  const existing = readInteractionState(block, "clips");
+  const saved = existing?.kind === "clips"
+    ? existing
+    : { kind: "clips" as const, widgetId: `nw-clips-${++nextWidgetInstanceId}` };
+  saveInteractionState(block, saved);
+  const widgetId = saved.widgetId;
   const stage = doc.createElement("section");
   stage.className = "biliscript-nw-stage biliscript-nw-clips";
   stage.setAttribute("aria-label", data.title || "精华看点连播单");
@@ -395,6 +519,11 @@ function renderClipsWidget(block: Element, data: NativeClipsData): void {
     const rangeBadge = doc.createElement("span");
     rangeBadge.className = "biliscript-nw-time-pill";
     rangeBadge.textContent = formatPlayerRangeLabel(clip.from, clip.to);
+    const fromLimit = getOutOfRangeLimit(clip.from);
+    const toLimit = fromLimit === null ? getOutOfRangeLimit(clip.to) : fromLimit;
+    if (toLimit !== null) {
+      rangeBadge.title = `超出当前视频时长（${formatPlayerClock(toLimit)}）`;
+    }
 
     headRow.append(indexBadge, clipTitle, rangeBadge);
     playBtn.appendChild(headRow);
@@ -406,7 +535,14 @@ function renderClipsWidget(block: Element, data: NativeClipsData): void {
       playBtn.appendChild(summaryEl);
     }
 
+    if (fromLimit !== null) {
+      playBtn.disabled = true;
+      playBtn.classList.add("is-out-of-range");
+      playBtn.title = `超出当前视频时长（${formatPlayerClock(fromLimit)}）`;
+    }
+
     playBtn.addEventListener("click", async () => {
+      if (getOutOfRangeLimit(clip.from) !== null) return;
       setAlertText(alertEl, "");
       const controller = ensureSubscription();
       if (controller && ownedSequenceActive) {
@@ -431,8 +567,14 @@ function renderClipsWidget(block: Element, data: NativeClipsData): void {
     const loopLabel = doc.createElement("span");
     loopLabel.textContent = "循环";
     loopBtn.append(loopLabel);
+    if (toLimit !== null) {
+      loopBtn.disabled = true;
+      loopBtn.classList.add("is-out-of-range");
+      loopBtn.title = `超出当前视频时长（${formatPlayerClock(toLimit)}）`;
+    }
 
     loopBtn.addEventListener("click", async () => {
+      if (getOutOfRangeLimit(clip.to) !== null) return;
       setAlertText(alertEl, "");
       const controller = ensureSubscription();
       if (!controller) {
@@ -474,6 +616,11 @@ function renderClipsWidget(block: Element, data: NativeClipsData): void {
 
 function renderQuizWidget(block: Element, data: NativeQuizData): void {
   const doc = resolveNodeDocument(block);
+  const existing = readInteractionState(block, "quiz");
+  const saved: Extract<WidgetInteractionState, { kind: "quiz" }> = existing?.kind === "quiz"
+    ? existing
+    : { kind: "quiz", items: {} };
+  saveInteractionState(block, saved);
   const stage = doc.createElement("section");
   stage.className = "biliscript-nw-stage biliscript-nw-quiz";
   stage.setAttribute("aria-label", data.title || "时间戳自测卡");
@@ -596,12 +743,23 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
     }
   };
 
+  const persistQuestionState = (q: NativeQuizQuestion, qState: QuestionUiState): void => {
+    saved.items[q.id] = {
+      stem: q.question,
+      selected: Array.from(qState.selected).filter((idx) => idx >= 0 && idx < q.options.length),
+      submitted: qState.submitted,
+      revealedOnly: qState.revealedOnly,
+      isCorrect: qState.isCorrect
+    };
+  };
+
   const evaluateQuestion = (q: NativeQuizQuestion, qState: QuestionUiState): void => {
     const chosen = Array.from(qState.selected).sort((a, b) => a - b);
     qState.submitted = true;
     qState.revealedOnly = false;
     qState.isCorrect =
       chosen.length === q.answer.length && chosen.every((val, i) => val === q.answer[i]);
+    persistQuestionState(q, qState);
     syncQuestionView(q, qState);
     updateScoreSummary();
   };
@@ -637,11 +795,13 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
     optGroup.setAttribute("aria-label", `第 ${qIndex + 1} 题选项`);
 
     const optionBtns: HTMLButtonElement[] = [];
+    const stored = saved.items[q.id];
+    const matched = stored && stored.stem === q.question ? stored : null;
     const qState: QuestionUiState = {
-      selected: new Set<number>(),
-      submitted: false,
-      revealedOnly: false,
-      isCorrect: false,
+      selected: new Set<number>(matched ? matched.selected.filter((idx) => idx >= 0 && idx < q.options.length) : []),
+      submitted: matched?.submitted ?? false,
+      revealedOnly: matched?.revealedOnly ?? false,
+      isCorrect: matched?.isCorrect ?? false,
       optionBtns,
       submitBtn: null,
       revealBtn: null,
@@ -685,6 +845,7 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
         } else {
           qState.selected.add(optIndex);
         }
+        persistQuestionState(q, qState);
         syncQuestionView(q, qState);
       });
 
@@ -718,6 +879,7 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
     revealBtn.textContent = "查看解析";
     revealBtn.addEventListener("click", () => {
       qState.revealedOnly = true;
+      persistQuestionState(q, qState);
       syncQuestionView(q, qState);
       updateScoreSummary();
     });
@@ -748,7 +910,11 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
       const tsLabel = doc.createElement("span");
       tsLabel.textContent = `回看 ${clock}`;
       jumpBtn.append(tsLabel);
+      const outOfRange = applyTimestampRangeGuard(jumpBtn, ts);
       jumpBtn.addEventListener("click", async () => {
+        if (outOfRange || getOutOfRangeLimit(ts) !== null) {
+          return;
+        }
         setAlertText(alertEl, "");
         const err = await seekAndPlayVideo(ts);
         if (err) {
@@ -770,10 +936,14 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
     item.appendChild(feedbackEl);
     listWrap.appendChild(item);
     states.push(qState);
+    if (qState.selected.size > 0 || qState.submitted || qState.revealedOnly) {
+      syncQuestionView(q, qState);
+    }
   });
 
   resetBtn.addEventListener("click", () => {
     setAlertText(alertEl, "");
+    saved.items = {};
     data.questions.forEach((q, idx) => {
       const qState = states[idx]!;
       qState.selected.clear();
@@ -895,12 +1065,24 @@ function renderCardsWidget(block: Element, data: NativeCardsData): void {
   footer.append(prevBtn, flipBtn, nextBtn);
   stage.appendChild(footer);
 
-  let currentIndex = 0;
-  let flipped = false;
+  const existing = readInteractionState(block, "cards");
+  const saved: Extract<WidgetInteractionState, { kind: "cards" }> = existing?.kind === "cards"
+    ? existing
+    : { kind: "cards", currentIndex: 0, flippedByKey: {} };
+  saveInteractionState(block, saved);
+  const cardStateKey = (card: NativeCardsData["cards"][number]): string => `${card.id}\u0000${card.front}`;
+  const isCardFlipped = (index: number): boolean => {
+    const item = data.cards[index];
+    return item ? Boolean(saved.flippedByKey[cardStateKey(item)]) : false;
+  };
+  let currentIndex = Math.max(0, Math.min(data.cards.length - 1, saved.currentIndex));
+  let flipped = isCardFlipped(currentIndex);
   let exportTimer = 0;
 
   const renderCurrentCard = (): void => {
-    const card = data.cards[currentIndex]!;
+    const card = data.cards[currentIndex];
+    if (!card) return;
+    saved.currentIndex = currentIndex;
     counterEl.textContent = `${currentIndex + 1} / ${data.cards.length}`;
     cardSurface.classList.toggle("is-flipped", flipped);
     cardSurface.setAttribute("aria-pressed", flipped ? "true" : "false");
@@ -918,8 +1100,12 @@ function renderCardsWidget(block: Element, data: NativeCardsData): void {
       tsBtn.setAttribute("data-timestamp-seconds", String(card.timestamp));
       tsBtn.setAttribute("aria-label", `跳转到视频 ${clock}`);
       tsText.textContent = clock;
+      applyTimestampRangeGuard(tsBtn, card.timestamp);
     } else {
       tsBtn.hidden = true;
+      tsBtn.disabled = false;
+      tsBtn.classList.remove("is-out-of-range");
+      tsBtn.removeAttribute("title");
       tsBtn.removeAttribute("data-timestamp-seconds");
       tsText.textContent = "";
     }
@@ -962,7 +1148,10 @@ function renderCardsWidget(block: Element, data: NativeCardsData): void {
   };
 
   const toggleFlip = (): void => {
+    const card = data.cards[currentIndex];
+    if (!card) return;
     flipped = !flipped;
+    saved.flippedByKey[cardStateKey(card)] = flipped;
     renderCurrentCard();
     animateCardSurface(
       [
@@ -979,7 +1168,7 @@ function renderCardsWidget(block: Element, data: NativeCardsData): void {
       return;
     }
     currentIndex = next;
-    flipped = false;
+    flipped = isCardFlipped(currentIndex);
     renderCurrentCard();
     animateCardSurface(
       [
@@ -993,7 +1182,7 @@ function renderCardsWidget(block: Element, data: NativeCardsData): void {
   tsBtn.addEventListener("click", async (event) => {
     event.stopPropagation();
     const card = data.cards[currentIndex];
-    if (card?.timestamp === undefined) {
+    if (card?.timestamp === undefined || getOutOfRangeLimit(card.timestamp) !== null) {
       return;
     }
     setAlertText(alertEl, "");
@@ -1134,6 +1323,80 @@ export function reuseNativeWidgets(previous: ParentNode, next: ParentNode): (() 
   return () => moved.forEach(({ source, anchor }) => anchor.replaceWith(source));
 }
 
+function renderParsedNativeWidget(
+  block: Element,
+  parsed: Extract<ReturnType<typeof parseNativeWidgetBlock>, { ok: true }>
+): void {
+  if (parsed.kind === "clips") {
+    renderClipsWidget(block, parsed.data);
+  } else if (parsed.kind === "quiz") {
+    renderQuizWidget(block, parsed.data);
+  } else if (parsed.kind === "cards") {
+    renderCardsWidget(block, parsed.data);
+  } else {
+    const existing = readInteractionState(block, parsed.kind);
+    const viewState = existing?.kind === parsed.kind
+      ? existing
+      : { kind: parsed.kind, hiddenSeries: new Set<string>() };
+    saveInteractionState(block, viewState);
+    renderNativeDiagram(block, parsed.data, seekAndPlayVideo, viewState);
+  }
+}
+
+export function hydrateStreamingNativeWidgets(tailEl: ParentNode): void {
+  cleanupDisconnectedNativeWidgets();
+  const blocks: Element[] = [];
+  if (isElementNode(tailEl) && tailEl.matches(NATIVE_WIDGET_BLOCK_SELECTOR)) {
+    blocks.push(tailEl);
+  }
+  blocks.push(...Array.from(tailEl.querySelectorAll(NATIVE_WIDGET_BLOCK_SELECTOR)));
+  for (const block of blocks) {
+    if (block.getAttribute(NATIVE_WIDGET_BLOCK_ATTR) !== "streaming") continue;
+    const kind = readKind(block);
+    if (!kind) continue;
+    const rawSource = block.getAttribute(NATIVE_WIDGET_STREAM_SRC_ATTR) ?? "";
+    if (!rawSource.trim()) continue;
+    const parsed = parseNativeWidgetBlock(kind, rawSource, { streaming: true });
+    if (!parsed.ok) continue;
+    const signature = `${kind}:${JSON.stringify(parsed.data)}`;
+    if (streamSignatures.get(block) === signature && block.querySelector(".biliscript-nw-stage")) {
+      continue;
+    }
+    try {
+      renderParsedNativeWidget(block, parsed);
+      block.setAttribute("data-biliscript-native-rendered", "true");
+      streamSignatures.set(block, signature);
+    } catch {
+      block.removeAttribute("data-biliscript-native-rendered");
+      streamSignatures.delete(block);
+    }
+  }
+}
+
+export function reuseStreamingNativeWidgets(previousRoot: ParentNode, nextRoot: ParentNode): void {
+  const originals = Array.from(previousRoot.querySelectorAll(NATIVE_WIDGET_BLOCK_SELECTOR)).filter(
+    (el) => el.getAttribute(NATIVE_WIDGET_BLOCK_ATTR) === "streaming" && el.getAttribute("data-biliscript-native-rendered") === "true"
+  );
+  if (!originals.length) return;
+  const targets = Array.from(nextRoot.querySelectorAll(NATIVE_WIDGET_BLOCK_SELECTOR)).filter(
+    (el) => el.getAttribute(NATIVE_WIDGET_BLOCK_ATTR) === "streaming"
+  );
+  targets.forEach((target, index) => {
+    const source = originals[index];
+    if (!source) return;
+    const kind = readKind(target);
+    if (!kind || readKind(source) !== kind) return;
+    const rawSource = target.getAttribute(NATIVE_WIDGET_STREAM_SRC_ATTR) ?? "";
+    if (!rawSource.trim()) return;
+    const parsed = parseNativeWidgetBlock(kind, rawSource, { streaming: true });
+    if (!parsed.ok) return;
+    const signature = `${kind}:${JSON.stringify(parsed.data)}`;
+    if (streamSignatures.get(source) !== signature) return;
+    source.setAttribute(NATIVE_WIDGET_STREAM_SRC_ATTR, rawSource);
+    target.replaceWith(source);
+  });
+}
+
 function hydrateSingleBlock(block: Element): void {
   const status = block.getAttribute(NATIVE_WIDGET_BLOCK_ATTR);
   if (status !== "pending") {
@@ -1150,15 +1413,7 @@ function hydrateSingleBlock(block: Element): void {
     return;
   }
   try {
-    if (parsed.kind === "clips") {
-      renderClipsWidget(block, parsed.data);
-    } else if (parsed.kind === "quiz") {
-      renderQuizWidget(block, parsed.data);
-    } else if (parsed.kind === "cards") {
-      renderCardsWidget(block, parsed.data);
-    } else {
-      renderNativeDiagram(block, parsed.data, seekAndPlayVideo);
-    }
+    renderParsedNativeWidget(block, parsed);
     block.setAttribute(NATIVE_WIDGET_BLOCK_ATTR, "done");
   } catch {
     renderFallbackWidget(block, []);

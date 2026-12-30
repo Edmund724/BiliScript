@@ -2508,7 +2508,8 @@
   }
 
   .biliscript-md-native[data-biliscript-native-widget="done"] .biliscript-md-native-src,
-  .biliscript-md-native[data-biliscript-native-widget="fallback"] .biliscript-md-native-src {
+  .biliscript-md-native[data-biliscript-native-widget="fallback"] .biliscript-md-native-src,
+  .biliscript-md-native[data-biliscript-native-rendered="true"] .biliscript-md-graphic-skeleton {
     display: none;
   }
 
@@ -2978,6 +2979,15 @@
 
   .biliscript-nw-ts-btn:active {
     transform: scale(var(--biliscript-reader-press-scale));
+  }
+
+  .biliscript-nw-ts-btn:disabled,
+  .biliscript-nw-clip-play:disabled,
+  .biliscript-nw-clip-loop:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    filter: none;
+    transform: none;
   }
 
   .biliscript-nw-card-surface {

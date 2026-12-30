@@ -5,6 +5,13 @@ import { jumpReadingTarget } from "../reader/sync.js";
 import { getActiveVideoPlayerController } from "../reader/video-player-controller.js";
 import { hydrateWidget, setWidgetSeekHandler } from "./lazy-widget.js";
 
+function getDiagramSeekLimit(): number | null {
+  const { contextData, currentContextKey, liveContextKey } = chatSessionState;
+  if (!contextData || contextData.isVideoContext === false || !currentContextKey || currentContextKey !== liveContextKey) return null;
+  const duration = contextData.videoDuration;
+  return duration && duration > 0 ? duration : null;
+}
+
 function canSeekDiagram(seconds: number): boolean {
   const { contextData, currentContextKey, liveContextKey } = chatSessionState;
   if (!contextData || contextData.isVideoContext === false || !currentContextKey || currentContextKey !== liveContextKey) return false;
@@ -20,6 +27,7 @@ export function installDesktopReaderWidgets(): void {
   setWidgetHost({
     hydrateWidget,
     canSeekDiagram,
+    getDiagramSeekLimit,
     getController: getActiveVideoPlayerController,
     seek: jumpReadingTarget
   });

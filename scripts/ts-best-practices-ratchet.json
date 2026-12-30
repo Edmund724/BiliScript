@@ -255,7 +255,7 @@
   },
   "packages/reader/src/ui/native-widget-render.ts": {
     "otherAs": 1,
-    "nonNull": 2
+    "nonNull": 1
   },
   "apps/extension/src/ui/panel-preload.ts": {
     "doubleAs": 1

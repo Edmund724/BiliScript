@@ -139,14 +139,29 @@ function closestPosition(positions: number[], target: number): number {
   return best;
 }
 
+export interface NativeChartViewState {
+  currentIndex?: number;
+  hiddenSeries?: Set<string>;
+}
+
 export function renderNativeChart(
   content: HTMLElement,
   data: NativeChartData,
   readout: HTMLElement,
-  select: (label: string, timestamp?: number | null) => void
+  select: (label: string, timestamp?: number | null) => void,
+  viewState?: NativeChartViewState
 ): void {
   const doc = content.ownerDocument;
-  const visible = new Set(data.series.map((_, i) => i));
+  const hiddenSeries = viewState?.hiddenSeries;
+  const visible = new Set(
+    data.series
+      .map((series, i) => ({ series, i }))
+      .filter(({ series }) => !hiddenSeries?.has(series.name))
+      .map(({ i }) => i)
+  );
+  if (visible.size === 0 && data.series.length > 0) {
+    visible.add(0);
+  }
   const y = (value: number) => (data.max - value) / (data.max - data.min) * 100;
   const frame = doc.createElement("div");
   frame.className = "biliscript-nw-chart";
@@ -164,7 +179,7 @@ export function renderNativeChart(
   plot.append(canvas, marker);
   const legend = doc.createElement("div");
   legend.className = "biliscript-nw-legend";
-  let current = 0;
+  let current = Math.max(0, Math.min(data.labels.length - 1, viewState?.currentIndex ?? 0));
 
   const keys = data.series.map((series, index) => {
     const button = doc.createElement("button");
@@ -181,7 +196,11 @@ export function renderNativeChart(
       if (visible.has(index)) {
         if (visible.size === 1) return;
         visible.delete(index);
-      } else visible.add(index);
+        viewState?.hiddenSeries?.add(series.name);
+      } else {
+        visible.add(index);
+        viewState?.hiddenSeries?.delete(series.name);
+      }
       redraw();
     });
     legend.append(button);
@@ -193,6 +212,7 @@ export function renderNativeChart(
     const position = data.positions[index];
     if (label === undefined || position === undefined) return;
     current = index;
+    if (viewState) viewState.currentIndex = index;
     select(label, data.timestamps[index]);
     marker.style.left = `${position * 100}%`;
     const readings = [label];

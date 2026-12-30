@@ -17,15 +17,29 @@ h1,h2,h3{font-size:var(--biliscript-primitive-font-size-16);font-weight:600}
 .grid{display:grid}
 button,.btn,input,select,textarea{color:inherit;font:inherit;min-width:0;border-radius:var(--biliscript-radius-sm);padding:var(--detail) var(--related)}
 button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--detail);cursor:pointer}
-@media (pointer:coarse){button,.btn,select,input[type=range]{min-height:44px}}
+@media (pointer:coarse){button,.btn,select,input[type=range],.tab{min-height:44px}}
 @media (hover:hover){button:hover,.btn:hover{border-color:var(--primary)}}
 .btn-primary,button[data-active=true]{background:var(--primary);color:var(--primary-foreground)}
 input{accent-color:var(--primary)}
 input[type=range]{padding:0;border:0;background:transparent}
+.table-wrap{overflow-x:auto;max-width:100%}
+table{width:100%;border-collapse:collapse;font-size:var(--biliscript-primitive-font-size-12)}
+th,td{padding:var(--detail) var(--related);border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+th{color:var(--muted-foreground);font-weight:600;white-space:nowrap}
+.badge{display:inline-flex;align-items:center;gap:var(--detail);padding:2px var(--related);border:1px solid var(--border);border-radius:var(--biliscript-radius-pill);background:var(--card);color:var(--muted-foreground);font-size:var(--biliscript-primitive-font-size-12);white-space:nowrap}
+.badge-primary{border-color:var(--primary);color:var(--primary)}
+.badge-success{border-color:var(--success);color:var(--success)}
+.badge-warning{border-color:var(--warning);color:var(--warning)}
+.badge-error{border-color:var(--error);color:var(--error)}
+.meter{height:8px;border-radius:var(--biliscript-radius-pill);background:var(--card);border:1px solid var(--border);overflow:hidden}
+.meter>span{display:block;height:100%;background:var(--primary);border-radius:var(--biliscript-radius-pill);transition:width .16s ease}
+.tabs{display:flex;gap:var(--detail);overflow-x:auto;border-bottom:1px solid var(--border);padding-bottom:var(--detail)}
+.tab{flex:0 0 auto;border-color:transparent;background:transparent;color:var(--muted-foreground)}
+.tab[aria-selected=true],.tab[data-active=true]{background:var(--card);border-color:var(--border);color:var(--foreground)}
 :focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 canvas,svg{display:block;max-width:100%;height:auto}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
-@media (forced-colors: active){:root{--background:Canvas!important;--card:Canvas!important;--card-border:CanvasText!important;--border:CanvasText!important;--foreground:CanvasText!important;--muted-foreground:GrayText!important;--primary:Highlight!important;--primary-foreground:HighlightText!important}.card,button,.btn,input,select,textarea{border-color:CanvasText}button,.btn{background:ButtonFace;color:ButtonText}.btn-primary,button[data-active=true]{background:Highlight;color:HighlightText}}
+@media (forced-colors: active){:root{--background:Canvas!important;--card:Canvas!important;--card-border:CanvasText!important;--border:CanvasText!important;--foreground:CanvasText!important;--muted-foreground:GrayText!important;--primary:Highlight!important;--primary-foreground:HighlightText!important}.card,button,.btn,input,select,textarea,.badge,.meter,.tab[aria-selected=true],.tab[data-active=true]{border-color:CanvasText}button,.btn{background:ButtonFace;color:ButtonText}.btn-primary,button[data-active=true],.meter>span{background:Highlight;color:HighlightText}}
 }`;
 
 export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {

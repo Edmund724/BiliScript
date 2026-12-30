@@ -75,6 +75,47 @@ describe("对话图解跨端协议", () => {
     expect(note).not.toMatch(/window\.biliscript|`widget`/);
   });
 
+  it("流式模式下 chart 仅渲染与 x 对齐的完整系列且不补 null，flow 逐条渲染完整步骤", () => {
+    const partialChart = parseNativeWidgetBlock(
+      "chart",
+      '{"title":"延迟","x":["甲","乙"],"series":[{"type":"bar","name":"今日","values":[2,4]},{"type":"line","name":"昨日","values":[3',
+      { streaming: true }
+    );
+    expect(partialChart).toMatchObject({
+      ok: true,
+      kind: "chart",
+      repaired: true,
+      data: {
+        title: "延迟",
+        labels: ["甲", "乙"],
+        series: [{ name: "今日", type: "bar", values: [2, 4] }]
+      }
+    });
+
+    const misalignedOnly = parseNativeWidgetBlock(
+      "chart",
+      '{"title":"延迟","x":["甲","乙"],"series":[{"type":"line","name":"今日","values":[2',
+      { streaming: true }
+    );
+    expect(misalignedOnly).toMatchObject({ ok: false });
+
+    const partialFlow = parseNativeWidgetBlock(
+      "flow",
+      '{"title":"路径","nodes":["客户端","服务端","缓存"],"steps":[{"label":"请求","path":[0,1],"detail":"发起调用"},{"label":"查缓存","path":[1',
+      { streaming: true }
+    );
+    expect(partialFlow).toMatchObject({
+      ok: true,
+      kind: "flow",
+      repaired: true,
+      data: {
+        title: "路径",
+        nodes: ["客户端", "服务端", "缓存"],
+        steps: [{ label: "请求", path: [0, 1], detail: "发起调用" }]
+      }
+    });
+  });
+
   it("视频问答按宿主能力提供原生图解，受限宿主的自定义偏好不会引入 HTML 微件", () => {
     const context = { supportsHtmlWidgets: false, aiSystemPrompt: "简明回答" };
     const system = buildMessages({ context, userPrompt: "展示请求路径" })[0]?.content;

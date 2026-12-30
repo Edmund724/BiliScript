@@ -23,6 +23,7 @@ import {
   getActiveNativeWidgetDisposerCountForTests,
   resetNativeWidgetsForTests
 } from "@biliscript/reader/ui/native-widget-render";
+import { setWidgetHost } from "@biliscript/reader/ui/widget-player";
 import {
   buildAnkiExport,
   parseNativeWidgetBlock
@@ -144,7 +145,10 @@ describe("三类原生微件流式骨架态与视口懒水合", () => {
     const tail = document.createElement("div");
     const session = createMarkdownStreamSession(stable, tail);
     session.flush("```biliscript-quiz\n" + widgetCases.quiz);
-    expect(tail.querySelector(".biliscript-md-graphic-skeleton")).not.toBeNull();
+    const streamingBlock = tail.querySelector(".biliscript-md-native-quiz");
+    expect(streamingBlock?.getAttribute("data-streaming-open")).toBe("true");
+    expect(streamingBlock?.getAttribute("data-biliscript-native-rendered")).toBe("true");
+    expect(tail.querySelectorAll(".biliscript-nw-quiz-opt")).toHaveLength(2);
     const snapshots: number[] = [];
     await session.flush("\n```", {
       shouldYield: () => stable.hasChildNodes(),
@@ -155,6 +159,108 @@ describe("三类原生微件流式骨架态与视口懒水合", () => {
     expect(snapshots).toEqual([1]);
     expect(stable.querySelectorAll(".biliscript-nw-quiz-opt")).toHaveLength(2);
     expect(tail.querySelector(".biliscript-md-graphic-skeleton")).toBeNull();
+  });
+
+  it("流式增量渲染 quiz 与 cards 时保留已交互状态，闭合后不丢失", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const stable = document.createElement("div");
+    const tail = document.createElement("div");
+    document.body.append(stable, tail);
+    const session = createMarkdownStreamSession(stable, tail);
+
+    session.flush(
+      '```biliscript-quiz\n{"title":"随堂测","questions":[{"id":"q1","type":"single","question":"第一题","options":["错","对"],"answer":[1],"explanation":"解析一"},{"id":"q2","type":"single","question":"第二'
+    );
+    expect(tail.querySelectorAll(".biliscript-nw-quiz-item")).toHaveLength(1);
+    tail.querySelectorAll<HTMLButtonElement>(".biliscript-nw-quiz-opt")[1]?.click();
+    expect(tail.querySelector(".biliscript-nw-quiz-status")?.textContent).toContain("回答正确");
+
+    session.flush('题","options":["A","B"],"answer":[0],"explanation":"解析二"}]}');
+    expect(tail.querySelectorAll(".biliscript-nw-quiz-item")).toHaveLength(2);
+    expect(tail.querySelector(".biliscript-nw-quiz-status")?.textContent).toContain("回答正确");
+
+    await session.flush("\n```");
+    expect(stable.querySelectorAll(".biliscript-nw-quiz-item")).toHaveLength(2);
+    expect(stable.querySelector(".biliscript-nw-quiz-status")?.textContent).toContain("回答正确");
+
+    const stable2 = document.createElement("div");
+    const tail2 = document.createElement("div");
+    document.body.append(stable2, tail2);
+    const cardsSession = createMarkdownStreamSession(stable2, tail2);
+    cardsSession.flush('```biliscript-cards\n{"cards":[{"id":"c1","front":"正面一","back":"背面一"},{"id":"c2","front":"正面');
+    expect(tail2.querySelector(".biliscript-nw-cards-counter")?.textContent).toBe("1 / 1");
+    tail2.querySelector<HTMLElement>(".biliscript-nw-card-surface")?.click();
+    expect(tail2.querySelector(".biliscript-nw-card-surface")?.getAttribute("aria-pressed")).toBe("true");
+    cardsSession.flush('二","back":"背面二"}]}');
+    expect(tail2.querySelector(".biliscript-nw-cards-counter")?.textContent).toBe("1 / 2");
+    expect(tail2.querySelector(".biliscript-nw-card-surface")?.getAttribute("aria-pressed")).toBe("true");
+    await cardsSession.flush("\n```");
+    expect(stable2.querySelector(".biliscript-nw-card-surface")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("流式增量渲染 flow 与 chart 时保留已选步骤与隐藏系列", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const stable = document.createElement("div");
+    const tail = document.createElement("div");
+    document.body.append(stable, tail);
+    const flowSession = createMarkdownStreamSession(stable, tail);
+    flowSession.flush(
+      '```biliscript-flow\n{"title":"流程","nodes":["甲","乙","丙"],"steps":[{"label":"S1","path":[0,1],"detail":"第一步"},{"label":"S2","path":[1,2],"detail":"第二步"},{"label":"S3","path":[2'
+    );
+    expect(tail.querySelector(".biliscript-nw-count")?.textContent).toBe("1 / 2");
+    tail.querySelector<HTMLButtonElement>(".biliscript-nw-next")?.click();
+    expect(tail.querySelector(".biliscript-nw-detail")?.textContent).toBe("第二步");
+    flowSession.flush(',0],"detail":"第三步"}]}');
+    expect(tail.querySelector(".biliscript-nw-count")?.textContent).toBe("2 / 3");
+    expect(tail.querySelector(".biliscript-nw-detail")?.textContent).toBe("第二步");
+
+    const stableChart = document.createElement("div");
+    const tailChart = document.createElement("div");
+    document.body.append(stableChart, tailChart);
+    const chartSession = createMarkdownStreamSession(stableChart, tailChart);
+    chartSession.flush(
+      '```biliscript-chart\n{"title":"指标","x":["甲","乙"],"series":[{"type":"bar","name":"A","values":[1,2]},{"type":"line","name":"B","values":[3,4]},{"type":"line","name":"C","values":[5'
+    );
+    tailChart.querySelector<HTMLButtonElement>('button[aria-label="A"]')?.click();
+    expect(tailChart.querySelector('button[aria-label="A"]')?.getAttribute("aria-pressed")).toBe("false");
+    chartSession.flush(',6]}]}');
+    expect(tailChart.querySelectorAll(".biliscript-nw-series")).toHaveLength(3);
+    expect(tailChart.querySelector('button[aria-label="A"]')?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("clips / quiz / cards 超出当前视频时长的时间戳按钮禁用并带提示", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const seek = vi.fn(() => true);
+    setWidgetHost({ getDiagramSeekLimit: () => 90, seek });
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdown([
+      "```biliscript-clips",
+      '{"clips":[{"title":"正常片段","from":10,"to":40},{"title":"越界片段","from":120,"to":150}]}',
+      "```",
+      "```biliscript-quiz",
+      '{"questions":[{"type":"single","question":"题干","options":["A","B"],"answer":[0],"explanation":"解析","timestamp":120}]}',
+      "```",
+      "```biliscript-cards",
+      '{"cards":[{"front":"正","back":"背","timestamp":120}]}',
+      "```"
+    ].join("\n"));
+    hydrateMarkdownContent(root);
+    const clipButtons = root.querySelectorAll<HTMLButtonElement>(".biliscript-nw-clip-play");
+    expect(clipButtons[0]?.disabled).toBe(false);
+    expect(clipButtons[1]?.disabled).toBe(true);
+    expect(clipButtons[1]?.title).toContain("01:30");
+    clipButtons[1]?.click();
+    root.querySelector<HTMLButtonElement>(".biliscript-nw-quiz-reveal")?.click();
+    const quizTs = root.querySelector<HTMLButtonElement>(".biliscript-md-native-quiz .biliscript-nw-ts-btn");
+    expect(quizTs?.disabled).toBe(true);
+    expect(quizTs?.title).toContain("01:30");
+    quizTs?.click();
+    const cardTs = root.querySelector<HTMLButtonElement>(".biliscript-nw-card-ts");
+    expect(cardTs?.disabled).toBe(true);
+    expect(cardTs?.title).toContain("01:30");
+    cardTs?.click();
+    expect(seek).not.toHaveBeenCalled();
+    setWidgetHost(undefined);
   });
 
   it("闭围栏后立即作答，追加正文和结束时保留成绩及各自的卡面", async () => {
