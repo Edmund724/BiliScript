@@ -33,10 +33,11 @@ $scenarios = [ordered]@{
     }
 }
 
+$checkOnly = $args.Count -eq 1 -and $args[0] -eq '--check'
 $stopEmulator = $args.Count -eq 1 -and $args[0] -eq '--stop-emulator'
 $keepEmulator = $args -contains '--keep-emulator'
 $options = @($args | Where-Object { $_ -ne '--keep-emulator' })
-$only = !$stopEmulator -and $options.Count -gt 0
+$only = !$checkOnly -and !$stopEmulator -and $options.Count -gt 0
 $selected = @($scenarios.Keys)
 $usage = "用法：pnpm test:harmony [--only chat,analysis] [--keep-emulator] 或 pnpm test:harmony --stop-emulator。可选场景：$($selected -join ', ')。"
 if ($args.Count - $options.Count -gt 1) { throw $usage }
@@ -59,16 +60,20 @@ function Get-LocalPath([string]$key) {
 }
 
 $root = Get-LocalPath 'harmony.home'
-$env:DEVECO_SDK_HOME = Get-LocalPath 'sdk.dir'
 $env:JAVA_HOME = Get-LocalPath 'java.home'
 $env:GRADLE_USER_HOME = Get-LocalPath 'gradle.user.home'
 $env:KONAN_DATA_DIR = Get-LocalPath 'konan.data.dir'
-$kit = Split-Path $env:DEVECO_SDK_HOME
-$emulator = (Get-Item -LiteralPath "$kit\emulator\Emulator.exe").FullName
-$tools = "$env:DEVECO_SDK_HOME\default\openharmony\toolchains"
-$hdc = (Get-Item -LiteralPath "$tools\hdc.exe").FullName
-$env:DEVECO_NODE_HOME = Split-Path (Get-Command node.exe).Source
-$env:PATH = "$kit\bin;$tools;$env:JAVA_HOME\bin;$env:PATH"
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+if (!$checkOnly) {
+    $env:DEVECO_SDK_HOME = Get-LocalPath 'sdk.dir'
+    $kit = Split-Path $env:DEVECO_SDK_HOME
+    $emulator = (Get-Item -LiteralPath "$kit\emulator\Emulator.exe").FullName
+    $tools = "$env:DEVECO_SDK_HOME\default\openharmony\toolchains"
+    $hdc = (Get-Item -LiteralPath "$tools\hdc.exe").FullName
+    $env:DEVECO_NODE_HOME = Split-Path (Get-Command node.exe).Source
+    $env:PATH = "$kit\bin;$tools;$env:PATH"
+    $ability = (Get-Content -Raw -LiteralPath "$PSScriptRoot\arkui\entry\src\main\module.json5" | ConvertFrom-Json).module.mainElement
+}
 $env:HVIGOR_USER_HOME = "$root\cache\hvigor"
 $env:NODE_COMPILE_CACHE = "$root\cache\node"
 $env:NPM_CONFIG_CACHE = "$root\cache\package-cache"
@@ -83,12 +88,13 @@ $name = 'BiliScript_API26'
 $instances = "$root\emulator\instances"
 $images = "$root\emulator\images"
 $sessionFile = "$root\emulator\$name.session.json"
+$gradle = "$PSScriptRoot\gradle\run.ps1"
 $port = 15626
 $target = "127.0.0.1:$port"
 $server = '127.0.0.1:8710'
-$ability = (Get-Content -Raw -LiteralPath "$PSScriptRoot\arkui\entry\src\main\module.json5" | ConvertFrom-Json).module.mainElement
 $run = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-$reports = "$PSScriptRoot\build\reports\emulator\$run-$PID"
+$category = if ($checkOnly) { 'check' } else { 'emulator' }
+$reports = "$PSScriptRoot\build\reports\$category\$run-$PID"
 
 function Set-Stage([string]$next) {
     $now = $clock.ElapsedMilliseconds
@@ -157,19 +163,14 @@ function Assert-Instance([switch]$Stopping) {
     }
 }
 
-function Build-Sample([string]$project, [string]$reports, [bool]$only) {
-    $ErrorActionPreference = 'Stop'
-    $PSNativeCommandUseErrorActionPreference = $false
-    $report = if ($only) { 'emulator-hap.json' } else { 'unsigned-hap.json' }
-    $abis = if ($only) { 'x86_64' } else { 'arm64-v8a,x86_64' }
-    $env:JAVA_TOOL_OPTIONS = '-Dfile.encoding=UTF-8 -Dsun.stdout.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8 -Djava.io.tmpdir="' + $env:TEMP + '" -Duser.home="' + $env:HOME + '"'
-    & "$project\gradlew.bat" -p $project --no-daemon --console=plain --max-workers=3 '-Pkotlin.compiler.execution.strategy=in-process' "-PharmonyEmulatorOnly=$($only.ToString().ToLowerInvariant())" assembleUnsignedHap 2>&1 |
-        Where-Object { $_ -notmatch 'Picked up .*OPTIONS' } | Set-Content -LiteralPath "$reports\build.log"
-    if ($LASTEXITCODE) { throw "构建失败，请检查 $reports\build.log。" }
-    $build = Get-Content -Raw -LiteralPath "$project\build\reports\$report" | ConvertFrom-Json
-    if (($build.abis -join ',') -ne $abis) { throw "本次 HAP 应包含 $abis，请检查 $reports\build.log。" }
-    if (!$build.sha256 -or (Get-FileHash -LiteralPath $build.hap).Hash -ne $build.sha256) { throw '实际 HAP 与本次构建输出不一致。' }
-    return $build
+function Read-GradleTimings {
+    $file = "$reports\gradle-tasks.jsonl"
+    if (!(Test-Path -LiteralPath $file)) { return }
+    foreach ($row in (Get-Content -LiteralPath $file | ConvertFrom-Json)) {
+        $phase = if ($row.task.StartsWith('compile')) { 'compile' } else { 'link' }
+        $timings[$phase] += $row.ms
+        Write-Host "[harmony] $($row.task) $($row.outcome) $($row.ms) ms，Gradle PID $($row.pid)。"
+    }
 }
 
 function Start-Sample([string]$parameters) {
@@ -774,6 +775,7 @@ function Stop-EmulatorSession {
     $hdcProcess = Get-SessionProcess $session.hdc $hdc
     if ($device) { Assert-Instance }
     Stop-OwnedProcesses $device $hdcProcess
+    & $gradle stop $sessionFile
     Remove-Item -LiteralPath $sessionFile
     Write-Host "[harmony] 已结束 $name 的开发会话。"
 }
@@ -804,6 +806,7 @@ function Invoke-Acceptance {
     $revision = git -C $PSScriptRoot rev-parse HEAD
     $dirty = [bool](git -C $PSScriptRoot status --porcelain)
     $started = $hdcProcess = $null
+    $startSession = $keepEmulator -and !$device
     $retained = $false
     $failures = [Collections.Generic.List[string]]::new()
     try {
@@ -811,7 +814,8 @@ function Invoke-Acceptance {
         if ($hdcOwner -and (Get-Process -Id $hdcOwner).Path -ne $hdc) { throw '端口 8710 已被其他程序占用，请先核实 HDC 服务。' }
         Set-Stage 'startup'
         Write-Host '[harmony] 并行构建未签名 HAP 和准备模拟器。'
-        $job = Start-Job -ScriptBlock ${function:Build-Sample} -ArgumentList $PSScriptRoot, $reports, $only
+        $mode = if ($only) { 'emulator' } else { 'full' }
+        $job = Start-Job -ScriptBlock { param($runner) & $runner @args } -ArgumentList $gradle, $mode, $sessionFile, $reports, $startSession
         try {
             if (!$hdcOwner) {
                 $hdcProcess = Start-Process -FilePath $hdc -ArgumentList '-m', '-s', $server -WindowStyle Hidden -PassThru
@@ -844,6 +848,7 @@ function Invoke-Acceptance {
                 $build = Receive-Job $job -Wait -AutoRemoveJob
             } finally {
                 $timings.build = [long]($job.PSEndTime - $job.PSBeginTime).TotalMilliseconds
+                Read-GradleTimings
                 Write-Host "[harmony] 构建 $($timings.build) ms，模拟器 $($timings.emulator) ms。"
             }
         }
@@ -853,7 +858,7 @@ function Invoke-Acceptance {
         Write-Host "[harmony] $version API $api $arch，安装 $bundle。"
         $install = Invoke-Hdc @('-t', $target, 'install', '-r', $build.hap) 120
         if ($install -notmatch 'install bundle successfully') { throw "安装失败。$install" }
-        if ($keepEmulator -and $started) {
+        if ($startSession) {
             $session = @{ device = @{ id = $started.Id; start = $started.StartTime.ToUniversalTime().Ticks } }
             if ($hdcProcess) {
                 $session.hdc = @{ id = $hdcProcess.Id; start = $hdcProcess.StartTime.ToUniversalTime().Ticks }
@@ -878,7 +883,10 @@ function Invoke-Acceptance {
         }
     } finally {
         Set-Stage 'cleanup'
-        if (!$retained) { Stop-OwnedProcesses $started $hdcProcess }
+        if (!$retained) {
+            try { Stop-OwnedProcesses $started $hdcProcess }
+            finally { if ($startSession) { & $gradle stop $sessionFile } }
+        }
     }
     Set-Stage
     $summary.timingsMs = $timings
@@ -887,10 +895,23 @@ function Invoke-Acceptance {
 }
 
 $encoding = [Console]::OutputEncoding
-$lock = [Threading.Mutex]::new($false, "Local\BiliScript-$name")
 $timings = [ordered]@{}
 $stage = @{ name = 'queue'; start = 0 }
 $clock = [Diagnostics.Stopwatch]::StartNew()
+if ($checkOnly) {
+    $null = New-Item -ItemType Directory -Path $reports
+    Write-Host "[harmony] 检查 x86_64 Kotlin 编译。$reports"
+    try {
+        & $gradle check $sessionFile $reports
+    } finally {
+        $timings.total = $clock.ElapsedMilliseconds
+        Read-GradleTimings
+        $timings | ConvertTo-Json | Set-Content -LiteralPath "$reports\timings.json"
+        Write-Host "[harmony] 总耗时 $($timings.total) ms。"
+    }
+    return
+}
+$lock = [Threading.Mutex]::new($false, "Local\BiliScript-$name")
 try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     if (!$stopEmulator) { Write-Host "[harmony] 本次场景：$($selected -join ', ')。" }

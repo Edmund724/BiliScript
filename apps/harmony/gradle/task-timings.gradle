@@ -1,0 +1,48 @@
+import groovy.json.JsonOutput
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFailureResult
+import org.gradle.tooling.events.task.TaskFinishEvent
+import org.gradle.tooling.events.task.TaskSkippedResult
+import org.gradle.tooling.events.task.TaskSuccessResult
+
+abstract class HarmonyTimings implements BuildService<HarmonyTimings.Parameters>, OperationCompletionListener {
+    interface Parameters extends BuildServiceParameters {
+        RegularFileProperty getReport()
+    }
+
+    @Override
+    void onFinish(FinishEvent event) {
+        if (!(event instanceof TaskFinishEvent)) return
+        def task = event.descriptor.taskPath
+        if (!(task ==~ /:(compileKotlin|linkDebugShared)Ohos(Arm64|X64)/)) return
+        def result = event.result
+        def outcome = 'EXECUTED'
+        if (result instanceof TaskFailureResult) outcome = 'FAILED'
+        if (result instanceof TaskSkippedResult) outcome = 'SKIPPED'
+        if (result instanceof TaskSuccessResult) {
+            if (result.fromCache) outcome = 'FROM-CACHE'
+            else if (result.upToDate) outcome = 'UP-TO-DATE'
+        }
+        def row = [task: task.substring(1), ms: result.endTime - result.startTime,
+                   outcome: outcome, pid: ProcessHandle.current().pid()]
+        parameters.report.get().asFile.append(JsonOutput.toJson(row) + '\n', 'UTF-8')
+    }
+}
+
+abstract class HarmonyTimingPlugin implements Plugin<Gradle> {
+    @Inject abstract BuildEventsListenerRegistry getEvents()
+
+    void apply(Gradle gradle) {
+        def output = new File(gradle.startParameter.projectProperties.harmonyTaskReport)
+        def service = gradle.sharedServices.registerIfAbsent('harmonyTimings', HarmonyTimings) {
+            parameters.report.set(output)
+        }
+        events.onTaskCompletion(service)
+    }
+}
+
+apply plugin: HarmonyTimingPlugin

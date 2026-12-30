@@ -16,6 +16,8 @@ pnpm install --frozen-lockfile
 .\apps\harmony\gradlew.bat -p apps/harmony prepareHarmonyDebug
 ```
 
+Windows 配好[本机路径](#首次配置)后，修改 Kotlin 时可在仓库根运行 `pnpm check:harmony`。它只执行 `compileKotlinOhosX64` 及其前置任务，跳过原生链接、HAP 打包和设备验收。检查不占用模拟器，若有鸿蒙构建在运行则排队等待构建结束。日志和计时保存在 `apps/harmony/build/reports/check/` 下。需要验证链接、安装或实际交互时，再运行 `pnpm test:harmony --only <场景>`。
+
 `prepareBilingualSample` 用[双语样本](../../tests/fixtures/bilibili/bilingual-walkthrough/)和 `@biliscript/core` 生成静态 Kotlin 输入，检查中文 69 段、英文 51 段、AI 命中 20 段和英文第二段的时间与内容。两个编译任务先运行[排版检查](../../packages/mobile-ui/check-typography.gradle)，再用 CPF 的协程和序列化库编译共享协议与界面。`prepareHarmonyDebug` 链接原生库、同步头文件和启动图标，并运行 `prepareReplay` 与 `prepareAssets`。
 
 `prepareAssets` 汇总本次构建目标解析的编译依赖，向 `rawfile` 写入离线关于页、设置索引、阅读字体清单与许可声明。[索引生成器](prepare-assets.mjs)仅选择鸿蒙已接入的共享设置项，核对分区和定位锚点。打包时逐字节核对这些文件、worker、离线和网络回放脚本及公式字体。
@@ -59,21 +61,24 @@ pnpm test:harmony --only chat,analysis
 
 脚本取得设备锁后并行构建 HAP 和准备模拟器。已有实例可复用时直接连接，否则无窗口冷启动。只有构建通过且模拟器进程、实例路径、HDC 端口、镜像版本、API 和架构核对成功后，才覆盖安装样本。端口被其他程序占用时停止。默认只关闭本轮启动的实例和空闲 HDC 服务。
 
-连续调试时，第一次运行加 `--keep-emulator`。后续命令自动复用同一实例，仍会构建、安装并按场景冷启动应用。结束开发时单独运行 `--stop-emulator`。
+连续调试时，第一次运行加 `--keep-emulator`。脚本启动模拟器后，后续的 `--only` 验收和 `pnpm check:harmony` 共用开发会话的 Gradle Daemon。局部验收仍会构建、安装并按场景冷启动应用。无参数全量验收和开发会话外的构建使用 `--no-daemon`。结束开发时单独运行 `--stop-emulator`。
 
 ```powershell
 pnpm test:harmony --only settings --keep-emulator
+pnpm check:harmony
 pnpm test:harmony --only chat,analysis
 pnpm test:harmony --stop-emulator
 ```
 
-`--keep-emulator` 在安装成功后保留本轮启动的实例，回放失败也可复用。构建或安装失败时仍清理本轮资源。`--stop-emulator` 与验收共用设备锁，按 `harmony.home` 下的 `emulator/BiliScript_API26.session.json` 核对进程号、启动时间和程序路径，只关闭脚本保留的实例及其启动的空闲 HDC 服务。手动启动的实例仍由使用者关闭。
+`--keep-emulator` 在安装成功后保留本轮启动的实例，回放失败也可复用。构建或安装失败时仍清理本轮资源。`--stop-emulator` 与验收共用设备锁，按 `harmony.home` 下的 `emulator/BiliScript_API26.session.json` 核对进程号、启动时间和程序路径，关闭脚本保留的实例及其启动的空闲 HDC 服务，并等待编译检查结束后停止开发会话独立注册目录中的 Gradle Daemon。手动启动的实例仍由使用者关闭。
 
 每组回放前停止应用，分别冷启动 2 轮、10 轮、50 轮。每次冷启动在后台线程先执行[共享 Kotlin 协议样本](../../packages/mobile-core/src/protocolTest/kotlin/com/biliscript/mobile/core/ProtocolReplay.kt)，再进入 JSVM 轮次。按设备时间、新进程号和日志标签提取本次记录，调用 [verify-replay.mjs](verify-replay.mjs) 检查协议结果、HAP 指纹、会话与资源计数。报告的 `protocols` 字段可与 JVM 的 `MobileProtocolTest` 对照。最后核对应用窗口中可见的「69 段」「字幕」「摘录」「英文」并截图。验收失败返回非零退出码。
 
 `formula` 分别冷启动浅色和深色公式页，检查字体、基线、换行、源码回退及原生 Mermaid、SVG 图表。每次运行在 `apps/harmony/build/reports/emulator/` 下新建独立目录，保留构建记录、各组 HiLog、JSON 和截图。对外同步仅摘录脱敏数据。本地 x86_64 与 ARM64 真机分开记录。
 
 `timings.json` 按毫秒记录各阶段耗时。`startup` 是并行准备到安装前的实际耗时，包含构建 `build` 和设备准备 `emulator`，汇总时只计 `startup`。`total` 从排队算到清理结束。构建或回放提前报错时，仍记录已执行的阶段。执行到汇总步骤时，`summary.json` 中的 `full` 标明是否全量，`scenarios` 列出本轮场景，`emulator.pid` 和 `emulator.reused` 分别记录模拟器进程号和是否复用，`timingsMs` 保存同一份计时。请同时检查 `failures` 和退出码。
+
+编译检查和模拟器验收都在 `gradle-tasks.jsonl` 逐项记录 Kotlin 编译与原生链接的任务名、耗时、执行状态和 Gradle 进程号。`timings.json` 中的 `compile` 和 `link` 分别累计本轮各架构的任务耗时，已包含在构建时间内。未运行的阶段不写入。比较耗时前先区分实际执行、`UP-TO-DATE` 和 `FROM-CACHE`。
 
 在同一份源码上执行以下命令，把 `$summary` 设为本次模拟器输出的 `summary.json` 路径。对照脚本保留会话类型，按轮次调整编号和各端打包指纹，逐轮核对字幕、事件顺序、错误、迟到回调和资源计数。第二轮仅视频会话使用替换应答。
 

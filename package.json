@@ -48,6 +48,7 @@
     "test": "vitest run",
     "test:unit": "vitest run --project unit-node --project unit-dom",
     "test:e2e": "vitest run --project e2e",
+    "check:harmony": "pwsh -NoProfile -NonInteractive -File apps/harmony/test-emulator.ps1 --check",
     "test:harmony": "pwsh -NoProfile -NonInteractive -File apps/harmony/test-emulator.ps1",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
