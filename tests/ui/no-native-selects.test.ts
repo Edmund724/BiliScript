@@ -72,6 +72,7 @@ describe("全扩展不出现原生下拉框", () => {
       "apps/extension/src/tts/editor.ts",
       "apps/extension/src/ui/agent-mcp-settings.ts",
       "apps/extension/src/ui/offline-asr-model-panel.ts",
+      "packages/reader/src/ui/native-ui.ts",
       "packages/reader/src/ui/provider-editor-projection.ts",
       "packages/reader/src/ui/settings/templates/content-pages.ts",
       "packages/reader/src/ui/settings/templates/providers-pages.ts",

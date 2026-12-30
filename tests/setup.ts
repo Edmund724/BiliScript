@@ -80,6 +80,7 @@ function stubChromeApi() {
     },
     tabs: {
       onActivated: createChromeEventStub(),
+      onCreated: createChromeEventStub(),
       onDetached: createChromeEventStub(),
       onUpdated: createChromeEventStub(),
       onRemoved: createChromeEventStub(),

@@ -17,6 +17,7 @@ import {
   resolveNodeDocument,
   setInnerHtmlPreservingOpenerRealm
 } from "../shared/cross-doc.js";
+import { initCustomSelect, setCustomSelectValue } from "./custom-select.js";
 import { renderUiIcon } from "./icon-registry.js";
 import { widgetHost } from "./widget-player.js";
 
@@ -614,7 +615,6 @@ export function renderNativeUiWidget(
 
       const select = doc.createElement("select");
       select.id = selectId;
-      select.className = "biliscript-nw-ui-select";
       select.dataset.uiId = node.id;
       select.dataset.uiBind = node.bind;
 
@@ -628,7 +628,7 @@ export function renderNativeUiWidget(
       const syncControl = (): void => {
         const val = currentValues[node.bind];
         if (typeof val === "string") {
-          select.value = val;
+          setCustomSelectValue(select, val);
         }
       };
 
@@ -639,6 +639,7 @@ export function renderNativeUiWidget(
       controlSyncers.push(syncControl);
       syncControl();
       field.append(labelEl, select);
+      initCustomSelect(select);
       return field;
     }
 
