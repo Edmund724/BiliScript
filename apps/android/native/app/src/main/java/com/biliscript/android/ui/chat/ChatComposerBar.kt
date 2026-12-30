@@ -4,15 +4,27 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.chat.ChatAttachmentActions
 import com.biliscript.mobile.chat.ChatAttachmentPreview
 import com.biliscript.mobile.chat.ChatCompactionActions
 import com.biliscript.mobile.chat.ChatComposerBar
 import com.biliscript.mobile.chat.ChatComposerState
 import com.biliscript.mobile.chat.ChatModelMenu
+import com.biliscript.mobile.reader.ContactSheetMode
 import com.biliscript.mobile.reader.LocalCompactVideoReader
+import com.biliscript.mobile.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.ReaderIcons
 import kotlinx.coroutines.launch
 
 internal typealias ChatComposerDraft = com.biliscript.mobile.chat.ChatComposerDraft
@@ -85,6 +97,21 @@ internal fun AndroidChatComposer(
         onPickFiles = { textFileLauncher.launch(arrayOf("text/*", "application/json", "application/xml", "*/*")) },
         maxFiles = attachmentLoader?.maxCount ?: 0
     )
+    val compactReader = LocalCompactVideoReader.current
+    val sheetActions = input.contactSheetActions
+    val extraMenuItems: (@Composable () -> Unit)? = if (compactReader || sheetActions != null) {
+        {
+            if (sheetActions != null) {
+                ContactSheetMenuItems(
+                    actions = sheetActions,
+                    busy = !state.enabled || sheetActions.generatingMode != null
+                )
+            }
+            if (compactReader) {
+                AutoReadMenuItem()
+            }
+        }
+    } else null
     ChatComposerBar(
         state = state,
         placeholder = if (input.isVideoContext) "问问这个视频" else "输入问题",
@@ -93,7 +120,7 @@ internal fun AndroidChatComposer(
         attachments = attachments,
         preview = preview,
         compaction = compaction,
-        autoReadMenu = if (LocalCompactVideoReader.current) ({ AutoReadMenuItem() }) else null,
+        autoReadMenu = extraMenuItems,
         modelMenu = {
             ChatModelMenu(
                 picker = input.modelPicker,
@@ -108,4 +135,73 @@ internal fun AndroidChatComposer(
         autoFocus = input.autoFocusInput,
         onFocus = input.onRequestFullSheet
     )
+}
+
+@Composable
+private fun ContactSheetMenuItems(
+    actions: ContactSheetActions,
+    busy: Boolean
+) {
+    val colors = BiliScriptTheme.colors
+    val generate = actions.onGenerateSheet
+    val merge = actions.onMergeDraftImages?.takeIf { actions.canMergeDraftImages }
+    if (generate == null && merge == null) return
+    HorizontalDivider(color = colors.border)
+    if (generate != null) {
+        val items = listOf(
+            Triple(ContactSheetMode.STORYBOARD, "视频分镜拼图", "chat_contact_sheet_storyboard"),
+            Triple(ContactSheetMode.SLIDES, "板书/PPT 去重拼图", "chat_contact_sheet_slides"),
+            Triple(ContactSheetMode.PEAKS, "高能弹幕拼图", "chat_contact_sheet_peaks")
+        )
+        items.forEach { (mode, label, tag) ->
+            val loading = actions.generatingMode == mode
+            val icon = when (mode) {
+                ContactSheetMode.STORYBOARD -> ReaderIcons.gridView
+                ContactSheetMode.SLIDES -> ReaderIcons.apps
+                ContactSheetMode.PEAKS -> ReaderIcons.autoAwesome
+            }
+            DropdownMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (loading) colors.accent else colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                text = {
+                    Text(
+                        text = if (loading) "$label（生成中…）" else label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textPrimary
+                    )
+                },
+                enabled = !busy,
+                onClick = { generate(mode) },
+                modifier = Modifier.testTag(tag)
+            )
+        }
+    }
+    if (merge != null) {
+        DropdownMenuItem(
+            leadingIcon = {
+                Icon(
+                    imageVector = ReaderIcons.gridView,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            },
+            text = {
+                Text(
+                    text = "合并已选图片为拼图",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textPrimary
+                )
+            },
+            enabled = !busy,
+            onClick = merge,
+            modifier = Modifier.testTag("chat_contact_sheet_merge")
+        )
+    }
 }

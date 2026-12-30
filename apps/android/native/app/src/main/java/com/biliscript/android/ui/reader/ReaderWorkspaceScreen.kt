@@ -1,5 +1,6 @@
 package com.biliscript.android.ui.reader
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +65,7 @@ import com.biliscript.android.ui.chat.ChatCompactionTarget
 import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.ui.chat.ChatPanel
 import com.biliscript.android.ui.chat.ChatPanelInput
+import com.biliscript.android.ui.chat.ContactSheetActions
 import com.biliscript.android.ui.chat.DictationTarget
 import com.biliscript.android.ui.chat.UnifiedChatTopBar
 import com.biliscript.android.ui.chat.VideoChatHistory
@@ -487,7 +489,32 @@ internal fun ReaderWorkspaceScreen(
                     onJumpToTime = jumpToBilibili,
                     onRequestFullSheet = onRequestFullSheet,
                     isVideoContext = true,
-                    imeVisibleOverride = imeVisibleOverride
+                    imeVisibleOverride = imeVisibleOverride,
+                    contactSheetActions = matchedSnapshot?.clip?.let { clip ->
+                        val canExtract = clip.site == "bilibili" &&
+                            clip.bvid.isNotBlank() &&
+                            clip.cid > 0L &&
+                            clip.durationSec > 0.0
+                        val canMerge = uiState.currentChatDraft.images.size >= 2
+                        if (!canExtract && !canMerge) null else ContactSheetActions(
+                            generatingMode = uiState.generatingContactSheetMode,
+                            canMergeDraftImages = canMerge,
+                            onGenerateSheet = if (canExtract) {
+                                { mode ->
+                                    activeController.generateContactSheet(mode) { message ->
+                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            } else null,
+                            onMergeDraftImages = if (canMerge) {
+                                {
+                                    activeController.mergeDraftImagesToContactSheet { message ->
+                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            } else null
+                        )
+                    }
                 )
             )
         },

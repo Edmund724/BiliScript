@@ -149,6 +149,38 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
     fun openMedia(exchange: HttpExchange, url: String, range: LongRange): Response =
         network.open(exchange, JSONObject().put("url", url), null, mediaRange = range)
 
+    suspend fun fetchBiliJson(
+        url: String,
+        referrer: String = "",
+        credentials: String = "include",
+        maxBytes: Int = 2 * 1024 * 1024
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val options = JSONObject()
+            .put("url", url)
+            .put("method", "GET")
+            .put("credentials", credentials)
+            .put("timeoutMs", 15_000L)
+        if (referrer.isNotBlank()) options.put("referrer", referrer)
+        network.prepareRequest(options)
+        HttpExchange().use { exchange ->
+            val head = JSONObject(exchange.open(network, options, null))
+            val status = head.getInt("status")
+            if (status !in 200..299) {
+                throw HttpFailure("请求失败，HTTP $status，请稍后重试。")
+            }
+            val buffer = java.io.ByteArrayOutputStream()
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val chunk = exchange.read() ?: break
+                if (buffer.size() + chunk.size > maxBytes) {
+                    throw HttpFailure("响应内容过大，请稍后重试。")
+                }
+                buffer.write(chunk)
+            }
+            JSONObject(buffer.toString(Charsets.UTF_8.name()))
+        }
+    }
+
     fun bind(js: QuickJs) = Companion.bind(js) { this }
 
     companion object {

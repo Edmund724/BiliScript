@@ -121,7 +121,7 @@ private fun JSONArray.taskArgument(): JSONObject {
 internal class ReaderHost(
     context: Context,
     internal val storage: NativeStorage = NativeStorage(context),
-    private val http: NativeHttp = NativeHttp(),
+    internal val http: NativeHttp = NativeHttp(),
     private val keepAlive: KeepAlivePort? = null
 ) {
     private val application = context.applicationContext
