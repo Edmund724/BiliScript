@@ -32,7 +32,19 @@ export interface SidePanelTabRef {
   id?: number;
   windowId?: number;
   url?: string;
+  pendingUrl?: string;
   status?: string;
+}
+
+export function resolveSidePanelTabUrl(
+  tab: SidePanelTabRef | undefined,
+  changeInfoUrl?: string
+): string {
+  const url = changeInfoUrl || tab?.url || "";
+  if (url && url !== "about:blank") {
+    return url;
+  }
+  return tab?.pendingUrl || url;
 }
 
 export interface SidePanelSettingsSnapshot {
@@ -74,6 +86,7 @@ export interface SidePanelController {
   isPanelOpen(tabId: number): boolean;
   setModeEnabled(enabled: boolean): void;
   reconcileAllTabs(): Promise<void>;
+  handleTabCreated(tab: SidePanelTabRef): void;
   handleTabUpdated(
     tabId: number,
     changeInfo: { status?: string; url?: string },
@@ -83,7 +96,12 @@ export interface SidePanelController {
   handlePanelClosed(info: { tabId?: number; windowId?: number; path?: string }): void;
   setGeneralChatMode(mode: GeneralChatMode): void;
   isGeneralChatEnabled(): boolean;
-  openGeneral(tabId: number, windowId: number, fromPage: boolean): Promise<void>;
+  openGeneral(
+    tabId: number,
+    windowId: number,
+    fromPage: boolean,
+    options?: { provisional?: boolean }
+  ): Promise<void>;
   closeOnGesture(): boolean;
   handleActionClick(tab: SidePanelTabRef): boolean;
   handleCommand(command: string, commandTab?: SidePanelTabRef): SidePanelCommandResult;
@@ -198,6 +216,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
   const pendingIntents = new Map<number, PendingPanelRequest>();
   const enabledTabs = new Set<number>();
   const generalTabs = new Set<number>();
+  const provisionalGeneralTabs = new Set<number>();
   let generalChatMode = DEFAULT_SETTINGS.generalChatMode;
   let generalModeRevision = 0;
   const disabledVideoTabs = new Set<number>();
@@ -259,10 +278,16 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     if (!api) return;
     for (const tabId of generalTabs) void disableGeneralTab(api, tabId);
     generalTabs.clear();
+    provisionalGeneralTabs.clear();
     void configureGeneralPanel(api).then(reconcileAllTabs);
   }
 
-  async function openGeneral(tabId: number, windowId: number, fromPage: boolean): Promise<void> {
+  async function openGeneral(
+    tabId: number,
+    windowId: number,
+    fromPage: boolean,
+    options?: { provisional?: boolean }
+  ): Promise<void> {
     if (!modeInitialized && modeReadyPromise) await modeReadyPromise;
     if (generalChatMode === "off") throw new Error("通用对话已关闭，请在「外观与阅读」中开启。");
     const api = getApi();
@@ -274,7 +299,13 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     const scoped = generalChatMode === "tab";
     const hasOverride = enabledTabs.has(tabId) || openPanelPorts.has(tabId) || disabledVideoTabs.has(tabId);
     const path = scoped ? GENERAL_TAB_PATH + tabId : GENERAL_PANEL_PATH;
-    if (scoped || hasOverride || firefox) generalTabs.add(tabId);
+    if (scoped || hasOverride || firefox) {
+      generalTabs.add(tabId);
+      if (options?.provisional) provisionalGeneralTabs.add(tabId);
+      else provisionalGeneralTabs.delete(tabId);
+    } else {
+      provisionalGeneralTabs.delete(tabId);
+    }
     enabledTabs.delete(tabId);
     pendingIntents.delete(tabId);
     const release = scoped || hasOverride || firefox
@@ -286,13 +317,18 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       disabledVideoTabs.delete(tabId);
     } catch (error) {
       generalTabs.delete(tabId);
+      provisionalGeneralTabs.delete(tabId);
       throw error;
     }
     void deps.clearUnsupportedPageFeedback?.(tabId).catch(() => {});
   }
 
   function applyTabEnabled(api: SidePanelApiAdapter, tabId: number): Promise<void> {
-    if (generalTabs.has(tabId)) return Promise.resolve();
+    if (provisionalGeneralTabs.delete(tabId)) {
+      generalTabs.delete(tabId);
+    } else if (generalTabs.has(tabId)) {
+      return Promise.resolve();
+    }
     enabledTabs.add(tabId);
     return Promise.resolve(
       api.setOptions({
@@ -331,6 +367,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     request: PendingPanelRequest
   ): Promise<void> {
     generalTabs.delete(tabId);
+    provisionalGeneralTabs.delete(tabId);
     pendingIntents.set(tabId, request);
     enabledTabs.add(tabId);
     void Promise.resolve(
@@ -397,7 +434,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
         continue;
       }
       seenTabIds.add(tab.id);
-      if (sidePanelModeEnabled && isSupportedPage(tab.url)) {
+      if (sidePanelModeEnabled && isSupportedPage(resolveSidePanelTabUrl(tab))) {
         tasks.push(applyTabEnabled(api, tab.id));
       } else {
         tasks.push(
@@ -492,6 +529,20 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     }
   }
 
+  function handleTabCreated(tab: SidePanelTabRef): void {
+    const tabId = tab.id;
+    if (!isPositiveTabId(tabId) || !sidePanelModeEnabled) {
+      return;
+    }
+    const api = getApi();
+    if (!api) {
+      return;
+    }
+    if (isSupportedPage(resolveSidePanelTabUrl(tab))) {
+      void applyTabEnabled(api, tabId);
+    }
+  }
+
   function handleTabUpdated(
     tabId: number,
     changeInfo: { status?: string; url?: string },
@@ -508,7 +559,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       return;
     }
 
-    const candidateUrl = changeInfo.url ?? tab.url ?? "";
+    const candidateUrl = resolveSidePanelTabUrl(tab, changeInfo.url);
     if (!sidePanelModeEnabled) {
       if (modeInitialized && (enabledTabs.has(tabId) || openPanelPorts.has(tabId))) {
         void applyTabDisabled(api, tabId, "mode-disabled");
@@ -530,6 +581,9 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       return;
     }
 
+    if (candidateUrl && candidateUrl !== "about:blank") {
+      provisionalGeneralTabs.delete(tabId);
+    }
     if (candidateUrl || changeInfo.url !== undefined) {
       void applyTabDisabled(api, tabId, "unsupported-navigation");
     }
@@ -542,6 +596,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     enabledTabs.delete(tabId);
     disabledVideoTabs.delete(tabId);
     generalTabs.delete(tabId);
+    provisionalGeneralTabs.delete(tabId);
     pendingIntents.delete(tabId);
     openPanelWindowIds.delete(tabId);
     const port = openPanelPorts.get(tabId);
@@ -605,14 +660,15 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
       return false;
     }
     const tabId = tab.id;
-    if (!isPositiveTabId(tabId) || !isSupportedPage(tab.url)) {
+    const tabUrl = resolveSidePanelTabUrl(tab);
+    if (!isPositiveTabId(tabId) || !isSupportedPage(tabUrl)) {
       return false;
     }
     const pendingMode = !modeInitialized ? (modeReadyPromise ?? initPromise) : null;
     if (pendingMode) {
       void pendingMode.then(() => {
         if (sidePanelModeEnabled) {
-          toggleFromBrowser(api, tabId, tab.url, "action click");
+          toggleFromBrowser(api, tabId, tabUrl || undefined, "action click");
         } else {
           void Promise.resolve(deps.fallbackActionClick?.(tab)).catch(() => {});
         }
@@ -622,7 +678,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     if (!sidePanelModeEnabled) {
       return false;
     }
-    toggleFromBrowser(api, tabId, tab.url, "action click");
+    toggleFromBrowser(api, tabId, tabUrl || undefined, "action click");
     return true;
   }
 
@@ -668,7 +724,8 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     if (!commandTab || !isPositiveTabId(tabId)) {
       return "fallback";
     }
-    if (!isSupportedPage(commandTab.url)) {
+    const tabUrl = resolveSidePanelTabUrl(commandTab);
+    if (!isSupportedPage(tabUrl)) {
       if (spec.commandKind === "toggle") {
         const openPort = openPanelPorts.get(tabId);
         if (openPort) {
@@ -681,14 +738,14 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     const pendingMode = !modeInitialized ? (modeReadyPromise ?? initPromise) : null;
     if (pendingMode) {
       void pendingMode.then(() => {
-        const result = evaluateAndExecuteCommand(api, spec, tabId, commandTab.url);
+        const result = evaluateAndExecuteCommand(api, spec, tabId, tabUrl || undefined);
         if (result === "fallback") {
           void Promise.resolve(deps.fallbackCommand?.(command, commandTab)).catch(() => {});
         }
       });
       return "handled";
     }
-    return evaluateAndExecuteCommand(api, spec, tabId, commandTab.url);
+    return evaluateAndExecuteCommand(api, spec, tabId, tabUrl || undefined);
   }
 
   function scheduleColdStartReconcile(api: SidePanelApiAdapter, tabId: number): void {
@@ -1007,6 +1064,7 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     isPanelOpen: (tabId: number) => openPanelPorts.has(tabId),
     setModeEnabled,
     reconcileAllTabs,
+    handleTabCreated,
     handleTabUpdated,
     handleTabRemoved,
     handlePanelClosed,

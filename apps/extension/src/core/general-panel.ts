@@ -57,7 +57,7 @@ export function createGeneralPanel(controller: SidePanelController) {
 
   async function open(
     tab?: chrome.tabs.Tab,
-    options: { selectionText?: string; conversationId?: string; fromPage?: boolean } = {}
+    options: { selectionText?: string; conversationId?: string; fromPage?: boolean; provisional?: boolean } = {}
   ) {
     if (!tab) {
       [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
@@ -66,7 +66,7 @@ export function createGeneralPanel(controller: SidePanelController) {
       return { ok: false, error: "请在普通浏览器窗口中打开通用对话。" };
     }
     const { id: tabId, windowId } = tab;
-    const { selectionText, conversationId, fromPage } = options;
+    const { selectionText, conversationId, fromPage, provisional } = options;
     const intent = {
       tabId, explicit: true,
       ...(conversationId ? { conversationId } : {}),
@@ -75,7 +75,12 @@ export function createGeneralPanel(controller: SidePanelController) {
     };
     pending.set(windowId, intent);
     try {
-      await controller.openGeneral(tabId, windowId, fromPage === true);
+      await controller.openGeneral(
+        tabId,
+        windowId,
+        fromPage === true,
+        provisional ? { provisional: true } : undefined
+      );
       if (pending.get(windowId) === intent) {
         void chrome.runtime.sendMessage({ type: GENERAL_INTENT_READY, windowId }).catch(() => {});
       }

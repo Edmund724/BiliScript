@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createSidePanelController,
+  resolveSidePanelTabUrl,
   type SidePanelApiAdapter,
   type SidePanelSettingsSnapshot,
   type SidePanelTabRef
@@ -879,6 +880,107 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
 
     fakePort.emitDisconnect();
     expect(notifyTabStateChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("复制视频标签页（仅含 pendingUrl）：onCreated 预绑定、冷启动 reconcileAllTabs、onUpdated/图标/快捷键均识别为视频文摘", async () => {
+    expect(resolveSidePanelTabUrl({ id: 1, url: "", pendingUrl: BILI_VIDEO_A })).toBe(BILI_VIDEO_A);
+    expect(resolveSidePanelTabUrl({ id: 1, url: "about:blank", pendingUrl: YT_VIDEO })).toBe(YT_VIDEO);
+    expect(resolveSidePanelTabUrl({ id: 1, url: BILI_VIDEO_A, pendingUrl: BILI_HOME })).toBe(BILI_VIDEO_A);
+    expect(resolveSidePanelTabUrl({ id: 1, url: BILI_VIDEO_A }, BILI_HOME)).toBe(BILI_HOME);
+    expect(resolveSidePanelTabUrl({ id: 1, url: "about:blank" })).toBe("about:blank");
+
+    const { controller, sidePanel } = createHarness({
+      initialSettings: { readerSplitLayout: true },
+      tabs: [{ id: 150, url: "", pendingUrl: BILI_VIDEO_A }]
+    });
+
+    await controller.initialize();
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({
+      tabId: 150,
+      path: SIDE_PANEL_PAGE_PATH,
+      enabled: true
+    });
+
+    vi.mocked(sidePanel.setOptions).mockClear();
+    vi.mocked(sidePanel.open).mockClear();
+
+    controller.handleTabCreated({ id: 151, url: "", pendingUrl: YT_VIDEO });
+    controller.handleTabCreated({ id: 152, url: "about:blank", pendingUrl: BILI_HOME });
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({
+      tabId: 151,
+      path: SIDE_PANEL_PAGE_PATH,
+      enabled: true
+    });
+    expect(sidePanel.setOptions).not.toHaveBeenCalledWith(expect.objectContaining({ tabId: 152 }));
+
+    vi.mocked(sidePanel.setOptions).mockClear();
+    controller.handleTabUpdated(153, { status: "loading" }, { id: 153, url: "", pendingUrl: BILI_VIDEO_B });
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({
+      tabId: 153,
+      path: SIDE_PANEL_PAGE_PATH,
+      enabled: true
+    });
+
+    expect(controller.handleActionClick({ id: 154, url: "", pendingUrl: BILI_VIDEO_A })).toBe(true);
+    expect(sidePanel.open).toHaveBeenCalledWith({ tabId: 154 });
+    const port154 = createFakePort();
+    controller.attachPort(port154.port);
+    port154.emitMessage({ type: "side-panel-hello", tabId: 154 });
+    expect(port154.posted).toContainEqual({
+      type: "side-panel-intent",
+      tabId: 154,
+      intent: { action: "open", readerUrl: BILI_VIDEO_A }
+    });
+
+    vi.mocked(sidePanel.open).mockClear();
+    expect(
+      controller.handleCommand("generate-overview", { id: 155, url: "about:blank", pendingUrl: YT_VIDEO })
+    ).toBe("handled");
+    expect(sidePanel.open).toHaveBeenCalledWith({ tabId: 155 });
+    const port155 = createFakePort();
+    controller.attachPort(port155.port);
+    port155.emitMessage({ type: "side-panel-hello", tabId: 155 });
+    expect(port155.posted).toContainEqual({
+      type: "side-panel-intent",
+      tabId: 155,
+      intent: { action: "overview", manual: true, readerUrl: YT_VIDEO }
+    });
+  });
+
+  it("空页临时进入通用对话后提交视频 URL 可自动解除 generalTabs 锁定，显式打开的通用对话保持锁定", async () => {
+    const { controller, sidePanel } = createHarness({
+      initialSettings: { readerSplitLayout: true, generalChatMode: "tab" }
+    });
+    await controller.initialize();
+    vi.mocked(sidePanel.setOptions).mockClear();
+
+    await controller.openGeneral(160, 1, false, { provisional: true });
+    vi.mocked(sidePanel.setOptions).mockClear();
+    controller.handleTabUpdated(160, { url: BILI_VIDEO_A }, { id: 160, url: BILI_VIDEO_A });
+    expect(sidePanel.setOptions).toHaveBeenCalledWith({
+      tabId: 160,
+      path: SIDE_PANEL_PAGE_PATH,
+      enabled: true
+    });
+
+    await controller.openGeneral(161, 1, false, { provisional: true });
+    controller.handleTabUpdated(161, { url: BILI_HOME }, { id: 161, url: BILI_HOME });
+    vi.mocked(sidePanel.setOptions).mockClear();
+    controller.handleTabUpdated(161, { url: BILI_VIDEO_A }, { id: 161, url: BILI_VIDEO_A });
+    expect(sidePanel.setOptions).not.toHaveBeenCalledWith({
+      tabId: 161,
+      path: SIDE_PANEL_PAGE_PATH,
+      enabled: true
+    });
+
+    await controller.openGeneral(162, 1, true);
+    vi.mocked(sidePanel.setOptions).mockClear();
+    controller.handleTabUpdated(162, { url: BILI_VIDEO_B }, { id: 162, url: BILI_VIDEO_B });
+    expect(sidePanel.setOptions).not.toHaveBeenCalledWith({
+      tabId: 162,
+      path: SIDE_PANEL_PAGE_PATH,
+      enabled: true
+    });
   });
 });
 

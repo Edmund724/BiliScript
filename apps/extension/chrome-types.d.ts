@@ -206,6 +206,11 @@ declare namespace chrome {
       muted?: boolean;
     }
 
+    interface OnCreatedEvent {
+      addListener(listener: (tab: Tab) => void): void;
+      removeListener(listener: (tab: Tab) => void): void;
+    }
+
     interface OnActivatedEvent {
       addListener(listener: (info: { tabId: number; windowId: number }) => void): void;
       removeListener(listener: (info: { tabId: number; windowId: number }) => void): void;
@@ -240,6 +245,7 @@ declare namespace chrome {
     function sendMessage(tabId: number, message: unknown, responseCallback?: (response: unknown) => void): void;
     function sendMessage(tabId: number, message: unknown, options: { frameId: number }): Promise<unknown>;
 
+    const onCreated: OnCreatedEvent;
     const onActivated: OnActivatedEvent;
     const onDetached: {
       addListener(listener: (tabId: number) => void): void;

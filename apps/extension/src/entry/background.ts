@@ -111,7 +111,8 @@ import { createScreenshotCaptureHandler } from "../core/screenshot-capture-handl
 import { createYoutubeScriptingHandlers } from "../core/youtube-scripting-handlers.js";
 import {
   getBrowserSidePanel,
-  createSidePanelController
+  createSidePanelController,
+  resolveSidePanelTabUrl
 } from "../core/side-panel-controller.js";
 import { createGeneralPanel, installGeneralMenus, updateGeneralMenus } from "../core/general-panel.js";
 import { normalizeGeneralChatMode } from "@biliscript/core/settings/validators";
@@ -403,10 +404,11 @@ const sidePanelController = createSidePanelController({
   },
   clearUnsupportedPageFeedback,
   fallbackActionClick: async (tab) => {
+    const tabUrl = resolveSidePanelTabUrl(tab);
     await triggerReaderEntryInTab({
       mode: "enter",
       tabId: tab.id ?? 0,
-      ...(tab.url !== undefined ? { url: tab.url } : {})
+      ...(tabUrl ? { url: tabUrl } : {})
     });
   },
   fallbackCommand: async (command, commandTab) => {
@@ -978,8 +980,12 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 });
 
 chrome.action.onClicked.addListener((tab) => {
-  if (!isSupportedPage(tab.url)) {
-    void generalPanel.open(tab);
+  const tabUrl = resolveSidePanelTabUrl(tab);
+  if (!isSupportedPage(tabUrl)) {
+    void generalPanel.open(
+      tab,
+      !tabUrl || tabUrl === "about:blank" ? { provisional: true } : undefined
+    );
     return;
   }
   if (sidePanelController.handleActionClick(tab)) {
@@ -988,7 +994,7 @@ chrome.action.onClicked.addListener((tab) => {
   void triggerReaderEntryInTab({
     mode: "enter",
     tabId: tab.id ?? 0,
-    ...(tab.url !== undefined ? { url: tab.url } : {})
+    ...(tabUrl ? { url: tabUrl } : {})
   });
 });
 
@@ -1011,7 +1017,7 @@ chrome.commands.onCommand.addListener((command, commandTab) => {
     if (generalPanel.closeOpenSync(commandTab?.windowId)) {
       return;
     }
-    if (!isSupportedPage(commandTab?.url)) {
+    if (!isSupportedPage(resolveSidePanelTabUrl(commandTab))) {
       void (async () => {
         if (await generalPanel.closeOpenAsync(commandTab)) {
           return;
@@ -1028,6 +1034,10 @@ chrome.contextMenus?.onClicked.addListener(generalPanel.onMenu);
 chrome.windows?.onRemoved?.addListener(generalPanel.close);
 chrome.permissions?.onRemoved?.addListener(({ origins }) => {
   if (origins?.includes(ALL_URLS_MATCH_PATTERN)) void revokeGeneralSharing();
+});
+
+chrome.tabs.onCreated.addListener((tab) => {
+  sidePanelController.handleTabCreated(tab);
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
