@@ -72,7 +72,6 @@ function Test-ChatWindow($endpoint) {
     $window = Start-Sample '--ps reader chat'
     Press-Reader '对话'
     $ready = Save-Reader 'chat-window-ready' @('窗口提问', '发送提问')
-    . "$PSScriptRoot\attachment-ui.ps1"
     $preview = Test-AttachmentPreview
     $attachments = Test-AttachmentCancellation
     $keyboard = Test-ChatKeyboard

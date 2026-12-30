@@ -7,17 +7,11 @@ $scenarios = [ordered]@{
     transcription = { Invoke-Check '转写' { Invoke-ReaderScenario 'Transcription' @('seed', 'verify') 19284 } }
     continue = { Invoke-Check '自动转写续接' { Invoke-ReaderScenario 'Continue' @('verify') 19286 } }
     dictation = { Invoke-Check '对话听写' { Invoke-ReaderScenario 'Dictation' @('verify') 19288 } }
-    chat = {
-        . "$PSScriptRoot\replay\chat-ui.ps1"
-        Invoke-Check '对话' { Invoke-Chat }
-    }
+    chat = { Invoke-Check '对话' { Invoke-Chat } }
     analysis = { Invoke-Check '概览' { Invoke-ReaderScenario 'Analysis' @('verify') 19281 } }
     settings = { Invoke-Check '设置' { Invoke-ReaderScenario 'Settings' @('seed', 'verify') } }
     speech = { Invoke-Check '朗读' { Invoke-ReaderScenario 'Speech' @('seed', 'verify') 19285 } }
-    media = {
-        . "$PSScriptRoot\replay\rich-media.ps1"
-        Invoke-Check '富媒体' { Invoke-RichMedia }
-    }
+    media = { Invoke-Check '富媒体' { Invoke-RichMedia } }
     share = { Invoke-Check '分享' { Invoke-Share } }
     auth = { Invoke-Check '账号' { Invoke-Auth } }
     asr = { Invoke-Check '语音配置' { Invoke-Asr } }
@@ -560,7 +554,6 @@ function Invoke-Model {
 }
 
 function Invoke-Share {
-    . "$PSScriptRoot\replay\share-ui.ps1"
     $verify = Start-Sample '--ps share verify'
     $log = "$reports\share-verify.log"
     $cancel = Stop-SharePanel $verify 'share-panel.jpeg'
@@ -740,6 +733,13 @@ function Invoke-Check([string]$scenarioLabel, [scriptblock]$check) {
 function Invoke-Acceptance {
     Set-Stage 'prepare'
     Write-Host "[harmony] 报告目录 $reports"
+    # 排队结束后随构建加载断言，避免回放途中读到新样本的脚本。
+    if ('chat' -in $selected) {
+        . "$PSScriptRoot\replay\chat-ui.ps1"
+        . "$PSScriptRoot\replay\attachment-ui.ps1"
+    }
+    if ('media' -in $selected) { . "$PSScriptRoot\replay\rich-media.ps1" }
+    if ('share' -in $selected) { . "$PSScriptRoot\replay\share-ui.ps1" }
     $info = & $emulator -list -details -instancePath $instances | ConvertFrom-Json | Where-Object name -eq $name
     if ($LASTEXITCODE -or $info.'os.apiVersion' -notlike '26.*' -or $info.'hw.cpu.arch' -ne 'x86_64' -or
         $info.imageRoot -ne $images -or [IO.Path]::GetFullPath($info.instancePath) -ne "$instances\$name") {
