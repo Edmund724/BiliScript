@@ -65,9 +65,16 @@ async function upload(req, res, name) {
   json(res, { text, segments: [{ start: 0.1, end: 1.5, text }] });
 }
 
+// 保留长音轨中间的数据，直到解码器交付首块 PCM。尾部索引仍可跳读。
+const { promise: firstPcm, resolve: release } = Promise.withResolvers();
 const decoding = { short: 0, long: 0 };
 const server = createServer((req, res) => {
-  if (!req.headers.cookie && serveAudio(req, res)) {
+  if (req.url === "/first-pcm") {
+    release();
+    res.writeHead(204).end();
+    return;
+  }
+  if (!req.headers.cookie && serveAudio(req, res, firstPcm)) {
     if (req.url === "/short.m4a") decoding.short++;
     if (req.url === "/long.m4a") decoding.long++;
     return;

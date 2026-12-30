@@ -4,6 +4,7 @@ package com.biliscript.harmony
 
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import platform.PerformanceAnalysisKit.HiDebug.HiDebug_NativeMemInfo
 import platform.PerformanceAnalysisKit.HiDebug.OH_HiDebug_GetAppNativeMemInfo
 import kotlin.math.abs
@@ -35,6 +36,16 @@ private fun audioRssKb(): UInt = memScoped {
     info.rss
 }
 
+private suspend fun releaseAudio() = coroutineScope {
+    val call = RcpCall()
+    try {
+        call.start(this, "http://127.0.0.1:19284/first-pcm", null, null, 10_000u)
+        check(call.head.await().status == 204)
+    } finally {
+        call.cancel()
+    }
+}
+
 private suspend fun measureAudio(name: String, seconds: Int): String {
     val origin = "https://audio.bilivideo.com"
     val routes = mapOf(origin to "http://127.0.0.1:19284")
@@ -50,7 +61,10 @@ private suspend fun measureAudio(name: String, seconds: Int): String {
         while (true) {
             val bytes = decoder.measureStep("$name read") { decoder.read() }
             if (bytes.isEmpty()) break
-            if (samples == 0) firstBlockRanges = decoder.ranges
+            if (samples == 0) {
+                firstBlockRanges = decoder.ranges
+                if (name == "long") releaseAudio()
+            }
             peakRss = maxOf(peakRss, audioRssKb())
             verifyAudio(bytes.size % 4 == 0 && bytes.size <= ASR_SAMPLE_RATE * 4) { "$name PCM bytes=" + bytes.size }
             bytes.usePinned {
@@ -80,7 +94,7 @@ private suspend fun measureAudio(name: String, seconds: Int): String {
         verifyAudio(abs(samples - ASR_SAMPLE_RATE * seconds) < 1024) { "$name samples=$samples" }
         verifyAudio(abs(cycles - 375 * seconds) < seconds * 2) { "$name cycles=$cycles crossings=$crossings" }
         verifyAudio(decoder.maxInFlight in 1..2 && peakRss > 0u) { "$name rss=$peakRss inflight=" + decoder.maxInFlight }
-        verifyAudio(name != "long" || firstBlockRanges < decoder.ranges) {
+        verifyAudio(decoder.ranges == if (name == "long") 3 else 1) {
             "$name first_ranges=$firstBlockRanges ranges=" + decoder.ranges
         }
         listOf(
