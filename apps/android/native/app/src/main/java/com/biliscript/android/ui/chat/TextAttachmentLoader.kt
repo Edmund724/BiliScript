@@ -3,27 +3,24 @@ package com.biliscript.android.ui.chat
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.util.Base64
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.biliscript.android.ReaderHost
 import com.biliscript.android.model.ChatTextAttachment
-import com.biliscript.android.model.readChatTextAttachment
 import com.biliscript.android.model.TextAttachmentLimits
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.mobile.core.decodeUtf8TextAttachment
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 
 @Composable
 internal fun rememberTextAttachmentLoader(store: ReaderStore, limits: TextAttachmentLimits?) =
     remember(store, limits) { limits?.let { TextAttachmentLoader(store.host, it) } }
 
 internal class TextAttachmentLoader(
-    private val host: ReaderHost,
+    @Suppress("UNUSED_PARAMETER") host: ReaderHost,
     private val limits: TextAttachmentLimits
 ) {
     val maxCount get() = limits.maxCount
@@ -39,13 +36,16 @@ internal class TextAttachmentLoader(
         rawMime: String? = null,
         existingCount: Int = 0
     ): ChatTextAttachment {
-        val args = JSONArray().put(fileName).put(rawMime.orEmpty())
-            .put(Base64.encodeToString(rawBytes, Base64.NO_WRAP)).put(existingCount)
-        val result = JSONObject(host.dispatch("readTextAttachment", args))
-        if (result.has("error")) error(result.getString("error"))
-        return checkNotNull(readChatTextAttachment(result.put("id", "txt-${UUID.randomUUID()}"))) {
-            "附件数据不完整，请重新选择文件。"
+        val part = decodeUtf8TextAttachment(fileName, rawMime.orEmpty(), rawBytes, existingCount).getOrElse { err ->
+            error(err.message ?: "无法解析文本附件，请检查文件后重试。")
         }
+        return ChatTextAttachment(
+            id = "txt-${UUID.randomUUID()}",
+            name = part.name,
+            mime = part.mime,
+            text = part.content,
+            sizeBytes = part.byteLength.toLong()
+        )
     }
 
     private suspend fun loadFromUri(context: Context, uri: Uri, existingCount: Int): ChatTextAttachment {

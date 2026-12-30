@@ -149,6 +149,52 @@ internal class NativeHttp private constructor(private val network: HttpNetwork) 
     fun openMedia(exchange: HttpExchange, url: String, range: LongRange): Response =
         network.open(exchange, JSONObject().put("url", url), null, mediaRange = range)
 
+    data class RawResponse(val status: Int, val headers: Map<String, String>, val body: ByteArray)
+
+    suspend fun requestRaw(
+        url: String,
+        method: String = "GET",
+        headers: Map<String, String> = emptyMap(),
+        credentials: String = "omit",
+        redirect: String = "follow",
+        timeoutMs: Long = 10_000L,
+        readBody: Boolean = true,
+        maxBytes: Int = 2 * 1024 * 1024
+    ): RawResponse = withContext(Dispatchers.IO) {
+        val options = JSONObject()
+            .put("url", url)
+            .put("method", method)
+            .put("credentials", credentials)
+            .put("redirect", redirect)
+            .put("timeoutMs", timeoutMs)
+        if (headers.isNotEmpty()) {
+            val headerObj = JSONObject()
+            for ((k, v) in headers) headerObj.put(k, v)
+            options.put("headers", headerObj)
+        }
+        network.prepareRequest(options)
+        HttpExchange().use { exchange ->
+            val head = JSONObject(exchange.open(network, options, null))
+            val status = head.getInt("status")
+            val responseHeaders = mutableMapOf<String, String>()
+            val rawHeaders = head.optJSONObject("headers")
+            if (rawHeaders != null) {
+                for (name in rawHeaders.keys()) responseHeaders[name] = rawHeaders.optString(name)
+            }
+            if (!readBody) return@withContext RawResponse(status, responseHeaders, ByteArray(0))
+            val buffer = java.io.ByteArrayOutputStream()
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val chunk = exchange.read() ?: break
+                if (buffer.size() + chunk.size > maxBytes) {
+                    throw HttpFailure("响应内容过大，请稍后重试。")
+                }
+                buffer.write(chunk)
+            }
+            RawResponse(status, responseHeaders, buffer.toByteArray())
+        }
+    }
+
     suspend fun fetchBiliJson(
         url: String,
         referrer: String = "",

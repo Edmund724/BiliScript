@@ -9,7 +9,6 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import okhttp3.Dns
 import okhttp3.Request
-import org.json.JSONObject
 
 private class NonPublicAddress : UnknownHostException()
 
@@ -55,11 +54,10 @@ internal val captionClient by lazy {
         .build()
 }
 
-internal fun captionRequest(config: JSONObject): Request {
-    val url = config.getString("url")
+internal fun captionRequest(url: String, authorization: String?): Request {
     require(url.startsWith("wss://"))
     val request = Request.Builder().url(url)
-    config.optString("authorization").takeIf { it.isNotBlank() }?.let { request.header("Authorization", it) }
+    authorization?.takeIf { it.isNotBlank() }?.let { request.header("Authorization", it) }
     return request.build().also {
         // OkHttp 可对 IP 字面量跳过 Dns.lookup。
         val host = it.url.host

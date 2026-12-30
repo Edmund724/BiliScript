@@ -2,6 +2,12 @@ package com.biliscript.android
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.util.Base64
+import com.biliscript.mobile.core.buildAnkiExportJson
+import com.biliscript.mobile.core.readTextAttachmentJson
+import com.biliscript.mobile.core.renderSubtitleBatchFromJson
+import com.biliscript.mobile.core.subtitleFileNameFromJson
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
@@ -71,25 +77,29 @@ internal fun ReaderHost.registerMobileCommands(
         "null"
     }
     register("subtitleFileName") { args ->
-        evaluateInput(
-            "biliscriptCore.subtitleFileName(JSON.parse(__winterInput()))",
-            "无法生成字幕文件名，请重新选择轨道。", args.getJSONObject(0).toString()
-        )
+        subtitleFileNameFromJson(args.getJSONObject(0).toString(), LocalDate.now().toString())
     }
     register("renderSubtitleBatch") { args ->
+        renderSubtitleBatchFromJson(args.getString(0))
+    }
+    register("parseNativeWidgetBlock") { args ->
         evaluateInput(
-            "biliscriptCore.renderSubtitleBatch(JSON.parse(__winterInput()))",
-            "无法生成字幕文件，请重新选择字幕轨道。", args.getString(0)
+            "JSON.stringify(biliscriptCore.parseNativeWidgetBlock(...JSON.parse(__winterInput())))",
+            "无法解析互动组件，请重试。",
+            args.toString()
         )
     }
-    for ((method, message) in mapOf(
-        "parseNativeWidgetBlock" to "无法解析互动组件，请重试。",
-        "buildAnkiExport" to "无法生成 Anki 文件，请重试。",
-        "readTextAttachment" to "无法解析文本附件，请检查文件后重试。",
-    )) {
-        register(method) { args ->
-            evaluateInput("JSON.stringify(biliscriptCore.$method(...JSON.parse(__winterInput())))", message, args.toString())
-        }
+    register("buildAnkiExport") { args ->
+        val dataJson = args.getJSONObject(0).toString()
+        val videoTitle = if (args.length() > 1 && !args.isNull(1)) args.optString(1) else null
+        buildAnkiExportJson(dataJson, videoTitle)
+    }
+    register("readTextAttachment") { args ->
+        val name = args.optString(0)
+        val mime = args.optString(1)
+        val bytes = Base64.decode(args.getString(2), Base64.DEFAULT)
+        val existingCount = args.optInt(3, 0)
+        readTextAttachmentJson(name, mime, bytes, existingCount)
     }
     register("previewTransfer") { args ->
         evaluateInput(
@@ -163,10 +173,13 @@ internal fun ReaderHost.registerMobileCommands(
         evaluate("JSON.stringify(biliscriptCore.about.getInfo())", "无法读取关于信息。")
     }
     register("checkUpdate") { args ->
-        val version = JSONObject.quote(args.optString(0))
+        val version = args.optString(0)
+        val fallbackVersion = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        }.getOrDefault("")
         storage.feedback.observe("update") {
             signal("stage", "release")
-            val raw = evaluate("biliscriptCore.about.checkUpdate($version).then(JSON.stringify)", "检查更新失败，请稍后重试。")
+            val raw = checkAndroidUpdate(http, version, fallbackVersion)
             val result = JSONObject(raw)
             if (result.has("retryCode")) retry(result.getString("retryCode"))
             finish(failed = !result.getBoolean("ok"))

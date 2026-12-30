@@ -332,4 +332,57 @@ class NativeStorageTest {
             assertEquals(1, JSONArray(history.listConversations("clip-a", "")).length())
         }
     }
+
+    @Test
+    fun nativePureHelpersMatchWorkerAndReleaseCheck() {
+        withStorage { runtime ->
+            val fileInput = """{"site":"bilibili","title":"测试/标题:含非法*字符","bvid":"BV1test","uploadDate":"2026-12-30","language":"zh-CN","extension":"srt","includeDateInFilename":true}"""
+            assertEquals(
+                runtime.evaluate("biliscriptCore.subtitleFileName(JSON.parse(__winterInput()))", fileInput),
+                com.biliscript.mobile.core.subtitleFileNameFromJson(fileInput, "2026-12-31")
+            )
+
+            for (ext in listOf("srt", "vtt", "txt")) {
+                val batchInput = """{"extension":"$ext","includeTimestampInBody":true,"maxTime":3725,"offset":0,"body":[{"from":1.25,"to":3.5,"content":"第一句 <tag> & 文本"},{"from":3661.0,"to":3665.2,"content":"第二句"}]}"""
+                assertEquals(
+                    runtime.evaluate("biliscriptCore.renderSubtitleBatch(JSON.parse(__winterInput()))", batchInput),
+                    com.biliscript.mobile.core.renderSubtitleBatchFromJson(batchInput)
+                )
+            }
+
+            val cardsJson = """{"title":"复习卡","deck":"线性代数 01","cards":[{"id":"c1","front":"A < B\tC","back":"第一行\n第二行","timestamp":65,"tags":["重点 概念"]}]}"""
+            assertEquals(
+                runtime.evaluate("JSON.stringify(biliscriptCore.buildAnkiExport(JSON.parse(__winterInput()), '视频标题'))", cardsJson),
+                com.biliscript.mobile.core.buildAnkiExportJson(cardsJson, "视频标题")
+            )
+
+            val okText = "hello\r\nworld".toByteArray(Charsets.UTF_8)
+            val okBase64 = android.util.Base64.encodeToString(okText, android.util.Base64.NO_WRAP)
+            assertEquals(
+                runtime.evaluate("""JSON.stringify(biliscriptCore.readTextAttachment("notes.md","",__winterInput(),0))""", okBase64),
+                com.biliscript.mobile.core.readTextAttachmentJson("notes.md", "", okText, 0)
+            )
+            val pdfBytes = "%PDF-1.7\n".toByteArray(Charsets.US_ASCII)
+            val pdfBase64 = android.util.Base64.encodeToString(pdfBytes, android.util.Base64.NO_WRAP)
+            assertEquals(
+                runtime.evaluate("""JSON.stringify(biliscriptCore.readTextAttachment("doc.pdf","application/pdf",__winterInput(),0))""", pdfBase64),
+                com.biliscript.mobile.core.readTextAttachmentJson("doc.pdf", "application/pdf", pdfBytes, 0)
+            )
+
+            val releasesPayload = """[
+                {"tag_name":"v2.1.0-beta.1","draft":false,"prerelease":true,"assets":[{"name":"app.apk","browser_download_url":"https://github.com/a.apk"}]},
+                {"tag_name":"v2.0.0","name":"v2.0.0 - 重大更新","body":"第一段 **加粗** 说明\n\n## 升级方式\n忽略部分","published_at":"2026-12-30T10:00:00Z","html_url":"https://github.com/Edmund724/BiliScript/releases/tag/v2.0.0","draft":false,"prerelease":false,"assets":[{"name":"BiliScript-v2.0.0-Android.apk","browser_download_url":"https://github.com/Edmund724/BiliScript/releases/download/v2.0.0/BiliScript-v2.0.0-Android.apk"}]}
+            ]"""
+            val releaseJson = JSONObject(
+                com.biliscript.mobile.core.evaluateGitHubReleasesJson(releasesPayload, "1.9.0", true).toJson()
+            )
+            assertTrue(releaseJson.getBoolean("ok"))
+            assertEquals("update-available", releaseJson.getString("status"))
+            val latest = releaseJson.getJSONObject("latest")
+            assertEquals("2.0.0", latest.getString("version"))
+            assertEquals("重大更新", latest.getString("title"))
+            assertEquals("第一段 加粗 说明", latest.getString("summary"))
+            assertEquals("2026-12-30", latest.getString("publishedDate"))
+        }
+    }
 }
