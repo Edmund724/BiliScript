@@ -46,6 +46,7 @@ import {
 import { sendMessageToTab } from "../shared/tab-utils.js";
 import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
+  type AgentBridgeAsrDiagnostics,
   type AgentBridgeCollectionsOptions,
   type AgentBridgeCollectionsResult,
   type AgentBridgeComment,
@@ -133,6 +134,7 @@ export interface AgentBridgeCommandRouterDeps extends Pick<AgentBridgeVideoServi
 export interface AgentBridgeCommandRouter {
   listTabs: () => Promise<AgentBridgeTabsResult>;
   execute: (command: unknown, options?: unknown) => Promise<unknown>;
+  getAsrDiagnostics?: () => Promise<AgentBridgeAsrDiagnostics | undefined>;
 }
 
 type AgentBridgeVideoCommand = "fetch" | "subtitles" | "transcribe" | "comments";
@@ -1213,6 +1215,10 @@ export function createAgentBridgeCommandRouter(
 
   return {
     listTabs,
-    execute
+    execute,
+    getAsrDiagnostics: () =>
+      typeof videoService.getAsrDiagnostics === "function"
+        ? videoService.getAsrDiagnostics()
+        : Promise.resolve(undefined)
   };
 }

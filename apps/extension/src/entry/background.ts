@@ -268,7 +268,8 @@ const agentBridge = createAgentBridge({
   },
   onPaired: async () => {
     await saveSettingsWithInvalidate({ enableAgentBridge: true });
-  }
+  },
+  getAsrDiagnostics: () => bridgeRouter.getAsrDiagnostics?.() ?? Promise.resolve(undefined)
 });
 
 const ytTempTab = createYoutubeTempTabCollector({
@@ -329,7 +330,10 @@ function handleCrossVideoTab(
 }
 
 function handleAgentBridgeStatus(_message: Msg<"agent-bridge-status">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-status">): void {
-  sendResponse({ ok: true, ...agentBridge.getStatus() });
+  withOkResponse(
+    (async () => ({ ok: true, ...(await agentBridge.getStatusWithDiagnostics()) }))(),
+    sendResponse
+  );
 }
 
 function handleAgentBridgeConnect(_message: Msg<"agent-bridge-connect">, _sender: MessageSender, sendResponse: Reply<"agent-bridge-connect">): void {

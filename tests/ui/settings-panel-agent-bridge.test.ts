@@ -773,4 +773,60 @@ describe("本地 Agent 设置", () => {
       origin: "https://live.bilibili.com/*"
     });
   });
+
+  it("诊断状态卡复用诊断语义展示异常排障建议、脱敏文本并支持重新诊断", async () => {
+    let statusCalls = 0;
+    const { host } = await mountPanel({
+      "agent-bridge-status": () => {
+        statusCalls += 1;
+        return {
+          ok: true,
+          connected: false,
+          diagnostics: [
+            {
+              id: "port",
+              group: "连接与进程",
+              label: "端口状态",
+              status: "error",
+              summary: "端口 18492 冲突 Authorization: Bearer secretTokenValue999",
+              repairHint: "请更换端口，示例 sk-proj-shouldNotLeak12345678"
+            },
+            {
+              id: "daemon",
+              group: "连接与进程",
+              label: "Daemon 与版本",
+              status: "skip",
+              summary: "因端口冲突跳过"
+            },
+            {
+              id: "asr",
+              group: "能力与外部服务",
+              label: "语音识别 (ASR)",
+              status: "ok",
+              summary: "已就绪"
+            }
+          ]
+        };
+      }
+    });
+
+    await waitForFast(() => {
+      expect(host.querySelectorAll(".biliscript-agent-diag-row")).toHaveLength(3);
+    });
+    const section = host.querySelector<HTMLElement>("#agentBridgeDiagSection")!;
+    const summary = host.querySelector<HTMLElement>("#agentBridgeDiagSummary")!;
+    const listText = host.querySelector<HTMLElement>("#agentBridgeDiagList")!.textContent!;
+    expect(summary.textContent).toBe("1 项异常");
+    expect(summary.dataset.state).toBe("error");
+    expect(section.querySelector(".biliscript-agent-diag-dot")?.classList.contains("provider-row-dot")).toBe(true);
+    expect(listText).toContain("端口 18492 冲突");
+    expect(listText).toContain("请更换端口");
+    expect(listText).not.toContain("secretTokenValue999");
+    expect(listText).not.toContain("sk-proj-shouldNotLeak12345678");
+    expect(listText).toContain("[redacted]");
+
+    const beforeRefresh = statusCalls;
+    host.querySelector<HTMLButtonElement>("#agentBridgeDiagRefreshBtn")!.click();
+    await waitForFast(() => expect(statusCalls).toBe(beforeRefresh + 1));
+  });
 });

@@ -47,6 +47,7 @@ import {
   SUBTITLE_INLINE_MAX_BYTES,
   SUPPORTED_MCP_PROTOCOL_VERSIONS
 } from "./constants.mjs";
+import { formatDoctorReport, runDoctor } from "./doctor.mjs";
 import { createDaemon, startDaemon } from "./daemon.mjs";
 import {
   BRIDGE_ERROR_CODES,
@@ -154,6 +155,8 @@ export {
   waitForPortReleased,
   isPortConflictError,
   createPortConflictError,
+  runDoctor,
+  formatDoctorReport,
   createDaemon,
   startDaemon,
   createHostCommandRouter,
@@ -380,7 +383,7 @@ export async function startMcpServer({
   await Promise.all(inFlight);
 }
 
-const CLI_USAGE = "用法：node biliscript.mjs <pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；parts | search-parts --keyword <text> [--title-keyword <text>] [--video <BV/URL>|--mid <uid> --list-id <id>] [--scope <video|season|series>] [--page <n>] [--port <n>]；collections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
+const CLI_USAGE = "用法：node biliscript.mjs <doctor [--json] [--port <n>]|pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；parts | search-parts --keyword <text> [--title-keyword <text>] [--video <BV/URL>|--mid <uid> --list-id <id>] [--scope <video|season|series>] [--page <n>] [--port <n>]；collections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
 
 const CLI_PARAM_FLAG_LABELS = {
   video: "--video/--bvid",
@@ -429,6 +432,7 @@ const partFlags = ["bvid", "video", "scope", "mid", "list-id", "page"];
 const subtitleFlags = [...targetFlags, "from", "to", "index", "segment", "out"];
 const transcribeFlags = [...targetFlags, "from", "to", "out", "force"];
 const commandFlags = {
+  doctor: ["json"],
   pair: ["force"],
   tabs: [],
   mcp: [],
@@ -443,7 +447,7 @@ const commandFlags = {
   transcribe: transcribeFlags,
   frame: [...targetFlags, "time", "times", "span", "detail", "out"]
 };
-const booleanFlags = new Set(["force", "wait", "include-invalid", "background", "index"]);
+const booleanFlags = new Set(["force", "wait", "include-invalid", "background", "index", "json"]);
 const numericFlags = new Set(["tab", "page", "pageSize", "page-size", "from", "to", "span", "segment"]);
 const argKeys = {
   tab: "tabId", bvid: "video", "page-size": "pageSize", span: "spanSeconds",
@@ -478,7 +482,7 @@ function tokenizeCliCommand(command, args) {
     }
     if (options[name].type === "string" && (!value || value.startsWith("--"))) return null;
     const key = argKeys[name] ?? name;
-    if (name === "force" || name === "wait") {
+    if (name === "force" || name === "wait" || name === "json") {
       if (rawArgs[name]) return null;
       rawArgs[name] = true;
     } else if (name === "index") {
@@ -630,6 +634,44 @@ async function main() {
         })));
         process.exitCode = 1;
       }
+    }
+    return;
+  }
+  if (args[0] === "doctor") {
+    let parsedDoctor;
+    try {
+      parsedDoctor = tokenizeCliCommand("doctor", args);
+    } catch (error) {
+      console.error(JSON.stringify(buildBridgeErrorEnvelope(error, {
+        defaultCode: BRIDGE_ERROR_CODES.INVALID_URL
+      })));
+      process.exitCode = 1;
+      return;
+    }
+    if (!parsedDoctor || parsedDoctor.error) {
+      console.error(JSON.stringify(buildBridgeErrorEnvelope(
+        parsedDoctor?.error || "用法：node biliscript.mjs doctor [--json] [--port <n>]",
+        { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }
+      )));
+      process.exitCode = 1;
+      return;
+    }
+    try {
+      const port = parsedDoctor.port ?? configuredPort();
+      const report = await runDoctor({ port });
+      if (parsedDoctor.rawArgs.json) {
+        console.log(JSON.stringify(report));
+      } else {
+        console.log(formatDoctorReport(report));
+      }
+      if (!report.ok) {
+        process.exitCode = 1;
+      }
+    } catch (error) {
+      console.error(JSON.stringify(buildBridgeErrorEnvelope(error, {
+        extra: { command: "doctor" }
+      })));
+      process.exitCode = 1;
     }
     return;
   }
