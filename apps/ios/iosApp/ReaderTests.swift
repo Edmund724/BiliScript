@@ -9,6 +9,32 @@ private extension CGRect {
     var hasLandscapeSize: Bool { width > height }
 }
 
+private final class AudioFixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        do {
+            let url = try XCTUnwrap(request.url)
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
+            let bytes = try Data(contentsOf: file)
+            let status = url.host == "range.bilivideo.com" ? 206 : 200
+            var headers = ["Content-Type": "audio/mp4", "Content-Length": String(bytes.count)]
+            if status == 206 { headers["Content-Range"] = "bytes 0-\(bytes.count - 1)/\(bytes.count)" }
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Range"), "bytes=0-")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://www.bilibili.com/")
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: bytes.prefix(32))
+            client?.urlProtocol(self, didLoad: bytes.dropFirst(32))
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+}
+
 final class ReaderTests: XCTestCase {
     @MainActor private lazy var app: XCUIApplication = {
         let application = XCUIApplication()
@@ -130,6 +156,28 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(samples.allSatisfy(\.isFinite))
         XCTAssertTrue(samples.contains { abs($0) > 0.01 })
         XCTAssertTrue(try decoder.read().isEmpty)
+    }
+
+    func testRangeAndSequentialAudioMatchLocalPCM() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try writeAudioFixture(to: file)
+        let local = try await AudioDecoder(source: file)
+        defer { local.close() }
+        let expected = try local.read()
+        XCTAssertFalse(expected.isEmpty)
+
+        func check(_ host: String) async throws {
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [AudioFixtureProtocol.self]
+            let url = try XCTUnwrap(URL(string: "https://\(host).bilivideo.com/\(file.lastPathComponent)"))
+            let decoder = try await AudioDecoder(source: url, configuration: config)
+            defer { decoder.close() }
+            XCTAssertEqual(try decoder.read(), expected)
+            XCTAssertTrue(try decoder.read().isEmpty)
+        }
+        try await check("range")
+        try await check("sequential")
     }
 
     private func ageOneChunk(in directory: URL) throws {
