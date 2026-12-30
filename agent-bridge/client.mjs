@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import http from "node:http";
 import net from "node:net";
 import { configuredGraceMs, configuredPort, ensureToken } from "./auth.mjs";
 import {
@@ -245,6 +246,78 @@ export async function restartOutdatedDaemon({
   return { stopped: true, method: usedLegacyPidStop ? "legacy-sigterm" : "graceful-shutdown" };
 }
 
+function probeDaemonHealth(port, timeoutMs = 600, signal) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+      resolve(result);
+    };
+    const req = http.request(
+      { host: HOST, port, path: "/health", method: "GET", timeout: Math.max(100, timeoutMs) },
+      (res) => {
+        const chunks = [];
+        let size = 0;
+        res.on("data", (chunk) => {
+          size += chunk.length;
+          if (size <= 4096) chunks.push(chunk);
+        });
+        res.on("end", () => {
+          if (res.statusCode === 426) {
+            finish({ kind: "legacy" });
+            return;
+          }
+          const raw = Buffer.concat(chunks).toString("utf8");
+          let body = null;
+          try {
+            body = JSON.parse(raw);
+          } catch {
+            body = null;
+          }
+          if (
+            res.statusCode === 200 &&
+            body &&
+            typeof body === "object" &&
+            body.ok === true &&
+            body.service === "biliscript-agent-bridge"
+          ) {
+            finish({ kind: "health", body });
+            return;
+          }
+          finish({ kind: "conflict", statusCode: res.statusCode || 0 });
+        });
+        res.on("error", () => finish({ kind: "unknown" }));
+      }
+    );
+    const onAbort = () => {
+      req.destroy();
+      finish({ kind: "aborted" });
+    };
+    if (signal) {
+      if (signal.aborted) {
+        req.destroy();
+        finish({ kind: "aborted" });
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    req.on("timeout", () => {
+      req.destroy();
+      finish({ kind: "unknown" });
+    });
+    req.on("error", (error) => {
+      if (isConnectionRefusedError(error)) {
+        finish({ kind: "none" });
+        return;
+      }
+      finish({ kind: "unknown" });
+    });
+    req.end();
+  });
+}
+
 export async function ensureCompatibleDaemon({
   port = configuredPort(),
   probeTimeoutMs = 1000,
@@ -253,6 +326,33 @@ export async function ensureCompatibleDaemon({
   expectedProtocolVersion = BRIDGE_PROTOCOL_VERSION,
   signal
 } = {}) {
+  const health = await probeDaemonHealth(port, Math.min(probeTimeoutMs, 600), signal);
+  if (health.kind === "aborted") {
+    throw signal?.reason || new Error("操作已取消");
+  }
+  if (health.kind === "none") {
+    return { action: "spawn" };
+  }
+  if (health.kind === "conflict") {
+    throw createPortConflictError(port, `HTTP 状态码 ${health.statusCode}`);
+  }
+  if (health.kind === "health") {
+    const compat = checkDaemonVersionCompatibility(health.body, { expectedVersion, expectedProtocolVersion });
+    if (compat.compatible) {
+      return { action: "compatible", compat };
+    }
+    if (!compat.outdated) {
+      throw createVersionMismatchError(
+        `运行中的 Bridge Daemon 协议版本（v${compat.daemonProtocol}）高于当前客户端（v${expectedProtocolVersion}），拒绝降级替换`,
+        {
+          reason: compat.reason,
+          compat,
+          port,
+          repairHint: `当前端口 ${port} 上运行的是更新版本的 BiliScript Bridge（v${compat.daemonVersion || "unknown"}），请升级本地 CLI / DSH 插件或更换端口后重试。`
+        }
+      );
+    }
+  }
   let status;
   try {
     status = await requestDaemon("status", {
