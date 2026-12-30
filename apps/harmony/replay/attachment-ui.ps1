@@ -6,8 +6,7 @@ function Stop-AttachmentPicker([string]$action, [string]$kind) {
     $path = "/data/local/tmp/biliscript-pick-$run-$PID"
     try {
         $null = Wait-Ready "等待$action 选择器" 25 {
-            $null = Invoke-DeviceShell "uitest dumpLayout -p $path.json"
-            $layout = Invoke-DeviceShell "cat $path.json"
+            $layout = Read-DeviceLayout $path
             if ($kind -eq 'text' -and $layout -match '安全访问文件管理') {
                 $prompt = ($layout | ConvertFrom-Json -AsHashtable)
                 $ok = Find-PickerNotice $prompt
