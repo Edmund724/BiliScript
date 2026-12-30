@@ -2,19 +2,33 @@
 
 package com.biliscript.harmony
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.chat.*
 import com.biliscript.mobile.core.buildChatModelPicker
 import com.biliscript.mobile.core.findCueIndexAt
+import com.biliscript.mobile.reader.ContactSheetMode
 import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
 import com.biliscript.mobile.settings.TextAttachmentLimits
 import com.biliscript.mobile.theme.BiliConfirmDialog
+import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliStatusDot
 import com.biliscript.mobile.theme.BiliStatusTone
+import com.biliscript.mobile.theme.BiliTouchIconButton
+import com.biliscript.mobile.theme.ReaderIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -69,7 +83,8 @@ internal fun HarmonyVideoChat(
     onSettings: () -> Unit,
     onJump: (Int) -> Unit,
     overview: (@Composable () -> Unit)? = null,
-    questions: List<String> = emptyList()
+    questions: List<String> = emptyList(),
+    biliSession: (() -> HarmonyBiliRequestSession?)? = null
 ) = key(chat, page.clip.clipKey, page.track.id) {
     var session by remember { mutableStateOf<HarmonyChatThread?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -86,6 +101,7 @@ internal fun HarmonyVideoChat(
     val thread = session ?: return@key
     val cues = page.track.cues
     val cue = cues.getOrNull(selected) ?: return@key
+    var contactSheetAction by remember(thread) { mutableStateOf<Pair<ContactSheetMode, Boolean>?>(null) }
     val context = VideoChatContext(
         selectedSeconds = cue.from,
         trackLabel = page.track.label,
@@ -98,10 +114,69 @@ internal fun HarmonyVideoChat(
             }?.let { chat.quote(page, it) }
         },
         overview = overview,
+        headerAction = {
+            ContactSheetHeaderMenu(
+                enabled = thread.state.collectAsState().value.requestId == null && contactSheetAction == null,
+                onSelect = { mode, pickLocal -> contactSheetAction = mode to pickLocal }
+            )
+        },
         overviewQuestions = questions,
         diagramSeekLimit = page.clip.duration.takeIf { page.track.timestampsReliable && it > 0 }
     )
-    ChatPanel(chat, thread, models, onRefresh, onSettings, page, selected, context)
+    ChatPanel(
+        chat, thread, models, onRefresh, onSettings, page, selected, context,
+        pendingContactSheet = contactSheetAction,
+        onContactSheetConsumed = { contactSheetAction = null },
+        biliSession = biliSession
+    )
+}
+
+@Composable
+private fun ContactSheetHeaderMenu(
+    enabled: Boolean,
+    onSelect: (ContactSheetMode, Boolean) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val colors = BiliScriptTheme.colors
+    Box {
+        BiliTouchIconButton(
+            onClick = { expanded = true },
+            contentDescription = "视频拼图",
+            enabled = enabled,
+            tint = colors.textSecondary,
+            modifier = Modifier.testTag("chat_contact_sheet_button")
+        ) {
+            Icon(ReaderIcons.image, contentDescription = null, modifier = Modifier.size(19.dp))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("板书/PPT 拼图", style = MaterialTheme.typography.bodyMedium) },
+                onClick = { expanded = false; onSelect(ContactSheetMode.SLIDES, false) },
+                modifier = Modifier.testTag("chat_sheet_slides")
+            )
+            DropdownMenuItem(
+                text = { Text("高能弹幕拼图", style = MaterialTheme.typography.bodyMedium) },
+                onClick = { expanded = false; onSelect(ContactSheetMode.PEAKS, false) },
+                modifier = Modifier.testTag("chat_sheet_peaks")
+            )
+            DropdownMenuItem(
+                text = { Text("均匀分镜拼图", style = MaterialTheme.typography.bodyMedium) },
+                onClick = { expanded = false; onSelect(ContactSheetMode.STORYBOARD, false) },
+                modifier = Modifier.testTag("chat_sheet_storyboard")
+            )
+            HorizontalDivider(color = colors.border)
+            DropdownMenuItem(
+                text = { Text("本地视频 · 板书/PPT", style = MaterialTheme.typography.bodyMedium) },
+                onClick = { expanded = false; onSelect(ContactSheetMode.SLIDES, true) },
+                modifier = Modifier.testTag("chat_sheet_local_slides")
+            )
+            DropdownMenuItem(
+                text = { Text("本地视频 · 均匀分镜", style = MaterialTheme.typography.bodyMedium) },
+                onClick = { expanded = false; onSelect(ContactSheetMode.STORYBOARD, true) },
+                modifier = Modifier.testTag("chat_sheet_local_storyboard")
+            )
+        }
+    }
 }
 
 @Composable
@@ -113,7 +188,10 @@ private fun ChatPanel(
     onSettings: () -> Unit,
     page: ReaderPage?,
     selected: Int,
-    video: VideoChatContext?
+    video: VideoChatContext?,
+    pendingContactSheet: Pair<ContactSheetMode, Boolean>? = null,
+    onContactSheetConsumed: () -> Unit = {},
+    biliSession: (() -> HarmonyBiliRequestSession?)? = null
 ) {
     val state by thread.state.collectAsState()
     val speech = LocalHarmonySpeech.current
@@ -134,6 +212,24 @@ private fun ChatPanel(
             throw cancelled
         } catch (_: Exception) {
             attachmentError = "无法读取文本附件限制，请重新进入对话。"
+        }
+    }
+    LaunchedEffect(pendingContactSheet, busy, picking) {
+        val request = pendingContactSheet ?: return@LaunchedEffect
+        if (busy || picking) return@LaunchedEffect
+        onContactSheetConsumed()
+        picking = true
+        attachmentError = null
+        try {
+            chat.attachContactSheet(thread, page, request.first, request.second, biliSession?.invoke())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: AttachmentError) {
+            attachmentError = error.message
+        } catch (_: Exception) {
+            attachmentError = "生成视频拼图失败，请检查视频或网络后重试。"
+        } finally {
+            picking = false
         }
     }
     fun pick(photo: Boolean, limit: Int) {

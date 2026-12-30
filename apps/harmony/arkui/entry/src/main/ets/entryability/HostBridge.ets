@@ -7,6 +7,7 @@ import { systemShare } from '@kit.ShareKit'
 import { scanBarcode, scanCore } from '@kit.ScanKit'
 import { createReceiver, openCredentialEnvelope } from './CredentialEnvelope'
 import { pickAttachment } from './AttachmentPicker'
+import { pickVideoForContactSheet, probeVideoFrames, renderContactSheetNative } from './ContactSheetBridge'
 import { speechAction } from './SpeechPlayer'
 
 interface HostActionRequest {
@@ -178,6 +179,15 @@ export async function handleHostAction(
       case 'pickImage':
       case 'pickText':
         response = await pickAttachment(context, request.action === 'pickImage', Number(request.maxBytes), Number(request.maxEdge))
+        break
+      case 'pickVideo':
+        response = await pickVideoForContactSheet()
+        break
+      case 'probeVideoFrames':
+        response = await probeVideoFrames(context, rawJson)
+        break
+      case 'renderContactSheet':
+        response = await renderContactSheetNative(context, rawJson)
         break
       case 'speech':
         response = await speechAction(context, rawJson)

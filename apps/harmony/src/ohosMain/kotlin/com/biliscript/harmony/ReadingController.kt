@@ -71,6 +71,7 @@ internal class ReadingController(
     }
 
     override fun currentPermit(link: String?) = if (fixture) null else biliAccount?.videoSession()
+    val videoSession: HarmonyBiliRequestSession? get() = if (fixture) null else biliAccount?.videoSession()
     override fun defaultOpenMode() = settingsStore.readVideoOpenMode()
     override fun hasRecognitionService() = asrStore.readSnapshot().canAutoTranscribe
     override fun createSession(link: String?, permit: Any?) =

@@ -5,6 +5,7 @@ import com.biliscript.mobile.core.MobileArticle
 import com.biliscript.mobile.core.decodeChatFrame
 import com.biliscript.mobile.core.optRawString
 import com.biliscript.mobile.reader.ActiveTaskItem
+import com.biliscript.mobile.reader.ContactSheetMode
 import com.biliscript.mobile.reader.ConversationSession
 import com.biliscript.mobile.reader.SubtitleQuoteDraft
 import kotlin.uuid.Uuid
@@ -175,6 +176,30 @@ internal class HarmonyChat(
         thread.draft.update {
             if (it.images != draft.images || it.attachments != draft.attachments) it
             else it.copy(images = picked.images, attachments = picked.attachments)
+        }
+    }
+
+    suspend fun attachContactSheet(
+        thread: HarmonyChatThread,
+        page: ReaderPage?,
+        mode: ContactSheetMode,
+        pickLocal: Boolean,
+        biliSession: HarmonyBiliRequestSession? = null
+    ) {
+        val draft = thread.draft.value
+        if (draft.images.size >= CHAT_IMAGE_MAX_COUNT) {
+            throw AttachmentError("最多添加 $CHAT_IMAGE_MAX_COUNT 张图片，请先移除已有图片。")
+        }
+        val result = generateVideoContactSheet(page, mode, pickLocal, biliSession) ?: return
+        currentCoroutineContext().ensureActive()
+        val sheet = result.attachment
+        val total = draft.images.sumOf { it.sizeBytes } + sheet.sizeBytes
+        if (total > CHAT_IMAGE_MAX_TOTAL_BYTES) {
+            throw AttachmentError("图片总大小超出限制，请先移除部分图片后重试。")
+        }
+        thread.draft.update {
+            if (it.images != draft.images || it.images.size >= CHAT_IMAGE_MAX_COUNT) it
+            else it.copy(images = it.images + sheet)
         }
     }
 
