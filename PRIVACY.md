@@ -133,7 +133,7 @@ Exa 和豆包搜索使用你提供的 Key。豆包搜索使用火山引擎接口
 
 选择「必剪（免 Key · 实验性）」后，扩展通过 `member.bilibili.com` 申请上传并查询任务，将音频通过 HTTPS 上传至 `jssz-boss.biliapi.net`。这些请求不携带登录 Cookie 或 API Key。测试连接仅上传 1 秒静音。
 
-使用云端语音识别生成视频字幕时，扩展会将音频分片发送给你选用的平台。部分平台不提供句级时间戳，扩展会在本机使用随包提供的 Silero VAD 检测语音片段，检测器加载失败时改用音量阈值切分。「本地 Whisper」预设连接你在本机部署的转写服务。若不希望自动发送视频音频，请在「转写策略」中选择「从不自动」。
+使用云端语音识别生成视频字幕时，扩展会将音频分片发送给你选用的平台。部分平台不提供句级时间戳，扩展会在本机使用随包提供的 Silero VAD 检测语音片段，检测器加载失败时改用音量阈值切分。「本地 Whisper」预设连接你在本机部署的转写服务。「Magpie」预设将音频发送至本机 Magpie 网关，由网关转交其配置的 WorkBuddy 语音服务识别。若不希望自动发送视频音频，请在「转写策略」中选择「从不自动」。
 
 Chrome、Edge 和桌面端 Firefox 的内置 SenseVoice 在本机转写，不向语音识别平台上传音频。首次使用需手动下载约 230 MiB 的模型；魔搭或 Hugging Face 及其分发域名为随包声明的常驻主机权限，仅在你点击下载或切换源时访问。扩展校验文件后保存在本机，可在设置中删除。使用 AI 总结、翻译等功能时，转写文字仍按所选功能和平台的设置处理。
 
@@ -227,7 +227,7 @@ BiliScript 使用浏览器扩展存储和本机数据库。部分偏好可通过
 - `https://api.groq.com/*`、`https://asr.tencentcloudapi.com/*`、`https://asr.cloud.tencent.com/*`、`https://*.oss-cn-beijing.aliyuncs.com/*`、`https://*.oss-cn-wulanchabu.aliyuncs.com/*`、`https://member.bilibili.com/*`、`https://jssz-boss.biliapi.net/*`：官方语音转写平台及音频分发域名，随扩展声明为常驻主机权限，仅在你选择对应转写平台并触发转写、测试或模型拉取时通信；必剪请求不携带登录 Cookie 或 API Key；
 - `https://www.modelscope.cn/*`、`https://*.modelscope.cn/*`、`https://hf-mirror.com/*`、`https://huggingface.co/*`、`https://*.hf.co/*`、`https://*.huggingface.co/*`：离线语音与画面字幕模型下载源，随扩展声明为常驻主机权限，仅在你点击下载或切换下载源时通信；
 - `https://hyperos.mi.com/*` 用于从小米官网下载可选的 MiSans 阅读字体，点击下载时按需申请。
-- 其余自定义中转域名、流式端点域名与本机地址（`http://*/*`、`https://*/*`、`ws://*/*`、`wss://*/*`）：保留为可选主机权限，仅在配置自定义端点、本地服务（如 llama.cpp / 本地 Whisper / 自定义流式端点）、本机 Agent 桥接或本地字幕服务时按需申请；流式平台按其目标域成对申请 HTTPS 与 WSS 权限，自定义域在保存、测试或拉取模型时通过扩展弹窗 `permission-grant.html` 授权，本机与自定义地址不常驻。
+- 其余自定义中转域名、流式端点域名与本机地址（`http://*/*`、`https://*/*`、`ws://*/*`、`wss://*/*`）：保留为可选主机权限，仅在配置自定义端点、本地服务（如 llama.cpp / 本地 Whisper / Magpie / 自定义流式端点）、本机 Agent 桥接或本地字幕服务时按需申请；流式平台按其目标域成对申请 HTTPS 与 WSS 权限，自定义域在保存、测试或拉取模型时通过扩展弹窗 `permission-grant.html` 授权，本机与自定义地址不常驻。
 
 BiliScript 不会利用上述权限监控你的一般浏览行为。
 

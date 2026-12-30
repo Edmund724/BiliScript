@@ -92,7 +92,7 @@
 字幕翻译（默认免 Key `Index-Translate`）与联网搜索（默认开启，官方原生优先、免 Key 第三方兜底）开箱即用。
 
 1. **总结与对话**：预设置顶免费平台 [ModelScope](https://modelscope.cn/)（每日签到积分）、[SenseNova 商汤](https://platform.sensenova.cn/console/keys)、[AMD Radeon Cloud](https://developer.amd.com.cn/radeon/tokenfactory)，也支持任意 OpenAI / Anthropic / Gemini 协议端点。
-2. **无字幕转写**：默认推荐 [阿里云百炼](https://bailian.console.aliyun.com/?tab=model#/api-key)（北京地域，每月 10h 免费，建议开启「用完即停」），或选免 Key 的本机离线 SenseVoice（首次下载约 230 MiB）；亦支持 Groq、腾讯云 ASR、OpenRouter、硅基流动、DeepSeek、必剪（实验性）与本地 Whisper。各平台额度与直播字幕细节见 [配置与排障指南](docs/guide.md#语音识别无字幕视频转写)。
+2. **无字幕转写**：默认推荐 [阿里云百炼](https://bailian.console.aliyun.com/?tab=model#/api-key)（北京地域，每月 10h 免费，建议开启「用完即停」），或选免 Key 的本机离线 SenseVoice（首次下载约 230 MiB）；亦支持 Groq、腾讯云 ASR、OpenRouter、硅基流动、DeepSeek、必剪（实验性）、本地 Whisper 与 Magpie WorkBuddy 转写。各平台额度与直播字幕细节见 [配置与排障指南](docs/guide.md#语音识别无字幕视频转写)。
 3. **Agent 桥接**（详见 [Agent 接入指南](docs/agent-bridge.md)）：
    - **DSH 插件（免 CLI）**：在 DSH「插件 → 添加插件」填 `github:Edmund724/BiliScript#path:/packages/dsh-plugin` 并完成 4 位码配对。
    - **Skill + CLI / MCP**（需 Node.js 22.20+）：

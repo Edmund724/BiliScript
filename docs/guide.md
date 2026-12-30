@@ -154,6 +154,7 @@ Android 对话和分享伴读右上角的扬声器控制自动朗读，带斜杠
 | 硅基流动 `Qwen/Qwen3-ASR-1.7B` | `compatible` | 按量计费 | 见[硅基流动定价](https://siliconflow.cn/pricing) |
 | DeepSeek 语音转写 | `compatible` | 按秒（$0.116/小时） | 复用官方 DeepSeek Key，无原生时间戳（按分段估算） |
 | 本地 Whisper 服务 | `experimental` | 本地免费 | 免 Key，能力取决于本地服务端 |
+| **Magpie** `workbuddy/workbuddy-transcribe` | `experimental` | 由 Magpie 网关与 WorkBuddy 账户决定 | 需先在本机启动 Magpie 网关并启用 WorkBuddy 插件；音频经网关交由 WorkBuddy 转写，无原生时间戳（按分段估算），API Key 可选，默认地址 `http://127.0.0.1:3425/v1` |
 
 ## 自动切换备用模型
 

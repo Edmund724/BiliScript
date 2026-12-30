@@ -14,6 +14,7 @@ import {
   BUILTIN_OFFLINE_ASR_MODEL_ID,
   CUSTOM_STREAMING_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
+  MAGPIE_ASR_PRESET_ID,
   TENCENT_ASR_AUTO_ENGINE,
   TENCENT_ASR_FREE_ENGINES,
   TENCENT_ASR_PRESET_ID,
@@ -114,6 +115,7 @@ export function resolveProviderPresetPolicy(
   const isCustomStreaming =
     kind === "asr" &&
     (preset?.type === "custom-streaming" || presetId === CUSTOM_STREAMING_ASR_PRESET_ID);
+  const isMagpieAsr = kind === "asr" && presetId === MAGPIE_ASR_PRESET_ID;
   const isStreamingPreset =
     kind === "asr" &&
     !isCustomStreaming &&
@@ -177,7 +179,7 @@ export function resolveProviderPresetPolicy(
     liveFeatures,
     asrStreaming,
     isBuiltinOffline,
-    showPresetNote: kind === "search" || isDeepSeekAsr || isBuiltinOffline || isBcut || isCustomStreaming,
+    showPresetNote: kind === "search" || isDeepSeekAsr || isBuiltinOffline || isBcut || isCustomStreaming || isMagpieAsr,
     normalizeModel
   };
 }

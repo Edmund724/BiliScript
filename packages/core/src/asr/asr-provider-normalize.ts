@@ -1,5 +1,6 @@
 import {
   ASR_PRESET_CONCURRENCY,
+  ASR_PROVIDER_PRESETS,
   BAILIAN_ASR_PRESET_ID,
   BCUT_ASR_BASE_URL,
   BCUT_ASR_MODEL_ID,
@@ -12,6 +13,8 @@ import {
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_PRESET_ID,
+  MAGPIE_ASR_MODEL_ID,
+  MAGPIE_ASR_PRESET_ID,
   OPENROUTER_ASR_PRESET_ID,
   SILICONFLOW_SENSEVOICE_MODEL_ID,
   TENCENT_ASR_AUTO_ENGINE,
@@ -132,6 +135,28 @@ function isSenseVoiceModel(model: unknown): boolean {
   return typeof model === "string" && model.trim().toLowerCase() === SILICONFLOW_SENSEVOICE_MODEL_ID.toLowerCase();
 }
 
+function isMagpieAsrModel(model: unknown): boolean {
+  return typeof model === "string" && model.trim().toLowerCase() === MAGPIE_ASR_MODEL_ID.toLowerCase();
+}
+
+export function isMagpieAsrProvider(
+  provider: { presetId?: unknown; model?: unknown } | null | undefined
+): boolean {
+  return provider?.presetId === MAGPIE_ASR_PRESET_ID || isMagpieAsrModel(provider?.model);
+}
+
+export function isKeylessAsrProvider(
+  provider: { presetId?: unknown; type?: unknown } | null | undefined
+): boolean {
+  const presetId = typeof provider?.presetId === "string" ? provider.presetId.trim() : "";
+  const type = typeof provider?.type === "string" ? provider.type.trim() : "";
+  if (!presetId) return false;
+  const preset = ASR_PROVIDER_PRESETS.find(
+    (item) => item.id === presetId && (!type || item.type === type)
+  );
+  return Boolean(preset && preset.requiresKey === false && preset.credentialMode !== "ai-reference");
+}
+
 export function isSiliconFlowSenseVoice(provider: AsrProvider): boolean {
   return provider.type === "openai-transcriptions" && isSenseVoiceModel(provider.model) &&
     isSiliconFlowAsrProvider(provider);
@@ -141,7 +166,7 @@ export function isKnownTimestamplessAsrModel(
   provider: { type?: unknown; presetId?: unknown; model?: unknown } | null | undefined
 ): boolean {
   if (!provider) return false;
-  if (isDeepSeekAsrProvider(provider)) {
+  if (isDeepSeekAsrProvider(provider) || isMagpieAsrProvider(provider)) {
     return true;
   }
   return isSenseVoiceModel(provider.model);

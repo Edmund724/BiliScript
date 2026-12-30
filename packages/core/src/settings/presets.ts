@@ -117,6 +117,9 @@ export type TencentAsrEngineSetting = typeof TENCENT_ASR_AUTO_ENGINE | TencentAs
 export const OPENROUTER_ASR_PRESET_ID = "openrouter-asr" as const;
 export const OPENROUTER_ASR_BASE_URL = "https://openrouter.ai/api/v1" as const;
 export const OPENROUTER_API_KEY_URL = "https://openrouter.ai/keys" as const;
+export const MAGPIE_ASR_PRESET_ID = "magpie" as const;
+export const MAGPIE_ASR_BASE_URL = "http://127.0.0.1:3425/v1" as const;
+export const MAGPIE_ASR_MODEL_ID = "workbuddy/workbuddy-transcribe" as const;
 export const CUSTOM_STREAMING_ASR_PRESET_ID = "custom-streaming" as const;
 export const CUSTOM_STREAMING_ASR_NAME = "自定义流式端点" as const;
 export const ASR_STREAMING_LANGUAGE_OPTIONS = [
@@ -277,6 +280,16 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
     supportsTimestamps: true,
     requiresKey: false,
     note: "本地部署，音频不上传任何外部服务。model 可按本地部署情况修改。"
+  },
+  {
+    id: MAGPIE_ASR_PRESET_ID,
+    name: "Magpie（本机网关 · WorkBuddy 转写）",
+    type: "openai-transcriptions",
+    baseUrl: MAGPIE_ASR_BASE_URL,
+    model: MAGPIE_ASR_MODEL_ID,
+    supportsTimestamps: false,
+    requiresKey: false,
+    note: "需先在本机启动 Magpie 网关并启用 WorkBuddy 插件；音频经网关交由 WorkBuddy 转写，无原生时间戳，时间轴按分段估算。网关端口非 3425 时请修改 API 地址。"
   },
   {
     id: "custom",

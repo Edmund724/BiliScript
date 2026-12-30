@@ -51,6 +51,12 @@ describe("provider-preset-policy：预设策略、凭据打包与权限源单源
     expect(bailian.modelMode).toBe("editable");
     expect(bailian.normalizeModel(" paraformer-v2 ", { trim: true })).toBe("paraformer-v2");
     expect(bailian.normalizeModel(" paraformer-v2 ")).toBe(" paraformer-v2 ");
+
+    const magpie = resolveProviderPresetPolicy("asr", findAsrPreset("magpie"));
+    expect(magpie.credentialMode).toBe("api-key");
+    expect(magpie.fixedBaseUrl).toBeNull();
+    expect(magpie.modelMode).toBe("editable");
+    expect(magpie.showPresetNote).toBe(true);
   });
 
   it("resolveProviderPresetPolicy 准确区分 Live 预设特性与 AI 关联凭据", () => {

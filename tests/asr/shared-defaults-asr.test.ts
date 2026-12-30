@@ -358,6 +358,7 @@ describe("ASR_PROVIDER_PRESETS 排序、默认与文案契约", () => {
       DEEPSEEK_ASR_PRESET_ID,
       "bcut-asr",
       "local-whisper",
+      "magpie",
       "custom",
       "custom-streaming"
     ]);

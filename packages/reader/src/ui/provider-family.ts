@@ -148,7 +148,10 @@ const ASR_FAMILY: FamilyRowDeclaration = {
   editor: {
     title: "语音转写平台",
     defaultPresetId: (presets) => presets.find((p) => p.id === BAILIAN_ASR_PRESET_ID)?.id || BAILIAN_ASR_PRESET_ID,
-    apiKeyPlaceholder: (_preset, hasSavedKey) => (hasSavedKey ? "已保存" : "API Key"),
+    apiKeyPlaceholder: (preset, hasSavedKey) => {
+      const requiresKey = presetKeyRequired(preset);
+      return hasSavedKey ? "已保存" : (requiresKey ? "API Key" : "API Key（可选）");
+    },
     isKeyRequired: presetKeyRequired,
     accessBadge: (preset, _hasSavedKey, item) => {
       const target = item ?? (preset ? { presetId: preset.id, baseUrl: preset.baseUrl, model: preset.model } : null);

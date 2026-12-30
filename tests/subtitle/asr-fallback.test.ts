@@ -1432,6 +1432,22 @@ describe("ASR 流式预览隔离、竞态守卫与零提前缓存写入 (#114)",
     expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
 
     deps.runAsrPipeline.mockClear();
+    const magpieNoKey = {
+      id: "p-magpie",
+      presetId: "magpie",
+      type: "openai-transcriptions",
+      name: "Magpie（本机网关 · WorkBuddy 转写）",
+      model: "workbuddy/workbuddy-transcribe",
+      supportsTimestamps: false,
+      hasSavedKey: false
+    };
+    deps.loadProviders.mockResolvedValue([magpieNoKey]);
+    state.patchSettings({ asrAutoFallback: "manual", activeAsrProviderId: "p-magpie" });
+    const magpieDone = await fallback.loadAsrTrack({ runId: RUN_ID, allowTranscribe: true, force: true });
+    expect(magpieDone).toBe("done");
+    expect(deps.runAsrPipeline).toHaveBeenCalledTimes(1);
+
+    deps.runAsrPipeline.mockClear();
     deps.loadProviders.mockResolvedValue([missingKeyCloudProvider]);
     state.patchSettings({ asrAutoFallback: "manual", activeAsrProviderId: "p-groq-nokey" });
     await saveSubtitleToCache(

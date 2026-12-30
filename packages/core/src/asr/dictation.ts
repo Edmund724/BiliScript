@@ -2,7 +2,7 @@ import {
   ASR_PROVIDER_PRESETS, BCUT_ASR_PRESET_ID, DEEPSEEK_ASR_PRESET_ID, SILICONFLOW_ASR_PRESET_ID
 } from "../settings/presets.js";
 import { formatAsrFailureNoticeMessage } from "../settings/asr-failure-notice.js";
-import { normalizeAsrProvider, type AsrProvider } from "./asr-provider-normalize.js";
+import { isKeylessAsrProvider, normalizeAsrProvider, type AsrProvider } from "./asr-provider-normalize.js";
 import { encodePcm16WavBytes, encodeWavBytes } from "./wav-encode.js";
 import { readAsrFailureSummary, type AsrTranscribeArgs } from "./protocol.js";
 import { formatAsrSpacing } from "./spacing.js";
@@ -21,7 +21,7 @@ function available(provider: Provider, offlineAvailable: boolean): boolean {
     case "bcut-asr": return true;
     case "tencent-asr": return hasValidTencentCredentials(provider.apiKey);
     case "openai-transcriptions":
-      return Boolean(provider.model && (provider.presetId === "local-whisper" || provider.apiKey.trim()));
+      return Boolean(provider.model && (isKeylessAsrProvider(provider) || provider.apiKey.trim()));
     case "dashscope-paraformer":
     case "deepseek-asr": return Boolean(provider.apiKey.trim());
     case "custom-streaming": return false;

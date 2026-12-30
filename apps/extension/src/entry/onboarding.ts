@@ -14,6 +14,8 @@ import {
   DEEPSEEK_ASR_BASE_URL,
   DEEPSEEK_ASR_PRESET_ID,
   GROQ_ASR_PRESET_ID,
+  MAGPIE_ASR_MODEL_ID,
+  MAGPIE_ASR_PRESET_ID,
   OPENROUTER_ASR_PRESET_ID,
   SILICONFLOW_ASR_PRESET_ID,
   TENCENT_ASR_GUIDE_URL,
@@ -128,7 +130,8 @@ const SUGGESTED_ASR_MODELS: Readonly<Record<string, readonly string[]>> = {
     "XingChenAGI/XingChenASR-V3.2-Ultra",
     "FunAudioLLM/SenseVoiceSmall"
   ],
-  "local-whisper": ["whisper-large-v3"]
+  "local-whisper": ["whisper-large-v3"],
+  [MAGPIE_ASR_PRESET_ID]: [MAGPIE_ASR_MODEL_ID]
 };
 
 const AI_ENDPOINT_SUFFIX_RE = /(\/(?:chat\/completions|completions|messages|responses|models))+\/?$/i;
@@ -1312,7 +1315,10 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (asrAdvancedDetails) {
       asrAdvancedDetails.hidden = usesLinkedAiKey;
       if (!usesLinkedAiKey && options.updateAdvancedOpen !== false) {
-        asrAdvancedDetails.open = preset.id === "custom" || preset.id === "local-whisper";
+        asrAdvancedDetails.open =
+          preset.id === "custom" ||
+          preset.id === "local-whisper" ||
+          preset.id === MAGPIE_ASR_PRESET_ID;
       }
     }
     if (asrSecretIdGroup) {
@@ -1334,6 +1340,9 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
           cred.status === "ok"
             ? "已复用左侧 AI 平台官方 DeepSeek Key；按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
             : `${getAiCredentialStatusText("deepseek-asr", cred.status)}，请先在左侧配置并保存官方 DeepSeek，或直接填完左侧 Key 后点下方保存。`;
+      } else if (preset.id === MAGPIE_ASR_PRESET_ID && preset.note) {
+        asrLinkedHint.hidden = false;
+        asrLinkedHint.textContent = preset.note;
       } else {
         asrLinkedHint.hidden = true;
         asrLinkedHint.textContent = "";

@@ -5,7 +5,11 @@ import {
 } from "@biliscript/core/settings/validators";
 import { getSettings } from "../core/runtime.js";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import { isBuiltinOfflineAsrProvider, resolveActiveAsrProviderId } from "@biliscript/core/asr/asr-provider-normalize";
+import {
+  isBuiltinOfflineAsrProvider,
+  isKeylessAsrProvider,
+  resolveActiveAsrProviderId
+} from "@biliscript/core/asr/asr-provider-normalize";
 
 export type AsrSetupKind = "disabled" | "no-provider" | "missing-key" | "provider-config";
 
@@ -47,7 +51,8 @@ function resolveAsrProviderState(input: AsrSetupInput): {
       hasSavedKey:
         item?.type === "bcut-asr" ||
         Boolean(item?.hasSavedKey) ||
-        isBuiltinOfflineAsrProvider(item)
+        isBuiltinOfflineAsrProvider(item) ||
+        isKeylessAsrProvider(item)
     }))
     .filter((item) => item.id !== "");
   if (providers.length === 0) {

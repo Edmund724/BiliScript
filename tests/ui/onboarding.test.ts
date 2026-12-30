@@ -9,6 +9,9 @@ import {
   BAILIAN_FREE_QUOTA_URL,
   GROQ_API_KEY_URL,
   GROQ_ASR_PRESET_ID,
+  MAGPIE_ASR_BASE_URL,
+  MAGPIE_ASR_MODEL_ID,
+  MAGPIE_ASR_PRESET_ID,
   OPENROUTER_API_KEY_URL,
   OPENROUTER_ASR_PRESET_ID,
   PRESETS,
@@ -405,7 +408,21 @@ describe("onboarding.html 与引导页配置读写同步", () => {
     expect(asrCredLink.hidden).toBe(true);
     expect(asrAdvanced.open).toBe(true);
 
+    asrPreset.value = MAGPIE_ASR_PRESET_ID;
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(asrKeyLabel.textContent).toBe("API Key（可选）");
+    expect(asrKeyInput.placeholder).toContain("本地服务可留空");
+    expect(asrCredLink.hidden).toBe(true);
+    expect(asrAdvanced.open).toBe(true);
+    expect((document.getElementById("asrBaseUrlInput") as HTMLInputElement).value).toBe(MAGPIE_ASR_BASE_URL);
+    expect((document.getElementById("asrModelInput") as HTMLInputElement).value).toBe(MAGPIE_ASR_MODEL_ID);
+    const magpieHint = document.getElementById("asrLinkedHint") as HTMLElement;
+    expect(magpieHint.hidden).toBe(false);
+    expect(magpieHint.textContent).toContain("Magpie");
+
     asrPreset.value = "custom";
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(document.getElementById("asrLinkedHint")!.hidden).toBe(true);
     asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
     expect(asrKeyLabel.textContent).toBe("转写服务 API Key");
     expect(asrKeyInput.placeholder).toBe("填写 API Key");

@@ -69,8 +69,7 @@ function isActiveAsrProviderMissingRequiredKey(target: {
   return Boolean(
     activeProvider &&
       activeProvider.hasSavedKey === false &&
-      target.runtime.setupState.providerStatus === "missing-key" &&
-      activeProvider.presetId !== "local-whisper"
+      target.runtime.setupState.providerStatus === "missing-key"
   );
 }
 

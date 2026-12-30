@@ -179,6 +179,7 @@ describe("无时间戳云端 ASR 预设标注与归一化（#141）", () => {
       DEEPSEEK_ASR_PRESET_ID,
       "bcut-asr",
       "local-whisper",
+      "magpie",
       "custom",
       "custom-streaming"
     ]);
