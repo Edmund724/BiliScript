@@ -53,8 +53,8 @@ describe("provider-preset-policy：预设策略、凭据打包与权限源单源
     expect(bailian.normalizeModel(" paraformer-v2 ")).toBe(" paraformer-v2 ");
 
     const magpie = resolveProviderPresetPolicy("asr", findAsrPreset("magpie"));
-    expect(magpie.credentialMode).toBe("api-key");
-    expect(magpie.fixedBaseUrl).toBeNull();
+    expect(magpie.credentialMode).toBe("ai-reference");
+    expect(magpie.fixedBaseUrl).toBe("http://127.0.0.1:3425/v1");
     expect(magpie.modelMode).toBe("editable");
     expect(magpie.showPresetNote).toBe(true);
   });

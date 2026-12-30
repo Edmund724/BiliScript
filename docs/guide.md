@@ -154,7 +154,7 @@ Android 对话和分享伴读右上角的扬声器控制自动朗读，带斜杠
 | 硅基流动 `Qwen/Qwen3-ASR-1.7B` | `compatible` | 按量计费 | 见[硅基流动定价](https://siliconflow.cn/pricing) |
 | DeepSeek 语音转写 | `compatible` | 按秒（$0.116/小时） | 复用官方 DeepSeek Key，无原生时间戳（按分段估算） |
 | 本地 Whisper 服务 | `experimental` | 本地免费 | 免 Key，能力取决于本地服务端 |
-| **Magpie** `workbuddy/workbuddy-transcribe` | `experimental` | 由 Magpie 网关与 WorkBuddy 账户决定 | 需先在本机启动 Magpie 网关并启用 WorkBuddy 插件；音频经网关交由 WorkBuddy 转写，无原生时间戳（按分段估算），API Key 可选，默认地址 `http://127.0.0.1:3425/v1` |
+| **Magpie** `workbuddy/workbuddy-transcribe` | `experimental` | 由 Magpie 网关与 WorkBuddy 账户决定 | 自动复用 AI 平台 Magpie 的网关地址与可选 Key；未配置 AI Magpie 时使用默认本机网关 `http://127.0.0.1:3425/v1` 并免 Key。需先在本机启动 Magpie 网关并启用 WorkBuddy 插件；音频经网关交由 WorkBuddy 转写，无原生时间戳（按分段估算） |
 
 ## 自动切换备用模型
 
@@ -202,7 +202,7 @@ Android 对话和分享伴读右上角的扬声器控制自动朗读，带斜杠
 3. 在「设置 → 总结与对话 → 联网搜索」添加平台，选择「MCP」，再选择服务下的 `web_search`。也可选其他声明只读、接受 `query` 字符串且无需其他必填参数的工具，结果需包含网页链接。点击「测试」会实际搜索一次。
 4. 希望在某个平台额度耗尽后用 MCP，选「智能」并把 MCP 拖到该平台下一位。同一次查询在平台之间回退只计一次。只想使用 MCP 时直接单选它，此时跳过官方原生搜索。两种模式都沿用单轮次数上限，无需开启对话里的「外部 MCP」。
 
-Magpie 的模型平台和 MCP 预设可相互选用同一网关的地址与密钥，保存后各自生效。直接在宿主机配置的 MCP 只返回遮蔽后的密钥。需要复用时，请在扩展的 Magpie 搜索预设里填写一次网关密钥。更换密钥后分别更新已保存的配置。
+Magpie 的模型平台与语音转写共享同一份网关地址和可选 Key：语音转写自动实时复用 AI 平台中的 Magpie 配置，无需重复填写。MCP 预设可直接选用 AI 平台已配置的 Magpie 网关地址与密钥，保存后各自生效。直接在宿主机配置的 MCP 只返回遮蔽后的密钥；更换 AI Magpie 的地址或密钥后，已保存的 MCP 配置仍需分别更新。
 
 ## B 站直播实时字幕
 

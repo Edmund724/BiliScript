@@ -351,7 +351,9 @@ export function createProviderRow({
             ? "keyless"
             : "missing";
       const keyStateTitle = credentialStatus
-        ? credentialStatus === "ok" ? "已复用 AI 平台 Key" : "AI 平台 Key 不可用"
+        ? credentialStatus === "ok"
+          ? presetId === "magpie" ? "已复用 AI 平台 Magpie 网关配置" : "已复用 AI 平台 Key"
+          : "AI 平台 Key 不可用"
         : keyState === "saved"
           ? "已保存 API Key"
           : keyState === "keyless"

@@ -14,6 +14,7 @@ import {
   BUILTIN_OFFLINE_ASR_MODEL_ID,
   CUSTOM_STREAMING_ASR_PRESET_ID,
   DEEPSEEK_ASR_BASE_URL,
+  MAGPIE_ASR_BASE_URL,
   MAGPIE_ASR_PRESET_ID,
   TENCENT_ASR_AUTO_ENGINE,
   TENCENT_ASR_FREE_ENGINES,
@@ -137,7 +138,9 @@ export function resolveProviderPresetPolicy(
     ? ""
     : isDeepSeekAsr
       ? DEEPSEEK_ASR_BASE_URL
-      : isBcut ? BCUT_ASR_BASE_URL : null;
+      : isMagpieAsr
+        ? MAGPIE_ASR_BASE_URL
+        : isBcut ? BCUT_ASR_BASE_URL : null;
 
   const modelMode: ProviderModelMode = isBuiltinOffline
     ? "readonly-offline"

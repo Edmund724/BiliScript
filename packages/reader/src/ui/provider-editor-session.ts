@@ -141,6 +141,7 @@ export interface PlatformProbeIo {
     apiKey?: string;
     providerId?: string;
     type?: string;
+    presetId?: string;
   }) => Promise<ModelPickerFetchResult | null>;
   readonly probePlatform: (params: {
     mcpServerName?: string;
@@ -824,7 +825,8 @@ export class ProviderEditorSession {
       baseUrl: params.baseUrl,
       ...(params.apiKey !== undefined ? { apiKey: params.apiKey } : {}),
       providerId: reconfirm.changed ? "" : params.providerId || this.editingId,
-      ...(preset?.type !== undefined ? { type: preset.type } : {})
+      ...(preset?.type !== undefined ? { type: preset.type } : {}),
+      ...(this.draftState.presetId ? { presetId: this.draftState.presetId } : {})
     });
   }
 

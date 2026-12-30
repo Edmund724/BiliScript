@@ -1,5 +1,9 @@
 import {
-  ASR_PROVIDER_PRESETS, BCUT_ASR_PRESET_ID, DEEPSEEK_ASR_PRESET_ID, SILICONFLOW_ASR_PRESET_ID
+  ASR_PROVIDER_PRESETS,
+  BCUT_ASR_PRESET_ID,
+  DEEPSEEK_ASR_PRESET_ID,
+  MAGPIE_ASR_PRESET_ID,
+  SILICONFLOW_ASR_PRESET_ID
 } from "../settings/presets.js";
 import { formatAsrFailureNoticeMessage } from "../settings/asr-failure-notice.js";
 import { isKeylessAsrProvider, normalizeAsrProvider, type AsrProvider } from "./asr-provider-normalize.js";
@@ -45,6 +49,7 @@ export function resolveDictationProvider(
 
 function dictationRecipient(provider: AsrProvider, origin: string): string {
   const preset = ASR_PROVIDER_PRESETS.find(item => item.id === provider.presetId && item.type === provider.type);
+  if (preset?.id === MAGPIE_ASR_PRESET_ID) return "Magpie";
   if (!preset?.baseUrl || new URL(preset.baseUrl).origin !== origin) return new URL(origin).host;
   if (preset.id === SILICONFLOW_ASR_PRESET_ID) return "硅基流动";
   if (preset.type === "tencent-asr") return "腾讯云";

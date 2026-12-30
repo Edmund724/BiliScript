@@ -410,15 +410,15 @@ describe("onboarding.html 与引导页配置读写同步", () => {
 
     asrPreset.value = MAGPIE_ASR_PRESET_ID;
     asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(asrKeyLabel.textContent).toBe("API Key（可选）");
-    expect(asrKeyInput.placeholder).toContain("本地服务可留空");
+    expect(asrKeyInput.closest<HTMLElement>(".field-group")!.hidden).toBe(true);
     expect(asrCredLink.hidden).toBe(true);
-    expect(asrAdvanced.open).toBe(true);
+    expect(asrAdvanced.hidden).toBe(true);
     expect((document.getElementById("asrBaseUrlInput") as HTMLInputElement).value).toBe(MAGPIE_ASR_BASE_URL);
     expect((document.getElementById("asrModelInput") as HTMLInputElement).value).toBe(MAGPIE_ASR_MODEL_ID);
     const magpieHint = document.getElementById("asrLinkedHint") as HTMLElement;
     expect(magpieHint.hidden).toBe(false);
-    expect(magpieHint.textContent).toContain("Magpie");
+    expect(magpieHint.textContent).toContain("未配置 AI 平台 Magpie");
+    expect(magpieHint.textContent).toContain(MAGPIE_ASR_BASE_URL);
 
     asrPreset.value = "custom";
     asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
@@ -439,6 +439,39 @@ describe("onboarding.html 与引导页配置读写同步", () => {
       expect(link.getAttribute("target")).toBe("_blank");
       expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     }
+
+    ctrl.dispose();
+  });
+
+  it("选用 Magpie ASR 时复用 AI 平台 Magpie 的网关地址与 Key 状态，不再要求重复填写", async () => {
+    installOnboardingRuntimeMock({
+      aiProviders: [
+        {
+          id: "p_magpie",
+          presetId: "magpie",
+          name: "Magpie",
+          baseUrl: "http://127.0.0.1:4100/v1",
+          models: ["group/chat"],
+          protocol: "openai",
+          requiresKey: false,
+          enabled: true
+        }
+      ],
+      aiKeys: { p_magpie: "gateway-key" }
+    });
+    const ctrl = await mountOnboardingPage(document);
+
+    const asrPreset = document.getElementById("asrPresetSelect") as HTMLSelectElement;
+    asrPreset.value = MAGPIE_ASR_PRESET_ID;
+    asrPreset.dispatchEvent(new Event("change", { bubbles: true }));
+
+    const hint = document.getElementById("asrLinkedHint") as HTMLElement;
+    expect(hint.hidden).toBe(false);
+    expect(hint.textContent).toContain("http://127.0.0.1:4100/v1");
+    expect(hint.textContent).toContain("已保存 Key");
+    const apiKeyInput = document.getElementById("asrApiKeyInput") as HTMLInputElement;
+    expect(apiKeyInput.closest<HTMLElement>(".field-group")!.hidden).toBe(true);
+    expect((document.getElementById("asrAdvancedDetails") as HTMLDetailsElement).hidden).toBe(true);
 
     ctrl.dispose();
   });

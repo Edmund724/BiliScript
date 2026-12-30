@@ -24,6 +24,10 @@ import {
   normalizeBaseUrl
 } from "../settings/presets.js";
 import {
+  isAiCredentialKeyOptional,
+  resolveAiCredentialTargetForConsumer
+} from "../settings/ai-credential-reference.js";
+import {
   resolveStreamingDefaults,
   supportsStreamingAsrType,
   type AsrStreamingLanguage,
@@ -154,7 +158,10 @@ export function isKeylessAsrProvider(
   const preset = ASR_PROVIDER_PRESETS.find(
     (item) => item.id === presetId && (!type || item.type === type)
   );
-  return Boolean(preset && preset.requiresKey === false && preset.credentialMode !== "ai-reference");
+  if (!preset || preset.requiresKey !== false) return false;
+  if (preset.credentialMode !== "ai-reference") return true;
+  const target = resolveAiCredentialTargetForConsumer("asr", presetId);
+  return Boolean(target && isAiCredentialKeyOptional(target));
 }
 
 export function isSiliconFlowSenseVoice(provider: AsrProvider): boolean {

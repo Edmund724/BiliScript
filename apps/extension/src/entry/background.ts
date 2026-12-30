@@ -67,6 +67,7 @@ import {
   AI_PROVIDER_KEYS_STORAGE, aiProviderStore
 } from "../core/ai-provider-store.js";
 import { asrProviderStore } from "../asr/asr-provider-store.js";
+import { resolveAsrCredentialTarget } from "../asr/linked-credential.js";
 import { TENCENT_FLASH_EXHAUSTED_MONTH_STORAGE } from "../asr/tencent-flash-quota.js";
 import { createTencentFlashQuotaHandler } from "../asr/tencent-flash-quota-handler.js";
 import { liveProviderStore } from "../live/live-provider-store.js";
@@ -658,7 +659,7 @@ function handleAsrPresetsList(_message: Msg<"asr-presets-list">, _sender: Messag
 async function withAsrAiCredentialState(
   providers: AsrProviderListEntry[]
 ): Promise<AsrProviderListEntry[]> {
-  if (!providers.some((item) => item.type === "deepseek-asr" || item.presetId === "deepseek-asr")) {
+  if (!providers.some((item) => resolveAsrCredentialTarget(item))) {
     return providers;
   }
   const aiStore = await getProviderStoreSnapshot("ai");

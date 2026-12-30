@@ -53,6 +53,16 @@ export const AI_CREDENTIAL_LINK_PROFILES: Readonly<
       unofficial: "新建独立官方记录"
     },
     showSource: false
+  },
+  "magpie-asr": {
+    consumerLabel: "语音转写平台",
+    aiPresetId: "magpie",
+    actionLabels: {
+      "no-record": "配置 AI Magpie",
+      "no-key": "填写 AI Key",
+      unofficial: "修正 AI Magpie 地址"
+    },
+    showSource: true
   }
 };
 
@@ -84,6 +94,12 @@ export function isGeminiLivePreset(
   candidate: { id?: unknown; presetId?: unknown; type?: unknown } | null | undefined
 ): boolean {
   return matchesAiCredentialTarget("gemini-live", candidate);
+}
+
+export function isMagpieAsrPreset(
+  candidate: { id?: unknown; presetId?: unknown; type?: unknown } | null | undefined
+): boolean {
+  return matchesAiCredentialTarget("magpie-asr", candidate);
 }
 
 export function credentialTargetsForConsumerKind(

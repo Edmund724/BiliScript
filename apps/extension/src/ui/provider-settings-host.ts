@@ -25,6 +25,10 @@ import { searchHealthKey } from "@biliscript/core/search/search-chain-resolve";
 import { isSmartSearchActive } from "@biliscript/core/settings/search-mode";
 import { state } from "@biliscript/reader/state/page-state";
 import { resolveActiveAsrProviderId, canUseProviderForLiveStreaming } from "@biliscript/core/asr/asr-provider-normalize";
+import {
+  resolveAsrCredentialTarget,
+  resolveLinkedAsrCredential
+} from "../asr/linked-credential.js";
 import { normalizeLiveCaptionPlatformId } from "@biliscript/core/settings/validators";
 import {
   SILICONFLOW_PRE_BILLING_NOTICE_TEXT,
@@ -951,7 +955,14 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
   });
 
   async function upsertProvider(kind: ProviderEditorKind, upsert: ProviderRowItem): Promise<MutationResult> {
-    const result = await transactions.upsertProvider(kind, upsert);
+    const linkedTarget = kind === "asr" ? resolveAsrCredentialTarget(upsert) : null;
+    const effectiveUpsert = linkedTarget
+      ? {
+          ...upsert,
+          baseUrl: resolveLinkedAsrCredential(linkedTarget, aiProviders, {}).baseUrl
+        }
+      : upsert;
+    const result = await transactions.upsertProvider(kind, effectiveUpsert);
     if (!disposed && result.ok) {
       if (pendingAiConsumerSync) {
         await pendingAiConsumerSync;

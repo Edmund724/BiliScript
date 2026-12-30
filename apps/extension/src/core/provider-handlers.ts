@@ -4,12 +4,15 @@ import {
   type MessageErrorEnvelope
 } from "@biliscript/core/settings/provider-http-shared";
 export { withOkResponse, type MessageErrorEnvelope };
-import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-reference";
 import type { AsrAutoFallbackMode } from "@biliscript/core/settings/defaults";
 import { normalizeAsrAutoFallback } from "@biliscript/core/settings/validators";
 import { resolveAsrPermissionOrigins } from "../asr/asr-origins.js";
 import {
-  isDeepSeekAsrProvider,
+  applyLinkedAsrCredential,
+  resolveAsrCredentialTarget,
+  resolveLinkedAsrCredential
+} from "../asr/linked-credential.js";
+import {
   isTencentAsrProvider,
   resolveActiveAsrProviderId,
   type AsrProvider
@@ -165,21 +168,14 @@ export interface ResolvedAsrRuntimeSnapshot {
 
 export type AsrRuntimeConfigHandlerDeps = AsrRuntimeSnapshotDeps;
 
-function resolveDeepSeekAsrCredential(aiStore: AsrAiCredentialStoreSnapshot | null | undefined) {
-  return aiStore ? resolveAiCredentialKey("deepseek-asr", aiStore.providers, aiStore.keys) : null;
-}
-
 export function enrichAsrProvidersWithAiCredential(
   providers: readonly AsrProviderListEntry[],
   aiStore: AsrAiCredentialStoreSnapshot | null | undefined
 ): AsrProviderListEntry[] {
-  if (!aiStore || providers.length === 0 || !providers.some(isDeepSeekAsrProvider)) {
+  if (!aiStore || providers.length === 0 || !providers.some((item) => resolveAsrCredentialTarget(item))) {
     return providers.slice();
   }
-  const hasOfficialKey = resolveDeepSeekAsrCredential(aiStore)?.status === "ok";
-  return providers.map((item) =>
-    isDeepSeekAsrProvider(item) ? { ...item, hasSavedKey: hasOfficialKey } : item
-  );
+  return providers.map((item) => applyLinkedAsrCredential(item, aiStore));
 }
 
 export function resolveAsrProviderPermissionOrigins(
@@ -207,15 +203,16 @@ export async function resolveAsrRuntimeSnapshot(
     deps.getMergedSettings(),
     deps.loadProviders()
   ]);
-  const aiStore = rawProviders.some(isDeepSeekAsrProvider)
+  const aiStore = rawProviders.some((item) => resolveAsrCredentialTarget(item))
     ? ((await deps.getAiStore?.()) ?? null)
     : null;
   const providers = enrichAsrProvidersWithAiCredential(rawProviders, aiStore);
   const activeAsrProviderId = resolveActiveAsrProviderId(providers, settings.activeAsrProviderId);
   const activeProvider =
     providers.find((item) => String(item.id || "").trim() === activeAsrProviderId) ?? null;
-  const activeKey = isDeepSeekAsrProvider(activeProvider)
-    ? resolveDeepSeekAsrCredential(aiStore)?.key || ""
+  const activeCredentialTarget = resolveAsrCredentialTarget(activeProvider);
+  const activeKey = activeCredentialTarget
+    ? resolveLinkedAsrCredential(activeCredentialTarget, aiStore?.providers, aiStore?.keys).key
     : activeAsrProviderId && activeProvider?.type !== "bcut-asr"
       ? String((await deps.getAsrProviderKey(activeAsrProviderId)) || "").trim()
       : "";

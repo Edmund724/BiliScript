@@ -352,6 +352,68 @@ describe("testAsrConnection 委派：草稿入参原样交给 offscreen 真链�
     expect(resp).toEqual({ ok: false, error: "尚未配置官方 DeepSeek AI Key" });
     expect(probeClient.probeAsrProviderViaOffscreen).not.toHaveBeenCalled();
   });
+
+  it("Magpie ASR 连接测试复用 AI 平台网关地址与可选 Key，缺失时使用默认地址免 Key", async () => {
+    let providers: Array<Record<string, unknown>> = [
+      {
+        id: "p_magpie",
+        presetId: "magpie",
+        name: "Magpie",
+        baseUrl: "http://127.0.0.1:4100/v1",
+        enabled: true,
+        hasSavedKey: true
+      }
+    ];
+    vi.stubGlobal("chrome", {
+      ...globalThis.chrome,
+      runtime: {
+        ...globalThis.chrome.runtime,
+        sendMessage: vi.fn((msg: Record<string, unknown>, cb?: (resp: unknown) => void) => {
+          const reply =
+            msg.type === "ai-providers-list"
+              ? { ok: true, providers }
+              : msg.type === "get-ai-provider-key" && msg.providerId === "p_magpie"
+                ? { ok: true, apiKey: "gateway-key" }
+                : { ok: false };
+          cb?.(reply);
+          return Promise.resolve(reply);
+        })
+      }
+    });
+    const { testAsrConnection } = await loadModule();
+    const linked = await testAsrConnection({
+      presetId: "magpie",
+      type: "openai-transcriptions",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      model: "workbuddy/workbuddy-transcribe"
+    });
+    expect(linked).toEqual({ ok: true });
+    expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenLastCalledWith({
+      presetId: "magpie",
+      type: "openai-transcriptions",
+      baseUrl: "http://127.0.0.1:4100/v1",
+      model: "workbuddy/workbuddy-transcribe",
+      apiKey: "gateway-key",
+      language: "auto"
+    });
+
+    providers = [];
+    const fallback = await testAsrConnection({
+      presetId: "magpie",
+      type: "openai-transcriptions",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      model: "workbuddy/workbuddy-transcribe"
+    });
+    expect(fallback).toEqual({ ok: true });
+    expect(probeClient.probeAsrProviderViaOffscreen).toHaveBeenLastCalledWith({
+      presetId: "magpie",
+      type: "openai-transcriptions",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      model: "workbuddy/workbuddy-transcribe",
+      apiKey: "",
+      language: "auto"
+    });
+  });
 });
 
 describe("testAsrConnection 流式测试连接", () => {

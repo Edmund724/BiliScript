@@ -1,6 +1,7 @@
 import {
   getAiCredentialStatusText,
-  queryAiCredentialKey,
+  queryAiCredential,
+  resolveAiCredentialEndpointBaseUrl,
   type AiCredentialMessageSender
 } from "@biliscript/core/settings/ai-credential-reference";
 import { sendRuntimeMessage } from "../shared/messaging.js";
@@ -9,6 +10,7 @@ import { withTimeout } from "@biliscript/core/shared/error-helpers";
 import { normalizeAsrProviderFields } from "@biliscript/core/asr/asr-provider-normalize";
 import { supportsStreamingAsrType } from "@biliscript/core/asr/streaming";
 import { asrProviderStore } from "./asr-provider-store.js";
+import { resolveAsrCredentialTarget } from "./linked-credential.js";
 import { probeAsrProviderViaOffscreen, type AsrProbeResult } from "./offscreen-bridge.page.js";
 import { mergeTencentCredentials } from "@biliscript/core/asr/tencent-credentials";
 import { clearTencentFlashExhaustedMonth } from "./tencent-flash-quota.js";
@@ -101,7 +103,10 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
       language
     });
   }
-  if (!normalized.baseUrl) {
+  const linkedTarget = resolveAsrCredentialTarget(normalized);
+  let baseUrl =
+    normalized.baseUrl || (linkedTarget ? resolveAiCredentialEndpointBaseUrl(linkedTarget, null) : "");
+  if (!baseUrl) {
     return { ok: false, error: "请填写 baseUrl" };
   }
   const isDeepSeek = normalized.type === "deepseek-asr";
@@ -110,16 +115,24 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
   }
 
   let apiKey = "";
-  if (isDeepSeek) {
+  if (linkedTarget) {
     const sendCredentialMessage: AiCredentialMessageSender = (message) =>
       message.type === "ai-providers-list"
         ? sendRuntimeMessage(message)
         : sendRuntimeMessage(message);
-    const credential = await queryAiCredentialKey("deepseek-asr", sendCredentialMessage);
-    if (!credential.key) {
-      return { ok: false, error: getAiCredentialStatusText("deepseek-asr", credential.status) };
+    const credential = await queryAiCredential(linkedTarget, sendCredentialMessage);
+    if (linkedTarget === "deepseek-asr") {
+      if (!credential.key) {
+        return { ok: false, error: getAiCredentialStatusText("deepseek-asr", credential.status) };
+      }
+      apiKey = credential.key;
+      baseUrl = credential.baseUrl || baseUrl;
+    } else {
+      apiKey = credential.key;
+      if (credential.status === "ok" && credential.baseUrl) {
+        baseUrl = credential.baseUrl;
+      }
     }
-    apiKey = credential.key;
   } else if (normalized.type !== "bcut-asr") {
     const rawObj = typeof provider === "object" && provider !== null ? provider : null;
     const rawApiKey =
@@ -181,7 +194,7 @@ export async function testAsrConnection(provider: unknown): Promise<AsrProbeResu
   return probeAsrProviderViaOffscreen({
     presetId: normalized.presetId,
     type: normalized.type,
-    baseUrl: normalized.baseUrl,
+    baseUrl,
     model: normalized.model,
     apiKey,
     language

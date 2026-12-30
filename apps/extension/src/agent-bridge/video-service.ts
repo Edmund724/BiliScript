@@ -27,6 +27,7 @@ import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
 import { normalizeAsrVideoMetadata, type AsrVideoMetadata } from "../asr/protocol.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
+import { isKeylessAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import { shouldBlockSiliconFlowAutoFallback } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import {
@@ -481,7 +482,12 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         typeof runtime.provider.apiKey === "string" &&
         runtime.provider.apiKey.trim() === "");
     const providerLabel = String(runtime.provider.name || runtime.provider.id || "当前平台").trim();
-    if (isExplicitlyMissingKey && runtime.provider.type !== "bcut-asr" && !isLocalhostBaseUrl(runtime.provider.baseUrl)) {
+    if (
+      isExplicitlyMissingKey &&
+      runtime.provider.type !== "bcut-asr" &&
+      !isKeylessAsrProvider(runtime.provider) &&
+      !isLocalhostBaseUrl(runtime.provider.baseUrl)
+    ) {
       throw createBridgeError(
         `当前激活的语音识别平台「${providerLabel}」缺少 API Key。${ASR_SETTINGS_UI}中填写 API Key 并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内${ASR_KEY_SCOPE_SUFFIX}`,
         "NO_SUBTITLE",
@@ -690,7 +696,10 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       }
       const hasApiKey =
         runtime.hasApiKey !== undefined ? runtime.hasApiKey : Boolean(String(provider.apiKey || "").trim());
-      const needsKey = provider.type !== "bcut-asr" && !isLocalhostBaseUrl(provider.baseUrl);
+      const needsKey =
+        provider.type !== "bcut-asr" &&
+        !isKeylessAsrProvider(provider) &&
+        !isLocalhostBaseUrl(provider.baseUrl);
       const providerName = String(provider.name || provider.id || "").trim() || undefined;
       const providerType = String(provider.type || "").trim() || undefined;
       const model = String(provider.model || "").trim() || undefined;

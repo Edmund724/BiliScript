@@ -6,6 +6,7 @@ import {
   getAiCredentialStatusText,
   isOfficialAiCredentialEndpoint,
   queryAiCredentialKey,
+  resolveAiCredentialEndpointBaseUrl,
   resolveAiCredentialKey,
   resolveAiCredentialReference,
   usesAiCredentialReference
@@ -203,6 +204,65 @@ describe("声明式规格、UI 字段显隐与行状态文案注入", () => {
         statusNote: "已复用 AI 平台 Key",
         credentialStatus: "ok",
         credentialSource: "DeepSeek"
+      }
+    ]);
+  });
+
+  it("Magpie ASR：复用 AI 平台 Magpie 的本地地址与可选 Key，不因未保存 Key 降级", async () => {
+    const magpie = {
+      id: "p_magpie",
+      presetId: "magpie",
+      name: "Magpie",
+      baseUrl: "http://127.0.0.1:4123/v1",
+      enabled: true,
+      hasSavedKey: false
+    };
+    expect(usesAiCredentialReference("asr", "magpie")).toBe(true);
+    expect(
+      isOfficialAiCredentialEndpoint("magpie-asr", "http://127.0.0.1:4123/v1")
+    ).toBe(true);
+    expect(
+      isOfficialAiCredentialEndpoint("magpie-asr", "http://127.0.0.1:4123/v1/extra")
+    ).toBe(false);
+    expect(resolveAiCredentialReference("magpie-asr", [magpie]).status).toBe("ok");
+    expect(
+      resolveAiCredentialEndpointBaseUrl("magpie-asr", resolveAiCredentialReference("magpie-asr", [magpie]).record)
+    ).toBe("http://127.0.0.1:4123/v1");
+    expect(resolveAiCredentialKey("magpie-asr", [magpie], {})).toEqual({
+      key: "",
+      status: "ok"
+    });
+    expect(await queryAiCredentialKey("magpie-asr", async () => ({
+      ok: true,
+      providers: [magpie]
+    }))).toEqual({ key: "", status: "ok" });
+
+    expect(
+      annotateAiCredentialRows(
+        "asr",
+        [{ id: "asr_magpie", presetId: "magpie" }],
+        [magpie]
+      )
+    ).toEqual([
+      {
+        id: "asr_magpie",
+        presetId: "magpie",
+        statusNote: "已复用 AI 平台 Magpie 网关配置",
+        credentialStatus: "ok",
+        credentialSource: "Magpie"
+      }
+    ]);
+    expect(
+      annotateAiCredentialRows(
+        "asr",
+        [{ id: "asr_magpie", presetId: "magpie" }],
+        []
+      )
+    ).toEqual([
+      {
+        id: "asr_magpie",
+        presetId: "magpie",
+        statusNote: "未配置 AI 平台 Magpie，使用默认本机网关（免 Key）"
       }
     ]);
   });

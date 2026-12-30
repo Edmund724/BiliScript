@@ -14,7 +14,7 @@ import {
   SILICONFLOW_PAID_BADGE_LABEL,
   isSiliconFlowAsrProvider
 } from "@biliscript/core/asr/siliconflow-billing-guard";
-import { isDeepSeekAsrPreset, isGeminiLivePreset } from "./ai-credential-link.js";
+import { isDeepSeekAsrPreset, isGeminiLivePreset, isMagpieAsrPreset } from "./ai-credential-link.js";
 import { resolveProviderPresetPolicy, type ProviderEditorKind } from "./provider-preset-policy.js";
 import {
   buildActiveRadioTail,
@@ -133,6 +133,9 @@ const ASR_FAMILY: FamilyRowDeclaration = {
     }
     if (isDeepSeekAsrPreset(preset) || isDeepSeekAsrPreset(item)) {
       return String(item.statusNote || "");
+    }
+    if (isMagpieAsrPreset(preset) || isMagpieAsrPreset(item)) {
+      return String(item.statusNote || item.model || preset?.model || "");
     }
     return String(item.model ?? preset?.model ?? "");
   },

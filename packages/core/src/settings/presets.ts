@@ -117,8 +117,11 @@ export type TencentAsrEngineSetting = typeof TENCENT_ASR_AUTO_ENGINE | TencentAs
 export const OPENROUTER_ASR_PRESET_ID = "openrouter-asr" as const;
 export const OPENROUTER_ASR_BASE_URL = "https://openrouter.ai/api/v1" as const;
 export const OPENROUTER_API_KEY_URL = "https://openrouter.ai/keys" as const;
+export const MAGPIE_AI_PRESET_ID = "magpie" as const;
+export const MAGPIE_GATEWAY_ORIGIN = "http://127.0.0.1:3425" as const;
+export const MAGPIE_AI_BASE_URL = `${MAGPIE_GATEWAY_ORIGIN}/v1` as const;
 export const MAGPIE_ASR_PRESET_ID = "magpie" as const;
-export const MAGPIE_ASR_BASE_URL = "http://127.0.0.1:3425/v1" as const;
+export const MAGPIE_ASR_BASE_URL = MAGPIE_AI_BASE_URL;
 export const MAGPIE_ASR_MODEL_ID = "workbuddy/workbuddy-transcribe" as const;
 export const CUSTOM_STREAMING_ASR_PRESET_ID = "custom-streaming" as const;
 export const CUSTOM_STREAMING_ASR_NAME = "自定义流式端点" as const;
@@ -283,13 +286,14 @@ export const ASR_PROVIDER_PRESETS: readonly AsrProviderPreset[] = [
   },
   {
     id: MAGPIE_ASR_PRESET_ID,
-    name: "Magpie（本机网关 · WorkBuddy 转写）",
+    name: "Magpie（复用 AI 平台 · WorkBuddy 转写）",
     type: "openai-transcriptions",
     baseUrl: MAGPIE_ASR_BASE_URL,
     model: MAGPIE_ASR_MODEL_ID,
     supportsTimestamps: false,
     requiresKey: false,
-    note: "需先在本机启动 Magpie 网关并启用 WorkBuddy 插件；音频经网关交由 WorkBuddy 转写，无原生时间戳，时间轴按分段估算。网关端口非 3425 时请修改 API 地址。"
+    credentialMode: "ai-reference",
+    note: "自动复用 AI 平台 Magpie 的网关地址与可选 Key；未配置 AI Magpie 时使用默认本机网关并免 Key。需先在本机启动 Magpie 网关并启用 WorkBuddy 插件；音频经网关交由 WorkBuddy 转写，无原生时间戳，时间轴按分段估算。"
   },
   {
     id: "custom",
@@ -412,6 +416,21 @@ export const DEFAULT_SEARCH_PROVIDER_ORDER: readonly string[] = [
 
 export function normalizeBaseUrl(value: unknown): string {
   return String(value || "").trim().replace(/\/+$/, "");
+}
+
+export function normalizeMagpieGatewayBaseUrl(value: unknown): string {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+    if (url.username || url.password || url.search || url.hash) return "";
+    const path = url.pathname.replace(/\/+$/, "");
+    if (path !== "" && path !== "/v1") return "";
+    return `${url.origin}/v1`;
+  } catch {
+    return "";
+  }
 }
 
 export function presetBaseUrlForProtocol(

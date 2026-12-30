@@ -4,7 +4,10 @@ import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
 import {
   getAiCredentialStatusText,
-  resolveAiCredentialReference
+  isAiCredentialKeyOptional,
+  resolveAiCredentialEndpointBaseUrl,
+  resolveAiCredentialReference,
+  resolveAiCredentialTargetForConsumer
 } from "@biliscript/core/settings/ai-credential-reference";
 import { formatAsrProbeFailureMessage } from "@biliscript/core/settings/asr-failure-notice";
 import { DEFAULT_SETTINGS, type Settings } from "@biliscript/core/settings/defaults";
@@ -1290,6 +1293,12 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const preset = resolveAsrPreset(presetId);
     const policy = resolveProviderPresetPolicy("asr", preset);
     const usesLinkedAiKey = policy.credentialMode === "ai-reference";
+    const linkedTarget = usesLinkedAiKey
+      ? resolveAiCredentialTargetForConsumer("asr", preset.id)
+      : null;
+    const linkedCredential = linkedTarget
+      ? resolveAiCredentialReference(linkedTarget, aiProviders)
+      : null;
     const isTencent = policy.credentialMode === "tencent-secret-pair";
     if (options.updateFields) {
       if (asrBaseUrlInput) asrBaseUrlInput.value = preset.baseUrl;
@@ -1315,10 +1324,7 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     if (asrAdvancedDetails) {
       asrAdvancedDetails.hidden = usesLinkedAiKey;
       if (!usesLinkedAiKey && options.updateAdvancedOpen !== false) {
-        asrAdvancedDetails.open =
-          preset.id === "custom" ||
-          preset.id === "local-whisper" ||
-          preset.id === MAGPIE_ASR_PRESET_ID;
+        asrAdvancedDetails.open = preset.id === "custom" || preset.id === "local-whisper";
       }
     }
     if (asrSecretIdGroup) {
@@ -1333,16 +1339,22 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const apiKeyGroup = asrApiKeyInput?.closest<HTMLElement>(".field-group");
     if (apiKeyGroup) apiKeyGroup.hidden = usesLinkedAiKey;
     if (asrLinkedHint) {
-      if (usesLinkedAiKey) {
-        const cred = resolveAiCredentialReference("deepseek-asr", aiProviders);
+      if (linkedTarget && linkedCredential) {
         asrLinkedHint.hidden = false;
-        asrLinkedHint.textContent =
-          cred.status === "ok"
-            ? "已复用左侧 AI 平台官方 DeepSeek Key；按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
-            : `${getAiCredentialStatusText("deepseek-asr", cred.status)}，请先在左侧配置并保存官方 DeepSeek，或直接填完左侧 Key 后点下方保存。`;
-      } else if (preset.id === MAGPIE_ASR_PRESET_ID && preset.note) {
-        asrLinkedHint.hidden = false;
-        asrLinkedHint.textContent = preset.note;
+        if (linkedTarget === "deepseek-asr") {
+          asrLinkedHint.textContent =
+            linkedCredential.status === "ok"
+              ? "已复用左侧 AI 平台官方 DeepSeek Key；按秒计费（$0.116/小时），自动识别语言，时间轴按分段估算。"
+              : `${getAiCredentialStatusText(linkedTarget, linkedCredential.status)}，请先在左侧配置并保存官方 DeepSeek，或直接填完左侧 Key 后点下方保存。`;
+        } else {
+          const gatewayUrl = resolveAiCredentialEndpointBaseUrl(linkedTarget, linkedCredential.record);
+          asrLinkedHint.textContent =
+            linkedCredential.status === "ok"
+              ? `已复用 AI 平台 Magpie 网关（${gatewayUrl}）${linkedCredential.record?.hasSavedKey ? "与已保存 Key" : "，未保存 Key，将免 Key 连接"}；音频经网关交由 WorkBuddy 转写，时间轴按分段估算。`
+              : linkedCredential.status === "no-record"
+                ? `未配置 AI 平台 Magpie，将使用默认本机网关 ${gatewayUrl}（免 Key）；在左侧选用 Magpie 可统一管理网关地址与密钥。`
+                : `${getAiCredentialStatusText(linkedTarget, linkedCredential.status)}；将使用默认本机网关 ${gatewayUrl}。`;
+        }
       } else {
         asrLinkedHint.hidden = true;
         asrLinkedHint.textContent = "";
@@ -1379,11 +1391,11 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     syncAsrAdvancedSummary();
     syncAsrKeyWarning();
     syncAsrBaseUrlHint();
-    syncPermissionHint(
-      "asr",
-      usesLinkedAiKey ? DEEPSEEK_ASR_BASE_URL : asrBaseUrlInput?.value || "",
-      preset
-    );
+    const effectiveBaseUrl =
+      linkedTarget && linkedCredential
+        ? resolveAiCredentialEndpointBaseUrl(linkedTarget, linkedCredential.record)
+        : asrBaseUrlInput?.value || "";
+    syncPermissionHint("asr", effectiveBaseUrl, preset);
   }
 
   function renderReadiness(settings: Settings, aiList: ProviderListEntry[], asrList: AsrProviderListEntry[]): void {
@@ -1413,13 +1425,23 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
     const activeAsrId = resolveActiveAsrProviderId(asrList, settings.activeAsrProviderId);
     const activeAsr = asrList.find((p) => p.id === activeAsrId) ?? asrList[0] ?? null;
     const asrPreset = activeAsr ? resolveAsrPreset(activeAsr.presetId) : null;
-    const asrReady = Boolean(
-      activeAsr &&
-        (resolveProviderPresetPolicy("asr", { id: activeAsr.presetId, type: activeAsr.type }).credentialMode ===
-        "ai-reference"
-          ? resolveAiCredentialReference("deepseek-asr", aiList).status === "ok"
-          : asrPreset?.requiresKey === false || activeAsr.hasSavedKey)
-    );
+    let asrReady = false;
+    if (activeAsr) {
+      const activePolicy = resolveProviderPresetPolicy("asr", {
+        id: activeAsr.presetId,
+        type: activeAsr.type
+      });
+      if (activePolicy.credentialMode === "ai-reference") {
+        const target = resolveAiCredentialTargetForConsumer("asr", activeAsr.presetId);
+        asrReady = Boolean(
+          target &&
+            (isAiCredentialKeyOptional(target) ||
+              resolveAiCredentialReference(target, aiList).status === "ok")
+        );
+      } else {
+        asrReady = asrPreset?.requiresKey === false || Boolean(activeAsr.hasSavedKey);
+      }
+    }
     if (asrReadyBadge) {
       asrReadyBadge.dataset.ready = asrReady ? "true" : "false";
       asrReadyBadge.textContent = asrReady && activeAsr
@@ -2146,6 +2168,17 @@ export async function mountOnboardingPage(doc: Document = document): Promise<Onb
       if (asrBaseUrlInput) setFieldIssue(asrBaseUrlInput, asrBaseUrlError, null);
       if (asrModelInput) setFieldIssue(asrModelInput, asrModelError, null);
       if (asrApiKeyInput) setFieldIssue(asrApiKeyInput, asrApiKeyError, null);
+      const target = resolveAiCredentialTargetForConsumer("asr", preset.id);
+      if (target && isAiCredentialKeyOptional(target)) {
+        const linked = resolveAiCredentialReference(target, aiProviders);
+        return {
+          ok: true,
+          preset,
+          baseUrl: resolveAiCredentialEndpointBaseUrl(target, linked.record),
+          model: policy.normalizeModel(preset.model, { trim: true }),
+          apiKey: ""
+        };
+      }
       const cred = resolveAiCredentialReference("deepseek-asr", aiProviders);
       if (cred.status !== "ok") {
         const aiPresetId = aiPresetSelect?.value || DEFAULT_AI_PRESET_ID;

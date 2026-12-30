@@ -3,6 +3,10 @@ import { resolveAiCredentialKey } from "@biliscript/core/settings/ai-credential-
 import { resolveAsrProviderPermissionOrigins, withOkResponse } from "../core/provider-handlers.js";
 import { toPermissionMatchPattern } from "../core/host-permissions.js";
 import { getProviderStore, getSettingsSnapshot, getTencentFlashExhaustedMonthSnapshot } from "../core/settings-snapshot.js";
+import {
+  resolveAsrCredentialTarget,
+  resolveLinkedAsrCredential
+} from "./linked-credential.js";
 import type {
   BackgroundMessageHandler,
   DictationRuntimeResponse,
@@ -20,10 +24,18 @@ async function readSource() {
   ]);
   const selected = asr.providers.find(row => row.enabled && row.id === settings.activeAsrProviderId);
   const deepSeekKey = resolveAiCredentialKey("deepseek-asr", ai.providers, ai.keys).key;
-  const active = selected ? {
-    ...selected,
-    apiKey: selected.type === "deepseek-asr" ? deepSeekKey : String(asr.keys[selected.id] ?? "").trim()
-  } : null;
+  const linkedTarget = selected ? resolveAsrCredentialTarget(selected) : null;
+  const linked = linkedTarget
+    ? resolveLinkedAsrCredential(linkedTarget, ai.providers, ai.keys)
+    : null;
+  const active = selected
+    ? {
+        ...selected,
+        ...(linked
+          ? { baseUrl: linked.baseUrl, apiKey: linked.key }
+          : { apiKey: String(asr.keys[selected.id] ?? "").trim() })
+      }
+    : null;
   let offlineAvailable = false;
   if (active?.type === "builtin-offline") {
     const model = await requestOfflineAsrModel({ type: "offline-asr-model", op: "status", modelId: active.model });

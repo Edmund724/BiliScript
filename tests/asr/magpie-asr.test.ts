@@ -10,29 +10,49 @@ import {
 import { transcribe as transcribeOpenAi } from "@biliscript/core/asr/adapters/openai-transcriptions";
 import { describeDictation, resolveDictationProvider } from "@biliscript/core/asr/dictation";
 import {
+  AI_CREDENTIAL_REFERENCE_SPECS,
+  resolveAiCredentialEndpointBaseUrl,
+  resolveAiCredentialKey,
+  resolveAiCredentialReference
+} from "@biliscript/core/settings/ai-credential-reference";
+import {
   ASR_PROVIDER_PRESETS,
+  MAGPIE_AI_PRESET_ID,
   MAGPIE_ASR_BASE_URL,
   MAGPIE_ASR_MODEL_ID,
   MAGPIE_ASR_PRESET_ID
 } from "@biliscript/core/settings/presets";
 import { resolveAsrPermissionOrigins } from "../../apps/extension/src/asr/asr-origins.js";
 import { resolveAsrSetupState } from "../../apps/extension/src/asr/asr-setup.js";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { PROVIDER_FAMILY_ROWS } from "../../apps/extension/src/ui/provider-family.js";
 import { resolveProviderPresetPolicy } from "../../apps/extension/src/ui/provider-preset-policy.js";
-import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
+import {
+  enrichAsrProvidersWithAiCredential,
+  resolveAsrRuntimeSnapshot
+} from "../../apps/extension/src/core/provider-handlers.js";
 
 const http = createBrowserHttpStreamPort();
 
 const MAGPIE_PROVIDER: AsrProvider = {
   id: "asr-magpie",
   presetId: MAGPIE_ASR_PRESET_ID,
-  name: "Magpie（本机网关 · WorkBuddy 转写）",
+  name: "Magpie（复用 AI 平台 · WorkBuddy 转写）",
   type: "openai-transcriptions",
   baseUrl: MAGPIE_ASR_BASE_URL,
   model: MAGPIE_ASR_MODEL_ID,
   supportsTimestamps: false,
   enabled: true,
   language: "auto"
+};
+
+const CUSTOM_MAGPIE_AI = {
+  id: "p_magpie",
+  presetId: MAGPIE_AI_PRESET_ID,
+  name: "Magpie",
+  baseUrl: "http://127.0.0.1:4100/v1",
+  enabled: true,
+  hasSavedKey: false
 };
 
 function makeJsonResponse(payload: unknown, status = 200): Response {
@@ -73,8 +93,11 @@ describe("Magpie ASR 预设元数据、免 Key 判定与权限", () => {
     expect(preset?.note).toContain("Magpie");
     expect(preset?.note).toContain("时间戳");
 
+    expect(preset?.credentialMode).toBe("ai-reference");
+
     const policy = resolveProviderPresetPolicy("asr", preset);
-    expect(policy.credentialMode).toBe("api-key");
+    expect(policy.credentialMode).toBe("ai-reference");
+    expect(policy.fixedBaseUrl).toBe(MAGPIE_ASR_BASE_URL);
     expect(policy.showPresetNote).toBe(true);
     expect(policy.modelMode).toBe("editable");
 
@@ -130,11 +153,68 @@ describe("Magpie ASR 预设元数据、免 Key 判定与权限", () => {
     expect(isKeylessAsrProvider({ presetId: "custom", type: "openai-transcriptions" })).toBe(false);
   });
 
+  it("AI Magpie 网关地址与可选 Key 作为单源被 ASR 复用", () => {
+    expect(AI_CREDENTIAL_REFERENCE_SPECS["magpie-asr"].keyOptional).toBe(true);
+    expect(resolveAiCredentialReference("magpie-asr", []).status).toBe("no-record");
+
+    const resolution = resolveAiCredentialReference("magpie-asr", [CUSTOM_MAGPIE_AI]);
+    expect(resolution.status).toBe("ok");
+    expect(resolution.record?.id).toBe("p_magpie");
+    expect(resolveAiCredentialEndpointBaseUrl("magpie-asr", resolution.record)).toBe(
+      "http://127.0.0.1:4100/v1"
+    );
+    expect(
+      resolveAiCredentialEndpointBaseUrl("magpie-asr", { ...CUSTOM_MAGPIE_AI, baseUrl: "http://127.0.0.1:4100" })
+    ).toBe("http://127.0.0.1:4100/v1");
+    expect(resolveAiCredentialKey("magpie-asr", [CUSTOM_MAGPIE_AI], {})).toEqual({
+      key: "",
+      status: "ok"
+    });
+    expect(
+      resolveAiCredentialKey("magpie-asr", [CUSTOM_MAGPIE_AI], { p_magpie: "gateway-key" })
+    ).toEqual({ key: "gateway-key", status: "ok" });
+
+    expect(
+      resolveAiCredentialReference("magpie-asr", [
+        { ...CUSTOM_MAGPIE_AI, baseUrl: "http://127.0.0.1:4100/not-magpie" }
+      ]).status
+    ).toBe("unofficial");
+  });
+
+  it("运行时随 AI Magpie 地址与 Key 切换，缺失时回退默认本机网关", async () => {
+    const getAsrProviderKey = vi.fn(async () => "asr-own-key");
+    const makeDeps = (providers: Array<Record<string, unknown>>, keys: Record<string, string>) => ({
+      getMergedSettings: async () => ({ activeAsrProviderId: "asr-magpie", asrAutoFallback: true }),
+      loadProviders: async () => [{ ...MAGPIE_PROVIDER, hasSavedKey: false }],
+      getAsrProviderKey,
+      getAiStore: async () => ({ providers, keys })
+    });
+
+    const linked = await resolveAsrRuntimeSnapshot(
+      makeDeps([{ ...CUSTOM_MAGPIE_AI, hasSavedKey: true }], { p_magpie: "gateway-key" })
+    );
+    expect(linked.activeProvider).toMatchObject({
+      baseUrl: "http://127.0.0.1:4100/v1",
+      hasSavedKey: true
+    });
+    expect(linked.activeKey).toBe("gateway-key");
+    expect(linked.permissionOrigins).toEqual(["http://127.0.0.1:4100/v1"]);
+    expect(getAsrProviderKey).not.toHaveBeenCalled();
+
+    const fallback = await resolveAsrRuntimeSnapshot(makeDeps([], {}));
+    expect(fallback.activeProvider).toMatchObject({ baseUrl: MAGPIE_ASR_BASE_URL });
+    expect(fallback.activeKey).toBe("");
+    expect(fallback.permissionOrigins).toEqual([MAGPIE_ASR_BASE_URL]);
+  });
+
   it("语音输入可用性与 ASR setup 接受 Magpie 免 Key 配置", () => {
     const active = { ...MAGPIE_PROVIDER, apiKey: "" };
     const selected = resolveDictationProvider(active, "", false);
     expect(selected.presetId).toBe(MAGPIE_ASR_PRESET_ID);
     expect(describeDictation(selected).notice).toContain("Magpie");
+    expect(
+      describeDictation({ ...active, baseUrl: "http://127.0.0.1:4100/v1", apiKey: "gateway-key" }).notice
+    ).toContain("录音将发送给 Magpie 转成文字");
 
     const setupState = resolveAsrSetupState({
       asrAutoFallback: "on-demand",
