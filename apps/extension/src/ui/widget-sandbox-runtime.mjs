@@ -2,7 +2,8 @@ export const WIDGET_SANDBOX_BASE_CSS = `@layer {
 *,*::before,*::after{box-sizing:border-box}
 html{scrollbar-gutter:stable;scrollbar-width:thin}
 body{margin:0;color:var(--foreground);font:var(--biliscript-primitive-font-size-14)/1.45 var(--font-sans);overflow-wrap:anywhere}
-#root{padding:var(--related);display:flow-root}
+#root{padding:var(--detail) 0;display:flow-root}
+:root[data-mode=expanded] #root{padding:var(--related)}
 h1,h2,h3,h4,p{margin:0 0 var(--related)}
 h1,h2,h3{font-size:var(--biliscript-primitive-font-size-16);font-weight:600}
 .muted{color:var(--muted-foreground);font-size:var(--biliscript-primitive-font-size-12)}
@@ -193,11 +194,18 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
       hostPort = event.ports?.[0] ?? null;
       state = message.state || {};
       applyTheme(message);
+      doc.dataset.mode = message.expanded ? 'expanded' : 'inline';
       mount(message.html);
       return;
     }
     if (message.type === 'biliscript-widget:theme') {
       window.dispatchEvent(new CustomEvent('themechange', { detail: applyTheme(message) }));
+    } else if (message.type === 'biliscript-widget:mode') {
+      const mode = message.expanded ? 'expanded' : 'inline';
+      if (doc.dataset.mode !== mode) {
+        doc.dataset.mode = mode;
+        measure();
+      }
     } else if (message.type === 'biliscript-widget:time' && Number.isFinite(message.seconds) && message.seconds >= 0) {
       for (const notify of [...listeners]) notify(message.seconds);
     }

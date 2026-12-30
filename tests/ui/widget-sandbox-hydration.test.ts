@@ -1,5 +1,8 @@
 import { installDesktopReaderWidgets } from "../../apps/extension/src/ui/desktop-widgets.js";
-import { getWidgetParameters } from "../../apps/extension/src/ui/widget-actions.js";
+import {
+  getWidgetParameters,
+  setWidgetFollowUpHandler
+} from "../../apps/extension/src/ui/widget-actions.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +38,7 @@ import {
   parseWidgetToHostMessage,
   readHostWidgetThemeSnapshot,
   WIDGET_HANDSHAKE_TIMEOUT_MS,
+  WIDGET_INLINE_MAX_HEIGHT,
   WIDGET_MAX_HEIGHT,
   WIDGET_MIN_HEIGHT,
   WIDGET_SEMANTIC_TOKEN_NAMES
@@ -217,6 +221,7 @@ function createSandboxBootstrapSession(html: string): SandboxBootstrapSession {
     document.documentElement.removeAttribute("data-widget-id");
     document.documentElement.removeAttribute("data-theme");
     document.documentElement.removeAttribute("data-palette");
+    document.documentElement.removeAttribute("data-mode");
     document.documentElement.classList.remove("dark");
     for (const token of WIDGET_SEMANTIC_TOKEN_NAMES) {
       document.documentElement.style.removeProperty(token);
@@ -457,13 +462,107 @@ describe("交互 widget 围栏流式骨架态、视口门控与受控握手", ()
     expect(iframe.style.height).toBe("241px");
 
     dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:resize", widgetId, height: 9999 });
-    expect(iframe.style.height).toBe(`${WIDGET_MAX_HEIGHT}px`);
+    expect(iframe.style.height).toBe(`${WIDGET_INLINE_MAX_HEIGHT}px`);
 
     dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:resize", widgetId, height: Number.NaN });
-    expect(iframe.style.height).toBe(`${WIDGET_MAX_HEIGHT}px`);
+    expect(iframe.style.height).toBe(`${WIDGET_INLINE_MAX_HEIGHT}px`);
 
     dispatchFrameMessage(forgedWindow, { type: "biliscript-widget:error", widgetId, message: "spoofed" });
     expect(block.getAttribute(WIDGET_BLOCK_ATTR)).toBe("done");
+  });
+
+  it("内联高度超过 480px 时钳制并展示放大入口，弹窗态放开至 1200px 且关闭后恢复 480px 与焦点", () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
+    const originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "close");
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      if (!this.open) return;
+      this.open = false;
+      this.dispatchEvent(new Event("close"));
+    };
+
+    const followUp = vi.fn();
+    setWidgetFollowUpHandler(followUp);
+
+    try {
+      const view = document.createElement("div");
+      view.id = "biliscript-reading-view";
+      view.innerHTML = renderMarkdown("```widget\n<div>tall-dashboard</div>\n```");
+      document.body.appendChild(view);
+      hydrateMarkdownContent(view);
+
+      const block = view.querySelector<HTMLElement>(".biliscript-md-widget")!;
+      const iframe = block.querySelector<HTMLIFrameElement>("iframe")!;
+      const widgetId = block.getAttribute("data-biliscript-widget-id")!;
+      const { fakeWindow, postMessage } = stubFrameWindow(iframe);
+      dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:ready", widgetId });
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "biliscript-widget:init", expanded: false }),
+        "*",
+        [expect.any(MessagePort)]
+      );
+
+      dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:resize", widgetId, height: 900, overflowX: false });
+      expect(iframe.style.height).toBe(`${WIDGET_INLINE_MAX_HEIGHT}px`);
+      expect(block.dataset.biliscriptWidgetHeight).toBe(String(WIDGET_INLINE_MAX_HEIGHT));
+      expect(block.dataset.biliscriptWidgetClamped).toBe("true");
+      const notices = block.querySelectorAll(":scope > .biliscript-widget-layout");
+      expect(notices).toHaveLength(1);
+      const expandCta = notices[0]!.querySelector<HTMLButtonElement>(".biliscript-widget-expand-cta")!;
+      expect(expandCta.textContent).toBe("放大查看");
+      expect(notices[0]!.querySelector<HTMLButtonElement>(".biliscript-widget-repair")?.textContent).toBe("请 AI 修复");
+
+      expandCta.click();
+      const dialog = view.querySelector<HTMLDialogElement>("dialog.biliscript-widget-dialog")!;
+      expect(dialog).not.toBeNull();
+      expect(dialog.open).toBe(true);
+      expect(dialog.contains(iframe)).toBe(true);
+      expect(iframe.style.height).toBe("900px");
+      expect(block.dataset.biliscriptWidgetClamped).toBeUndefined();
+      expect(block.querySelector(":scope > .biliscript-widget-layout")).toBeNull();
+      expect(postMessage).toHaveBeenLastCalledWith({
+        type: "biliscript-widget:mode",
+        widgetId,
+        expanded: true
+      }, "*");
+
+      dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:resize", widgetId, height: 1500, overflowX: false });
+      expect(iframe.style.height).toBe(`${WIDGET_MAX_HEIGHT}px`);
+      const dialogNotice = block.querySelector(":scope > .biliscript-widget-layout")!;
+      expect(dialogNotice).not.toBeNull();
+      expect(dialogNotice.querySelector(".biliscript-widget-expand-cta")).toBeNull();
+      const repairBtn = dialogNotice.querySelector<HTMLButtonElement>(".biliscript-widget-repair")!;
+      expect(repairBtn.textContent).toBe("请 AI 修复");
+      repairBtn.click();
+      expect(followUp).toHaveBeenCalledWith(block, expect.stringContaining("内容超出工具显示高度"), true);
+
+      dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:resize", widgetId, height: 900, overflowX: false });
+      expect(iframe.style.height).toBe("900px");
+      expect(block.querySelector(":scope > .biliscript-widget-layout")).toBeNull();
+
+      dispatchFrameMessage(fakeWindow, { type: "biliscript-widget:escape", widgetId });
+      expect(view.querySelector("dialog.biliscript-widget-dialog")).toBeNull();
+      expect(block.contains(iframe)).toBe(true);
+      expect(iframe.style.height).toBe(`${WIDGET_INLINE_MAX_HEIGHT}px`);
+      expect(block.dataset.biliscriptWidgetClamped).toBe("true");
+      expect(block.querySelector(":scope > .biliscript-widget-layout .biliscript-widget-expand-cta")?.textContent).toBe("放大查看");
+      expect(block.querySelector(":scope > .biliscript-widget-layout .biliscript-widget-repair")?.textContent).toBe("请 AI 修复");
+      expect(block.contains(document.activeElement)).toBe(true);
+      expect(postMessage).toHaveBeenLastCalledWith({
+        type: "biliscript-widget:mode",
+        widgetId,
+        expanded: false
+      }, "*");
+    } finally {
+      setWidgetFollowUpHandler(undefined);
+      if (originalShowModal) Object.defineProperty(HTMLDialogElement.prototype, "showModal", originalShowModal);
+      else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+      if (originalClose) Object.defineProperty(HTMLDialogElement.prototype, "close", originalClose);
+      else Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+    }
   });
 });
 
@@ -606,6 +705,9 @@ describe("沙箱壳资源一致性、源码切换、朗读过滤、历史回放�
     expect(WIDGET_SANDBOX_CSS).toContain(".meter>span");
     expect(WIDGET_SANDBOX_CSS).toContain(".tabs");
     expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain("100vh");
+    expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain("480px");
+    expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain("overflow-y: auto");
+    expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain(".card");
     expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain(".table-wrap");
     expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain(".badge");
     expect(INTERACTIVE_WIDGET_GUIDANCE_PROMPT).toContain(".meter");
@@ -802,6 +904,20 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
       });
     });
 
+    session.sendFromHost({
+      type: "biliscript-widget:mode",
+      widgetId: "w-bootstrap-test",
+      expanded: true
+    });
+    expect(document.documentElement.dataset.mode).toBe("expanded");
+
+    session.sendFromHost({
+      type: "biliscript-widget:mode",
+      widgetId: "w-bootstrap-test",
+      expanded: false
+    });
+    expect(document.documentElement.dataset.mode).toBe("inline");
+
     expect(document.documentElement.dataset.palette).toBe("flyme");
     session.sendFromHost({
       type: "biliscript-widget:theme",
@@ -840,6 +956,20 @@ describe("文摘面板主题热同步、biliscriptSeek 跨窗口跳播与键盘�
       tokens: { "--chart-1": "#4285f4" }
     });
     expect(document.documentElement.dataset.theme).toBe("light");
+    session.sendFromHost({
+      type: "biliscript-widget:mode",
+      widgetId: "w-bootstrap-test",
+      expanded: true
+    });
+    expect(document.documentElement.dataset.mode).toBe("expanded");
+
+    session.sendFromHost({
+      type: "biliscript-widget:mode",
+      widgetId: "w-bootstrap-test",
+      expanded: false
+    });
+    expect(document.documentElement.dataset.mode).toBe("inline");
+
     expect(document.documentElement.dataset.palette).toBe("flyme");
     expect(redraws).toHaveLength(2);
     expect(redraws[1]).toEqual({ theme: "light", chart1: "#4285f4", sliderValue: "8" });

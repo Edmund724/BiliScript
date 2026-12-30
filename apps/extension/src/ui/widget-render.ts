@@ -24,12 +24,15 @@ import { resolveIntersectionObserver } from "@biliscript/reader/ui/viewport-hydr
 import {
   WIDGET_DEFAULT_HEIGHT,
   WIDGET_HANDSHAKE_TIMEOUT_MS,
+  WIDGET_INLINE_MAX_HEIGHT,
   WIDGET_MAX_HEIGHT,
+  clampInlineWidgetHeight,
   clampWidgetHeight,
   parseWidgetPortMessage,
   parseWidgetToHostMessage,
   readHostWidgetThemeSnapshot,
   type HostToWidgetInitMessage,
+  type HostToWidgetModeMessage,
   type HostToWidgetTimeMessage,
   type HostToWidgetThemeMessage
 } from "./widget-protocol.js";
@@ -63,6 +66,8 @@ export interface MountedWidgetRecord {
   interactionController: AbortController | null;
   ready: boolean;
   height: number;
+  reportedHeight: number;
+  overflowX: boolean;
   lastActiveAt: number;
   inViewport: boolean;
   watching: boolean;
@@ -107,7 +112,7 @@ function readSavedWidgetHeight(block: Element): number {
     return WIDGET_DEFAULT_HEIGHT;
   }
   const parsed = Number(block.dataset.biliscriptWidgetHeight);
-  return clampWidgetHeight(parsed) ?? WIDGET_DEFAULT_HEIGHT;
+  return clampInlineWidgetHeight(parsed) ?? WIDGET_DEFAULT_HEIGHT;
 }
 
 function resolveWidgetScope(block: Element): Element | Document {
@@ -290,8 +295,8 @@ function clearRecordRuntimeResources(record: MountedWidgetRecord): void {
 }
 
 function unregisterWidget(record: MountedWidgetRecord): void {
-  clearRecordRuntimeResources(record);
   mountedInstances.delete(record.widgetId);
+  clearRecordRuntimeResources(record);
 }
 
 function pruneDisconnectedInstances(excludeWidgetId?: string): void {
@@ -329,11 +334,12 @@ export function disposeWidgetInstance(widgetId: string): void {
 
 export function disposeAllWidgets(root?: ParentNode | null): void {
   if (!root) {
-    for (const record of Array.from(mountedInstances.values())) {
+    const records = Array.from(mountedInstances.values());
+    mountedInstances.clear();
+    for (const record of records) {
       clearRecordRuntimeResources(record);
       record.iframe.remove();
     }
-    mountedInstances.clear();
     resetLifecycleObserver();
     releaseUnusedWindowListeners();
     return;
@@ -378,7 +384,7 @@ function hibernateWidgetInstance(widgetId: string): void {
     return;
   }
   const block = record.block;
-  const lockedHeight = clampWidgetHeight(record.height) ?? readSavedWidgetHeight(block);
+  const lockedHeight = clampInlineWidgetHeight(record.height) ?? readSavedWidgetHeight(block);
 
   disposeWidgetInstance(widgetId);
 
@@ -486,6 +492,7 @@ function sendInitToWidget(record: MountedWidgetRecord): boolean {
     widgetId: record.widgetId,
     html: readWidgetSource(record.block),
     state: getWidgetParameters(record.block),
+    expanded: isWidgetExpanded(record),
     ...readHostWidgetThemeSnapshot(record.block)
   };
   record.port?.close();
@@ -526,6 +533,79 @@ function returnFocusToWidgetCard(block: Element): void {
       block.setAttribute("tabindex", "-1");
     }
     block.focus({ preventScroll: true });
+  }
+}
+
+function isWidgetExpanded(record: MountedWidgetRecord): boolean {
+  return Boolean(record.iframe.closest(".biliscript-widget-dialog"));
+}
+
+function sendModeToWidget(record: MountedWidgetRecord, expanded: boolean): void {
+  const targetWindow = record.iframe.contentWindow;
+  if (!targetWindow) {
+    return;
+  }
+  const payload: HostToWidgetModeMessage = {
+    type: "biliscript-widget:mode",
+    widgetId: record.widgetId,
+    expanded
+  };
+  try {
+    targetWindow.postMessage(payload, "*");
+  } catch {
+  }
+}
+
+function applyWidgetHeightAndNotice(record: MountedWidgetRecord): void {
+  const expanded = isWidgetExpanded(record);
+  const clamped = clampWidgetHeight(record.reportedHeight, expanded);
+  if (clamped === null) {
+    return;
+  }
+  const inlineClamped = !expanded && record.reportedHeight > WIDGET_INLINE_MAX_HEIGHT;
+  const tooTall = record.reportedHeight > WIDGET_MAX_HEIGHT;
+  record.height = clamped;
+  record.iframe.style.height = `${clamped}px`;
+  if (isHtmlElement(record.block)) {
+    record.block.dataset.biliscriptWidgetHeight = String(
+      clampInlineWidgetHeight(record.reportedHeight) ?? WIDGET_DEFAULT_HEIGHT
+    );
+    if (inlineClamped) {
+      record.block.dataset.biliscriptWidgetClamped = "true";
+    } else {
+      delete record.block.dataset.biliscriptWidgetClamped;
+    }
+  }
+  const stage = record.iframe.parentElement;
+  updateWidgetLayoutNotice(
+    record.block,
+    record.overflowX,
+    tooTall,
+    !expanded && stage
+      ? { inlineClamped, onExpand: trigger => openWidgetDialog(record, trigger) }
+      : { inlineClamped }
+  );
+}
+
+function openWidgetDialog(record: MountedWidgetRecord, trigger: HTMLButtonElement): void {
+  const stage = record.iframe.parentElement;
+  if (!stage || isWidgetExpanded(record)) {
+    return;
+  }
+  expandGraphic(stage, WIDGET_TITLE, trigger, "biliscript-widget-dialog", undefined, () => {
+    if (!record.block.isConnected || !record.iframe.isConnected || mountedInstances.get(record.widgetId) !== record) {
+      return;
+    }
+    sendModeToWidget(record, false);
+    applyWidgetHeightAndNotice(record);
+    const doc = resolveNodeDocument(record.block);
+    if (!record.block.contains(doc.activeElement)) {
+      returnFocusToWidgetCard(record.block);
+    }
+  });
+  if (isWidgetExpanded(record)) {
+    sendModeToWidget(record, true);
+    applyWidgetHeightAndNotice(record);
   }
 }
 
@@ -594,7 +674,7 @@ function handleWidgetMessageEvent(event: MessageEvent): void {
         title: WIDGET_TITLE,
         getSource: () => readWidgetSource(record.block),
         expandLabel: "放大交互工具",
-        onExpand: trigger => expandGraphic(stage, WIDGET_TITLE, trigger, "biliscript-widget-dialog")
+        onExpand: trigger => openWidgetDialog(record, trigger)
       });
       toolbar.querySelector(".biliscript-md-graphic-expand")?.setAttribute("aria-haspopup", "dialog");
     }
@@ -602,16 +682,12 @@ function handleWidgetMessageEvent(event: MessageEvent): void {
   }
 
   if (msg.type === "biliscript-widget:resize") {
-    const clamped = clampWidgetHeight(msg.height);
-    if (clamped === null) {
+    if (clampWidgetHeight(msg.height) === null) {
       return;
     }
-    record.height = clamped;
-    record.iframe.style.height = `${clamped}px`;
-    updateWidgetLayoutNotice(record.block, msg.overflowX, msg.height > WIDGET_MAX_HEIGHT);
-    if (isHtmlElement(record.block)) {
-      record.block.dataset.biliscriptWidgetHeight = String(clamped);
-    }
+    record.reportedHeight = msg.height;
+    record.overflowX = msg.overflowX;
+    applyWidgetHeightAndNotice(record);
     return;
   }
 
@@ -689,6 +765,8 @@ function mountWidgetSandbox(block: Element): void {
     interactionController: null,
     ready: false,
     height: initialHeight,
+    reportedHeight: initialHeight,
+    overflowX: false,
     lastActiveAt: ++widgetActivitySeq,
     inViewport: true,
     watching: false,

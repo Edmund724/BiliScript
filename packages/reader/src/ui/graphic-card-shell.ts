@@ -114,7 +114,8 @@ export function expandGraphic(
   title: string,
   trigger: HTMLButtonElement,
   kind: "biliscript-nw-dialog" | "biliscript-widget-dialog" | "biliscript-md-code-dialog",
-  getSource?: () => string
+  getSource?: () => string,
+  onClose?: () => void
 ): void {
   const doc = trigger.ownerDocument;
   const host = trigger.closest("#biliscript-reading-view");
@@ -165,7 +166,10 @@ export function expandGraphic(
   });
   observer.observe(host, { childList: true, subtree: true });
 
+  let closed = false;
   function dismiss(): void {
+    if (closed) return;
+    closed = true;
     observer.disconnect();
     stopWatching();
     dialog.removeEventListener("close", dismiss);
@@ -175,6 +179,7 @@ export function expandGraphic(
     if (dialog.open) dialog.close();
     dialog.remove();
     scope.dispose();
+    onClose?.();
   }
   close.addEventListener("click", dismiss);
   dialog.addEventListener("close", dismiss, { once: true });

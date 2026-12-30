@@ -16,6 +16,13 @@ export interface HostToWidgetInitMessage extends WidgetThemeSnapshot {
   widgetId: string;
   html: string;
   state: WidgetParameters;
+  expanded?: boolean;
+}
+
+export interface HostToWidgetModeMessage {
+  type: "biliscript-widget:mode";
+  widgetId: string;
+  expanded: boolean;
 }
 
 export type WidgetParameters = Record<string, string | number | boolean>;
@@ -72,6 +79,7 @@ export type WidgetToHostMessage =
   | WidgetEscapeMessage;
 
 export const WIDGET_MIN_HEIGHT = 48;
+export const WIDGET_INLINE_MAX_HEIGHT = 480;
 export const WIDGET_MAX_HEIGHT = 1200;
 export const WIDGET_DEFAULT_HEIGHT = 160;
 export const WIDGET_HANDSHAKE_TIMEOUT_MS = 1500;
@@ -110,11 +118,16 @@ const WIDGET_TOKEN_SPECS: readonly TokenSpec[] = [
 
 export const WIDGET_SEMANTIC_TOKEN_NAMES: readonly string[] = WIDGET_TOKEN_SPECS.map(([name]) => name);
 
-export function clampWidgetHeight(height: unknown): number | null {
+export function clampWidgetHeight(height: unknown, expanded = true): number | null {
   if (typeof height !== "number" || !Number.isFinite(height)) {
     return null;
   }
-  return Math.min(WIDGET_MAX_HEIGHT, Math.max(WIDGET_MIN_HEIGHT, Math.ceil(height)));
+  const maxHeight = expanded ? WIDGET_MAX_HEIGHT : WIDGET_INLINE_MAX_HEIGHT;
+  return Math.min(maxHeight, Math.max(WIDGET_MIN_HEIGHT, Math.ceil(height)));
+}
+
+export function clampInlineWidgetHeight(height: unknown): number | null {
+  return clampWidgetHeight(height, false);
 }
 
 export function parseWidgetSeekSeconds(seconds: unknown): number | null {
