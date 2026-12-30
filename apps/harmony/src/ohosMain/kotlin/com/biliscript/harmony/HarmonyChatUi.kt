@@ -38,7 +38,10 @@ internal fun HarmonyGeneralChat(
     chat: HarmonyChat,
     models: HarmonyModelSnapshot,
     onRefresh: () -> Unit,
-    onSettings: () -> Unit
+    onSettings: () -> Unit,
+    asrStore: HarmonyAsrStore? = null,
+    modelStore: HarmonyModelStore? = null,
+    workerSource: String? = null
 ) {
     val current by chat.general.collectAsState()
     val entries by chat.entries.collectAsState()
@@ -58,7 +61,9 @@ internal fun HarmonyGeneralChat(
         blurSupported = false
     ) {
         current?.let { thread ->
-            key(thread.id) { ChatPanel(chat, thread, models, onRefresh, onSettings, null, 0, null) }
+            key(thread.id) {
+                ChatPanel(chat, thread, models, onRefresh, onSettings, null, 0, null, asrStore, modelStore, workerSource)
+            }
         } ?: error?.let { BiliStatusDot(it, tone = BiliStatusTone.WARN) }
     }
     deleting?.let { target ->
@@ -84,7 +89,10 @@ internal fun HarmonyVideoChat(
     onJump: (Int) -> Unit,
     overview: (@Composable () -> Unit)? = null,
     questions: List<String> = emptyList(),
-    biliSession: (() -> HarmonyBiliRequestSession?)? = null
+    biliSession: (() -> HarmonyBiliRequestSession?)? = null,
+    asrStore: HarmonyAsrStore? = null,
+    modelStore: HarmonyModelStore? = null,
+    workerSource: String? = null
 ) = key(chat, page.clip.clipKey, page.track.id) {
     var session by remember { mutableStateOf<HarmonyChatThread?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -125,6 +133,9 @@ internal fun HarmonyVideoChat(
     )
     ChatPanel(
         chat, thread, models, onRefresh, onSettings, page, selected, context,
+        asrStore = asrStore,
+        modelStore = modelStore,
+        workerSource = workerSource,
         pendingContactSheet = contactSheetAction,
         onContactSheetConsumed = { contactSheetAction = null },
         biliSession = biliSession
@@ -189,12 +200,16 @@ private fun ChatPanel(
     page: ReaderPage?,
     selected: Int,
     video: VideoChatContext?,
+    asrStore: HarmonyAsrStore?,
+    modelStore: HarmonyModelStore?,
+    workerSource: String?,
     pendingContactSheet: Pair<ContactSheetMode, Boolean>? = null,
     onContactSheetConsumed: () -> Unit = {},
     biliSession: (() -> HarmonyBiliRequestSession?)? = null
 ) {
     val state by thread.state.collectAsState()
     val speech = LocalHarmonySpeech.current
+    val voice = rememberHarmonyDictation(asrStore, modelStore, workerSource, thread, speech)
     DisposableEffect(thread, speech) {
         onDispose { if (speech?.active != "quote") speech?.stop() }
     }
@@ -274,6 +289,7 @@ private fun ChatPanel(
         imageDecoder = harmonyImageDecoder,
         activeSpeechId = speech?.active,
         onRead = speech?.let { it::toggle },
+        voice = voice,
         attachmentActions = ChatAttachmentActions(
             images = draft.images, attachments = draft.attachments,
             onImagesChange = { images -> thread.draft.update { it.copy(images = images) } },

@@ -350,6 +350,8 @@ internal class PublicReadingSession(
         return restored
     }
 
+    fun checkActiveAccess() = checkTranscriptionAccess()
+
     private fun checkTranscriptionAccess() {
         try {
             biliSession?.checkActive()
@@ -386,7 +388,10 @@ internal class PublicReadingSession(
                     checkTranscriptionAccess()
                 } ?: return null
                 val clip = restoreTranscript(metadata, fields)
-                transcriptionData = fields.toString()
+                val data = fields.toString()
+                transcriptionData = data
+                // COPY / SHARE 模式不进入阅读页，须在此处将成稿持久化并清理临时分片，确保后续可直接复用。
+                archive.cacheTranscription(clipKey, data)
                 return clip
             } finally {
                 storage.unbind(runtime)

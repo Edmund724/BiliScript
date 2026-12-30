@@ -47,6 +47,8 @@ pnpm install --frozen-lockfile
 
 ```powershell
 pnpm test:harmony
+pnpm test:harmony --only reading
+pnpm test:harmony --only chat,analysis
 ```
 
 [验收脚本](test-emulator.ps1)使用 PowerShell 7.2 及以上版本，按 `BiliScript_API26` 排队。它执行 `assembleUnsignedHap`，检查包内两个 ABI，复用或无窗口启动指定实例。脚本核对模拟器进程、实例路径、HDC 端口、镜像版本、API 和架构后覆盖安装样本。端口被其他程序占用时停止。脚本只关闭自己启动的实例和空闲 HDC 服务。
@@ -152,11 +154,15 @@ node apps/harmony/compare-replay.mjs apps/mobile-preview/build/reports/engine-re
 
 `pnpm test:harmony` 使用独立的 `asr-replay.db` 与 [零上传守卫端点](replay/asr-guard-server.mjs) 执行两次冷启动（`--ps asr seed` 与 `--ps asr verify`），在配置、编辑、切换、禁用、删除和重启全过程中核验音轨请求与识别请求均为零，并校验计费限制、自动回落、无有效服务引导与费用说明。
 
-### 音轨解码与主动转写
+### 音轨解码、按需转写续接与对话听写
 
-无字幕且站点允许转写时，点击「转写当前分 P」开始处理。未配置识别服务或需要确认按量计费时先进入设置。音轨由 [AVSource](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyAudioSource.kt) 按需读取，单次 Range 最多 128 KiB。系统解码器输出经混音、重采样后按块交给 worker，格式为 16 kHz 单声道 Float32。启动时清理超过七天的临时分片，成稿单独保留。
+用户主动提问、手动请求总结、在普通或视频对话中主动发送视频链接、复制或分享字幕时，若当前分 P 无可用字幕、具备完整播放权限且语音识别服务已就绪，直接按需启动转写，不弹逐次上传确认；完成后仅续接原操作一次。仅打开阅读页、切分 P、自动概览、模型自行查找视频、字幕获取失败、试看或已有字幕/可复用成稿时，均不发起新转写。停止、切换上下文或凭据失效时中止续接。音轨由 [AVSource](src/ohosMain/kotlin/com/biliscript/harmony/HarmonyAudioSource.kt) 按需读取，单次 Range 最多 128 KiB。系统解码器输出经混音、重采样后按块交给 worker，格式为 16 kHz 单声道 Float32。启动时清理超过七天的临时分片，成稿单独保留。
 
-`--ps transcription seed` 和 `--ps transcription verify` 通过 [19284 回环端点](replay/transcription-server.mjs)提供合成 AAC 和固定应答。在 `transcription-seed.log` 对照 8 秒与 240 秒的采样数、块数、在途数及逐块采样的进程 RSS 最大值（KiB）。`transcription.json` 分开统计播放地址、音轨分段和识别上传。停止后重启，核对切换服务、更换音轨、复用原分片和重开成稿。
+普通对话和视频对话输入栏支持申请麦克风权限并按住或点击录音，首次使用及识别服务变更后按现有听写流程确认接收服务；拒绝权限、取消、切后台或退出时立即释放录音器并丢弃未提交录音，识别结果仅回填草稿，不自动发送给对话模型，无需等待视频解码和朗读完成。
+
+- `--ps transcription seed` 和 `--ps transcription verify` 通过 [19284 回环端点](replay/transcription-server.mjs)提供合成 AAC 和固定应答。在 `transcription-seed.log` 对照 8 秒与 240 秒的采样数、块数、在途数及逐块采样的进程 RSS 最大值（KiB）。`transcription.json` 分开统计播放地址、音轨分段和识别上传。停止后重启，核对切换服务、更换音轨、复用原分片和重开成稿。
+- `--ps continue verify` 通过 [19286 回环端点](replay/continue-server.mjs)分开统计音轨读取、识别上传、命中复用和原操作完成次数，覆盖主动提问、同分 P 去重、手动总结、普通与视频对话主动发链接、复制与分享字幕，以及停止、切上下文、凭据失效和反向零上传守卫。
+- `--ps dictation verify` 通过 [19288 回环端点](replay/dictation-server.mjs)用合成 16 kHz PCM 验证首次确认与切换服务重确认、拒绝权限、取消、切后台、退出释放未提交录音、录音期间改服务拦截、并发独立性及结果仅回填草稿。
 
 ### 设置、阅读字体和迁移
 

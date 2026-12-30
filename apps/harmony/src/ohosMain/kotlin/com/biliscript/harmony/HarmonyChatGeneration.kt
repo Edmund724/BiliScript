@@ -1,11 +1,14 @@
 package com.biliscript.harmony
 
 import com.biliscript.mobile.core.optRawString
+import com.biliscript.mobile.reader.ReadingSubtitleUnavailable
 import com.biliscript.mobile.reader.matchPartSubtitles
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.*
+
+internal class HarmonyGenerationNotice(override val message: String) : Exception(message)
 
 private const val GENERATE = """
     let stopped = false;
@@ -45,6 +48,7 @@ internal suspend fun runHarmonyGeneration(
     settings: JsonObject,
     stop: CompletableDeferred<Boolean>,
     confirmCost: suspend (String) -> Boolean,
+    onVideoTranscript: (suspend (HarmonyChatVideoRequest) -> String?)? = null,
     onEvent: (JsonObject) -> Unit
 ): Boolean = coroutineScope {
     val reader = coroutineContext.minusKey(Job)
@@ -70,6 +74,47 @@ internal suspend fun runHarmonyGeneration(
                 } else GenerationReads.CHAT_LINKS
                 settings["summaryIncludeComments"]?.jsonPrimitive?.boolean == true -> GenerationReads.COMMENTS
                 else -> GenerationReads.NONE
+            }
+            if (task.optRawString("kind") == "chat" && onVideoTranscript != null) {
+                js.asyncFunction("__aiVideoTranscript") { args ->
+                    val request = Json.parseToJsonElement(args.single() as String).jsonObject
+                    val mode = request.optRawString("mode")
+                    val transcribe = when (mode) {
+                        "cached" -> false
+                        "transcribe" -> true
+                        else -> error("未知的字幕读取方式。")
+                    }
+                    val clipKey = request.getValue("clipKey").jsonPrimitive.content
+                    val clip = request.getValue("clip").jsonObject
+                    try {
+                        if (stop.isCompleted) {
+                            return@asyncFunction buildJsonObject { put("error", "已停止回答。") }.toString()
+                        }
+                        val data = withContext(reader) {
+                            onVideoTranscript(HarmonyChatVideoRequest(clipKey, clip, transcribe, stop))
+                        }
+                        if (stop.isCompleted) {
+                            return@asyncFunction buildJsonObject { put("error", "已停止回答。") }.toString()
+                        }
+                        if (data == null) "null" else {
+                            val fields = Json.parseToJsonElement(data).jsonObject
+                            check(fields.optRawString("subtitleSource") == "offscreen_asr" &&
+                                fields.optRawString("selectedSubtitleId") == "asr")
+                            buildJsonObject {
+                                put("body", fields.getValue("subtitleBody"))
+                                fields["selectedSubtitleLang"]?.let { put("language", it) }
+                            }.toString()
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (unavailable: ReadingSubtitleUnavailable) {
+                        buildJsonObject { put("error", unavailable.message) }.toString()
+                    } catch (_: Exception) {
+                        if (!transcribe) "null" else buildJsonObject {
+                            put("error", "转写失败，请检查网络和语音模型后重试。")
+                        }.toString()
+                    }
+                }
             }
             HarmonyModelHttp(scope, authority, loopbackRoutes, reads = reads).also { it.install(js) }
         }) { js ->

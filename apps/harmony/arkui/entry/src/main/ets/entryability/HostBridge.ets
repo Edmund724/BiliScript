@@ -8,6 +8,7 @@ import { scanBarcode, scanCore } from '@kit.ScanKit'
 import { createReceiver, openCredentialEnvelope } from './CredentialEnvelope'
 import { pickAttachment } from './AttachmentPicker'
 import { pickVideoForContactSheet, probeVideoFrames, renderContactSheetNative } from './ContactSheetBridge'
+import { dictationAction } from './DictationRecorder'
 import { speechAction } from './SpeechPlayer'
 
 interface HostActionRequest {
@@ -191,6 +192,9 @@ export async function handleHostAction(
         break
       case 'speech':
         response = await speechAction(context, rawJson)
+        break
+      case 'dictation':
+        response = await dictationAction(context, rawJson)
         break
       case 'createReceiver':
         response = { ok: true, content: await createReceiver() }

@@ -131,6 +131,21 @@ napi_value DeliverSharedPayload(napi_env env, napi_callback_info info) {
     return undefined;
 }
 
+napi_value UpdateForeground(napi_env env, napi_callback_info info) {
+    napi_value args[1];
+    size_t count = 1;
+    bool foreground = true;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 1 ||
+        napi_get_value_bool(env, args[0], &foreground) != napi_ok) {
+        napi_throw_type_error(env, nullptr, "updateForeground 需要布尔值");
+        return nullptr;
+    }
+    HarmonyUpdateForeground(foreground ? 1 : 0);
+    napi_value undefined;
+    napi_get_undefined(env, &undefined);
+    return undefined;
+}
+
 napi_value CreateController(napi_env env, napi_callback_info info) {
     napi_value args[3];
     size_t count = 3;
@@ -154,6 +169,7 @@ static napi_value Init(napi_env env, napi_value exports) {
         {"registerHostBridge", nullptr, RegisterHostBridge, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"completeHostAction", nullptr, CompleteHostAction, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"deliverSharedPayload", nullptr, DeliverSharedPayload, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"updateForeground", nullptr, UpdateForeground, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runReplay", nullptr, RunReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runArchiveReplay", nullptr, RunArchiveReplay, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runModelReplay", nullptr, RunModelReplay, nullptr, nullptr, nullptr, napi_default, nullptr},

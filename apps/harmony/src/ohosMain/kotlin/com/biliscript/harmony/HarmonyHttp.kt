@@ -31,13 +31,13 @@ private fun isSubtitleBodyUrl(url: String) =
     url.startsWith("https://aisubtitle.hdslb.com/bfs/") && url.none { it <= ' ' || it == '\\' || it == '#' }
 
 internal enum class GenerationReads(private val paths: Set<String>) {
-    NONE(emptySet()), COMMENTS(commentPaths), CHAT_LINKS(articlePaths),
-    VIDEO_CHAT(articlePaths + subtitlePaths + seasonPath + BILI_NAV_PATH);
+    NONE(emptySet()), COMMENTS(commentPaths), CHAT_LINKS(readingPaths + BILI_NAV_PATH),
+    VIDEO_CHAT(readingPaths + BILI_NAV_PATH);
 
     fun allows(url: String, method: String, short: Boolean): Boolean {
         if (method != "GET") return false
         if (short) return (this == CHAT_LINKS || this == VIDEO_CHAT) && isShortLinkUrl(url)
-        if (this == VIDEO_CHAT && isSubtitleBodyUrl(url)) return true
+        if ((this == CHAT_LINKS || this == VIDEO_CHAT) && isSubtitleBodyUrl(url)) return true
         return isBiliAllowedReadUrl(url, method, paths) && url.substringBefore('?').removePrefix(BILI_API_ORIGIN) in paths
     }
 }

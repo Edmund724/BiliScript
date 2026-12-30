@@ -2,13 +2,150 @@ package com.biliscript.harmony
 
 import com.biliscript.mobile.core.*
 import com.biliscript.mobile.reader.*
+import com.biliscript.mobile.settings.VideoOpenMode
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
+internal data class HarmonyChatVideoRequest(
+    val clipKey: String,
+    val clip: JsonObject,
+    val transcribe: Boolean,
+    val stop: CompletableDeferred<Boolean>
+)
+
+internal class HarmonyLinkedTranscriptionHandle(
+    val clipKey: String,
+    val metadata: JsonObject
+) {
+    private var active: HarmonyTranscription? = null
+    private var cancelled = false
+
+    fun attach(task: HarmonyTranscription): Boolean {
+        if (cancelled) {
+            task.stop()
+            return false
+        }
+        active = task
+        return true
+    }
+
+    fun detach(task: HarmonyTranscription) {
+        if (active === task) active = null
+    }
+
+    fun stop() {
+        cancelled = true
+        active?.stop()
+    }
+
+    fun stopIfChanged() {
+        active?.stopIfChanged()
+    }
+}
+
+internal suspend fun transcribeHarmonyClip(
+    workerSource: String,
+    handle: HarmonyLinkedTranscriptionHandle,
+    archive: ArkVideoArchive,
+    asr: HarmonyAsrStore,
+    models: HarmonyModelStore,
+    account: HarmonyBiliRequestSession?,
+    loopbackRoutes: Map<String, String>,
+    stop: Deferred<Boolean>,
+    notify: (AsrProgressFrame) -> Unit = {}
+): String? {
+    account?.checkActive()
+    val storage = MemoryStorage(cache = null, deferCacheWrites = false, invalidation = archive)
+    storage.resumeChunks(handle.clipKey, archive)
+    return try {
+        val fields = withIsolatedJsvm(
+            workerSource = workerSource,
+            name = "BiliScript-LinkedAsr",
+            storage = storage,
+            installExtra = { scope, js ->
+                val task = HarmonyTranscription(scope, asr, models, account, loopbackRoutes, notify)
+                if (!handle.attach(task)) {
+                    task.close()
+                    return@withIsolatedJsvm AutoCloseable {}
+                }
+                task.install(js, storage)
+                val watcher = scope.launch {
+                    if (stop.await()) handle.stop()
+                }
+                AutoCloseable {
+                    watcher.cancel()
+                    handle.detach(task)
+                    task.close()
+                }
+            }
+        ) { js ->
+            if (stop.isCompleted) null else {
+                // 在独立 JSVM 中直接复用与主动转写相同的核心调度、预览与分片缓存逻辑。
+                val snapshot = asr.readSnapshot()
+                val provider = snapshot.effectiveProvider?.takeIf { snapshot.canAutoTranscribe }
+                    ?: throw ReadingSubtitleUnavailable("请先在字幕识别设置中启用服务并核对计费。")
+                val deepSeek = if (provider.type == "deepseek-asr") {
+                    val selected = models.readSnapshot().items.first(::isHarmonyOfficialDeepSeekAi)
+                    checkNotNull(models.authorityForSaved(selected.id))
+                } else null
+                val routes = HarmonyTranscriptionRoutes(provider, asr, deepSeek)
+                val payload = buildJsonObject {
+                    put("metadata", handle.metadata)
+                    put("service", routes.workerProvider())
+                    putJsonArray("ai") { deepSeek?.let { add(it.toWorkerProviderJson()) } }
+                    put("language", snapshot.language)
+                    put("confirmed", snapshot.siliconFlowPaidConfirmed)
+                }
+                val result = js.evaluateWorkerJson(payload, TRANSCRIBE_WORKER_SCRIPT)
+                if (result == "null" || (stop.isCompleted && stop.await())) null else {
+                    val parsed = Json.parseToJsonElement(result).jsonObject
+                    parsed.optNonBlankString("error")?.let { throw ReadingSubtitleUnavailable(it) }
+                    parsed
+                }
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        account?.checkActive()
+        if (fields == null || (stop.isCompleted && stop.await())) return null
+        check(fields.optRawString("subtitleSource") == "offscreen_asr" && fields.optRawString("selectedSubtitleId") == "asr")
+        fields.toString()
+    } finally {
+        storage.detachChunks()
+    }
+}
+
+private const val TRANSCRIBE_WORKER_SCRIPT = """
+    const {metadata, service, ai, language, confirmed} = input;
+    const {clipKey, aid, url, title, description, duration} = metadata;
+    const [site, bvid, cid] = clipKey.split("|");
+    const clip = {site, bvid, cid, aid, url, title, description, videoDuration:duration};
+    const {settings} = biliscriptCore;
+    await settings.saveProviders("ai", ai);
+    await settings.saveProviders("asr", [service]);
+    await settings.saveSettings({
+        activeAsrProviderId: service.id, asrLanguage: language, asrSiliconFlowPaidConfirmed: confirmed
+    });
+    const controller = new AbortController();
+    __aiWaitStop().then(stop => { if (stop) controller.abort(); });
+    try {
+        const fields = await biliscriptCore.runSubtitleTask({
+            kind:"asr", clipKey, providerId:service.id, requestId:__winterUuid(),
+            previewKey:"asr-preview:" + clipKey
+        }, clip, controller.signal);
+        return controller.signal.aborted ? null : fields;
+    } catch (error) {
+        if (controller.signal.aborted) return null;
+        throw error;
+    } finally {
+        __aiComplete();
+    }
+"""
+
 internal fun ReadingFlow.startHarmonyTranscription(
     asr: HarmonyAsrStore,
     models: HarmonyModelStore,
+    onCompleted: (ReadingSession, VideoOpenMode, ReadingFlow.TranscriptionOutcome) -> Unit = { _, _, _ -> },
     update: (HarmonyTranscriptionState) -> Unit
 ): Job? {
     var frame: AsrProgressFrame? = null
@@ -23,8 +160,9 @@ internal fun ReadingFlow.startHarmonyTranscription(
                 }
             }
         },
-        onFinished = { session, _, _ ->
+        onFinished = { session, destination, outcome ->
             if (state.value.session === session) update(HarmonyTranscriptionState(frame))
+            onCompleted(session, destination, outcome)
         }
     )
 }
@@ -129,32 +267,7 @@ internal class HarmonyTranscription(
             put("language", snapshot.language)
             put("confirmed", snapshot.siliconFlowPaidConfirmed)
         }
-        val result = js.evaluateWorkerJson(payload, """
-            const {metadata, service, ai, language, confirmed} = input;
-            const {clipKey, aid, url, title, description, duration} = metadata;
-            const [site, bvid, cid] = clipKey.split("|");
-            const clip = {site, bvid, cid, aid, url, title, description, videoDuration:duration};
-            const {settings} = biliscriptCore;
-            await settings.saveProviders("ai", ai);
-            await settings.saveProviders("asr", [service]);
-            await settings.saveSettings({
-                activeAsrProviderId: service.id, asrLanguage: language, asrSiliconFlowPaidConfirmed: confirmed
-            });
-            const controller = new AbortController();
-            __aiWaitStop().then(stop => { if (stop) controller.abort(); });
-            try {
-                const fields = await biliscriptCore.runSubtitleTask({
-                    kind:"asr", clipKey, providerId:service.id, requestId:__winterUuid(),
-                    previewKey:"asr-preview:" + clipKey
-                }, clip, controller.signal);
-                return controller.signal.aborted ? null : fields;
-            } catch (error) {
-                if (controller.signal.aborted) return null;
-                throw error;
-            } finally {
-                __aiComplete();
-            }
-        """.trimIndent())
+        val result = js.evaluateWorkerJson(payload, TRANSCRIBE_WORKER_SCRIPT)
         if (result == "null" || cancellation.await()) return null
         val fields = Json.parseToJsonElement(result).jsonObject
         fields.optNonBlankString("error")?.let { throw ReadingSubtitleUnavailable(it) }

@@ -716,6 +716,8 @@ function Invoke-Acceptance {
         $install = Invoke-Hdc @('-t', $target, 'install', '-r', $build.hap) 120
         if ($install -notmatch 'install bundle successfully') { throw "安装失败。$install" }
         $transcription = Invoke-Check '转写' { Invoke-ReaderScenario 'Transcription' @('seed', 'verify') 19284 }
+        $continue = Invoke-Check '自动转写续接' { Invoke-ReaderScenario 'Continue' @('verify') 19286 }
+        $dictation = Invoke-Check '对话听写' { Invoke-ReaderScenario 'Dictation' @('verify') 19288 }
         . "$PSScriptRoot\replay\chat-ui.ps1"
         $chat = Invoke-Check '对话' { Invoke-Chat }
         $analysis = Invoke-Check '概览' { Invoke-ReaderScenario 'Analysis' @('verify') 19281 }
@@ -773,6 +775,8 @@ function Invoke-Acceptance {
         media = $media
         chat = $chat
         transcription = $transcription
+        continue = $continue
+        dictation = $dictation
         failures = $failures
         formula = $formula
         replay = $results

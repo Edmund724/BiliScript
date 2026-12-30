@@ -234,7 +234,16 @@ internal class HarmonyAnalysis(
         )
     }
 
-    fun summarize(page: ReaderPage) = launchTask(page, AnalysisTask.OVERVIEW) { source, stop ->
+    fun summarize(page: ReaderPage): Job = scope.launch {
+        if (page !== current.page || current.provider == null) return@launch
+        if (active != null && current.running == AnalysisTask.PREPARE) {
+            active?.join()
+        }
+        if (page !== current.page || active != null || current.provider == null) return@launch
+        launchOverview(page).join()
+    }
+
+    private fun launchOverview(page: ReaderPage) = launchTask(page, AnalysisTask.OVERVIEW) { source, stop ->
         val model = checkNotNull(source.provider)
         val requestId = Uuid.random().toString()
         stream.replace(ActiveTaskItem(requestId, "overview"))

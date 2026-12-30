@@ -41,14 +41,15 @@ internal fun rememberHarmonyAnalysis(
     modelSnapshot: HarmonyModelSnapshot,
     onOpenAiSettings: () -> Unit,
     onAsk: (String) -> Unit,
-    onJump: (ReaderJump) -> Unit
+    onJump: (ReaderJump) -> Unit,
+    initialOverview: Boolean = false
 ): HarmonyAnalysisUi {
     if (analysis == null) return HarmonyAnalysisUi(track.cues)
     val state by analysis.state.collectAsState()
     val page = state.page?.takeIf { it.clip.clipKey == key && it.track === track }
         ?: return HarmonyAnalysisUi(track.cues)
     LaunchedEffect(page, modelSnapshot) { analysis.updateModel(page) }
-    var showOverview by rememberSaveable(key, track.id) { mutableStateOf(false) }
+    var showOverview by rememberSaveable(key, track.id) { mutableStateOf(initialOverview) }
     val configured = modelSnapshot.selected != null
     val matches = configured && state.provider == modelSnapshot.selected
     val translation = state.translation?.takeIf { matches }

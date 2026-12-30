@@ -9,6 +9,7 @@ export const registerHostBridge: (
 ) => void
 export const completeHostAction: (requestId: number, resultJson: string) => void
 export const deliverSharedPayload: (rawText: string) => void
+export const updateForeground: (foreground: boolean) => void
 export const runReplay: (worker: Uint8Array, scenario: Uint8Array, rounds: number, network?: string) => Promise<string>
 export const runArchiveReplay: (directory: string, bundle: string, phase: string) => Promise<string>
 export const runModelReplay: (worker: Uint8Array, directory: string, bundle: string, phase: string) => Promise<string>
