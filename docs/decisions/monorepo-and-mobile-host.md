@@ -16,6 +16,12 @@
 - [`apps/harmony`](../../apps/harmony/) 用 ArkUI 与 N-API 承载共享 Compose 界面。`ReadingController` 在阅读线程上通过 `ReadingFlow` 协调分 P、字幕轨和阅读位置。[JSVM 适配器](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/JsvmRuntime.kt)实现 `JsRuntimePort`，worker 通过宿主 RCP 匿名读取 B 站公开字幕。`ArkVideoArchive` 将正式书架保存到 `library.db`。离线样本只读包内字幕，固定响应的阅读回放使用独立的 `reader-replay.db`。JSVM 与 JVM QuickJS 共用[会话回放](../../packages/mobile-core/src/replayMain/kotlin/com/biliscript/mobile/core/EngineReplay.kt)和 worker 入口。CPF 编译器与依赖仅在鸿蒙工程解析。
 - **独立分发**：`packages/dsh-plugin`、`agent-bridge/` 与 `skills/biliscript/` 保留独立分发契约。AMO 源码包仅收录扩展与所需的共享包，沿用根锁文件。Android 工作区仅依赖 `@biliscript/core`，原生依赖统一由 Gradle 管理。
 
+## 宿主维护优先级与同步边界
+
+- **主力宿主**：桌面扩展（`apps/extension`）与 Android（`apps/android`）为一等宿主。新功能、跨端契约演进、日常验收与发版以两端为准，Android 正式界面继续作为移动端设计基准。
+- **低优先级宿主**：iOS（`apps/ios`）与鸿蒙（`apps/harmony`）按低优先级维护，仅在显式安排同步或直接改动对应目录时跟进适配与验收，允许阶段性落后于主线。改动 `packages/core`、`packages/mobile-core` 或 `packages/mobile-ui` 时，不要求同步完成 iOS 与鸿蒙宿主接入，也不以两端的构建或设备验收阻塞主线合入与发版。
+- **保留底线**：核心编译隔离边界不变（`@biliscript/core` 仍严禁引入 DOM、浏览器扩展 API 或宿主全局对象），移动端宿主与共享包仍严禁进入扩展构建依赖图或 AMO 源码归档；根版本号继续保留 `pnpm version:check` 六源单源版本守卫，发版升版本时同步维护 iOS 与鸿蒙版本配置。
+
 ## 阅读器源码分工
 
 - `apps/extension/src/reader/` 负责扩展宿主的挂载、生命周期与播放器联动。对话、字幕、概览和窗口逻辑分别放在 `chat/`、`subtitle/`、`overview/` 和 `window/`。

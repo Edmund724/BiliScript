@@ -12,9 +12,7 @@ pnpm 免逐次授权命令
 
 Android 在仓库根用 `pnpm --dir apps/android` 执行 `build:instrument` 和 `test:instrument -- --install`。同设备排队，禁绕锁安装、直调 `am instrument` 或 Gradle 连接测试。默认按名选 `test_phone_37`（自启随队列关机），禁按端口、顺序选机或回退 `medium_phone_37`。其他设备核实序列号后传 `--serial`。排障见 `android-testing`。
 
-macOS 首选 `ssh -i ~/.ssh/id_ed25519_devin_biliscript devin-7e48414cebfa4f99be159edb65c1f6b9@ssh.devin.ai`，查 Xcode，独立目录验收。
-
-鸿蒙用 `pnpm test:harmony`，日常优先加 `--only <场景>`。连续调试首次加 `--keep-emulator` 复用模拟器，结束后单独传入 `--stop-emulator`。合入前无参跑全量。
+主力宿主为桌面扩展与 Android。iOS（`apps/ios`）与鸿蒙（`apps/harmony`）为低优先级，仅在显式同步或直接改动对应目录时适配与验收，不阻塞主线；两端验收命令见 `docs/rules/verification.md`。
 
 按 `docs/rules/verification.md` 管理测试资源，仅清理本轮独占资源。手动关机前核实序列号、AVD、占用与排队。
 
