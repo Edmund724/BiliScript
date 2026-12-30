@@ -431,18 +431,29 @@ describe("回合节点句柄：终态形态与徽标位置", () => {
 });
 
 describe("回合节点句柄：思维链状态条（工具活动与回放）", () => {
-  it("同页共享和浏览合并编号，保留无链接的本地资料，重号引用不误跳到搜索结果", () => {
+  it("同页共享和浏览合并编号，正文引用悬停显示预览且不误跳搜索结果，保留无链接的本地资料", () => {
     const deps = makeDeps();
     const turn = areaOf(createChatRuntime(deps)).appendAssistantMessage({ source: "replay" });
     const page = { title: "Feed", url: "https://github.com/" };
     turn.finish({
-      raw: "见 [1] 和 [3]。",
+      raw: "见 [1]、[2] 和 [3]。",
       webSources: [page, { title: "记录.md", url: "" }],
       browserSources: [{ ...page, index: 3, url: page.url + "?private=1" }],
       sources: [{ title: "另一个站点", url: "https://example.com/", snippet: "" }]
     });
     expect(deps.messages.textContent).not.toContain("Feed");
-    expect(deps.messages.querySelector(".chat-cite")).toBeNull();
+    const cites = deps.messages.querySelectorAll<HTMLElement>(".chat-cite");
+    expect(Array.from(cites).map((el) => [el.textContent, el.dataset.citeUrl])).toEqual([
+      ["[1]", page.url],
+      ["[3]", page.url]
+    ]);
+    cites[0].dispatchEvent(new window.Event("mouseenter"));
+    const preview = deps.messages.querySelector(".chat-search-preview");
+    expect(preview?.querySelector(".chat-search-preview-title")?.textContent).toBe("Feed");
+    expect(preview?.querySelector(".chat-search-preview-host")?.textContent).toBe("github.com");
+    expect(preview?.querySelector(".chat-search-preview-excerpt")).toBeNull();
+    cites[0].dispatchEvent(new window.Event("mouseleave"));
+    expect(deps.messages.querySelector(".chat-search-preview")).toBeNull();
     deps.messages.querySelector<HTMLButtonElement>(".chat-msg-actions .chat-sources-button")!.click();
     const rows = deps.messages.querySelectorAll(".chat-search-source-row");
     expect(rows).toHaveLength(3);

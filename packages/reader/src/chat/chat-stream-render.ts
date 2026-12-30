@@ -8,7 +8,8 @@ import { createChatTextViewer } from "./chat-text-viewer.js";
 import type { ChatMessageQuote, SlashSkillMeta } from "./conversation-types.js";
 import type { ChatToolStatusEvent } from "@biliscript/core/ai/chat-protocol";
 import type { BrowserSource } from "@biliscript/core/ai/browser-receipt";
-import type { HistorySearchTurn } from "./search-sources.js";
+import type { WebSource } from "@biliscript/core/ai/conversation-types";
+import type { ChatSearchSource, HistorySearchTurn } from "./search-sources.js";
 import { createInPlaceTurnController } from "./render/in-place-turn.js";
 import {
   createMessageActionsController,
@@ -88,8 +89,21 @@ export interface ChatMessageArea {
 
 interface FinishOptions extends RenderAssistantMessageOptions {
   raw?: unknown;
-  webSources?: import("@biliscript/core/ai/conversation-types").WebSource[];
+  webSources?: WebSource[];
   browserSources?: BrowserSource[];
+}
+
+function mergeCitationSources(
+  results: readonly ChatSearchSource[],
+  pages: ReadonlyMap<number, WebSource>
+): ChatSearchSource[] {
+  if (!pages.size) return [...results];
+  const merged = [...results];
+  for (const [index, page] of pages) {
+    if (index < 1) continue;
+    merged[index - 1] = { title: page.title, url: page.url, snippet: "" };
+  }
+  return merged;
 }
 
 interface FailureOptions extends RetryActionBarOptions {
@@ -336,8 +350,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
         messageActions.renderAssistantMessage(node, text, {
           ...history,
           userPrompt,
-          sources: pages.size ? results.map((item, i) =>
-            pages.has(i + 1) ? { ...item, url: "" } : item) : results,
+          sources: mergeCitationSources(results, pages),
           stopped,
           thinking: finalThinking
         });
