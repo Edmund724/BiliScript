@@ -163,7 +163,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
     void lifetime.withTask(
       async () => {
         try {
-          const { captureAgentBridgeFrames } = await import("../agent-bridge/offscreen-frame.js");
+          const { captureAgentBridgeFrames } = await import("../agent-bridge/offscreen-frame-runtime.js");
           sendResponse({
             ok: true,
             result: await captureAgentBridgeFrames({

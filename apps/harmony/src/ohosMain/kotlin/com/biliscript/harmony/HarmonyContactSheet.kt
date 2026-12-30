@@ -531,11 +531,17 @@ internal suspend fun fetchHarmonyDanmakuPeaks(
     all
 }
 
+private fun isValidBvid(bvid: String): Boolean =
+    bvid.length >= 4 && bvid.startsWith("BV") && bvid.all { it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' }
+
+private fun isDigitsOnly(value: String): Boolean =
+    value.isNotEmpty() && value.all { it in '0'..'9' }
+
 private suspend fun resolveProgressiveMp4Url(
     clip: PublicVideo,
     biliSession: HarmonyBiliRequestSession?
 ): String = coroutineScope {
-    if (clip.offline || !clip.bvid.startsWith("BV") || clip.cid.isBlank()) {
+    if (clip.offline || !isValidBvid(clip.bvid) || !isDigitsOnly(clip.cid)) {
         throw AttachmentError("当前视频不支持在线抽帧，请改用本地视频生成拼图。")
     }
     val playUrl = "$BILI_API_ORIGIN/x/player/playurl?bvid=${clip.bvid}&cid=${clip.cid}&qn=16&fnval=1&platform=html5"

@@ -539,7 +539,7 @@ const BRIDGE_TOOL_CATALOG = [
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "截帧失败",
     description: ({ surface, maxFrames }) => (
-      `截取视频帧并返回${surface === "mcp" ? "JPEG" : "图片"}与 provenance。多点优先传 times（上限 ${maxFrames} 帧）；省略 times/time 时截当前帧或按 mode 自动采样拼图。按 frames[].index 核对 currentTime；小字细节传 detail="high"。`
+      `截取视频帧并返回${surface === "mcp" ? "JPEG" : "图片"}与 provenance。多点优先传 times（最多返回 ${maxFrames} 帧）；省略 times/time 时截当前帧或按 mode 自动采样拼图。按 frames[].index 核对 currentTime；小字细节传 detail="high"。`
     ),
     parseArgs: (args, context) => parseFrameToolArgs(args, context),
     run: async (callTransport, parsed, { maxFrames, frameDelivery = "memory", out = undefined }) => {

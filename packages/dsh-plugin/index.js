@@ -6949,7 +6949,7 @@ var BRIDGE_TOOL_CATALOG = [
     paramKeys: ["video", "tabId", "times", "time", "spanSeconds", "detail", "mode"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "\u622A\u5E27\u5931\u8D25",
-    description: ({ surface, maxFrames }) => `\u622A\u53D6\u89C6\u9891\u5E27\u5E76\u8FD4\u56DE${surface === "mcp" ? "JPEG" : "\u56FE\u7247"}\u4E0E provenance\u3002\u591A\u70B9\u4F18\u5148\u4F20 times\uFF08\u4E0A\u9650 ${maxFrames} \u5E27\uFF09\uFF1B\u7701\u7565 times/time \u65F6\u622A\u5F53\u524D\u5E27\u6216\u6309 mode \u81EA\u52A8\u91C7\u6837\u62FC\u56FE\u3002\u6309 frames[].index \u6838\u5BF9 currentTime\uFF1B\u5C0F\u5B57\u7EC6\u8282\u4F20 detail="high"\u3002`,
+    description: ({ surface, maxFrames }) => `\u622A\u53D6\u89C6\u9891\u5E27\u5E76\u8FD4\u56DE${surface === "mcp" ? "JPEG" : "\u56FE\u7247"}\u4E0E provenance\u3002\u591A\u70B9\u4F18\u5148\u4F20 times\uFF08\u6700\u591A\u8FD4\u56DE ${maxFrames} \u5E27\uFF09\uFF1B\u7701\u7565 times/time \u65F6\u622A\u5F53\u524D\u5E27\u6216\u6309 mode \u81EA\u52A8\u91C7\u6837\u62FC\u56FE\u3002\u6309 frames[].index \u6838\u5BF9 currentTime\uFF1B\u5C0F\u5B57\u7EC6\u8282\u4F20 detail="high"\u3002`,
     parseArgs: (args, context) => parseFrameToolArgs(args, context),
     run: async (callTransport, parsed, { maxFrames, frameDelivery = "memory", out = void 0 }) => {
       const rawResult = await executeFrameRequest(callTransport, {

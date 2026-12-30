@@ -294,39 +294,51 @@ export async function probeVideoFrames(
     const probeCanvas = new OffscreenCanvas(probeW, probeH, LengthMetricsUnit.PX)
     const probeCtx = probeCanvas.getContext('2d', new RenderingContextSettings(true))
     const probes: ProbeFrameEntry[] = []
+    let succeeded = false
 
-    for (let i = 0; i < req.timestampsSec.length; i++) {
-      const ts = req.timestampsSec[i]
-      const pixelMap = await fetchPixelMap(generator, ts, probeW * 2, probeH * 2, false)
-      try {
-        probeCtx.clearRect(0, 0, probeW, probeH)
-        probeCtx.drawImage(pixelMap, 0, 0, probeW, probeH)
-        const imageData = probeCtx.getImageData(0, 0, probeW, probeH)
-        const rgba = new Uint8Array(imageData.data)
-        const id = await writeTempBinary(context.cacheDir, 'cs-probe', '.rgba', rgba.buffer.slice(rgba.byteOffset, rgba.byteOffset + rgba.byteLength))
-        probes.push({
-          timestampSec: ts,
-          width: probeW,
-          height: probeH,
-          id,
-          size: rgba.byteLength
-        })
-      } finally {
+    try {
+      for (let i = 0; i < req.timestampsSec.length; i++) {
+        const ts = req.timestampsSec[i]
+        const pixelMap = await fetchPixelMap(generator, ts, probeW * 2, probeH * 2, false)
         try {
-          await pixelMap.release()
-        } catch {
+          probeCtx.clearRect(0, 0, probeW, probeH)
+          probeCtx.drawImage(pixelMap, 0, 0, probeW, probeH)
+          const imageData = probeCtx.getImageData(0, 0, probeW, probeH)
+          const rgba = new Uint8Array(imageData.data)
+          const id = await writeTempBinary(context.cacheDir, 'cs-probe', '.rgba', rgba.buffer.slice(rgba.byteOffset, rgba.byteOffset + rgba.byteLength))
+          probes.push({
+            timestampSec: ts,
+            width: probeW,
+            height: probeH,
+            id,
+            size: rgba.byteLength
+          })
+        } finally {
+          try {
+            await pixelMap.release()
+          } catch {
+          }
         }
       }
-    }
-
-    return {
-      ok: true,
-      content: JSON.stringify({
-        durationSec: meta.durationSec,
-        width: meta.width,
-        height: meta.height,
-        probes
-      })
+      succeeded = true
+      return {
+        ok: true,
+        content: JSON.stringify({
+          durationSec: meta.durationSec,
+          width: meta.width,
+          height: meta.height,
+          probes
+        })
+      }
+    } finally {
+      if (!succeeded) {
+        for (const probe of probes) {
+          try {
+            await fs.unlink(`${context.cacheDir}/cs-probe-${probe.id}.rgba`)
+          } catch {
+          }
+        }
+      }
     }
   } catch (error) {
     hilog.warn(0, 'BiliScript', 'probeVideoFrames failed: %{public}s', (error as Error).message)

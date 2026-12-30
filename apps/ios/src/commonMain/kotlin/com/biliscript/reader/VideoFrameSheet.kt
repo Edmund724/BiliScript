@@ -363,6 +363,7 @@ internal fun extractDanmakuPeakItems(digest: JsonObject?): List<DanmakuPeakInput
     val items = mutableListOf<DanmakuPeakInputItem>()
 
     val hotspots = digest["hotspots"] as? JsonArray
+    val hotspotRanges = mutableListOf<Pair<Double, Double>>()
     if (hotspots != null) {
         for (entry in hotspots) {
             val obj = entry as? JsonObject ?: continue
@@ -370,6 +371,7 @@ internal fun extractDanmakuPeakItems(digest: JsonObject?): List<DanmakuPeakInput
             val end = (obj["endSec"] as? JsonPrimitive)?.doubleOrNull ?: continue
             val count = (obj["count"] as? JsonPrimitive)?.intOrNull ?: continue
             if (!start.isFinite() || !end.isFinite() || end <= start || count <= 0) continue
+            hotspotRanges.add(start to end)
             val examples = obj["examples"] as? JsonArray
             val sampleText = examples?.firstOrNull()
                 ?.let { (it as? JsonObject)?.get("content") as? JsonPrimitive }
@@ -391,6 +393,7 @@ internal fun extractDanmakuPeakItems(digest: JsonObject?): List<DanmakuPeakInput
             val obj = entry as? JsonObject ?: continue
             val timeSec = (obj["timeSec"] as? JsonPrimitive)?.doubleOrNull ?: continue
             if (!timeSec.isFinite() || timeSec < 0.0) continue
+            if (hotspotRanges.any { (start, end) -> timeSec in start..end }) continue
             val content = (obj["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             val count = (obj["count"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 } ?: 1
             items.add(
@@ -407,9 +410,10 @@ internal fun extractDanmakuPeakItems(digest: JsonObject?): List<DanmakuPeakInput
 
 internal fun isAllowedBiliVideoMediaUrl(raw: String): Boolean {
     if (!raw.startsWith("https://", ignoreCase = true)) return false
+    if (raw.any { it == '\\' || it.code <= 0x20 || it.code == 0x7f }) return false
     val afterScheme = raw.substring(8)
     val authority = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
-    if ('@' in authority || ':' in authority) return false
+    if (authority.isEmpty() || '@' in authority || ':' in authority) return false
     val host = authority.lowercase()
     if (host == "mcdn.bilivideo.cn" || host.endsWith(".mcdn.bilivideo.cn")) return false
     return host.endsWith(".bilivideo.com") || host.endsWith(".bilivideo.cn") || host.endsWith(".akamaized.net")

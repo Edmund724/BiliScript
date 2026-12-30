@@ -175,6 +175,36 @@ async function decodeKeyframeDataUrlDefault(dataUrl: string): Promise<DecodedKey
   });
 }
 
+function encodeDecodedKeyframe(
+  decoded: DecodedKeyframeImage,
+  input: NoteKeyframeEncodeInput,
+  createCanvas: () => HTMLCanvasElement
+): string {
+  const { width, height } = fitKeyframeDimensions(
+    decoded.width,
+    decoded.height,
+    input.maxWidth
+  );
+  const canvas = createCanvas();
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("canvas 2d 上下文不可用");
+  }
+  ctx.drawImage(decoded.source, 0, 0, width, height);
+
+  const webpUrl = canvas.toDataURL("image/webp", input.webpQuality);
+  if (typeof webpUrl === "string" && webpUrl.startsWith("data:image/webp")) {
+    return webpUrl;
+  }
+  const jpegUrl = canvas.toDataURL("image/jpeg", input.jpegQuality);
+  if (typeof jpegUrl === "string" && jpegUrl.startsWith("data:image/jpeg")) {
+    return jpegUrl;
+  }
+  throw new Error("关键帧画布重编码失败");
+}
+
 export async function reencodeKeyframeDataUrl(
   input: NoteKeyframeEncodeInput,
   deps: ReencodeKeyframeDeps = {}
@@ -185,29 +215,7 @@ export async function reencodeKeyframeDataUrl(
 
   const decoded = await decodeImage(input.dataUrl);
   try {
-    const { width, height } = fitKeyframeDimensions(
-      decoded.width,
-      decoded.height,
-      input.maxWidth
-    );
-    const canvas = createCanvas();
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      throw new Error("canvas 2d 上下文不可用");
-    }
-    ctx.drawImage(decoded.source, 0, 0, width, height);
-
-    const webpUrl = canvas.toDataURL("image/webp", input.webpQuality);
-    if (typeof webpUrl === "string" && webpUrl.startsWith("data:image/webp")) {
-      return webpUrl;
-    }
-    const jpegUrl = canvas.toDataURL("image/jpeg", input.jpegQuality);
-    if (typeof jpegUrl === "string" && jpegUrl.startsWith("data:image/jpeg")) {
-      return jpegUrl;
-    }
-    throw new Error("关键帧画布重编码失败");
+    return encodeDecodedKeyframe(decoded, input, createCanvas);
   } finally {
     decoded.dispose?.();
   }
@@ -258,25 +266,6 @@ function findClosestCandidateWithinTolerance(
     }
   }
   return bestLit ?? bestAny;
-}
-
-async function probeKeyframeFingerprintDefault(
-  dataUrl: string
-): Promise<FrameVisualFingerprint | null> {
-  try {
-    const decoded = await decodeKeyframeDataUrlDefault(dataUrl);
-    try {
-      return (
-        drawSourceFrameFingerprint(decoded.source, () =>
-          getActiveReaderDocument().createElement("canvas")
-        ) ?? null
-      );
-    } finally {
-      decoded.dispose?.();
-    }
-  } catch {
-    return null;
-  }
 }
 
 function formatCaptionLine(
@@ -424,10 +413,43 @@ export async function resolveNoteKeyframes(
         input,
         options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}
       ));
-  const reencode = options.reencodeDataUrl ?? ((input) => reencodeKeyframeDataUrl(input));
+  const decodedCache = new Map<string, Promise<DecodedKeyframeImage>>();
+  const getDecodedDefault = (dataUrl: string): Promise<DecodedKeyframeImage> => {
+    let pending = decodedCache.get(dataUrl);
+    if (!pending) {
+      pending = decodeKeyframeDataUrlDefault(dataUrl);
+      decodedCache.set(dataUrl, pending);
+    }
+    return pending;
+  };
+  const useSharedDecode =
+    options.reencodeDataUrl === undefined && options.probeFingerprint === undefined;
+  const reencode =
+    options.reencodeDataUrl ??
+    ((input) =>
+      useSharedDecode
+        ? getDecodedDefault(input.dataUrl).then((decoded) =>
+            encodeDecodedKeyframe(decoded, input, () =>
+              getActiveReaderDocument().createElement("canvas")
+            )
+          )
+        : reencodeKeyframeDataUrl(input));
   const probeFingerprint =
     options.probeFingerprint ??
-    (options.reencodeDataUrl === undefined ? probeKeyframeFingerprintDefault : undefined);
+    (options.reencodeDataUrl === undefined
+      ? async (dataUrl) => {
+          try {
+            const decoded = await getDecodedDefault(dataUrl);
+            return (
+              drawSourceFrameFingerprint(decoded.source, () =>
+                getActiveReaderDocument().createElement("canvas")
+              ) ?? null
+            );
+          } catch {
+            return null;
+          }
+        }
+      : undefined);
 
   const candidatePool: PooledKeyframeCandidate[] = [];
   for (const frame of context.capturedFrames ?? []) {
@@ -599,6 +621,14 @@ export async function resolveNoteKeyframes(
       }
     }
   } finally {
+    for (const pending of decodedCache.values()) {
+      try {
+        const decoded = await pending;
+        decoded.dispose?.();
+      } catch {
+      }
+    }
+    decodedCache.clear();
     if (historicalSession) {
       try {
         historicalSession.close();
