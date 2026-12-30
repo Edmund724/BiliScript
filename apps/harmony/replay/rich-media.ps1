@@ -1,4 +1,4 @@
-function Test-MediaZoom([string]$name, [string]$label) {
+﻿function Test-MediaZoom([string]$name, [string]$label) {
     Press-Reader "全屏查看$label"
     $null = Save-Reader "media-$name-full" @('100%', '关闭全屏预览')
     $file = "/data/local/tmp/biliscript-media-$run-$PID"
@@ -115,6 +115,20 @@ function Invoke-RichMedia {
         Press-Reader '对话'
         Press-Reader '下一例'
         $malformed = Test-MediaSource 'malformed' 'SVG' '对话 11' 'SVG 无法渲染，已显示源码'
+        Press-Reader '下一例'
+        $null = Save-Reader 'media-ui' @('对话 12 · 导航 0', '预算分配', '汇总预算', '60000 元', '按年', '按季', '00:12 · 说明预算') -Visual
+        Press-Reader '按季'
+        $null = Save-Reader 'media-ui-quarter' @('对话 12 · 导航 0', '15000 元', '重置')
+        Press-Reader '重置'
+        $null = Save-Reader 'media-ui-reset' @('对话 12 · 导航 0', '60000 元')
+        Press-Reader '00:12 · 说明预算'
+        $ui = Save-Reader 'media-ui-seek' @('对话 12 · 导航 0', '已选 0:12')
+        Press-Reader '概览'
+        $null = Save-Reader 'media-overview-ui' @('概览 12 · 导航 0', '预算分配', '60000 元')
+        Press-Reader '按季'
+        $null = Save-Reader 'media-overview-ui-quarter' @('概览 12 · 导航 0', '15000 元', '重置')
+        Press-Reader '00:12 · 说明预算'
+        $overviewUi = Save-Reader 'media-overview-ui-seek' @('概览 12 · 导航 0', '概览定位 12 秒')
         if ($listener.Pending()) { throw '图表尝试连接外链样本地址。' }
         if ((Invoke-DeviceShell "pidof $bundle") -ne $instance.appPid) { throw '图表回放中应用进程发生变化。' }
         $log = Invoke-DeviceShell "hilog -x -P $($instance.appPid) -T BiliScript -v epoch"
@@ -124,8 +138,8 @@ function Invoke-RichMedia {
             zoom = $zoom; svg = $svg; answer = $answer; vector = $vector
             partial = $partial; stream = $stream; complete = $complete
             blocked = $blocked; fallback = $fallback; oversize = $oversize
-            clips = $clips; quiz = $quiz; cards = $cards; externalConnections = 0
-            overviewClips = $overviewClips; overviewQuiz = $overviewQuiz; overviewCards = $overviewCards
+            clips = $clips; quiz = $quiz; cards = $cards; ui = $ui; externalConnections = 0
+            overviewClips = $overviewClips; overviewQuiz = $overviewQuiz; overviewCards = $overviewCards; overviewUi = $overviewUi
             chatWide = $chatWide; formula = $formula; unclosed = $unclosed
             unsupported = $unsupported; malformed = $malformed
         }

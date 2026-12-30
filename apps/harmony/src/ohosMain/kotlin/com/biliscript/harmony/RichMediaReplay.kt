@@ -28,6 +28,8 @@ private const val formula = "\$\$a+b=c\$\$"
 private const val openFlow = "flowchart LR\n  A[读入] --> B[处理]"
 private const val linkedSvg = """<svg viewBox="0 0 8 8"><a href="http://127.0.0.1:19287/go"><image href="http://127.0.0.1:19287/image"/></a></svg>"""
 private const val bar = """<svg viewBox="0 0 240 40"><rect x="8" y="4" width="188" height="32" fill="currentColor"/></svg>"""
+private const val uiSample =
+    """{"title":"预算分配","state":{"total":{"type":"number","value":5000,"min":1000,"max":10000,"step":500},"plan":{"type":"string","value":"annual","options":["annual","quarter"]}},"body":[{"type":"slider","id":"total","bind":"total","label":"月预算","min":1000,"max":10000,"step":500,"unit":"元"},{"type":"select","id":"plan","bind":"plan","label":"周期","options":[{"value":"annual","label":"按年"},{"value":"quarter","label":"按季"}]},{"type":"metric","label":"汇总预算","expr":"plan == 'annual' ? total * 12 : total * 3","unit":"元"},{"type":"timestamp","seconds":12,"label":"说明预算"}]}"""
 
 private class MediaCase(val kind: String, val source: String, val closed: Boolean = true) {
     val markdown = "$fence$kind\n$source" + if (closed) "\n$fence" else ""
@@ -44,7 +46,8 @@ private fun mediaCases() = listOf(
     MediaCase("biliscript-quiz", """[{"question":"二加三","options":["四","五"],"answer":1}]"""),
     MediaCase("biliscript-cards", """{"cards":[{"front":"等比数列","back":"公比恒定"}]}"""),
     MediaCase("mermaid", "unsupportedDiagram\n  A ---> B"),
-    MediaCase("svg", "<svg><rect></svg>")
+    MediaCase("svg", "<svg><rect></svg>"),
+    MediaCase("biliscript-ui", uiSample)
 )
 
 @Composable
