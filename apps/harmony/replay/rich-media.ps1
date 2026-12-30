@@ -69,6 +69,19 @@ function Invoke-RichMedia {
         $vector = Test-MediaZoom 'svg' '矢量图'
         Set-MediaOrientation 'landscape'
         $chatWide = Save-Reader 'media-chat-wide' @('对话 2 · 导航 0', '原草稿', '矢量图')
+        # 横屏的对话列表跟随回答末尾，向下滑回到公式所在的开头。
+        $file = "/data/local/tmp/biliscript-formula-$run-$PID"
+        try {
+            $surface = Read-ReaderNodes $file | Where-Object type -eq 'XComponent' | Select-Object -First 1
+            if ($surface.bounds -notmatch '^\[0,0\]\[(\d+),(\d+)\]$') { throw '无法定位横屏对话。' }
+            $x = [int]([int]$Matches[1] * 0.5)
+            $y = [int]([int]$Matches[2] * 0.4)
+            $end = [int]([int]$Matches[2] * 0.85)
+            $null = Invoke-DeviceShell "uitest uiInput swipe $x $y $x $end 900"
+            $formula = Save-Reader 'media-chat-wide-formula' @('对话 2 · 导航 0', '示例', '原草稿')
+        } finally {
+            $null = Invoke-DeviceShell "rm -f $file.json"
+        }
         Set-MediaOrientation 'portrait'
         Press-Reader '下一例'
         Press-Reader '概览'
@@ -129,7 +142,8 @@ function Invoke-RichMedia {
             blocked = $blocked; fallback = $fallback; oversize = $oversize
             clips = $clips; quiz = $quiz; cards = $cards; externalConnections = 0
             overviewClips = $overviewClips; overviewQuiz = $overviewQuiz; overviewCards = $overviewCards
-            chatWide = $chatWide; unclosed = $unclosed; unsupported = $unsupported; malformed = $malformed
+            chatWide = $chatWide; formula = $formula; unclosed = $unclosed
+            unsupported = $unsupported; malformed = $malformed
         }
     } finally {
         $listener.Stop()

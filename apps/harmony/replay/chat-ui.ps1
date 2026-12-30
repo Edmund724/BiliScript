@@ -33,8 +33,8 @@ function Test-ChatWindow($endpoint) {
     Press-Reader '对话'
     $ready = Save-Reader 'chat-window-ready' @('窗口提问', '发送提问')
     . "$PSScriptRoot\attachment-ui.ps1"
-    $attachments = Test-AttachmentCancellation
     $preview = Test-AttachmentPreview
+    $attachments = Test-AttachmentCancellation
     Press-Reader '发送提问'
     $first = Save-ChatStream 'chat-window-first'
     Press-Reader '伴读'
