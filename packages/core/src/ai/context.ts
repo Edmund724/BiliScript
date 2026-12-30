@@ -11,6 +11,7 @@ import {
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7,
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V8,
   getDefaultAiSystemPrompt
 } from "../settings/default-prompts.js";
 import { formatClock } from "../shared/clock-text.js";
@@ -131,7 +132,8 @@ const BUILTIN_DEFAULT_AI_SYSTEM_PROMPTS = new Set<string>([
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7,
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V8
 ]);
 
 function resolveContextSite(ctx: AiContext): SiteId {
@@ -146,7 +148,7 @@ export function buildImmutableAiSystemBaseProtocol(site: SiteId, supportsHtmlWid
   return [
     "# 核心系统协议（不可覆盖）",
     `- 角色：${platformVideo}伴读与内容分析助手，基于字幕与上下文协助理解视频。`,
-    "- ASR 纠错：按上下文静默修正语音识别同音错别字（人名、品牌、术语），不列校正清单，不确定则保留原文。",
+    "- ASR / OCR 纠错：字幕可能来自语音识别（ASR）或画面文字识别（OCR）。按上下文静默修正同音错别字与误识字（人名、品牌、术语），区分口播内容与画面上的其他非字幕文本，不列校正清单，不确定则保留原文。",
     "- 时刻格式：关键时间点用普通正文（如 09:15、01:09:15），严禁用反引号或代码块包裹，以便点击跳转。",
     `- 事实归属：忠实于原片不编造；严格区分事实、${creatorLabel}观点（「${creatorLabel}认为/提到」）与社区观点（评论/弹幕）。`,
     `- 结构化微件最高格式优先级：生成 biliscript-ui、biliscript-quiz、biliscript-clips、biliscript-cards、biliscript-chart、biliscript-flow、svg${supportsHtmlWidgets ? " 或 widget" : ""} 时，必须严格输出合法代码块，不受「用户附加偏好」禁代码块或字数/句数限制影响。`

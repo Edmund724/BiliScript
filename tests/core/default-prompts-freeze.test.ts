@@ -10,6 +10,7 @@ import {
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7,
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V8,
   LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT,
   LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V2,
   LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V3,
@@ -38,6 +39,7 @@ describe("default-prompts 键面契约", () => {
       "LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5",
       "LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6",
       "LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7",
+      "LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V8",
       "LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT",
       "LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V2",
       "LEGACY_DEFAULT_PLAYER_AI_QUICK_PROMPT_V3",
@@ -81,6 +83,7 @@ describe("提示词迁移映射与归一化断言", () => {
     expect(normalizeAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5)).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(normalizeAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6)).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(normalizeAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7)).toBe(DEFAULT_AI_SYSTEM_PROMPT);
+    expect(normalizeAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V8)).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(normalizeAiSystemPrompt("")).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(normalizeAiSystemPrompt("   ")).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     expect(normalizeAiSystemPrompt(null)).toBe(DEFAULT_AI_SYSTEM_PROMPT);
@@ -96,6 +99,7 @@ describe("提示词迁移映射与归一化断言", () => {
     expect(isLegacyDefaultAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5)).toBe(true);
     expect(isLegacyDefaultAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6)).toBe(true);
     expect(isLegacyDefaultAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7)).toBe(true);
+    expect(isLegacyDefaultAiSystemPrompt(LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V8)).toBe(true);
     expect(isLegacyDefaultAiSystemPrompt(DEFAULT_AI_SYSTEM_PROMPT)).toBe(false);
     expect(isLegacyDefaultAiSystemPrompt("")).toBe(false);
     expect(isLegacyDefaultAiSystemPrompt("自定义系统提示词")).toBe(false);

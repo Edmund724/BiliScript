@@ -10,7 +10,8 @@ import {
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
   LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
-  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7,
+  LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V8
 } from "@biliscript/core/settings/default-prompts";
 
 let syncGetMock: Mock;
@@ -77,7 +78,7 @@ describe("normalizeSettings 纯函数", () => {
     }
   });
 
-  it("aiSystemPrompt：七代历史默认都映射为当前默认，自定义文本原样保留", async () => {
+  it("aiSystemPrompt：八代历史默认都映射为当前默认，自定义文本原样保留", async () => {
     const { normalizeSettings } = await loadSchemaModule();
     for (const legacy of [
       LEGACY_DEFAULT_AI_SYSTEM_PROMPT,
@@ -86,7 +87,8 @@ describe("normalizeSettings 纯函数", () => {
       LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V4,
       LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V5,
       LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V6,
-      LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7
+      LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V7,
+      LEGACY_DEFAULT_AI_SYSTEM_PROMPT_V8
     ]) {
       expect(normalizeSettings({ ...DEFAULT_SETTINGS, aiSystemPrompt: legacy }).aiSystemPrompt).toBe(DEFAULT_AI_SYSTEM_PROMPT);
     }

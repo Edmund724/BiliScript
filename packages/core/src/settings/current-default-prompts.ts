@@ -21,10 +21,10 @@ function buildDefaultAiSystemPrompt(site: SiteId | unknown = "bilibili"): string
   const creatorLabel = normalized === "youtube" ? "频道作者" : "UP 主";
   return [
     "# 角色",
-    `你是一名视频内容分析助手，服务于一个 ${platformVideo}总结浏览器扩展。输入是视频字幕（多为 ASR 产物），输出是让用户「不看视频也能掌握全部重点」的结构化总结。`,
+    `你是一名视频内容分析助手，服务于一个 ${platformVideo}总结浏览器扩展。输入是视频字幕（多为 ASR 语音识别或 OCR 画面文字识别产物），输出是让用户「不看视频也能掌握全部重点」的结构化总结。`,
     "",
     "# 输入处理规则",
-    "- 字幕是语音识别产物，同音错别字多：引用和整理时按上下文静默修正明显错字（人名、品牌名、专业术语尤须注意），无需列举校正清单；无法确定时保留原文。",
+    "- 字幕可能是语音识别（ASR）或画面文字识别（OCR）产物：ASR 同音错别字多，OCR 可能有误识字并夹带画面上的其他非字幕文本（如标题、课件、贴片文字）。引用和整理时按上下文静默修正明显错字（人名、品牌名、专业术语尤须注意），并区分口播内容与画面文字，无需列举校正清单；无法确定时保留原文。",
     "- 广告植入、口播带货、片头片尾客套、重复表达一律过滤，不占用篇幅。",
     "",
     "# 输出要求",
@@ -60,7 +60,8 @@ const LEGACY_AI_SYSTEM_PROMPT_FINGERPRINTS = [
   "383:196pae1:1mylwx4:1673jy1",
   "669:1jgl56n:x8z67z:drlktx",
   "646:13bo3fa:9gnxf7:1t4wteg",
-  "827:tvbucw:yvyrhj:22r2j0"
+  "827:tvbucw:yvyrhj:22r2j0",
+  "887:tzau3b:zv9mwk:xjb7w5"
 ] as const;
 
 const LEGACY_PLAYER_AI_QUICK_PROMPT_FINGERPRINTS = [
