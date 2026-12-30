@@ -9,12 +9,13 @@
     <a href="https://addons.mozilla.org/zh-CN/firefox/addon/biliscript/"><img src="https://img.shields.io/badge/Firefox-153%2B-FF7139?style=flat-square&logo=firefox&logoColor=white&labelColor=2B3245" alt="Firefox AMO 立即安装" /></a>
     <a href="https://cnb.cool/Edmund724/BiliScript/-/releases"><img src="https://img.shields.io/badge/Android-10%2B-087F5B?style=flat-square&logo=android&logoColor=white&labelColor=2B3245" alt="Android 下载 APK（CNB）" /></a>
     <a href="apps/ios/README.md"><img src="https://img.shields.io/badge/iOS-18.5%2B%20(%E5%AE%9E%E9%AA%8C%E7%89%88)-475569?style=flat-square&logo=apple&logoColor=white&labelColor=2B3245" alt="iOS 实验版未签名包与源码编译说明" /></a>
+    <a href="apps/harmony/README.md"><img src="https://img.shields.io/badge/HarmonyOS-5.0.5%2B%20(%E5%AE%9E%E9%AA%8C%E7%89%88)-475569?style=flat-square&logo=harmonyos&logoColor=white&labelColor=2B3245" alt="鸿蒙实验版未签名包与源码编译说明" /></a>
   </p>
   <p>
-    <a href="https://github.com/Edmund724/BiliScript/releases"><img src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-24292F?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245" alt="GitHub Releases 下载安装包" /></a>&emsp;<a href="https://cnb.cool/Edmund724/BiliScript/-/releases"><img src="https://img.shields.io/badge/CNB%20Releases-Android%20%2F%20iOS-087F5B?style=for-the-badge&labelColor=2B3245" alt="CNB Releases 下载移动端安装包" /></a>
+    <a href="https://github.com/Edmund724/BiliScript/releases"><img src="https://img.shields.io/badge/GitHub%20Releases-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-24292F?style=for-the-badge&logo=github&logoColor=white&labelColor=2B3245" alt="GitHub Releases 下载安装包" /></a>&emsp;<a href="https://cnb.cool/Edmund724/BiliScript/-/releases"><img src="https://img.shields.io/badge/CNB%20Releases-%E7%A7%BB%E5%8A%A8%E7%AB%AF-087F5B?style=for-the-badge&labelColor=2B3245" alt="CNB Releases 下载移动端安装包" /></a>
   </p>
-  <p><sub>Chrome / Edge / Firefox 商店直装 · Android arm64 APK · iOS 实验版未签名 IPA（需自签）或源码编译。</sub></p>
-  <p><a href="https://www.bilibili.com/video/BV1zwWh61E8D">观看扩展演示</a> · <a href="docs/android.md">安卓端上手指南与截图</a> · <a href="apps/ios/README.md">iOS 实验版安装与编译</a></p>
+  <p><sub>Chrome / Edge / Firefox 商店直装 · Android arm64 APK · iOS 实验版未签名 IPA（需自签） · 鸿蒙实验版未签名 HAP（需自签）或源码编译。</sub></p>
+  <p><a href="https://www.bilibili.com/video/BV1zwWh61E8D">观看扩展演示</a> · <a href="docs/android.md">安卓端上手指南与截图</a> · <a href="apps/ios/README.md">iOS 实验版安装与编译</a> · <a href="apps/harmony/README.md">鸿蒙实验版签名安装与编译</a></p>
   <img src="assets/demo-overview.png" width="49%" alt="浏览器扩展的章节概览与重点引用" />
   <a href="docs/android.md"><img src="assets/android/summary.png" width="45%" alt="安卓端的视频总结示例，点击查看完整指南" /></a>
 </div>
@@ -31,6 +32,7 @@
 - **窗口与备份**：支持浏览器原生侧边栏、置顶画中画/独立窗口与本地 `.json` 配置备份（默认脱敏，可选含密钥迁移）。覆盖 B 站投稿/番剧/课堂/播单/活动页与 YouTube 视频/Shorts/回放。
 - **实时音画伴看（Chrome / Edge）**：MOSS Live / Gemini Live 双向语音互动，支持语音控播、静音打断、文字提问与直播间互动。
 - **[安卓端](docs/android.md)** · 免配 Key 转发带时间戳字幕与提示词；配平台后支持手机/平板/折叠屏阅读、总结、追问、直播悬浮字幕、朗读与语音输入，可从扩展扫码迁移配置。
+- **[鸿蒙端（实验版）](apps/harmony/README.md)** · 共用移动端界面，支持字幕阅读与翻译、视频概览、图文伴读、视频与普通对话、朗读、按需转写与听写、系统分享与字幕导出；需用 AGC 调试证书自行签名安装。
 - **Agent 接入**：仅装 `biliscript` Skill 即可免登录读 B 站公开字幕；通过 DSH 插件、Skill + CLI 或 MCP 连扩展后可读写双站视频能力。详见 [Agent 接入指南](docs/agent-bridge.md)。
 
 | 字幕精读与检索 | 交互式图解与微件 |
@@ -87,7 +89,11 @@
 
 在 Android 10 及以上的 `arm64-v8a` 设备上，从 [CNB Releases](https://cnb.cool/Edmund724/BiliScript/-/releases)（中国大陆优先）或 [GitHub Releases](https://github.com/Edmund724/BiliScript/releases) 下载并安装以 `-Android.apk` 结尾的文件，并核对发行说明中的 SHA-256 校验值。打开 B 站视频，点「分享」并选择 BiliScript。详见[安卓端上手指南与截图](docs/android.md)。
 
-### 3. API Key 与外部连接
+### 3. 安装鸿蒙端（实验版）
+
+在 HarmonyOS 5.0.5（API 17）及以上设备上，从 [GitHub Releases](https://github.com/Edmund724/BiliScript/releases) 或 [CNB Releases](https://cnb.cool/Edmund724/BiliScript/-/releases) 下载以 `-HarmonyOS-unsigned.hap` 结尾的文件，并核对发行说明中的 SHA-256 校验值。未签名 HAP 不能直接安装，需按[鸿蒙端说明](apps/harmony/README.md#未签名-hap-自签安装与限制)在华为 AGC 申请调试证书与绑定设备的调试 Profile，在本机用 `hap-sign-tool.jar` 签名后通过 HDC 安装。
+
+### 4. API Key 与外部连接
 
 字幕翻译（默认免 Key `Index-Translate`）与联网搜索（默认开启，官方原生优先、免 Key 第三方兜底）开箱即用。
 
@@ -125,6 +131,7 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 | :--- | :--- |
 | [安卓端上手指南](docs/android.md) | 安装 APK、转发字幕给 AI、在应用内阅读和追问、从扩展导入配置 |
 | [iOS 实验版安装与编译说明](apps/ios/README.md) | 未签名 IPA（实验版）自签安装限制、Xcode 自行编译签名、Bundle ID 配置与验收方法 |
+| [鸿蒙端安装与编译说明](apps/harmony/README.md) | 未签名 HAP（实验版）自签安装限制、AGC 调试证书与 Profile、使用方式、源码编译与验收方法 |
 | [配置与排障指南](docs/guide.md) | 支持平台清单与 ASR 模型对比，联网搜索、实时伴看配置及常见问题（FAQ） |
 | [Agent 接入指南](docs/agent-bridge.md) | 只用 Skill 免登录读取 B 站公开字幕、免安装用法，以及通过 DSH、Skill + CLI 或 MCP 连接扩展 |
 | [隐私政策](PRIVACY.md) | 扩展权限逐项说明、数据流向与本地存储隔离策略 |
