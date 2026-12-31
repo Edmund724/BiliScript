@@ -227,6 +227,7 @@ const SETTINGS_SCHEMA_SPECS = {
   overviewSummaryMode: [normalizeOverviewSummaryMode, true],
   overviewAiSummary: [booleanField(true), true],
   overviewAiChapters: [booleanField(true), true],
+  overviewDanmakuHotspots: [boolFalse, true],
   autoGenerateQuestions: [booleanField(DEFAULT_SETTINGS.autoGenerateQuestions), true],
   showChatTimeline: [booleanField(DEFAULT_SETTINGS.showChatTimeline), true],
   chatTimelineCompact: [boolFalse, true],

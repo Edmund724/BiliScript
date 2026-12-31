@@ -280,6 +280,15 @@
       }
     },
     {
+      "id": "overview.danmakuHotspots",
+      "title": "显示章节弹幕热点",
+      "aliases": ["弹幕高能", "弹幕密度", "热门片段", "弹幕预览"],
+      "path": ["总结与对话", "视频概览"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" }
+      }
+    },
+    {
       "id": "chat.autoGenerateQuestions",
       "title": "自动生成推荐问题",
       "aliases": ["快捷提问", "推荐追问", "视频问题", "猜你想问"],

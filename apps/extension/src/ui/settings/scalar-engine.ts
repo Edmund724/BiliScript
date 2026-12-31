@@ -590,6 +590,12 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
   },
   {
     kind: "toggle",
+    key: "overviewDanmakuHotspots",
+    getElement: (el) => el.overviewDanmakuHotspots,
+    watchSync: true
+  },
+  {
+    kind: "toggle",
     key: "autoGenerateQuestions",
     getElement: (el) => el.autoGenerateQuestions,
     watchSync: true

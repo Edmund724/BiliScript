@@ -42,6 +42,30 @@ it("刷新失败或取消后，完整概览仍可阅读和导出", () => {
   expect(document.getElementById(ids.readingOverviewExportBtn)?.hidden).toBe(false);
 });
 
+it("热点按起点归入唯一章节，提供时间跳转和纯文本弹幕预览", () => {
+  const chapters = [chapter, { ...chapter, from: 90, to: 150, title: "后期" }];
+  const ready = { ...clip, phase: "ready" as const, analysis: { ...analysis, chapters } };
+  renderReadingOverview({
+    ...ready,
+    chapterDanmaku: {
+      sampledSegments: 2, totalSegments: 3, totalRawCount: 100, upItems: [], featuredItems: [],
+      hotspots: [{
+        startSec: 90, endSec: 100, count: 27, repetitive: false,
+        examples: [{ timeSec: 91, content: "<b>原来如此</b>" }]
+      }]
+    }
+  });
+  expect(document.querySelectorAll(".biliscript-reading-ov-hotspots")).toHaveLength(1);
+  const row = document.querySelector('.biliscript-reading-ov-chapter[data-seconds="90"] .biliscript-reading-ov-hotspots')!;
+  expect(row.querySelector('button[data-seconds="90"]')?.textContent).toContain("1:30");
+  expect(row.textContent).toContain("27 条");
+  expect(row.textContent).toContain("已采样 2/3 段");
+  expect(row.querySelector('[role="tooltip"]')?.textContent).toContain("<b>原来如此</b>");
+  expect(row.querySelector("b")).toBeNull();
+  renderReadingOverview(ready);
+  expect(document.querySelector(".biliscript-reading-ov-hotspots")).toBeNull();
+});
+
 it("逐章填充和定稿时，保留已读正文选区、章头焦点和独立的原话时间", () => {
   const second = { from: 90, to: 120, title: "复查", summary: "放大画面。" };
   const streaming = {

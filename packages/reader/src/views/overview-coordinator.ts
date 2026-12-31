@@ -1,7 +1,7 @@
 import type { OverviewAnalysis } from "@biliscript/core/ai/analysis-validate";
 import type { BiliOfficialSummary } from "@biliscript/core/bilibili/official-summary";
 import type { OverviewAiSections } from "@biliscript/core/shared/overview-sections";
-import type { NoSubtitleReason, SubtitleFetchState } from "@biliscript/core/shared/video-dto";
+import type { DanmakuDigest, NoSubtitleReason, SubtitleFetchState } from "@biliscript/core/shared/video-dto";
 
 export type ReaderOverviewPhase =
   | "idle"
@@ -15,6 +15,7 @@ export type ReaderOverviewPhase =
 interface ReaderOverviewSnapshotBase<TNativeVideo> {
   readonly aiChapters: boolean;
   readonly officialSummary?: BiliOfficialSummary;
+  readonly chapterDanmaku?: DanmakuDigest;
   readonly generatedFor: string;
   readonly autoGenerate?: boolean;
   readonly sections?: OverviewAiSections;

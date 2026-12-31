@@ -161,6 +161,7 @@ export const READER_SYNCED_SETTING_KEYS: readonly KnownSettingKey[] = Object.fre
   "detachedWindowMode",
   "showVideoPageReaderButton",
   "timestampSeekAutoPlay",
+  "overviewDanmakuHotspots",
   "autoGenerateQuestions",
   ...CHAT_TIMELINE_KEYS,
   "summaryIncludeComments",

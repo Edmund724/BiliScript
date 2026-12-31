@@ -163,6 +163,46 @@ async function waitForRunStarted(h: Harness, times = 1): Promise<void> {
   await vi.waitFor(() => expect(h.runOverviewAnalysis).toHaveBeenCalledTimes(times));
 }
 
+it("章节热点按需补取，同一分 P 只请求一次，切换分 P 后丢弃旧返回", async () => {
+  const clip = { ...seedClip(), site: "bilibili" as const, chapters: [{ from: 0, title: "第一章" }] };
+  const first = deferred<NonNullable<ReaderOverviewSnapshot["chapterDanmaku"]>>();
+  const second = deferred<NonNullable<ReaderOverviewSnapshot["chapterDanmaku"]>>();
+  let enabled = false;
+  const requested: string[] = [];
+  const h = makeHarness({
+    getClip: () => clip,
+    getOverviewConfig: () => ({ autoGenerate: false, summaryMode: "fast", sections: { chapters: false, summary: false } }),
+    isOverviewTabActive: () => true,
+    shouldShowChapterHotspots: () => enabled,
+    loadChapterDanmaku: ({ cid }) => {
+      requested.push(cid);
+      return cid === "1000" ? first.promise : second.promise;
+    }
+  });
+  h.setReadingViewOpen(true);
+  h.coordinator.ensureTab();
+  await Promise.resolve();
+  expect(requested).toEqual([]);
+  enabled = true;
+  h.coordinator.ensureTab();
+  h.coordinator.render();
+  await vi.waitFor(() => expect(requested).toEqual(["1000"]));
+  clip.cid = "2000";
+  h.coordinator.ensureTab();
+  await vi.waitFor(() => expect(requested).toEqual(["1000", "2000"]));
+  const digest = {
+    upItems: [], featuredItems: [], sampledSegments: 1, totalSegments: 1, totalRawCount: 45,
+    hotspots: [{ startSec: 40, endSec: 50, count: 26, repetitive: false, examples: [] }]
+  };
+  second.resolve(digest);
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().chapterDanmaku).toEqual(digest));
+  first.resolve({ ...digest, totalRawCount: 60 });
+  await first.promise;
+  expect(h.coordinator.getSnapshot().chapterDanmaku).toEqual(digest);
+  enabled = false;
+  expect(h.coordinator.getSnapshot().chapterDanmaku).toBeUndefined();
+});
+
 describe("相位迁移", () => {
   it("idle 触发 → generating → ready：产物入槽、相位与快照同步", async () => {
     const h = makeHarness();

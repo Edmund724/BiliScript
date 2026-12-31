@@ -156,6 +156,7 @@ export interface KnownSettings {
   overviewSummaryMode: OverviewSummaryMode;
   overviewAiSummary: boolean;
   overviewAiChapters: boolean;
+  overviewDanmakuHotspots: boolean;
   autoGenerateQuestions: boolean;
   showChatTimeline: boolean;
   chatTimelineCompact: boolean;
@@ -270,6 +271,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overviewSummaryMode: "fast",
   overviewAiSummary: true,
   overviewAiChapters: true,
+  overviewDanmakuHotspots: false,
   autoGenerateQuestions: true,
   showChatTimeline: true,
   chatTimelineCompact: false,

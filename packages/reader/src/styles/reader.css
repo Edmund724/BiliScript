@@ -4366,6 +4366,7 @@
   }
 
   .biliscript-reading-ov-chapter-seek,
+  .biliscript-reading-ov-hotspot,
   .biliscript-reading-ov-quote-seek {
     display: flex;
     gap: var(--bs-gap-related);
@@ -4403,8 +4404,48 @@
     background: var(--biliscript-reader-accent-soft);
   }
 
-  .biliscript-reading-overview :is(.biliscript-reading-ov-chapter-seek, .biliscript-reading-ov-quote-seek):is(:hover, :focus-visible, :active) {
+  .biliscript-reading-overview :is(.biliscript-reading-ov-chapter-seek, .biliscript-reading-ov-quote-seek, .biliscript-reading-ov-hotspot):is(:hover, :focus-visible, :active) {
     background: var(--biliscript-reader-fill-hover);
+  }
+
+  .biliscript-reading-ov-hotspots {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--bs-gap-detail) var(--bs-gap-item);
+    min-width: 0;
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .biliscript-reading-ov-hotspot {
+    align-items: center;
+    gap: var(--bs-gap-detail);
+    color: inherit;
+    white-space: nowrap;
+  }
+
+  .biliscript-reading-ov-hotspot-preview {
+    display: none;
+    order: 1;
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    min-width: 0;
+    gap: var(--bs-gap-detail);
+    padding-inline-start: var(--biliscript-space-sm);
+    border-inline-start: 2px solid var(--biliscript-reader-border);
+    overflow-wrap: anywhere;
+  }
+
+  .biliscript-reading-ov-hotspot-preview > span + span {
+    color: var(--biliscript-reader-text);
+  }
+
+  .biliscript-reading-ov-hotspot:hover + .biliscript-reading-ov-hotspot-preview,
+  .biliscript-reading-ov-hotspots:not(:has(button:hover)) .biliscript-reading-ov-hotspot:focus-visible + .biliscript-reading-ov-hotspot-preview {
+    display: grid;
   }
 
   .biliscript-reading-ov-chapter-title {
@@ -4592,7 +4633,7 @@
   }
 
   @media (pointer: coarse) {
-    .biliscript-reading-overview :is(.biliscript-reading-ov-chapter-seek, .biliscript-reading-ov-quote-seek) {
+    .biliscript-reading-overview :is(.biliscript-reading-ov-chapter-seek, .biliscript-reading-ov-quote-seek, .biliscript-reading-ov-hotspot) {
       min-inline-size: 44px;
       min-block-size: 44px;
       align-items: center;
@@ -4607,6 +4648,7 @@
   .biliscript-reading-explain-card-close:focus-visible,
   .biliscript-reading-chat-intent-cancel:focus-visible,
   .biliscript-reading-ov-chapter-seek:focus-visible,
+  .biliscript-reading-ov-hotspot:focus-visible,
   .biliscript-reading-ov-quote-seek:focus-visible {
     outline: 2px solid var(--biliscript-reader-accent);
     outline-offset: 2px;

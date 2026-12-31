@@ -156,6 +156,8 @@ export interface EnsureOverviewCommunitySignalsOptions {
 export interface CreateOverviewCoordinatorDeps {
   getClip(): OverviewClipSource;
   getOverviewConfig?(): OverviewGenerationConfig;
+  shouldShowChapterHotspots?(): boolean;
+  loadChapterDanmaku?(clip: OverviewClipSource): Promise<DanmakuDigest | null>;
   nativeVideo?: NativeVideoCoordinatorPort;
   ensureSubtitleFetch?: () => Promise<void> | void;
   ensureOnDemandAsr?: () => Promise<EnsureOnDemandAsrResult>;
@@ -275,6 +277,7 @@ export function createOverviewCoordinator(
   let pendingManualOverview = false;
   let latestOverviewDeep = false;
   let official: { bvid: string; cid: string; controller: AbortController; result: BiliOfficialSummary | null } | null = null;
+  let chapterDanmaku: { bvid: string; cid: string; digest: DanmakuDigest | null } | null = null;
   let onDemandAsrInFlight: Promise<void> | null = null;
   let onDemandAsrAttemptedKey = "";
   let taskEpoch = 0;
@@ -568,10 +571,33 @@ export function createOverviewCoordinator(
     });
   }
 
+  function chapterHotspotsEnabled(clip: OverviewClipSource): boolean {
+    return clip.site === "bilibili" && !!clip.bvid && !!clip.cid && deps.shouldShowChapterHotspots?.() === true;
+  }
+
+  function ensureChapterDanmaku(): void {
+    if (disposed || !deps.loadChapterDanmaku || !deps.isReadingViewOpen() || !deps.isOverviewTabActive?.() ||
+        overview.phase === "generating") return;
+    const clip = deps.getClip();
+    if (!chapterHotspotsEnabled(clip) || !(clip.videoDuration > 0) || clip.danmakuDigest ||
+        (chapterDanmaku?.bvid === clip.bvid && chapterDanmaku.cid === clip.cid)) return;
+    if (!overview.analysis?.chapters.length && !clip.chapters.length &&
+        !currentOfficialSummary(clip)?.result?.chapters.length) return;
+    const target = chapterDanmaku = { bvid: clip.bvid, cid: clip.cid, digest: null };
+    void deps.loadChapterDanmaku(clip).then((digest) => {
+      if (disposed || target !== chapterDanmaku || !digest?.hotspots?.length) return;
+      chapterDanmaku.digest = digest;
+      const current = deps.getClip();
+      if (target.bvid === current.bvid && target.cid === current.cid && deps.isOverviewTabActive?.()) renderIfOpen();
+    }).catch(() => undefined);
+  }
+
   function renderReadingOverviewNow(): void {
     const snapshot = getReaderOverviewSnapshot();
     renderReadingOverview(snapshot);
     if (snapshot.phase !== "idle") ensureOfficialSummary();
+    // 自动概览会在本轮打开标签时启动，自带弹幕请求。
+    if (deps.shouldShowChapterHotspots?.()) queueMicrotask(ensureChapterDanmaku);
   }
 
   function renderIfOpen(): void {
@@ -1026,6 +1052,9 @@ export function createOverviewCoordinator(
         preCaps.supportsDanmaku &&
         (forceRefresh || !isReusableDanmakuDigest(preClip.danmakuDigest) || preClip.danmakuStatus !== "present");
       if (needHotComments || needDanmaku) {
+        if (needDanmaku && preClip.videoDuration > 0) {
+          chapterDanmaku = { bvid: preClip.bvid, cid: preClip.cid, digest: null };
+        }
         if (needHotComments) generation.commentsBeforeFetch = preClip.hotComments;
         await deps
           .ensureCommunitySignals({
@@ -1239,6 +1268,7 @@ export function createOverviewCoordinator(
   }
 
   function resetReaderOverviewState(): void {
+    chapterDanmaku = null;
     official?.controller.abort();
     official = null;
     clearPendingShortsDwell();
@@ -1259,6 +1289,7 @@ export function createOverviewCoordinator(
 
   function disposeOverviewCoordinator(): void {
     disposed = true;
+    chapterDanmaku = null;
     official?.controller.abort();
     official = null;
     clearPendingShortsDwell();
@@ -1282,7 +1313,11 @@ export function createOverviewCoordinator(
     const config = currentOverviewConfig();
     const nativeVideo = deps.nativeVideo?.getState();
     const officialSummary = !overview.analysis && overview.phase !== "generating" ? currentOfficialSummary(clip)?.result : null;
+    const digest = chapterHotspotsEnabled(clip)
+      ? clip.danmakuDigest ?? (chapterDanmaku?.bvid === clip.bvid && chapterDanmaku.cid === clip.cid ? chapterDanmaku.digest : null)
+      : null;
     const base = {
+      ...(digest?.hotspots?.length ? { chapterDanmaku: digest } : {}),
       ...(officialSummary ? { officialSummary } : {}),
       aiChapters: overview.aiChapters,
       generatedFor: overview.generatedFor,

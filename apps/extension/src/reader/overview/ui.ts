@@ -240,7 +240,8 @@ const lastOverview = new WeakMap<HTMLElement, ReaderOverviewSnapshot>();
 
 function appendPreviewText(body: HTMLElement, previous: ReaderOverviewSnapshot, next: ReaderOverviewSnapshot): boolean {
   if (previous.phase !== "generating" || next.phase !== "generating" || !previous.preview || !next.preview ||
-      next.preview.chapters !== previous.preview.chapters || next.preview.hasConclusion !== previous.preview.hasConclusion ||
+      next.chapterDanmaku !== previous.chapterDanmaku || next.preview.chapters !== previous.preview.chapters ||
+      next.preview.hasConclusion !== previous.preview.hasConclusion ||
       next.directory !== previous.directory || !next.preview.summary.startsWith(previous.preview.summary)) return false;
   const text = body.querySelector(".biliscript-reading-ov-summary")?.firstChild;
   const summary = next.preview.summary.trim();
@@ -302,8 +303,10 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
     : "";
   const skeleton = snapshot.analysis || (snapshot.phase === "generating" && snapshot.directory)
     ? null : resolveZeroTokenChapterSkeleton();
-  const official = snapshot.officialSummary ? buildOfficialSummaryHtml(snapshot.officialSummary, sections) : "";
-  const fallback = official + (skeleton ? buildChapterSkeletonSectionHtml(skeleton) : "");
+  const official = snapshot.officialSummary
+    ? buildOfficialSummaryHtml(snapshot.officialSummary, sections, skeleton ? undefined : snapshot.chapterDanmaku)
+    : "";
+  const fallback = official + (skeleton ? buildChapterSkeletonSectionHtml(skeleton, snapshot.chapterDanmaku) : "");
   const retained = () => snapshot.analysis && (snapshot.phase === "error" || snapshot.phase === "cancelled")
     ? buildResultSectionsHtml({ ...snapshot, analysis: snapshot.analysis })
     : fallback;
@@ -321,7 +324,8 @@ function buildOverviewBodyHtml(snapshot: ReaderOverviewSnapshot): string {
         buildGeneratingStrip(snapshot) +
         (snapshot.analysis
           ? buildResultSectionsHtml({ ...snapshot, analysis: snapshot.analysis })
-          : buildGeneratingPlaceholderHtml(snapshot.directory ?? skeleton?.chapters ?? [], sections, !!snapshot.titlesOnly, snapshot.preview))
+          : buildGeneratingPlaceholderHtml(snapshot.directory ?? skeleton?.chapters ?? [], sections, !!snapshot.titlesOnly,
+            snapshot.preview, snapshot.chapterDanmaku))
       );
     case "partial":
       return nativeNoticeStrip + communityNoticeStrips + buildPartialStrip(snapshot) + buildResultSectionsHtml(snapshot);
@@ -650,7 +654,7 @@ export function onReadingOverviewClick(event: MouseEvent, actions?: OverviewUiAc
     return;
   }
 
-  const seekTarget = eventTarget?.closest<HTMLElement>(".biliscript-reading-ov-quote")
+  const seekTarget = eventTarget?.closest<HTMLElement>(".biliscript-reading-ov-quote, .biliscript-reading-ov-hotspot")
     ?? eventTarget?.closest(".biliscript-reading-ov-chapter-seek")?.closest<HTMLElement>(".biliscript-reading-ov-chapter");
   if (!seekTarget) {
     return;

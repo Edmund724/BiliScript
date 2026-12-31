@@ -4,7 +4,7 @@ import { shouldShowHoursInNote } from "@biliscript/core/notes/section-lines";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { hasAnyOverviewAiSection, normalizeOverviewAiSections, type OverviewAiSections } from "@biliscript/core/shared/overview-sections";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { normalizeChapterSource, type ChapterSource } from "@biliscript/core/shared/video-dto";
+import { normalizeChapterSource, type ChapterSource, type DanmakuDigest } from "@biliscript/core/shared/video-dto";
 import { normalizeChapters } from "@biliscript/core/subtitle/chapters";
 import { state } from "../state/page-state.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
@@ -71,29 +71,24 @@ export function resolveZeroTokenChapterSkeleton(precision: "seconds" | "millisec
   };
 }
 
-export function buildChapterSkeletonSectionHtml(skeleton: ZeroTokenChapterSkeleton): string {
-  const withHours = shouldShowHoursInNote(state.clip, getClipBody());
-  const maxSeconds = overviewMaxSeconds();
-  const chapterBlocks = skeleton.chapters.map((item) => chapterHtml(item, withHours, false, maxSeconds)).join("");
+export function buildChapterSkeletonSectionHtml(skeleton: ZeroTokenChapterSkeleton, digest?: DanmakuDigest): string {
   return `
     <section class="biliscript-reading-ov-section biliscript-reading-ov-skeleton" data-overview-section="chapters" data-chapter-skeleton="1" data-chapter-source="${skeleton.source}">
       <div class="biliscript-reading-ov-h">${escapeHtml(skeleton.heading)}</div>
-      ${chapterBlocks}
+      ${chaptersHtml(skeleton.chapters, false, digest)}
     </section>
   `;
 }
 
-export function buildOfficialSummaryHtml(official: BiliOfficialSummary, sections: OverviewAiSections): string {
+export function buildOfficialSummaryHtml(official: BiliOfficialSummary, sections: OverviewAiSections, digest?: DanmakuDigest): string {
   const summary = sections.summary ? official.summary : "";
   const chapters = sections.chapters ? official.chapters : [];
   if (!summary && !chapters.length) return "";
-  const withHours = shouldShowHoursInNote(state.clip, getClipBody());
-  const maxSeconds = overviewMaxSeconds();
   return `
     <section class="biliscript-reading-ov-section" data-overview-section="bili-official">
       <div class="biliscript-reading-ov-h">B 站官方 AI 总结</div>
       ${summary ? `<p class="biliscript-reading-ov-summary">${escapeHtml(summary)}</p>` : ""}
-      ${chapters.map((item) => chapterHtml(item, withHours, false, maxSeconds)).join("")}
+      ${chaptersHtml(chapters, false, digest)}
     </section>
   `;
 }
@@ -102,6 +97,7 @@ interface OverviewResultSnapshot {
   readonly phase: "ready" | "generating" | "partial" | "cancelled" | "error";
   readonly analysis: OverviewAnalysis;
   readonly sections?: OverviewAiSections;
+  readonly chapterDanmaku?: DanmakuDigest;
   readonly aiChapters: boolean;
 }
 
@@ -109,7 +105,6 @@ export function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): strin
   const analysis = snapshot.analysis;
 
   const sections = normalizeOverviewAiSections(snapshot.sections);
-  const withHours = shouldShowHoursInNote(state.clip, getClipBody());
   const chapters = (Array.isArray(analysis.chapters) ? analysis.chapters : []).filter(
     (item) => item && String(item.title || "").trim()
   );
@@ -154,7 +149,6 @@ export function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): strin
     : "";
 
   const showChapters = sections.chapters || chapters.length > 0;
-  const maxSeconds = overviewMaxSeconds();
   let chaptersSection = "";
   if (showChapters) {
     if (chapters.length === 0) {
@@ -165,9 +159,7 @@ export function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): strin
       </section>
     `;
     } else {
-      const chapterBlocks = chapters.map((item) =>
-        chapterHtml(item, withHours, false, maxSeconds)
-      ).join("");
+      const chapterBlocks = chaptersHtml(chapters, false, snapshot.chapterDanmaku);
       const missingCount = sections.chapters ? chapters.filter((item) => item.missingSummary).length : 0;
       const missingStrip = missingCount
         ? `
@@ -218,7 +210,38 @@ function timeHtml(from: number, withHours: boolean): string {
   return `<span class="biliscript-reading-time">${renderUiIcon("play", { size: 15, strokeWidth: 2.2 })}${escapeHtml(clock)}</span>`;
 }
 
-function chapterHtml(item: AnalysisChapter, withHours: boolean, loading: boolean, maxSeconds: number): string {
+function hotspotsHtml(digest: DanmakuDigest, from: number, until: number, withHours: boolean): string {
+  const peaks = digest.hotspots?.filter(peak => peak.startSec >= from && peak.startSec < until);
+  if (!peaks?.length) return "";
+  const sampled = digest.sampledSegments < digest.totalSegments
+    ? ` · 已采样 ${digest.sampledSegments}/${digest.totalSegments} 段`
+    : "";
+  const buttons = peaks.map(({ startSec, endSec, count, examples, repetitive }) => {
+    const id = `biliscript-ov-peak-${startSec}`;
+    const range = [startSec, endSec].map(time => formatClock(time, { hours: withHours ? "always" : "never" })).join("–");
+    const lines = examples.map(({ content }) => `<span>${escapeHtml(content)}</span>`).join("") || "<span>暂无可预览的弹幕</span>";
+    return `<button type="button" class="biliscript-reading-ov-hotspot" data-seconds="${startSec}"
+        aria-label="跳转到弹幕热点 ${range}，${count} 条弹幕" aria-describedby="${id}">
+        ${timeHtml(startSec, withHours)}<span>${count} 条</span>
+      </button>
+      <span role="tooltip" id="${id}" class="biliscript-reading-ov-hotspot-preview">
+        <span>${range}${repetitive ? " · 重复或集中发送较多" : ""}</span>${lines}
+      </span>`;
+  });
+  return `<div class="biliscript-reading-ov-hotspots"><span>弹幕热点${sampled}</span>${buttons.join("")}</div>`;
+}
+
+function chaptersHtml(chapters: AnalysisChapter[], loading: boolean, digest?: DanmakuDigest): string {
+  const withHours = shouldShowHoursInNote(state.clip, getClipBody());
+  const maxSeconds = overviewMaxSeconds();
+  return chapters.map((item, index) => {
+    const end = Math.min(item.to > item.from ? item.to : Infinity, chapters[index + 1]?.from ?? Infinity);
+    const hotspots = digest ? hotspotsHtml(digest, item.from, end, withHours) : "";
+    return chapterHtml(item, withHours, loading, maxSeconds, hotspots);
+  }).join("");
+}
+
+function chapterHtml(item: AnalysisChapter, withHours: boolean, loading: boolean, maxSeconds: number, hotspots: string): string {
   const from = Number(item.from) || 0;
   const to = Number(item.to) || 0;
   const desc = String(item.summary || "").trim();
@@ -235,6 +258,7 @@ function chapterHtml(item: AnalysisChapter, withHours: boolean, loading: boolean
       </button>
       ${speechButton("chapter")}
       ${descHtml}
+      ${hotspots}
     </article>
   `;
 }
@@ -254,22 +278,21 @@ export function buildGeneratingPlaceholderHtml(
   directory: AnalysisChapter[],
   sections: OverviewAiSections,
   titlesOnly: boolean,
-  preview: OverviewAnalysis = { summary: "", chapters: [] }
+  preview: OverviewAnalysis = { summary: "", chapters: [] },
+  digest?: DanmakuDigest
 ): string {
   const summary = summaryHtml(preview, sections.summary, true);
   const showBodies = sections.chapters && !titlesOnly;
   const chapters = directory.length ? directory : preview.chapters;
   if (chapters.length > 0) {
-    const withHours = shouldShowHoursInNote(state.clip, getClipBody());
     const updates = new Map(preview.chapters.map((chapter) => [chapter.from, chapter.summary]));
-    const maxSeconds = overviewMaxSeconds();
-    const blocks = chapters.map((chapter) => {
+    const updated = chapters.map((chapter) => {
       const text = updates.get(chapter.from);
-      return chapterHtml(text ? { ...chapter, summary: text } : chapter, withHours, showBodies, maxSeconds);
+      return text ? { ...chapter, summary: text } : chapter;
     });
     return summary + `<section class="biliscript-reading-ov-section" data-overview-section="chapters">
       <div class="biliscript-reading-ov-h">章节</div>
-      ${blocks.join("")}
+      ${chaptersHtml(updated, showBodies, digest)}
     </section>`;
   }
   if (summary && !showBodies) return summary;

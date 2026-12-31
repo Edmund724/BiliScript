@@ -181,6 +181,7 @@ export function collectElements(host: HTMLElement) {
     autoGenerateOverview: byIdIn<HTMLInputElement>(dom.autoGenerateOverview),
     overviewAiSummary: byIdIn<HTMLInputElement>(dom.overviewAiSummary),
     overviewAiChapters: byIdIn<HTMLInputElement>(dom.overviewAiChapters),
+    overviewDanmakuHotspots: byIdIn<HTMLInputElement>(dom.overviewDanmakuHotspots),
     autoGenerateQuestions: byIdIn<HTMLInputElement>(dom.autoGenerateQuestions),
     showChatTimeline: byIdIn<HTMLInputElement>(dom.showChatTimeline),
     chatTimelineCompact: byIdIn<HTMLElement>(dom.chatTimelineCompact),
