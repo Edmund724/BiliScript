@@ -86,9 +86,9 @@ export async function persistDirectAsrSubtitleToCache({
   body: unknown[];
   site?: SiteId;
   isPreview?: boolean;
-}): Promise<void> {
+}): Promise<boolean> {
   if (isPreview) {
-    return;
+    return false;
   }
   const resolved = videoRef ? toVideoStorageIdentity(videoRef) : resolveVideoStorageIdentity(bvid, cid, site);
   const trackKey = subtitleSourceKey(identity);
@@ -103,7 +103,7 @@ export async function persistDirectAsrSubtitleToCache({
     items: sanitizeMonolingualItems(body)
   });
   if (!res.ok) {
-    return;
+    return false;
   }
   await store.pruneAsrVariants({
     bvid: resolved.bvid,
@@ -115,6 +115,7 @@ export async function persistDirectAsrSubtitleToCache({
     cid: resolved.cid,
     sourceTrackKey: "asr"
   });
+  return true;
 }
 
 export function loadDirectPreferredNativeSubtitle<

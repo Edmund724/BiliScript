@@ -49,6 +49,7 @@ import { sendMessageToTab } from "../shared/tab-utils.js";
 import {
   MAX_BRIDGE_FRAMES_PER_REQUEST,
   type AgentBridgeAsrDiagnostics,
+  type AgentBridgeAsrProgress,
   type AgentBridgeCollectionsOptions,
   type AgentBridgeCollectionsResult,
   type AgentBridgeComment,
@@ -142,7 +143,8 @@ export interface AgentBridgeCommandRouterDeps extends Pick<AgentBridgeVideoServi
 
 export interface AgentBridgeCommandRouter {
   listTabs: () => Promise<AgentBridgeTabsResult>;
-  execute: (command: unknown, options?: unknown) => Promise<unknown>;
+  execute(command: unknown, options?: unknown): Promise<unknown>;
+  execute(command: unknown, options: unknown, report: (progress: AgentBridgeAsrProgress) => void): Promise<unknown>;
   getAsrDiagnostics?: () => Promise<AgentBridgeAsrDiagnostics | undefined>;
 }
 
@@ -1184,7 +1186,7 @@ export function createAgentBridgeCommandRouter(
     }
   };
 
-  const execute = async (command: unknown, options?: unknown): Promise<unknown> => {
+  const execute = async (command: unknown, options?: unknown, report?: (progress: AgentBridgeAsrProgress) => void) => {
     const requestInfo = command === "remote-video" ? parseRemoteVideoRequest(parseBridgeRequestOptions(options)) : undefined;
     const parsedCommand = requestInfo?.command ?? parseBridgeCommand(command);
     if (parsedCommand === "fetch" && !requestInfo) {
@@ -1233,9 +1235,12 @@ export function createAgentBridgeCommandRouter(
       case "subtitles":
       case "transcribe":
       case "comments": {
+        const onProgress = parsedCommand === "transcribe" && typeof report === "function" ? report : undefined;
+        onProgress?.({ stage: "preparing" });
         const target = await resolveTarget(options, requestInfo?.remote);
         switch (target.site) {
           case "youtube":
+            onProgress?.({ stage: "transcribing" });
             return executeYoutube(parsedCommand, target);
           case "bilibili":
             switch (parsedCommand) {
@@ -1252,7 +1257,7 @@ export function createAgentBridgeCommandRouter(
                 return videoService.getSubtitles(target);
               }
               case "transcribe":
-                return videoService.transcribeVideo(target);
+                return videoService.transcribeVideo(onProgress ? { ...target, onProgress } : target);
               default: {
                 const _exhaustive: never = parsedCommand;
                 void _exhaustive;

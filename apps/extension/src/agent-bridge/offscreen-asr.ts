@@ -78,6 +78,8 @@ export function createLoopbackChunkHost(
 }
 
 export interface RunAgentBridgeOffscreenAsrInput {
+  recoveryId?: string;
+  onProgress?: (counts: { completed: number; total?: number }) => void;
   bvid: string;
   realBvid?: string;
   cid: string;
@@ -98,9 +100,25 @@ export async function runAgentBridgeOffscreenAsr(
     input.contentKind === "bangumi" || input.contentKind === "cheese"
       ? input.bvid
       : input.realBvid || input.bvid;
+  const completed = new Set<number>();
+  let total: number | undefined;
   const items = await runAsrPipeline({
     bvid: effectiveBvid,
     cid: input.cid,
+    ...(input.recoveryId ? {
+      recoveryId: input.recoveryId,
+      onStreamEvent(event) {
+        if (event.type === "slicing-done" && event.totalChunks > 0) total = event.totalChunks;
+        else if (event.type === "chunk-result") completed.add(event.record.index);
+        else return;
+        input.onProgress?.({ completed: completed.size, ...(total ? { total } : {}) });
+      },
+      onAttemptOutcome({ failedChunks, skippedSegments }) {
+        if (failedChunks || skippedSegments) {
+          throw new Error("部分音频分片转写失败，请检查转写设置并手动继续。");
+        }
+      }
+    } : {}),
     ...(input.trigger ? { trigger: input.trigger } : {}),
     ...(input.contentKind !== undefined ? { contentKind: input.contentKind } : {}),
     ...(input.aid !== undefined ? { aid: input.aid } : {}),

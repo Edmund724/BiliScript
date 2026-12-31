@@ -669,6 +669,25 @@ describe("runAgentBridgeOffscreenAsr：Offscreen 内 loopback 全链路", () => 
     ]);
   });
 
+  it("桥接断点仅广播已完成片数，切片结束才有总数，分片失败不能当作完成", async () => {
+    const { runAgentBridgeOffscreenAsr } = await import("../../apps/extension/src/agent-bridge/offscreen-asr.js");
+    installConnectMock(() => ({
+      ok: true, data: { code: 0, data: { dash: {
+        audio: [{ baseUrl: "https://upos-sz-mirror.bilivideo.com/audio.m4s", bandwidth: 64000 }]
+      } } }
+    }));
+    const onProgress = vi.fn();
+    const input = { bvid: "BV1meta", cid: "2002", recoveryId: "private", onProgress };
+    const decode = vi.fn(async (task: unknown, port: { postMessage: (msg: unknown) => void }) => {
+      expect(task).toMatchObject({ recoveryId: "private" });
+      port.postMessage({ type: "chunk-result", index: 1, startSec: 5, durationSec: 5, result: { text: "片段" } });
+      port.postMessage({ type: "slicing-done", totalChunks: 2 });
+      port.postMessage({ type: "done", totalChunks: 2, failedChunks: 1, skippedSegments: 0 });
+    });
+    await expect(runAgentBridgeOffscreenAsr(input, decode)).rejects.toThrow("分片");
+    expect(onProgress.mock.calls).toEqual([[{ completed: 1 }], [{ completed: 1, total: 2 }]]);
+  });
+
   it("loopback 适配器拒绝 stream 源并透传 decode 异常", async () => {
     const { createLoopbackChunkHost } = await import("../../apps/extension/src/agent-bridge/offscreen-asr.js");
     const host = createLoopbackChunkHost(async () => {
