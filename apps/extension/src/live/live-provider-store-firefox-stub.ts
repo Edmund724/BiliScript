@@ -2,8 +2,7 @@ import type { LiveProvider } from "./live-provider-store.js";
 
 export type LiveProviderListEntry = LiveProvider & { hasSavedKey: boolean };
 
-export const LIVE_PROVIDERS_STORAGE = "liveProviders";
-export const LIVE_PROVIDER_KEYS_STORAGE = "liveProviderKeys";
+export { LIVE_PROVIDERS_STORAGE, LIVE_PROVIDER_KEYS_STORAGE } from "./live-provider-storage-keys.js";
 
 export const liveProviderStore = {
   async loadProviders(): Promise<LiveProviderListEntry[]> {

@@ -1,11 +1,11 @@
 import { normalizeBaseUrl } from "@biliscript/core/settings/presets";
 import { createProviderStore } from "../core/provider-store.js";
 import type { LiveProviderType } from "./live-protocol-constants.js";
+import { LIVE_PROVIDERS_STORAGE, LIVE_PROVIDER_KEYS_STORAGE } from "./live-provider-storage-keys.js";
 
 export type { LiveProviderType };
 
-export const LIVE_PROVIDERS_STORAGE = "liveProviders";
-export const LIVE_PROVIDER_KEYS_STORAGE = "liveProviderKeys";
+export { LIVE_PROVIDERS_STORAGE, LIVE_PROVIDER_KEYS_STORAGE };
 export const MOSS_LIVE_DEFAULT_BASE_URL = "https://api.moss.cn";
 const LEGACY_MOSS_LIVE_HOST = "api.mosi.cn";
 export const DEFAULT_LIVE_MODEL = "moss-live-1.0";

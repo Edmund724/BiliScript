@@ -21,7 +21,7 @@ import {
   AI_PROVIDER_KEYS_STORAGE, AI_PROVIDER_MODELS_LOCAL_KEY, AI_PROVIDERS_STORAGE,
   normalizeAiProvider, normalizeLocalModelsMap
 } from "../core/ai-provider-store.js";
-import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../live/live-provider-store.js";
+import { LIVE_PROVIDER_KEYS_STORAGE, LIVE_PROVIDERS_STORAGE } from "../live/live-provider-storage-keys.js";
 import { SEARCH_PROVIDER_KEYS_STORAGE, SEARCH_PROVIDERS_STORAGE } from "../search/search-provider-store.js";
 import { sealTransfer } from "./protocol.js";
 

@@ -41,13 +41,6 @@ const extensionPublicRoot = path.join(extensionDir, "public");
 const coreSrcRoot = path.join(root, "packages", "core", "src");
 const distDir = path.join(root, distDirName);
 
-const jsEntries = [
-  "entry/background.ts",
-  "entry/permission-grant.ts",
-  "entry/credential-transfer.ts",
-  "entry/feedback.ts",
-];
-
 const cssEntries = [path.join(extensionRoot, "entry/styles"), path.join(root, "packages/reader/src/styles")]
   .flatMap((dir) => fs.readdirSync(dir)
     .filter((name) => name.endsWith(".css"))
@@ -249,9 +242,9 @@ const firefoxLiveBackgroundStubPlugin = {
   },
 };
 
-function restJsOptions() {
+function backgroundOptions() {
   return {
-    entryPoints: jsEntries.map((rel) => path.join(extensionRoot, rel)),
+    entryPoints: [path.join(extensionRoot, "entry/background.ts")],
     outbase: extensionRoot,
     outdir: distDir,
     bundle: true,
@@ -577,12 +570,15 @@ import "./entry/side-panel-entry.ts";
     ],
   };
 }
-function offscreenOptions() {
+function extensionPageOptions() {
   return {
     entryPoints: [
       path.join(extensionRoot, "entry/offscreen.ts"),
       path.join(extensionRoot, "entry/ocr-worker.ts"),
       path.join(extensionRoot, "entry/workbench.ts"),
+      path.join(extensionRoot, "entry/permission-grant.ts"),
+      path.join(extensionRoot, "entry/credential-transfer.ts"),
+      path.join(extensionRoot, "entry/feedback.ts"),
     ],
     outbase: extensionRoot,
     outdir: distDir,
@@ -1057,34 +1053,29 @@ function printEntryReport(result, label) {
   return { totalRaw, totalMin };
 }
 
-function printOffscreenSplitReport(result) {
+function printExtensionPageReport(result) {
   const outputs = Object.entries(result.metafile.outputs)
     .filter(([file]) => !file.endsWith(".map"));
-  let entryRaw = 0;
-  let entryMin = 0;
+  console.log(`== 扩展页和离屏文档（${distDirName}/entry，splitting） ==`);
   let chunkRaw = 0;
   let chunkMin = 0;
   let chunkCount = 0;
   for (const [outfile, meta] of outputs) {
     const raw = sumRawBytes(meta);
     const min = meta.bytes;
-    if (path.basename(outfile) === "offscreen.js") {
-      entryRaw = raw;
-      entryMin = min;
+    if (path.dirname(path.resolve(outfile)) === path.join(distDir, "entry")) {
+      const entry = path.relative(distDir, path.resolve(outfile));
+      console.log(`  ${entry.padEnd(36)} raw ${formatBytes(raw).padEnd(12)} -> min ${formatBytes(min)}`);
     } else {
       chunkRaw += raw;
       chunkMin += min;
       chunkCount += 1;
     }
   }
-  console.log("== offscreen 拆分（dist/entry，splitting） ==");
   console.log(
-    `${"  entry/offscreen.js（常驻 wiring）".padEnd(38)} raw ${formatBytes(entryRaw).padEnd(12)} -> min ${formatBytes(entryMin).padEnd(12)}`
+    `${`  entry/offscreen-chunks/*（共 ${chunkCount} 个）`.padEnd(38)} raw ${formatBytes(chunkRaw).padEnd(12)} -> min ${formatBytes(chunkMin).padEnd(12)}`
   );
-  console.log(
-    `${`  entry/offscreen-chunks/*（动态 x${chunkCount}）`.padEnd(38)} raw ${formatBytes(chunkRaw).padEnd(12)} -> min ${formatBytes(chunkMin).padEnd(12)}`
-  );
-  return { entryRaw, entryMin, chunkRaw, chunkMin, chunkCount };
+  return chunkCount;
 }
 
 const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 7175000 : 7497000;
@@ -1148,8 +1139,8 @@ async function main() {
   await buildNotices("extension", path.join(distDir, "third-party-notices.txt"));
 
   const jobOptions = [
-    restJsOptions(),
-    offscreenOptions(),
+    backgroundOptions(),
+    extensionPageOptions(),
     cssOptions(),
     sharedPageOptions(),
     ...classicContentScriptsOptions(),
@@ -1197,8 +1188,7 @@ async function main() {
   console.log("");
   printEntryReport(jsResult, `多入口 bundle（${distDirName}/，单文件、无 splitting）`);
   console.log("");
-  const offscreenSplit = printOffscreenSplitReport(offscreenResult);
-  if (offscreenSplit.chunkCount === 0) {
+  if (printExtensionPageReport(offscreenResult) === 0) {
     console.error("build.js: offscreen splitting 未产出任何动态 chunk");
     process.exit(1);
   }
