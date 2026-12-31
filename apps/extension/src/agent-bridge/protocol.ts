@@ -108,7 +108,18 @@ export type AgentBridgePairResult =
       error: string;
     };
 
+export interface AgentBridgeRemoteTarget {
+  allowPrivate: boolean;
+  allowTranscribe: boolean;
+  site: SiteId;
+  bvid: string;
+  cid: string;
+  pageIndex: number;
+}
+
 export interface AgentBridgeTabSnapshot {
+  remoteVideo?: boolean;
+  pageIndex?: number;
   site?: SiteId;
   tabId: number;
   bvid: string;

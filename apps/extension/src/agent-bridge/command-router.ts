@@ -4,6 +4,7 @@ import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
 import { queryBiliCollections } from "@biliscript/core/bilibili/collections-api";
 import { fetchBiliArticle, parseBiliArticleTarget } from "@biliscript/core/bilibili/article";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
+import type { VideoMeta } from "@biliscript/core/bilibili/video-api";
 import {
   extractPageIndex,
   extractVideoId,
@@ -57,6 +58,7 @@ import {
   type AgentBridgeFramesResult,
   type AgentBridgeOffscreenFrameMessage,
   type AgentBridgeOffscreenFrameResponse,
+  type AgentBridgeRemoteTarget,
   type AgentBridgeRequestOptions,
   type AgentBridgeSubtitlesResult,
   type AgentBridgeTabSnapshot,
@@ -82,6 +84,12 @@ import {
   type AgentBridgeVideoService,
   type AgentBridgeVideoServiceDeps
 } from "./video-service.js";
+import {
+  parseRemoteVideoRequest,
+  resolveRemoteBiliVideo,
+  verifyRemoteTabResult,
+  type RemotePermissions
+} from "./remote-video.js";
 
 const TAB_SNAPSHOT_TIMEOUT_MS = 2000;
 const ERR_UNSUPPORTED_CMD = "不支持的桥接命令";
@@ -173,11 +181,14 @@ type ParsedTarget =
       readonly pageIndex: 1;
     };
 
-type BridgeQueryRangeOptions = Omit<AgentBridgeRequestOptions, "tabId" | "bvid">;
+type BridgeQueryRangeOptions = Omit<AgentBridgeRequestOptions, "tabId" | "bvid"> & {
+  readonly remote?: AgentBridgeRemoteTarget;
+};
 
 type ResolvedBiliTarget = BridgeQueryRangeOptions & {
   readonly site: "bilibili";
   readonly biliTarget: BiliResolvedTarget;
+  readonly remoteMeta?: VideoMeta;
   readonly bvid: string;
   readonly pageIndex: number;
   readonly cid?: Cid;
@@ -187,6 +198,7 @@ type ResolvedBiliTarget = BridgeQueryRangeOptions & {
 type ResolvedYoutubeTarget = BridgeQueryRangeOptions & {
   readonly site: "youtube";
   readonly ref: YoutubeVideoRef;
+  readonly duration?: number;
   readonly pageIndex: 1;
   readonly tabId?: number;
 };
@@ -253,9 +265,15 @@ function parseTargetInput(value: unknown): ParsedTarget {
 
 function tabMatchesBiliTarget(
   tabUrl: string,
-  parsed: Extract<ParsedTarget, { site: "bilibili" }>
+  parsed: ResolvedBiliTarget
 ): boolean {
   const tabTarget = parseBiliUrlTarget(tabUrl);
+  if (parsed.remoteMeta && (parsed.biliTarget.kind === "ugc" || parsed.biliTarget.kind === "ugc-av")) {
+    return extractPageIndex(tabUrl) === parsed.pageIndex && (
+      (tabTarget?.kind === "ugc" && tabTarget.bvid === parsed.bvid) ||
+      (tabTarget?.kind === "ugc-av" && tabTarget.aid === parsed.remoteMeta.aid)
+    );
+  }
   if (!tabTarget || tabTarget.kind !== parsed.biliTarget.kind) return false;
   switch (parsed.biliTarget.kind) {
     case "ugc":
@@ -602,14 +620,18 @@ export function createAgentBridgeCommandRouter(
   const videoService = deps.videoService || createAgentBridgeVideoService(deps);
   const probeBiliAccount = deps.probeBiliAccount || (() => probeBiliAccountIdentity(transport));
 
+  const requestSnapshot = async (tabId: number) => {
+    const response = await withTimeout(
+      host.sendTabMessage(tabId, { type: "agent-bridge-snapshot" }).catch(() => undefined),
+      TAB_SNAPSHOT_TIMEOUT_MS
+    );
+    return response?.ok ? response.snapshot : undefined;
+  };
+
   const readTabSnapshot = async (tab: chrome.tabs.Tab): Promise<AgentBridgeTabSnapshot> => {
     const fallback = fallbackTabSnapshot(tab);
     if (!tab.id) return fallback;
-    const response = await withTimeout(
-      host.sendTabMessage(tab.id, { type: "agent-bridge-snapshot" }).catch(() => undefined),
-      TAB_SNAPSHOT_TIMEOUT_MS
-    );
-    const snapshot = response?.ok && response.snapshot ? response.snapshot : null;
+    const snapshot = await requestSnapshot(tab.id);
     if (!snapshot) return fallback;
     const site = snapshot.site ? normalizeSiteId(snapshot.site) : fallback.site;
     const rawBvid = String(snapshot.bvid || fallback.bvid);
@@ -708,8 +730,51 @@ export function createAgentBridgeCommandRouter(
     }
   };
 
-  const resolveTarget = async (rawOptions: unknown): Promise<ResolvedTarget> => {
+  const findTargetTab = async (parsed: ResolvedTarget) => {
+    const tabs = await host.queryTabs({ url: VIDEO_TAB_URL_PATTERNS });
+    if (parsed.site === "bilibili") {
+      return tabs.find((tab) => tabMatchesBiliTarget(tab.url || "", parsed));
+    }
+    return tabs.find((tab) => {
+      const tabRef = createYoutubeVideoRef(extractYoutubeVideoId(tab.url || ""));
+      return tabRef !== null && isSameVideoRef(tabRef, parsed.ref);
+    });
+  };
+
+  const resolveRemoteTarget = async (
+    options: Record<string, unknown>,
+    permissions: RemotePermissions
+  ): Promise<ResolvedTarget> => {
+    const explicitTab = typeof options.tabId === "number" ? await host.getTab(options.tabId) : undefined;
+    const input = parseTargetInput(explicitTab ? explicitTab.url : options.bvid);
+    const parsed = input.site === "youtube" ? input : {
+      ...input,
+      ...await resolveRemoteBiliVideo(transport, input.biliTarget, input.pageIndex, permissions)
+    };
+    const tab = explicitTab ?? await findTargetTab(parsed);
+    const snapshot = tab?.id ? await requestSnapshot(tab.id) : undefined;
+    if (parsed.site === "youtube") {
+      if (!tab?.id) throw createBridgeError(ERR_YT_TAB_REQUIRED, "INVALID_URL");
+      if (snapshot?.remoteVideo !== true) throw createBridgeError(ERR_EXT_NOT_LOADED, "INVALID_URL");
+      const remote = { ...permissions, site: parsed.site, ...toLegacyVideoStoragePair(parsed.ref), pageIndex: 1 };
+      verifyRemoteTabResult(remote, snapshot);
+      return { ...parsed, tabId: tab.id, duration: snapshot.duration, remote };
+    }
+    if (!tab?.id || snapshot?.remoteVideo !== true) {
+      if (explicitTab) throw createBridgeError(ERR_EXT_NOT_LOADED, "INVALID_URL");
+      return parsed;
+    }
+    if (!explicitTab && !snapshot.cid && snapshot.subtitlesReady === false &&
+        snapshot.site === "bilibili" && (!snapshot.bvid || snapshot.bvid === parsed.bvid)) {
+      return parsed;
+    }
+    verifyRemoteTabResult(parsed.remote, snapshot);
+    return { ...parsed, tabId: tab.id };
+  };
+
+  const resolveTarget = async (rawOptions: unknown, remote?: RemotePermissions): Promise<ResolvedTarget> => {
     const options = parseBridgeRequestOptions(rawOptions);
+    if (remote) return attachRequestOptions(await resolveRemoteTarget(options, remote), options);
     let target: ResolvedTarget;
     if (options.tabId !== undefined) {
       const tabId = Number(options.tabId);
@@ -717,13 +782,9 @@ export function createAgentBridgeCommandRouter(
       target = await snapshotTarget(await host.getTab(tabId));
     } else if (String(options.bvid || "").trim()) {
       const parsed = parseTargetInput(options.bvid);
-      const tabs = await host.queryTabs({ url: VIDEO_TAB_URL_PATTERNS });
+      const match = await findTargetTab(parsed);
       switch (parsed.site) {
         case "youtube": {
-          const match = tabs.find((tab) => {
-            const tabRef = createYoutubeVideoRef(extractYoutubeVideoId(tab.url || ""));
-            return tabRef !== null && isSameVideoRef(tabRef, parsed.ref);
-          });
           if (!match?.id) {
             throw createBridgeError(ERR_YT_TAB_REQUIRED, "INVALID_URL");
           }
@@ -732,7 +793,6 @@ export function createAgentBridgeCommandRouter(
           break;
         }
         case "bilibili": {
-          const match = tabs.find((tab) => tabMatchesBiliTarget(tab.url || "", parsed));
           if (match?.id) {
             const tabTarget = await snapshotTarget(match);
             target = tabTarget.site === "bilibili" ? { ...parsed, ...tabTarget } : { ...parsed, tabId: match.id };
@@ -772,21 +832,23 @@ export function createAgentBridgeCommandRouter(
   };
 
   const requestTabResult = async <M extends AgentBridgeTabResultMessage>(
-    tabId: number,
+    target: ResolvedTarget,
     message: M,
     fallbackError: string
   ): Promise<Extract<ResponseOf<M>, { ok: true }>["result"] | null> => {
+    if (!target.tabId) return null;
     let response: ResponseOf<M> | undefined;
     try {
-      response = await host.sendTabMessage(tabId, message);
+      response = await host.sendTabMessage(target.tabId, target.remote ? { ...message, remote: target.remote } : message);
     } catch {
       return null;
     }
-    return unwrapTabResult<Extract<ResponseOf<M>, { ok: true }>["result"]>(response, fallbackError);
+    const result = unwrapTabResult<Extract<ResponseOf<M>, { ok: true }>["result"]>(response, fallbackError);
+    if (target.remote && result) verifyRemoteTabResult(target.remote, result);
+    return result;
   };
 
-  const captureFrames = async (options: unknown): Promise<AgentBridgeFramesResult> => {
-    const target = await resolveTarget(options);
+  const captureFrames = async (target: ResolvedTarget): Promise<AgentBridgeFramesResult> => {
     const explicitDetail = target.detail !== undefined ? parseVideoFrameDetail(target.detail) : undefined;
     const detailField = explicitDetail !== undefined ? { detail: explicitDetail } : {};
     const sheetMode =
@@ -843,7 +905,7 @@ export function createAgentBridgeCommandRouter(
         }
       }
       const result = await requestTabResult(
-        target.tabId,
+        target,
         { type: "agent-bridge-frame", bvid: framePair.bvid, cid: framePair.cid, ...detailField },
         ERR_FRAME_CAPTURE
       );
@@ -857,8 +919,8 @@ export function createAgentBridgeCommandRouter(
           throw new Error("未在浏览器标签页中找到该 YouTube 视频，请先打开视频页后重试");
         }
         const pair = toLegacyVideoStoragePair(target.ref);
-        let durationSec: number | undefined;
-        if (!historical && sheetMode) {
+        let durationSec = target.duration;
+        if (!historical && sheetMode && !target.remote) {
           try {
             const snapResp = await host.sendTabMessage(target.tabId, { type: "agent-bridge-snapshot" });
             if (snapResp?.ok && typeof snapResp.snapshot?.duration === "number" && snapResp.snapshot.duration > 0) {
@@ -868,7 +930,7 @@ export function createAgentBridgeCommandRouter(
           }
         }
         const result = await requestTabResult(
-          target.tabId,
+          target,
           {
             type: "agent-bridge-frame",
             bvid: pair.bvid,
@@ -929,19 +991,21 @@ export function createAgentBridgeCommandRouter(
           ...modeField
         };
         let contextTabId = target.tabId;
-        if (!contextTabId) {
+        if (!contextTabId && !target.remote) {
           const tabs = await host.queryTabs({ url: VIDEO_TAB_URL_PATTERNS });
           contextTabId = tabs.find((tab) => tab.id && detectSiteFromUrl(tab.url || "") === "bilibili")?.id;
         }
         if (contextTabId && !(sheetMode === "peaks" && !historical)) {
           const result = await requestTabResult(
-            contextTabId,
+            { ...target, tabId: contextTabId },
             { type: "agent-bridge-frame", ...input },
             ERR_FRAME_CAPTURE
           );
           if (result) return finalizeFrameResult(result);
         }
-        return finalizeFrameResult(await host.captureOffscreenFrames(input));
+        const result = await host.captureOffscreenFrames(input);
+        if (target.remote) verifyRemoteTabResult(target.remote, result);
+        return finalizeFrameResult(result);
       }
       default: {
         const _exhaustive: never = target;
@@ -1001,7 +1065,7 @@ export function createAgentBridgeCommandRouter(
     }
     switch (command) {
       case "comments": {
-        const result = await requestTabResult(tabId, { type: "agent-bridge-comments" }, ERR_COMMENTS_FETCH);
+        const result = await requestTabResult(target, { type: "agent-bridge-comments" }, ERR_COMMENTS_FETCH);
         if (!result) throw new Error(ERR_EXT_NOT_LOADED);
         const comments = result.comments ?? [];
         const commentsStatus = normalizeHotCommentsStatus(
@@ -1032,14 +1096,14 @@ export function createAgentBridgeCommandRouter(
         const content =
           command === "transcribe"
             ? await requestTabResult(
-                tabId,
+                target,
                 {
                   type: "agent-bridge-transcribe",
                   ...(target.force ? { force: true } : {})
                 },
                 "页内语音转写失败"
               )
-            : await requestTabResult(tabId, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH);
+            : await requestTabResult(target, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH);
         if (!content) throw new Error(ERR_EXT_NOT_LOADED);
         const subtitleSource =
           command === "transcribe"
@@ -1052,8 +1116,8 @@ export function createAgentBridgeCommandRouter(
       case "fetch": {
         validateSubtitleRange(target.from, target.to);
         const [content, commentsOutcome] = await Promise.all([
-          requestTabResult(tabId, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH),
-          requestTabResult(tabId, { type: "agent-bridge-comments" }, ERR_COMMENTS_FETCH).then(
+          requestTabResult(target, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH),
+          requestTabResult(target, { type: "agent-bridge-comments" }, ERR_COMMENTS_FETCH).then(
             (res): CommentsOutcome => {
               if (!res) {
                 return {
@@ -1074,11 +1138,10 @@ export function createAgentBridgeCommandRouter(
                 commentsError: res.commentsError
               };
             },
-            (error): CommentsOutcome => ({
-              comments: [],
-              commentsStatus: "fetch_failed",
-              commentsError: getErrorMessage(error)
-            })
+            (error): CommentsOutcome => {
+              if (target.remote && extractBridgeErrorMeta(error)?.error_code === "INVALID_URL") throw error;
+              return { comments: [], commentsStatus: "fetch_failed", commentsError: getErrorMessage(error) };
+            }
           )
         ]);
         if (!content) throw new Error(ERR_EXT_NOT_LOADED);
@@ -1102,9 +1165,21 @@ export function createAgentBridgeCommandRouter(
     }
   };
 
+  const requestBiliSubtitles = async (target: ResolvedBiliTarget) => {
+    try {
+      return await requestTabResult(target, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH);
+    } catch (error) {
+      if (target.remote && !target.remote.allowTranscribe && extractBridgeErrorMeta(error)?.error_code === "NO_SUBTITLE") {
+        return null;
+      }
+      throw error;
+    }
+  };
+
   const execute = async (command: unknown, options?: unknown): Promise<unknown> => {
-    const parsedCommand = parseBridgeCommand(command);
-    if (parsedCommand === "fetch") {
+    const requestInfo = command === "remote-video" ? parseRemoteVideoRequest(parseBridgeRequestOptions(options)) : undefined;
+    const parsedCommand = requestInfo?.command ?? parseBridgeCommand(command);
+    if (parsedCommand === "fetch" && !requestInfo) {
       const request = parseBridgeRequestOptions(options);
       const target = typeof request.bvid === "string" && parseBiliArticleTarget(request.bvid);
       if (target) {
@@ -1145,12 +1220,12 @@ export function createAgentBridgeCommandRouter(
           { host, transport }
         );
       case "frame":
-        return captureFrames(options);
+        return captureFrames(await resolveTarget(options, requestInfo?.remote));
       case "fetch":
       case "subtitles":
       case "transcribe":
       case "comments": {
-        const target = await resolveTarget(options);
+        const target = await resolveTarget(options, requestInfo?.remote);
         switch (target.site) {
           case "youtube":
             return executeYoutube(parsedCommand, target);
@@ -1159,17 +1234,11 @@ export function createAgentBridgeCommandRouter(
               case "comments":
                 return videoService.getComments(target);
               case "fetch": {
-                const tabId = target.tabId;
-                return videoService.getVideoBundle(
-                  target,
-                  tabId
-                    ? () => requestTabResult(tabId, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH)
-                    : undefined
-                );
+                return videoService.getVideoBundle(target, target.tabId ? () => requestBiliSubtitles(target) : undefined);
               }
               case "subtitles": {
                 if (target.tabId) {
-                  const content = await requestTabResult(target.tabId, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH);
+                  const content = await requestBiliSubtitles(target);
                   if (content) return videoService.completeContentSubtitles(target, content);
                 }
                 return videoService.getSubtitles(target);
