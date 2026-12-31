@@ -242,11 +242,87 @@ describe("Agent Bridge 视频服务", () => {
     });
   });
 
-  it("无字幕时后台 ASR 写入同一缓存并合并并发请求", async () => {
-    const transcribe = vi.fn(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      return [{ from: 0, to: 4, content: "转写结果" }];
+  describe("桥接转写执行边界", () => {
+    const first = { from: 0, to: 4, content: "第一段" };
+    const second = { from: 30, to: 34, content: "第二段" };
+    const allowed = { allowPrivate: false, allowTranscribe: true };
+    const transport = async (url: string) => url.includes("view") ? metaPayload() : playerPayload(false);
+    const runtime = { enabled: true, provider, language: "zh" };
+    const getAsrRuntime = async () => runtime;
+
+    it("扩展重连后复用同一强制转写，各自按时间裁剪，完成后仍可主动重转", async () => {
+      const transcribe = vi.fn(async () => [first, second]);
+      const deps = { transport, getAsrRuntime, transcribe };
+      const previous = createAgentBridgeVideoService(deps);
+      const current = createAgentBridgeVideoService(deps);
+      const [left, right] = await Promise.all([
+        previous.transcribeVideo({ bvid, force: true, to: 10 }),
+        current.transcribeVideo({ bvid, force: true, from: 25, remote: allowed })
+      ]);
+      expect(left.subtitle.items).toEqual([first]);
+      expect(right.subtitle.items).toEqual([second]);
+      expect(transcribe).toHaveBeenCalledTimes(1);
+      await current.transcribeVideo({ bvid, force: true });
+      expect(transcribe).toHaveBeenCalledTimes(2);
     });
+
+    it("同一服务商 ID 切换端点后不能串用在途结果", async () => {
+      const transcribe = vi.fn().mockResolvedValueOnce([first]).mockResolvedValueOnce([second]);
+      const service = createAgentBridgeVideoService({
+        transport,
+        getAsrRuntime: vi.fn().mockResolvedValueOnce(runtime).mockResolvedValueOnce({
+          ...runtime, provider: { ...provider, baseUrl: "https://second.example.org" }
+        }),
+        transcribe
+      });
+      const [left, right] = await Promise.all([
+        service.transcribeVideo({ bvid, force: true }),
+        service.transcribeVideo({ bvid, force: true })
+      ]);
+      expect(left.subtitle.items).toEqual([first]);
+      expect(right.subtitle.items).toEqual([second]);
+      expect(transcribe).toHaveBeenCalledTimes(2);
+    });
+
+    it("自动转写进行中手动请求只加入一次，远程只读请求仍拒绝加入", async () => {
+      let finish!: () => void;
+      const release = new Promise<void>(resolve => { finish = resolve; });
+      const transcribe = vi.fn(async () => {
+        await release;
+        return [first, second];
+      });
+      const runtimeRequest = vi.fn(getAsrRuntime);
+      const deps = { transport, getAsrRuntime: runtimeRequest, transcribe };
+      const previous = createAgentBridgeVideoService(deps);
+      const current = createAgentBridgeVideoService(deps);
+      const automatic = previous.getSubtitles({ bvid, to: 10 });
+      await vi.waitFor(() => expect(transcribe).toHaveBeenCalledTimes(1));
+      await expect(current.getSubtitles({ bvid, remote: { ...allowed, allowTranscribe: false } }))
+        .rejects.toMatchObject({ reason: "remote-transcribe-disabled" });
+      const forced = current.transcribeVideo({ bvid, force: true, remote: allowed, from: 25 });
+      await vi.waitFor(() => expect(runtimeRequest).toHaveBeenCalledTimes(3));
+      finish();
+      await expect(automatic).resolves.toMatchObject({ subtitle: { items: [first] } });
+      await expect(forced).resolves.toMatchObject({ subtitle: { items: [second] } });
+      expect(transcribe).toHaveBeenCalledTimes(1);
+    });
+
+    it("不同分 P 保持独立，失败任务释放后可手动重试", async () => {
+      const transcribe = vi.fn().mockRejectedValueOnce(new Error("转写中断")).mockResolvedValueOnce([second]).mockResolvedValueOnce([first]);
+      const service = createAgentBridgeVideoService({ transport, getAsrRuntime, transcribe });
+      const [left, right] = await Promise.allSettled([
+        service.transcribeVideo({ bvid, pageIndex: 1, force: true }),
+        service.transcribeVideo({ bvid, pageIndex: 2, force: true })
+      ]);
+      expect(left).toMatchObject({ status: "rejected", reason: { message: expect.stringContaining("转写中断") } });
+      expect(right).toMatchObject({ status: "fulfilled", value: { subtitle: { items: [second] } } });
+      await expect(service.transcribeVideo({ bvid, force: true })).resolves.toMatchObject({ subtitle: { items: [first] } });
+      expect(transcribe).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it("无字幕时后台 ASR 写入同一缓存并合并并发请求", async () => {
+    const transcribe = vi.fn(async () => [{ from: 0, to: 4, content: "转写结果" }]);
     const service = createAgentBridgeVideoService({
       transport: vi.fn(async (url: string) => url.includes("view") ? metaPayload() : playerPayload(false)),
       getAsrRuntime: async () => ({ enabled: true, provider, language: "zh" }),

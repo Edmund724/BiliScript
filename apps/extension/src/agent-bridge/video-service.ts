@@ -417,11 +417,12 @@ export function filterSubtitleRange(
 
 export type AgentBridgeVideoService = ReturnType<typeof createAgentBridgeVideoService>;
 
+const activeAsr = new Map<string, Promise<AgentBridgeSubtitleItem[]>>();
+
 export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps = {}) {
   const transport = deps.transport || bgFetchJson;
   const getAsrRuntime = deps.getAsrRuntime || defaultAsrRuntime;
   const transcribe = deps.transcribe || defaultTranscribe;
-  const activeAsr = new Map<string, Promise<AgentBridgeSubtitleItem[]>>();
 
   async function loadTargetMeta(
     query: AgentBridgeSubtitleQuery,
@@ -563,7 +564,11 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     }
     if (cacheOnly) throw remoteTranscribeDisabledError();
 
-    let task = activeAsr.get(cacheKey);
+    const taskKey = JSON.stringify([
+      site, bvid, cid, resolved.contentKind, resolved.epId, resolved.isPreview,
+      provider.id, provider.type, provider.presetId, provider.baseUrl, model, runtime.language, supportsTimestamps
+    ]);
+    let task = activeAsr.get(taskKey);
     if (!task) {
       const videoMeta = normalizeAsrVideoMetadata({
         title: resolved.video.title,
@@ -593,9 +598,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           isPreview: resolved.isPreview
         });
         return normalizeItems(items);
-      })();
-      activeAsr.set(cacheKey, task);
-      task.catch(() => {}).finally(() => activeAsr.delete(cacheKey));
+      })().finally(() => activeAsr.delete(taskKey));
+      activeAsr.set(taskKey, task);
     }
 
     try {
