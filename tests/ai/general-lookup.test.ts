@@ -86,6 +86,24 @@ describe("通用对话按需读取", () => {
     expect(recall.pointers.map(p => p.msgId).sort()).toEqual(["m1", "m2"]);
   });
 
+  it("长问题尾部的稀有词优先于开头的常见词进入预检", async () => {
+    const common = Array.from({ length: 48 }, (_, i) => "topic" + i).join(" ");
+    const rows = [row(1, "tokio mutex"), ...Array.from({ length: 30 }, (_, i) => row(i + 2, common))];
+    const { source } = history(rows);
+    await applyGeneralIndexChanges(source, rows);
+    const result = await precheckIndexedGeneralHistory(source, { ...prompt, userText: common + " tokio mutex" });
+    expect(result.pointers.map(p => p.msgId)).toEqual(["m1"]);
+  });
+
+  it("待删除项超过候选上限时仍能搜到旧段唯一有效命中", async () => {
+    const kept = row(1, "sqlite");
+    const removed = Array.from({ length: 30 }, (_, i) => row(i + 2, "sqlite"));
+    const { source, dirty, execute } = history([kept]);
+    await applyGeneralIndexChanges(source, [kept, ...removed]);
+    dirty.push(...removed.map(({ id, seq, segmentPosition }) => ({ id, seq, segmentPosition })));
+    expect(await execute({ query: "sqlite" })).toContain("[m1 |");
+  });
+
   it("预检仅回读已归档的命中，工具按消息取相邻原文", async () => {
     const rows = [row(1, query, "now"), row(2, query, "now"), row(3, "无关记录")];
     const { source, reads, execute } = history(rows);
