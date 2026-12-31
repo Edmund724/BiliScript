@@ -18,6 +18,8 @@ import type { ContentScriptMessage } from "../shared/messaging-protocol.js";
 import type { AgentBridgeRemoteTarget, AgentBridgeTabSnapshot } from "./protocol.js";
 import { createBridgeError } from "./error-meta.js";
 
+export { createBridgeError, serializeBridgeErrorFields } from "./error-meta.js";
+
 const YOUTUBE_TITLE_SELECTORS = [
   "ytd-watch-metadata h1 yt-formatted-string",
   "ytd-watch-metadata h1",

@@ -627,7 +627,6 @@ const DUAL_INSTANCE_ALLOWLIST = [
   { source: "shared/disposable-context.ts", mutable: false },
   { source: "subtitle/subtitle-in-hand.ts", mutable: false },
   { source: "subtitle/kick-subtitle-fetch.ts", mutable: false },
-  { source: "agent-bridge/error-meta.ts", mutable: false },
 ];
 
 function assertDualInstanceAllowlist() {
