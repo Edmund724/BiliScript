@@ -35,12 +35,16 @@ async function fixture() {
     });
     const identity = { ...binding, uname: title, browser: "Firefox", extra: "private" };
     const requests: Record<string, unknown>[] = [];
+    const probes: unknown[] = [];
     const tabs = [{ tabId: 7, title }];
     const reply = (id: unknown) => peer.sendJSON({ type: "response", id, ok: true, result: { video: { title } } });
     peer.onMessage = message => {
       if (message.type !== "request") return;
       const { command, id } = message;
-      if (command === "remote-identity") return peer.sendJSON({ type: "response", id, ok: true, result: identity });
+      if (command === "remote-identity") {
+        probes.push(message.options);
+        return peer.sendJSON({ type: "response", id, ok: true, result: identity });
+      }
       requests.push(message);
       if (disconnect) return peer.close();
       const inner = message.options as { command?: string; options?: { trackProgress?: boolean } } | undefined;
@@ -50,7 +54,7 @@ async function fixture() {
       }
       reply(id);
     };
-    return { identity, requests, peer, reply };
+    return { identity, requests, peer, reply, probes };
   }
   const bound = (command: string, options = {}, binding = primary) =>
     daemon.executeLocal("remote-bound", { binding, command, options });
@@ -82,6 +86,44 @@ describe("Daemon 远程实例与账号绑定", () => {
     await expect(bound("remote-video", video)).rejects.toMatchObject(denied);
     expect(other.requests).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("实例探测失败时不能把请求交给同 ID 副本", async () => {
+    const { connect, bound } = await fixture();
+    const original = await connect(primary);
+    const copy = await connect(primary);
+    original.peer.onMessage = ({ id }) => original.peer.sendJSON({ type: "response", id, ok: false, error: "身份探测超时" });
+    await expect(bound("remote-video", video)).rejects.toMatchObject(denied);
+    expect(copy.requests).toEqual([]);
+  });
+
+  it("全体实例响应之后才重读绑定账号，任务不能沿用先返回的旧 UID", async () => {
+    const { connect, bound } = await fixture();
+    const own = await connect(primary);
+    const { taskId } = await bound("remote-video", { ...video, ...grant, command: "transcribe", background: true });
+    const other = await connect(secondary);
+    const count = own.probes.length;
+    other.peer.onMessage = ({ id }) => {
+      void vi.waitFor(() => expect(own.probes.length).toBeGreaterThan(count)).then(() => {
+        own.identity.mid = 43;
+        other.peer.sendJSON({ type: "response", id, ok: true, result: secondary });
+      });
+    };
+    await expect(bound("task-status", { taskId, ...grant })).rejects.toMatchObject(denied);
+    expect(own.requests).toHaveLength(1);
+  });
+
+  it("等待到期前切换账号不返回原进度，也不允许自动重提", async () => {
+    const { connect, bound } = await fixture();
+    const own = await connect(primary);
+    const receive = own.peer.onMessage;
+    own.peer.onMessage = message => {
+      receive?.(message);
+      if (message.command === "bound-request") own.identity.mid = 43;
+    };
+    await expect(bound("remote-video", { ...video, ...grant, command: "transcribe", wait_seconds: 0.1 }))
+      .rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+    expect(own.requests).toHaveLength(1);
   });
 
   it("拒绝 ID 冲突，即使只有一个实例匹配绑定账号", async () => {
@@ -178,6 +220,7 @@ describe("Daemon 远程实例与账号绑定", () => {
     const { taskId } = await bound("remote-video", { bvid: "dQw4w9WgXcQ", ...grant, command: "transcribe", background: true });
     own.identity.mid = null;
     await expect(bound("task-status", { taskId, ...grant })).resolves.toMatchObject({ status: "running" });
+    expect(own.probes).toEqual([{ profileOnly: true }, { profileOnly: true }]);
     await expect(bound("task-status", { taskId, ...grant }, { ...primary, mid: 43 })).rejects.toMatchObject(missing);
     own.reply(own.requests[0]?.id);
   });

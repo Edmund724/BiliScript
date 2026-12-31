@@ -97,6 +97,14 @@ describe("远程视频目标", () => {
       await chrome.storage.local.remove(Object.keys(await chrome.storage.local.get(null)));
     }
 
+    it("只查询实例标识时不访问 B 站或返回账号", async () => {
+      const transport = vi.fn().mockResolvedValue(account);
+      const router = createAgentBridgeCommandRouter({ transport });
+      const result = await router.execute("remote-identity", { profileOnly: true });
+      expect(result).toEqual({ instanceId: expect.stringMatching(/^[a-f0-9]{32}$/) });
+      expect(transport).not.toHaveBeenCalled();
+    });
+
     it("并发探测、重连复用本地 ID，同账号不同 Profile 独立生成", async () => {
       const probe = () => createAgentBridgeCommandRouter({ transport: async () => account }).execute("remote-identity");
       const [first, concurrent] = await Promise.all([probe(), probe()]);

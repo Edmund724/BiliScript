@@ -177,6 +177,16 @@ describe("远程 Profile 与账号绑定", () => {
     expect((await restricted.refresh(pair.refresh_token)).status).toBe(400);
   });
 
+  it("指定端口被占用时不更改运行中服务的静态凭据", async () => {
+    const app = await start(staticFlags);
+    const child = spawnSync(process.execPath, [script, "mcp-http", "--port", new URL(app.url).port,
+      "--allow-static-bearer", "--bind-instance", otherProfile.instanceId, "--bind-mid", "0"], {
+      env: process.env, encoding: "utf8", windowsHide: true
+    });
+    expect(child.status).toBe(1);
+    expect((await rpc(app.url, app.data.static_bearer, "ping")).status).toBe(200);
+  });
+
   it("静态凭据强制固定目标，改绑不会让旧凭据读取另一个账号", async () => {
     expect(parseCliArgs(["mcp-http", "--allow-static-bearer"])).toHaveProperty("error");
     expect(parseCliArgs(["mcp-http", "--bind-mid", "1e2"])).toHaveProperty("error");

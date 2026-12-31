@@ -5404,12 +5404,14 @@ function isExplicitYouTubeVideo(command, options) {
   return command === "remote-video" && options?.tabId === void 0 && typeof options?.bvid === "string" && classifyBridgeTarget(options.bvid) === "youtube-video";
 }
 function checkBoundAccount(binding, identity) {
-  if (identity.mid === null) throw bindingError("\u65E0\u6CD5\u786E\u8BA4\u7ED1\u5B9A\u6D4F\u89C8\u5668\u7684 B \u7AD9\u767B\u5F55\u72B6\u6001\u3002");
+  if (!isRemoteBinding(identity) || identity.instanceId !== binding.instanceId) {
+    throw bindingError("\u65E0\u6CD5\u786E\u8BA4\u7ED1\u5B9A\u6D4F\u89C8\u5668\u7684 B \u7AD9\u767B\u5F55\u72B6\u6001\u3002");
+  }
   if (identity.mid !== binding.mid) throw bindingError("\u7ED1\u5B9A\u6D4F\u89C8\u5668\u7684 B \u7AD9\u8D26\u53F7\u6216\u767B\u5F55\u72B6\u6001\u5DF2\u6539\u53D8\u3002");
 }
-async function probeRemoteInstances(sessions, sendRequest) {
+async function probeRemoteInstances(sessions, sendRequest, profileOnly) {
   const probes = await Promise.allSettled(Array.from(sessions, async (session) => {
-    const identity = await sendRequest(session, "remote-identity");
+    const identity = await sendRequest(session, "remote-identity", { profileOnly });
     const { instanceId, uname, browser } = identity;
     if (!isInstanceId(instanceId)) return null;
     return {
@@ -5424,13 +5426,20 @@ async function probeRemoteInstances(sessions, sendRequest) {
   }));
   return probes.filter((probe) => probe.status === "fulfilled" && probe.value && sessions.has(probe.value.session)).map((probe) => probe.value);
 }
-async function resolveRemoteInstance(sessions, sendRequest, binding) {
+async function resolveRemoteInstance(sessions, sendRequest, binding, youtube) {
   if (!isRemoteBinding(binding)) throw bindingError("\u8FDC\u7A0B\u8BF7\u6C42\u7F3A\u5C11\u6709\u6548\u7684\u6D4F\u89C8\u5668\u5B9E\u4F8B\u6216 B \u7AD9\u8D26\u53F7\u7ED1\u5B9A\u3002");
-  const probes = await probeRemoteInstances(sessions, sendRequest);
+  const probes = await probeRemoteInstances(sessions, sendRequest, true);
+  const complete = () => probes.length === sessions.size && probes.every((p) => sessions.has(p.session));
+  if (!complete()) throw bindingError("\u90E8\u5206\u6269\u5C55\u65E0\u6CD5\u786E\u8BA4\u5B9E\u4F8B\u6807\u8BC6\uFF0C\u8BF7\u66F4\u65B0\u5E76\u91CD\u65B0\u8FDE\u63A5\u5168\u90E8\u6269\u5C55\u3002");
   const matches = probes.filter(({ identity }) => identity.instanceId === binding.instanceId);
   if (!matches.length) throw bindingError("\u7ED1\u5B9A\u6D4F\u89C8\u5668\u672A\u8FDE\u63A5\uFF0C\u6216\u6269\u5C55\u4E0D\u652F\u6301\u8FDC\u7A0B\u7ED1\u5B9A\u3002");
   if (matches.length > 1) throw bindingError("\u591A\u4E2A\u5728\u7EBF\u6D4F\u89C8\u5668\u4F7F\u7528\u540C\u4E00\u4E2A\u5B9E\u4F8B ID\uFF0C\u8BF7\u5173\u95ED\u91CD\u590D\u5B9E\u4F8B\u3002");
-  return matches[0];
+  const { session } = matches[0];
+  if (!youtube) {
+    checkBoundAccount(binding, await sendRequest(session, "remote-identity"));
+    if (!complete()) throw bindingError("\u63A2\u6D4B\u671F\u95F4\u6D4F\u89C8\u5668\u8FDE\u63A5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9\u7ED1\u5B9A\u3002");
+  }
+  return session;
 }
 
 function createOfflineError() {
@@ -5646,7 +5655,7 @@ function createExtensionRouter({ sendRequest }) {
     }
     return { tabs, bySession };
   };
-  const resolveBoundSession = (binding) => resolveRemoteInstance(sessions, sendRequest, binding);
+  const resolveBoundSession = (binding, youtube) => resolveRemoteInstance(sessions, sendRequest, binding, youtube);
   const executeBound = async (session, binding, command, options) => {
     const listTabs = async () => {
       const result = await sendRequest(session, "bound-request", { binding, command: "tabs", options: {} });
@@ -5685,8 +5694,8 @@ function createExtensionRouter({ sendRequest }) {
   };
   const executeCommand = async (command, options) => {
     if (command === "remote-instances") {
-      const probes = await probeRemoteInstances(sessions, sendRequest);
-      return { instances: probes.map(({ identity }) => identity) };
+      const probes = await probeRemoteInstances(sessions, sendRequest, false);
+      return { instances: probes.map(({ identity }) => identity), ...probes.length !== sessions.size && { incomplete: true } };
     }
     if (command === "tabs") {
       const { tabs } = await aggregateTabsWithSessions();
@@ -5939,13 +5948,13 @@ function createTranscriptionTasks(dispatchLocal) {
       forget(finished.keys().next().value);
     }
   }
-  function status(options, binding, identity) {
+  async function status(options, binding, verify) {
     const { taskId, taskOwner, remote } = options ?? {};
     const task = running.get(taskId) ?? finished.get(taskId);
     if (!isTranscriptionTaskId(taskId) || !task || task.expires <= Date.now() || !validOwner(options) || task.owner !== taskOwner || task.private && !remote?.allowPrivate || task.binding?.instanceId !== binding?.instanceId || task.binding?.mid !== binding?.mid) {
       return buildBridgeErrorEnvelope("\u8F6C\u5199\u4EFB\u52A1\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u8BFB\u53D6", { defaultCode: BRIDGE_ERROR_CODES.TASK_NOT_FOUND });
     }
-    if (binding && !task.youtube) checkBoundAccount(binding, identity);
+    if (binding) await verify(task.youtube);
     return { ok: true, result: task.snapshot };
   }
   function start(options, respond, { binding, youtube, dispatch = dispatchLocal } = {}) {
@@ -6748,21 +6757,29 @@ async function createDaemon({
       respond(buildBridgeErrorEnvelope("\u8FDC\u7A0B\u7ED1\u5B9A\u8BF7\u6C42\u7F3A\u5C11\u6709\u6548\u7684\u547D\u4EE4\u6216\u6743\u9650\u3002", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));
       return;
     }
-    const { session, identity } = await router.resolveBoundSession(binding);
-    if (!isAlive()) return;
+    const verify = (youtube2) => router.resolveBoundSession(binding, youtube2);
     if (command === "task-status") {
-      respond(tasks.status(options, binding, identity));
+      respond(await tasks.status(options, binding, verify));
       return;
     }
     const youtube = isExplicitYouTubeVideo(command, options);
-    if (!youtube) checkBoundAccount(binding, identity);
+    const session = await verify(youtube);
+    if (!isAlive()) return;
     onDispatched?.();
     const execute = (target) => router.executeBound(session, binding, command, target);
     if (usesTranscriptionTask(command, options)) {
-      tasks.start(options, respond, {
+      const reply = (payload) => {
+        if (!options.wait_seconds || payload.result?.status !== "running") return respond(payload);
+        void trackDispatch(respond, async () => {
+          const current = await verify(youtube).catch(() => null);
+          if (current !== session) throw unknownTranscriptionError();
+          respond(payload);
+        });
+      };
+      tasks.start(options, reply, {
         binding,
         youtube,
-        dispatch: (target, reply) => trackDispatch(reply, async () => reply({ ok: true, result: await execute(target) }))
+        dispatch: (target, reply2) => trackDispatch(reply2, async () => reply2({ ok: true, result: await execute(target) }))
       });
       return;
     }
@@ -6821,7 +6838,7 @@ async function createDaemon({
       command = options.command;
     }
     if (command === "task-status") {
-      respond(tasks.status(options));
+      void trackDispatch(respond, async () => respond(await tasks.status(options)));
       return null;
     }
     if (usesTranscriptionTask(command, options)) {

@@ -46,7 +46,7 @@ import {
 } from "./host-router.mjs";
 import { createExtensionRouter } from "./instance-router.mjs";
 import { mayStartTranscription, resolveBridgeAction, unknownTranscriptionError, usesTranscriptionTask } from "./asr-dispatch.mjs";
-import { checkBoundAccount, isExplicitYouTubeVideo } from "./remote-binding.mjs";
+import { isExplicitYouTubeVideo } from "./remote-binding.mjs";
 import { createTranscriptionTasks, onTaskProgress } from "./transcription-tasks.mjs";
 import { classifyBridgeTarget } from "./target-input.mjs";
 import { isLoopback, selectRole, WebSocketPeer } from "./ws.mjs";
@@ -608,18 +608,26 @@ export async function createDaemon({
       respond(buildBridgeErrorEnvelope("远程绑定请求缺少有效的命令或权限。", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));
       return;
     }
-    const { session, identity } = await router.resolveBoundSession(binding);
-    if (!isAlive()) return;
+    const verify = youtube => router.resolveBoundSession(binding, youtube);
     if (command === "task-status") {
-      respond(tasks.status(options, binding, identity));
+      respond(await tasks.status(options, binding, verify));
       return;
     }
     const youtube = isExplicitYouTubeVideo(command, options);
-    if (!youtube) checkBoundAccount(binding, identity);
+    const session = await verify(youtube);
+    if (!isAlive()) return;
     onDispatched?.();
     const execute = target => router.executeBound(session, binding, command, target);
     if (usesTranscriptionTask(command, options)) {
-      tasks.start(options, respond, {
+      const reply = payload => {
+        if (!options.wait_seconds || payload.result?.status !== "running") return respond(payload);
+        void trackDispatch(respond, async () => {
+          const current = await verify(youtube).catch(() => null);
+          if (current !== session) throw unknownTranscriptionError();
+          respond(payload);
+        });
+      };
+      tasks.start(options, reply, {
         binding, youtube,
         dispatch: (target, reply) => trackDispatch(reply, async () => reply({ ok: true, result: await execute(target) }))
       });
@@ -681,7 +689,7 @@ export async function createDaemon({
       command = options.command;
     }
     if (command === "task-status") {
-      respond(tasks.status(options));
+      void trackDispatch(respond, async () => respond(await tasks.status(options)));
       return null;
     }
     if (usesTranscriptionTask(command, options)) {

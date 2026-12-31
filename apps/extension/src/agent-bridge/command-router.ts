@@ -1280,7 +1280,7 @@ export function createAgentBridgeCommandRouter(
   };
 
   const execute = async (command: unknown, options?: unknown, report?: (progress: AgentBridgeAsrProgress) => void) => {
-    if (command === "remote-identity") return readRemoteIdentity(transport);
+    if (command === "remote-identity") return readRemoteIdentity(transport, parseBridgeRequestOptions(options).profileOnly === true);
     if (command !== "bound-request") return executeDirect(command, options, report);
 
     const { binding, command: inner, options: raw } = parseBridgeRequestOptions(options);

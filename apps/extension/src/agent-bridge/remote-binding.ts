@@ -49,7 +49,8 @@ async function readAccount(transport: JsonTransport) {
   }
 }
 
-export async function readRemoteIdentity(transport: JsonTransport) {
+export async function readRemoteIdentity(transport: JsonTransport, profileOnly: boolean) {
+  if (profileOnly) return { instanceId: await getInstanceId() };
   const [instanceId, account] = await Promise.all([getInstanceId(), readAccount(transport)]);
   return { instanceId, ...account, browser: detectBrowserLabel() };
 }

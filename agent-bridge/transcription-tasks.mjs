@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { isTranscriptionTaskId, MAX_TRANSCRIPTION_WAIT_SECONDS } from "./asr-dispatch.mjs";
 import { BRIDGE_ERROR_CODES, buildBridgeErrorEnvelope, defaultRepairHintForCode } from "./error-envelope.mjs";
-import { checkBoundAccount } from "./remote-binding.mjs";
 
 const RETENTION_MS = 15 * 60_000;
 const MAX_RUNNING = 16;
@@ -70,7 +69,7 @@ export function createTranscriptionTasks(dispatchLocal) {
     }
   }
 
-  function status(options, binding, identity) {
+  async function status(options, binding, verify) {
     const { taskId, taskOwner, remote } = options ?? {};
     const task = running.get(taskId) ?? finished.get(taskId);
     if (!isTranscriptionTaskId(taskId) || !task || task.expires <= Date.now() ||
@@ -78,7 +77,7 @@ export function createTranscriptionTasks(dispatchLocal) {
         task.binding?.instanceId !== binding?.instanceId || task.binding?.mid !== binding?.mid) {
       return buildBridgeErrorEnvelope("转写任务不存在或不可读取", { defaultCode: BRIDGE_ERROR_CODES.TASK_NOT_FOUND });
     }
-    if (binding && !task.youtube) checkBoundAccount(binding, identity);
+    if (binding) await verify(task.youtube);
     return { ok: true, result: task.snapshot };
   }
 

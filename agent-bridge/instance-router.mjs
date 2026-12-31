@@ -248,7 +248,7 @@ export function createExtensionRouter({ sendRequest }) {
     return { tabs, bySession };
   };
 
-  const resolveBoundSession = binding => resolveRemoteInstance(sessions, sendRequest, binding);
+  const resolveBoundSession = (binding, youtube) => resolveRemoteInstance(sessions, sendRequest, binding, youtube);
 
   const executeBound = async (session, binding, command, options) => {
     const listTabs = async () => {
@@ -295,8 +295,8 @@ export function createExtensionRouter({ sendRequest }) {
 
   const executeCommand = async (command, options) => {
     if (command === "remote-instances") {
-      const probes = await probeRemoteInstances(sessions, sendRequest);
-      return { instances: probes.map(({ identity }) => identity) };
+      const probes = await probeRemoteInstances(sessions, sendRequest, false);
+      return { instances: probes.map(({ identity }) => identity), ...(probes.length !== sessions.size && { incomplete: true }) };
     }
     if (command === "tabs") {
       const { tabs } = await aggregateTabsWithSessions();

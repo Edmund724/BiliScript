@@ -54,7 +54,7 @@ async function body(req, expected) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, executeDaemon, ...policy }) {
+export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, executeDaemon, initializeConfig, ...policy }) {
   const daemonPort = configuredPort();
   const oauth = createOAuth(policy);
   const route = async (req, res) => {
@@ -128,8 +128,8 @@ export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, ex
     if (path === "/oauth/authorize") {
       const { location, html } = await oauth.approve(config, baseUrl, params, async () => {
         try {
-          const { instances } = await executeDaemon("remote-instances");
-          return instances;
+          const { instances, incomplete } = await executeDaemon("remote-instances");
+          return incomplete ? [] : instances;
         } catch {
           throw new OAuthError("temporarily_unavailable", 503);
         }
@@ -160,5 +160,15 @@ export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, ex
     server.once("error", reject);
     server.listen(port, HOST, resolve);
   });
+  if (initializeConfig) {
+    try {
+      const config = initializeConfig();
+      file = config.file;
+      publicUrl = config.data.public_url;
+    } catch (error) {
+      server.close();
+      throw error;
+    }
+  }
   return server;
 }

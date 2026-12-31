@@ -610,21 +610,28 @@ async function runMcpHttp(args) {
   }
   if (options.listInstances) {
     try {
-      const { instances } = await runCommand("remote-instances");
-      console.log(JSON.stringify({ instances }));
+      const { instances, incomplete } = await runCommand("remote-instances");
+      console.log(JSON.stringify({ instances, incomplete }));
+      if (incomplete) console.error("部分扩展未响应，请更新并重新连接全部扩展后再授权。");
     } catch {
       console.error("无法列出浏览器实例，请核对 Daemon 端口并更新和重启 Daemon 与扩展。");
       process.exitCode = 1;
     }
     return;
   }
-  const { file, data, changed } = prepareHttpConfig(options);
-  if (!options.rotateSecret) {
+  let config;
+  if (options.rotateSecret) config = prepareHttpConfig(options);
+  else {
     await startMcpHttpServer({
-      ...options, port, file, publicUrl: data.public_url,
+      ...options, port,
+      initializeConfig() {
+        config = prepareHttpConfig(options);
+        return config;
+      },
       executeDaemon: runCommand
     });
   }
+  const { file, data, changed } = config;
   const url = data.public_url ?? "http://127.0.0.1:" + port;
   const action = options.rotateSecret ? "MCP HTTP 凭据已轮换" : "MCP HTTP 已启动";
   process.stderr.write(action + " · " + url + "/mcp\n凭据文件 " + file + "\n");
