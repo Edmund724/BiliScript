@@ -16,14 +16,14 @@ function check(name, actual, expected) {
   log("PASS " + name);
 }
 
-async function seedVersionEight(name, id) {
+async function seedHistory(name, id, version) {
   const request = req => new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
     req.onblocked = () => reject(new Error("临时浏览器数据库仍被占用"));
   });
   await request(indexedDB.deleteDatabase(name));
-  const open = indexedDB.open(name, 8);
+  const open = indexedDB.open(name, version);
   const attachment = { name: "旧记录.txt", mime: "text/plain", byteLength: 6, idbRef: "att-q2" };
   const messages = [
     { id: "q1", segmentId: "seg-a", role: "user", content: "轨道参数" },
@@ -49,7 +49,30 @@ async function seedVersionEight(name, id) {
       bodies.put(record);
     }
     db.createObjectStore("general_segment_anchors", { keyPath: "segmentId" }).put({ segmentId: "seg-a", anchor });
-    db.createObjectStore("general_search_index", { keyPath: "key" }).put({ key: "meta", value: '{"docs":[]}' });
+    const index = db.createObjectStore("general_search_index", { keyPath: "key" });
+    index.put({ key: "obsolete", value: "旧缓存" });
+    if (version === 9) {
+      const store = db.createObjectStore("general_messages", { keyPath: "id" });
+      store.createIndex("by_seq", "seq");
+      store.createIndex("by_segment", ["segmentId", "seq"]);
+      const segments = db.createObjectStore("general_segments", { keyPath: "segmentId" });
+      segments.put({ segmentId: "seg-a", count: 4 });
+      segments.put({ segmentId: "seg-b", count: 2 });
+      db.createObjectStore("general_pending", { keyPath: "id" }).createIndex("by_seq", "seq");
+      db.createObjectStore("general_ref_counts", { keyPath: "id" }).put({ id: attachment.idbRef, count: 1 });
+      const totals = { count: messages.length, lastSeq: messages.length, withImages: 0, bytes: 0 };
+      messages.forEach((item, pos) => {
+        const segmentId = pos < 4 ? "seg-a" : "seg-b";
+        const row = {
+          id: item.id, seq: pos + 1, segmentId, segmentPosition: pos < 4 ? pos : pos - 4, message: { ...item, segmentId }
+        };
+        totals.bytes += new TextEncoder().encode(JSON.stringify(row)).length;
+        store.put(row);
+      });
+      bodies.put({ ...body(id, []), totals });
+      index.put({ key: "_indexVersion", value: "2-intl" });
+      index.put({ key: "meta", value: JSON.stringify({ version: "2-intl", count: messages.length }) });
+    }
     db.createObjectStore("chat_images", { keyPath: "id" }).put({
       id: attachment.idbRef, conversationId: id, kind: "text", name: attachment.name, mime: attachment.mime,
       blob: new Blob(["QX4729"], { type: attachment.mime }), byteLength: 6, createdAt: 1, updatedAt: 2
@@ -79,7 +102,7 @@ async function readStoredRows(name, id) {
   }
 }
 
-try {
+async function verifyUpgrade(version) {
   await withBrowser({ muted: true, profilePrefix }, async ctx => {
     assert.ok(path.basename(ctx.browser.profileDir).startsWith(profilePrefix));
     const { cdp } = await attachPage(ctx.browser);
@@ -89,9 +112,11 @@ try {
     const url = await worker.evaluate('chrome.runtime.getURL("entry/feedback.html?upgrade")');
     await cdp.send("Page.navigate", { url });
     await waitFor("扩展存储上下文", () => cdp.evaluate(`location.href === ${JSON.stringify(url)} && !!chrome.runtime?.id`));
-    const inspect = fn => cdp.evaluate(`(${fn})(${JSON.stringify(database)}, ${JSON.stringify(mainId)})`);
+    const inspect = fn => cdp.evaluate(`(${fn})(${JSON.stringify(database)}, ${JSON.stringify(mainId)}, ${version})`);
     const send = (op, params) => cdp.evaluate(`chrome.runtime.sendMessage(${JSON.stringify({ type: "subtitle-cache", op, ...params })})`);
-    const before = await inspect(seedVersionEight);
+    const before = await inspect(seedHistory);
+    const first = await send("read-general-index", { keys: ["meta", "obsolete"] });
+    check(`v${version} 首次检索已切换到新编码`, [JSON.parse(first.entries.meta).version, first.entries.obsolete], ["3-intl", undefined]);
     const { rows } = await send("read-general-messages", { query: { ids: ["a1"] } });
     check("按 ID 读取一条旧段消息并恢复段号", rows?.map(({ id, message }) =>
       [id, message.segmentId, message.content]), [["a1", "seg-a", before.messages[1].content]]);
@@ -109,10 +134,15 @@ try {
     });
     check("新索引包含每条通用主流消息", keys.filter(key => entries[key]), keys);
     const saved = await inspect(readStoredRows);
-    check("数据库升至 v9 并持久化消息和索引", [saved.version, saved.count, saved.indexed], [9, 6, true]);
+    check("数据库 v9 已持久化消息和索引", [saved.version, saved.count, saved.indexed], [9, 6, true]);
     check("主流元数据不再存放原文，时间不变", [saved.main.messages, saved.main.updatedAt], [[], 2]);
     check("视频与其他通用会话仍保留旧记录", [saved.video, saved.archive], [before.video, before.archive]);
   });
+}
+
+try {
+  await verifyUpgrade(8);
+  await verifyUpgrade(9);
 } finally {
   await writeEvidence(output, { checks });
 }
