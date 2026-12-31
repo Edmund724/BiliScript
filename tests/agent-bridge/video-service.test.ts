@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { PlayurlRestrictedError } from "../../apps/extension/src/asr/audio-source.js";
 import { SILICONFLOW_BILLING_CUTOFF_MS } from "@biliscript/core/asr/siliconflow-billing-guard";
+import { fetchBiliTargetMeta } from "@biliscript/core/bilibili/video-api";
 import { createAgentBridgeVideoService } from "../../apps/extension/src/agent-bridge/video-service.js";
 import { invalidate } from "../../apps/extension/src/core/settings-snapshot.js";
 import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../apps/extension/src/subtitle/cache.js";
@@ -151,6 +152,27 @@ describe("Agent Bridge 视频服务", () => {
       getAsrRuntime: async () => ({ enabled: false, provider: null, language: "auto" })
     });
     await expect(service.getSubtitles({ bvid })).rejects.toThrow("请在扩展设置中开启");
+  });
+
+  it("远程视频信息和整包读取共用路由已校验的元数据，保持分 P 一致", async () => {
+    const transport = nativeTransport({ count: 0 });
+    const remoteMeta = await fetchBiliTargetMeta(transport, { kind: "ugc", bvid });
+    const service = createAgentBridgeVideoService({ transport });
+    const query = { bvid, pageIndex: 2, remote: { allowPrivate: false, allowTranscribe: false }, remoteMeta };
+
+    const info = await service.resolveVideoInfo(query);
+    const bundle = await service.getVideoBundle(query);
+    expect(info).toMatchObject({ bvid, cid: "200", page: 2 });
+    expect(bundle.video).toEqual(info);
+    expect(transport.mock.calls.filter(([url]) => url.includes("x/web-interface/view"))).toHaveLength(1);
+  });
+
+  it("本地查询忽略远程元数据", async () => {
+    const transport = nativeTransport({ count: 0 });
+    const meta = await fetchBiliTargetMeta(transport, { kind: "ugc", bvid });
+    const service = createAgentBridgeVideoService({ transport });
+    const query = { bvid, remoteMeta: { ...meta, title: "其他标题" } };
+    await expect(service.resolveVideoInfo(query)).resolves.toMatchObject({ title: "桥接视频" });
   });
 
   describe("远程转写权限", () => {

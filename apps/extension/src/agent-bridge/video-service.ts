@@ -83,6 +83,7 @@ export interface AgentBridgeRemotePermissions {
 export interface AgentBridgeSubtitleQuery {
   bvid: string;
   remote?: AgentBridgeRemotePermissions;
+  remoteMeta?: VideoMeta;
   biliTarget?: BiliResolvedTarget;
   pageIndex?: number;
   cid?: string;
@@ -426,13 +427,20 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
   const transcribe = deps.transcribe || defaultTranscribe;
   const activeAsr = new Map<string, Promise<AgentBridgeSubtitleItem[]>>();
 
+  async function loadTargetMeta(
+    query: AgentBridgeSubtitleQuery,
+    target: BiliResolvedTarget,
+    activeCid?: string
+  ): Promise<VideoMeta> {
+    if (query.remote && query.remoteMeta) return query.remoteMeta;
+    return fetchBiliTargetMeta(transport, target, activeCid ? { activeCid } : {});
+  }
+
   async function resolve(query: AgentBridgeSubtitleQuery, overridePageIndex?: number, overrideCid?: string): Promise<ResolvedVideo> {
     const parsed = parseQueryTarget(query);
     const effectiveCid = overrideCid ?? query.cid;
     const effectivePageIndex = overridePageIndex ?? parsed.pageIndex;
-    const meta = await fetchBiliTargetMeta(transport, parsed.target, {
-      ...(effectiveCid ? { activeCid: effectiveCid } : {})
-    });
+    const meta = await loadTargetMeta(query, parsed.target, effectiveCid);
     return resolveVideo(parsed.target, meta, effectivePageIndex, effectiveCid);
   }
 
@@ -860,9 +868,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     ): Promise<AgentBridgeFetchResult> {
       validateSubtitleRange(query.from, query.to);
       const parsed = parseQueryTarget(query);
-      const metaTask = fetchBiliTargetMeta(transport, parsed.target, {
-        ...(query.cid ? { activeCid: query.cid } : {})
-      });
+      const metaTask = loadTargetMeta(query, parsed.target, query.cid);
       const contentTask = loadContentSubtitles ? loadContentSubtitles() : Promise.resolve(null);
       type CommentsOutcome = {
         comments: AgentBridgeComment[];
