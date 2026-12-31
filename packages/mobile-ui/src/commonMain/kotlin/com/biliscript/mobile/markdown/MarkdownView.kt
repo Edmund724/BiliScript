@@ -243,12 +243,13 @@ private fun MarkdownBlockItem(
         }
         Spacer(Modifier.height(gap))
     }
-    MarkdownBlockView(block, isStreaming, videoTitle, onJumpToTime, onOpenUrl, inlineStyle)
+    MarkdownBlockView(block, index, isStreaming, videoTitle, onJumpToTime, onOpenUrl, inlineStyle)
 }
 
 @Composable
 private fun MarkdownBlockView(
     block: MarkdownBlock,
+    index: Int,
     isStreaming: Boolean,
     videoTitle: String,
     onJumpToTime: (Double) -> Unit,
@@ -501,6 +502,7 @@ private fun MarkdownBlockView(
         is MarkdownBlock.NativeWidget -> {
             DisableSelection {
                 NativeWidgetCard(
+                    blockIndex = index,
                     kind = block.kind,
                     rawSource = block.rawSource,
                     closed = block.closed || !isStreaming,

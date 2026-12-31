@@ -228,8 +228,33 @@ internal class ConversationHistory(private val store: MobileStorage) {
         }
     }
 
+    private fun quizKey(key: String) = "quiz:$key"
+
+    fun loadQuiz(clip: String, id: String, card: String) = store.serialized {
+        record(quizKey(prefix(clip) + id))?.get(card) as? JsonObject
+    }
+
+    fun saveQuiz(clip: String, id: String, card: String, value: JsonObject?) = store.serialized {
+        val key = prefix(clip) + id
+        val progressKey = quizKey(key)
+        val previous = record(progressKey)
+        // 首次写入可能与删除对话竞速，流式回答完成前则只有在途记录。
+        if (previous == null) {
+            if (value == null) return@serialized
+            if (!store.contains(ASSETS, key) && store.activeChatTask(clip)?.let(::pending)?.key() != key) return@serialized
+        }
+        val cards = previous.orEmpty().toMutableMap()
+        if (value == null) cards.remove(card) else cards[card] = value
+        if (cards.isEmpty()) {
+            store.remove(ASSETS, listOf(progressKey))
+        } else {
+            store.persist(ASSETS, listOf(LocalRecord(progressKey, JsonObject(cards).toString())))
+        }
+        Unit
+    }
+
     private fun delete(keys: List<String>) {
-        store.remove(ASSETS, keys)
+        store.remove(ASSETS, keys + keys.map(::quizKey))
         // 保留生成任务占位到 finish，阻止迟到的回答写回已删记录。
         store.updateChatTasks { raw -> if (pending(raw)?.key() in keys) "{}" else raw }
     }

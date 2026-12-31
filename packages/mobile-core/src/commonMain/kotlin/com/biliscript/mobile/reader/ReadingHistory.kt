@@ -47,6 +47,10 @@ internal class ReadingHistory(private val store: MobileStorage) {
 
     fun deleteConversation(clip: String, id: String) = conversations.remove(clip, id)
 
+    fun loadQuiz(clip: String, id: String, card: String) = conversations.loadQuiz(clip, id, card)
+
+    fun saveQuiz(clip: String, id: String, card: String, value: JsonObject?) = conversations.saveQuiz(clip, id, card, value)
+
     private fun highlights(data: String?): JsonArray {
         val rows = data?.let { Json.parseToJsonElement(it) as? JsonArray } ?: return JsonArray(emptyList())
         val seen = mutableSetOf<String>()

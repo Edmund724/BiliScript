@@ -403,6 +403,7 @@ internal fun ReaderWorkspaceScreen(
                 },
                 modifier = Modifier.padding(bottom = LocalBottomOverlayPadding.current),
                 input = ChatPanelInput(
+                    quizHistory = store.quizzes.forConversation(clipKey, conversationId),
                     attachmentLoader = rememberTextAttachmentLoader(store, settings.options.textAttachments),
                     sendOnEnter = settings.chatSendOnEnter,
                     followUps = activeController.followUpActions(),

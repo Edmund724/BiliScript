@@ -15,6 +15,8 @@ import com.biliscript.mobile.reader.AsrProgressBar
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSecondaryButton
+import com.biliscript.mobile.widgets.LocalQuizHistory
+import com.biliscript.mobile.widgets.QuizHistory
 
 // 键和角色只依赖消息结构。流式正文在可见消息或已打开的来源面板内读取。
 internal class ChatRows(
@@ -45,7 +47,8 @@ internal sealed interface ChatRow {
         val startedAt: Long?,
         val regenerate: () -> Unit,
         val bodyTag: String? = null,
-        val retryTag: String? = null
+        val retryTag: String? = null,
+        val quizHistory: QuizHistory? = null
     ) : ChatRow
 }
 
@@ -141,35 +144,37 @@ internal fun ChatConversation(
                     is ChatRow.Answer -> {
                         val id = row.id
                         val key = rows.key(index)
-                        ChatAssistantMessageView(
-                            id = id,
-                            message = row.reply,
-                            isStreaming = row.streaming,
-                            notice = row.notice,
-                            processStartedAtMs = row.startedAt,
-                            busy = busy,
-                            videoTitle = videoTitle.orEmpty(),
-                            onJumpToTime = actions.onJumpToTime,
-                            onOpenUrl = actions.onOpenUrl,
-                            onShowSources = { sourceRow = SourceRow(index, key) },
-                            onRegenerate = row.regenerate,
-                            onQuoteSelection = actions.onQuote,
-                            isReading = actions.activeSpeechId == id,
-                            onToggleRead = actions.onRead?.let { read ->
-                                { read(id, speechTextFromMarkdown(row.reply.content)) }
-                            },
-                            onReadSelection = actions.readSelection?.let { read -> { text -> read(id, text) } },
-                            selectionActive = selection.id == id,
-                            onEnterSelection = {
-                                if (!row.streaming && row.reply.content.isNotBlank()) selection.enter(id)
-                            },
-                            onExitSelection = { selection.exit(id) },
-                            onSelectionBoundsChanged = { selection.update(id, it) },
-                            isVideoContext = videoTitle != null,
-                            diagramSeekLimit = diagramSeekLimit,
-                            autoReadMenu = actions.autoReadMenu,
-                            bodyTag = row.bodyTag
-                        )
+                        CompositionLocalProvider(LocalQuizHistory provides row.quizHistory) {
+                            ChatAssistantMessageView(
+                                id = id,
+                                message = row.reply,
+                                isStreaming = row.streaming,
+                                notice = row.notice,
+                                processStartedAtMs = row.startedAt,
+                                busy = busy,
+                                videoTitle = videoTitle.orEmpty(),
+                                onJumpToTime = actions.onJumpToTime,
+                                onOpenUrl = actions.onOpenUrl,
+                                onShowSources = { sourceRow = SourceRow(index, key) },
+                                onRegenerate = row.regenerate,
+                                onQuoteSelection = actions.onQuote,
+                                isReading = actions.activeSpeechId == id,
+                                onToggleRead = actions.onRead?.let { read ->
+                                    { read(id, speechTextFromMarkdown(row.reply.content)) }
+                                },
+                                onReadSelection = actions.readSelection?.let { read -> { text -> read(id, text) } },
+                                selectionActive = selection.id == id,
+                                onEnterSelection = {
+                                    if (!row.streaming && row.reply.content.isNotBlank()) selection.enter(id)
+                                },
+                                onExitSelection = { selection.exit(id) },
+                                onSelectionBoundsChanged = { selection.update(id, it) },
+                                isVideoContext = videoTitle != null,
+                                diagramSeekLimit = diagramSeekLimit,
+                                autoReadMenu = actions.autoReadMenu,
+                                bodyTag = row.bodyTag
+                            )
+                        }
                         if (row.reply.stopped && row.retryTag != null) {
                             BiliSecondaryButton("重试", row.regenerate, Modifier.testTag(row.retryTag), enabled = !busy)
                         }

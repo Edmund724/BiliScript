@@ -103,6 +103,9 @@ internal class NativeStorage(
         if (scope == "local") keystore.decrypt("local:$key", bytes) else bytes.decodeToString()
     }
 
+    override fun contains(scope: String, key: String) =
+        db.rawQuery("SELECT 1 FROM ${table(scope)} WHERE name = ?", arrayOf(key)).use { it.moveToFirst() }
+
     override fun keys(scope: String) = buildList {
         db.rawQuery("SELECT name FROM ${table(scope)} ORDER BY name", null).use {
             while (it.moveToNext()) add(it.getString(0))
