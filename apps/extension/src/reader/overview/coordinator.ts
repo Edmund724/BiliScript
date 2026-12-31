@@ -596,7 +596,6 @@ export function createOverviewCoordinator(
     const snapshot = getReaderOverviewSnapshot();
     renderReadingOverview(snapshot);
     if (snapshot.phase !== "idle") ensureOfficialSummary();
-    // 自动概览会在本轮打开标签时启动，自带弹幕请求。
     if (deps.shouldShowChapterHotspots?.()) queueMicrotask(ensureChapterDanmaku);
   }
 

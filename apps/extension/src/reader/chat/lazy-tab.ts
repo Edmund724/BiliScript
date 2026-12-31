@@ -10,6 +10,7 @@ export type ChatThinkingControls = Pick<ReaderChatModelPanel, "getThinkingView" 
 export interface ReaderChatTabDomain {
   getChatThinkingControls(): Promise<ChatThinkingControls>;
   ensureChatTabActivated(opts?: { consumeIntent?: boolean }): Promise<void>;
+  resumeBatchRetry(plan: import("@biliscript/core/ai/batch-summary").BatchRetryPlan): void;
   applyMigrationState(patch: {
     activeConversationId?: string;
     chatDraft?: SidePanelMigrationChatDraft;

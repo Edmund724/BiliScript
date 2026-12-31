@@ -53,7 +53,7 @@ export function buildChatBatchPopoverHtml(): string {
           <select class="chat-batch-input" data-batch-field="existingSummaryPolicy" aria-label="已有总结时">
             <option value="skip">跳过</option>
             <option value="regenerate">重新生成（保留旧对话）</option>
-            <option value="overwrite">覆盖（删除旧总结对话后重新生成）</option>
+            <option value="overwrite">覆盖旧总结（保留追问对话）</option>
           </select>
         </div>
         <div class="chat-batch-options">
@@ -85,6 +85,7 @@ export interface CreateChatBatchUiDeps {
   getDefaultPrompt: () => string;
   isBusy?: () => boolean;
   onStart: (config: BatchSummaryConfig) => void;
+  onRetry: (indices: readonly number[]) => void;
   onPause: () => void;
   onResume: () => void;
   onStop: () => void;
@@ -126,7 +127,9 @@ function buildRunningBarHtml(snapshot: BatchSummarySnapshot): string {
   const isPaused = snapshot.status === "paused";
   const hasMaxCount = snapshot.config.maxCount !== null;
   const consumedCount = getBatchConsumedCount(snapshot);
-  const countText = hasMaxCount
+  const countText = snapshot.retryRemaining !== undefined
+    ? `重试剩余 ${snapshot.retryRemaining} 项`
+    : hasMaxCount
     ? `已完成 ${consumedCount}/${snapshot.config.maxCount}`
     : `已完成 ${snapshot.successCount}`;
   const metaParts = [countText];
@@ -183,6 +186,7 @@ function buildSummaryBarHtml(snapshot: BatchSummarySnapshot): string {
                     ${reasonHtml}
                   </span>
                 </button>
+                ${item.outcome === "failed" ? `<button type="button" class="chat-batch-bar-btn is-retry" data-batch-retry="${index}" aria-label="重试 ${escapeHtml(title)}">重试</button>` : ""}
               </div>
             `;
           })
@@ -193,6 +197,7 @@ function buildSummaryBarHtml(snapshot: BatchSummarySnapshot): string {
     <div class="chat-batch-bar-row">
       ${buildBarInfoHtml(stopLabel, stats)}
       <div class="chat-batch-bar-actions">
+        ${snapshot.failedCount > 1 ? `<button type="button" class="chat-batch-bar-btn is-retry" data-batch-retry="all">重试失败项 (${snapshot.failedCount})</button>` : ""}
         <button type="button" class="chat-batch-bar-btn" data-batch-bar-action="dismiss">关闭</button>
       </div>
     </div>
@@ -444,6 +449,14 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
         }
         if (barAction === "dismiss") {
           deps.onDismissSummary();
+          return;
+        }
+        const retry = event.target.closest<HTMLElement>("[data-batch-retry]")?.dataset.batchRetry;
+        if (retry && currentSnapshot) {
+          const indices = currentSnapshot.items.flatMap((item, index) =>
+            item.outcome === "failed" && (retry === "all" || retry === String(index)) ? [index] : []
+          );
+          if (indices.length) deps.onRetry(indices);
           return;
         }
         const itemBtn = event.target.closest<HTMLElement>("[data-batch-item-index]");

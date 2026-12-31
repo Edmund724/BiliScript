@@ -68,13 +68,13 @@ import { isReaderTranscribing } from "../subtitle/transcribe-banner.js";
 import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { ensureOnDemandAsrSubtitle, requestReaderManualAsr } from "../../asr/asr-trigger.js";
 import { createChatBatchUi } from "@biliscript/reader/views/chat-batch-ui";
-import type { BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
+import type { BatchRetryPlan, BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
+import { isReplaceableSummary } from "../../chat/conversation-storage.js";
 import { createBatchSummaryController } from "./batch-summary-controller.js";
 import { desktopPlayer } from "../sync.js";
 import {
   doesConversationMatchCurrentContext,
-  hasCompletedSummaryTurn,
-  hasSummaryTurn
+  hasCompletedSummaryTurn
 } from "@biliscript/core/ai/conversation";
 import type { ChatConversationSummaryItem } from "@biliscript/reader/chat/conversation-types";
 import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/current-default-prompts";
@@ -1017,7 +1017,7 @@ async function openBatchSummaryConversation(
 }
 
 async function loadMatchingVideoConversations(): Promise<ChatConversationSummaryItem[]> {
-  await chatDomain.loadConversations().catch(() => {});
+  await chatDomain.loadConversations();
   const liveContext = chatSessionState.liveContextData || chatSessionState.contextData;
   const liveKey = String(chatSessionState.liveContextKey || chatSessionState.currentContextKey || "").trim();
   return chatSessionState.savedConversations.filter(
@@ -1062,6 +1062,13 @@ function pausePlaybackDuringBatch(): () => void {
 }
 
 let releaseBatchPlayback: (() => void) | null = null;
+let retryNavigationPending = false;
+
+function cancelRetryNavigation(): void {
+  if (!retryNavigationPending) return;
+  retryNavigationPending = false;
+  void sendRuntimeMessage({ type: "batch-retry", action: "cancel" }).catch(() => {});
+}
 
 const batchController = createBatchSummaryController({
   player: desktopPlayer,
@@ -1099,13 +1106,15 @@ const batchController = createBatchSummaryController({
     }
     return null;
   },
-  deleteExistingSummaries: async () => {
+  collectReplaceableSummaries: async () => {
+    const originals = [];
     for (const candidate of await loadMatchingVideoConversations()) {
-      const full = await readConversationById(candidate.id).catch(() => null);
-      if (full && full.kind === "chat" && hasSummaryTurn(full.messages)) {
-        await chatDomain.deleteConversation(candidate.id).catch(() => null);
+      const full = await readConversationById(candidate.id);
+      if (full && full.updatedAt === candidate.updatedAt && isReplaceableSummary(full)) {
+        originals.push({ id: full.id, updatedAt: full.updatedAt });
       }
     }
+    return originals;
   },
   ensureOnDemandAsr: ({ isStillActive, signal }) =>
     ensureOnDemandAsrSubtitle({
@@ -1115,10 +1124,10 @@ const batchController = createBatchSummaryController({
   startFreshConversation: async () => {
     await chatDomain.startNewConversation({ silent: true, preserveDraft: true });
   },
-  sendSummaryTurn: ({ prompt, expectedClipSignature }) =>
+  sendSummaryTurn: ({ prompt, ...options }) =>
     chatDomain.sendTurn(prompt, {
       turnKind: "player-ai",
-      expectedClipSignature,
+      ...options,
       preserveInputDraft: true
     }),
   stopActiveTurn: async () => {
@@ -1127,10 +1136,19 @@ const batchController = createBatchSummaryController({
     }
   },
   openConversation: openBatchSummaryConversation,
-  navigateToUrl: async (safeUrl) => {
+  navigateToUrl: async (safeUrl, retry) => {
     const bridge = getSidePanelBridgeRuntime();
     if (bridge) {
       return bridge.navigateVideoTab(safeUrl);
+    }
+    if (retry) {
+      const staged = await sendRuntimeMessage({ type: "batch-retry", action: "stage", plan: retry });
+      if (!staged.ok) return false;
+      retryNavigationPending = true;
+      if (!batchController.isActive()) {
+        cancelRetryNavigation();
+        return false;
+      }
     }
     try {
       getOpenerWindow().location.assign(safeUrl);
@@ -1180,6 +1198,11 @@ const batchController = createBatchSummaryController({
   }
 });
 
+export function resumeBatchRetry(plan: BatchRetryPlan): void {
+  if (!initialized || sessionClosed || chatDomain.isTurnActive()) return;
+  batchController.resumeRetry(plan);
+}
+
 const batchUi = createChatBatchUi({
   triggerBtn: els.batchBtn,
   exitFocusTarget: els.moreBtn ?? els.batchBtn,
@@ -1192,12 +1215,30 @@ const batchUi = createChatBatchUi({
   onStart: (config) => {
     batchController.start(config);
   },
+  onRetry: async (indices) => {
+    const results = batchController.getSnapshot();
+    if (!results || sessionClosed || batchController.isActive()) return;
+    if (chatDomain.isTurnActive()) {
+      messagesNotice.show("请等当前对话生成结束后再重试。", 4000);
+      return;
+    }
+    const confirmed = await confirmDialog({
+      title: indices.length === 1 ? "重试这项总结？" : `重试 ${indices.length} 项失败的总结？`,
+      message: "将按原顺序切换视频，沿用本次提示词和覆盖策略。转写或总结可能再次计费。",
+      confirmText: "开始重试"
+    });
+    if (confirmed && !sessionClosed && !chatDomain.isTurnActive() && batchController.getSnapshot() === results) {
+      batchController.retry(indices);
+    }
+  },
   onPause: () => batchController.pause(),
   onResume: () => batchController.resume(),
   onStop: () => {
+    cancelRetryNavigation();
     void batchController.stop();
   },
   onDismissSummary: () => {
+    cancelRetryNavigation();
     batchController.dismiss();
   },
   onSelectItem: (item) => {
@@ -1856,6 +1897,7 @@ export function deactivateChatTabOverlays(): void {
 }
 
 export function closeChatSession(): void {
+  cancelRetryNavigation();
   browserControl.sync(false);
   sessionGeneration += 1;
   sessionClosed = true;

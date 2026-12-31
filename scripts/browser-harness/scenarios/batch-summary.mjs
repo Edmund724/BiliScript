@@ -17,14 +17,20 @@ const html = `<!doctype html><meta charset="utf-8"><title>批量总结播放测�
   </script>`;
 
 async function click(cdp, selector) {
-  const point = await waitFor(selector, () => cdp.evaluate(`(() => {
-    const el = document.querySelector(${JSON.stringify(selector)});
-    if (!el || el.disabled) return null;
-    const rect = el.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    return rect.width && rect.height && el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
-  })()`));
+  let previous;
+  const point = await waitFor(selector, async () => {
+    const next = await cdp.evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el || el.disabled) return null;
+      const rect = el.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      return rect.width && rect.height && el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`);
+    const stable = next && next.x === previous?.x && next.y === previous?.y;
+    previous = next;
+    return stable && next;
+  });
   await cdp.send("Input.dispatchMouseEvent", { ...point, type: "mouseMoved" });
   await cdp.send("Input.dispatchMouseEvent", { ...point, type: "mousePressed", button: "left", buttons: 1, clickCount: 1 });
   await cdp.send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased", button: "left", clickCount: 1 });
@@ -83,6 +89,47 @@ const evidence = await withBrowser({}, async (ctx) => {
     return playing && document.querySelector(".chat-batch-bar").dataset.state === "stopped";
   })()`);
   assert.equal(resumed, true);
-  return { started, switched, resumed };
+  const retryTarget = "https://www.bilibili.com/video/BV1FyHn6JE86/?p=2";
+  const retryPlan = {
+    config: { prompt: "测试总结", maxCount: 2, stopBvid: null, existingSummaryPolicy: "skip", skipNoSubtitle: true },
+    items: [
+      { videoKey: "bilibili:BV1mAam6tEL8:p1", bvid: "BV1mAam6tEL8", pageIndex: 1, url, title: "第一集", outcome: "failed" },
+      { videoKey: "bilibili:BV1FyHn6JE86:p2", bvid: "BV1FyHn6JE86", pageIndex: 2, url: retryTarget, title: "第二集", outcome: "failed" }
+    ],
+    indices: [1]
+  };
+  const staged = await worker.evaluate(`(async () => {
+    const [tab] = await chrome.tabs.query({ url: "https://www.bilibili.com/video/*" });
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: plan => chrome.runtime.sendMessage({ type: "batch-retry", action: "stage", plan }),
+      args: [${JSON.stringify(retryPlan)}]
+    });
+    return result.result?.ok;
+  })()`);
+  assert.equal(staged, true);
+  await cdp.send("Page.navigate", { url: retryTarget });
+  const retryRunning = () => cdp.evaluate(`
+    document.body?.dataset.biliscriptReaderMode === "1" &&
+    document.querySelector(".chat-batch-bar")?.dataset.state === "running" &&
+    document.querySelector(".chat-batch-bar").textContent.includes("重试剩余 1 项")
+  `).catch(() => false);
+  const transferred = await waitFor("换页后恢复指定分 P 的重试", retryRunning);
+  await click(cdp, '[data-batch-bar-action="stop"]');
+  await click(cdp, '[data-batch-retry="0"]');
+  await click(cdp, '.confirm-dialog-cancel');
+  await click(cdp, '[data-batch-retry="0"]');
+  await click(cdp, '.confirm-dialog-confirm');
+  const retried = await waitFor("点击单项重试后只切回目标集", async () =>
+    await retryRunning() && await cdp.evaluate("location.pathname === '/video/BV1mAam6tEL8/'").catch(() => false));
+  await click(cdp, '[data-batch-bar-action="stop"]');
+  await click(cdp, '[data-batch-retry="all"]');
+  await click(cdp, '.confirm-dialog-confirm');
+  await waitFor("批量重试保留两条失败记录", () =>
+    cdp.evaluate('document.querySelector(".chat-batch-bar").textContent.includes("重试剩余 2 项")'));
+  await click(cdp, '[data-batch-bar-action="stop"]');
+  await click(cdp, '[data-batch-bar-action="dismiss"]');
+  assert.equal(await cdp.evaluate('document.querySelector(".chat-batch-bar").hidden'), true);
+  return { started, switched, resumed, transferred, retried };
 });
 await writeEvidence(artifactDir("scenarios/batch-summary"), evidence);

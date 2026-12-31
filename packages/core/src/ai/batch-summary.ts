@@ -27,6 +27,7 @@ export type BatchStopReason =
   | "stop-bvid"
   | "no-next-video"
   | "advance-timeout"
+  | "retry-complete"
   | "loop-detected"
   | "user-stopped";
 
@@ -87,6 +88,13 @@ export interface BatchSummarySnapshot {
   readonly skippedCount: number;
   readonly failedCount: number;
   readonly stopReason: BatchStopReason | null;
+  readonly retryRemaining?: number;
+}
+
+export interface BatchRetryPlan {
+  readonly config: BatchSummaryConfig;
+  readonly items: readonly BatchSummaryItem[];
+  readonly indices: readonly number[];
 }
 
 export const BATCH_STOP_REASON_LABELS: Readonly<Record<BatchStopReason, string>> = Object.freeze({
@@ -94,6 +102,7 @@ export const BATCH_STOP_REASON_LABELS: Readonly<Record<BatchStopReason, string>>
   "stop-bvid": "已完成至截止视频",
   "no-next-video": "已到列表末尾（无下一集）",
   "advance-timeout": "切集超时未跳转",
+  "retry-complete": "失败项重试结束",
   "loop-detected": "检测到列表循环，已自动停止",
   "user-stopped": "已手动停止"
 });
@@ -323,6 +332,7 @@ export function shouldSkipNoSubtitleInBatch(opts: {
 
 export interface BatchSummaryStateMachine {
   getSnapshot(): BatchSummarySnapshot;
+  pendingRetry(): BatchRetryPlan | null;
   hasVisited(videoKey: string): boolean;
   previewLoadingVideo(video: BatchVideoDescriptor): BatchCurrentItem;
   beginVideo(video: BatchVideoDescriptor, stage?: BatchItemStage): BatchCurrentItem;
@@ -346,16 +356,18 @@ export function getBatchConsumedCount(
 }
 
 export function createBatchSummaryStateMachine(
-  config: BatchSummaryConfig
+  config: BatchSummaryConfig,
+  retry?: Pick<BatchRetryPlan, "items" | "indices">
 ): BatchSummaryStateMachine {
   let status: BatchSummaryStatus = "running";
   let currentItem: BatchCurrentItem | null = null;
   let stopReason: BatchStopReason | null = null;
-  const items: BatchSummaryItem[] = [];
+  const items: BatchSummaryItem[] = retry ? [...retry.items] : [];
+  let retried = 0;
   const visitedKeys = new Set<string>();
-  let successCount = 0;
-  let skippedCount = 0;
-  let failedCount = 0;
+  let successCount = items.filter(item => item.outcome === "success").length;
+  let skippedCount = items.filter(item => item.outcome === "skipped").length;
+  let failedCount = items.length - successCount - skippedCount;
 
   function toCurrentItem(video: BatchVideoDescriptor, stage: BatchItemStage): BatchCurrentItem {
     const videoKey = buildBatchVideoKey(video);
@@ -379,12 +391,18 @@ export function createBatchSummaryStateMachine(
       successCount,
       skippedCount,
       failedCount,
-      stopReason
+      stopReason,
+      ...(retry ? { retryRemaining: retry.indices.length - retried } : {})
     };
   }
 
   function hasVisited(videoKey: string): boolean {
     return visitedKeys.has(videoKey);
+  }
+
+  function pendingRetry(): BatchRetryPlan | null {
+    if (!retry || retried >= retry.indices.length) return null;
+    return { config, items: items.slice(), indices: retry.indices.slice(retried) };
   }
 
   function previewLoadingVideo(video: BatchVideoDescriptor): BatchCurrentItem {
@@ -416,7 +434,8 @@ export function createBatchSummaryStateMachine(
     conversationId?: string;
     video?: BatchVideoDescriptor;
   }): BatchSummaryItem {
-    const base = input.video ? toCurrentItem(input.video, "summarizing") : currentItem;
+    const index = retry?.indices[retried];
+    const base = index !== undefined ? items[index] : input.video ? toCurrentItem(input.video, "summarizing") : currentItem;
     const item: BatchSummaryItem = {
       videoKey: base?.videoKey ?? "unknown",
       bvid: base?.bvid ?? "",
@@ -428,7 +447,13 @@ export function createBatchSummaryStateMachine(
       ...(input.conversationId ? { conversationId: input.conversationId } : {})
     };
     visitedKeys.add(item.videoKey);
-    items.push(item);
+    if (index !== undefined) {
+      items[index] = item;
+      failedCount--;
+      retried++;
+    } else {
+      items.push(item);
+    }
     if (input.outcome === "success") {
       successCount += 1;
     } else if (input.outcome === "skipped") {
@@ -478,6 +503,7 @@ export function createBatchSummaryStateMachine(
 
   return {
     getSnapshot,
+    pendingRetry,
     hasVisited,
     previewLoadingVideo,
     beginVideo,

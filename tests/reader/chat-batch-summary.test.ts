@@ -465,7 +465,7 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
     expect(latestFor("BV1batch00002")?.id).not.toBe("conv-interrupted-v2");
   });
 
-  it("覆盖策略会删除该视频的旧总结对话并保留普通对话，再重新生成新总结", async () => {
+  it("覆盖在新总结写入后替换纯总结，保留普通对话和带追问的总结", async () => {
     createPlayerHostDom();
     const videoUrl = "https://www.bilibili.com/video/BV1batch00001/?biliscript_reader=1";
     const contextRef = {
@@ -505,6 +505,12 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
       { role: "user", content: "总结" },
       { role: "assistant", content: "半截", stopped: true, turnKind: "player-ai" }
     ]);
+    await saveConversation("conv-follow-up", "追问", [
+      { role: "user", content: "总结" },
+      { role: "assistant", content: "旧总结内容", turnKind: "player-ai" },
+      { role: "user", content: "能举个例子吗？" },
+      { role: "assistant", content: "例子" }
+    ]);
     await saveConversation("conv-normal", "普通对话", [
       { role: "user", content: "问题" },
       { role: "assistant", content: "普通回答" }
@@ -543,9 +549,10 @@ describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233�
     const summaries = await conversationStorage.listConversationSummaries(storageLocal);
     const summaryIds = summaries.map((item) => item.id);
     expect(summaryIds).toContain("conv-normal");
+    expect(summaryIds).toContain("conv-follow-up");
     expect(summaryIds).not.toContain("conv-old-summary");
     expect(summaryIds).not.toContain("conv-old-partial");
-    expect(summaries).toHaveLength(2);
+    expect(summaries).toHaveLength(3);
   });
 
   it("原生侧边栏宿主：经桥接后台静默连跑并同步自动 ASR 抑制、热切迁移快照不含批量态，关闭事件立即中止复位", async () => {

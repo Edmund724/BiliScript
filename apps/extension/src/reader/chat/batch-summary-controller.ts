@@ -4,12 +4,14 @@ import {
   doesBatchItemMatchVideo,
   hasIdentifiableBatchVideo,
   shouldSkipNoSubtitleInBatch,
+  type BatchRetryPlan,
   type BatchSummaryConfig,
   type BatchSummaryItem,
   type BatchSummarySnapshot,
   type BatchSummaryStateMachine,
   type BatchVideoDescriptor
 } from "@biliscript/core/ai/batch-summary";
+import type { SummaryReplacementCandidate } from "@biliscript/core/ai/conversation-types";
 import {
   canTriggerOnDemandAsrReason,
   getAsrFailureNotice
@@ -86,7 +88,7 @@ export interface CreateBatchSummaryControllerDeps {
   readonly startSubtitleFetch: () => Promise<unknown> | void;
   readonly syncContext: (opts: { forceRefresh: boolean }) => Promise<boolean>;
   readonly findExistingSummary: (video: BatchCurrentVideoState) => Promise<string | null>;
-  readonly deleteExistingSummaries: (video: BatchCurrentVideoState) => Promise<void> | void;
+  readonly collectReplaceableSummaries: (video: BatchCurrentVideoState) => Promise<readonly SummaryReplacementCandidate[]>;
   readonly ensureOnDemandAsr: (opts: {
     isStillActive: () => boolean;
     signal?: AbortSignal;
@@ -95,13 +97,15 @@ export interface CreateBatchSummaryControllerDeps {
   readonly sendSummaryTurn: (opts: {
     prompt: string;
     expectedClipSignature: string;
+    replaceSummaries?: readonly SummaryReplacementCandidate[];
+    canReplaceSummaries?: () => boolean;
   }) => Promise<BatchSummarySendVerdict>;
   readonly stopActiveTurn: () => Promise<void> | void;
   readonly openConversation: (
     conversationId: string,
     verify: () => boolean
   ) => Promise<boolean>;
-  readonly navigateToUrl: (safeUrl: string) => Promise<boolean>;
+  readonly navigateToUrl: (safeUrl: string, retry?: BatchRetryPlan) => Promise<boolean>;
   readonly subscribeHostEvents?: (handlers: BatchHostEventHandlers) => () => void;
   readonly setAutoAsrSuppressed?: (suppressed: boolean) => void;
   readonly isAutoAsrSuppressed?: () => boolean;
@@ -113,6 +117,8 @@ export interface CreateBatchSummaryControllerDeps {
 
 export interface BatchSummaryController {
   start(config: BatchSummaryConfig): boolean;
+  retry(indices: readonly number[]): boolean;
+  resumeRetry(plan: BatchRetryPlan): boolean;
   pause(): void;
   resume(): void;
   stop(): Promise<void>;
@@ -287,7 +293,9 @@ export function createBatchSummaryController(
       });
     };
     if (info.persistPromise) {
-      void info.persistPromise.then(finish, finish);
+      void info.persistPromise.then(finish, () => {
+        waiter.resolve({ ok: false, error: "总结未保存，请检查本地存储后重试" });
+      });
       return;
     }
     finish();
@@ -640,16 +648,20 @@ export function createBatchSummaryController(
     expectedRunId: number;
     prompt: string;
     expectedClipSignature: string;
+    replaceSummaries?: readonly SummaryReplacementCandidate[];
   }): Promise<BatchSummaryTurnResult> {
-    if (!isRunActive(opts.expectedRunId) || deps.readHostClip().sessionClosed) {
-      return { ok: false, error: "已停止" };
+    const isCurrent = () => isRunActive(opts.expectedRunId) && !deps.readHostClip().sessionClosed &&
+      getCurrentVideo().signature === opts.expectedClipSignature;
+    if (!isCurrent()) {
+      return { ok: false, error: "视频已切换或已停止" };
     }
     const outcomePromise = new Promise<BatchSummaryTurnResult>((resolve) => {
       pendingTurn = { resolve };
     });
     const verdict = await deps.sendSummaryTurn({
       prompt: opts.prompt,
-      expectedClipSignature: opts.expectedClipSignature
+      expectedClipSignature: opts.expectedClipSignature,
+      ...(opts.replaceSummaries ? { replaceSummaries: opts.replaceSummaries, canReplaceSummaries: isCurrent } : {})
     });
     if (verdict !== "accepted") {
       settlePendingTurn({
@@ -660,7 +672,12 @@ export function createBatchSummaryController(
     return outcomePromise;
   }
 
-  async function runLoop(expectedRunId: number, config: BatchSummaryConfig): Promise<void> {
+  async function runLoop(
+    expectedRunId: number,
+    config: BatchSummaryConfig,
+    retry: boolean,
+    transferred: boolean
+  ): Promise<void> {
     let previousProcessedVideo: PreviousVideoIdentity | undefined;
     const toPreviousIdentity = (video: BatchCurrentVideoState): PreviousVideoIdentity => ({
       signature: String(video.signature || ""),
@@ -676,6 +693,7 @@ export function createBatchSummaryController(
       if (!machine || !isRunActive(expectedRunId)) return false;
       const recorded = machine.recordOutcome({ ...result, video });
       emit(machine.getSnapshot());
+      if (retry) return true;
 
       const existingId = recorded.outcome === "skipped" ? recorded.conversationId : undefined;
       const openNow = existingId && machine.shouldStopAfterLastItem() !== null;
@@ -703,7 +721,32 @@ export function createBatchSummaryController(
       if (!machine || expectedRunId !== runId) return;
 
       const initialVideo = getCurrentVideo();
-      machine.previewLoadingVideo(initialVideo);
+      const plan = machine.pendingRetry();
+      const index = plan?.indices[0];
+      const target = index === undefined ? undefined : plan?.items[index];
+      if (retry && !target) {
+        emit(machine.finish("retry-complete"));
+        return;
+      }
+      if (plan && target && !transferred && !doesBatchItemMatchVideo(target, initialVideo)) {
+        const safeUrl = resolveSafeVideoNavigationUrl(target.url);
+        machine.previewLoadingVideo(target);
+        emit(machine.getSnapshot());
+        const navigated = safeUrl && await deps.navigateToUrl(safeUrl, plan).catch(() => false);
+        if (!isRunActive(expectedRunId)) return;
+        const switched = navigated && await waitForVideoSwitch({
+          expectedRunId, previousSignature: initialVideo.signature,
+          ...(runAbortController ? { signal: runAbortController.signal } : {})
+        });
+        if (!isRunActive(expectedRunId)) return;
+        if (!switched) {
+          await recordAndAdvance(initialVideo, { outcome: "failed", reason: "无法切换到目标视频，请打开该视频后重试" });
+          continue;
+        }
+        previousProcessedVideo = toPreviousIdentity(initialVideo);
+      }
+      transferred = false;
+      machine.previewLoadingVideo(target ?? initialVideo);
       emit(machine.getSnapshot());
 
       const context = await waitForContextReady({
@@ -714,8 +757,12 @@ export function createBatchSummaryController(
       if (!isRunActive(expectedRunId) || !machine || context === "cancelled") return;
 
       const current = getCurrentVideo();
+      if (target && !doesBatchItemMatchVideo(target, current)) {
+        await recordAndAdvance(current, { outcome: "failed", reason: "当前视频与重试目标不符，未发送总结请求" });
+        continue;
+      }
       const resolvedKey = buildBatchVideoKey(current);
-      if (machine.hasVisited(resolvedKey)) {
+      if (!retry && machine.hasVisited(resolvedKey)) {
         emit(machine.finish("loop-detected"));
         return;
       }
@@ -738,10 +785,14 @@ export function createBatchSummaryController(
       machine.beginVideo(current, "loading-context");
       emit(machine.getSnapshot());
 
-      if (config.existingSummaryPolicy === "overwrite") {
-        await Promise.resolve(deps.deleteExistingSummaries(current)).catch(() => {});
-        if (!isRunActive(expectedRunId) || !machine) return false;
-      } else if (config.existingSummaryPolicy === "skip") {
+      const replaceSummaries = config.existingSummaryPolicy === "overwrite"
+        ? await deps.collectReplaceableSummaries(current).catch(() => null)
+        : undefined;
+      if (!isRunActive(expectedRunId) || !machine) return false;
+      if (replaceSummaries === null) {
+        return recordAndAdvance(current, { outcome: "failed", reason: "无法核对旧总结，请重试" });
+      }
+      if (config.existingSummaryPolicy === "skip") {
         const existingId = await deps.findExistingSummary(current).catch(() => null);
         if (!isRunActive(expectedRunId) || !machine) return false;
         if (existingId) {
@@ -753,6 +804,9 @@ export function createBatchSummaryController(
         }
       }
 
+      if (getCurrentVideo().signature !== current.signature) {
+        return recordAndAdvance(current, { outcome: "failed", reason: "视频已切换，未发送总结请求" });
+      }
       if (!current.hasSubtitles) {
         if (current.subtitleFetchState === "error") {
           return recordAndAdvance(current, { outcome: "failed", reason: "字幕抓取失败" });
@@ -803,7 +857,7 @@ export function createBatchSummaryController(
         if (!isRunActive(expectedRunId) || !machine) return false;
         current = getCurrentVideo();
         if (preAsrSignature && current.signature && current.signature !== preAsrSignature) {
-          return true;
+          return retry ? recordAndAdvance(current, { outcome: "failed", reason: "转写时视频已切换，请重试" }) : true;
         }
         if (!current.hasSubtitles) {
           return recordAndAdvance(current, { outcome: "failed", reason: "转写未生成有效字幕" });
@@ -813,6 +867,9 @@ export function createBatchSummaryController(
       if (!(await waitWhilePaused(expectedRunId))) return false;
       if (!machine) return false;
 
+      if (getCurrentVideo().signature !== current.signature) {
+        return recordAndAdvance(current, { outcome: "failed", reason: "视频已切换，未发送总结请求" });
+      }
       machine.setStage("summarizing");
       emit(machine.getSnapshot());
 
@@ -822,6 +879,7 @@ export function createBatchSummaryController(
       const turnResult = await runSummaryTurn({
         expectedRunId,
         prompt: config.prompt,
+        ...(replaceSummaries ? { replaceSummaries } : {}),
         expectedClipSignature: current.signature
       });
       if (!isRunActive(expectedRunId) || !machine) return false;
@@ -923,7 +981,7 @@ export function createBatchSummaryController(
     }
   }
 
-  function start(config: BatchSummaryConfig): boolean {
+  function run(config: BatchSummaryConfig, retry?: BatchRetryPlan, transferred = false): boolean {
     if (snapshot?.status === "running" || snapshot?.status === "paused") {
       return false;
     }
@@ -934,9 +992,9 @@ export function createBatchSummaryController(
     runAbortController?.abort();
     runAbortController = new AbortController();
     syncAutoAsrSuppression(config.skipNoSubtitle);
-    machine = createBatchSummaryStateMachine(config);
+    machine = createBatchSummaryStateMachine(config, retry);
     emit(machine.getSnapshot());
-    void runLoop(currentRunId, config)
+    void runLoop(currentRunId, config, Boolean(retry), transferred)
       .catch((error) => {
         if (currentRunId !== runId || !machine) return;
         machine.recordOutcome({
@@ -951,6 +1009,18 @@ export function createBatchSummaryController(
         }
       });
     return true;
+  }
+
+  function startRetry(plan: BatchRetryPlan, transferred: boolean): boolean {
+    if (!plan.indices.length || plan.indices.some((index, i) =>
+      plan.items[index]?.outcome !== "failed" || index <= (plan.indices[i - 1] ?? -1)
+    )) return false;
+    return run(plan.config, plan, transferred);
+  }
+
+  function retry(indices: readonly number[]): boolean {
+    if (!snapshot) return false;
+    return startRetry({ config: snapshot.config, items: snapshot.items, indices }, false);
   }
 
   function pause(): void {
@@ -1071,7 +1141,9 @@ export function createBatchSummaryController(
   }
 
   return {
-    start,
+    start: config => run(config),
+    retry,
+    resumeRetry: plan => startRetry(plan, true),
     pause,
     resume,
     stop,

@@ -281,6 +281,13 @@ function renderOverviewExpression(quote, completed = null) {
     const apply = (mod) => {
       const snapshot = {
         phase: 'ready',
+        chapterDanmaku: {
+          upItems: [], featuredItems: [], sampledSegments: 1, totalSegments: 1, totalRawCount: 128,
+          hotspots: [{
+            startSec: 30, endSec: 40, count: 32, repetitive: false,
+            examples: [{ timeSec: 32, content: '原来猜错和不答得分一样' }, { timeSec: 35, content: '这里的例子讲得很清楚' }]
+          }]
+        },
         analysis: {
           hasConclusion: true,
           summary: '视频从模型幻觉的成因谈起，说明评分机制、语言本质与数据局限，并给出选择 AI 工具的判断标准。',
@@ -839,6 +846,23 @@ async function main() {
       await waitFor("章内原话时间戳跳转", () => pageCdp.evaluate(`Math.abs(document.querySelector("video").currentTime - ${quoteSeconds}) < 0.1`));
       const after = await pageCdp.evaluate('document.querySelector("video").currentTime');
       check("Q12.quote-seek-without-share", Math.abs(after - quoteSeconds) < 0.1, { after, expected: quoteSeconds });
+      const peak = "document.querySelector('.biliscript-reading-ov-hotspot')";
+      const preview = "document.querySelector('.biliscript-reading-ov-hotspot-preview')";
+      await movePointer(pageCdp, 2, 2);
+      await pageCdp.evaluate(`${peak}.scrollIntoView({ block: "center", behavior: "instant" })`);
+      checkEquals("Q12.preview-hidden", await pageCdp.evaluate(`${preview}.getClientRects().length`), 0);
+      const point = await hitTestElement(pageCdp, "章节弹幕热点", peak);
+      if (!point.ok) throw new Error(`弹幕热点不可点击：${JSON.stringify(point)}`);
+      await movePointer(pageCdp, point.center.x, point.center.y);
+      await waitFor("悬停显示章内弹幕", () => pageCdp.evaluate(`${preview}.offsetHeight > 0`));
+      const visible = await pageCdp.evaluate(`(() => {
+        const el = ${preview};
+        return el.innerText.includes("这里的例子讲得很清楚") && el.scrollWidth <= el.clientWidth;
+      })()`);
+      check("Q12.hotspot-preview", visible);
+      check("Q12.hotspot-screenshot", await shot("12-chapter-hotspot", "悬停显示章节弹幕摘句"));
+      await mustClick(pageCdp, "Q12.hotspot-click", "弹幕热点", peak);
+      await waitFor("跳到热点起点", () => pageCdp.evaluate('Math.abs(document.querySelector("video").currentTime - 30) < 0.1'));
       record("Q12", { title: SCENARIOS[11].title, rendered, probe, selection });
     }
     if (overviewOnly) return;

@@ -28,6 +28,7 @@ function mountBatchUi(overrides: Partial<Parameters<typeof createChatBatchUi>[0]
   const surfaceStack = createChatSurfaceStack();
   const callbacks = {
     onStart: vi.fn(),
+    onRetry: vi.fn(),
     onPause: vi.fn(),
     onResume: vi.fn(),
     onStop: vi.fn(),
@@ -60,7 +61,7 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     expect([...policyEl.options].map((option) => [option.value, option.textContent])).toEqual([
       ["skip", "跳过"],
       ["regenerate", "重新生成（保留旧对话）"],
-      ["overwrite", "覆盖（删除旧总结对话后重新生成）"]
+      ["overwrite", "覆盖旧总结（保留追问对话）"]
     ]);
     expect(policyEl.value).toBe("skip");
     const promptEl = popoverEl.querySelector<HTMLTextAreaElement>('[data-batch-field="prompt"]')!;
@@ -209,6 +210,9 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     expect(items).toHaveLength(3);
     expect(items[1]!.textContent).toContain("第二期视频 · P2");
     expect(items[0]!.textContent).toContain("语音转写失败");
+    barEl.querySelector<HTMLButtonElement>('[data-batch-retry="0"]')!.click();
+    expect(callbacks.onRetry).toHaveBeenCalledWith([0]);
+    expect(callbacks.onSelectItem).not.toHaveBeenCalled();
 
     items[1]!.click();
     expect(callbacks.onSelectItem).toHaveBeenCalledWith(

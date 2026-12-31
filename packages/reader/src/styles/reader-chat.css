@@ -2621,6 +2621,24 @@
     border-top: 1px solid var(--biliscript-reader-border);
   }
 
+  .chat-batch-summary-entry {
+    display: flex;
+    align-items: center;
+  }
+
+  .chat-batch-bar-btn.is-retry {
+    flex: none;
+    color: var(--biliscript-reader-accent);
+  }
+
+  .chat-batch-bar-row:has(.is-retry) {
+    flex-wrap: wrap;
+  }
+
+  .chat-batch-bar-row:has(.is-retry) .chat-batch-bar-info {
+    flex-basis: 12em;
+  }
+
   .chat-batch-summary-item {
     display: flex;
     align-items: flex-start;

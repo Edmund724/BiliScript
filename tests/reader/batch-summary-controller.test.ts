@@ -52,7 +52,6 @@ interface HostHarnessOptions {
   loopToIndex?: number;
   asrAutoFallback?: AsrAutoFallbackMode;
   existingByBvid?: Record<string, string>;
-  summaryIdsByBvid?: Record<string, string[]>;
   asrBehavior?: (
     clip: BatchHostClipSnapshot,
     opts?: { signal?: AbortSignal }
@@ -91,7 +90,6 @@ function makeHostHarness(playlist: BatchHostClipSnapshot[], options: HostHarness
   const asrCalls: string[] = [];
   const navigatedUrls: string[] = [];
   const openedConversations: string[] = [];
-  const deletedSummaries: string[] = [];
   const stopActiveTurn = vi.fn(async () => {});
 
   const emitHostUrlChange = () => handlers?.onHostUrlChange();
@@ -151,10 +149,7 @@ function makeHostHarness(playlist: BatchHostClipSnapshot[], options: HostHarness
       return options.syncContext?.(contextSyncCalls) ?? true;
     },
     findExistingSummary: async (video) => options.existingByBvid?.[video.bvid ?? ""] ?? null,
-    deleteExistingSummaries: (video) => {
-      const ids = options.summaryIdsByBvid?.[video.bvid ?? ""] ?? [];
-      deletedSummaries.push(...ids);
-    },
+    collectReplaceableSummaries: async () => [],
     ensureOnDemandAsr: async (opts) => {
       asrCalls.push(currentClip.bvid);
       if (options.asrBehavior) {
@@ -242,7 +237,6 @@ function makeHostHarness(playlist: BatchHostClipSnapshot[], options: HostHarness
     asrCalls,
     navigatedUrls,
     openedConversations,
-    deletedSummaries,
     stopActiveTurn,
     getClip: () => currentClip,
     setClip: (next: Partial<BatchHostClipSnapshot>) => {
@@ -436,7 +430,19 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
     expect(timeoutHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00001"]);
   });
 
-  it("已有总结支持跳过、保留旧对话重新生成、删除旧总结对话覆盖三种策略", async () => {
+  it("覆盖时等待落盘，写入失败计为失败", async () => {
+    const h = makeHostHarness([makeClip(1)], {
+      onSendTurn: (_, __, actions) => {
+        actions.commit({ stopped: false, conversationId: "new", persistPromise: Promise.reject(new Error("quota")) });
+        return "accepted";
+      }
+    });
+    h.controller.start({ ...BASE_CONFIG, existingSummaryPolicy: "overwrite" });
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+    expect(h.controller.getSnapshot()?.items[0]).toMatchObject({ outcome: "failed", reason: expect.stringContaining("保存") });
+  });
+
+  it("已有总结支持跳过、保留旧对话重新生成、安全覆盖三种策略", async () => {
     const skipHarness = makeHostHarness([makeClip(1), makeClip(2)], {
       existingByBvid: { BV1batch00001: "old-conv-1" }
     });
@@ -454,7 +460,6 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
       conversationId: "old-conv-1"
     });
     expect(skipHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00002"]);
-    expect(skipHarness.deletedSummaries).toEqual([]);
 
     const regenerateHarness = makeHostHarness([makeClip(1)], {
       existingByBvid: { BV1batch00001: "old-conv-1" }
@@ -463,17 +468,73 @@ describe("batch-summary-controller 核心编排、异步竞态与跨视频定位
     await vi.waitFor(() => expect(regenerateHarness.controller.getSnapshot()?.status).toBe("completed"));
     expect(regenerateHarness.controller.getSnapshot()?.successCount).toBe(1);
     expect(regenerateHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00001"]);
-    expect(regenerateHarness.deletedSummaries).toEqual([]);
 
     const overwriteHarness = makeHostHarness([makeClip(1)], {
-      existingByBvid: { BV1batch00001: "old-conv-1" },
-      summaryIdsByBvid: { BV1batch00001: ["old-conv-1", "old-conv-2"] }
+      existingByBvid: { BV1batch00001: "old-conv-1" }
     });
     overwriteHarness.controller.start({ ...BASE_CONFIG, existingSummaryPolicy: "overwrite" });
     await vi.waitFor(() => expect(overwriteHarness.controller.getSnapshot()?.status).toBe("completed"));
     expect(overwriteHarness.controller.getSnapshot()?.successCount).toBe(1);
-    expect(overwriteHarness.deletedSummaries).toEqual(["old-conv-1", "old-conv-2"]);
     expect(overwriteHarness.turnCalls.map((c) => c.bvid)).toEqual(["BV1batch00001"]);
+  });
+
+  it("按原顺序仅重试失败的分 P，原位更新统计，不继续点下一集", async () => {
+    const first = makeClip(1);
+    const second = makeClip(2, { bvid: first.bvid, pageIndex: 2 });
+    const third = makeClip(3);
+    const send = vi.fn<NonNullable<HostHarnessOptions["onSendTurn"]>>()
+      .mockReturnValueOnce("blocked")
+      .mockImplementationOnce((_, __, actions) => {
+        actions.commit({ stopped: false, conversationId: "original" });
+        return "accepted";
+      })
+      .mockReturnValueOnce("blocked")
+      .mockImplementation((clip, _, actions) => {
+        actions.commit({ stopped: false, conversationId: clip.cid });
+        return "accepted";
+      });
+    const h = makeHostHarness([first, second, third], {
+      onSendTurn: send,
+      onNavigate: url => {
+        h.applyClip(url === first.url ? first : third, true);
+        return true;
+      }
+    });
+    h.controller.start({ ...BASE_CONFIG, maxCount: 3 });
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+    expect(h.controller.retry([1])).toBe(false);
+    expect(h.controller.retry([0, 2])).toBe(true);
+    expect(h.controller.retry([0])).toBe(false);
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+    expect(h.navigatedUrls).toEqual([first.url, third.url]);
+    expect(h.turnCalls.slice(3).map(c => [c.cid, c.prompt])).toEqual([
+      [first.cid, BASE_CONFIG.prompt], [third.cid, BASE_CONFIG.prompt]
+    ]);
+    expect(h.getAdvanceClicks()).toBe(2);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      processedCount: 3, successCount: 3, failedCount: 0,
+      items: [{ conversationId: first.cid }, { conversationId: "original" }, { conversationId: third.cid }]
+    });
+  });
+
+  it("重试时跳到另一集，保留原失败项且不发送请求", async () => {
+    const first = makeClip(1);
+    const h = makeHostHarness([first], {
+      onSendTurn: () => "blocked",
+      onNavigate: () => {
+        h.applyClip(makeClip(3), true);
+        return true;
+      }
+    });
+    h.controller.start(BASE_CONFIG);
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+    h.applyClip(makeClip(2), true);
+    h.controller.retry([0]);
+    await vi.waitFor(() => expect(h.controller.getSnapshot()?.status).toBe("completed"));
+    expect(h.turnCalls).toHaveLength(1);
+    expect(h.controller.getSnapshot()?.items).toMatchObject([
+      { outcome: "failed", bvid: first.bvid, reason: expect.stringContaining("目标不符") }
+    ]);
   });
 
   it("无字幕视频严格联动三档 ASR 策略与「跳过无字幕视频」开关", async () => {
