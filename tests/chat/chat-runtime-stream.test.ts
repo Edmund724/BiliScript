@@ -331,6 +331,38 @@ describe("sendMessage 建流与协议入口", () => {
     expect(chatSessionState.chatHistory.every((message) => message.role !== "user" || !message.images?.length)).toBe(true);
   });
 
+  it("同编号的播放器请求替换后，旧请求失败不会清掉新请求，也不影响同编号笔记", async () => {
+    const { runtime, deps, session } = await makeRuntime();
+    const control = vi.fn<NonNullable<CreateChatRuntimeDeps["executePlayerControl"]>>()
+      .mockRejectedValueOnce(new Error("旧请求失败"))
+      .mockImplementationOnce(() => new Promise<never>(() => {}));
+    deps.executePlayerControl = control;
+    deps.executeNoteTool = async () => ({ ok: true, content: "已记录" });
+    const requestId = "shared";
+    session.port.postMessage.mockClear();
+    feed(runtime, { type: "player-control-request", requestId, command: { action: "play" } });
+    feed(runtime, { type: "note-tool-request", requestId, action: "append_draft", text: "笔记" });
+    expect(control.mock.calls[0][1]?.aborted).toBe(false);
+    feed(runtime, { type: "player-control-request", requestId, command: { action: "pause" } });
+    expect(control.mock.calls[0][1]?.aborted).toBe(true);
+    await vi.waitFor(() => expect(session.port.postMessage).toHaveBeenCalledWith({
+      action: "note-tool-result", requestId, ok: true, content: "已记录"
+    }));
+    feed(runtime, { type: "player-control-cancel", requestId });
+    expect(control.mock.calls[1][1]?.aborted).toBe(true);
+    expect(session.port.postMessage).toHaveBeenCalledOnce();
+  });
+
+  it("不支持播放器控制时立即回传失败，后续取消不吞掉错误", async () => {
+    const { runtime, session } = await makeRuntime();
+    feed(runtime, { type: "player-control-request", requestId: "play", command: { action: "play" } });
+    feed(runtime, { type: "player-control-cancel", requestId: "play" });
+    expect(session.port.postMessage).toHaveBeenLastCalledWith({
+      action: "player-control-result", requestId: "play",
+      result: { ok: false, action: "play", error: "当前页面不支持播放器控制" }
+    });
+  });
+
   it("video-frame-cancel 中止在飞取帧并丢弃迟到结果", async () => {
     const deps = makeDeps();
     let captureSignal: AbortSignal | undefined;
