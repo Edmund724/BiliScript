@@ -90,7 +90,7 @@ afterEach(() => {
 
 describe("IndexedDB v3 -> v4 全域原子升级与数据无损迁移", () => {
   it("无损拆写 chat 与 live-text-tool 会话、拆出 subtitle_tracks、Base64 附图转原生 Blob 并精确初始化 ledger", async () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(8);
+    expect(SUBTITLE_IDB_VERSION).toBe(9);
     const { factory, databases } = createFakeIdbEnvironment();
     const dbName = "biliscript-v3-to-v4-test";
 

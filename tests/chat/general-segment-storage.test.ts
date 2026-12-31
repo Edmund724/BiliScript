@@ -129,13 +129,31 @@ describe("通用主流按段持久化摘要与索引", () => {
     const reopened = open();
     await vi.waitFor(async () => {
       const entries = await reopened.readGeneralIndex(["meta", "d:A0u", "d:B1u"]);
-      expect(JSON.parse(entries.meta).docs).toHaveLength(122);
-      expect(JSON.parse(entries["d:A0u"])).not.toHaveLength(0);
-      expect(JSON.parse(entries["d:B1u"])).not.toHaveLength(0);
+      expect(JSON.parse(entries.meta).count).toBe(122);
+      expect(JSON.parse(entries["d:A0u"])).toHaveProperty("terms");
+      expect(JSON.parse(entries["d:B1u"])).toHaveProperty("terms");
     });
     await store.deleteConversationAtomic([id]);
     expect(await reopened.getGeneralSegmentAnchor("B")).toBeNull();
     expect(await reopened.readGeneralIndex(["meta", "d:A0u", "d:B1u"])).toEqual({});
+  });
+
+  it("迁移 v8 主流后按段和序号读取，原消息表不再内嵌历史", async () => {
+    const { factory, databases } = createFakeIdbEnvironment();
+    const dbName = "version8";
+    const video = { ...record(b), id: "video", isVideoContext: true };
+    const messages = new Map([[id, record(initial)], [video.id, video]]);
+    databases.set(dbName, {
+      version: 8,
+      stores: new Map([[CONVERSATION_MESSAGES_IDB_STORE, {
+        keyPath: "id", records: messages, indexes: new Map()
+      }]])
+    });
+    const store = createSubtitleIdbStore({ indexedDB: factory, dbName });
+    expect((await store.readGeneralMessages({ segmentId: "A" })).map(row => row.message)).toEqual(a);
+    expect((await store.readGeneralMessages({ sequences: [3, 6] })).map(row => row.message)).toEqual([b[0], recent[1]]);
+    expect(messages.get(id)?.messages).toEqual([]);
+    expect(messages.get(video.id)).toEqual(video);
   });
 
   it("从 v7 仅迁移能验证归属的段摘要，混合摘要不复用", async () => {
