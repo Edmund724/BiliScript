@@ -148,6 +148,19 @@ describe("通用历史全局排序", () => {
     expect(result.seqs).toEqual([5, 4, 3, 2, 1]);
     expect(result.reads).toBeLessThan(result.fullReads);
   });
+
+  it("最高词频与最短消息分属两条时仍能剪枝，编辑中间块后能重新合并", async () => {
+    const store = storage();
+    const history = Array.from({ length: 960 }, (_, i) => change(i + 1,
+      i % 2 ? "rust rust cache cache cache" : "rust cache cache"));
+    await applyGeneralIndexChanges(store, history);
+    const first = await compareRankings(store, "rust", 5);
+    expect(first.reads).toBeLessThan(first.fullReads);
+    await applyGeneralIndexChanges(store, [change(451, "rust rust rust")]);
+    expect((await compareRankings(store, "rust", 5)).seqs[0]).toBe(451);
+    await applyGeneralIndexChanges(store, [change(451, "rust cache cache")]);
+    expect((await compareRankings(store, "rust", 5)).seqs).toEqual(first.seqs);
+  });
 });
 
 describe("通用主流召回", () => {

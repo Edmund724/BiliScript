@@ -174,7 +174,6 @@ export async function rankGeneralIndex(
   for (let start = 0; start < ranked.length;) {
     const window = ranked.slice(start, start + batch);
     const threshold = candidates[limit - 1];
-    // 上界与实分按相同的词序计算。同分时还要比较时间与序号，不能提前丢掉较新的记录。
     const active = threshold && !filter.exhaustive ? window.filter(plan => compare(plan, threshold) < 0) : window;
     if (!active.length) {
       partial = true;
