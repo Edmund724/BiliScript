@@ -97,6 +97,5 @@ export async function saveMagpieModelThinkingLevels(
     }
     await storage.set({ [MAGPIE_THINKING_LEVELS_STORAGE]: next });
   } catch {
-    // 缓存写入失败不阻塞模型列表拉取，后续会回退到内置模型名规则。
   }
 }
