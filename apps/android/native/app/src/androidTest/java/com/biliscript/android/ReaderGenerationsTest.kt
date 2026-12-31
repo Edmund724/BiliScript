@@ -187,8 +187,17 @@ class ReaderGenerationsTest {
         }
     }
 
-    private suspend fun ReaderHost.awaitSegmentSummary(segmentId: String) {
+    private suspend fun ReaderHost.awaitSegmentIndex(segmentId: String, count: Int): Set<String> {
         while (!storage.contains("user-asset", "generalSummary:$segmentId")) yield()
+        val read = "__bsStorage.readGeneralIndex(JSON.stringify(['meta']))"
+        while (true) {
+            val meta = JSONObject(evaluateCore(read)).optString("meta")
+            if (meta.isNotBlank()) {
+                val docs = JSONObject(meta).getJSONArray("docs")
+                if (docs.length() == count) return (0 until count).map { docs.getJSONArray(it).getString(0) }.toSet()
+            }
+            yield()
+        }
     }
 
     private fun generalRecord(original: String): JSONObject {
@@ -224,7 +233,8 @@ class ReaderGenerationsTest {
             assertTrue(server.requests.single().contains(original))
             assertFalse(server.requests.single().contains("旧段问题标记"))
             server.summaryRequested.await()
-            awaitSegmentSummary("seg-b")
+            val indexed = awaitSegmentIndex("seg-b", 10)
+            assertTrue(indexed.containsAll(listOf("old-answer", "q1", "probe-1")))
             assertTrue(server.summaries.single().contains(original))
             assertFalse(server.summaries.single().contains("旧段问题标记"))
             val saved = JSONObject(dispatch("loadConversation", JSONArray().put(id).put(key))).getJSONArray("messages")

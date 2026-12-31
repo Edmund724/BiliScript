@@ -396,6 +396,13 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   const background = await nextAnchor("归档结果2");
   check("达到有效窗口六成后后台只合并本段摘要", background.coveredMessageCount === 4 &&
     summaries[1].includes("归档结果1") && summaries[1].includes("保留问题甲") && !summaries[1].includes("任务窃取策略"));
+  const indexed = await waitFor("两段原文均已写入检索索引", () => panel.evaluate(`chrome.runtime.sendMessage({
+    type:"subtitle-cache",op:"read-general-index",keys:["meta"]
+  }).then(r => {
+    const ids = r.entries?.meta && JSON.parse(r.entries.meta).docs.map(([id]) => id);
+    return ids?.length === 10 && ids;
+  })`));
+  check("后台摘要保留旧段和已归档消息的检索索引", initial.messages.every(message => indexed.includes(message.id)));
   await send(panel, "之前说过的 Tokio 调度器是什么？", 10);
   check("下一轮复用增量摘要，携带旧段命中指针和本段最近回复", calls[5].includes("归档结果2") &&
     !calls[5].includes("保留问题甲") && calls[5].includes("已收到问题 9") &&
