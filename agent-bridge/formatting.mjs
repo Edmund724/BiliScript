@@ -305,7 +305,7 @@ function buildEmptyRangeSubtitle(
   };
 }
 
-function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, maxRangeBytes, extraMeta) {
+function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, maxRangeBytes, extraMeta, requestOptions) {
   const selectedLines = [];
   const selectedItems = [];
   let usedBytes = 0;
@@ -333,6 +333,10 @@ function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, max
     ? selectedItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0)
     : null;
   const nextFrom = nextIndex < targetItems.length ? targetItems[nextIndex].from : null;
+  const nextOffset = requestOptions.taskId && nextFrom !== null
+    ? selectedItems.filter(item => item.from === nextFrom).length +
+      (requestOptions.from === nextFrom ? requestOptions.offset ?? 0 : 0)
+    : 0;
   return {
     ...subtitleMeta,
     ...extraMeta,
@@ -344,8 +348,9 @@ function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, max
     to: sliceTo,
     truncated: true,
     nextFrom,
+    ...(nextOffset ? { nextOffset } : {}),
     hint: nextFrom !== null
-      ? `当前区间字幕超过 48 KiB，已在完整字幕行边界截断。请传 from=${nextFrom} 续读，或改用 mode="index" 查看分段后缩小 from/to 或 segment 范围。`
+      ? `当前区间字幕超过 48 KiB，已在完整字幕行边界截断。请传 from=${nextFrom}${nextOffset ? ", offset=" + nextOffset : ""} 续读，或改用 mode="index" 查看分段后缩小 from/to 或 segment 范围。`
       : "当前区间字幕超过 48 KiB，已截断输出。请改用 mode=\"index\" 查看分段后缩小 from/to 或 segment 范围。"
   };
 }
@@ -358,7 +363,7 @@ function selectSubtitleRange(result, requestOptions, bucketSeconds) {
   const { validItems, minFrom, maxTo } = normalizeSubtitleItems(items);
   const withHours = maxTo >= 3600;
   if (!bySegment) {
-    const filtered = sliceSubtitleItemsByRange(validItems, requestOptions);
+    const filtered = sliceSubtitleItemsByRange(validItems, requestOptions).slice(requestOptions.offset ?? 0);
     if (filtered.length) return { items: filtered, subtitleMeta, segmentMeta: {}, withHours };
   }
 
@@ -414,7 +419,7 @@ export function prepareCliSubtitlePayload(
   };
 }
 
-function formatMcpSubtitleRange(range, maxRangeBytes) {
+function formatMcpSubtitleRange(range, maxRangeBytes, requestOptions) {
   if (range.emptySubtitle) return range.emptySubtitle;
   const { items, subtitleMeta, segmentMeta, withHours } = range;
   const lines = items.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
@@ -430,7 +435,7 @@ function formatMcpSubtitleRange(range, maxRangeBytes) {
       to: items.reduce((acc, item) => Math.max(acc, item.from, item.to), 0)
     };
   }
-  return buildTruncatedRangeSubtitle(subtitleMeta, items, lines, maxRangeBytes, segmentMeta);
+  return buildTruncatedRangeSubtitle(subtitleMeta, items, lines, maxRangeBytes, segmentMeta, requestOptions);
 }
 
 export function formatMcpSubtitlePayload(
@@ -450,7 +455,7 @@ export function formatMcpSubtitlePayload(
   const isIndexMode = requestOptions?.mode === "index";
   if (!isIndexMode) {
     const range = selectSubtitleRange(result, requestOptions, bucketSeconds);
-    if (range) return { ...result, subtitle: formatMcpSubtitleRange(range, maxRangeBytes) };
+    if (range) return { ...result, subtitle: formatMcpSubtitleRange(range, maxRangeBytes, requestOptions) };
   }
 
   const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);

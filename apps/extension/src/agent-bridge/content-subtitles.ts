@@ -422,6 +422,9 @@ export async function transcribeAgentBridgeSubtitles(
     allowTranscribe: true,
     ...(options.force ? { force: true } : {})
   });
+  if (state.clip.asrPartial) {
+    throw createBridgeError("部分音频分片转写失败，请在视频页核对已有进度。", "INTERNAL_ERROR");
+  }
   const completed = readReadySubtitles();
   if (completed) return completed;
   throw noSubtitleError();

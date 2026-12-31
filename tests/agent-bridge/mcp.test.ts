@@ -420,6 +420,24 @@ describe("异步转写的 MCP 工具", () => {
     expect(second).not.toHaveProperty("nextFrom");
   });
 
+  it("同秒起始的多条字幕用额外偏移续读，不遗漏末行", async () => {
+    const items = buildSubtitleItems(3, 0, "字".repeat(9000));
+    const transport = async () => ({ taskId, status: "done", result: { subtitle: { items } } });
+    const read = async (args: object) => {
+      const response = await call("biliscript_task_status", { taskId, ...args }, transport);
+      const { result } = parseToolText(response);
+      return (result as { subtitle: { nextOffset?: number; nextFrom?: number; text: string } }).subtitle;
+    };
+    const first = await read({ from: 0 });
+    expect(first.nextOffset).toBe(1);
+    const second = await read({ from: first.nextFrom, offset: first.nextOffset });
+    expect(second.nextOffset).toBe(2);
+    expect(second.text).toContain("第2条");
+    const last = await read({ from: second.nextFrom, offset: second.nextOffset });
+    expect(last.text).toContain("第3条");
+    expect(last).not.toHaveProperty("nextOffset");
+  });
+
   it("只投影断点失败标记，提醒可能重复计费", async () => {
     const progress = { stage: "transcribing", checkpointFailed: true };
     const response = await call("biliscript_task_status", { taskId }, async () => ({

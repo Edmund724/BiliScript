@@ -466,7 +466,7 @@ function buildEmptyRangeSubtitle(subtitleMeta, {
     })
   };
 }
-function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, maxRangeBytes, extraMeta) {
+function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, maxRangeBytes, extraMeta, requestOptions) {
   const selectedLines = [];
   const selectedItems = [];
   let usedBytes = 0;
@@ -492,6 +492,7 @@ function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, max
   const sliceFrom = selectedItems.length ? selectedItems[0].from : null;
   const sliceTo = selectedItems.length ? selectedItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0) : null;
   const nextFrom = nextIndex < targetItems.length ? targetItems[nextIndex].from : null;
+  const nextOffset = requestOptions.taskId && nextFrom !== null ? selectedItems.filter((item) => item.from === nextFrom).length + (requestOptions.from === nextFrom ? requestOptions.offset ?? 0 : 0) : 0;
   return {
     ...subtitleMeta,
     ...extraMeta,
@@ -503,7 +504,8 @@ function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, max
     to: sliceTo,
     truncated: true,
     nextFrom,
-    hint: nextFrom !== null ? `\u5F53\u524D\u533A\u95F4\u5B57\u5E55\u8D85\u8FC7 48 KiB\uFF0C\u5DF2\u5728\u5B8C\u6574\u5B57\u5E55\u884C\u8FB9\u754C\u622A\u65AD\u3002\u8BF7\u4F20 from=${nextFrom} \u7EED\u8BFB\uFF0C\u6216\u6539\u7528 mode="index" \u67E5\u770B\u5206\u6BB5\u540E\u7F29\u5C0F from/to \u6216 segment \u8303\u56F4\u3002` : '\u5F53\u524D\u533A\u95F4\u5B57\u5E55\u8D85\u8FC7 48 KiB\uFF0C\u5DF2\u622A\u65AD\u8F93\u51FA\u3002\u8BF7\u6539\u7528 mode="index" \u67E5\u770B\u5206\u6BB5\u540E\u7F29\u5C0F from/to \u6216 segment \u8303\u56F4\u3002'
+    ...nextOffset ? { nextOffset } : {},
+    hint: nextFrom !== null ? `\u5F53\u524D\u533A\u95F4\u5B57\u5E55\u8D85\u8FC7 48 KiB\uFF0C\u5DF2\u5728\u5B8C\u6574\u5B57\u5E55\u884C\u8FB9\u754C\u622A\u65AD\u3002\u8BF7\u4F20 from=${nextFrom}${nextOffset ? ", offset=" + nextOffset : ""} \u7EED\u8BFB\uFF0C\u6216\u6539\u7528 mode="index" \u67E5\u770B\u5206\u6BB5\u540E\u7F29\u5C0F from/to \u6216 segment \u8303\u56F4\u3002` : '\u5F53\u524D\u533A\u95F4\u5B57\u5E55\u8D85\u8FC7 48 KiB\uFF0C\u5DF2\u622A\u65AD\u8F93\u51FA\u3002\u8BF7\u6539\u7528 mode="index" \u67E5\u770B\u5206\u6BB5\u540E\u7F29\u5C0F from/to \u6216 segment \u8303\u56F4\u3002'
   };
 }
 function selectSubtitleRange(result, requestOptions, bucketSeconds) {
@@ -513,7 +515,7 @@ function selectSubtitleRange(result, requestOptions, bucketSeconds) {
   const { validItems, minFrom, maxTo } = normalizeSubtitleItems(items);
   const withHours = maxTo >= 3600;
   if (!bySegment) {
-    const filtered = sliceSubtitleItemsByRange(validItems, requestOptions);
+    const filtered = sliceSubtitleItemsByRange(validItems, requestOptions).slice(requestOptions.offset ?? 0);
     if (filtered.length) return { items: filtered, subtitleMeta, segmentMeta: {}, withHours };
   }
   const { segments } = buildSubtitleSegments(validItems, result.chapters, maxTo, result.video?.duration, bucketSeconds);
@@ -558,7 +560,7 @@ function prepareCliSubtitlePayload(result, requestOptions = {}, { bucketSeconds 
     subtitle: range.emptySubtitle ?? { ...range.subtitleMeta, ...range.segmentMeta, items: range.items }
   };
 }
-function formatMcpSubtitleRange(range, maxRangeBytes) {
+function formatMcpSubtitleRange(range, maxRangeBytes, requestOptions) {
   if (range.emptySubtitle) return range.emptySubtitle;
   const { items, subtitleMeta, segmentMeta, withHours } = range;
   const lines = items.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
@@ -574,7 +576,7 @@ function formatMcpSubtitleRange(range, maxRangeBytes) {
       to: items.reduce((acc, item) => Math.max(acc, item.from, item.to), 0)
     };
   }
-  return buildTruncatedRangeSubtitle(subtitleMeta, items, lines, maxRangeBytes, segmentMeta);
+  return buildTruncatedRangeSubtitle(subtitleMeta, items, lines, maxRangeBytes, segmentMeta, requestOptions);
 }
 function formatMcpSubtitlePayload(result, requestOptions = {}, {
   maxInlineBytes = MCP_SUBTITLE_INLINE_MAX_BYTES,
@@ -588,7 +590,7 @@ function formatMcpSubtitlePayload(result, requestOptions = {}, {
   const isIndexMode = requestOptions?.mode === "index";
   if (!isIndexMode) {
     const range = selectSubtitleRange(result, requestOptions, bucketSeconds);
-    if (range) return { ...result, subtitle: formatMcpSubtitleRange(range, maxRangeBytes) };
+    if (range) return { ...result, subtitle: formatMcpSubtitleRange(range, maxRangeBytes, requestOptions) };
   }
   const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);
   const totalDuration = Math.max(maxTo, Number(result?.video?.duration) || 0);
@@ -8137,6 +8139,8 @@ function buildParamSchema(paramName, { surface, maxFrames, parts, frame }) {
       return { type: "number", minimum: 0, maximum: MAX_TRANSCRIPTION_WAIT_SECONDS };
     case "taskId":
       return { type: "string" };
+    case "offset":
+      return { type: "integer", minimum: 0 };
     case "force":
       return {
         type: "boolean",
@@ -8310,7 +8314,8 @@ function formatTranscription(result, parsed, delivery) {
 function formatTask(task, parsed, delivery) {
   const projected = projectTranscriptionTask(task);
   if (projected.status === "done") {
-    projected.result = applyUntrustedContentMarker(formatTranscription(projected.result, parsed, delivery));
+    const read = { options: { ...parsed.options, taskId: task.taskId } };
+    projected.result = applyUntrustedContentMarker(formatTranscription(projected.result, read, delivery));
   }
   return projected;
 }
@@ -8420,15 +8425,21 @@ var BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_task_status",
     command: "task-status",
-    paramKeys: ["taskId", "from", "to", "mode", "segment"],
+    paramKeys: ["taskId", "from", "to", "mode", "segment", "offset"],
     required: ["taskId"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "\u67E5\u8BE2\u8F6C\u5199\u4EFB\u52A1\u5931\u8D25",
-    description: "\u6309 taskId \u67E5\u8F6C\u5199\u8FDB\u5EA6\u3002\u5B8C\u6210\u540E\u4ECE result \u8BFB\u53D6\u5B57\u5E55\uFF0C\u6309 segment \u6216 from/to \u7EED\u8BFB\u3002",
+    description: "\u67E5\u8F6C\u5199\u8FDB\u5EA6\u3002\u5B8C\u6210\u540E\u8BFB result \u5B57\u5E55\uFF0C\u6309 segment \u6216 from/to \u7EED\u8BFB\u3002",
     parseArgs: (args) => {
       if (!isTranscriptionTaskId(args.taskId)) throw new McpParamError("taskId \u5FC5\u987B\u662F\u8F6C\u5199\u8FD4\u56DE\u7684\u4EFB\u52A1\u7F16\u53F7");
       const options = { taskId: args.taskId, ...parseTargetAndRangeArgs(args, { allowRange: true }) };
       parseSubtitleModeAndSegment(args, options);
+      if (args.offset !== void 0) {
+        if (options.from === void 0 || !Number.isSafeInteger(args.offset) || args.offset < 0) {
+          throw new McpParamError("offset \u5FC5\u987B\u4E0E from \u4E00\u8D77\u4F20\u5165\uFF0C\u4E14\u4E3A\u975E\u8D1F\u6574\u6570");
+        }
+        options.offset = args.offset;
+      }
       return { options, daemonOptions: { taskId: args.taskId } };
     },
     formatResult: formatTask

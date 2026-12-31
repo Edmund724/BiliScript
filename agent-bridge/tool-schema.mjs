@@ -318,6 +318,8 @@ function buildParamSchema(paramName, { surface, maxFrames, parts, frame }) {
       return { type: "number", minimum: 0, maximum: MAX_TRANSCRIPTION_WAIT_SECONDS };
     case "taskId":
       return { type: "string" };
+    case "offset":
+      return { type: "integer", minimum: 0 };
     case "force":
       return {
         type: "boolean",
@@ -497,7 +499,8 @@ function formatTranscription(result, parsed, delivery) {
 function formatTask(task, parsed, delivery) {
   const projected = projectTranscriptionTask(task);
   if (projected.status === "done") {
-    projected.result = applyUntrustedContentMarker(formatTranscription(projected.result, parsed, delivery));
+    const read = { options: { ...parsed.options, taskId: task.taskId } };
+    projected.result = applyUntrustedContentMarker(formatTranscription(projected.result, read, delivery));
   }
   return projected;
 }
@@ -612,15 +615,21 @@ const BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_task_status",
     command: "task-status",
-    paramKeys: ["taskId", "from", "to", "mode", "segment"],
+    paramKeys: ["taskId", "from", "to", "mode", "segment", "offset"],
     required: ["taskId"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "查询转写任务失败",
-    description: "按 taskId 查转写进度。完成后从 result 读取字幕，按 segment 或 from/to 续读。",
+    description: "查转写进度。完成后读 result 字幕，按 segment 或 from/to 续读。",
     parseArgs: (args) => {
       if (!isTranscriptionTaskId(args.taskId)) throw new McpParamError("taskId 必须是转写返回的任务编号");
       const options = { taskId: args.taskId, ...parseTargetAndRangeArgs(args, { allowRange: true }) };
       parseSubtitleModeAndSegment(args, options);
+      if (args.offset !== undefined) {
+        if (options.from === undefined || !Number.isSafeInteger(args.offset) || args.offset < 0) {
+          throw new McpParamError("offset 必须与 from 一起传入，且为非负整数");
+        }
+        options.offset = args.offset;
+      }
       return { options, daemonOptions: { taskId: args.taskId } };
     },
     formatResult: formatTask
