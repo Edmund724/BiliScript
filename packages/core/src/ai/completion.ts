@@ -316,9 +316,17 @@ function appendReplyLoopInstruction(baseMessages: readonly ChatMessage[]): ChatM
     const nextContent = last.content.trim()
       ? `${last.content}\n\n${REPLY_LOOP_RETRY_INSTRUCTION}`
       : REPLY_LOOP_RETRY_INSTRUCTION;
+    const nextParts =
+      Array.isArray(last.parts) && last.parts.length > 0
+        ? [...last.parts, { text: REPLY_LOOP_RETRY_INSTRUCTION }]
+        : last.parts;
     return [
       ...baseMessages.slice(0, lastIndex),
-      { ...last, content: nextContent }
+      {
+        ...last,
+        content: nextContent,
+        ...(nextParts !== undefined ? { parts: nextParts } : {})
+      }
     ];
   }
   return [...baseMessages, { role: "user", content: REPLY_LOOP_RETRY_INSTRUCTION }];

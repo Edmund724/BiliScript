@@ -436,14 +436,54 @@ describe("chatCompletion 流式与非流式复读机熔断", () => {
     });
   });
 
+  it("末尾 user 消息带非空 parts 时，Gemini 重试请求保留原 parts 并追加纠偏文本", async () => {
+    const phrase = "这是一段用于触发复读重试的重复输出内容，长度超过二十字符。";
+    const messages: ChatMessage[] = [
+      { role: "user", content: "原始问题", parts: [{ text: "原始问题" }] }
+    ];
+    const { http, requests } = makePort((_, idx) => {
+      if (idx === 0) {
+        return makeControlledSseResponse([
+          `data: ${JSON.stringify({
+            candidates: [{ content: { parts: [{ text: phrase.repeat(4) }] } }]
+          })}\n\n`
+        ]);
+      }
+      return makeControlledSseResponse([
+        `data: ${JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "正常回答。" }] }, finishReason: "STOP" }]
+        })}\n\n`
+      ]);
+    });
+
+    await chatCompletion({
+      provider: { ...PROVIDER, protocol: "gemini" },
+      messages,
+      stream: true,
+      retries: 0,
+      http
+    });
+
+    expect(requests).toHaveLength(2);
+    expect(messages[0]?.role === "user" ? messages[0].parts : undefined).toEqual([{ text: "原始问题" }]);
+    const retryBody = JSON.parse(String(requests[1]!.body)) as {
+      contents: Array<{ role: string; parts: Array<{ text?: string }> }>;
+    };
+    expect(retryBody.contents.at(-1)?.parts).toEqual([
+      { text: "原始问题" },
+      { text: REPLY_LOOP_RETRY_INSTRUCTION }
+    ]);
+  });
+
   it("subtitle-translate 流式翻译复用熔断与 stream-reset 重试机制且不残留旧 cue", async () => {
-    const loopLine = "0: 这一句字幕翻译陷入了无限复读循环，专门用于验证重置重试。\n";
+    const loopLine = "这一句字幕翻译陷入了无限复读循环，专门用于验证重置重试。";
     const onStreamReset = vi.fn();
     const readyCues: string[] = [];
 
     const { http, requests } = makePort((_, idx) => {
       if (idx === 0) {
         return makeControlledSseResponse([
+          sseDelta({ content: '[{"id":"0","translation":"半截残片' }),
           sseDelta({ content: loopLine.repeat(4) }),
           "data: [DONE]\n\n"
         ]);
