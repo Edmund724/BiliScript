@@ -10,7 +10,7 @@ import { YOUTUBE_BROADCAST_RESTRICTED_MESSAGE } from "@biliscript/core/shared/co
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type { OffscreenChatMessage } from "../shared/messaging-protocol.js";
 import { detectSiteFromUrl, normalizeSiteId } from "@biliscript/reader/shared/site";
-import { defaultSubtitleIdbStore } from "../subtitle/idb-store.js";
+import { resolveOffscreenLibraryStore } from "../subtitle/store-client.js";
 
 let tempTabReqSeq = 0;
 
@@ -55,7 +55,7 @@ export async function buildOffscreenCrossVideoRuntime(input: {
   };
 
   const crossVideo = createCrossVideoToolRuntime({
-    store: defaultSubtitleIdbStore,
+    store: resolveOffscreenLibraryStore(),
     biliTransport: bgFetchJson,
     hostClient,
     provider: input.provider,

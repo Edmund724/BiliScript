@@ -22,7 +22,8 @@ import { normalizeSubtitleTracks } from "@biliscript/core/subtitle/track-selecti
 import { hasHostPermissionFromOffscreen } from "../core/host-permissions.js";
 import { articleKey } from "../general/page-source.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
-import { defaultSubtitleIdbStore, type SubtitleIdbStore } from "../subtitle/idb-store.js";
+import type { SubtitleIdbStore } from "../subtitle/idb-leaf.js";
+import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
 
 export type LinkedVideoTranscriber = (input: {
   batchRetry?: boolean;
@@ -178,7 +179,7 @@ export async function prepareLinkedBiliVideos(args: {
       failure = "读取视频字幕失败，未启动语音转写。请稍后重试。";
       const existing = current?.length
         ? { items: current, source: "当前视频" }
-        : await readLinkedSubtitles(unit, transport, signal, defaultSubtitleIdbStore);
+        : await readLinkedSubtitles(unit, transport, signal, resolveActiveSubtitleStore());
       const { items, source } = existing ?? {
         source: "语音转写",
         items: await args.transcribe({ unit, signal, transport, onNotice }).catch(error => {

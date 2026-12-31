@@ -732,6 +732,14 @@ export type WireChatImageRecord = Omit<ChatImageRecord, "blob" | "data"> & {
 export const CONVERSATIONS_SYNC_SIGNAL_KEY = "biliscript_ai_conversations_sync_v2";
 export const BACKGROUND_BATCH_ORIGIN = "background-batch";
 
+export const SUBTITLE_LIBRARY_PORTS = {
+  "subtitle-library-pages": "listPageRecords",
+  "subtitle-library-artifacts": "listAllAiArtifacts",
+  "subtitle-library-conversations": "listConversationMetas",
+  "subtitle-library-highlights": "listNoteHighlights"
+} as const;
+export type SubtitleLibraryPort = keyof typeof SUBTITLE_LIBRARY_PORTS;
+
 export type SubtitleCacheRequestPayloadMap = {
   "asr-recovery": { request: AsrRecoveryRequest };
   "get-page": { bvid: string; cid: string };
