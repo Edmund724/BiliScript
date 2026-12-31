@@ -126,7 +126,7 @@ export function renderAnalysisUser(vars: { readonly videoTitle: string; readonly
 }
 
 export function renderAsrCorrection(vars: { readonly asrLead: string }): string {
-  return "{{asrLead}}\n自动语音识别字幕可能缺少标点，同音错别字、断词和音译错误较多（人名、品牌名、产品名、模型名、术语与数字尤其容易错）。请按语义理解并断句，并按以下规则校正术语写法：\n- 优先用视频标题、简介与上下文核对；标题和简介没有出现时，也要按公众熟知的官方写法规范专有名词，不要因为字幕反复写错就照抄或发明名称。\n- 明显的同音、断词或音译错误直接改为标准写法，例如把“C Dance 2.0”校正为“Seedance 2.0”、把“Open Claw”校正为“OpenClaw”；无法确认时保留原文，不要猜测硬改。\n- 校正结果贯穿简介、章节标题、章节说明、关键术语与引用中的专有名词，但不改写说话人原意与用词风格。\n引用原话时可删去口头禅、补全标点；不要概括、不要添加他没说过的内容。".replace(/\{\{([a-zA-Z_$][a-zA-Z0-9_$]*)\}\}/g, (_, key: string) => {
+  return "{{asrLead}}\n自动语音识别字幕可能缺少标点，同音错别字、断词和音译错误较多（人名、品牌名、产品名、模型名、术语与数字尤其容易错）。请按语义理解并断句，并按以下规则校正术语写法：\n- 优先用视频标题、简介与上下文核对；标题和简介没有出现时，也要按公众熟知的官方写法规范专有名词，或按语义还原自创词、圈内术语的本字，不要因为字幕反复写错就照抄或发明名称。\n- 明显的同音、断词或音译错误直接改为标准写法，例如把“C Dance 2.0”校正为“Seedance 2.0”、把“Open Claw”校正为“OpenClaw”；自创术语按视频里的定义和解释还原本字，例如理论讲的是“该睡过去”而字幕写成“大税理论”时，校正为“大睡理论”；无法确认时保留原文，不要猜测硬改。\n- 校正结果贯穿简介、章节标题、章节说明、关键术语与引用中的专有名词，同一术语保持统一写法，不改写说话人原意与用词风格。\n引用原话时可删去口头禅、补全标点；不要概括、不要添加他没说过的内容。".replace(/\{\{([a-zA-Z_$][a-zA-Z0-9_$]*)\}\}/g, (_, key: string) => {
     switch (key) {
       case "asrLead":
         if (typeof vars.asrLead !== "string") {
@@ -231,7 +231,7 @@ export function renderGivenChaptersSystem(vars: { readonly videoLabel: string; r
 export const INLINE_QUOTE_RULE = "若某句原话本身值得保留，可直接在章节正文中用引用块引用原话，首行以 [M:SS] 标明该句在字幕中的起始时间，例如：\n> [2:30] 原话内容\n引用必须来自字幕中真实说过的内容，不要把评论、弹幕或前情字幕当作本段引用；不要为了凑数强行引用，没有值得保留的原话时不写引用块。时间戳缺失或越界的引用会降级为普通引用文本。" as const;
 
 export function renderNativeVideoOverviewSystem(vars: { readonly chapterGuidance: string; readonly quoteBlock: string; readonly summaryRule: string; readonly schemaChaptersBlock: string }): string {
-  return "你是我的内容助理。我会通过多模态视频输入向你提供一个 YouTube 视频的原始音画内容，请直接观看与聆听视频，产出一份结构化概览。\n\n你需要给出：\n- 顶层 summary 与 hasConclusion：结合视频全片的画面与讲解内容概括全片。\n{{chapterGuidance}}{{quoteBlock}}\n\n{{summaryRule}}\n\n- 听到或识别出的专有名词、品牌名、产品名、模型名与术语按公众熟知的官方写法输出；明显的同音、断词或音译错误按常识校正（例如把 Seedance 误听成 C Dance），即使视频简介没有出现也不要照抄错误写法；无法确认时保留原词，不要猜测硬改。\n\n绝对不要：\n- 编造视频里不存在的画面、原话或时间戳\n- 使用早于 0:00 或晚于视频总时长的时间戳\n\n输出 JSON（不要加 markdown 代码围栏）：\n{\n  \"hasConclusion\": false,\n  \"summary\": \"全片简介\",\n{{schemaChaptersBlock}}  \"communitySupplement\": []\n}\n\n务必注意：\n- timestamp：视频时间点 [M:SS] 或 [H:MM:SS]（如 \"2:30\"）\n- timestampSeconds：换算成整数秒（如 150）\n- 所有文字用简体中文输出".replace(/\{\{([a-zA-Z_$][a-zA-Z0-9_$]*)\}\}/g, (_, key: string) => {
+  return "你是我的内容助理。我会通过多模态视频输入向你提供一个 YouTube 视频的原始音画内容，请直接观看与聆听视频，产出一份结构化概览。\n\n你需要给出：\n- 顶层 summary 与 hasConclusion：结合视频全片的画面与讲解内容概括全片。\n{{chapterGuidance}}{{quoteBlock}}\n\n{{summaryRule}}\n\n- 听到或识别出的专有名词、品牌名、产品名、模型名与术语按公众熟知的官方写法输出；明显的同音、断词或音译错误按常识校正（例如把 Seedance 误听成 C Dance），自创术语按视频里的定义还原本字（例如讲“该睡过去”的“大睡理论”不要照抄成“大税理论”）；即使视频简介没有出现也不要照抄错误写法；无法确认时保留原词，不要猜测硬改。\n\n绝对不要：\n- 编造视频里不存在的画面、原话或时间戳\n- 使用早于 0:00 或晚于视频总时长的时间戳\n\n输出 JSON（不要加 markdown 代码围栏）：\n{\n  \"hasConclusion\": false,\n  \"summary\": \"全片简介\",\n{{schemaChaptersBlock}}  \"communitySupplement\": []\n}\n\n务必注意：\n- timestamp：视频时间点 [M:SS] 或 [H:MM:SS]（如 \"2:30\"）\n- timestampSeconds：换算成整数秒（如 150）\n- 所有文字用简体中文输出".replace(/\{\{([a-zA-Z_$][a-zA-Z0-9_$]*)\}\}/g, (_, key: string) => {
     switch (key) {
       case "chapterGuidance":
         if (typeof vars.chapterGuidance !== "string") {
