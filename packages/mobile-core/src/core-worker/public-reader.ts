@@ -389,16 +389,19 @@ export function createPublicReader(
       const cached = await readGenerated(source);
       if (cached) Object.assign(clip, asrFields(cached));
     }
-    const restricted = !publicTracks ||
-      (!tracks?.length && (blocker === "bili-login-required" || (!failed && !asrEligible)));
+    let writableReadingUrl: string | undefined;
     if (unit.contentKind === "ugc") {
+      const restricted = !publicTracks ||
+        (!tracks?.length && (blocker === "bili-login-required" || (!failed && !asrEligible)));
       if (restricted) forgetReading(url, !!meta.upowerBlocked);
       else if (clip.subtitleFetchState === "error") {
         const previous = readingHeader(url);
         if (previous && previous.clipKey !== clipKey) forgetReading(url);
+      } else {
+        writableReadingUrl = url;
       }
     }
-    return { source, clip, restricted, asrEligible: asrEligible && clip.subtitleFetchState === "empty" };
+    return { source, clip, writableReadingUrl, asrEligible: asrEligible && clip.subtitleFetchState === "empty" };
   }
 
   async function readForShare(input: string) {
@@ -417,7 +420,7 @@ export function createPublicReader(
       prepared = { clipKey: result.saved.clipKey, offlineUrl: result.offlineUrl };
       return snapshot(result.saved, false, true);
     }
-    const { source, clip, asrEligible } = result;
+    const { source, clip, asrEligible, writableReadingUrl } = result;
     const { unit, clipKey } = source;
     const { meta, storageBvid } = unit;
     const pages = meta.pages.map(({ page, part, epId }) => ({
@@ -426,9 +429,9 @@ export function createPublicReader(
         ? buildCanonicalVideoUrl(storageBvid, page, "bilibili")
         : `${unit.contentKind}:ep${epId}`
     }));
-    if (unit.contentKind === "ugc" && clip.url && !result.restricted && clip.subtitleFetchState !== "error") {
+    if (writableReadingUrl) {
       const header = { ...clip, subtitleBody: [] };
-      rememberReading(clip.url, clipKey, { clipKey, clip: header, pages });
+      rememberReading(writableReadingUrl, clipKey, { clipKey, clip: header, pages });
     }
     prepared = source;
     return snapshot({ clipKey, clip, pages }, asrEligible, false);

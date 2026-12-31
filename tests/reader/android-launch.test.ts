@@ -33,7 +33,7 @@ function createLaunchEnv(handler: (url: string) => { status?: number; body: stri
 }
 
 function publicVideo() {
-  let mode: "online" | "offline" | "forbidden" | "removed" | "exclusive" | "login" | "changed" | "member" = "online";
+  let mode: "online" | "offline" | "forbidden" | "removed" | "exclusive" | "login" | "changed" | "member" | "tracks-failed" = "online";
   const env = createLaunchEnv((url) => {
     const parsed = new URL(url);
     if (parsed.pathname === "/x/web-interface/view") {
@@ -62,7 +62,7 @@ function publicVideo() {
       return { body: JSON.stringify({ code: 0, data: [] }) };
     }
     if (parsed.pathname.startsWith("/x/player/")) {
-      if (mode === "changed") throw new Error("轨道暂时不可用");
+      if (mode === "changed" || mode === "tracks-failed") throw new Error("轨道暂时不可用");
       if (mode === "login") {
         return { body: JSON.stringify({ code: 0, data: { need_login_subtitle: true, subtitle: { subtitles: [] } } }) };
       }
@@ -197,6 +197,14 @@ it("站点拒绝访问整稿时撤销同一 BV 的其他分 P 离线目录", asy
   await expect(env.reopen().open(VIDEO_URL + "?p=2")).rejects.toThrow("测试网络断开");
 });
 
+it("分享公开视频可以读取字幕，但不建立离线目录", async () => {
+  const env = publicVideo();
+  const shared = await env.reader.readForShare(VIDEO_URL);
+  expect(shared.clip.subtitleBody).toMatchObject([{ content: "第一句字幕" }]);
+  env.setMode("offline");
+  await expect(env.reopen().open(VIDEO_URL)).rejects.toThrow("测试网络断开");
+});
+
 it("分享时发现充电专属，撤销先前打开的匿名目录", async () => {
   const env = publicVideo();
   await env.reader.open(VIDEO_URL);
@@ -204,6 +212,17 @@ it("分享时发现充电专属，撤销先前打开的匿名目录", async () =
   await env.reader.readForShare(VIDEO_URL);
   env.setMode("offline");
   await expect(env.reopen().open(VIDEO_URL)).rejects.toThrow("测试网络断开");
+});
+
+it("同一分 P 的 cid 未变且轨道请求暂时失败时保留可恢复的离线目录", async () => {
+  const env = publicVideo();
+  const opened = await env.reader.open(VIDEO_URL);
+  env.setMode("tracks-failed");
+  expect((await env.reader.open(VIDEO_URL)).clip.subtitleFetchState).toBe("error");
+  env.setMode("offline");
+  expect(await env.reopen().open(VIDEO_URL)).toMatchObject({
+    offline: true, clipKey: opened.clipKey, clip: { subtitleBody: opened.clip.subtitleBody }
+  });
 });
 
 it("分 P 对应的 cid 改变且新轨道请求失败时不再恢复原片段", async () => {
