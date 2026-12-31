@@ -418,6 +418,13 @@ export async function requestDaemon(
     signal
   });
   const mayTranscribe = mayStartTranscription(command, options);
+  if (mayTranscribe && !peer.asrGuard) {
+    peer.close();
+    throw createVersionMismatchError("本机 Daemon 未启用转写防重派保护，请求未发送。", {
+      reason: "missing-asr-guard", port,
+      repairHint: "请先等待现有任务结束，再更新并重启本机 Daemon 和扩展。"
+    });
+  }
   return new Promise((resolve, reject) => {
     let settled = false;
     let sent = false;

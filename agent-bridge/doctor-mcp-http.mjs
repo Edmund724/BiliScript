@@ -67,11 +67,13 @@ async function inspect(request, authorization, policy) {
   const tools = body?.result?.tools;
   const expected = createRemoteToolPolicy(policy).tools.map(t => t.name);
   const extraRedirects = Number(headers["x-biliscript-redirects"]);
+  const daemonPort = Number(headers["x-biliscript-daemon-port"]);
   const flag = headers["x-biliscript-static"];
   if (status !== 200 || body?.id !== 1 || body.jsonrpc !== "2.0" || !Array.isArray(tools) ||
       tools.length !== expected.length || !expected.every(name => tools.some(t => t?.name === name)) ||
+      !Number.isInteger(daemonPort) || daemonPort < 1 || daemonPort > 65535 ||
       !Number.isSafeInteger(extraRedirects) || extraRedirects < 0 || !["0", "1"].includes(flag)) throw new Error();
-  return { toolCount: tools.length, ...policy, allowStatic: flag === "1", extraRedirects };
+  return { toolCount: tools.length, ...policy, allowStatic: flag === "1", extraRedirects, daemonPort };
 }
 
 async function publicDiscovery(origin, timeoutMs, signal, { dnsLookup, rawRequest = defaultRawHttpRequest } = {}) {
@@ -137,6 +139,12 @@ export async function checkMcpHttp({ port, daemonPort, customAgentTokenPath, tim
   }
   try {
     const details = await inspect(request, doctorAuthorization(config, local), policy);
+    if (details.daemonPort !== daemonPort) {
+      add("tools", "握手与权限", "error",
+        `HTTP 服务指向 Daemon 端口 ${details.daemonPort}，本次检查的端口是 ${daemonPort}。`,
+        "请核对 mcp-http 的 BILISCRIPT_BRIDGE_PORT 并用对应的 --port 重新体检。", details);
+      return checks;
+    }
     const { toolCount, allowPrivate, allowTranscribe, allowStatic, extraRedirects } = details;
     const status = allowPrivate || allowTranscribe || allowStatic ? "warn" : "ok";
     add("tools", "握手与权限", status, "已发现 " + toolCount + " 个工具，个人数据" + (allowPrivate ? "开启" : "关闭") +

@@ -175,12 +175,14 @@ describe("远程视频目标", () => {
     })).rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
   });
 
-  it("已发送 YouTube 转写且无回执时不提示自动重试", async () => {
-    const host = tabHost(ytUrl, { ...youtube, remoteVideo: true });
-    await expect(createAgentBridgeCommandRouter({ host }).execute("remote-video", {
-      command: "transcribe", bvid: ytUrl, remote: { ...remote, allowTranscribe: true }
-    })).rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
-  });
+  it.each([undefined, { ok: false, error: "转写超时", error_code: "TIMEOUT", retryable: true }])(
+    "已发送 YouTube 转写且无回执或超时时不提示自动重试 %j", async reply => {
+      const host = tabHost(ytUrl, { ...youtube, remoteVideo: true }, { "agent-bridge-transcribe": reply });
+      await expect(createAgentBridgeCommandRouter({ host }).execute("remote-video", {
+        command: "transcribe", bvid: ytUrl, remote: { ...remote, allowTranscribe: true }
+      })).rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+    }
+  );
 
   it("保留 av 指定的分 P，拒绝内容页返回其他 cid", async () => {
     const url = "https://www.bilibili.com/video/av170001/?p=2";

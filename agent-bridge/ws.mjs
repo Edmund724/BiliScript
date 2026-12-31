@@ -233,6 +233,7 @@ export function connectWebSocket({ port = configuredPort(), protocol, origin, ti
         masked: true,
         initialData: buffer.subarray(end + 4)
       });
+      peer.asrGuard = lines.some(line => /^x-biliscript-asr-guard:\s*1\s*$/i.test(line));
       finish(null, peer);
       if (peer.buffer.length) queueMicrotask(() => peer.consume(Buffer.alloc(0)));
     };

@@ -42,7 +42,8 @@ function createFakeOldBridgeServer({
   supportsShutdown = true,
   shutdownDelayMs = 20,
   onRequest,
-  disconnectOnce
+  disconnectOnce,
+  asrGuard = false
 }: {
   port: number;
   token: string;
@@ -51,6 +52,7 @@ function createFakeOldBridgeServer({
   shutdownDelayMs?: number;
   onRequest?: (command: string, options: unknown) => void;
   disconnectOnce?: string;
+  asrGuard?: boolean;
 }) {
   const receivedCommands: string[] = [];
   const sockets = new Set<import("node:net").Socket>();
@@ -75,6 +77,7 @@ function createFakeOldBridgeServer({
       "Connection: Upgrade",
       `Sec-WebSocket-Accept: ${accept}`,
       `Sec-WebSocket-Protocol: ${role.protocol}`,
+      ...(asrGuard ? ["X-BiliScript-Asr-Guard: 1"] : []),
       "\r\n"
     ].join("\r\n"));
     const peer = new WebSocketPeer(socket, { initialData: head });
@@ -229,7 +232,7 @@ describe("Bridge 客户端的转写重派保护", () => {
     const scratch = makeTempDir("bridge-interrupted-");
     vi.stubEnv("BILISCRIPT_BRIDGE_TOKEN_PATH", join(scratch, "token"));
     const bridge = await createFakeOldBridgeServer({
-      port: 0, token: ensureToken(0), disconnectOnce: command,
+      port: 0, token: ensureToken(0), disconnectOnce: command, asrGuard: true,
       ...(onRequest ? { onRequest } : {}),
       statusOverrides: { bridgeVersion: BRIDGE_VERSION, protocolVersion: BRIDGE_PROTOCOL_VERSION }
     });
@@ -242,6 +245,26 @@ describe("Bridge 客户端的转写重派保护", () => {
     };
     return { port, client, calls: bridge.receivedCommands };
   }
+
+  it("同版本旧 Daemon 不支持转写防重派时，发送前拒绝可能计费的操作，保留只读命令", async () => {
+    const scratch = makeTempDir("bridge-old-dispatch-");
+    vi.stubEnv("BILISCRIPT_BRIDGE_TOKEN_PATH", join(scratch, "token"));
+    const bridge = await createFakeOldBridgeServer({
+      port: 0, token: ensureToken(0),
+      statusOverrides: { bridgeVersion: BRIDGE_VERSION, protocolVersion: BRIDGE_PROTOCOL_VERSION }
+    });
+    const port = (bridge.server.address() as { port: number }).port;
+    cleanup = async () => {
+      await bridge.close();
+      rmSync(scratch, { recursive: true, force: true });
+    };
+    const result = await runCliRaw(["transcribe", "--video", "BV1xx411c7mD", "--port", String(port)], process.env);
+    expect(result).toMatchObject({
+      code: 1, json: { retryable: false, repair_hint: expect.stringContaining("Daemon") }
+    });
+    await expect(requestDaemon("comments", { port })).resolves.toMatchObject({ command: "comments" });
+    expect(bridge.receivedCommands).toEqual(["status", "comments"]);
+  });
 
   it("CLI 已发送转写后断线，不重新启动 Daemon 并派发第二次", async () => {
     const { port, calls } = await interrupted("transcribe");

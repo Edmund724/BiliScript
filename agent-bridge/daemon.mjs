@@ -732,6 +732,7 @@ export async function createDaemon({
       "Connection: Upgrade",
       `Sec-WebSocket-Accept: ${accept}`,
       `Sec-WebSocket-Protocol: ${role.protocol}`,
+      ...(role.role === "cli" ? ["X-BiliScript-Asr-Guard: 1"] : []),
       "\r\n"
     ].join("\r\n"));
     const peer = new WebSocketPeer(socket, { initialData: head });

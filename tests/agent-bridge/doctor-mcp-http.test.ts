@@ -20,6 +20,7 @@ const port = () => (server.address() as { port: number }).port;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "biliscript-doctor-http-"));
   vi.stubEnv("BILISCRIPT_AGENT_TOKEN_PATH", join(dir, "agent-token"));
+  vi.stubEnv("BILISCRIPT_BRIDGE_PORT", "18492");
   vi.stubEnv("BILISCRIPT_BRIDGE_TOKEN_PATH", join(dir, "daemon-token"));
   vi.stubEnv("BILISCRIPT_MCP_SERVERS_PATH", join(dir, "servers.json"));
   executeDaemon.mockClear();
@@ -49,10 +50,11 @@ async function start(options = {}) {
 describe("doctor --mcp-http", () => {
   it.each(["npm/biliscript/bin/biliscript.mjs", "skills/biliscript/scripts/biliscript.mjs"])(
     "分发命令 %s 使用环境指定的独立端口并返回完整 JSON", async script => {
-      const { data } = await start();
       const daemon = await createDaemon({ port: 0, token: ensureToken(0), exitOnIdle: false, agentToken: "a".repeat(64) });
       const daemonPort = (daemon.server.address() as { port: number }).port;
       try {
+        vi.stubEnv("BILISCRIPT_BRIDGE_PORT", String(daemonPort));
+        const { data } = await start();
         vi.stubEnv("BILISCRIPT_MCP_HTTP_PORT", String(port()));
         const { stdout, stderr } = await promisify(execFile)(process.execPath,
           [script, "doctor", "--mcp-http", "--json", "--port", String(daemonPort)]);
@@ -70,6 +72,17 @@ describe("doctor --mcp-http", () => {
       }
     }
   );
+
+  it("HTTP 服务指向另一个 Daemon 端口时，不能将本机检查误报为接入成功", async () => {
+    vi.stubEnv("BILISCRIPT_BRIDGE_PORT", "19561");
+    await start();
+    const report = await diagnose();
+    expect(report.ok).toBe(false);
+    expect(report.checks).toContainEqual(expect.objectContaining({
+      id: "mcp-http-tools", status: "error", summary: expect.stringContaining("19561")
+    }));
+    expect(executeDaemon).not.toHaveBeenCalled();
+  });
 
   it("真实握手并发现默认六个工具，配置不变且不调用 Daemon", async () => {
     const { file, data } = await start();
@@ -117,6 +130,7 @@ describe("doctor --mcp-http", () => {
     expect(regular.status).toBe(200);
     expect(regular.headers.has("x-biliscript-static")).toBe(false);
     expect(regular.headers.has("x-biliscript-redirects")).toBe(false);
+    expect(regular.headers.has("x-biliscript-daemon-port")).toBe(false);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 16000);
     expect((await post(list)).status).toBe(401);

@@ -5978,6 +5978,7 @@ function connectWebSocket({ port = configuredPort(), protocol, origin, timeoutMs
         masked: true,
         initialData: buffer.subarray(end + 4)
       });
+      peer.asrGuard = lines.some((line) => /^x-biliscript-asr-guard:\s*1\s*$/i.test(line));
       finish(null, peer);
       if (peer.buffer.length) queueMicrotask(() => peer.consume(Buffer.alloc(0)));
     };
@@ -6626,6 +6627,7 @@ async function createDaemon({
       "Connection: Upgrade",
       `Sec-WebSocket-Accept: ${accept}`,
       `Sec-WebSocket-Protocol: ${role.protocol}`,
+      ...role.role === "cli" ? ["X-BiliScript-Asr-Guard: 1"] : [],
       "\r\n"
     ].join("\r\n"));
     const peer = new WebSocketPeer(socket, { initialData: head });
@@ -7414,6 +7416,14 @@ async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3
     signal
   });
   const mayTranscribe = mayStartTranscription(command, options);
+  if (mayTranscribe && !peer.asrGuard) {
+    peer.close();
+    throw createVersionMismatchError("\u672C\u673A Daemon \u672A\u542F\u7528\u8F6C\u5199\u9632\u91CD\u6D3E\u4FDD\u62A4\uFF0C\u8BF7\u6C42\u672A\u53D1\u9001\u3002", {
+      reason: "missing-asr-guard",
+      port,
+      repairHint: "\u8BF7\u5148\u7B49\u5F85\u73B0\u6709\u4EFB\u52A1\u7ED3\u675F\uFF0C\u518D\u66F4\u65B0\u5E76\u91CD\u542F\u672C\u673A Daemon \u548C\u6269\u5C55\u3002"
+    });
+  }
   return new Promise((resolve, reject) => {
     let settled = false;
     let sent = false;

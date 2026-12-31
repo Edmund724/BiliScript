@@ -1,4 +1,5 @@
 import http from "node:http";
+import { configuredPort } from "./auth.mjs";
 import { HOST, SUPPORTED_MCP_PROTOCOL_VERSIONS } from "./constants.mjs";
 import { publicOrigin, readHttpConfig } from "./mcp-http-config.mjs";
 import { createRemoteMcpHandler } from "./mcp-rpc.mjs";
@@ -48,6 +49,7 @@ async function body(req, expected) {
 }
 
 export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, executeDaemon, ...policy }) {
+  const daemonPort = configuredPort();
   const oauth = createOAuth(policy);
   const handlers = new Map();
   const route = async (req, res) => {
@@ -89,6 +91,7 @@ export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, ex
         });
         res.setHeader("X-BiliScript-Static", policy.allowStaticBearer ? "1" : "0");
         res.setHeader("X-BiliScript-Redirects", String(oauth.extraRedirects));
+        res.setHeader("X-BiliScript-Daemon-Port", String(daemonPort));
         return json(res, 200, await inspect(text));
       }
       if (!oauth.permissions(readHttpConfig(file), baseUrl, authorization)) return unauthorized();

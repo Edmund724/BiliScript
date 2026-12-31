@@ -845,7 +845,9 @@ export function createAgentBridgeCommandRouter(
     }
     const mayTranscribe = message.type === "agent-bridge-transcribe" ||
       (message.type === "agent-bridge-subtitles" && target.remote?.allowTranscribe !== false);
-    if (mayTranscribe && (!response || (!response.ok && !response.error && !response.error_code))) {
+    const missingReply = !response || (!response.ok && !response.error && !response.error_code);
+    const timedOut = response && !response.ok && response.error_code === "TIMEOUT";
+    if (mayTranscribe && (missingReply || timedOut)) {
       throw createBridgeError("未收到页面执行结果，转写可能已启动，已停止重派。", "EXECUTION_UNKNOWN");
     }
     const result = unwrapTabResult<Extract<ResponseOf<M>, { ok: true }>["result"]>(response, fallbackError);

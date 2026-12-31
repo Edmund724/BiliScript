@@ -6012,6 +6012,7 @@ function connectWebSocket({ port = configuredPort(), protocol, origin, timeoutMs
         masked: true,
         initialData: buffer.subarray(end + 4)
       });
+      peer.asrGuard = lines.some((line) => /^x-biliscript-asr-guard:\s*1\s*$/i.test(line));
       finish(null, peer);
       if (peer.buffer.length) queueMicrotask(() => peer.consume(Buffer.alloc(0)));
     };
@@ -6660,6 +6661,7 @@ async function createDaemon({
       "Connection: Upgrade",
       `Sec-WebSocket-Accept: ${accept}`,
       `Sec-WebSocket-Protocol: ${role.protocol}`,
+      ...role.role === "cli" ? ["X-BiliScript-Asr-Guard: 1"] : [],
       "\r\n"
     ].join("\r\n"));
     const peer = new WebSocketPeer(socket, { initialData: head });
@@ -7452,6 +7454,14 @@ async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3
     signal
   });
   const mayTranscribe = mayStartTranscription(command, options);
+  if (mayTranscribe && !peer.asrGuard) {
+    peer.close();
+    throw createVersionMismatchError("\u672C\u673A Daemon \u672A\u542F\u7528\u8F6C\u5199\u9632\u91CD\u6D3E\u4FDD\u62A4\uFF0C\u8BF7\u6C42\u672A\u53D1\u9001\u3002", {
+      reason: "missing-asr-guard",
+      port,
+      repairHint: "\u8BF7\u5148\u7B49\u5F85\u73B0\u6709\u4EFB\u52A1\u7ED3\u675F\uFF0C\u518D\u66F4\u65B0\u5E76\u91CD\u542F\u672C\u673A Daemon \u548C\u6269\u5C55\u3002"
+    });
+  }
   return new Promise((resolve, reject) => {
     let settled = false;
     let sent = false;
@@ -8846,9 +8856,10 @@ async function inspect(request, authorization, policy) {
   const tools = body2?.result?.tools;
   const expected = createRemoteToolPolicy(policy).tools.map((t) => t.name);
   const extraRedirects = Number(headers["x-biliscript-redirects"]);
+  const daemonPort = Number(headers["x-biliscript-daemon-port"]);
   const flag = headers["x-biliscript-static"];
-  if (status !== 200 || body2?.id !== 1 || body2.jsonrpc !== "2.0" || !Array.isArray(tools) || tools.length !== expected.length || !expected.every((name) => tools.some((t) => t?.name === name)) || !Number.isSafeInteger(extraRedirects) || extraRedirects < 0 || !["0", "1"].includes(flag)) throw new Error();
-  return { toolCount: tools.length, ...policy, allowStatic: flag === "1", extraRedirects };
+  if (status !== 200 || body2?.id !== 1 || body2.jsonrpc !== "2.0" || !Array.isArray(tools) || tools.length !== expected.length || !expected.every((name) => tools.some((t) => t?.name === name)) || !Number.isInteger(daemonPort) || daemonPort < 1 || daemonPort > 65535 || !Number.isSafeInteger(extraRedirects) || extraRedirects < 0 || !["0", "1"].includes(flag)) throw new Error();
+  return { toolCount: tools.length, ...policy, allowStatic: flag === "1", extraRedirects, daemonPort };
 }
 async function publicDiscovery(origin, timeoutMs, signal, { dnsLookup, rawRequest = defaultRawHttpRequest } = {}) {
   const resolved = await Promise.race([
@@ -8922,6 +8933,17 @@ async function checkMcpHttp({ port, daemonPort, customAgentTokenPath, timeoutMs,
   }
   try {
     const details = await inspect(request, doctorAuthorization(config, local), policy);
+    if (details.daemonPort !== daemonPort) {
+      add(
+        "tools",
+        "\u63E1\u624B\u4E0E\u6743\u9650",
+        "error",
+        `HTTP \u670D\u52A1\u6307\u5411 Daemon \u7AEF\u53E3 ${details.daemonPort}\uFF0C\u672C\u6B21\u68C0\u67E5\u7684\u7AEF\u53E3\u662F ${daemonPort}\u3002`,
+        "\u8BF7\u6838\u5BF9 mcp-http \u7684 BILISCRIPT_BRIDGE_PORT \u5E76\u7528\u5BF9\u5E94\u7684 --port \u91CD\u65B0\u4F53\u68C0\u3002",
+        details
+      );
+      return checks;
+    }
     const { toolCount, allowPrivate, allowTranscribe, allowStatic, extraRedirects } = details;
     const status = allowPrivate || allowTranscribe || allowStatic ? "warn" : "ok";
     add("tools", "\u63E1\u624B\u4E0E\u6743\u9650", status, "\u5DF2\u53D1\u73B0 " + toolCount + " \u4E2A\u5DE5\u5177\uFF0C\u4E2A\u4EBA\u6570\u636E" + (allowPrivate ? "\u5F00\u542F" : "\u5173\u95ED") + "\uFF0C\u8F6C\u5199" + (allowTranscribe ? "\u5F00\u542F" : "\u5173\u95ED") + "\uFF0C\u9759\u6001\u51ED\u636E" + (allowStatic ? "\u5F00\u542F" : "\u5173\u95ED") + "\uFF0C\u989D\u5916\u56DE\u8C03 " + extraRedirects + " \u4E2A\u3002", status === "warn" ? "\u786E\u8BA4\u4EC5\u542F\u7528\u5FC5\u9700\u7684\u6743\u9650\u3002" : void 0, details);
@@ -10076,6 +10098,7 @@ async function body(req, expected) {
   return Buffer.concat(chunks).toString("utf8");
 }
 async function startMcpHttpServer({ port, file, publicUrl, trustProxy, executeDaemon, ...policy }) {
+  const daemonPort = configuredPort();
   const oauth = createOAuth(policy);
   const handlers =  new Map();
   const route = async (req, res) => {
@@ -10117,6 +10140,7 @@ async function startMcpHttpServer({ port, file, publicUrl, trustProxy, executeDa
         });
         res.setHeader("X-BiliScript-Static", policy.allowStaticBearer ? "1" : "0");
         res.setHeader("X-BiliScript-Redirects", String(oauth.extraRedirects));
+        res.setHeader("X-BiliScript-Daemon-Port", String(daemonPort));
         return json(res, 200, await inspect2(text2));
       }
       if (!oauth.permissions(readHttpConfig(file), baseUrl, authorization)) return unauthorized();
