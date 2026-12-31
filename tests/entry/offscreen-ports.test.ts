@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { isRecord } from "@biliscript/core/shared/record";
+import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
+import { runLadderChat } from "@biliscript/core/ai/ladder";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
+import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
+import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
+import type { SubtitleCacheMessage } from "../../apps/extension/src/shared/messaging-protocol.js";
 import {
   OFFSCREEN_PORT_ACK_FRAME,
   isOffscreenPortAckFrame,
@@ -138,6 +144,40 @@ function descriptorByName(name: string, deps: OffscreenPortRuntimeDeps): Offscre
     throw new Error(`missing descriptor: ${name}`);
   }
   return descriptor;
+}
+
+function connectGeneralMainStream() {
+  const store = createSubtitleIdbStore({ indexedDB: null });
+  const cache = createSubtitleCacheHandler(store);
+  const ops: string[] = [];
+  Object.assign(chrome.runtime, {
+    async sendMessage(message: SubtitleCacheMessage | { type: "resolve-ai-provider" | "check-provider-origin" | "get-settings" }) {
+      if (message.type === "resolve-ai-provider") return {
+        ok: true, provider: { id: "p1", protocol: "openai", baseUrl: "https://service.test/v1", model: "small" }
+      };
+      if (message.type === "check-provider-origin") return { granted: true, status: "granted" };
+      if (message.type !== "subtitle-cache") return { ok: false };
+      ops.push(message.op);
+      return new Promise(resolve => cache(message, {}, resolve));
+    }
+  });
+  const http = createBrowserHttpStreamPort({
+    fetchImpl: async () => new Response('data: {"choices":[{"delta":{"content":"回答"},"finish_reason":"stop"}]}\n\n')
+  });
+  const { deps } = makeDeps({
+    getChatPortDeps: () => ({
+      subtitleSlot: createSubtitleBodySlot(),
+      loadLadder: async () => (args, deps) => runLadderChat(args, { ...deps, http })
+    })
+  });
+  const registry = createOffscreenPortRegistry({ descriptors: createOffscreenPortDescriptors(deps) });
+  const port = createFakeChromePort({
+    name: GENERAL_SESSION_PORT,
+    sender: makeSender({ url: chrome.runtime.getURL("side-panel.html?general=chat&sid=" + GENERAL_MAIN_STREAM_ID) })
+  });
+  registry.handleConnect(port);
+  port.emitMessage({ action: "bind", windowId: 1, sessionId: GENERAL_MAIN_STREAM_ID });
+  return { port, store, ops };
 }
 
 async function flushMicrotasks(times = 4): Promise<void> {
@@ -730,6 +770,35 @@ describe("离屏声明式端口描述符", () => {
     expect(client.close).toHaveBeenCalledTimes(1);
     port.emitDisconnect();
     expect(client.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("主流离屏发送按需读取、保留其他分段，落盘问题使用附件引用", async () => {
+    const { port, store, ops } = connectGeneralMainStream();
+    const id = GENERAL_MAIN_STREAM_ID;
+    const previous = { role: "user", id: "first", content: "旧问题", segmentId: "old" };
+    const meta = { id, kind: "chat" as const, contextKey: "general", isVideoContext: false, updatedAt: 1 };
+    await store.upsertConversationAtomic({ conversation: { ...meta, messages: [previous] } });
+    const question = { role: "user", id: "q", content: "分析图片", segmentId: "active" };
+    const image = { mime: "image/png", data: "aGVsbG8=" };
+    const saved = { ...question, images: [{ mime: image.mime, idbRef: "file" }] };
+    port.emitMessage({ action: "reserve", turnId: "reply", updatedAt: 1 });
+    port.emitMessage({
+      action: "start", turnId: "reply",
+      view: { questions: [{ ...question, images: [image] }], initialRaw: "", initialThinking: "" },
+      record: { conversation: { ...meta, messages: [saved] }, chatImages: [{ ...image, id: "file", conversationId: id }] },
+      request: {
+        action: "chat", context: { isVideoContext: false }, activeSegmentId: "active",
+        conversationId: id, history: [], prompt: question.content
+      }
+    });
+    await vi.waitFor(() => expect(port.posted).toContainEqual(expect.objectContaining({ type: "committed" })));
+    expect(ops).toContain("read-general-messages");
+    expect(ops).not.toContain("get-conversation");
+    await expect(store.getConversation(id)).resolves.toMatchObject({
+      messages: [previous, saved, { id: "reply", role: "assistant", content: "回答", segmentId: "active" }]
+    });
+    await expect(store.getChatImage("file")).resolves.toMatchObject({ id: "file", conversationId: id });
+    port.emitDisconnect();
   });
 
   it("general-session 绑定消息消费门禁解析的会话 id，断连后不再发送", () => {
