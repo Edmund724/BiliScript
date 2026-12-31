@@ -104,7 +104,7 @@ export interface OffscreenCrossVideoTools {
 export interface AttachOffscreenChatPortDeps {
   subtitleSlot: ReturnType<typeof createSubtitleBodySlot>;
   loadLadder: () => Promise<typeof import("../ai/ladder.js").runLadderChat>;
-  withTask?: <T>(run: () => Promise<T>) => Promise<T>;
+  withTask?: <T>(run: () => Promise<T>, options?: { keepalive?: boolean }) => Promise<T>;
   loadCompaction?: () => Promise<typeof import("../ai/ladder.js").runConversationCompaction>;
   patchSummaryAnchor?: (
     input: PatchConversationSummaryAnchorInput
@@ -1142,7 +1142,8 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
       return;
     }
 
-    const runWithLease = deps.withTask ?? (<T>(run: () => Promise<T>) => run());
+    const runWithLease: <T>(run: () => Promise<T>, options?: { keepalive?: boolean }) => Promise<T> =
+      deps.withTask ?? (<T>(run: () => Promise<T>) => run());
     const loadCompaction =
       deps.loadCompaction ?? (async () => (await import("../ai/ladder.js")).runConversationCompaction);
 
@@ -1175,7 +1176,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
       } catch {
         postCompactHistoryFailure(conversationId);
       }
-    });
+    }, { keepalive: true });
   }
 
   async function receive(rawMsg: unknown): Promise<void> {

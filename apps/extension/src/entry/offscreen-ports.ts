@@ -54,7 +54,6 @@ type LiveClientLoader = () => Promise<LiveClientClass>;
 
 export interface OffscreenPortRuntimeDeps {
   readonly lifetime: OffscreenLifetime;
-  readonly withRecognitionActivity: <T>(run: () => Promise<T>) => Promise<T>;
   readonly loadAsrHandlers: () => Promise<OffscreenAsrPortHandlers>;
   readonly loadOfflineRuntime: () => Promise<OffscreenOfflineAsrRuntime>;
   readonly loadSileroVad: () => Promise<SileroVadRunner>;
@@ -137,17 +136,18 @@ export function createOffscreenPortDescriptors(
               }
         );
       }
-      deps.lifetime.noteAsrTerminal(ctx.port);
+      deps.lifetime.noteTaskTerminal(ctx.port);
       return;
     }
     if (!handlers || !ctx.isConnected()) {
       return;
     }
     try {
-      await deps.withRecognitionActivity(() =>
-        kind === "dictate"
+      await deps.lifetime.withTask(
+        () => kind === "dictate"
           ? handlers.dictate(task, ctx)
-          : handlers[kind](task, ctx.port)
+          : handlers[kind](task, ctx.port),
+        { keepalive: true }
       );
     } catch (error) {
       if (!ctx.signal.aborted) {
@@ -164,7 +164,7 @@ export function createOffscreenPortDescriptors(
       keepalive: true,
       acceptsTabs: false,
       handle(ctx) {
-        return deps.withRecognitionActivity(() => runSambertPort(ctx));
+        return deps.lifetime.withTask(() => runSambertPort(ctx), { keepalive: true });
       }
     },
     {
@@ -175,7 +175,7 @@ export function createOffscreenPortDescriptors(
       acceptsTabs: true,
       gate: (sender) => parseLiveCaptionGate(sender),
       handle(ctx) {
-        return deps.withRecognitionActivity(async () => {
+        return deps.lifetime.withTask(async () => {
           try {
             const mod = await ctx.lazyLoad(() => import("../asr/live-caption.js"));
             if (!mod || !ctx.isConnected()) {
@@ -188,9 +188,9 @@ export function createOffscreenPortDescriptors(
               ctx.onError(error);
             }
           } finally {
-            deps.lifetime.noteAsrTerminal(ctx.port);
+            deps.lifetime.noteTaskTerminal(ctx.port);
           }
-        });
+        }, { keepalive: true });
       }
     },
     {
@@ -215,7 +215,7 @@ export function createOffscreenPortDescriptors(
             loaded.ocr.attachOcr(
               ctx,
               loaded.runtime,
-              deps.withRecognitionActivity,
+              (run) => deps.lifetime.withTask(run, { keepalive: true }),
               deps.loadOfflineRuntime
             );
           } catch (error) {

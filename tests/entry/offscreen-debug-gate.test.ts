@@ -191,7 +191,7 @@ describe("offscreen 调试日志门：初始读 + 变更广播都走 runtime 消
   });
 });
 
-import { DEFAULT_ASR_IDLE_GRACE_MS } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
+import { DEFAULT_LIGHT_TAB_CHECK_DELAY_MS } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
 
 describe("ASR 任务终态自关：closeDocument 改经 offscreen-request-close 消息", () => {
   function armTerminalEcho() {
@@ -202,7 +202,7 @@ describe("ASR 任务终态自关：closeDocument 改经 offscreen-request-close 
     });
   }
 
-  it("终态后在短宽限窗口到期向 SW 发 offscreen-request-close；SW 回 ok:true 不告警", async () => {
+  it("纯在线终态后轻量关站校验窗口到期向 SW 发 offscreen-request-close；SW 回 ok:true 不告警", async () => {
     vi.useFakeTimers();
     try {
       armTerminalEcho();
@@ -217,9 +217,9 @@ describe("ASR 任务终态自关：closeDocument 改经 offscreen-request-close 
       host.onConnectListeners[0](session.port);
       session.send({ action: "asr-decode", task: {} });
 
-      await vi.advanceTimersByTimeAsync(DEFAULT_ASR_IDLE_GRACE_MS);
+      await vi.advanceTimersByTimeAsync(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
       expect(host.sendMessage).toHaveBeenCalledWith(
-        { type: "offscreen-request-close", reason: "asr-idle" },
+        { type: "offscreen-request-close", reason: "no-bilibili-tabs", onlyIfNoBilibiliTabs: true },
         expect.any(Function)
       );
     } finally {
@@ -244,7 +244,7 @@ describe("ASR 任务终态自关：closeDocument 改经 offscreen-request-close 
       host.onConnectListeners[0](session.port);
       session.send({ action: "asr-decode", task: {} });
 
-      await vi.advanceTimersByTimeAsync(DEFAULT_ASR_IDLE_GRACE_MS);
+      await vi.advanceTimersByTimeAsync(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
       expect(warnSpy).toHaveBeenCalledWith(
         "[BILISCRIPT] offscreen closeDocument after asr task failed",
         { error: "仅接受 offscreen 文档发送" }
@@ -275,7 +275,7 @@ describe("ASR 任务终态自关：closeDocument 改经 offscreen-request-close 
       host.onConnectListeners[0](session.port);
       session.send({ action: "asr-decode", task: {} });
 
-      await vi.advanceTimersByTimeAsync(DEFAULT_ASR_IDLE_GRACE_MS + 10);
+      await vi.advanceTimersByTimeAsync(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS + 10);
       expect(unhandled).toEqual([]);
       warnSpy.mockRestore();
     } finally {

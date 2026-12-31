@@ -14,11 +14,12 @@ import { createOffscreenOfflineAsrRuntime } from "../../apps/extension/src/asr/o
 import { createOnnxRuntimeManager, DEFAULT_ONNX_IDLE_TIMEOUT_MS, type OnnxRuntimeModuleLike } from "../../apps/extension/src/asr/onnx-runtime-manager.js";
 import { createAsrDecodeHandler, createAsrProbeHandler } from "../../apps/extension/src/entry/offscreen-asr.js";
 import {
-  DEFAULT_ASR_IDLE_GRACE_MS,
+  DEFAULT_HEAVY_IDLE_GRACE_MS,
   createOffscreenLifetime
 } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
 import { testAsrConnection } from "../../apps/extension/src/asr/provider-test.js";
 import { OFFLINE_MODEL_NOT_INSTALLED_TEST_ERROR } from "../../apps/extension/src/asr/sensevoice-engine.js";
+import { OFFSCREEN_PORT_ACK_FRAME } from "../../apps/extension/src/core/offscreen-port-protocol.js";
 import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import { clearSharedSlots, setupEnvironment } from "../setup.js";
 
@@ -99,19 +100,20 @@ describe("builtin-offline 归一化、10/15s 短分片串行切片与离屏生�
       onActiveSessionsChanged: (active) => lifetime.setIdleHold(active)
     });
 
-    const port = { onDisconnect: { addListener: vi.fn() } };
-    lifetime.trackAsrPort(port);
+    const port = { onDisconnect: { addListener: vi.fn(), removeListener: vi.fn() } };
+    lifetime.trackPort(port, { lifecycle: "asr", keepalive: true });
     await manager.acquireSession({
       modelId: "sensevoice-small-int8",
       modelSource: new Uint8Array([1])
     });
-    lifetime.noteAsrTerminal(port);
+    lifetime.noteHeavyResourceLoaded("onnx");
+    lifetime.noteTaskTerminal(port);
 
-    await vi.advanceTimersByTimeAsync(DEFAULT_ASR_IDLE_GRACE_MS + 10_000);
+    await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS + 10_000);
     expect(closeRequests).toHaveLength(0);
 
     await vi.advanceTimersByTimeAsync(DEFAULT_ONNX_IDLE_TIMEOUT_MS);
-    await vi.advanceTimersByTimeAsync(DEFAULT_ASR_IDLE_GRACE_MS);
+    await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS);
     expect(closeRequests).toEqual([{ reason: "asr-idle" }]);
     lifetime.dispose();
   });
@@ -200,6 +202,9 @@ describe("builtin-offline 归一化、10/15s 短分片串行切片与离屏生�
 
     const connect = vi.fn(() => {
       const msgListeners: Array<(msg: unknown) => void> = [];
+      queueMicrotask(() => {
+        msgListeners.forEach((fn) => fn(OFFSCREEN_PORT_ACK_FRAME));
+      });
       return {
         name: "asr-decode",
         postMessage: vi.fn((msg: unknown) => {
@@ -227,7 +232,7 @@ describe("builtin-offline 归一化、10/15s 短分片串行切片与离屏生�
         ...globalThis.chrome.runtime,
         getURL: (p: string) => `chrome-extension://test-ext/${p}`,
         sendMessage: vi.fn((_msg: unknown, cb?: (resp: unknown) => void) => {
-          cb?.({ ok: true });
+          cb?.({ ok: true, ensured: true });
           return undefined;
         }),
         connect

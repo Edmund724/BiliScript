@@ -341,7 +341,7 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
       if (raw.action !== "start" || raw.request.conversationId !== id || raw.record.conversation.id !== id) return;
       if (!session.browser) delete raw.request.browserScope;
       const target = session;
-      void lifetime.withTask(() => generate(target, port, raw));
+      void lifetime.withTask(() => generate(target, port, raw), { keepalive: true });
     };
     port.onMessage.addListener(onMessage);
     ctx.onCleanup(() => {

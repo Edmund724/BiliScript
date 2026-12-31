@@ -78,11 +78,9 @@ function readSource(relativePath: string): string {
 function makeDeps(overrides: Partial<OffscreenPortRuntimeDeps> = {}) {
   const spies = {
     trackPort: vi.fn(),
-    trackMediaPort: vi.fn(),
-    trackAsrPort: vi.fn(),
-    noteAsrTerminal: vi.fn(),
+    noteTaskTerminal: vi.fn(),
+    noteHeavyResourceLoaded: vi.fn(),
     withTask: vi.fn(async <T>(run: () => Promise<T>) => run()),
-    withRecognitionActivity: vi.fn(async <T>(run: () => Promise<T>) => run()),
     loadAsrHandlers: vi.fn(async () => ({
       decode: vi.fn(async () => {}),
       probe: vi.fn(async () => {}),
@@ -105,17 +103,16 @@ function makeDeps(overrides: Partial<OffscreenPortRuntimeDeps> = {}) {
   };
   const lifetime = {
     trackPort: spies.trackPort,
-    trackMediaPort: spies.trackMediaPort,
-    trackAsrPort: spies.trackAsrPort,
-    noteAsrTerminal: spies.noteAsrTerminal,
+    noteTaskTerminal: spies.noteTaskTerminal,
+    noteHeavyResourceLoaded: spies.noteHeavyResourceLoaded,
     setIdleHold: vi.fn(),
     withTask: spies.withTask,
+    retainKeepalive: vi.fn(() => () => {}),
     notifyAllBilibiliTabsClosed: vi.fn(),
     dispose: vi.fn()
   };
   const deps = {
     lifetime,
-    withRecognitionActivity: spies.withRecognitionActivity,
     loadAsrHandlers: spies.loadAsrHandlers,
     loadOfflineRuntime: spies.loadOfflineRuntime,
     loadSileroVad: spies.loadSileroVad,
@@ -372,7 +369,7 @@ describe("离屏声明式端口描述符", () => {
       spies.loadMossLiveClient,
       spies.loadGeminiLiveClient,
       spies.getChatPortDeps,
-      spies.withRecognitionActivity
+      spies.withTask
     ]) {
       expect(spy).not.toHaveBeenCalled();
     }
@@ -401,7 +398,7 @@ describe("离屏声明式端口描述符", () => {
       port.emitDisconnect();
     }
 
-    expect(spies.withRecognitionActivity).toHaveBeenCalled();
+    expect(spies.withTask).toHaveBeenCalled();
     await flushMicrotasks();
   });
 
@@ -426,7 +423,8 @@ describe("离屏声明式端口描述符", () => {
 
     const recording = { key: "rec-1", pcmBase64: "AAAA" };
     dictationPort.emitMessage(recording);
-    await vi.waitFor(() => expect(spies.withRecognitionActivity).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(spies.withTask).toHaveBeenCalledTimes(1));
+    expect(spies.withTask).toHaveBeenCalledWith(expect.any(Function), { keepalive: true });
     await vi.waitFor(() => expect(handlers.dictate).toHaveBeenCalledTimes(1));
     const [dictationTask, dictationCtx] = handlers.dictate.mock.calls[0] as [
       { recording: unknown; signal: AbortSignal },

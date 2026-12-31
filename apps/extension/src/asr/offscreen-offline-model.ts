@@ -25,7 +25,7 @@ import {
 import { createOfflineModelStore, type OfflineModelStore } from "./offline-model-store.js";
 
 export interface OffscreenOfflineModelRuntimeDeps {
-  readonly withTask: <T>(run: () => Promise<T>, options?: { heavy?: boolean }) => Promise<T>;
+  readonly withTask: <T>(run: () => Promise<T>, options?: { keepalive?: boolean }) => Promise<T>;
   readonly store?: OfflineModelStore;
   readonly downloader?: OfflineModelDownloader;
   readonly getActiveBackend?: (modelId: string) => OfflineAsrBackend | null;
@@ -110,7 +110,7 @@ export function createOffscreenOfflineModelRuntime(
           });
           void deps.withTask(async () => {
             await started.done;
-          }, { heavy: true });
+          }, { keepalive: true });
           return { ok: true, status: decorateSnapshot(started.initialStatus) };
         }
         case "cancel": {

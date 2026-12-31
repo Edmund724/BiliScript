@@ -21,7 +21,7 @@ import {
 import { createSenseVoiceEngine } from "./sensevoice-engine.js";
 
 export interface OffscreenOfflineAsrRuntimeDeps {
-  readonly withTask: <T>(run: () => Promise<T>, options?: { heavy?: boolean }) => Promise<T>;
+  readonly withTask: <T>(run: () => Promise<T>, options?: { keepalive?: boolean }) => Promise<T>;
   readonly onIdleHoldChanged?: (active: boolean) => void;
   readonly store?: OfflineModelStore;
   readonly runtimeManager?: OnnxRuntimeManager;

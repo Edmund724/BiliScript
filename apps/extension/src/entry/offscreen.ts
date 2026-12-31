@@ -140,6 +140,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
       async () => {
         try {
           const { captureAgentBridgeFrames } = await import("../agent-bridge/offscreen-frame-runtime.js");
+          lifetime.noteHeavyResourceLoaded("video-frames");
           sendResponse({
             ok: true,
             result: await captureAgentBridgeFrames({
@@ -161,7 +162,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
           sendResponse({ ok: false, ...serializeBridgeErrorFields(error) });
         }
       },
-      { heavy: true }
+      { keepalive: true }
     );
     return true;
   }
@@ -174,7 +175,8 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
             asrHandlerLoader.load(),
             import("../agent-bridge/offscreen-asr.js")
           ]);
-          const items = await withRecognitionActivity(() => runAgentBridgeOffscreenAsr(
+          lifetime.noteHeavyResourceLoaded("media-decode");
+          const items = await runAgentBridgeOffscreenAsr(
             {
               bvid: message.bvid,
               ...(message.realBvid !== undefined ? { realBvid: message.realBvid } : {}),
@@ -190,7 +192,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
               ...(message.videoMeta !== undefined ? { videoMeta: message.videoMeta } : {})
             },
             handlers.decode
-          ));
+          );
           sendResponse({ ok: true, items });
         } catch (error) {
           const reason = isPlayurlRestrictedError(error)
@@ -205,7 +207,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
           });
         }
       },
-      { heavy: true }
+      { keepalive: true }
     );
     return true;
   }
@@ -218,7 +220,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
       } catch (error) {
         sendResponse({ ok: false, error: getErrorMessage(error) });
       }
-    });
+    }, { keepalive: true });
     return true;
   }
   return false;
@@ -248,28 +250,21 @@ const subtitleSlot = createSubtitleBodySlot({
   }
 });
 
+const isFirefoxTarget =
+  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox";
+
 const lifetime = createOffscreenLifetime({
   closeSelf: (request) => {
     void requestSelfClose(request);
+  },
+  keepalive: {
+    enabled: isFirefoxTarget,
+    notify: () => sendRuntimeMessage({ type: "offscreen-keepalive" })
   }
 });
 
-async function withRecognitionActivity<T>(run: () => Promise<T>): Promise<T> {
-  if (typeof __BILISCRIPT_TARGET__ !== "string" || __BILISCRIPT_TARGET__ !== "firefox") {
-    return run();
-  }
-  const timer = setInterval(() => {
-    void sendRuntimeMessage({ type: "offscreen-keepalive" }).catch(() => {});
-  }, 5_000);
-  try {
-    return await run();
-  } finally {
-    clearInterval(timer);
-  }
-}
-
 const asrHandlerDeps = {
-  onTaskTerminal: lifetime.noteAsrTerminal,
+  onTaskTerminal: lifetime.noteTaskTerminal,
   loadOfflineRuntime: () => offlineAsrRuntimeLoader.load(),
   loadSileroVadRunner: () => sileroVadRunnerLoader.load()
 };
@@ -285,28 +280,26 @@ const asrHandlerLoader = createLazyLoader(async () => {
         const result = await handleDictation(task.recording, task.signal, deps.loadOfflineRuntime);
         if (!ctx.signal.aborted) ctx.post(result);
       } finally {
-        lifetime.noteAsrTerminal(ctx.port);
+        lifetime.noteTaskTerminal(ctx.port);
       }
     },
     probe: createAsrProbeHandler(deps)
   };
 });
 
-const mossLiveLoader =
-  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-    ? null
-    : createLazyLoader(async () => {
-        const { OffscreenMossLiveClient } = await import("../live/offscreen-moss-client.js");
-        return OffscreenMossLiveClient;
-      });
+const mossLiveLoader = isFirefoxTarget
+  ? null
+  : createLazyLoader(async () => {
+      const { OffscreenMossLiveClient } = await import("../live/offscreen-moss-client.js");
+      return OffscreenMossLiveClient;
+    });
 
-const geminiLiveLoader =
-  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
-    ? null
-    : createLazyLoader(async () => {
-        const { OffscreenGeminiLiveClient } = await import("../live/offscreen-gemini-live-client.js");
-        return OffscreenGeminiLiveClient;
-      });
+const geminiLiveLoader = isFirefoxTarget
+  ? null
+  : createLazyLoader(async () => {
+      const { OffscreenGeminiLiveClient } = await import("../live/offscreen-gemini-live-client.js");
+      return OffscreenGeminiLiveClient;
+    });
 
 const onnxRuntimeManagerLoader = createLazyLoader(async () => {
   const { createOnnxRuntimeManager } = await import("../asr/onnx-runtime-manager.js");
@@ -329,7 +322,7 @@ const offlineAsrRuntimeLoader = createLazyLoader(async () => {
     onnxRuntimeManagerLoader.load()
   ]);
   return createOffscreenOfflineAsrRuntime({
-    withTask: (run, options) => lifetime.withTask(() => withRecognitionActivity(run), options),
+    withTask: (run, options) => lifetime.withTask(run, options),
     runtimeManager
   });
 });
@@ -382,7 +375,6 @@ const mcpGatewayLoader = createLazyLoader(async () => {
 const offscreenPorts = createOffscreenPortRegistry({
   descriptors: createOffscreenPortDescriptors({
     lifetime,
-    withRecognitionActivity,
     loadAsrHandlers: () => asrHandlerLoader.load(),
     loadOfflineRuntime: () => offlineAsrRuntimeLoader.load(),
     loadSileroVad: () => sileroVadRunnerLoader.load(),
@@ -391,25 +383,11 @@ const offscreenPorts = createOffscreenPortRegistry({
     loadGeminiLiveClient: geminiLiveLoader ? () => geminiLiveLoader.load() : null,
     getChatPortDeps: chatPortDeps
   }),
-  lifecycle: (registration) => {
-    const { port, lifecycle } = registration;
-    switch (lifecycle) {
-      case "asr":
-        lifetime.trackAsrPort(port);
-        break;
-      case "heavy-media":
-        lifetime.trackMediaPort(port);
-        break;
-      case "offline-model-progress":
-      case "light":
-        lifetime.trackPort(port);
-        break;
-      default: {
-        const _exhaustive: never = lifecycle;
-        void _exhaustive;
-      }
-    }
-  }
+  lifecycle: (registration) =>
+    lifetime.trackPort(registration.port, {
+      lifecycle: registration.lifecycle,
+      keepalive: registration.keepalive
+    })
 });
 
 chrome.runtime.onConnect.addListener((port) => {
@@ -419,7 +397,7 @@ chrome.runtime.onConnect.addListener((port) => {
 function chatPortDeps(): AttachOffscreenChatPortDeps {
   return {
     subtitleSlot,
-    withTask: (run) => lifetime.withTask(run),
+    withTask: (run, options) => lifetime.withTask(run, options),
     loadLadder: async () => (await ladderLoader.load()).runLadderChat,
     loadCompaction: async () => {
       const fn = (await ladderLoader.load()).runConversationCompaction;
@@ -498,7 +476,10 @@ function chatPortDeps(): AttachOffscreenChatPortDeps {
         ...input,
         async transcribe(video) {
           const { transcribeLinkedBiliVideo } = await import("./offscreen-linked-asr.js");
-          return withRecognitionActivity(() => transcribeLinkedBiliVideo(video, asrHandlerDeps));
+          return lifetime.withTask(
+            () => transcribeLinkedBiliVideo(video, asrHandlerDeps),
+            { keepalive: true }
+          );
         }
       });
     }

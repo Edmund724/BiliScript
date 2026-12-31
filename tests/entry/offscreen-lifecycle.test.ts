@@ -1,33 +1,39 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createOffscreenLifetime,
-  DEFAULT_ASR_IDLE_GRACE_MS,
+  DEFAULT_HEAVY_IDLE_GRACE_MS,
+  DEFAULT_KEEPALIVE_INTERVAL_MS,
   DEFAULT_LIGHT_IDLE_MS,
   DEFAULT_LIGHT_TAB_CHECK_DELAY_MS,
   DEFAULT_MEDIA_IDLE_GRACE_MS,
   shouldCloseAfterAsrTask,
   type LifetimePort,
-  type OffscreenCloseRequest
+  type OffscreenCloseRequest,
+  type OffscreenLifetimeOptions
 } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
 
 function makePort() {
-  const disconnectListeners: Array<() => void> = [];
+  const disconnectListeners = new Set<() => void>();
   const port: LifetimePort = {
     onDisconnect: {
       addListener: (listener) => {
-        disconnectListeners.push(listener);
+        disconnectListeners.add(listener);
+      },
+      removeListener: (listener) => {
+        disconnectListeners.delete(listener);
       }
     }
   };
   return {
     port,
     fireDisconnect: () => {
-      disconnectListeners.forEach((listener) => listener());
-    }
+      [...disconnectListeners].forEach((listener) => listener());
+    },
+    listenerCount: () => disconnectListeners.size
   };
 }
 
-function setup(overrides?: Parameters<typeof createOffscreenLifetime>[0] extends infer O ? Partial<O> : never) {
+function setup(overrides?: Partial<OffscreenLifetimeOptions>) {
   const closeSelf = vi.fn<(request: OffscreenCloseRequest) => void>();
   const lifetime = createOffscreenLifetime({
     closeSelf,
@@ -44,45 +50,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const CHANNEL_SIZES = [0, 1, 2];
-
-describe("三条件穷举：只有活跃端口、其他解码端口与在飞任务全空才在 ASR 宽限后关文档", () => {
-  const combos = CHANNEL_SIZES.flatMap((activePorts) =>
-    CHANNEL_SIZES.map((otherAsrPorts) => ({ activePorts, otherAsrPorts }))
-  );
-
-  it.each(combos)(
-    "活跃端口 $activePorts / 其他解码 $otherAsrPorts",
-    ({ activePorts, otherAsrPorts }) => {
-      const { closeSelf, lifetime } = setup();
-      Array.from({ length: activePorts }).forEach(() => lifetime.trackPort(makePort().port));
-      Array.from({ length: otherAsrPorts }).forEach(() => lifetime.trackAsrPort(makePort().port));
-
-      const self = makePort();
-      lifetime.trackAsrPort(self.port);
-      lifetime.noteAsrTerminal(self.port);
-
-      vi.advanceTimersByTime(DEFAULT_ASR_IDLE_GRACE_MS - 1);
-      expect(closeSelf).not.toHaveBeenCalled();
-
-      vi.advanceTimersByTime(1);
-      const expectedClose = activePorts === 0 && otherAsrPorts === 0;
-      expect(closeSelf).toHaveBeenCalledTimes(expectedClose ? 1 : 0);
-      if (expectedClose) {
-        expect(closeSelf).toHaveBeenCalledWith({ reason: "asr-idle" });
-      }
-    }
-  );
-});
-
-describe("轻量通道（对话 / 概览代发）：长空闲兜底 + 关站校验", () => {
-  it("轻量端口归零后不立即关闭；短延迟发关站校验，彻底闲置满 10 分钟才无条件回收", () => {
+describe("轻量回收：纯在线 ASR、对话与普通任务不触发 4 秒激进回收", () => {
+  it("纯在线 ASR 端口终态后无支持标签页 1.5 秒关闭，闲置满 10 分钟才无条件回收", () => {
     const { closeSelf, lifetime } = setup();
-    const chat = makePort();
-    lifetime.trackPort(chat.port);
+    const asr = makePort();
+    lifetime.trackPort(asr.port, { lifecycle: "asr", keepalive: true });
 
-    chat.fireDisconnect();
-    expect(closeSelf).not.toHaveBeenCalled();
+    lifetime.noteTaskTerminal(asr.port);
+    expect(asr.listenerCount()).toBe(0);
 
     vi.advanceTimersByTime(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS - 1);
     expect(closeSelf).not.toHaveBeenCalled();
@@ -94,12 +69,29 @@ describe("轻量通道（对话 / 概览代发）：长空闲兜底 + 关站校�
       onlyIfNoBilibiliTabs: true
     });
 
-    vi.advanceTimersByTime(DEFAULT_LIGHT_IDLE_MS - DEFAULT_LIGHT_TAB_CHECK_DELAY_MS - 1);
+    vi.advanceTimersByTime(DEFAULT_HEAVY_IDLE_GRACE_MS - DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
     expect(closeSelf).toHaveBeenCalledTimes(1);
 
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(DEFAULT_LIGHT_IDLE_MS - DEFAULT_HEAVY_IDLE_GRACE_MS);
     expect(closeSelf).toHaveBeenCalledTimes(2);
     expect(closeSelf).toHaveBeenLastCalledWith({ reason: "light-idle" });
+  });
+
+  it("轻量任务结束与端口断连均按同一轻量时间表回收", async () => {
+    const { closeSelf, lifetime } = setup();
+    await lifetime.withTask(async () => "ok");
+
+    vi.advanceTimersByTime(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+    expect(closeSelf).toHaveBeenCalledTimes(1);
+    expect(closeSelf).toHaveBeenLastCalledWith({
+      reason: "no-bilibili-tabs",
+      onlyIfNoBilibiliTabs: true
+    });
+
+    lifetime.dispose();
+    const second = setup();
+    const chat = makePort();
+    lifetimeCheckLightChat(second, chat);
   });
 
   it("轻量长空闲宽限期内新连接进入立即取消计时器，保证刷视频期间零冷启动", () => {
@@ -128,6 +120,205 @@ describe("轻量通道（对话 / 概览代发）：长空闲兜底 + 关站校�
     vi.advanceTimersByTime(1);
     expect(closeSelf).toHaveBeenCalledTimes(3);
     expect(closeSelf).toHaveBeenLastCalledWith({ reason: "light-idle" });
+  });
+
+  it("断连取消时序：ASR 端口先断连后 noteTaskTerminal 幂等且只走轻量回收", () => {
+    const { closeSelf, lifetime } = setup();
+    const asr = makePort();
+    lifetime.trackPort(asr.port, { lifecycle: "asr", keepalive: true });
+
+    asr.fireDisconnect();
+    lifetime.noteTaskTerminal(asr.port);
+    lifetime.noteTaskTerminal(asr.port);
+
+    vi.advanceTimersByTime(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+    expect(closeSelf).toHaveBeenCalledTimes(1);
+    expect(closeSelf).toHaveBeenLastCalledWith({
+      reason: "no-bilibili-tabs",
+      onlyIfNoBilibiliTabs: true
+    });
+
+    vi.advanceTimersByTime(DEFAULT_HEAVY_IDLE_GRACE_MS);
+    expect(closeSelf).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(DEFAULT_LIGHT_IDLE_MS - DEFAULT_HEAVY_IDLE_GRACE_MS - DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+    expect(closeSelf).toHaveBeenCalledTimes(2);
+    expect(closeSelf).toHaveBeenLastCalledWith({ reason: "light-idle" });
+  });
+});
+
+function lifetimeCheckLightChat(
+  { closeSelf, lifetime }: ReturnType<typeof setup>,
+  chat: ReturnType<typeof makePort>
+) {
+  lifetime.trackPort(chat.port);
+  chat.fireDisconnect();
+  vi.advanceTimersByTime(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+  expect(closeSelf).toHaveBeenCalledTimes(1);
+  expect(closeSelf).toHaveBeenLastCalledWith({
+    reason: "no-bilibili-tabs",
+    onlyIfNoBilibiliTabs: true
+  });
+  vi.advanceTimersByTime(DEFAULT_LIGHT_IDLE_MS - DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+  expect(closeSelf).toHaveBeenCalledTimes(2);
+  expect(closeSelf).toHaveBeenLastCalledWith({ reason: "light-idle" });
+  lifetime.dispose();
+}
+
+describe("活跃占用与重型资源驻留", () => {
+  it("活跃端口、在飞任务与 setIdleHold 阻止关闭；全部归零后恢复轻量回收", async () => {
+    const { closeSelf, lifetime } = setup();
+    const chat = makePort();
+    lifetime.trackPort(chat.port);
+
+    lifetime.notifyAllBilibiliTabsClosed();
+    expect(closeSelf).not.toHaveBeenCalled();
+
+    chat.fireDisconnect();
+    let resolveTask!: () => void;
+    const task = lifetime.withTask(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveTask = resolve;
+        })
+    );
+    lifetime.notifyAllBilibiliTabsClosed();
+    vi.advanceTimersByTime(DEFAULT_LIGHT_IDLE_MS * 2);
+    expect(closeSelf).not.toHaveBeenCalled();
+
+    resolveTask();
+    await task;
+    lifetime.setIdleHold(true);
+    vi.advanceTimersByTime(DEFAULT_LIGHT_IDLE_MS * 2);
+    expect(closeSelf).not.toHaveBeenCalled();
+
+    lifetime.setIdleHold(false);
+    vi.advanceTimersByTime(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+    expect(closeSelf).toHaveBeenCalledTimes(1);
+    expect(closeSelf).toHaveBeenLastCalledWith({
+      reason: "no-bilibili-tabs",
+      onlyIfNoBilibiliTabs: true
+    });
+  });
+
+  it("记录重型资源驻留后空闲按 4 秒短宽限回收，驻留标记在文档内保持", async () => {
+    const { closeSelf, lifetime } = setup();
+    let resolveTask!: () => void;
+    const task = lifetime.withTask(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveTask = resolve;
+        }),
+      { keepalive: true }
+    );
+    lifetime.noteHeavyResourceLoaded("onnx");
+
+    vi.advanceTimersByTime(DEFAULT_LIGHT_IDLE_MS);
+    expect(closeSelf).not.toHaveBeenCalled();
+
+    resolveTask();
+    await task;
+    vi.advanceTimersByTime(DEFAULT_HEAVY_IDLE_GRACE_MS - 1);
+    expect(closeSelf).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(closeSelf).toHaveBeenCalledTimes(1);
+    expect(closeSelf).toHaveBeenLastCalledWith({ reason: "asr-idle" });
+
+    const chat = makePort();
+    lifetime.trackPort(chat.port);
+    vi.advanceTimersByTime(DEFAULT_HEAVY_IDLE_GRACE_MS * 2);
+    expect(closeSelf).toHaveBeenCalledTimes(1);
+    chat.fireDisconnect();
+    vi.advanceTimersByTime(DEFAULT_HEAVY_IDLE_GRACE_MS - 1);
+    expect(closeSelf).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(closeSelf).toHaveBeenCalledTimes(2);
+    expect(closeSelf).toHaveBeenLastCalledWith({ reason: "asr-idle" });
+  });
+
+  it("空闲时记录重型资源驻留立即启动短宽限倒计时", () => {
+    const { closeSelf, lifetime } = setup();
+    lifetime.noteHeavyResourceLoaded("ocr-worker");
+    vi.advanceTimersByTime(DEFAULT_HEAVY_IDLE_GRACE_MS - 1);
+    expect(closeSelf).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(closeSelf).toHaveBeenCalledTimes(1);
+    expect(closeSelf).toHaveBeenCalledWith({ reason: "asr-idle" });
+  });
+
+  it("重型任务抛错后仍释放活跃租约并按短宽限回收", async () => {
+    const { closeSelf, lifetime } = setup();
+    await expect(
+      lifetime.withTask(
+        async () => {
+          lifetime.noteHeavyResourceLoaded("video-frames");
+          throw new Error("frame capture timeout");
+        },
+        { keepalive: true }
+      )
+    ).rejects.toThrow("frame capture timeout");
+
+    vi.advanceTimersByTime(DEFAULT_HEAVY_IDLE_GRACE_MS);
+    expect(closeSelf).toHaveBeenCalledTimes(1);
+    expect(closeSelf).toHaveBeenCalledWith({ reason: "asr-idle" });
+  });
+
+  it("heavy-media 生命周期端口断开走 45 秒媒体宽限且不置重型；后续轻量活动不继承", () => {
+    const first = setup();
+    const live = makePort();
+    first.lifetime.trackPort(live.port, { lifecycle: "heavy-media", keepalive: false });
+    live.fireDisconnect();
+    vi.advanceTimersByTime(DEFAULT_MEDIA_IDLE_GRACE_MS - 1);
+    expect(first.closeSelf).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(first.closeSelf).toHaveBeenCalledTimes(1);
+    expect(first.closeSelf).toHaveBeenCalledWith({ reason: "media-idle" });
+    first.lifetime.dispose();
+
+    const second = setup();
+    const media = makePort();
+    second.lifetime.trackPort(media.port, { lifecycle: "heavy-media" });
+    media.fireDisconnect();
+    vi.advanceTimersByTime(1_000);
+    const chat = makePort();
+    second.lifetime.trackPort(chat.port);
+    vi.advanceTimersByTime(DEFAULT_MEDIA_IDLE_GRACE_MS);
+    expect(second.closeSelf).not.toHaveBeenCalled();
+
+    chat.fireDisconnect();
+    vi.advanceTimersByTime(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+    expect(second.closeSelf).toHaveBeenCalledTimes(1);
+    expect(second.closeSelf).toHaveBeenLastCalledWith({
+      reason: "no-bilibili-tabs",
+      onlyIfNoBilibiliTabs: true
+    });
+    vi.advanceTimersByTime(DEFAULT_LIGHT_IDLE_MS - DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+    expect(second.closeSelf).toHaveBeenCalledTimes(2);
+    expect(second.closeSelf).toHaveBeenLastCalledWith({ reason: "light-idle" });
+  });
+
+  it("离线模型进度端口活跃期间禁止回收并持有 keepalive，断连后按轻量策略释放计数", () => {
+    const notify = vi.fn(async () => {});
+    const { closeSelf, lifetime } = setup({ keepalive: { enabled: true, notify } });
+    const progress = makePort();
+    lifetime.trackPort(progress.port, { lifecycle: "offline-model-progress", keepalive: true });
+
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(DEFAULT_LIGHT_IDLE_MS);
+    expect(closeSelf).not.toHaveBeenCalled();
+
+    const keepaliveCalls = notify.mock.calls.length;
+    progress.fireDisconnect();
+    vi.advanceTimersByTime(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+    expect(closeSelf).toHaveBeenCalledTimes(1);
+    expect(closeSelf).toHaveBeenLastCalledWith({
+      reason: "no-bilibili-tabs",
+      onlyIfNoBilibiliTabs: true
+    });
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS * 3);
+    expect(notify).toHaveBeenCalledTimes(keepaliveCalls);
+    lifetime.dispose();
   });
 
   it("notifyAllBilibiliTabsClosed 在空闲时立即触发关站回收；有活跃端口或任务时忽略", async () => {
@@ -162,160 +353,204 @@ describe("轻量通道（对话 / 概览代发）：长空闲兜底 + 关站校�
     resolveTask();
     await task;
   });
+
+  it("同一端口重复追踪不叠加占用，释放闭包重复调用安全", () => {
+    const { closeSelf, lifetime } = setup();
+    const port = makePort();
+    const release1 = lifetime.trackPort(port.port);
+    const release2 = lifetime.trackPort(port.port);
+    expect(release1).toBe(release2);
+    expect(port.listenerCount()).toBe(1);
+
+    release1();
+    release1();
+    expect(port.listenerCount()).toBe(0);
+    vi.advanceTimersByTime(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+    expect(closeSelf).toHaveBeenCalledTimes(1);
+    expect(closeSelf).toHaveBeenLastCalledWith({
+      reason: "no-bilibili-tabs",
+      onlyIfNoBilibiliTabs: true
+    });
+  });
+
+  it("dispose 清理挂起计时器与端口监听后不再触发关闭", () => {
+    const { closeSelf, lifetime } = setup();
+    const asr = makePort();
+    lifetime.trackPort(asr.port, { lifecycle: "asr", keepalive: true });
+    lifetime.noteTaskTerminal(asr.port);
+    lifetime.dispose();
+    expect(asr.listenerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    asr.fireDisconnect();
+    vi.advanceTimersByTime(DEFAULT_LIGHT_IDLE_MS * 2);
+    expect(closeSelf).not.toHaveBeenCalled();
+  });
 });
 
-describe("重型音视频通道（ASR / 实时伴看 / 视频截帧）：短宽限回收与打断恢复", () => {
-  it("ASR 终态后在 4s 宽限期满触发回收；终态后端口迟到断连不重置计时器", () => {
-    const { closeSelf, lifetime } = setup();
-    const asr = makePort();
-    lifetime.trackAsrPort(asr.port);
+describe("单一 Firefox keepalive 计时器", () => {
+  it("keepalive 未启用时不启动也不发送", () => {
+    const notify = vi.fn(async () => {});
+    const { lifetime } = setup({ keepalive: { enabled: false, notify } });
+    const releaseTask = lifetime.retainKeepalive();
+    const port = makePort();
+    const releasePort = lifetime.trackPort(port.port, { keepalive: true });
 
-    lifetime.noteAsrTerminal(asr.port);
-    vi.advanceTimersByTime(2_000);
-    expect(closeSelf).not.toHaveBeenCalled();
-
-    asr.fireDisconnect();
-    vi.advanceTimersByTime(DEFAULT_ASR_IDLE_GRACE_MS - 2_000);
-    expect(closeSelf).toHaveBeenCalledTimes(1);
-    expect(closeSelf).toHaveBeenCalledWith({ reason: "asr-idle" });
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS * 10);
+    expect(notify).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    releaseTask();
+    releasePort();
+    lifetime.dispose();
   });
 
-  it("断连取消时序：ASR 端口先断连后 noteAsrTerminal，幂等且只回收一次", () => {
-    const { closeSelf, lifetime } = setup();
-    const asr = makePort();
-    lifetime.trackAsrPort(asr.port);
-
-    asr.fireDisconnect();
-    lifetime.noteAsrTerminal(asr.port);
-
-    vi.advanceTimersByTime(DEFAULT_ASR_IDLE_GRACE_MS);
-    expect(closeSelf).toHaveBeenCalledTimes(1);
-    expect(closeSelf).toHaveBeenCalledWith({ reason: "asr-idle" });
-  });
-
-  it("实时伴看媒体端口（trackMediaPort）归零后采用 45s 短宽限回收", () => {
-    const { closeSelf, lifetime } = setup();
-    const live = makePort();
-    lifetime.trackMediaPort(live.port);
-
-    live.fireDisconnect();
-    vi.advanceTimersByTime(DEFAULT_MEDIA_IDLE_GRACE_MS - 1);
-    expect(closeSelf).not.toHaveBeenCalled();
-
-    vi.advanceTimersByTime(1);
-    expect(closeSelf).toHaveBeenCalledTimes(1);
-    expect(closeSelf).toHaveBeenCalledWith({ reason: "media-idle" });
-  });
-
-  it("视频截帧重型任务（withTask heavy:true）正常结束或抛错后均按 45s 短宽限回收", async () => {
-    const { closeSelf, lifetime } = setup();
-    await expect(lifetime.withTask(async () => "frames", { heavy: true })).resolves.toBe("frames");
-
-    vi.advanceTimersByTime(DEFAULT_MEDIA_IDLE_GRACE_MS - 1);
-    expect(closeSelf).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(closeSelf).toHaveBeenCalledTimes(1);
-    expect(closeSelf).toHaveBeenLastCalledWith({ reason: "media-idle" });
-
-    const second = setup();
-    await expect(
-      second.lifetime.withTask(
-        async () => {
-          throw new Error("frame capture timeout");
-        },
-        { heavy: true }
-      )
-    ).rejects.toThrow("frame capture timeout");
-
-    vi.advanceTimersByTime(DEFAULT_MEDIA_IDLE_GRACE_MS);
-    expect(second.closeSelf).toHaveBeenCalledTimes(1);
-    expect(second.closeSelf).toHaveBeenCalledWith({ reason: "media-idle" });
-  });
-
-  it("重型宽限期内新连接或新任务进入立即取消关闭计时器；全部归零后仍按重型短窗口回收", async () => {
-    const { closeSelf, lifetime } = setup();
-    const asr = makePort();
-    lifetime.trackAsrPort(asr.port);
-    lifetime.noteAsrTerminal(asr.port);
-
-    vi.advanceTimersByTime(DEFAULT_ASR_IDLE_GRACE_MS / 2);
-    const chat = makePort();
-    lifetime.trackPort(chat.port);
-
-    vi.advanceTimersByTime(DEFAULT_ASR_IDLE_GRACE_MS * 2);
-    expect(closeSelf).not.toHaveBeenCalled();
-
-    chat.fireDisconnect();
-    vi.advanceTimersByTime(DEFAULT_ASR_IDLE_GRACE_MS - 1);
-    expect(closeSelf).not.toHaveBeenCalled();
-
+  it("多端口与多任务共享一个 5 秒计时器，归零停止且可再次启动，重复释放安全", async () => {
+    const notify = vi.fn(async () => {});
+    const { lifetime } = setup({ keepalive: { enabled: true, notify } });
+    const p1 = makePort();
+    const releasePort1 = lifetime.trackPort(p1.port, { lifecycle: "light", keepalive: true });
+    const releaseManual1 = lifetime.retainKeepalive();
     let resolveTask!: () => void;
     const task = lifetime.withTask(
       () =>
         new Promise<void>((resolve) => {
           resolveTask = resolve;
-        })
+        }),
+      { keepalive: true }
     );
-    vi.advanceTimersByTime(DEFAULT_ASR_IDLE_GRACE_MS * 2);
-    expect(closeSelf).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(1);
+
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS - 1);
+    expect(notify).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    const releaseManual2 = lifetime.retainKeepalive();
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(2);
+
+    releaseManual1();
+    releaseManual1();
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(3);
+
+    releasePort1();
+    releasePort1();
+    p1.fireDisconnect();
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(4);
+
+    releaseManual2();
+    releaseManual2();
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(5);
 
     resolveTask();
     await task;
-    vi.advanceTimersByTime(DEFAULT_ASR_IDLE_GRACE_MS);
-    expect(closeSelf).toHaveBeenCalledTimes(1);
-    expect(closeSelf).toHaveBeenCalledWith({ reason: "asr-idle" });
-  });
-
-  it("多个任务与 ASR 并发在飞时，仅当全部任务和端口归零才启动宽限倒计时", async () => {
-    const { closeSelf, lifetime } = setup();
-    let resolveTask1!: () => void;
-    let resolveTask2!: () => void;
-
-    const task1 = lifetime.withTask(
-      () =>
-        new Promise<string>((resolve) => {
-          resolveTask1 = () => resolve("t1");
-        }),
-      { heavy: true }
-    );
-    const task2 = lifetime.withTask(
-      () =>
-        new Promise<string>((resolve) => {
-          resolveTask2 = () => resolve("t2");
-        }),
-      { heavy: true }
-    );
-
-    const asr = makePort();
-    lifetime.trackAsrPort(asr.port);
-    lifetime.noteAsrTerminal(asr.port);
-    vi.advanceTimersByTime(DEFAULT_ASR_IDLE_GRACE_MS * 2);
-    expect(closeSelf).not.toHaveBeenCalled();
-
-    resolveTask1();
-    await expect(task1).resolves.toBe("t1");
-    vi.advanceTimersByTime(DEFAULT_ASR_IDLE_GRACE_MS * 2);
-    expect(closeSelf).not.toHaveBeenCalled();
-
-    resolveTask2();
-    await expect(task2).resolves.toBe("t2");
-    vi.advanceTimersByTime(DEFAULT_ASR_IDLE_GRACE_MS - 1);
-    expect(closeSelf).not.toHaveBeenCalled();
-
-    vi.advanceTimersByTime(1);
-    expect(closeSelf).toHaveBeenCalledTimes(1);
-    expect(closeSelf).toHaveBeenCalledWith({ reason: "asr-idle" });
-  });
-
-  it("dispose 清理挂起计时器后不再触发关闭", () => {
-    const { closeSelf, lifetime } = setup();
-    const asr = makePort();
-    lifetime.trackAsrPort(asr.port);
-    lifetime.noteAsrTerminal(asr.port);
+    expect(vi.getTimerCount()).toBe(2);
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(5);
 
     lifetime.dispose();
-    vi.advanceTimersByTime(DEFAULT_LIGHT_IDLE_MS);
-    expect(closeSelf).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const p2 = makePort();
+    const releasePort2 = lifetime.trackPort(p2.port, { keepalive: true });
+    expect(vi.getTimerCount()).toBe(0);
+    releasePort2();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("重启后重新计时并在末个持有者释放时立即停止", () => {
+    const notify = vi.fn(async () => {});
+    const { lifetime } = setup({ keepalive: { enabled: true, notify } });
+    const first = lifetime.retainKeepalive();
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(1);
+    first();
+
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS * 3);
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    const second = lifetime.retainKeepalive();
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS - 1);
+    expect(notify).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(notify).toHaveBeenCalledTimes(2);
+    second();
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS * 3);
+    expect(notify).toHaveBeenCalledTimes(2);
+    lifetime.dispose();
+  });
+
+  it("withTask 抛错或失败的 keepalive 租约在 finally 释放", async () => {
+    const notify = vi.fn(async () => {});
+    const { lifetime } = setup({ keepalive: { enabled: true, notify } });
+    let rejectTask!: (error: Error) => void;
+    const task = lifetime.withTask(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectTask = reject;
+        }),
+      { keepalive: true }
+    );
+
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(1);
+    rejectTask(new Error("cancelled"));
+    await expect(task).rejects.toThrow("cancelled");
+
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS * 3);
+    expect(notify).toHaveBeenCalledTimes(1);
+    lifetime.dispose();
+  });
+
+  it("ASR 端口终态与普通端口清理均释放 keepalive 计数", () => {
+    const notify = vi.fn(async () => {});
+    const { lifetime } = setup({ keepalive: { enabled: true, notify } });
+    const asr = makePort();
+    lifetime.trackPort(asr.port, { lifecycle: "asr", keepalive: true });
+    const live = makePort();
+    const releaseLive = lifetime.trackPort(live.port, { lifecycle: "light", keepalive: true });
+
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    lifetime.noteTaskTerminal(asr.port);
+    lifetime.noteTaskTerminal(asr.port);
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(2);
+
+    releaseLive();
+    releaseLive();
+    live.fireDisconnect();
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS * 3);
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(1);
+    lifetime.dispose();
+  });
+
+  it("dispose 停止 keepalive、清理监听并忽略后续 retain", () => {
+    const notify = vi.fn(async () => {});
+    const { lifetime } = setup({ keepalive: { enabled: true, notify } });
+    const port = makePort();
+    lifetime.trackPort(port.port, { lifecycle: "light", keepalive: true });
+    const releaseLate = lifetime.retainKeepalive();
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS);
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    lifetime.dispose();
+    expect(port.listenerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    releaseLate();
+    const releaseAfterDispose = lifetime.retainKeepalive();
+    releaseAfterDispose();
+    lifetime.noteHeavyResourceLoaded("onnx");
+    lifetime.setIdleHold(true);
+    lifetime.setIdleHold(false);
+    port.fireDisconnect();
+    vi.advanceTimersByTime(DEFAULT_KEEPALIVE_INTERVAL_MS * 5);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

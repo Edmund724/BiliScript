@@ -3,7 +3,7 @@ import { resetModuleState } from "../setup.js";
 import { installMinimalChromeHost, type MinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import type { createAsrDecodeHandler } from "../../apps/extension/src/entry/offscreen-asr.js";
 import type { captureAgentBridgeFrames } from "../../apps/extension/src/agent-bridge/offscreen-frame-runtime.js";
-import { DEFAULT_ASR_IDLE_GRACE_MS } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
+import { DEFAULT_HEAVY_IDLE_GRACE_MS } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
 import { OFFSCREEN_PORT_ACK_FRAME } from "../../apps/extension/src/core/offscreen-port-protocol.js";
 
 const { createAsrDecodeHandlerMock, captureAgentBridgeFramesMock } = vi.hoisted(() => ({
@@ -164,7 +164,7 @@ describe("offscreen 概览代发端口", () => {
     expect(closeRequests()).toEqual([]);
   });
 
-  it("代发端口断开后，ASR 终态在短宽限窗口到期照常自关", async () => {
+  it("代发端口断开后，纯在线 ASR 终态走轻量关站校验而不触发 4 秒激进回收", async () => {
     armTerminalEcho();
     fetchMock.mockImplementation(() => new Promise(() => {}));
     await importOffscreen();
@@ -184,8 +184,13 @@ describe("offscreen 概览代发端口", () => {
       await vi.advanceTimersByTimeAsync(0);
 
       expect(closeRequests()).toEqual([]);
-      await vi.advanceTimersByTimeAsync(DEFAULT_ASR_IDLE_GRACE_MS);
+      await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS);
       expect(closeRequests()).toHaveLength(1);
+      expect(closeRequests()[0]).toMatchObject({
+        reason: "no-bilibili-tabs",
+        onlyIfNoBilibiliTabs: true
+      });
+      expect(closeRequests()[0]).not.toMatchObject({ reason: "asr-idle" });
     } finally {
       vi.useRealTimers();
     }
@@ -237,7 +242,7 @@ describe("offscreen 概览代发端口", () => {
       const asr = makePort("asr-decode");
       host.onConnectListeners[0](asr.port);
       asr.send({ action: "asr-decode", task: { audioUrl: "https://x/a.m4s" } });
-      await vi.advanceTimersByTimeAsync(DEFAULT_ASR_IDLE_GRACE_MS * 2);
+      await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS * 2);
 
       expect(closeRequests()).toEqual([]);
 
@@ -246,8 +251,9 @@ describe("offscreen 概览代发端口", () => {
       expect(frameReply).toHaveBeenCalledWith({ ok: true, result: { bvid: "BV1", cid: "1", frames: [] } });
       expect(closeRequests()).toEqual([]);
 
-      await vi.advanceTimersByTimeAsync(DEFAULT_ASR_IDLE_GRACE_MS);
+      await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS);
       expect(closeRequests()).toHaveLength(1);
+      expect(closeRequests()[0]).toMatchObject({ reason: "asr-idle" });
     } finally {
       vi.useRealTimers();
     }
