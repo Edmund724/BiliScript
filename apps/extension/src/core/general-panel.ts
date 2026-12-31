@@ -1,5 +1,7 @@
 import { pageFromTab } from "../general/page-source.js";
 import { closeGeneralWindow, removeGeneralTab } from "../general/registry.js";
+import { OPEN_COLLECTION_ACTIONS, TAKE_COLLECTION_INTENT } from "../shared/collection-actions.js";
+import { createCollectionHandoff } from "./collection-handoff.js";
 import {
   GENERAL_INTENT_READY,
   GENERAL_PANEL_CLOSE,
@@ -32,6 +34,7 @@ export function updateGeneralMenus(visible: boolean): void {
 }
 
 export function createGeneralPanel(controller: SidePanelController) {
+  const collections = createCollectionHandoff();
   const pending = new Map<number, GeneralPanelIntent & { local?: boolean }>();
   const views = new Map<chrome.runtime.Port, { windowId: number; tabId: number }>();
 
@@ -106,6 +109,7 @@ export function createGeneralPanel(controller: SidePanelController) {
   }
 
   function close(windowId: number): void {
+    collections.close(windowId);
     pending.delete(windowId);
     void closeGeneralWindow(windowId);
     const channel = new BroadcastChannel("biliscript-general-close");
@@ -133,6 +137,14 @@ export function createGeneralPanel(controller: SidePanelController) {
   ): boolean | undefined {
     if (!message || typeof message !== "object" || !("type" in message)) return;
     const { type } = message;
+    if (type === OPEN_COLLECTION_ACTIONS) {
+      void collections.open(message, sender).then(reply);
+      return true;
+    }
+    if (type === TAKE_COLLECTION_INTENT) {
+      void collections.take(sender).then(reply, () => reply(null));
+      return true;
+    }
     if (type !== OPEN_GENERAL_CHAT && type !== TAKE_GENERAL_INTENT) return;
     if (!sender.id || sender.id !== chrome.runtime.id) return false;
     const windowId: unknown = Reflect.get(message, "windowId");

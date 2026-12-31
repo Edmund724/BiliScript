@@ -14,6 +14,7 @@ import {
 import { installSidePanelChunkLoader } from "../../apps/extension/src/side-panel/chunk-loader.js";
 import { mountSidePanelHost } from "../../apps/extension/src/side-panel/host-bootstrap.js";
 import { createGeneralPanel } from "../../apps/extension/src/core/general-panel.js";
+import { OPEN_COLLECTION_ACTIONS, TAKE_COLLECTION_INTENT } from "../../apps/extension/src/shared/collection-actions.js";
 import { listenGeneralPanel } from "../../apps/extension/src/shared/general-panel-client.js";
 import {
   GENERAL_PANEL_CLOSE,
@@ -1022,6 +1023,54 @@ describe("通用对话入口", () => {
     });
     return { panel, controller, sidePanel, query };
   }
+
+  function setupCollection() {
+    const { panel } = setupGeneralPanel();
+    const sender = {
+      id: chrome.runtime.id, frameId: 0, tab: { id: 41, windowId: 5 },
+      url: "https://space.bilibili.com/42/favlist?fid=123"
+    };
+    const urls: string[] = [];
+    const create = vi.fn(async ({ url }: { url: string }) => {
+      urls.push(url);
+      return { id: 10 + urls.length };
+    });
+    vi.stubGlobal("chrome", { ...chrome, windows: { create } });
+    const send = (message: unknown, from: chrome.runtime.MessageSender) =>
+      new Promise(resolve => panel.handleMessage(message, from, resolve));
+    const request = {
+      type: OPEN_COLLECTION_ACTIONS, action: "summary",
+      bvids: ["BV1xx411c7mD", "BV1yy411c7mD", "BV1xx411c7mD"]
+    };
+    const take = (url: string, windowId: number) => send({ type: TAKE_COLLECTION_INTENT }, {
+      id: chrome.runtime.id, url, frameId: 0, tab: { id: 77, windowId }
+    });
+    return { send, take, sender, request, urls, create };
+  }
+
+  it("收藏夹选择仅由各自的新窗口领取一次，视频标识不进入地址", async () => {
+    const { send, take, sender, request, urls } = setupCollection();
+    const first = send(request, sender);
+    const second = send({ ...request, action: "ask", bvids: ["BV1yy411c7mD"] }, sender);
+    await expect(first).resolves.toEqual({ ok: true });
+    await expect(second).resolves.toEqual({ ok: true });
+    expect(urls[0]).not.toContain("BV1xx411c7mD");
+    expect(urls[0]).not.toBe(urls[1]);
+    await expect(take(urls[0], 12)).resolves.toBeNull();
+    await expect(take(urls[1], 12)).resolves.toEqual({ action: "ask", bvids: ["BV1yy411c7mD"] });
+    const winners = await Promise.all([take(urls[0], 11), take(urls[0], 11)]);
+    expect(winners).toEqual([{ action: "summary", bvids: ["BV1xx411c7mD", "BV1yy411c7mD"] }, null]);
+  });
+
+  it("拒绝非收藏夹、子框架、无痕窗口和格式错误的批量请求", async () => {
+    const { send, sender, request, create } = setupCollection();
+    await expect(send(request, { ...sender, url: BILI_HOME })).resolves.toMatchObject({ ok: false });
+    await expect(send(request, { ...sender, frameId: 3 })).resolves.toMatchObject({ ok: false });
+    await expect(send(request, { ...sender, tab: { ...sender.tab, incognito: true } })).resolves.toMatchObject({ ok: false });
+    await expect(send({ ...request, bvids: [BILI_VIDEO_A] }, sender)).resolves.toMatchObject({ ok: false });
+    await expect(send({ ...request, action: "other" }, sender)).resolves.toMatchObject({ ok: false });
+    expect(create).not.toHaveBeenCalled();
+  });
 
   it("文摘模式关闭时右键引用先于侧栏加载，已有侧栏再次唤起只投递新来源", async () => {
     const { panel, controller, sidePanel, query } = setupGeneralPanel();

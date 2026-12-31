@@ -1,12 +1,15 @@
+import type { CollectionIntent } from "../shared/collection-actions.js";
 import type { GeneralPage } from "./pages.js";
 
 export interface GeneralChatView {
+  openCollection(intent: CollectionIntent): void;
   setPages(pages: GeneralPage[]): void;
   onActiveTabChanged(tabId: number): void;
   quote(text: string): void;
 }
 
 export interface GeneralPanelLink {
+  readonly collection?: boolean;
   id: string;
   windowId: number;
   activeSegmentId: string;
