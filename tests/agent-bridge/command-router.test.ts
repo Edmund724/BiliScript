@@ -441,7 +441,8 @@ describe("Agent Bridge 命令路由", () => {
     const router = createAgentBridgeCommandRouter({
       readBili: createBiliReader({ transport: async input => responses.get(new URL(input).pathname) ?? { code: -404 } })
     });
-    const result = await executeBridgeTool("biliscript_fetch", { video }, router.execute);
+    const execute = (command: string, options?: Record<string, unknown>) => router.execute(command, options);
+    const result = await executeBridgeTool("biliscript_fetch", { video }, execute);
     expect(result).toMatchObject({
       article: {
         kind: "column", id: "123", title: "教程", text: "正文",
@@ -453,7 +454,7 @@ describe("Agent Bridge 命令路由", () => {
     });
     expect(result.commentsContext).toContain("<untrusted_community_context");
     expect(result).not.toHaveProperty("subtitle");
-    await expect(executeBridgeTool("biliscript_fetch", { video, from: 1 }, router.execute))
+    await expect(executeBridgeTool("biliscript_fetch", { video, from: 1 }, execute))
       .rejects.toThrow("去掉标签页和视频时间范围");
   });
 
