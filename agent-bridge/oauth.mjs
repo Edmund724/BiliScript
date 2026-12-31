@@ -45,6 +45,14 @@ function verify(config, baseUrl, type, token) {
   return claims;
 }
 
+export function doctorAuthorization(config, local) {
+  return "Bearer doctor." + sign(config, local, "doctor", {}, 15);
+}
+
+export function verifyDoctor(config, local, authorization) {
+  return Boolean(verify(config, local, "doctor", authorization.slice("Bearer doctor.".length)));
+}
+
 export function validRedirectUri(raw) {
   if (typeof raw !== "string" || raw.length > 2048 || /[\\#*]|[^\x21-\x7e]|%(?![\da-f]{2})/i.test(raw)) return false;
   const host = /^https?:\/\/([a-z0-9.-]+)(?::\d{1,5})?(?=[/?]|$)/i.exec(raw)?.[1].toLowerCase();
@@ -212,5 +220,5 @@ export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, 
     return verify(config, baseUrl, "access", token)?.scopes.filter(scope => supported.includes(scope)) ?? null;
   }
 
-  return { discovery, authorize, approve, exchange, permissions };
+  return { discovery, authorize, approve, exchange, permissions, extraRedirects: callbacks.size - 1 };
 }

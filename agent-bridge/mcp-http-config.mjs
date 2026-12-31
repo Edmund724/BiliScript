@@ -17,6 +17,10 @@ export function validHostname(host) {
     host.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
 }
 
+export function httpConfigPath(customAgentTokenPath) {
+  return path.join(path.dirname(agentTokenPath(customAgentTokenPath)), "mcp-http.json");
+}
+
 export function readHttpConfig(file) {
   const stat = lstatSync(file);
   if (!stat.isFile() || (process.platform !== "win32" && (stat.uid !== process.getuid() || (stat.mode & 0o077)))) {
@@ -49,7 +53,7 @@ function acquireConfigLock(lock) {
 }
 
 export function prepareHttpConfig(options) {
-  const file = path.join(path.dirname(agentTokenPath()), "mcp-http.json");
+  const file = httpConfigPath();
   const lock = file + ".lock";
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   acquireConfigLock(lock);

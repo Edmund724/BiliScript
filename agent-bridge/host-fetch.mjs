@@ -250,7 +250,7 @@ function createPinnedLookup(pinnedAddress, pinnedFamily) {
   };
 }
 
-function defaultRawHttpRequest(resolved, { direct, proxy, proxyAuth, headers, timeoutMs, maxRawBytes, maxDecompressedBytes, signal, requireTextContentType }) {
+export function defaultRawHttpRequest(resolved, { direct, proxy, proxyAuth, headers, timeoutMs, maxRawBytes, maxDecompressedBytes, signal, requireTextContentType }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(createAbortError(signal));
