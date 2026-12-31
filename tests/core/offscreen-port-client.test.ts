@@ -297,6 +297,70 @@ describe("离屏端口客户端连接器：分策略 ACK 恢复", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("ensure 回调在幂等端口 ACK 超时重试时执行两次并最终成功", async () => {
+    const ensure = vi.fn(async () => {});
+    const pending = openOffscreenPort({
+      name: "ensure-callback-retry",
+      policy: "idempotent",
+      ensure
+    });
+    await flushAsync();
+    expect(ensure).toHaveBeenCalledTimes(1);
+    expect(ports).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(DEFAULT_OFFSCREEN_PORT_ACK_TIMEOUT_MS);
+    await flushAsync();
+    expect(ensure).toHaveBeenCalledTimes(2);
+    expect(ports).toHaveLength(2);
+    expect(must(ports[0], "port").disconnect).toHaveBeenCalledTimes(1);
+
+    must(ports[1], "port").emitMessage(OFFSCREEN_PORT_ACK_FRAME);
+    const connection = await pending;
+    expect(connection.name).toBe("ensure-callback-retry");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("有状态端口 ACK 超时不重试，ensure 回调只执行一次", async () => {
+    const ensure = vi.fn(async () => {});
+    const pending = rejectionOf(
+      openOffscreenPort({
+        name: "ensure-callback-stateful",
+        policy: "stateful",
+        ensure
+      })
+    );
+    await flushAsync();
+    await vi.advanceTimersByTimeAsync(DEFAULT_OFFSCREEN_PORT_ACK_TIMEOUT_MS);
+    const error = await pending;
+
+    expect(error).toBeInstanceOf(OffscreenPortClientError);
+    expect((error as OffscreenPortClientError).reason).toBe("ack-timeout");
+    expect(ensure).toHaveBeenCalledTimes(1);
+    expect(ports).toHaveLength(1);
+    expect(connectMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("ensure 回调抛错按原错误传播且不建立端口", async () => {
+    const boom = new Error("ensure boom");
+    const ensure = vi.fn(async () => {
+      throw boom;
+    });
+    const error = await rejectionOf(
+      openOffscreenPort({
+        name: "ensure-callback-fail",
+        policy: "idempotent",
+        ensure
+      })
+    );
+
+    expect(error).toBe(boom);
+    expect(ensure).toHaveBeenCalledTimes(1);
+    expect(connectMock).not.toHaveBeenCalled();
+    expect(ports).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("幂等端口 ACK 超时两次后抛出可读错误并清理所有端口与计时器", async () => {
     const onDisconnect = vi.fn();
     const pending = rejectionOf(

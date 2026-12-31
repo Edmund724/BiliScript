@@ -12,8 +12,6 @@ async function synthesize(request: TtsRequest, signal: AbortSignal): Promise<Uin
   const auth = request.headers.Authorization;
   if (!auth || request.format !== "sambert") throw new Error(SAMBERT_ERROR);
   signal.throwIfAborted();
-  await ensureOffscreenDocument();
-  signal.throwIfAborted();
   const clear = () => chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [RULE_ID] });
   let installed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -39,7 +37,9 @@ async function synthesize(request: TtsRequest, signal: AbortSignal): Promise<Uin
     connection = await openOffscreenPort({
       name: SAMBERT_PORT,
       policy: "idempotent",
-      ensure: false,
+      ensure: async () => {
+        await ensureOffscreenDocument();
+      },
       signal
     });
     const port = connection;

@@ -24,6 +24,8 @@ export interface OffscreenEnsureGateOptions {
   readonly origin?: string;
 }
 
+export type OffscreenEnsureInput = OffscreenEnsureGateOptions | (() => Promise<void>);
+
 export interface OffscreenPortAckWaitOptions {
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal | null;
@@ -90,7 +92,7 @@ export interface OffscreenPortConnection {
 export interface OpenOffscreenPortOptions {
   readonly name: string;
   readonly policy: OffscreenPortPolicy;
-  readonly ensure?: OffscreenEnsureGateOptions | false;
+  readonly ensure?: OffscreenEnsureInput | false;
   readonly ackTimeoutMs?: number;
   readonly signal?: AbortSignal | null;
   readonly payload?: unknown;
@@ -486,18 +488,22 @@ export async function openOffscreenPort(
 ): Promise<OffscreenPortConnection> {
   const signal = options.signal ?? null;
   const maxAttempts = options.policy === "idempotent" ? 2 : 1;
-  const ensureOptions = options.ensure === false ? null : options.ensure ?? {};
+  const ensure = options.ensure ?? {};
   const ackTimeoutMs = normalizeTimeout(options.ackTimeoutMs);
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     if (signal?.aborted) {
       throw makeAbortError();
     }
-    if (ensureOptions) {
-      await ensureOffscreenPort({
-        ...(ensureOptions.origin === undefined ? {} : { origin: ensureOptions.origin }),
-        signal
-      });
+    if (ensure !== false) {
+      if (typeof ensure === "function") {
+        await ensure();
+      } else {
+        await ensureOffscreenPort({
+          ...(ensure.origin === undefined ? {} : { origin: ensure.origin }),
+          signal
+        });
+      }
     }
     if (signal?.aborted) {
       throw makeAbortError();
