@@ -223,6 +223,48 @@ pnpm dlx skills add Edmund724/BiliScript --skill biliscript -g -y
 
 保存配置并重启客户端即可开始对话。
 
+## 进阶：通过 Tailscale Funnel 接入 Gemini / ChatGPT 网页端（实验性）
+
+适合经常在 Gemini 或 ChatGPT 网页端分析视频、愿意维护本机服务的用户。电脑需要开机且联网。公开视频由本机读取，登录态、截帧与语音转写依托配对的浏览器扩展。家用网络直连时，站点看到的是住宅 IP。无需租用服务器，服务器成本为零。平台订阅、网络和转写费用另计。
+
+**Funnel 会把服务发布到公网。只转发 MCP HTTP 端口 `18493`，切勿转发本地 Daemon 的 `18492`、自定义 Daemon 端口或整个目录。** 授权后，所选平台能收到工具返回的视频内容、字幕、评论和画面。只连接自己信任的账号和客户端。
+
+### 启动与验证
+
+1. 使用包含 `mcp-http` 的 BiliScript CLI（Node.js 22.20+）。在本机运行 `biliscript pair`，按上文完成扩展配对，再用 `biliscript status` 确认 `extensionOnline` 为 `true`。远程端口不提供配对、关闭 Daemon 或扩展 WebSocket 接口。
+2. 安装并登录 Tailscale，按 [Funnel 前置条件](https://tailscale.com/docs/features/tailscale-funnel) 确认 MagicDNS、HTTPS 证书及 Funnel 权限。查看设备完整 DNS 名称，例如 `laptop.example-tailnet.ts.net`。下列命令中的 `<your-host>.ts.net` 都要替换为这个完整名称。
+3. 第一个终端启动本机服务，保留该窗口。
+
+   ```sh
+   biliscript mcp-http --public-url https://<your-host>.ts.net
+   ```
+
+   首次启动会在交互终端显示 MCP URL、Client ID、Client Secret 和本机确认码。凭据保存在 `agent-token` 同目录的 `mcp-http.json`，默认是 `~/.biliscript/mcp-http.json`。重定向输出时只提示地址和文件位置。POSIX 文件权限为 `0600`，Windows 请确保该目录仅自己可读。不要分享配置文件、终端截图或签名密钥。
+4. 第二个终端开启 [Tailscale Funnel](https://tailscale.com/docs/reference/tailscale-cli/funnel)，首次启用时按提示完成授权。核对输出的 HTTPS 地址与上一步一致。
+
+   ```sh
+   tailscale funnel 18493
+   ```
+
+5. 浏览器访问 `https://<your-host>.ts.net/.well-known/oauth-protected-resource`，确认 `resource` 为 `https://<your-host>.ts.net/mcp`。直接打开 `/mcp` 返回 405 属于正常行为。服务只接受带 Bearer 凭据的 JSON POST，不保持 SSE 连接。
+
+### 在网页端连接
+
+- [Gemini 网页端](https://support.google.com/gemini/answer/17209137?hl=en) 打开 Settings → Connected Apps → Custom apps，填入上述以 `/mcp` 结尾的 HTTPS 地址。展开 Advanced features，填入 Client ID 和 Client Secret。
+- [ChatGPT 网页端](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) 从账号或工作区的应用管理入口添加自定义 MCP 连接，填入同一 HTTPS 地址，选择 OAuth 和预注册客户端凭据，填写 Client ID 和 Client Secret，再扫描工具。
+
+入口受地区、账号、套餐与工作区策略影响。此服务使用预注册凭据，不提供动态客户端注册。如果界面只支持自动注册，请勿改成匿名访问。确认授权页位于自己的 HTTPS 域名，核对回调域名和权限，输入独立的本机确认码 `approval_code` 并允许访问。确认码只在自己的授权页输入，不能交给客户端。连接后可试问「读取这个 BV 号对应的视频，按时间戳列出三条要点」。
+
+### 权限与撤销
+
+- 默认只开放 `biliscript_fetch`、`biliscript_subtitles`、`biliscript_comments`、`biliscript_frame`、`biliscript_parts`、`biliscript_search_parts`。传入明确的单视频编号或完整链接。目录及检索只覆盖该视频的分 P。通用网页、短链、当前页推断和浏览器控制不开放。
+- `--allow-private` 允许读取标签页、按 `tabId` 指定视频和检索个人片单。`--allow-transcribe` 允许主动转写，可能产生费用。若要避免自动转写消耗，还需在扩展关闭「无字幕自动语音转写」。新增权限后请重新授权并扫描工具。
+- OAuth 使用授权码和 PKCE S256。确认页 5 分钟内有效，授权码 90 秒内只能兑换一次。访问令牌最多有效 1 小时，申请 `offline_access` 可在首次授权后的 30 天内刷新。凭据轮换会同时撤销所有客户端的旧令牌。
+- 仅当平台不支持 OAuth 时，才考虑 `--allow-static-bearer`。开启后从配置文件读取独立的 `static_bearer`，按平台要求设置 `Authorization: Bearer <凭据>`。它跳过逐次授权确认，能使用当前服务开放的全部工具，泄露后应立即轮换。不要放入 URL。
+- 默认回调仅允许指定的 ChatGPT、Google 域名和本机调试地址。可重复传入 `--allow-redirect-host <host>` 追加精确主机名。仅为核实过的回调添加例外。非本机回调必须使用 HTTPS。
+- 服务仅监听 `127.0.0.1`。端口优先使用 `--port`，其次是 `BILISCRIPT_MCP_HTTP_PORT`。改端口时同步修改 Funnel 目标。`--public-url` 会保存到配置文件，换域名时重新指定。不使用已保存的地址时可在停机后移除 `public_url` 字段。只有在未配置公网地址且显式启用 `--trust-proxy` 时才读取 `X-Forwarded-Proto` 和 `X-Forwarded-Host`，代理必须覆盖外部传入的同名请求头。
+- 停止共享时按 Ctrl+C 结束两个前台进程，并用 `tailscale funnel status` 确认映射已关闭。另开终端执行 `biliscript mcp-http --rotate-secret` 可立即轮换客户端密钥、签名密钥、确认码和静态凭据。该命令执行后退出，已运行的服务在后续请求中使用新凭据。重新填写客户端密钥并授权。
+
 ## 通过 Agent 调用扩展
 
 安装接通后，直接让 DSH、编程 Agent 或桌面客户端分析当前打开的 B 站或 YouTube 视频，或提供 BV 号、av 号、番剧/课堂链接（裸 `ep`/`ss` 编号请带 `bangumi:` 或 `cheese:` 前缀消歧）及视频链接即可；YouTube 视频需在浏览器标签页中保持打开。

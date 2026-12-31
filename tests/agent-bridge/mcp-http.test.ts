@@ -1,0 +1,344 @@
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { prepareHttpConfig } from "../../agent-bridge/mcp-http-config.mjs";
+import { startMcpHttpServer } from "../../agent-bridge/mcp-http.mjs";
+import { ensureToken } from "../../agent-bridge/auth.mjs";
+import { createDaemon, parseCliArgs } from "../../skills/biliscript/scripts/biliscript.mjs";
+
+const script = resolve("npm/biliscript/bin/biliscript.mjs");
+const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
+const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+const video = "BV1xx411c7mD";
+const forwarded = { "x-forwarded-host": "bridge.example.org", "x-forwarded-proto": "https" };
+const baseTools = ["biliscript_fetch", "biliscript_subtitles", "biliscript_comments", "biliscript_frame",
+  "biliscript_parts", "biliscript_search_parts"];
+type Fields = Record<string, string>;
+type Config = ReturnType<typeof prepareHttpConfig>["data"];
+let dir: string;
+const servers: http.Server[] = [];
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "biliscript-http-"));
+  vi.stubEnv("BILISCRIPT_AGENT_TOKEN_PATH", join(dir, "agent-token"));
+  vi.stubEnv("BILISCRIPT_BRIDGE_TOKEN_PATH", join(dir, "daemon-token"));
+  vi.stubEnv("BILISCRIPT_BRIDGE_PORT", "18492");
+  vi.stubEnv("BILISCRIPT_MCP_HTTP_PORT", undefined);
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(servers.splice(0).map(close));
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+});
+
+function rpc(url: string, token: string, method: string, params?: unknown) {
+  return fetch(url + "/mcp", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+  });
+}
+
+function form(url: string, fields: Fields, headers: Fields = {}) {
+  return fetch(url, { method: "POST", body: new URLSearchParams(fields), redirect: "manual", headers });
+}
+
+function freePort(server: http.Server) {
+  return (server.address() as { port: number }).port;
+}
+
+function close(server: http.Server) {
+  return new Promise<void>(resolveClose => server.close(resolveClose));
+}
+
+async function start(flags: string[] = []) {
+  const parsed = parseCliArgs(["mcp-http", ...flags]);
+  const options = parsed?.options as { publicUrl?: string };
+  const { file, data } = prepareHttpConfig(options);
+  const server = await startMcpHttpServer({
+    ...options, file, port: 0,
+    executeDaemon: async (command, args) => ({ command, video: { bvid: args?.bvid }, subtitle: { items: [] } })
+  });
+  servers.push(server);
+  const url = "http://127.0.0.1:" + freePort(server);
+  const authParams = {
+    response_type: "code", client_id: data.client_id, redirect_uri: redirect,
+    code_challenge_method: "S256", code_challenge: challenge, state: "hello+&=世界"
+  };
+  const authorize = (extra: Fields = {}) =>
+    fetch(url + "/oauth/authorize?" + new URLSearchParams({ ...authParams, ...extra }), { redirect: "manual" });
+  const approve = (ticket: string, extra: Fields = {}) =>
+    form(url + "/oauth/authorize", { ticket, decision: "allow", approval_code: data.approval_code, ...extra });
+  const issueCode = async (extra: Fields = {}) => {
+    const page = await authorize(extra);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    const ticket = /name="ticket" value="([^"]+)"/.exec(html)?.[1] ?? "";
+    const response = await approve(ticket);
+    expect(response.status).toBe(303);
+    const callback = new URL(response.headers.get("location") ?? "");
+    expect(callback.searchParams.get("state")).toBe(authParams.state);
+    return callback.searchParams.get("code") ?? "";
+  };
+  const client = { client_id: data.client_id, client_secret: data.client_secret };
+  const exchange = (code: string, extra: Fields = {}) => form(url + "/oauth/token", {
+    ...client, grant_type: "authorization_code", redirect_uri: redirect, code_verifier: verifier, code, ...extra
+  });
+  const refresh = (token: string, extra: Fields = {}) => form(url + "/oauth/token", {
+    ...client, grant_type: "refresh_token", refresh_token: token, ...extra
+  });
+  const tokens = async (extra: Fields = {}) => {
+    const response = await exchange(await issueCode(extra));
+    expect(response.status).toBe(200);
+    return await response.json() as { access_token: string; refresh_token: string };
+  };
+  return { url, file, data, authorize, approve, issueCode, exchange, refresh, tokens };
+}
+
+describe("MCP HTTP 端口、发现与鉴权", () => {
+  it("CLI 与守护端口分离，拒绝端口冲突和不安全的公网地址", () => {
+    expect(parseCliArgs(["mcp-http"])).toMatchObject({ port: 18493 });
+    vi.stubEnv("BILISCRIPT_MCP_HTTP_PORT", "20101");
+    vi.stubEnv("BILISCRIPT_BRIDGE_PORT", "20102");
+    expect(parseCliArgs(["mcp-http"])).toMatchObject({ port: 20101 });
+    expect(parseCliArgs(["mcp-http", "--port", "20103"])).toMatchObject({ port: 20103 });
+    expect(parseCliArgs(["mcp-http", "--port", "18492"])).toHaveProperty("error");
+    expect(parseCliArgs(["mcp-http", "--port", "20102"])).toHaveProperty("error");
+    expect(parseCliArgs(["mcp-http", "--public-url", "http://example.org"])).toHaveProperty("error");
+    expect(parseCliArgs(["mcp-http", "--public-url", "https://safe.example@evil.org"])).toHaveProperty("error");
+    expect(parseCliArgs(["mcp-http", "--allow-redirect-host", "claude.ai"])).toHaveProperty("error");
+  });
+
+  it("拒绝伪造 Origin，默认忽略 Host 和转发头，不提供 SSE、配对、关机或 WebSocket 路由", async () => {
+    const app = await start();
+    const info = await fetch(app.url + "/.well-known/oauth-protected-resource", {
+      headers: { ...forwarded, host: "evil.example" }
+    });
+    expect(await info.json()).toMatchObject({ resource: app.url + "/mcp", authorization_servers: [app.url] });
+    const get = await fetch(app.url + "/mcp");
+    expect(get.status).toBe(405);
+    expect(get.headers.get("allow")).toBe("POST");
+    const noAuth = await fetch(app.url + "/mcp", { method: "POST" });
+    expect(noAuth.status).toBe(401);
+    expect(noAuth.headers.get("www-authenticate")).toBe('Bearer resource_metadata="' + app.url + '/.well-known/oauth-protected-resource"');
+    expect((await rpc(app.url, app.data.static_bearer, "ping")).status).toBe(401);
+    expect((await fetch(app.url + "/mcp", { method: "POST", headers: { origin: "https://evil.example" } })).status).toBe(403);
+    expect((await fetch(app.url + "/shutdown", { method: "POST" })).status).toBe(404);
+    expect((await fetch(app.url + "/pair")).status).toBe(404);
+    expect((await fetch(app.url + "/extension")).status).toBe(404);
+  });
+
+  it("信任代理仅接受单个 HTTPS 地址，显式公网 URL 优先并持久化", async () => {
+    const proxy = await start(["--trust-proxy"]);
+    const path = "/.well-known/oauth-protected-resource/mcp";
+    const info = await fetch(proxy.url + path, { headers: forwarded });
+    expect(await info.json()).toMatchObject({ resource: "https://bridge.example.org/mcp" });
+    const bad = await fetch(proxy.url + path, { headers: { ...forwarded, "x-forwarded-host": "evil.org, safe.org" } });
+    expect(bad.status).toBe(400);
+    const explicit = await start(["--trust-proxy", "--public-url", "https://site.ts.net/"]);
+    const meta = await fetch(explicit.url + "/.well-known/oauth-authorization-server", { headers: forwarded });
+    expect(await meta.json()).toMatchObject({
+      issuer: "https://site.ts.net", authorization_endpoint: "https://site.ts.net/oauth/authorize",
+      token_endpoint: "https://site.ts.net/oauth/token", code_challenge_methods_supported: ["S256"],
+      grant_types_supported: ["authorization_code", "refresh_token"]
+    });
+    expect(prepareHttpConfig({}).data.public_url).toBe("https://site.ts.net");
+  });
+});
+
+describe("MCP OAuth 授权码与刷新", () => {
+  it.each(["https://gemini.google.com/cb", "https://chat.openai.com/cb", "https://a.google.com/cb",
+    "https://a.googleapis.com/cb", "https://a.googleusercontent.com/cb", "http://localhost:7777/cb",
+    "http://127.0.0.1/cb", "https://my.example/cb"])("接受回调 %s", async redirect_uri => {
+    const app = await start(["--allow-redirect-host", "my.example"]);
+    expect((await app.authorize({ redirect_uri })).status).toBe(200);
+  });
+
+  it.each(["https://claude.ai/cb", "https://chatgpt.com.evil.org", "https://evilgoogle.com", "http://chatgpt.com/cb",
+    "https://user@chatgpt.com", "https://chatgpt.com/cb#fragment", "https://evil.org"])("拒绝回调 %s", async redirect_uri => {
+    const app = await start();
+    expect((await app.authorize({ redirect_uri })).status).toBe(400);
+  });
+
+  it("确认页只显示目标域名和权限，绑定原始请求并验证本机确认码", async () => {
+    const app = await start();
+    expect((await app.authorize({ code_challenge_method: "plain" })).status).toBe(400);
+    expect((await app.authorize({ resource: "https://other.example.org/mcp" })).status).toBe(400);
+    expect((await app.authorize({ client_id: "other" })).status).toBe(400);
+    const page = await app.authorize();
+    const html = await page.text();
+    expect(html).toContain("chatgpt.com");
+    expect(html).toContain("分 P");
+    expect(html.includes(app.data.approval_code) || html.includes(app.data.client_secret)).toBe(false);
+    const ticket = /name="ticket" value="([^"]+)"/.exec(html)?.[1] ?? "";
+    expect((await app.approve(ticket, { approval_code: "" })).status).toBe(403);
+    expect((await app.approve(ticket + "x")).status).toBe(400);
+    const denied = await app.approve(ticket, { decision: "deny" });
+    expect(new URL(denied.headers.get("location") ?? "").searchParams.get("error")).toBe("access_denied");
+  });
+
+  it("校验客户端、回调、PKCE、资源及授权码单次消费，支持 Basic 与表单凭据", async () => {
+    const app = await start();
+    const code = await app.issueCode({ resource: app.url + "/mcp" });
+    expect((await app.exchange(code, { client_id: "wrong" })).status).toBe(401);
+    expect((await app.exchange(code, { client_secret: "wrong" })).status).toBe(401);
+    expect((await app.exchange(code, { redirect_uri: redirect + "/other" })).status).toBe(400);
+    expect((await app.exchange(code, { code_verifier: "x".repeat(43) })).status).toBe(400);
+    expect((await app.exchange(code + "x")).status).toBe(400);
+    expect((await app.exchange(code, { resource: "https://other.example/mcp" })).status).toBe(400);
+    const ok = await form(app.url + "/oauth/token", {
+      grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: redirect
+    }, { authorization: "Basic " + btoa(app.data.client_id + ":" + app.data.client_secret) });
+    expect(ok.status).toBe(200);
+    expect((await app.exchange(code)).status).toBe(400);
+  });
+
+  it("拒绝过期或篡改的凭据、跨资源使用及令牌类型混用，刷新后能调用工具", async () => {
+    const app = await start(["--trust-proxy"]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const code = await app.issueCode();
+    vi.setSystemTime(Date.now() + 91000);
+    expect((await app.exchange(code)).status).toBe(400);
+    const pair = await app.tokens();
+    expect((await rpc(app.url, pair.refresh_token, "ping")).status).toBe(401);
+    expect((await rpc(app.url, pair.access_token + "x", "ping")).status).toBe(401);
+    expect((await app.refresh(pair.access_token)).status).toBe(400);
+    expect((await app.refresh(pair.refresh_token + "x")).status).toBe(400);
+    expect((await app.refresh(pair.refresh_token, { client_secret: "wrong" })).status).toBe(401);
+    expect((await fetch(app.url + "/mcp", { method: "POST", headers: {
+      ...forwarded, authorization: "Bearer " + pair.access_token
+    } })).status).toBe(401);
+    vi.setSystemTime(Date.now() + 3600_000);
+    expect((await rpc(app.url, pair.access_token, "ping")).status).toBe(401);
+    const fresh = await app.refresh(pair.refresh_token);
+    expect(fresh.status).toBe(200);
+    const token = (await fresh.json()).access_token;
+    const result = await rpc(app.url, token, "tools/call", { name: "biliscript_fetch", arguments: { video } });
+    expect(result.status).toBe(200);
+    expect((await result.json()).result.content[0].text).toContain(video);
+    vi.setSystemTime(Date.now() + 30 * 86400_000);
+    expect((await app.refresh(pair.refresh_token)).status).toBe(400);
+  });
+
+  it("相同公网资源的新实例可验证访问和刷新令牌，不能兑换旧实例的授权码", async () => {
+    const flags = ["--public-url", "https://video.example.org"];
+    const original = await start(flags);
+    const tokens = await original.tokens();
+    const code = await original.issueCode();
+    const another = await start(flags);
+    expect((await rpc(another.url, tokens.access_token, "ping")).status).toBe(200);
+    expect((await another.refresh(tokens.refresh_token)).status).toBe(200);
+    expect((await another.exchange(code)).status).toBe(400);
+  });
+
+  it("轮换让正在监听的服务立即拒绝旧访问、刷新、授权码与静态凭据，日志不含密钥", async () => {
+    const app = await start(["--allow-static-bearer"]);
+    const old = await app.tokens();
+    const code = await app.issueCode();
+    expect((await rpc(app.url, app.data.static_bearer, "ping")).status).toBe(200);
+    const rotation = spawnSync(process.execPath, [script, "mcp-http", "--rotate-secret"], {
+      env: process.env, encoding: "utf8", windowsHide: true
+    });
+    expect(rotation.status).toBe(0);
+    const next = JSON.parse(readFileSync(app.file, "utf8")) as Config;
+    const output = rotation.stdout + rotation.stderr;
+    expect([next.client_secret, next.approval_code, next.static_bearer, next.signing_secret].some(secret => output.includes(secret))).toBe(false);
+    expect((await rpc(app.url, old.access_token, "ping")).status).toBe(401);
+    expect((await rpc(app.url, app.data.static_bearer, "ping")).status).toBe(401);
+    expect((await app.exchange(code, { client_secret: next.client_secret })).status).toBe(400);
+    expect((await app.refresh(old.refresh_token, { client_secret: next.client_secret })).status).toBe(400);
+    expect((await rpc(app.url, next.static_bearer, "ping")).status).toBe(200);
+  });
+
+  it.skipIf(/^[a-z]:/i.test(process.execPath))("POSIX 凭据文件只允许所有者读写", async () => {
+    const app = await start();
+    expect(lstatSync(app.file).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("远程工具授权范围", () => {
+  it("分发 CLI 常驻独立端口，使用本机 Daemon 读取指定视频且不输出凭据", async () => {
+    const daemon = await createDaemon({
+      port: 0, token: ensureToken(0), agentToken: "a".repeat(64), extensionGraceMs: 0, exitOnIdle: false,
+      hostDnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      hostRawRequest: async () => ({
+        status: 200, headers: {}, body: JSON.stringify({ code: 0, data: { bvid: video, title: "来自独立端口" } })
+      })
+    });
+    const probe = http.createServer();
+    await new Promise<void>(ready => probe.listen(0, "127.0.0.1", ready));
+    const port = freePort(probe);
+    await close(probe);
+    const child = spawn(process.execPath, [script, "mcp-http", "--allow-static-bearer"], {
+      windowsHide: true, stdio: "pipe",
+      env: { ...process.env, BILISCRIPT_MCP_HTTP_PORT: String(port), BILISCRIPT_BRIDGE_PORT: String(freePort(daemon.server)) }
+    });
+    let output = "";
+    const capture = (chunk: Uint8Array) => { output += new TextDecoder().decode(chunk); };
+    child.stdout.on("data", capture);
+    child.stderr.on("data", capture);
+    const exit = new Promise<void>(done => child.once("exit", () => done()));
+    try {
+      const url = "http://127.0.0.1:" + port;
+      await vi.waitFor(() => expect(output.includes(url + "/mcp")).toBe(true), { timeout: 5000 });
+      const data = JSON.parse(readFileSync(join(dir, "mcp-http.json"), "utf8")) as Config;
+      expect([data.client_secret, data.signing_secret, data.static_bearer, data.approval_code].some(value => output.includes(value))).toBe(false);
+      const response = await rpc(url, data.static_bearer, "tools/call", {
+        name: "biliscript_fetch", arguments: { video }
+      });
+      expect(response.status).toBe(200);
+      expect(JSON.parse((await response.json()).result.content[0].text)).toMatchObject({
+        video: { title: "来自独立端口" }, fallback: "local-public", untrusted_content: true
+      });
+      expect(existsSync(join(dir, "agent-token"))).toBe(false);
+    } finally {
+      child.kill();
+      await exit;
+      await daemon.close();
+    }
+  });
+
+  it.each(["open", "status", "transcribe", "tabs", "collections", "pair", "shutdown"])("默认禁止 %s", async name => {
+    const app = await start();
+    const pair = await app.tokens();
+    const response = await rpc(app.url, pair.access_token, "tools/call", { name: "biliscript_" + name, arguments: { video } });
+    expect(await response.json()).toMatchObject({ error: { code: -32003, data: { error_code: "PERMISSION_DENIED" } } });
+  });
+
+  it("默认只公布六个工具，通知返回无正文的 202", async () => {
+    const app = await start();
+    const { access_token } = await app.tokens();
+    const list = await rpc(app.url, access_token, "tools/list");
+    expect((await list.json()).result.tools.map((tool: { name: string }) => tool.name)).toEqual(baseTools);
+    const response = await fetch(app.url + "/mcp", {
+      method: "POST", headers: { authorization: "Bearer " + access_token, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })
+    });
+    expect(response.status).toBe(202);
+    expect(await response.text()).toBe("");
+  });
+
+  it.each([
+    ["--allow-transcribe", "transcribe", { video }],
+    ["--allow-private", "tabs", {}],
+    ["--allow-private", "collections", {}]
+  ] as const)("%s 放行 %s，显式窄授权不随开关升级", async (flag, name, args) => {
+    const app = await start([flag]);
+    const params = { name: "biliscript_" + name, arguments: args };
+    const pair = await app.tokens();
+    const list = await rpc(app.url, pair.access_token, "tools/list");
+    expect((await list.json()).result.tools.map((tool: { name: string }) => tool.name)).toContain(params.name);
+    const call = await rpc(app.url, pair.access_token, "tools/call", params);
+    expect(await call.json()).toHaveProperty("result.content");
+    const limited = await app.tokens({ scope: "mcp:read offline_access" });
+    const denied = await rpc(app.url, limited.access_token, "tools/call", params);
+    expect(await denied.json()).toHaveProperty("error.code", -32003);
+    expect((await app.refresh(limited.refresh_token, { scope: "mcp:read mcp:private" })).status).toBe(400);
+  });
+});

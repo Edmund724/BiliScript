@@ -33,6 +33,7 @@ import {
 import {
   BRIDGE_PROTOCOL_VERSION,
   BRIDGE_VERSION,
+  DEFAULT_PORT,
   DEFAULT_FRAME_TIMEOUT_MS,
   FRAME_DEDUPE_TOLERANCE_SECONDS,
   MAX_CLI_FRAMES,
@@ -115,6 +116,9 @@ import {
   validateBridgeToolArgs
 } from "./tool-schema.mjs";
 import { handleMcpJsonRpcText, MCP_SERVER_INSTRUCTIONS } from "./mcp-rpc.mjs";
+import { startMcpHttpServer } from "./mcp-http.mjs";
+import { prepareHttpConfig, publicOrigin } from "./mcp-http-config.mjs";
+import { allowedExtraHost } from "./oauth.mjs";
 import { connectWebSocket } from "./ws.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -294,7 +298,7 @@ export async function startMcpServer({
   await Promise.all(inFlight);
 }
 
-const CLI_USAGE = "用法：node biliscript.mjs <version|--version|setup [--tool <id>] [--port <n>] [--json]|doctor [--json] [--port <n>]|pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]>；parts | search-parts --keyword <text> [--title-keyword <text>] [--video <BV/URL>|--mid <uid> --list-id <id>] [--scope <video|season|series>] [--page <n>] [--port <n>]；collections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
+const CLI_USAGE = "用法：node biliscript.mjs <version|--version|setup [--tool <id>] [--port <n>] [--json]|doctor [--json] [--port <n>]|pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]|mcp-http [--port <n>] [--public-url <https://host>]>；parts | search-parts --keyword <text> [--title-keyword <text>] [--video <BV/URL>|--mid <uid> --list-id <id>] [--scope <video|season|series>] [--page <n>] [--port <n>]；collections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
 
 const CLI_PARAM_FLAG_LABELS = {
   video: "--video/--bvid",
@@ -348,6 +352,8 @@ const commandFlags = {
   pair: ["force"],
   tabs: [],
   mcp: [],
+  "mcp-http": ["public-url", "trust-proxy", "rotate-secret", "allow-static-bearer", "allow-redirect-host",
+    "allow-transcribe", "allow-private"],
   status: ["wait"],
   parts: partFlags,
   "search-parts": [...partFlags, "keyword", "title-keyword"],
@@ -359,11 +365,16 @@ const commandFlags = {
   transcribe: transcribeFlags,
   frame: [...targetFlags, "time", "times", "span", "detail", "out"]
 };
-const booleanFlags = new Set(["force", "wait", "include-invalid", "background", "index", "json"]);
+const booleanFlags = new Set([
+  "force", "wait", "include-invalid", "background", "index", "json",
+  "trust-proxy", "rotate-secret", "allow-static-bearer", "allow-transcribe", "allow-private"
+]);
 const numericFlags = new Set(["tab", "page", "pageSize", "page-size", "from", "to", "span", "segment"]);
 const argKeys = {
   tab: "tabId", bvid: "video", "page-size": "pageSize", span: "spanSeconds",
-  "title-keyword": "titleKeyword", "list-id": "listId"
+  "title-keyword": "titleKeyword", "list-id": "listId",
+  "public-url": "publicUrl", "trust-proxy": "trustProxy", "rotate-secret": "rotateSecret",
+  "allow-static-bearer": "allowStaticBearer", "allow-transcribe": "allowTranscribe", "allow-private": "allowPrivate"
 };
 
 function tokenizeCliCommand(command, args) {
@@ -394,7 +405,16 @@ function tokenizeCliCommand(command, args) {
     }
     if (options[name].type === "string" && (!value || value.startsWith("--"))) return null;
     const key = argKeys[name] ?? name;
-    if (name === "force" || name === "wait" || name === "json") {
+    if (command === "mcp-http") {
+      if (name === "allow-redirect-host") {
+        const host = value.toLowerCase();
+        if (!allowedExtraHost(host)) return { error: "--allow-redirect-host 需要允许的完整主机名" };
+        (rawArgs.redirectHosts ??= []).push(host);
+      } else {
+        if (rawArgs[key] !== undefined) return { error: "--" + name + " 不能重复指定" };
+        rawArgs[key] = value ?? true;
+      }
+    } else if (name === "force" || name === "wait" || name === "json") {
       if (rawArgs[name]) return null;
       rawArgs[name] = true;
     } else if (name === "index") {
@@ -502,6 +522,7 @@ function parseCliCommand(args) {
 }
 
 export function parseCliArgs(args) {
+  if (args[0] === "mcp-http") return parseMcpHttpArgs(args);
   const parsed = parseCliCommand(args);
   if (!parsed) return null;
   if (parsed.error) return { command: parsed.command, error: parsed.error };
@@ -512,6 +533,44 @@ function parseMcpArgs(args) {
   const parsed = tokenizeCliCommand("mcp", args);
   if (!parsed || parsed.error) return parsed;
   return { port: parsed.port ?? configuredPort() };
+}
+
+function parseMcpHttpArgs(args) {
+  const command = "mcp-http";
+  const parsed = tokenizeCliCommand(command, args);
+  if (!parsed || parsed.error) return { command, error: parsed?.error ||
+    "用法：biliscript mcp-http [--port <n>] [--public-url <https://host>] [--trust-proxy] [--allow-redirect-host <host>] [--allow-static-bearer] [--allow-transcribe] [--allow-private] [--rotate-secret]" };
+  const port = parsed.port ?? parsePortValue(process.env.BILISCRIPT_MCP_HTTP_PORT ?? "18493");
+  if (!port) return { command, error: "BILISCRIPT_MCP_HTTP_PORT 必须是 1 到 65535 之间的正整数" };
+  if (port === DEFAULT_PORT || port === configuredPort()) return { command, error: "MCP HTTP 必须使用独立端口，不能占用 Bridge 端口" };
+  const options = parsed.rawArgs;
+  if (options.publicUrl !== undefined) {
+    options.publicUrl = publicOrigin(options.publicUrl);
+    if (!options.publicUrl) return { command, error: "--public-url 需要 HTTPS 根地址，不能包含凭据、路径、查询或片段" };
+  }
+  return { command, port, options };
+}
+
+async function runMcpHttp(args) {
+  const { port, options, error } = parseMcpHttpArgs(args);
+  if (error) {
+    console.error(error);
+    process.exitCode = 1;
+    return;
+  }
+  const { file, data, changed } = prepareHttpConfig(options);
+  if (!options.rotateSecret) {
+    await startMcpHttpServer({
+      ...options, port, file, publicUrl: data.public_url,
+      executeDaemon: runCommand
+    });
+  }
+  const url = data.public_url ?? "http://127.0.0.1:" + port;
+  const action = options.rotateSecret ? "MCP HTTP 凭据已轮换" : "MCP HTTP 已启动";
+  process.stderr.write(action + " · " + url + "/mcp\n凭据文件 " + file + "\n");
+  if (changed && process.stderr.isTTY) {
+    process.stderr.write("Client ID  " + data.client_id + "\nClient Secret  " + data.client_secret + "\n本机确认码  " + data.approval_code + "\n");
+  }
 }
 
 async function main() {
@@ -546,6 +605,16 @@ async function main() {
         })));
         process.exitCode = 1;
       }
+    }
+    return;
+  }
+  if (args[0] === "mcp-http") {
+    try {
+      await runMcpHttp(args);
+    } catch (error) {
+      console.error(error.code === "EADDRINUSE" ? "MCP HTTP 端口已占用，请通过 --port 指定其他端口。" :
+        "无法启动 MCP HTTP。请检查端口、参数及 mcp-http.json 的格式和文件权限。");
+      process.exitCode = 1;
     }
     return;
   }
