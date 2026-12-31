@@ -1328,4 +1328,13 @@ describe("Agent Bridge 视频服务", () => {
       vi.stubGlobal("chrome", prevChrome);
     }
   });
+
+  it("元数据超时时尚未启动页内字幕读取或自动转写", async () => {
+    const service = createAgentBridgeVideoService({
+      transport: async () => { throw new Error("元数据超时"); }
+    });
+    const loadContent = vi.fn(async () => null);
+    await expect(service.getVideoBundle({ bvid }, loadContent)).rejects.toThrow("元数据超时");
+    expect(loadContent).not.toHaveBeenCalled();
+  });
 });

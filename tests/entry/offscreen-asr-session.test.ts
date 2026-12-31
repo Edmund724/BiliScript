@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bridgeAsrConfigHash } from "../../apps/extension/src/agent-bridge/asr-config.js";
 import {
   createAsrDecodeSession,
   createAsrProbeSession,
@@ -622,6 +623,27 @@ describe("createAsrDecodeSession：致命中止、可重试失败、并发抢占
 });
 
 describe("createAsrDecodeSession：前置校验、权限预检、配置跳过与透传", () => {
+  it("后台派发后更换转写配置，离屏解码在读取音频和调用服务之前拒绝执行", async () => {
+    const fixture = createDecodeFixture();
+    const { port, posted } = createMemoryPort();
+    const original = { ...resolveAsrProvider(RUNTIME_CONFIG_BASE), baseUrl: "https://other.example.org" };
+    const expected = bridgeAsrConfigHash(original, original.language);
+    await fixture.handler({ audioUrl: "https://cdn.example/a.m4s", trigger: "manual" }, port, expected);
+    expect(fixture.openAudioSource).not.toHaveBeenCalled();
+    expect(fixture.defaultAdapter).not.toHaveBeenCalled();
+    expect(posted).toMatchObject([{ type: "error", code: "asr-skip", reason: "asr-config-changed" }]);
+  });
+
+  it("后台和离屏配置一致时允许解码，指纹不依赖密钥", async () => {
+    const fixture = createDecodeFixture();
+    const { port, posted } = createMemoryPort();
+    const original = { ...resolveAsrProvider(RUNTIME_CONFIG_BASE), apiKey: "" };
+    const expected = bridgeAsrConfigHash(original, original.language);
+    await fixture.handler({ audioUrl: "https://cdn.example/a.m4s", trigger: "manual" }, port, expected);
+    expect(fixture.defaultAdapter).toHaveBeenCalled();
+    expect(posted.at(-1)).toMatchObject({ type: "done" });
+  });
+
   it("配置跳过带结构化 reason，配置加载异常不带 reason/kind，manual 绕过自动开关", async () => {
     const emptyFixture = createDecodeFixture({
       loadRuntimeConfig: async () => ({ asrAutoFallback: true, providers: [] })

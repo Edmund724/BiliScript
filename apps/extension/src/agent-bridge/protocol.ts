@@ -530,6 +530,7 @@ export type AgentBridgeOffscreenFrameResponse =
 
 export interface AgentBridgeOffscreenAsrMessage {
   type: "agent-bridge-offscreen-asr";
+  asrConfigHash: string;
   bvid: string;
   realBvid?: string;
   cid: string;

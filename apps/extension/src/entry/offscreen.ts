@@ -89,6 +89,7 @@ function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeO
   return (
     isRecord(value) &&
     value.type === "agent-bridge-offscreen-asr" &&
+    typeof value.asrConfigHash === "string" && /^[0-9a-f]{64}$/.test(value.asrConfigHash) &&
     typeof value.bvid === "string" &&
     (value.realBvid === undefined || typeof value.realBvid === "string") &&
     typeof value.cid === "string" &&
@@ -192,7 +193,7 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
               ...(message.isPreviewHint !== undefined ? { isPreviewHint: message.isPreviewHint } : {}),
               ...(message.videoMeta !== undefined ? { videoMeta: message.videoMeta } : {})
             },
-            handlers.decode
+            (task, port) => handlers.decode(task, port, message.asrConfigHash)
           );
           sendResponse({ ok: true, items });
         } catch (error) {

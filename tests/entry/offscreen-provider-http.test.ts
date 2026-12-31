@@ -348,6 +348,7 @@ describe("offscreen 概览代发端口", () => {
         fn(
           {
             type: "agent-bridge-offscreen-asr",
+            asrConfigHash: "0".repeat(64),
             bvid: "BV1",
             cid: "1",
             trigger: "manual"
@@ -390,6 +391,7 @@ describe("offscreen 概览代发端口", () => {
         fn(
           {
             type: "agent-bridge-offscreen-asr",
+            asrConfigHash: "0".repeat(64),
             bvid: "BV1",
             cid: "1",
             trigger: "manual"

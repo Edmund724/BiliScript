@@ -1,3 +1,4 @@
+import { bridgeAsrConfigHash } from "../agent-bridge/asr-config.js";
 import {
   ASR_MSG_PROGRESS,
   ASR_MSG_CHUNK_PLAN,
@@ -462,7 +463,7 @@ async function yieldForVad(channel: MessageChannel, signal: AbortSignal): Promis
 
 export function createAsrDecodeSession(ports: AsrSessionPorts) {
   const { onTaskTerminal, loadOfflineRuntime, loadSileroVadRunner } = ports;
-  return async function handleAsrDecodeTask(rawTask: unknown, port: AsrDecodePort): Promise<void> {
+  return async function handleAsrDecodeTask(rawTask: unknown, port: AsrDecodePort, expectedConfigHash?: string): Promise<void> {
     let aborted = false;
     let retries = 0;
     let retryCode: AsrFailureSummary["kind"] | number | undefined;
@@ -496,6 +497,9 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       try {
         runtimeConfig = await ports.loadRuntimeConfig();
         provider = resolveAsrProvider(runtimeConfig, { trigger });
+        if (expectedConfigHash !== undefined && bridgeAsrConfigHash(provider, provider.language) !== expectedConfigHash) {
+          throw makeAsrSkipError("语音转写配置已变化，已停止本次转写，请确认配置后再试。", "asr-config-changed");
+        }
         providerRef = provider;
         if (provider.type === "tencent-asr") {
           setTencentFlashExhaustedMonthMemory(runtimeConfig.tencentFlashExhaustedMonth ?? "");
