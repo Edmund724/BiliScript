@@ -5,6 +5,7 @@ import { inflateRawSync } from "node:zlib";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_ZIP_ENTRY_BYTES = 64 * 1024 * 1024;
+const MAX_ZIP_TOTAL_BYTES = 128 * 1024 * 1024;
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 const CRC32_TABLE = new Uint32Array(256);
@@ -719,6 +720,7 @@ export function readZipEntries(buffer) {
 
   const files = new Map();
   const seenNormalized = new Set();
+  let totalUncompressedBytes = 0;
   let offset = cdOffset;
 
   for (let i = 0; i < totalEntries; i++) {
@@ -788,6 +790,10 @@ export function readZipEntries(buffer) {
     if (uncompressedSize > MAX_ZIP_ENTRY_BYTES) {
       throw new Error(`zip 条目解压大小超出上限: ${rawName}`);
     }
+    totalUncompressedBytes += uncompressedSize;
+    if (totalUncompressedBytes > MAX_ZIP_TOTAL_BYTES) {
+      throw new Error(`zip 累计解压大小超出上限 (${MAX_ZIP_TOTAL_BYTES} B): ${rawName}`);
+    }
 
     if (isDir) continue;
     const compressed = buffer.subarray(dataStart, dataStart + compressedSize);
@@ -825,14 +831,15 @@ export function readZipEntries(buffer) {
 
 function extractScriptReferences(body) {
   const refs = new Set();
-  const re = /(?:(?<![A-Za-z0-9_>])\/|(?:\.\.\/)+)?scripts\/[A-Za-z0-9_./-]+/g;
+  const re = /(?:(?<![A-Za-z0-9_>])\/|(?:\.\.[\\/])+)?scripts[\\/][A-Za-z0-9_./\\-]+/g;
   let match = re.exec(body);
   while (match !== null) {
     const start = match.index;
     const raw = match[0];
     const linePrefix = body.slice(Math.max(0, body.lastIndexOf("\n", start - 1) + 1), start);
     const isRemoteUrl = /https?:\/\/[^\s"'`<>()]*$/.test(linePrefix);
-    if (!isRemoteUrl) {
+    const isSubPath = /^[A-Za-z0-9_.-]+[\\/]$/.test(linePrefix.slice(-2)) && !raw.startsWith("/") && !raw.startsWith("..");
+    if (!isRemoteUrl && !isSubPath) {
       const cleaned = raw.endsWith(".") && !raw.endsWith("..") ? raw.slice(0, -1) : raw;
       refs.add(cleaned);
     }
@@ -921,7 +928,13 @@ function validateSkillDir(skillDir, skillName, skillSchema) {
   });
 }
 
-function collectDirectoryFiles(rootDir, currentDir = rootDir, files = new Map(), realRoot = fs.realpathSync(rootDir)) {
+function collectDirectoryFiles(
+  rootDir,
+  currentDir = rootDir,
+  files = new Map(),
+  realRoot = fs.realpathSync(rootDir),
+  activeAncestors = new Set([realRoot])
+) {
   const entries = fs.readdirSync(currentDir, { withFileTypes: true });
   for (const entry of entries) {
     const absPath = path.join(currentDir, entry.name);
@@ -932,14 +945,22 @@ function collectDirectoryFiles(rootDir, currentDir = rootDir, files = new Map(),
         throw new Error(`插件目录含越界符号链接: ${relPath}`);
       }
       if (fs.statSync(realTarget).isDirectory()) {
-        collectDirectoryFiles(rootDir, absPath, files, realRoot);
+        if (activeAncestors.has(realTarget)) {
+          throw new Error(`插件目录含循环符号链接: ${relPath}`);
+        }
+        const nextAncestors = new Set(activeAncestors);
+        nextAncestors.add(realTarget);
+        collectDirectoryFiles(rootDir, absPath, files, realRoot, nextAncestors);
       } else {
         files.set(relPath, fs.readFileSync(realTarget));
       }
       continue;
     }
     if (entry.isDirectory()) {
-      collectDirectoryFiles(rootDir, absPath, files, realRoot);
+      const realDir = fs.realpathSync(absPath);
+      const nextAncestors = new Set(activeAncestors);
+      nextAncestors.add(realDir);
+      collectDirectoryFiles(rootDir, absPath, files, realRoot, nextAncestors);
     } else if (entry.isFile()) {
       files.set(relPath, fs.readFileSync(absPath));
     }

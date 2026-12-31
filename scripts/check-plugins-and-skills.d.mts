@@ -1,10 +1,15 @@
+export interface SchemaValidationError {
+  readonly path: string;
+  readonly message: string;
+}
+
 export interface ValidationIssue {
   readonly target: string;
   readonly path: string;
   readonly message: string;
 }
 
-export function crc32(buffer: Uint8Array): number;
+export function crc32(buffer: Buffer): number;
 
 export function validateSchema(
   value: unknown,
@@ -12,7 +17,7 @@ export function validateSchema(
   rootSchema?: Record<string, unknown>,
   jsonPath?: string,
   activeRefs?: Set<string>
-): string[];
+): SchemaValidationError[];
 
 export interface ParsedFrontmatter {
   readonly data: Record<string, unknown>;
@@ -21,7 +26,7 @@ export interface ParsedFrontmatter {
 
 export function parseFrontmatter(markdown: string): ParsedFrontmatter;
 
-export function readZipEntries(buffer: Uint8Array): Map<string, Uint8Array>;
+export function readZipEntries(buffer: Buffer): Map<string, Buffer>;
 
 export interface ValidateAllOptions {
   readonly skillsDir: string;

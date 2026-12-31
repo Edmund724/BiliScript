@@ -2,9 +2,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { deflateRawSync } from "node:zlib";
+import { crc32 as zlibCrc32, deflateRawSync } from "node:zlib";
 import { expect, it, onTestFinished } from "vitest";
-import { crc32 } from "../../scripts/check-plugins-and-skills.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const SCRIPT_PATH = path.join(REPO_ROOT, "scripts/check-plugins-and-skills.mjs");
@@ -47,7 +46,7 @@ function buildZip(entries: ZipEntrySpec[]): Buffer {
     const raw = Buffer.isBuffer(entry.content) ? entry.content : Buffer.from(entry.content, "utf8");
     const method = entry.method ?? 8;
     const payload = method === 0 ? raw : deflateRawSync(raw);
-    const crc = entry.overrideCrc ?? crc32(raw);
+    const crc = entry.overrideCrc ?? zlibCrc32(raw);
     const uncompressedSize = entry.overrideUncompressedSize ?? raw.length;
 
     const lfh = Buffer.alloc(30);
@@ -419,4 +418,45 @@ it("路径穿越、绝对路径、重复规范化路径和缺资源 zip 被拒�
   const logoTraversalRes = runChecker(["--skills-dir", VALID_SKILLS_DIR, "--plugins-dir", logoTraversalDir, "--schemas-dir", SCHEMAS_DIR]);
   expect(logoTraversalRes.status).toBe(1);
   expect(logoTraversalRes.stderr).toContain("interface.logo");
+});
+
+it("插件内嵌 skill 缺失脚本被拦截，反斜杠脚本引用被拒而子路径 foo/scripts/ 不误报", () => {
+  const tmp = createTempDir();
+  const embeddedMissingDir = writePluginZipCase(
+    path.join(tmp, "embedded-missing"),
+    "embedded-missing.zip",
+    buildZip([
+      { name: "plugin.json", content: VALID_MANIFEST },
+      { name: "LICENSE", content: "MIT\n" },
+      { name: "assets/logo.svg", content: VALID_SVG },
+      {
+        name: "skills/sub-skill/SKILL.md",
+        content: "---\nname: sub-skill\ndescription: embedded missing script\n---\n\nRun `scripts/missing.mjs`.\n"
+      }
+    ])
+  );
+  const embeddedMissingRes = runChecker(["--skills-dir", VALID_SKILLS_DIR, "--plugins-dir", embeddedMissingDir, "--schemas-dir", SCHEMAS_DIR]);
+  expect(embeddedMissingRes.status).toBe(1);
+  expect(embeddedMissingRes.stderr).toContain("scripts/missing.mjs");
+
+  const backslashSkillDir = path.join(tmp, "backslash-skills", "bs-skill");
+  mkdirSync(backslashSkillDir, { recursive: true });
+  writeFileSync(
+    path.join(backslashSkillDir, "SKILL.md"),
+    "---\nname: bs-skill\ndescription: backslash script ref\n---\n\nRun `scripts\\..\\evil.mjs`.\n",
+    "utf8"
+  );
+  const backslashRes = runChecker(["--skills-dir", path.join(tmp, "backslash-skills"), "--plugins-dir", path.join(FIXTURES_DIR, "plugins/valid"), "--schemas-dir", SCHEMAS_DIR]);
+  expect(backslashRes.status).toBe(1);
+  expect(backslashRes.stderr).toContain("反斜杠");
+
+  const subPathSkillDir = path.join(tmp, "subpath-skills", "sp-skill");
+  mkdirSync(subPathSkillDir, { recursive: true });
+  writeFileSync(
+    path.join(subPathSkillDir, "SKILL.md"),
+    "---\nname: sp-skill\ndescription: nested mention should not trigger\n---\n\nSee `foo/scripts/other.mjs` for docs.\n",
+    "utf8"
+  );
+  const subPathRes = runChecker(["--skills-dir", path.join(tmp, "subpath-skills"), "--plugins-dir", path.join(FIXTURES_DIR, "plugins/valid"), "--schemas-dir", SCHEMAS_DIR]);
+  expect(subPathRes.status).toBe(0);
 });
