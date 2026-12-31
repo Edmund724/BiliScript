@@ -27,6 +27,7 @@ const AID = 117370433574328;
 const CID = 42393338874;
 const VIDEO_URL = `https://www.bilibili.com/video/${BVID}/?p=1`;
 const VIDEO_URL_P2 = `https://www.bilibili.com/video/${BVID}/?p=2`;
+const DRAFT_BVID = "BV1Hy4y1k7Kk";
 const ASR_BVID = "BV1xr4y1c7dE";
 const ASR_CID = 42393349999;
 const ASR_URL = `https://www.bilibili.com/video/${ASR_BVID}/?p=1`;
@@ -166,7 +167,7 @@ let distDir;
 let browser;
 let page;
 let worker;
-let offscreen;
+let offscreenTargetId;
 let activePage;
 
 async function createHarnessDist() {
@@ -187,14 +188,14 @@ function installSwFixtures(handle) {
       let responseHeaders = [{ name: "content-type", value: "application/json" }];
       if (/x\/web-interface\/view/.test(url)) {
         const bvid = new URL(url).searchParams.get("bvid") || BVID;
-        payload = bvid === ASR_BVID ? viewResponse(ASR_BVID, 11737043359999, ASR_CID) : viewResponse();
+        payload = bvid === ASR_BVID ? viewResponse(ASR_BVID, 11737043359999, ASR_CID) : viewResponse(bvid);
       } else if (/x\/player\/(?:wbi\/)?v2/.test(url)) {
         const request = new URL(url);
         const cid = request.searchParams.get("cid");
         const bvid = request.searchParams.get("bvid") || BVID;
         payload = bvid === ASR_BVID
           ? playerResponse({ bvid: ASR_BVID, cid: ASR_CID, aid: 11737043359999, withSubtitles: false })
-          : playerResponse({ cid: cid === String(CID) ? CID : Number(cid) });
+          : playerResponse({ bvid, cid: Number(cid) });
       } else if (/x\/player\/playurl/.test(url)) {
         payload = playurlResponse();
       } else if (url.includes(`walkthrough-fixture/${BVID}-zh.json`)) {
@@ -371,16 +372,26 @@ async function uninstallSwReaderStyleGate(workerSession) {
   })()`);
 }
 
-async function attachOffscreen(browserInstance) {
+async function ensureOffscreenFixtures() {
+  await worker.evaluate(`(async () => {
+    if (await chrome.offscreen.hasDocument()) return;
+    await chrome.offscreen.createDocument({
+      url: chrome.runtime.getURL("entry/offscreen.html"),
+      reasons: ["BLOBS"],
+      justification: "Offline first-setup acceptance fixture"
+    });
+  })()`);
   const target = await waitFor("offscreen target", async () => {
-    const response = await fetch(`http://127.0.0.1:${browserInstance.port}/json/list`);
+    const response = await fetch(`http://127.0.0.1:${browser.port}/json/list`);
     const targets = await response.json();
     return targets.find((item) => item.type !== "page" && String(item.url).endsWith("/entry/offscreen.html"));
   }, { timeoutMs: 30000 });
+  if (target.id === offscreenTargetId) return;
   const cdp = await CDP.connect(target.webSocketDebuggerUrl);
   cdps.push(cdp);
   await cdp.send("Runtime.enable");
-  return cdp;
+  await installOffscreenFixtures(cdp);
+  offscreenTargetId = target.id;
 }
 
 function watchContentScriptContexts(page) {
@@ -479,10 +490,10 @@ async function waitReaderClosed(pageCdp) {
   })()`), { timeoutMs: 15000 });
 }
 
-async function setM1Viewport(pageCdp, width, height = 900) {
+async function setM1Viewport(pageCdp, width, height = 760) {
   await pageCdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   await pageCdp.evaluate("window.dispatchEvent(new Event('resize'))");
-  await sleep(120);
+  await waitFor("M1-F 视口尺寸生效", () => pageCdp.evaluate(`innerWidth === ${width} && innerHeight === ${height}`));
 }
 
 async function readM1Geometry(pageCdp) {
@@ -494,9 +505,8 @@ async function readM1Geometry(pageCdp) {
     return {
       viewport: { width: innerWidth, height: innerHeight, clientWidth: document.documentElement.clientWidth },
       rect: rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height } : null,
-      floating: view?.getAttribute("data-biliscript-script-float") === "1",
+      dock: view?.getAttribute("data-biliscript-script-dock") ?? "pinned",
       widthVar: view?.style.getPropertyValue("--biliscript-script-width") || "",
-      floatWidthVar: view?.style.getPropertyValue("--biliscript-script-float-width") || "",
       player: playerRect ? { left: playerRect.left, right: playerRect.right, width: playerRect.width } : null,
       anchor: Boolean(document.querySelector(".right-container-inner"))
     };
@@ -504,16 +514,20 @@ async function readM1Geometry(pageCdp) {
 }
 
 async function setM1PanelWidth(pageCdp, width) {
-  if (!(await pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true`))) {
-    await clickCenter(pageCdp, "#biliscript-reading-settings-btn");
-    await waitFor("M1 设置打开", () => pageCdp.evaluate(`Boolean(document.getElementById("customPanelWidth"))`));
-  }
-  await pageCdp.evaluate(`(() => {
-    const slider = document.getElementById("customPanelWidth");
-    slider.value = ${JSON.stringify(String(width))};
-    slider.dispatchEvent(new Event("input", { bubbles: true }));
-    slider.dispatchEvent(new Event("change", { bubbles: true }));
-  })()`);
+  const start = await waitFor("面板拖拽手柄可用", () => pageCdp.evaluate(`(() => {
+    const view = document.querySelector('body[data-biliscript-reader-mode="1"] #biliscript-reading-view.open');
+    const handle = view?.querySelector("#biliscript-reading-resize-handle");
+    if (!handle) return null;
+    const rect = handle.getBoundingClientRect();
+    const x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
+    if (!handle.contains(document.elementFromPoint(x, y))) return null;
+    return { x, y, width: Math.round(view.getBoundingClientRect().width) };
+  })()`));
+  const endX = start.x + start.width - width;
+  await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: start.x, y: start.y });
+  await pageCdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: start.x, y: start.y, button: "left", buttons: 1, clickCount: 1 });
+  await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: endX, y: start.y, button: "left", buttons: 1 });
+  await pageCdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: endX, y: start.y, button: "left", buttons: 0, clickCount: 1 });
   await waitFor("M1 自定义宽度保存", () => worker.evaluate(`chrome.storage.sync.get(["customPanelWidth", "customPanelWidthEnabled"]).then((value) => value.customPanelWidth === ${width} && value.customPanelWidthEnabled === true)`));
 }
 
@@ -617,6 +631,7 @@ async function activateTab(pageCdp, tabId) {
 }
 
 async function openReader(pageCdp) {
+  await waitForAiButton(pageCdp, "播放器 AI 快捷按钮就绪");
   await hoverPlayer(pageCdp);
   await clickExpect(
     pageCdp,
@@ -624,6 +639,26 @@ async function openReader(pageCdp) {
     () => pageCdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") === true && Boolean(document.getElementById("biliscript-reading-chat-input"))`),
     "阅读视图打开"
   );
+}
+
+function waitForQuickReply(pageCdp, label, before) {
+  return waitFor(label, () => completions().length > before.completions && pageCdp.evaluate(`(() => {
+    const messages = document.getElementById("biliscript-reading-chat-messages");
+    if (!messages) return null;
+    const userMessages = messages.querySelectorAll(".chat-msg-user").length;
+    const sendBtn = document.getElementById("biliscript-reading-chat-send-btn");
+    const answer = Array.from(messages.querySelectorAll(".chat-msg-user, .chat-msg-assistant")).at(-1);
+    if (userMessages !== ${before.userMessages + 1} || sendBtn?.classList.contains("is-stop") ||
+        !answer?.classList.contains("chat-msg-assistant") || !answer.innerText.includes("受控对话回答")) {
+      return null;
+    }
+    return {
+      draft: document.getElementById("biliscript-reading-chat-input")?.value || "",
+      userMessages,
+      images: document.querySelectorAll("#biliscript-reading-chat-image-strip .chat-image-item").length,
+      imageBusy: document.getElementById("biliscript-reading-chat-image-strip")?.getAttribute("aria-busy") || null
+    };
+  })()`), { timeoutMs: 45000 });
 }
 
 async function waitForAiButton(pageCdp, label) {
@@ -655,7 +690,7 @@ try {
     distDir,
     autoplay: true,
     muted: true,
-    extraArgs: ["--use-fake-device-for-media-stream"]
+    extraArgs: ["--use-fake-device-for-media-stream", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"]
   });
   page = await attachPage(browser);
   activePage = page;
@@ -680,15 +715,9 @@ try {
       asrProviders: [],
       searchProviders: []
     });
-    await chrome.offscreen.createDocument({
-      url: chrome.runtime.getURL("entry/offscreen.html"),
-      reasons: ["BLOBS"],
-      justification: "Offline first-setup acceptance fixture"
-    });
     return true;
   })()`);
-  offscreen = await attachOffscreen(browser);
-  await installOffscreenFixtures(offscreen);
+  await ensureOffscreenFixtures();
 
   results.m1StyleEntries = [];
   await page.cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
@@ -861,7 +890,8 @@ try {
     return { label: save.textContent.trim(), title: document.querySelector(".provider-editor-title")?.textContent || "" };
   })()`), "平台编辑器打开（对话首配）");
   check("A3.2-对话去设置直达新增平台编辑器", Boolean(chatEditor) && chatEditor.label === "保存并继续", chatEditor);
-  const chatModel = "deepseek-ai/DeepSeek-Long-Context-Preview-v4.1-flash";
+  const modelName = "DeepSeek-Long-Context-Preview-Instruct-Extended-128K-Experimental-v4.1-flash";
+  const chatModel = "deepseek-ai/" + modelName;
   await fillNewAiProvider(page.cdp, { baseUrl: AI_BASE_URL, apiKey: "fixture-chat-key", name: "ModelScope", model: chatModel });
   await clickCenter(page.cdp, ".provider-editor-save");
   const chatRestored = await waitFor("对话返回提示", () => page.cdp.evaluate(`(() => {
@@ -901,7 +931,7 @@ try {
       versionVisible: version.width > 0 && version.left >= box.left && version.right <= box.right + 1
     };
   })()`);
-  check("A3-长模型名裁剪前缀并保留版本", chip.text === "DeepSeek-Long-Context-Preview-v4.1-flash" &&
+  check("A3-长模型名裁剪前缀并保留版本", chip.text === modelName &&
     chip.clippedStart && chip.versionVisible, chip);
   await screenshot(page.cdp, path.join(OUT_DIR, "04-chat-draft-restored.png"));
 
@@ -1157,6 +1187,12 @@ try {
   })()`), "语音转写编辑器打开");
   results.asrEditor = asrEditor;
   check("A5.2-语音转写去设置直达新增 ASR 编辑器", Boolean(asrEditor) && asrEditor.label === "保存并继续", asrEditor);
+  await clickCenter(page.cdp, ".provider-editor-preset-wrapper .custom-select-trigger");
+  const customAsr = '.provider-editor-preset-wrapper .custom-select-dropdown:not([hidden]) [data-value="custom"]';
+  await page.cdp.evaluate(`document.querySelector('${customAsr}')?.scrollIntoView({ block: "nearest" })`);
+  await clickCenter(page.cdp, customAsr);
+  await waitFor("切换到自定义转写平台", () => page.cdp.evaluate('document.querySelector(".provider-editor-preset")?.value === "custom"'));
+  await fillField(page.cdp, ".provider-editor-name", "离线验收转写");
   await fillField(page.cdp, ".provider-editor-baseurl", ASR_BASE_URL);
   await fillField(page.cdp, ".provider-editor-apikey", "fixture-asr-key");
   await fillField(page.cdp, ".provider-editor-model", "fixture-asr");
@@ -1243,7 +1279,8 @@ try {
     spaExit
   );
 
-  await page.cdp.send("Page.navigate", { url: VIDEO_URL });
+  await ensureOffscreenFixtures();
+  await page.cdp.send("Page.navigate", { url: `https://www.bilibili.com/video/${DRAFT_BVID}/?p=1` });
   await waitFor("M1-C 页内阅读按钮", () => page.cdp.evaluate(`Boolean(document.getElementById("biliscript-script-button"))`), { timeoutMs: 45000 });
   await page.cdp.evaluate(`(() => {
     const button = document.getElementById("biliscript-script-button");
@@ -1261,6 +1298,7 @@ try {
   check("M1-C1-Enter打开并聚焦当前Tab", keyboardOpen.activeId === keyboardOpen.tabId, keyboardOpen);
 
   await activateTab(page.cdp, "biliscript-reading-tab-overview");
+  await waitFor("M1-C 概览加载完成", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-overview-body")?.innerText.includes("受控概览摘要")`));
   await clickCenter(page.cdp, "#biliscript-reading-close-btn");
   await waitReaderClosed(page.cdp);
   const closeFocus = await waitFor("M1-C 关闭后焦点回新按钮", () => page.cdp.evaluate(`(() => {
@@ -1313,19 +1351,7 @@ try {
   await clickCenter(page.cdp, "#biliscript-reading-close-btn");
   await waitReaderClosed(page.cdp);
   await openReader(page.cdp);
-  const textAfter = await waitFor("M1-D 文字草稿下快捷发送完成", () => page.cdp.evaluate(`(() => {
-    const messages = document.getElementById("biliscript-reading-chat-messages");
-    const userMessages = messages?.querySelectorAll(".chat-msg-user").length || 0;
-    const sendBtn = document.getElementById("biliscript-reading-chat-send-btn");
-    if (userMessages !== ${textBefore.userMessages + 1} || sendBtn?.classList.contains("is-stop") || !(messages?.innerText || "").includes("受控对话回答")) {
-      return null;
-    }
-    return {
-      draft: document.getElementById("biliscript-reading-chat-input")?.value || "",
-      userMessages,
-      images: document.querySelectorAll("#biliscript-reading-chat-image-strip .chat-image-item").length
-    };
-  })()`), { timeoutMs: 45000 });
+  const textAfter = await waitForQuickReply(page.cdp, "M1-D 文字草稿下快捷发送完成", textBefore);
   results.m1TextDraft = { before: textBefore, after: textAfter, completionDelta: completions().length - textBefore.completions };
   check(
     "M1-D1-文字草稿保留且快捷总结直接发出",
@@ -1338,8 +1364,7 @@ try {
   await screenshot(page.cdp, path.join(OUT_DIR, "18-m1-text-draft-preserved.png"));
   await fillField(page.cdp, "#biliscript-reading-chat-input", "");
 
-  const version = await (await fetch(`http://127.0.0.1:${browser.port}/json/version`)).json();
-  const browserCdp = await CDP.connect(version.webSocketDebuggerUrl);
+  const browserCdp = await CDP.connect(browser.version.webSocketDebuggerUrl);
   cdps.push(browserCdp);
   await browserCdp.send("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"], origin: "https://www.bilibili.com" });
   await clickCenter(page.cdp, "#biliscript-reading-chat-input");
@@ -1369,20 +1394,7 @@ try {
   await clickCenter(page.cdp, "#biliscript-reading-close-btn");
   await waitReaderClosed(page.cdp);
   await openReader(page.cdp);
-  const imageAfter = await waitFor("M1-D 图片草稿下快捷发送完成", () => page.cdp.evaluate(`(() => {
-    const messages = document.getElementById("biliscript-reading-chat-messages");
-    const userMessages = messages?.querySelectorAll(".chat-msg-user").length || 0;
-    const sendBtn = document.getElementById("biliscript-reading-chat-send-btn");
-    if (userMessages !== ${imageBefore.userMessages + 1} || sendBtn?.classList.contains("is-stop")) {
-      return null;
-    }
-    return {
-      draft: document.getElementById("biliscript-reading-chat-input")?.value || "",
-      userMessages,
-      images: document.querySelectorAll("#biliscript-reading-chat-image-strip .chat-image-item").length,
-      imageBusy: document.getElementById("biliscript-reading-chat-image-strip")?.getAttribute("aria-busy") || null
-    };
-  })()`), { timeoutMs: 45000 });
+  const imageAfter = await waitForQuickReply(page.cdp, "M1-D 图片草稿下快捷发送完成", imageBefore);
   const latestImageDraftCompletion = completions().at(-1);
   results.m1ImageDraft = {
     before: imageBefore,
@@ -1404,7 +1416,7 @@ try {
   await screenshot(page.cdp, path.join(OUT_DIR, "19-m1-image-draft-preserved.png"));
 
   await clickCenter(page.cdp, "#biliscript-reading-settings-btn");
-  await waitFor("M1-F 设置打开", () => page.cdp.evaluate(`Boolean(document.getElementById("customPanelWidth"))`));
+  await waitFor("M1-F 设置打开", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open")`));
   await pressKey(page.cdp, "Escape", "Escape", 27);
   await waitSettingsClosed(page.cdp);
   const settingsEscape = await page.cdp.evaluate(`(() => ({
@@ -1415,7 +1427,7 @@ try {
   check("M1-F1-Esc只关设置并还焦齿轮", settingsEscape.readerOpen && settingsEscape.activeId === "biliscript-reading-settings-btn", settingsEscape);
 
   await clickCenter(page.cdp, "#biliscript-reading-settings-btn");
-  await waitFor("M1-F 设置再次打开", () => page.cdp.evaluate(`Boolean(document.getElementById("customPanelWidth"))`));
+  await waitFor("M1-F 设置再次打开", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open")`));
   await clickCenter(page.cdp, "#m1-outside");
   await waitSettingsClosed(page.cdp);
   const settingsOutside = await page.cdp.evaluate(`(() => ({
@@ -1431,37 +1443,39 @@ try {
     document.querySelector(".right-container-inner")?.remove();
     const anchor = document.createElement("div");
     anchor.className = "right-container-inner";
-    anchor.style.cssText = "position:fixed;right:0;top:24px;width:320px;height:700px;pointer-events:none";
+    anchor.style.cssText = "position:fixed;right:0;top:24px;width:480px;height:700px;pointer-events:none";
     document.body.appendChild(anchor);
     window.dispatchEvent(new Event("resize"));
   })()`);
+  await waitFor("M1-F 贴栏宽度就绪", async () => (await readM1Geometry(page.cdp)).rect.width === 480);
   const pinned = [];
   for (const width of [400, 650]) {
     await setM1PanelWidth(page.cdp, width);
     const geometry = await waitFor(`M1-F 贴栏 ${width}`, async () => {
       const value = await readM1Geometry(page.cdp);
-      return !value.floating && value.anchor && Math.abs(value.rect.width - width) <= 1 && Math.abs(value.rect.right - value.viewport.clientWidth) <= 1 ? value : null;
+      return value.dock === "pinned" && value.anchor && Math.abs(value.rect.width - width) <= 1 && Math.abs(value.rect.right - value.viewport.clientWidth) <= 1 ? value : null;
     });
     pinned.push({ requested: width, ...geometry });
   }
   results.m1Geometry.pinned = pinned;
-  check("M1-F3-贴栏自定义宽度400与650生效", pinned.every((entry) => Math.abs(entry.rect.width - entry.requested) <= 1 && !entry.floating), pinned);
+  check("M1-F3-贴栏自定义宽度400与650生效", pinned.every((entry) => Math.abs(entry.rect.width - entry.requested) <= 1 && entry.dock === "pinned"), pinned);
   await screenshot(page.cdp, path.join(OUT_DIR, "20-m1-pinned-650.png"));
 
   await setM1Viewport(page.cdp, 999);
-  const at999 = await waitFor("M1-F 999 浮层", async () => {
+  const at999 = await waitFor("M1-F 999 抽屉", async () => {
     const value = await readM1Geometry(page.cdp);
-    return value.floating && value.anchor ? value : null;
+    return value.dock === "drawer" && value.anchor ? value : null;
   });
   await setM1Viewport(page.cdp, 1000);
   const at1000 = await waitFor("M1-F 1000 贴栏", async () => {
     const value = await readM1Geometry(page.cdp);
-    return !value.floating && value.anchor ? value : null;
+    return value.dock === "pinned" && value.anchor ? value : null;
   });
   results.m1Geometry.viewportThreshold = { at999, at1000 };
-  check("M1-F4-999浮层与1000贴栏阈值", at999.floating && !at1000.floating, results.m1Geometry.viewportThreshold);
+  check("M1-F4-999抽屉与1000贴栏阈值", at999.dock === "drawer" && at1000.dock === "pinned", results.m1Geometry.viewportThreshold);
   await screenshot(page.cdp, path.join(OUT_DIR, "21-m1-1000-pinned.png"));
 
+  await worker.evaluate("chrome.storage.sync.set({ customPanelWidthEnabled: false, customPanelWidth: 540 })");
   await page.cdp.evaluate(`document.querySelector(".right-container-inner")?.remove()`);
   await setM1Viewport(page.cdp, 1000);
   await page.cdp.evaluate(`(() => {
@@ -1470,9 +1484,9 @@ try {
     player.style.width = "665px";
     window.dispatchEvent(new Event("resize"));
   })()`);
-  const available299 = await waitFor("M1-F 可用299浮层", async () => {
+  const available299 = await waitFor("M1-F 可用299抽屉", async () => {
     const value = await readM1Geometry(page.cdp);
-    return value.floating && !value.anchor && Math.abs(value.viewport.clientWidth - (value.player.right + 12) - 299) <= 1 ? value : null;
+    return value.dock === "drawer" && !value.anchor && Math.abs(value.viewport.clientWidth - (value.player.right + 12) - 299) <= 1 ? value : null;
   });
   await page.cdp.evaluate(`(() => {
     document.querySelector(".bpx-player-container").style.width = "664px";
@@ -1480,10 +1494,10 @@ try {
   })()`);
   const available300 = await waitFor("M1-F 可用300贴播放器", async () => {
     const value = await readM1Geometry(page.cdp);
-    return !value.floating && Math.abs(value.rect.width - 300) <= 1 && Math.abs(value.rect.left - (value.player.right + 12)) <= 1 ? value : null;
+    return value.dock === "pinned" && Math.abs(value.rect.width - 300) <= 1 && Math.abs(value.rect.left - (value.player.right + 12)) <= 1 ? value : null;
   });
   results.m1Geometry.playerBoundary = { available299, available300 };
-  check("M1-F5-播放器右侧299浮层与300贴边", available299.floating && !available300.floating && Math.abs(available300.rect.width - 300) <= 1, results.m1Geometry.playerBoundary);
+  check("M1-F5-播放器右侧299抽屉与300贴边", available299.dock === "drawer" && available300.dock === "pinned" && Math.abs(available300.rect.width - 300) <= 1, results.m1Geometry.playerBoundary);
   await screenshot(page.cdp, path.join(OUT_DIR, "22-m1-player-300.png"));
 
   await setM1Viewport(page.cdp, 1400);
@@ -1491,32 +1505,37 @@ try {
     document.querySelector(".bpx-player-container").style.width = "400px";
     window.dispatchEvent(new Event("resize"));
   })()`);
+  await waitFor("M1-F 播放器右侧宽度就绪", async () => {
+    const { rect, player } = await readM1Geometry(page.cdp);
+    return Math.abs(rect.left - player.right - 12) <= 1;
+  });
   const playerFallback = [];
   for (const width of [400, 650]) {
     await setM1PanelWidth(page.cdp, width);
     const geometry = await waitFor(`M1-F 播放器降级 ${width}`, async () => {
       const value = await readM1Geometry(page.cdp);
-      return !value.floating && !value.anchor && Math.abs(value.rect.width - width) <= 1 && Math.abs(value.rect.left - (value.player.right + 12)) <= 1 ? value : null;
+      return value.dock === "pinned" && !value.anchor && Math.abs(value.rect.width - width) <= 1 && Math.abs(value.rect.right - value.viewport.clientWidth) <= 1 ? value : null;
     });
     playerFallback.push({ requested: width, ...geometry });
   }
   results.m1Geometry.playerFallback = playerFallback;
-  check("M1-F6-播放器降级自定义宽度400与650生效", playerFallback.every((entry) => Math.abs(entry.rect.width - entry.requested) <= 1 && !entry.floating), playerFallback);
+  check("M1-F6-播放器降级自定义宽度400与650生效", playerFallback.every((entry) => Math.abs(entry.rect.width - entry.requested) <= 1 && entry.dock === "pinned"), playerFallback);
 
   await setM1Viewport(page.cdp, 999);
-  const floating = [];
+  await waitFor("M1-F 抽屉就绪", async () => (await readM1Geometry(page.cdp)).dock === "drawer");
+  const drawer = [];
   for (const width of [400, 650]) {
     await setM1PanelWidth(page.cdp, width);
-    const geometry = await waitFor(`M1-F 浮层 ${width}`, async () => {
+    const geometry = await waitFor(`M1-F 抽屉 ${width}`, async () => {
       const value = await readM1Geometry(page.cdp);
-      return value.floating && Math.abs(value.rect.width - width) <= 1 ? value : null;
+      return value.dock === "drawer" && Math.abs(value.rect.width - width) <= 1 ? value : null;
     });
-    floating.push({ requested: width, ...geometry });
+    drawer.push({ requested: width, ...geometry });
   }
-  results.m1Geometry.floating = floating;
-  check("M1-F7-浮层自定义宽度400与650生效", floating.every((entry) => Math.abs(entry.rect.width - entry.requested) <= 1 && entry.floating), floating);
-  await screenshot(page.cdp, path.join(OUT_DIR, "23-m1-999-float-650.png"));
-  await setM1Viewport(page.cdp, 1600);
+  results.m1Geometry.drawer = drawer;
+  check("M1-F7-抽屉自定义宽度400与650生效", drawer.every((entry) => Math.abs(entry.rect.width - entry.requested) <= 1 && entry.dock === "drawer"), drawer);
+  await screenshot(page.cdp, path.join(OUT_DIR, "23-m1-999-drawer-650.png"));
+  await setM1Viewport(page.cdp, 1600, 900);
 
 } catch (error) {
   if (activePage) {

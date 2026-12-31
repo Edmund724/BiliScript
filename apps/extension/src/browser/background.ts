@@ -146,8 +146,11 @@ export function createBrowserTasks(permissions: Pick<HostPermissionHandlers, "re
     await authorize(task, url, page);
     const tab = await chrome.tabs.get(page.tabId);
     checkTask(task, page);
+    const initialBlank = page.url === "about:blank" && tab.url === "" && tab.pendingUrl === page.url;
     if (tab.active || tab.pinned || tab.incognito || tab.windowId !== page.windowId ||
-        tab.mutedInfo?.muted === false || tab.url !== page.url) throw new BrowserError(CHANGED);
+        tab.mutedInfo?.muted === false || (!initialBlank && (tab.pendingUrl || tab.url !== page.url))) {
+      throw new BrowserError(CHANGED);
+    }
     const loaded = await loadDocument(page.tabId, page.url, url, signalFor(task, page));
     checkTask(task, page);
     if (!loaded.url || !isBrowsable(loaded.url)) throw new BrowserError(INVALID);

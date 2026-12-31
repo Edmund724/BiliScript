@@ -521,10 +521,11 @@ async function restoreSelfHealBeforeEntry(
   }
 }
 
-async function removePlayerAiQuickButtonQuietly(): Promise<void> {
+async function syncPlayerAiQuickButton(action: "remove" | "restore"): Promise<void> {
   try {
     const playerAi = await loadPlayerAi();
-    await playerAi.removePlayerAiQuickActionButton();
+    if (action === "restore") playerAi.schedulePlayerAiQuickActionSync(0);
+    else playerAi.removePlayerAiQuickActionButton();
   } catch {
   }
 }
@@ -584,7 +585,7 @@ export function enterReaderShell(options: EnterReaderShellOptions): Promise<void
     !alreadyDetached &&
     (isPlayerAiLoaded() || Boolean(document.getElementById("biliscript-player-ai-quick-action")))
   ) {
-    void removePlayerAiQuickButtonQuietly();
+    void syncPlayerAiQuickButton("remove");
   }
   return runReaderShellEnterTransaction(async () => {
     if (intent !== "restore") {
@@ -899,6 +900,8 @@ export function exitReaderShell(options: ExitReaderShellOptions = {}): Promise<v
     removeReaderStyles();
     if (exitReason === "manual" && !isNativeSidePanelHost()) {
       rememberClosedCollection(exitUrl);
+      suppressUntil(0);
+      if (isPlayerAiLoaded()) void syncPlayerAiQuickButton("restore");
     }
     contentEventBus.emit("reader:closed");
     if (exitReason !== "migration") {

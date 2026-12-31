@@ -207,6 +207,13 @@ async function openReaderAiSetup(
         : "保存可用 AI 平台后将自动返回继续";
   const setupContextBanner =
     target.setupContextBanner !== undefined ? target.setupContextBanner : defaultBanner;
+  const setupSession: AiSetupSession = {
+    onAfterSave() {
+      session.onAfterSave();
+      closeReaderSettingsMode();
+    },
+    onSessionEnd: () => session.onSessionEnd()
+  };
 
   if (errorClass === "missing-key") {
     const record = await findMissingKeyAiProvider(target.providerId, providerHost);
@@ -224,7 +231,7 @@ async function openReaderAiSetup(
     await providerHost?.openEditor({
       kind: "ai",
       providerId: String(record.id || ""),
-      setupSession: session,
+      setupSession,
       setupContextBanner,
       initialFocusField: target.focusField === "models" ? "models" : "apiKey"
     });
@@ -247,7 +254,7 @@ async function openReaderAiSetup(
     await providerHost?.openEditor({
       kind: "ai",
       providerId: String(record.id || ""),
-      setupSession: session,
+      setupSession,
       setupContextBanner,
       initialFocusField: "models"
     });
@@ -257,7 +264,7 @@ async function openReaderAiSetup(
   await providerHost?.openEditor({
     kind: "ai",
     providerId: "",
-    setupSession: session,
+    setupSession,
     setupContextBanner
   });
 }
