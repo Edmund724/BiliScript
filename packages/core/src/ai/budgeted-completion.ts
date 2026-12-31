@@ -1,15 +1,20 @@
 import type { chatCompletion, ChatCompletionInput } from "./completion.js";
 import { pendingSummary, runConversationCompaction } from "./compact-history.js";
 import {
-  isSummaryAnchorValidForMessages, TOOL_RESULT_FOLD_MIN_CHARS, type HistoryItem, type SummaryAnchorLike
+  isSummaryAnchorValidForMessages, matchesSummaryPrefix, TOOL_RESULT_FOLD_MIN_CHARS, type HistoryItem, type SummaryAnchorLike
 } from "./compaction.js";
-import { conversationBudget, conversationBudgetState, measureRequest, type ConversationBudgetState } from "./conversation-budget.js";
+import {
+  conversationBudget, conversationBudgetState, conversationScopeKey, measureRequest, tightenConversationBudget,
+  type ConversationBudgetState
+} from "./conversation-budget.js";
 import { isOverflowError } from "./output-budget.js";
 import type { ChatMessage, ConversationSummaryAnchor, ProviderRequest } from "./types.js";
 import { makeAbortedError } from "../shared/error-helpers.js";
 
 export interface ConversationSession {
   conversationId?: string;
+  segmentId?: string;
+  waitForBackground?: () => Promise<ConversationSummaryAnchor | null>;
   budgetState?: ConversationBudgetState;
   onSummaryAnchor?: (anchor: ConversationSummaryAnchor) => Promise<void>;
 }
@@ -39,8 +44,9 @@ function trimToolResults(messages: ChatMessage[], lastUser: number, target: numb
 
 export function createBudgetedTurn(turn: Turn) {
   const id = turn.conversationId ?? turn.provider.sessionId ?? "";
-  const state = conversationBudgetState(turn.provider, id, turn.budgetState);
-  let anchor = isSummaryAnchorValidForMessages(turn.history, turn.summaryAnchor) ? turn.summaryAnchor : null;
+  const state = conversationBudgetState(turn.provider, id, turn.budgetState, turn.segmentId);
+  const valid = turn.segmentId ? matchesSummaryPrefix : isSummaryAnchorValidForMessages;
+  let anchor = valid(turn.history, turn.summaryAnchor) ? turn.summaryAnchor : null;
   const initial = turn.build(anchor);
   let prefix = initial;
   let checkHistory = false;
@@ -65,7 +71,7 @@ export function createBudgetedTurn(turn: Turn) {
       prefix = replacement;
       await turn.onSummaryAnchor?.(next);
     };
-    const pending = await pendingSummary(id, turn.history, anchor).catch(() => null);
+    const pending = turn.segmentId ? null : await pendingSummary(id, turn.history, anchor).catch(() => null);
     if (pending) await accept(pending, turn.build(pending));
     let messages = project(prefix);
     let usage = measure(messages);
@@ -73,6 +79,22 @@ export function createBudgetedTurn(turn: Turn) {
 
     const reduce = async (force: boolean) => {
       const before = usage.tokens;
+      if (turn.segmentId) {
+        const key = conversationScopeKey(id, turn.segmentId);
+        const candidate = await (turn.waitForBackground?.() ?? pendingSummary(key, turn.history, anchor)).catch(() => null);
+        if (matchesSummaryPrefix(turn.history, candidate) && candidate.coveredMessageCount > (anchor?.coveredMessageCount ?? 0)) {
+          const rebuilt = turn.build(candidate);
+          const projected = project(rebuilt);
+          const after = measure(projected);
+          if (after.tokens < usage.tokens) {
+            anchor = candidate;
+            prefix = rebuilt;
+            messages = projected;
+            usage = after;
+            if (usage.tokens < (force ? budget.background : budget.trigger)) return true;
+          }
+        }
+      }
       const trimmed = trimToolResults(messages, prefix.length - 1, budget.target);
       if (trimmed !== messages) {
         messages = trimmed;
@@ -81,6 +103,7 @@ export function createBudgetedTurn(turn: Turn) {
       }
       const next = await runConversationCompaction({
         conversationId: id, provider: req.provider, history: turn.history, summaryAnchor: anchor,
+        ...(turn.segmentId ? { segmentId: turn.segmentId } : {}),
         budgetState: state, mode: "background", complete: turn.complete,
         ...(req.signal !== undefined ? { signal: req.signal } : {}),
         ...(req.http ? { http: req.http } : {})
@@ -132,7 +155,7 @@ export function createBudgetedTurn(turn: Turn) {
       return await submit();
     } catch (err) {
       if (!isOverflowError(err) || req.signal?.aborted) throw err;
-      state.ceiling = Math.max(1, Math.floor(Math.min(budget.trigger, usage.tokens * 0.8)));
+      tightenConversationBudget(state, budget.trigger, usage.tokens);
       try {
         if (await reduce(true)) return submit();
       } catch {

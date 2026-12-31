@@ -10,6 +10,7 @@ export { runConversationCompaction } from "./compact-history.js";
 import { runCostGuard } from "./cost-guard.js";
 import { estimateTokensFromChars } from "./usage-stats.js";
 import { normalizeImageParts } from "./conversation.js";
+import { isGeneralMainStreamId } from "./conversation-types.js";
 import { normalizeTextAttachmentParts } from "../shared/text-attachments.js";
 import { clearL0Bm25Cache, resolveCachedL0SubtitleLines, type SubtitleIndexStore } from "./l0-bm25.js";
 export { clearL0Bm25Cache };
@@ -69,6 +70,7 @@ export interface ChatMsg {
   history?: ChatMessage[];
   summaryAnchor?: SummaryAnchorLike | null;
   conversationId?: string;
+  activeSegmentId?: string;
   budgetState?: ConversationBudgetState;
   prompt?: string;
   thinkingLevel?: ThinkingLevelInput;
@@ -118,6 +120,7 @@ export interface RunLadderChatDeps {
   buildBudgetPlan?: typeof _buildBudgetPlan;
   askCostGuard: (port: ChatEventSink, message: string) => Promise<unknown>;
   onSummaryAnchor?: (anchor: ConversationSummaryAnchor) => Promise<void>;
+  waitForBackground?: () => Promise<ConversationSummaryAnchor | null>;
   onTranscriptMode?: (mode: ChatTranscriptMode) => void;
   onActivity?: () => void;
   pauseIdleTimeout?: () => void;
@@ -357,6 +360,8 @@ export async function runLadderChat(
   const sharedAgentToolOpts = {
     ...(deps.onRetry ? { onRetry: deps.onRetry } : {}),
     ...(msg.conversationId ? { conversationId: msg.conversationId } : {}),
+    ...(isGeneralMainStreamId(msg.conversationId) && msg.activeSegmentId ? { segmentId: msg.activeSegmentId } : {}),
+    ...(deps.waitForBackground ? { waitForBackground: deps.waitForBackground } : {}),
     ...(msg.budgetState ? { budgetState: msg.budgetState } : {}),
     ...(deps.onSummaryAnchor ? { onSummaryAnchor: deps.onSummaryAnchor } : {}),
     ...(steering ? { steering } : {}),

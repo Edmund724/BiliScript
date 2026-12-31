@@ -23,12 +23,20 @@ export interface SummaryAnchorLike {
 
 export interface HistoryItem {
   id?: unknown;
+  segmentId?: string;
   role?: unknown;
   content?: unknown;
   tool_calls?: unknown;
   attachments?: unknown;
   images?: unknown;
   quote?: unknown;
+}
+
+export function matchesSummaryPrefix(history: readonly HistoryItem[], anchor: SummaryAnchorLike | null | undefined): anchor is SummaryAnchorLike {
+  if (!anchor?.boundaryHash || !isSummaryAnchorValidForMessages(history, anchor)) return false;
+  const ids = anchor.coveredMessageIds;
+  return !ids || (Array.isArray(ids) && ids.length === anchor.coveredMessageCount &&
+    ids.every((id, index) => id === history[index]?.id));
 }
 
 function attachmentKey(value: unknown): string {

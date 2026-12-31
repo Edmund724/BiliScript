@@ -1,10 +1,12 @@
 import type {
   ChatSessionMessage,
   ChatSessionUserMessage,
+  ConversationSummaryAnchor,
   GeneralPageAnchor,
   GeneralSegmentBoundary,
   GeneralSegmentBoundaryReason
 } from "./conversation-types.js";
+import { matchesSummaryPrefix, type HistoryItem } from "./compaction.js";
 
 export const GENERAL_SEGMENT_TIMEOUT_MS = 30 * 60_000;
 export const GENERAL_CONTINUATION_MAX_GAP_MS = 4 * 60 * 60_000;
@@ -79,12 +81,35 @@ export function findLatestSegmentId(messages: readonly ChatSessionMessage[]): st
   return undefined;
 }
 
-export function extractSegmentMessages(
-  messages: readonly ChatSessionMessage[],
+export function extractSegmentMessages<T extends { segmentId?: string }>(
+  messages: readonly T[],
   segmentId: string | undefined
-): ChatSessionMessage[] {
+): T[] {
   if (!messages.length || !segmentId) return [];
   return messages.filter((msg) => getMessageSegmentId(msg) === segmentId);
+}
+
+export function restoreGeneralSegments<T extends HistoryItem>(messages: readonly T[]): T[] {
+  let segmentId = LEGACY_GENERAL_SEGMENT_ID;
+  return messages.map(message => {
+    if (message.role === "user") segmentId = getMessageSegmentId(message);
+    return message.segmentId?.trim() ? message : { ...message, segmentId };
+  });
+}
+
+export function generalSegmentAnchor(
+  messages: readonly HistoryItem[], segmentId: string, anchor: ConversationSummaryAnchor | null | undefined
+): ConversationSummaryAnchor | undefined {
+  return anchor && matchesSummaryPrefix(extractSegmentMessages(messages, segmentId), anchor) ? anchor : undefined;
+}
+
+export function migrateGeneralAnchor(
+  messages: readonly HistoryItem[], anchor: ConversationSummaryAnchor | null | undefined
+) {
+  if (!matchesSummaryPrefix(messages, anchor)) return;
+  const segmentId = getMessageSegmentId(messages[0]);
+  if (messages.slice(0, anchor.coveredMessageCount).some(message => getMessageSegmentId(message) !== segmentId)) return;
+  return { segmentId, anchor };
 }
 
 function findLastTimestamp(messages: readonly ChatSessionMessage[]): number | undefined {

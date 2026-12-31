@@ -1,11 +1,11 @@
 import {
   getUserTurnStartIndexes, historyFingerprint, historyTranscript,
-  isCompleteUserTurnBoundary, isSummaryAnchorValidForMessages, sliceActiveHistory,
+  isCompleteUserTurnBoundary, matchesSummaryPrefix, sliceActiveHistory,
   type HistoryItem, type SummaryAnchorLike
 } from "./compaction.js";
 import { chatCompletion } from "./completion.js";
 import {
-  conversationBudget, conversationBudgetState, type ConversationBudgetState
+  conversationBudget, conversationBudgetState, conversationScopeKey, type ConversationBudgetState
 } from "./conversation-budget.js";
 import { estimateCompactPromptTokens as countTokens } from "./l0-bm25.js";
 import type { ConversationSummaryAnchor, ProviderRequest } from "./types.js";
@@ -16,6 +16,7 @@ export interface CompactHistoryInput {
   provider: ProviderRequest;
   history: readonly HistoryItem[];
   conversationId: string;
+  segmentId?: string;
   summaryAnchor?: SummaryAnchorLike | null;
   mode: "manual" | "background";
   budgetState?: ConversationBudgetState;
@@ -43,7 +44,8 @@ function plan(input: CompactHistoryInput, state: ConversationBudgetState, pressu
   const lines = active.map(historyTranscript);
   const sizes = lines.map(countTokens);
   const previousSize = countTokens(anchorText);
-  const tokens = pressure?.tokens ?? sizes.reduce((sum, size) => sum + size, previousSize + (state.fixedTokens ?? 0));
+  const historySize = sizes.reduce((sum, size) => sum + size, 0);
+  const tokens = pressure?.tokens ?? historySize + previousSize + (state.fixedTokens ?? 0);
   if (!pressure && input.mode === "background" && tokens < budget.background) return null;
   const target = pressure?.force ? Math.min(tokens * 0.6, budget.target) : budget.target;
   let end = 0;
@@ -58,11 +60,15 @@ function plan(input: CompactHistoryInput, state: ConversationBudgetState, pressu
     end = next;
     size = consumed;
     if (input.mode === "manual") continue;
-    if (tokens - size + Math.min(4096, Math.ceil(size * 0.1)) <= target) break;
+    const projected = input.segmentId
+      ? historySize - size + Math.min(4096, Math.max(512, Math.ceil((size + previousSize) / 10)))
+      : tokens - size + Math.min(4096, Math.ceil(size * 0.1));
+    if (projected <= target && (!input.segmentId || tokens - size < budget.trigger)) break;
     if (remaining === 2 && !pressure?.force && tokens - size < budget.trigger) break;
   }
   if (!end || (!pressure?.force && size < 128)) return null;
-  const output = Math.min(budget.output, Math.floor(budget.windowSize / 8), 4096,
+  const summaryLimit = input.segmentId ? Math.max(512, target - (historySize - size)) : 4096;
+  const output = Math.min(budget.output, Math.floor(budget.windowSize / 8), 4096, summaryLimit,
     Math.max(512, Math.ceil((size + previousSize) / 10)));
   const batchLimit = budget.inputLimit - output * 2 - 512;
   if (batchLimit < 256 || output <= 0) return null;
@@ -100,7 +106,7 @@ function* transcriptBatches(lines: string[], limit: number) {
 }
 
 async function summarize(input: CompactHistoryInput, pressure?: Pressure): Promise<ConversationSummaryAnchor | null> {
-  const state = conversationBudgetState(input.provider, input.conversationId, input.budgetState);
+  const state = conversationBudgetState(input.provider, input.conversationId, input.budgetState, input.segmentId);
   const task = plan(input, state, pressure);
   if (!task) return null;
   const complete = input.complete ?? chatCompletion;
@@ -129,23 +135,25 @@ async function summarize(input: CompactHistoryInput, pressure?: Pressure): Promi
     if (!text || countTokens(text) > task.output * 2) throw new Error("对话摘要为空或过长，请重试。");
   }
   if (!text || countTokens(text) + 32 >= task.originalSize) return null;
+  const ids = input.segmentId ? input.history.slice(0, task.coveredMessageCount).map(message => message.id) : [];
   return {
+    ...(ids.length && ids.every((id): id is string => typeof id === "string" && !!id) ? { coveredMessageIds: ids } : {}),
     text, updatedAt: Date.now(), coveredMessageCount: task.coveredMessageCount, boundaryHash: task.boundaryHash
   };
 }
 
 export async function pendingSummary(
-  conversationId: string, history: readonly HistoryItem[], current: SummaryAnchorLike | null | undefined
+  key: string, history: readonly HistoryItem[], current: SummaryAnchorLike | null | undefined
 ) {
-  const pending = inFlight.get(conversationId);
+  const pending = inFlight.get(key);
   if (!pending) return null;
   const anchor = await pending;
-  if (!isSummaryAnchorValidForMessages(history, anchor)) return null;
+  if (!matchesSummaryPrefix(history, anchor)) return null;
   return anchor.coveredMessageCount > (current?.coveredMessageCount ?? 0) ? anchor : null;
 }
 
 export async function runConversationCompaction(input: CompactHistoryInput, pressure?: Pressure) {
-  const id = input.conversationId;
+  const id = conversationScopeKey(input.conversationId, input.segmentId);
   while (id && inFlight.has(id)) {
     const anchor = await pendingSummary(id, input.history, input.summaryAnchor);
     checkActive(input.signal);
