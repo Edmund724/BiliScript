@@ -3,10 +3,14 @@ import { attachPage, createWorkerSession, waitFor, withBrowser } from "../harnes
 import { startMockBilibiliProxy, TEST_VIDEO_URL } from "../../firefox-smoke/detached-reader-smoke.mjs";
 
 async function click(cdp, selector) {
-  const pos = await waitFor(selector, () => cdp.evaluate(`(() => {
+  const pos = await waitFor(selector, () => cdp.evaluate(`(async () => {
     const el = document.querySelector(${JSON.stringify(selector)});
     if (!el || el.disabled) return;
+    await new Promise(requestAnimationFrame);
+    const before = el.getBoundingClientRect();
+    await new Promise(requestAnimationFrame);
     const box = el.getBoundingClientRect();
+    if (before.x !== box.x || before.y !== box.y || before.width !== box.width || before.height !== box.height) return;
     const x = box.x + box.width / 2, y = box.y + box.height / 2;
     if (box.width && box.height && el.contains(document.elementFromPoint(x, y))) return { x, y };
   })()`));
@@ -40,7 +44,7 @@ try {
     await cdp.send("Page.navigate", { url: TEST_VIDEO_URL });
     await click(cdp, "#biliscript-script-button");
     const settings = 'body[data-biliscript-reader-mode="1"] #biliscript-reading-settings-btn';
-    await waitFor("打开阅读器", () => cdp.evaluate('!!document.querySelector("#biliscript-reading-view.open[data-biliscript-reader-ready]")'));
+    await waitFor("打开阅读器", () => cdp.evaluate(`!!document.querySelector('#biliscript-reading-view.open[data-biliscript-reader-ready="1"]')`));
     assert.equal(await worker.evaluate("settingsProbe.attempts"), 0);
     await click(cdp, settings);
     await waitFor("注入失败后返回原页并显示重试提示", () => cdp.evaluate(`
