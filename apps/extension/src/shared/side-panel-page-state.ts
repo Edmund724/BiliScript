@@ -152,62 +152,36 @@ export function initSidePanelPageState(): void {
     return;
   }
 
-  let openReconcileListenersBound = false;
-
-  const isSlotStale = (): boolean =>
-    globalThis[SIDE_PANEL_PAGE_STATE_SLOT_KEY] !== slot || isExtensionContextInvalidated();
-
-  const detachOpenReconcileListeners = (): void => {
+  const page = new AbortController();
+  let openListeners: AbortController | undefined;
+  const stopOpenListeners = () => {
     clearPendingReconcile(slot);
-    if (!openReconcileListenersBound) {
-      return;
-    }
-    openReconcileListenersBound = false;
-    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-      window.removeEventListener("focus", onWindowFocus);
-      window.removeEventListener("resize", onWindowResize);
-    }
-    if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    }
+    openListeners?.abort();
+    openListeners = undefined;
   };
-
-  const detachAllDomListeners = (): void => {
-    detachOpenReconcileListeners();
-    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-      window.removeEventListener("pageshow", onPageShow);
-      document.removeEventListener("fullscreenchange", onFullscreenChange);
-    }
+  const isSlotStale = (): boolean => {
+    if (globalThis[SIDE_PANEL_PAGE_STATE_SLOT_KEY] === slot && !isExtensionContextInvalidated()) return false;
+    stopOpenListeners();
+    page.abort();
+    return true;
   };
-
-  const syncOpenReconcileListeners = (): void => {
-    if (isSlotStale()) {
-      detachAllDomListeners();
-      return;
-    }
-    if (!isSidePanelOpenForTab()) {
-      detachOpenReconcileListeners();
-      return;
-    }
-    if (openReconcileListenersBound) {
-      return;
-    }
-    openReconcileListenersBound = true;
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-      window.addEventListener("focus", onWindowFocus);
-      window.addEventListener("resize", onWindowResize);
-    }
-    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-      document.addEventListener("visibilitychange", onVisibilityChange);
-    }
+  const onOpenEvent = (event: Event) => {
+    if (isSlotStale() || (event.type !== "focus" && document.hidden)) return;
+    scheduleSidePanelStateReconcile();
+  };
+  const syncOpenReconcileListeners = () => {
+    if (isSlotStale()) return;
+    if (!isSidePanelOpenForTab()) return stopOpenListeners();
+    if (openListeners) return;
+    openListeners = new AbortController();
+    const { signal } = openListeners;
+    globalThis.window?.addEventListener("focus", onOpenEvent, { signal });
+    globalThis.window?.addEventListener("resize", onOpenEvent, { signal });
+    globalThis.document?.addEventListener("visibilitychange", onOpenEvent, { signal });
   };
 
   const onPageShow = (event: PageTransitionEvent) => {
-    if (isSlotStale()) {
-      detachAllDomListeners();
-      return;
-    }
-    if (event.persisted && slot.readerSplitLayout) {
+    if (!isSlotStale() && event.persisted && slot.readerSplitLayout) {
       reconcileSidePanelStateFromBackground(slot);
     }
   };
@@ -217,39 +191,6 @@ export function initSidePanelPageState(): void {
     slot.restoreAfterFullscreen = false;
     if (isSlotStale() || document.hidden || !slot.readerSplitLayout || slot.sidePanelOpen) return;
     void sendRuntimeMessage({ type: "side-panel-open-request" }).catch(() => {});
-  };
-
-  const onVisibilityChange = () => {
-    if (isSlotStale()) {
-      detachAllDomListeners();
-      return;
-    }
-    if (typeof document !== "undefined" && !document.hidden && isSidePanelOpenForTab()) {
-      scheduleSidePanelStateReconcile();
-    }
-  };
-
-  const onWindowFocus = () => {
-    if (isSlotStale()) {
-      detachAllDomListeners();
-      return;
-    }
-    if (isSidePanelOpenForTab()) {
-      scheduleSidePanelStateReconcile();
-    }
-  };
-
-  const onWindowResize = () => {
-    if (isSlotStale()) {
-      detachAllDomListeners();
-      return;
-    }
-    if (typeof document !== "undefined" && document.hidden) {
-      return;
-    }
-    if (isSidePanelOpenForTab()) {
-      scheduleSidePanelStateReconcile();
-    }
   };
 
   slot.syncOpenReconcileListeners = syncOpenReconcileListeners;
@@ -283,10 +224,8 @@ export function initSidePanelPageState(): void {
     })
     .catch(() => {});
 
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("pageshow", onPageShow);
-    document.addEventListener("fullscreenchange", onFullscreenChange);
-  }
+  globalThis.window?.addEventListener("pageshow", onPageShow, { signal: page.signal });
+  globalThis.document?.addEventListener("fullscreenchange", onFullscreenChange, { signal: page.signal });
   syncOpenReconcileListeners();
   reconcileSidePanelStateFromBackground(slot);
 }
