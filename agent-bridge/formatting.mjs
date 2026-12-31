@@ -239,10 +239,10 @@ function buildSubtitleSegments(validItems, rawChapters, maxTo, videoDuration, bu
   return { outlineSource: "buckets", segments };
 }
 
-function sliceSubtitleItemsByRange(validItems, { from, to } = {}) {
+function sliceSubtitleItemsByRange(validItems, { from, to, taskId } = {}) {
   const minBound = from !== undefined ? Number(from) : 0;
   const maxBound = to !== undefined ? Number(to) : Number.POSITIVE_INFINITY;
-  return validItems.filter((item) => item.to >= minBound && item.from <= maxBound);
+  return validItems.filter((item) => (taskId ? item.from : item.to) >= minBound && item.from <= maxBound);
 }
 
 function buildEmptyRangeHint({
@@ -305,7 +305,7 @@ function buildEmptyRangeSubtitle(
   };
 }
 
-function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, maxRangeBytes, extraMeta) {
+function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, maxRangeBytes, extraMeta, requestOptions) {
   const selectedLines = [];
   const selectedItems = [];
   let usedBytes = 0;
@@ -333,6 +333,10 @@ function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, max
     ? selectedItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0)
     : null;
   const nextFrom = nextIndex < targetItems.length ? targetItems[nextIndex].from : null;
+  const nextOffset = requestOptions.taskId && nextFrom !== null
+    ? selectedItems.filter(item => item.from === nextFrom).length +
+      (requestOptions.from === nextFrom ? requestOptions.offset ?? 0 : 0)
+    : 0;
   return {
     ...subtitleMeta,
     ...extraMeta,
@@ -344,8 +348,9 @@ function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, max
     to: sliceTo,
     truncated: true,
     nextFrom,
+    ...(nextOffset ? { nextOffset } : {}),
     hint: nextFrom !== null
-      ? `当前区间字幕超过 48 KiB，已在完整字幕行边界截断。请传 from=${nextFrom} 续读，或改用 mode="index" 查看分段后缩小 from/to 或 segment 范围。`
+      ? `当前区间字幕超过 48 KiB，已在完整字幕行边界截断。请传 from=${nextFrom}${nextOffset ? ", offset=" + nextOffset : ""} 续读，或改用 mode="index" 查看分段后缩小 from/to 或 segment 范围。`
       : "当前区间字幕超过 48 KiB，已截断输出。请改用 mode=\"index\" 查看分段后缩小 from/to 或 segment 范围。"
   };
 }
@@ -358,7 +363,7 @@ function selectSubtitleRange(result, requestOptions, bucketSeconds) {
   const { validItems, minFrom, maxTo } = normalizeSubtitleItems(items);
   const withHours = maxTo >= 3600;
   if (!bySegment) {
-    const filtered = sliceSubtitleItemsByRange(validItems, requestOptions);
+    const filtered = sliceSubtitleItemsByRange(validItems, requestOptions).slice(requestOptions.offset ?? 0);
     if (filtered.length) return { items: filtered, subtitleMeta, segmentMeta: {}, withHours };
   }
 
@@ -414,7 +419,7 @@ export function prepareCliSubtitlePayload(
   };
 }
 
-function formatMcpSubtitleRange(range, maxRangeBytes) {
+function formatMcpSubtitleRange(range, maxRangeBytes, requestOptions) {
   if (range.emptySubtitle) return range.emptySubtitle;
   const { items, subtitleMeta, segmentMeta, withHours } = range;
   const lines = items.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
@@ -430,7 +435,7 @@ function formatMcpSubtitleRange(range, maxRangeBytes) {
       to: items.reduce((acc, item) => Math.max(acc, item.from, item.to), 0)
     };
   }
-  return buildTruncatedRangeSubtitle(subtitleMeta, items, lines, maxRangeBytes, segmentMeta);
+  return buildTruncatedRangeSubtitle(subtitleMeta, items, lines, maxRangeBytes, segmentMeta, requestOptions);
 }
 
 export function formatMcpSubtitlePayload(
@@ -450,7 +455,7 @@ export function formatMcpSubtitlePayload(
   const isIndexMode = requestOptions?.mode === "index";
   if (!isIndexMode) {
     const range = selectSubtitleRange(result, requestOptions, bucketSeconds);
-    if (range) return { ...result, subtitle: formatMcpSubtitleRange(range, maxRangeBytes) };
+    if (range) return { ...result, subtitle: formatMcpSubtitleRange(range, maxRangeBytes, requestOptions) };
   }
 
   const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);
@@ -469,6 +474,9 @@ export function formatMcpSubtitlePayload(
       result?.video?.duration,
       bucketSeconds
     );
+    const readTool = requestOptions.taskId
+      ? "biliscript_task_status(taskId, segment=<编号>) 或 biliscript_task_status(taskId, from, to)"
+      : "biliscript_subtitles(segment=<编号>) 或 biliscript_subtitles(from, to)";
     return {
       ...result,
       subtitle: {
@@ -484,7 +492,7 @@ export function formatMcpSubtitlePayload(
         outlineSource,
         outline: segments.map((item) => item.entry),
         hint: segments.length > 0
-          ? `字幕索引已生成（共 ${segments.length} 段 / ${validItems.length} 条，约 ${fullBytes} B）。请按 outline 调用 biliscript_subtitles(segment=<编号>) 或 biliscript_subtitles(from, to) 拉取正文。`
+          ? `字幕索引已生成（共 ${segments.length} 段 / ${validItems.length} 条，约 ${fullBytes} B）。请按 outline 调用 ${readTool} 拉取正文。`
           : (subtitleMeta.hint || "当前视频无可用字幕条目。")
       }
     };
@@ -846,6 +854,7 @@ export const UNTRUSTED_CONTENT_COMMANDS = Object.freeze([
   "fetch",
   "subtitles",
   "transcribe",
+  "task-status",
   "comments",
   "collections",
   "parts",
@@ -1061,6 +1070,23 @@ export function isCollectionsContinuationRequest(result, requestOptions = {}) {
   if (rawPage === undefined || rawPage === null || rawPage === "") return false;
   const numeric = Number(rawPage);
   return Number.isFinite(numeric) && numeric > 1;
+}
+
+export function projectTranscriptionTask(task) {
+  const projected = pickDefinedKeys(task, ["ok", "taskId", "status", "retryAfterSeconds"]);
+  if (isPlainRecord(task.progress)) {
+    projected.progress = pickDefinedKeys(task.progress, ["stage", "completed", "total"]);
+    if (task.progress.checkpointFailed === true) {
+      projected.progress.checkpointFailed = true;
+      projected.progress.warning = "部分转写断点未保存。中断后重提可能重复计费，请先检查本机存储空间与已有字幕。";
+    }
+  }
+  if (task.status === "done") {
+    projected.result = pickDefinedKeys(task.result, ["video", "pages", "chapters", "subtitle", "provenance"]);
+  } else if (task.status === "failed") {
+    Object.assign(projected, pickDefinedKeys(task, ["error_code", "error", "repair_hint", "retryable"]));
+  }
+  return projected;
 }
 
 export function projectBridgeSubtitleEnvelope(result, requestOptions = {}) {

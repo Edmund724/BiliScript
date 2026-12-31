@@ -1,3 +1,4 @@
+import { MAX_TRANSCRIPTION_WAIT_SECONDS, isAsyncTranscription, isTranscriptionTaskId } from "./asr-dispatch.mjs";
 import { isPlainObject } from "./shared.mjs";
 import { executeFrameRequest } from "./client.mjs";
 import { MAX_FRAME_SPAN_SECONDS, MAX_MCP_FRAMES } from "./constants.mjs";
@@ -16,6 +17,7 @@ import {
   prepareCliSubtitlePayload,
   projectBridgeCollectionsEnvelope,
   projectBridgeSubtitleEnvelope,
+  projectTranscriptionTask,
   writeFrameFiles
 } from "./formatting.mjs";
 import { parseBiliBridgeTarget, validateBridgeVideoArg } from "./target-input.mjs";
@@ -310,6 +312,14 @@ function buildParamSchema(paramName, { surface, maxFrames, parts, frame }) {
         minimum: 0,
         description: surface === "dsh" ? "字幕结束秒数（非负数字且不小于 from）。" : "字幕结束秒数（非负且不小于 from）。"
       };
+    case "background":
+      return { type: "boolean" };
+    case "wait_seconds":
+      return { type: "number", minimum: 0, maximum: MAX_TRANSCRIPTION_WAIT_SECONDS };
+    case "taskId":
+      return { type: "string" };
+    case "offset":
+      return { type: "integer", minimum: 0 };
     case "force":
       return {
         type: "boolean",
@@ -479,6 +489,22 @@ function deliverSubtitlePayload(payload, parsed, { subtitleDelivery = "windowed"
   return formatMcpSubtitlePayload(payload, parsed.options);
 }
 
+function formatTranscription(result, parsed, delivery) {
+  return projectBridgeSubtitleEnvelope(
+    deliverSubtitlePayload(formatBridgeProvenancePayload(result, { command: "transcribe" }), parsed, delivery),
+    parsed.options
+  );
+}
+
+function formatTask(task, parsed, delivery) {
+  const projected = projectTranscriptionTask(task);
+  if (projected.status === "done") {
+    const read = { options: { ...parsed.options, taskId: task.taskId } };
+    projected.result = applyUntrustedContentMarker(formatTranscription(projected.result, read, delivery));
+  }
+  return projected;
+}
+
 const BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_status",
@@ -555,13 +581,10 @@ const BRIDGE_TOOL_CATALOG = [
   {
     name: "biliscript_transcribe",
     command: "transcribe",
-    paramKeys: ["video", "tabId", "from", "to", "force"],
+    paramKeys: ["video", "tabId", "from", "to", "force", "background", "wait_seconds"],
     annotations: TRANSCRIBE_MCP_ANNOTATIONS,
     errorFallback: "语音转写失败",
-    description: {
-      mcp: "调用扩展内配置的语音识别（ASR）模型对视频音轨进行转写并返回字幕与顶层证据溯源 provenance（subtitleSource: \"offscreen_asr\"）。即使扩展关闭了「无字幕自动语音转写」开关也可按需触发；支持 B 站（含后台直拉）与已打开标签页的 YouTube。默认优先命中本地有效 ASR 缓存，传入 force=true 时忽略缓存重新转写（耗时较长且消耗 ASR 配额，建议客户端单次工具调用超时 ≥ 180s）。",
-      dsh: "调用扩展内配置的语音识别（ASR）模型对视频音轨进行转写并返回字幕与顶层证据溯源 provenance（subtitleSource: \"offscreen_asr\"）。即使扩展关闭了「无字幕自动语音转写」开关也可按需触发；支持 B 站（含后台直拉）与已打开标签页的 YouTube。默认优先命中本地有效 ASR 缓存，传入 force=true 时忽略缓存重新转写（耗时较长且消耗 ASR 配额）。"
-    },
+    description: "用扩展 ASR 转写 B 站视频或已打开的 YouTube 视频，返回字幕和 provenance；关闭自动转写仍可用。优先复用缓存，force=true 重转并消耗配额。默认同步（建议超时 ≥180s）。background=true 立即返回，或传 wait_seconds 限时等待。用 taskId 调 biliscript_task_status 续查。",
     parseArgs: (args) => {
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
       if (args.force !== undefined) {
@@ -572,16 +595,44 @@ const BRIDGE_TOOL_CATALOG = [
           options.force = true;
         }
       }
+      if (args.background !== undefined) {
+        if (typeof args.background !== "boolean") throw new McpParamError("background 必须是布尔值");
+        options.background = args.background;
+      }
+      if (args.wait_seconds !== undefined) {
+        if (args.background) throw new McpParamError("background=true 不能与 wait_seconds 同时传入");
+        if (!Number.isFinite(args.wait_seconds) || args.wait_seconds < 0 || args.wait_seconds > MAX_TRANSCRIPTION_WAIT_SECONDS) {
+          throw new McpParamError(`wait_seconds 必须是 0 到 ${MAX_TRANSCRIPTION_WAIT_SECONDS} 之间的有限数字`);
+        }
+        options.wait_seconds = args.wait_seconds;
+      }
       return { options, daemonOptions: nonEmptyRecord(options) };
     },
-    formatResult: (result, parsed, delivery) => projectBridgeSubtitleEnvelope(
-      deliverSubtitlePayload(
-        formatBridgeProvenancePayload(result, { command: "transcribe" }),
-        parsed,
-        delivery
-      ),
-      parsed.options
-    )
+    formatResult: (result, parsed, delivery) => isAsyncTranscription(parsed.options)
+      ? formatTask(result, parsed, delivery)
+      : formatTranscription(result, parsed, delivery)
+  },
+  {
+    name: "biliscript_task_status",
+    command: "task-status",
+    paramKeys: ["taskId", "from", "to", "mode", "segment", "offset"],
+    required: ["taskId"],
+    annotations: READ_ONLY_MCP_ANNOTATIONS,
+    errorFallback: "查询转写任务失败",
+    description: "查转写进度。完成后读 result 字幕，按 segment 或 from/to 续读。",
+    parseArgs: (args) => {
+      if (!isTranscriptionTaskId(args.taskId)) throw new McpParamError("taskId 必须是转写返回的任务编号");
+      const options = { taskId: args.taskId, ...parseTargetAndRangeArgs(args, { allowRange: true }) };
+      parseSubtitleModeAndSegment(args, options);
+      if (args.offset !== undefined) {
+        if (options.from === undefined || !Number.isSafeInteger(args.offset) || args.offset < 0) {
+          throw new McpParamError("offset 必须与 from 一起传入，且为非负整数");
+        }
+        options.offset = args.offset;
+      }
+      return { options, daemonOptions: { taskId: args.taskId } };
+    },
+    formatResult: formatTask
   },
   {
     name: "biliscript_comments",
@@ -915,7 +966,10 @@ export async function executeMcpToolCall(name, rawArgs, executeDaemon) {
       };
     }
 
-    return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+    return {
+      ...(payload?.taskId && payload.status === "failed" ? { isError: true } : {}),
+      content: [{ type: "text", text: JSON.stringify(payload) }]
+    };
   } catch (error) {
     if (error instanceof McpParamError) throw error;
     const envelope = await buildMcpErrorEnvelope(error, executeDaemon, fallback);

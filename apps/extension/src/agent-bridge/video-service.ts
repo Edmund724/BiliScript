@@ -23,7 +23,7 @@ import {
 import { getSettingsSnapshot, getProviderStore } from "../core/settings-snapshot.js";
 import { resolveAsrRuntimeSnapshot } from "../core/provider-handlers.js";
 import { hasHostPermission } from "../core/host-permissions.js";
-import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
+import { isOffscreenDocumentSender, withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
 import { normalizeAsrVideoMetadata } from "../asr/protocol.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
@@ -43,6 +43,8 @@ import {
   type HotCommentsStatus
 } from "@biliscript/core/shared/video-dto";
 import { createBiliVideoRef, type BiliVideoRef } from "@biliscript/core/shared/video-ref";
+import { beginAsrRecovery } from "../asr/recovery.js";
+import { defaultAsrRecovery } from "../subtitle/subtitle-cache-handler.js";
 import {
   buildDirectSubtitleCacheKey as getSubtitleCacheKey,
   clearDirectSubtitleCacheByKey as clearSubtitleCacheByKey,
@@ -66,6 +68,7 @@ import {
 } from "./error-meta.js";
 import type {
   AgentBridgeAsrDiagnostics,
+  AgentBridgeAsrProgress,
   AgentBridgeComment,
   AgentBridgeCommentsResult,
   AgentBridgeContentSubtitlesResult,
@@ -79,7 +82,10 @@ import type {
   AgentBridgeVideo
 } from "./protocol.js";
 
+type ReportProgress = (progress: AgentBridgeAsrProgress) => void;
+
 export interface AgentBridgeSubtitleQuery {
+  onProgress?: ReportProgress;
   bvid: string;
   remote?: AgentBridgeRemotePermissions;
   remoteMeta?: VideoMeta;
@@ -104,7 +110,9 @@ interface ResolvedVideo {
   video: AgentBridgeVideo;
 }
 
-export type AgentBridgeTranscribeOptions = Omit<AgentBridgeOffscreenAsrMessage, "type" | "bvid" | "cid">;
+export type AgentBridgeTranscribeOptions = Omit<AgentBridgeOffscreenAsrMessage, "type" | "bvid" | "cid"> & {
+  onProgress?: ReportProgress;
+};
 
 interface AsrRuntime {
   enabled: boolean;
@@ -146,6 +154,7 @@ function isLocalhostBaseUrl(baseUrl: unknown): boolean {
 }
 
 export interface AgentBridgeVideoServiceDeps {
+  recover?: typeof defaultAsrRecovery;
   transport?: JsonTransport;
   readPublicTrack?: (aid: string, cid: string, trackPath: string) => Promise<unknown>;
   getAsrRuntime?: () => Promise<AsrRuntime>;
@@ -205,17 +214,29 @@ function parseOffscreenAsrResponse(raw: unknown): AgentBridgeOffscreenAsrRespons
 async function defaultTranscribe(
   bvid: string,
   cid: string,
-  options: AgentBridgeTranscribeOptions
+  { onProgress, ...options }: AgentBridgeTranscribeOptions
 ): Promise<AgentBridgeSubtitleItem[]> {
   return withBiliMediaSessionRule("audio-xhr", async () => {
-    const response = parseOffscreenAsrResponse(
-      await chrome.runtime.sendMessage({
-        type: "agent-bridge-offscreen-asr",
-        bvid,
-        cid,
-        ...options
-      })
-    );
+    const receive = (message: unknown, sender: chrome.runtime.MessageSender) => {
+      if (!isRecord(message) || message.type !== "agent-bridge-asr-progress" || message.recoveryId !== options.recoveryId ||
+          sender.id !== chrome.runtime.id || !isOffscreenDocumentSender(sender)) return;
+      const { completed, total } = message;
+      if (typeof completed !== "number" || !Number.isSafeInteger(completed) || completed < 0) return;
+      if (total !== undefined && (typeof total !== "number" || !Number.isSafeInteger(total) || total <= 0 || completed > total)) return;
+      onProgress?.({
+        stage: "transcribing", completed, ...(total !== undefined ? { total } : {}),
+        ...(message.checkpointFailed === true ? { checkpointFailed: true } : {})
+      });
+    };
+    if (onProgress) chrome.runtime.onMessage.addListener(receive);
+    let response;
+    try {
+      response = parseOffscreenAsrResponse(
+        await chrome.runtime.sendMessage({ type: "agent-bridge-offscreen-asr", bvid, cid, ...options })
+      );
+    } finally {
+      if (onProgress) chrome.runtime.onMessage.removeListener(receive);
+    }
     if (!response || (!response.ok && !response.error && !response.error_code && !response.reason)) {
       throw unknownTranscriptionError();
     }
@@ -407,7 +428,10 @@ export function filterSubtitleRange(
 
 export type AgentBridgeVideoService = ReturnType<typeof createAgentBridgeVideoService>;
 
-const activeAsr = new Map<string, Promise<AgentBridgeSubtitleItem[]>>();
+const activeAsr = new Map<string, {
+  result: Promise<AgentBridgeSubtitleItem[]>;
+  subscribe: (listener: ReportProgress) => void;
+}>();
 
 export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps = {}) {
   const transport = deps.transport || bgFetchJson;
@@ -562,37 +586,63 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         title: resolved.video.title,
         description: resolved.video.description
       });
-      task = (async () => {
-        const raw = normalizeItems(
-          await transcribe(bvid, cid, {
-            asrConfigHash: await bridgeAsrConfigHash(configKey),
-            trigger,
-            ...(resolved.realBvid ? { realBvid: resolved.realBvid } : {}),
-            contentKind: resolved.contentKind,
-            ...(resolved.video.aid ? { aid: resolved.video.aid } : {}),
-            ...(resolved.epId ? { epId: resolved.epId } : {}),
-            ...(resolved.video.duration > 0 ? { expectedDurationSec: resolved.video.duration } : {}),
-            ...(resolved.isPreview ? { isPreviewHint: true } : {}),
-            ...(videoMeta !== undefined ? { videoMeta } : {})
-          })
-        );
-        const items = prepareAsrTrack(raw);
-        if (!items.length) throw createBridgeError("ASR 转写完成，但未识别到语音内容。", "NO_SUBTITLE");
-        await persistAsrSubtitleToCache({
-          site,
-          bvid,
-          cid,
-          identity,
-          body: items,
-          isPreview: resolved.isPreview
-        });
-        return normalizeItems(items);
+      const listeners = new Set<ReportProgress>();
+      let latest: AgentBridgeAsrProgress = { stage: "transcribing" };
+      const publish: ReportProgress = progress => {
+        latest = progress;
+        for (const listener of listeners) listener(progress);
+      };
+      const result = (async () => {
+        const recovery = query.onProgress && !resolved.isPreview ? await beginAsrRecovery({
+          origin: query.remote ? "agent-bridge-remote" : "agent-bridge",
+          site, bvid, cid, title: resolved.video.title, pageIndex: resolved.video.page,
+          durationSec: resolved.video.duration, audioTrackId: ""
+        }, true, undefined, deps.recover ?? defaultAsrRecovery) : undefined;
+        let completed = false;
+        try {
+          const raw = normalizeItems(
+            await transcribe(bvid, cid, {
+              ...(recovery ? { recoveryId: recovery.id, onProgress: publish } : {}),
+              asrConfigHash: await bridgeAsrConfigHash(configKey),
+              trigger,
+              ...(resolved.realBvid ? { realBvid: resolved.realBvid } : {}),
+              contentKind: resolved.contentKind,
+              ...(resolved.video.aid ? { aid: resolved.video.aid } : {}),
+              ...(resolved.epId ? { epId: resolved.epId } : {}),
+              ...(resolved.video.duration > 0 ? { expectedDurationSec: resolved.video.duration } : {}),
+              ...(resolved.isPreview ? { isPreviewHint: true } : {}),
+              ...(videoMeta !== undefined ? { videoMeta } : {})
+            })
+          );
+          const items = prepareAsrTrack(raw);
+          if (!items.length) throw createBridgeError("ASR 转写完成，但未识别到语音内容。", "NO_SUBTITLE");
+          if (!resolved.isPreview) publish({ ...latest, stage: "saving" });
+          completed = await persistAsrSubtitleToCache({
+            site,
+            bvid,
+            cid,
+            identity,
+            body: items,
+            isPreview: resolved.isPreview
+          });
+          return normalizeItems(items);
+        } finally {
+          await recovery?.finish(completed).catch(() => {});
+        }
       })().finally(() => activeAsr.delete(taskKey));
+      task = {
+        result,
+        subscribe(listener) {
+          listeners.add(listener);
+          listener(latest);
+        }
+      };
       activeAsr.set(taskKey, task);
     }
 
     try {
-      return { items: await task, language: buildAsrSubtitleLabel(runtime.language), supportsTimestamps };
+      if (query.onProgress) task.subscribe(query.onProgress);
+      return { items: await task.result, language: buildAsrSubtitleLabel(runtime.language), supportsTimestamps };
     } catch (error) {
       const restrictedReason = resolveRestrictedReason(error);
       if (restrictedReason) {

@@ -168,6 +168,33 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
     await expect(getAgentBridgeComments()).resolves.toMatchObject({ comments });
   });
 
+  it("YouTube 页内部分分片失败时，桥接转写不能把已有的片段标记为完成", async () => {
+    const ytId = "abc_def-123";
+    const url = "https://www.youtube.com/watch?v=" + ytId;
+    (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({ url });
+    const { clipState } = await import("@biliscript/reader/state/page-state");
+    const { transcribeAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
+    const { registerSidePanelBridgeRuntime } = await import("../../apps/extension/src/shared/side-panel-runtime-hooks.js");
+    clipState.setSite("youtube");
+    clipState.setBvid(ytId);
+    clipState.setCid("yt");
+    const unregister = registerSidePanelBridgeRuntime({
+      getVideoUrl: () => url,
+      async fetchSubtitles() {
+        const subtitleBody = [{ from: 1, to: 2, content: "部分字幕" }];
+        clipState.setSelectedSubtitleId("asr");
+        clipState.setSubtitleBody(subtitleBody);
+        clipState.setAsrPartial({ failedChunks: 1, message: "转写不完整" });
+        return { subtitleBody };
+      }
+    } as Parameters<typeof registerSidePanelBridgeRuntime>[0]);
+    try {
+      await expect(transcribeAgentBridgeSubtitles()).rejects.toThrow("分片");
+    } finally {
+      unregister();
+    }
+  });
+
   it("YouTube 页内返回原始 videoId、source=youtube 与热评，不混入 asr 或内部转义键", async () => {
     const ytId = "abc_def-123";
     (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({

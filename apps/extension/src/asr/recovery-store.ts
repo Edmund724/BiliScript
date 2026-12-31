@@ -67,7 +67,7 @@ export function createAsrRecoveryStore(
       return { tasks: entries.map(entry => summary(entry, busy(entry.id))).sort((a, b) => b.updatedAt - a.updatedAt) };
     }
     if (request.action === "begin") {
-      const { site, bvid, cid, title, pageIndex, durationSec, audioTrackId } = request.source;
+      const { site, bvid, cid, title, pageIndex, durationSec, audioTrackId, origin } = request.source;
       if ((site !== "bilibili" && site !== "youtube") || !bvid || !cid) throw new Error("无法识别当前视频。");
       const previous = entries.find(item => item.site === site && item.bvid === bvid && item.cid === cid);
       if (request.resumeId !== undefined && previous?.id !== request.resumeId) {
@@ -75,6 +75,9 @@ export function createAsrRecoveryStore(
       }
       if (previous) {
         if (busy(previous.id)) throw new Error("该视频正在转写，请等待当前任务完成。");
+        if (origin && previous.origin !== origin) {
+          throw new Error("此视频有其他来源的转写进度，请在字幕页手动继续或删除进度。");
+        }
         if (!request.resumeId && !request.retry) throw new Error("有未完成的转写，请在字幕页手动继续或删除进度。");
         if (previous.audioTrackId !== audioTrackId || (durationSec && previous.durationSec && Math.abs(previous.durationSec - durationSec) > 1)) {
           throw new Error("音轨或时长已变化，请切回原音轨或删除进度后重新转写。");
@@ -82,8 +85,11 @@ export function createAsrRecoveryStore(
         active.delete(previous.id);
       }
       const id = crypto.randomUUID();
-      if (previous) previous.id = id;
-      else entries.push({
+      if (previous) {
+        previous.id = id;
+        if (!origin) delete previous.origin;
+      } else entries.push({
+        ...(origin ? { origin } : {}),
         id, bucket: id, site, bvid, cid, title: title.slice(0, 200), pageIndex, audioTrackId, durationSec,
         chunks: {}, configHash: "", updatedAt: now()
       });

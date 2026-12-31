@@ -127,6 +127,21 @@ describe("远程视频目标", () => {
     expect(host.sendTabMessage).toHaveBeenCalledWith(7, { type: "agent-bridge-comments", remote: { ...remote, ...youtube } });
   });
 
+  it("异步 YouTube 转写先校验权限，仅报告阶段，不向页面传递任务参数", async () => {
+    const host = tabHost(ytUrl, { ...youtube, remoteVideo: true }, {
+      "agent-bridge-transcribe": { ok: true, result: { ...youtube, chapters: [], subtitle } }
+    });
+    const router = createAgentBridgeCommandRouter({ host });
+    const request = { command: "transcribe", bvid: ytUrl, remote, trackProgress: true };
+    const report = vi.fn();
+    await expect(router.execute("remote-video", request, report)).rejects.toThrow("转写");
+    expect(report).not.toHaveBeenCalled();
+    const allowed = { ...remote, allowTranscribe: true };
+    await router.execute("remote-video", { ...request, remote: allowed }, report);
+    expect(report.mock.calls).toEqual([[{ stage: "preparing" }], [{ stage: "transcribing" }]]);
+    expect(host.sendTabMessage).toHaveBeenCalledWith(7, { type: "agent-bridge-transcribe", remote: { ...allowed, ...youtube } });
+  });
+
   it("转写和截帧分别传递权限及完整目标，拒绝返回其他视频的帧", async () => {
     const allowed = { ...remote, allowTranscribe: true };
     const host = tabHost(ytUrl, { ...youtube, remoteVideo: true }, {

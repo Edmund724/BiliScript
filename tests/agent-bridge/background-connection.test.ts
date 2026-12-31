@@ -386,6 +386,26 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
     }
   });
 
+  it("只有显式订阅的转写回传进度，进度与终态沿用原请求 ID", async () => {
+    const bridge = createAgentBridge({
+      getConfig: async () => ({ enabled: true, url: "ws://127.0.0.1:18492" }),
+      hasPermission: async () => true
+    });
+    await bridge.sync();
+    const ws = FakeWebSocket.instances[0];
+    await openAndAuthenticate(ws);
+    await vi.waitFor(() => expect(bridge.getStatus().connected).toBe(true));
+    const base = { type: "request", command: "transcribe" };
+    const target = { tabId: -1 };
+    ws.receive(JSON.stringify({ ...base, id: "tracked", options: { ...target, trackProgress: true } }));
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(3));
+    expect(JSON.parse(ws.sent[1])).toEqual({ type: "progress", id: "tracked", progress: { stage: "preparing" } });
+    expect(JSON.parse(ws.sent[2])).toMatchObject({ type: "response", id: "tracked", ok: false, error_code: "INVALID_URL" });
+    ws.receive(JSON.stringify({ ...base, id: "sync", options: target }));
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(4));
+    expect(JSON.parse(ws.sent[3])).toMatchObject({ type: "response", id: "sync", ok: false, error_code: "INVALID_URL" });
+  });
+
   it("鉴权通过后收到 request 线消息才委托 router.execute 并回传成功或失败响应", async () => {
     const execute = vi
       .fn()

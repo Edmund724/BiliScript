@@ -166,8 +166,8 @@ function buildSubtitleItems(count: number, stepSeconds: number, filler: string) 
   }));
 }
 
-function parseToolText(response: JsonRpcResponse): Record<string, unknown> {
-  const content = response.result?.content as Array<{ type: string; text?: string }>;
+function parseToolText(response: { result?: unknown } | null): Record<string, unknown> {
+  const { content } = response?.result as { content: Array<{ type: string; text?: string }> };
   return JSON.parse(String(content[0]?.text || "{}")) as Record<string, unknown>;
 }
 
@@ -330,6 +330,130 @@ describe("MCP 辅助纯函数与默认超时", () => {
   });
 });
 
+describe("异步转写的 MCP 工具", () => {
+  const taskId = "asr_" + "a".repeat(32);
+  const call = (name: string, args: object, transport: (command: string, options?: object) => Promise<object>) =>
+    handleMcpJsonRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, transport);
+
+  it.each([{ background: true }, { wait_seconds: 0 }, { wait_seconds: 0.25 }, { wait_seconds: 165 }])(
+    "传递异步参数 %o，保留进度且不披露 Daemon 信息", async (args) => {
+      const running = { taskId, status: "running", progress: { stage: "asr", completed: 1, total: 3 }, retryAfterSeconds: 5 };
+      const transport = vi.fn(async () => ({ ...running, daemonStatus: { tokenPath: "/private" } }));
+      const response = await call("biliscript_transcribe", args, transport);
+      expect(transport).toHaveBeenCalledWith("transcribe", args);
+      expect(parseToolText(response)).toEqual({ ...running, untrusted_content: true });
+    }
+  );
+
+  it.each([{ background: "true" }, { wait_seconds: -1 }, { wait_seconds: 166 }, { wait_seconds: Infinity },
+    { wait_seconds: "1" }, { background: true, wait_seconds: 0 }])("拒绝错误的等待参数 %o", async (args) => {
+    const transport = vi.fn(async () => ({}));
+    await expect(call("biliscript_transcribe", args, transport)).resolves.toMatchObject({ error: { code: -32602 } });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it.each([{}, { taskId: "asr_" }, { taskId, video: "BV1test000001" }, { taskId, segment: 1, from: 1 }])(
+    "拒绝错误的查询参数 %o", async (args) => {
+      const transport = vi.fn(async () => ({}));
+      await expect(call("biliscript_task_status", args, transport)).resolves.toMatchObject({ error: { code: -32602 } });
+      expect(transport).not.toHaveBeenCalled();
+    }
+  );
+
+  it("仅按 taskId 查询，完成时在工具层裁剪字幕并标明内容来源", async () => {
+    const done = {
+      taskId, status: "done", progress: { stage: "done" },
+      result: {
+        video: { bvid: "BV1test000001", title: "长视频" },
+        subtitle: { source: "asr", items: [{ from: 1, to: 2, content: "开头" }, { from: 91, to: 92, content: "目标" }] }
+      }
+    };
+    const transport = vi.fn(async () => done);
+    const response = await call("biliscript_task_status", { taskId, from: 90, to: 95 }, transport);
+    expect(transport).toHaveBeenCalledWith("task-status", { taskId });
+    expect(parseToolText(response)).toMatchObject({
+      taskId, status: "done", untrusted_content: true,
+      result: { untrusted_content: true, subtitle: { text: "1:31 目标", count: 1 }, provenance: { subtitleSource: "offscreen_asr" } }
+    });
+    const immediate = await call("biliscript_transcribe", { wait_seconds: 1 }, transport);
+    expect(parseToolText(immediate)).toMatchObject({ result: { subtitle: { count: 2 } } });
+  });
+
+  it("长转写按原预算输出预览、目录和分页游标，续读不重复派发", async () => {
+    const items = buildSubtitleItems(500, 1, "很长的字幕".repeat(30));
+    const transport = vi.fn(async () => ({
+      taskId, status: "done", result: { subtitle: { source: "asr", items }, daemonStatus: { tokenPath: "/private" } }
+    }));
+    const query = async (args: object) => {
+      const response = await call("biliscript_task_status", { taskId, ...args }, transport);
+      const { result } = parseToolText(response);
+      expect(result).not.toHaveProperty("daemonStatus");
+      return (result as { subtitle: Record<string, unknown> }).subtitle;
+    };
+    const preview = await query({});
+    expect(preview.mode).toBe("windowed");
+    expect(utf8Bytes(String(preview.previewText))).toBeLessThanOrEqual(MCP_SUBTITLE_PREVIEW_MAX_BYTES);
+    const index = await query({ mode: "index" });
+    expect(index).toMatchObject({ mode: "index", hint: expect.stringContaining("biliscript_task_status") });
+    const segment = await query({ segment: 2 });
+    expect(segment).toMatchObject({ mode: "inline", segment: 2, truncated: true, nextFrom: expect.any(Number) });
+    expect(utf8Bytes(String(segment.text))).toBeLessThanOrEqual(MCP_SUBTITLE_RANGE_MAX_BYTES);
+    const next = await query({ from: segment.nextFrom });
+    expect(next.from).toBe(segment.nextFrom);
+    expect(next.text).toContain("第" + (Number(segment.nextFrom) + 1) + "条");
+    expect(next.to).toBe(500);
+    expect(transport.mock.calls).toEqual(Array(4).fill(["task-status", { taskId }]));
+  });
+
+  it("首尾相接的长行按游标续读能抵达末行，不再从同一行重复截断", async () => {
+    const items = buildSubtitleItems(2, 1, "字".repeat(9000));
+    const transport = async () => ({ taskId, status: "done", result: { subtitle: { items } } });
+    const read = async (from: number) => {
+      const response = await call("biliscript_task_status", { taskId, from }, transport);
+      const { result } = parseToolText(response);
+      return (result as { subtitle: { from: number; nextFrom: number } }).subtitle;
+    };
+    const first = await read(0);
+    expect(first.nextFrom).toBe(1);
+    const second = await read(first.nextFrom);
+    expect(second.from).toBe(1);
+    expect(second).not.toHaveProperty("nextFrom");
+  });
+
+  it("同秒起始的多条字幕用额外偏移续读，不遗漏末行", async () => {
+    const items = buildSubtitleItems(3, 0, "字".repeat(9000));
+    const transport = async () => ({ taskId, status: "done", result: { subtitle: { items } } });
+    const read = async (args: object) => {
+      const response = await call("biliscript_task_status", { taskId, ...args }, transport);
+      const { result } = parseToolText(response);
+      return (result as { subtitle: { nextOffset?: number; nextFrom?: number; text: string } }).subtitle;
+    };
+    const first = await read({ from: 0 });
+    expect(first.nextOffset).toBe(1);
+    const second = await read({ from: first.nextFrom, offset: first.nextOffset });
+    expect(second.nextOffset).toBe(2);
+    expect(second.text).toContain("第2条");
+    const last = await read({ from: second.nextFrom, offset: second.nextOffset });
+    expect(last.text).toContain("第3条");
+    expect(last).not.toHaveProperty("nextOffset");
+  });
+
+  it("只投影断点失败标记，提醒可能重复计费", async () => {
+    const progress = { stage: "transcribing", checkpointFailed: true };
+    const response = await call("biliscript_task_status", { taskId }, async () => ({
+      taskId, status: "running", progress: { ...progress, warning: "/private" }
+    }));
+    expect(parseToolText(response).progress).toEqual({ ...progress, warning: expect.stringContaining("重复计费") });
+  });
+
+  it("任务失败保留任务编号和可重试标记并返回 MCP 工具错误", async () => {
+    const failed = { taskId, status: "failed", error_code: "ASR_FAILED", error: "转写失败", retryable: true };
+    const response = await call("biliscript_task_status", { taskId }, async () => failed);
+    expect(response).toMatchObject({ result: { isError: true } });
+    expect(parseToolText(response)).toMatchObject({ ...failed, untrusted_content: true });
+  });
+});
+
 describe("MCP JSON-RPC 分发", () => {
   const transport = async (command: string, options: Record<string, unknown> | undefined) => ({ command, options });
   const request = (method: string, params?: unknown) =>
@@ -451,6 +575,7 @@ describe("MCP stdio 协议栈端到端", () => {
       "biliscript_fetch",
       "biliscript_subtitles",
       "biliscript_transcribe",
+      "biliscript_task_status",
       "biliscript_comments",
       "biliscript_frame",
       "biliscript_collections",

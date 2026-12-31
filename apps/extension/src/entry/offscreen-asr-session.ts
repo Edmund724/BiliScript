@@ -629,7 +629,10 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
             }
             if (recovery) {
               await recovery.save(chunk, result).catch(() => {
-                safePostMessage(port, { type: ASR_MSG_PROGRESS, text: "转写进度保存失败，中断后可能需要重新转写。请检查本机存储空间。" });
+                safePostMessage(port, {
+                  type: ASR_MSG_PROGRESS, checkpointFailed: true,
+                  text: "转写进度保存失败，中断后可能需要重新转写。请检查本机存储空间。"
+                });
               });
             }
             return result;

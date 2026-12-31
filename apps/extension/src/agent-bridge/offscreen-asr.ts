@@ -6,7 +6,8 @@ import { normalizeAsrVideoMetadata, type AsrDecodePort, type AsrVideoMetadata } 
 import type { AgentBridgeSubtitleItem } from "./protocol.js";
 
 export function createLoopbackChunkHost(
-  decode: (task: unknown, port: AsrDecodePort) => Promise<void>
+  decode: (task: unknown, port: AsrDecodePort) => Promise<void>,
+  onCheckpointFailure?: () => void
 ): OffscreenChunkHost {
   return async function loopbackChunkHost(args): Promise<OffscreenChunkHostResult> {
     if (args.sourceMode !== "url") {
@@ -40,6 +41,9 @@ export function createLoopbackChunkHost(
             }
           },
           postMessage(rawMsg: unknown) {
+            if (rawMsg && typeof rawMsg === "object" && "checkpointFailed" in rawMsg && rawMsg.checkpointFailed === true) {
+              onCheckpointFailure?.();
+            }
             sink.handleMessage(rawMsg);
           }
         };
@@ -78,6 +82,8 @@ export function createLoopbackChunkHost(
 }
 
 export interface RunAgentBridgeOffscreenAsrInput {
+  recoveryId?: string;
+  onProgress?: (counts: { completed: number; total?: number; checkpointFailed?: true }) => void;
   bvid: string;
   realBvid?: string;
   cid: string;
@@ -98,9 +104,29 @@ export async function runAgentBridgeOffscreenAsr(
     input.contentKind === "bangumi" || input.contentKind === "cheese"
       ? input.bvid
       : input.realBvid || input.bvid;
+  const completed = new Set<number>();
+  let total: number | undefined;
+  let checkpointFailed = false;
+  const report = () => input.onProgress?.({
+    completed: completed.size, ...(total ? { total } : {}), ...(checkpointFailed ? { checkpointFailed: true } : {})
+  });
   const items = await runAsrPipeline({
     bvid: effectiveBvid,
     cid: input.cid,
+    ...(input.recoveryId ? {
+      recoveryId: input.recoveryId,
+      onStreamEvent(event) {
+        if (event.type === "slicing-done" && event.totalChunks > 0) total = event.totalChunks;
+        else if (event.type === "chunk-result") completed.add(event.record.index);
+        else return;
+        report();
+      }
+    } : {}),
+    onAttemptOutcome({ failedChunks, skippedSegments }) {
+      if (failedChunks || skippedSegments) {
+        throw new Error("部分音频分片转写失败，请检查转写设置并核对已有进度。");
+      }
+    },
     ...(input.trigger ? { trigger: input.trigger } : {}),
     ...(input.contentKind !== undefined ? { contentKind: input.contentKind } : {}),
     ...(input.aid !== undefined ? { aid: input.aid } : {}),
@@ -108,7 +134,10 @@ export async function runAgentBridgeOffscreenAsr(
     ...(input.expectedDurationSec !== undefined ? { expectedDurationSec: input.expectedDurationSec } : {}),
     ...(input.isPreviewHint !== undefined ? { isPreviewHint: input.isPreviewHint } : {}),
     ...(input.videoMeta !== undefined ? { videoMeta: input.videoMeta } : {}),
-    chunkHost: createLoopbackChunkHost(decode)
+    chunkHost: createLoopbackChunkHost(decode, () => {
+      checkpointFailed = true;
+      report();
+    })
   });
   return items.map((item) => ({
     from: Number(item.from) || 0,

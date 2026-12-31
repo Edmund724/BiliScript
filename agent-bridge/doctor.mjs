@@ -839,7 +839,8 @@ export async function runDoctor({
   const checks = [portCheck, daemonCheck, pairingCheck, extensionCheck, asrCheck, mcpCheck];
   if (mcpHttp) {
     const remoteChecks = await checkMcpHttp({
-      port: mcpHttpPort, daemonPort: port, asrGuard: statusPayload?.asrGuard, customAgentTokenPath,
+      port: mcpHttpPort, daemonPort: port, asrGuard: statusPayload?.asrGuard, asrTasks: statusPayload?.asrTasks,
+      customAgentTokenPath,
       timeoutMs: mcpTimeoutMs, network: mcpHttpNetwork, signal
     });
     checks.push(...remoteChecks.map(check => makeCheck({ ...check, group: HTTP_GROUP }, secrets)));

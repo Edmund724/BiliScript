@@ -41,6 +41,29 @@ afterEach(() => {
 });
 
 describe("扩展转写进度跨会话恢复", () => {
+  it("桥接异步转写不能接管字幕页保留的断点", async () => {
+    setup();
+    const page = await beginAsrRecovery(source, false);
+    await chunkRecovery.lookup(page.id, model, 0, audio);
+    await chunkRecovery.save(page.id, model, 0, audio, { text: "手动任务" });
+    await page.finish(false);
+    const bridge = { ...source, origin: "agent-bridge" } as const;
+    await expect(beginAsrRecovery(bridge, true)).rejects.toThrow("字幕页");
+    expect(await listAsrRecoveries()).toMatchObject([{ id: page.id, busy: false, completedChunks: 1 }]);
+  });
+
+  it("远程任务不能接管本地断点，字幕页手动继续后原桥接也不能再接管", async () => {
+    setup();
+    const local = { ...source, origin: "agent-bridge" } as const;
+    const bridge = await beginAsrRecovery(local, true);
+    await chunkRecovery.lookup(bridge.id, model, 0, audio);
+    await bridge.finish(false);
+    await expect(beginAsrRecovery({ ...source, origin: "agent-bridge-remote" }, true)).rejects.toThrow("字幕页");
+    const page = await beginAsrRecovery(source, false, bridge.id);
+    await page.finish(false);
+    await expect(beginAsrRecovery(local, true)).rejects.toThrow("字幕页");
+  });
+
   it("中断后手动取回匹配片段，丢弃过期写入，成功清理正文和进度", async () => {
     const { boot, store } = setup();
     const first = await beginAsrRecovery(source, false);

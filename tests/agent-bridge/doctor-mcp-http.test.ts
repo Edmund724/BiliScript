@@ -113,7 +113,7 @@ describe("doctor --mcp-http", () => {
     });
     const report = await diagnose();
     expect(report.checks.find(c => c.id === "mcp-http-tools")).toMatchObject({
-      status: "warn", details: { toolCount: 9, allowPrivate: true, allowTranscribe: true, allowStatic: true, extraRedirects: 1 }
+      status: "warn", details: { toolCount: 10, allowPrivate: true, allowTranscribe: true, allowStatic: true, extraRedirects: 1 }
     });
     expect(JSON.stringify(report)).not.toContain("private-account");
     expect(authorization.length).toBeGreaterThan(0);

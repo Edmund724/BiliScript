@@ -104,8 +104,11 @@ node "<skill-dir>/scripts/biliscript.mjs" fetch [--tab <id>|--bvid <ID/URL>|--vi
 - **无字幕按需语音转写、证据溯源与容错**：B 站视频无原生字幕且扩展已启用自动转写时，`fetch` / `subtitles` 会自动转写并返回 `source: "asr"`（`provenance.subtitleSource: "offscreen_asr"`）。当目标视频无原生字幕且扩展关闭了自动转写开关，或需要对已打开的 YouTube / B 站视频按需调用扩展配置的 ASR 模型转写时，可执行：
 
 ```bash
-node "<skill-dir>/scripts/biliscript.mjs" transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>]
+node "<skill-dir>/scripts/biliscript.mjs" transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--background|--wait-seconds <sec>] [--out <dir>]
+node "<skill-dir>/scripts/biliscript.mjs" task-status --task-id <id> [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>]
 ```
+
+用户同意消耗转写配额后，长视频可用 `--background` 立即返回任务号，或用 `--wait-seconds` 等 0 到 165 秒。按 `retryAfterSeconds` 间隔用 `task-status --task-id <taskId>` 续查。`done` 时读 `result`，按需用同一任务号续读。导出目录只在当前命令拿到字幕时生效，返回 `running` 后请在查询时再传 `--out <目录>`。`failed`、任务号失效或连接中断时，先核对扩展进度、已有字幕和用量，勿自动重提。出现 `progress.checkpointFailed` 时断点保存不完整，重提可能重复计费。
 
 `transcribe` 会绕过「无字幕自动转写」开关直接触发扩展内已配置的 ASR 平台（B 站走后台 offscreen 直接下载音轨，**无需打开或播放视频页**；YouTube 需已打开标签页但不强制保持播放；默认优先复用本地有效 ASR 缓存，追加 `--force` 时忽略缓存重新转写，超过 12 KiB 同样自动落盘）。`fetch`、`subtitles`、`transcribe`、`comments` 在 Bridge 与 CLI 侧均不设固定短超时，支持长视频与转写等待。热评拉取通过 `commentsStatus`（`present` / `empty` / `fetch_failed`）区分空评论与接口失败，失败时返回 `commentsStatus: "fetch_failed"` 与 `commentsError`（空 `comments` 数组自动省略），不影响字幕与元信息返回。
 - **单项补拉与续页极简信封**：仅需补拉分段目录、局部字幕或热评时，可单独调用 `subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>]` 或 `comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>]`，两者同样在顶层附带 `provenance`。在 `fetch`、`subtitles`、`transcribe` 中传入 `--from > 0` 或 `--segment > 1` 续读时，返回续页极简信封（仅保留最小视频定位键、当前段 `subtitle`、分页游标与 `provenance`，不再重复标题/简介/标签/章节/分 P/热评等静态元信息）。

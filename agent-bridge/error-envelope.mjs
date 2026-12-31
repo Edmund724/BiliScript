@@ -9,6 +9,7 @@ export const BRIDGE_ERROR_CODES = Object.freeze({
   INVALID_URL: "INVALID_URL",
   TIMEOUT: "TIMEOUT",
   EXECUTION_UNKNOWN: "EXECUTION_UNKNOWN",
+  TASK_NOT_FOUND: "TASK_NOT_FOUND",
   INTERNAL_ERROR: "INTERNAL_ERROR"
 });
 
@@ -48,6 +49,8 @@ export function defaultRepairHintForCode(errorCode, message = "") {
     return "检查本机网络和代理设置，修改 BILISCRIPT_BILI_PROXY 后重新启动本地 Bridge。";
   }
   switch (errorCode) {
+    case BRIDGE_ERROR_CODES.TASK_NOT_FOUND:
+      return "请核对 taskId、原授权和本机 Daemon。任务可能已过期，请先检查已有字幕，勿自动重新转写。";
     case BRIDGE_ERROR_CODES.AUTH_REQUIRED:
       if (/大会员|付费购买|充电专属|仅可试看/.test(text)) {
         return "当前账号无权访问完整内容，请切换已开通大会员、已购买或已充电的 B 站账号后重试。";

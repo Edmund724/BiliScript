@@ -45,7 +45,8 @@ import {
   HOST_BRIDGE_CAPABILITIES
 } from "./host-router.mjs";
 import { createExtensionRouter } from "./instance-router.mjs";
-import { mayStartTranscription, unknownTranscriptionError } from "./asr-dispatch.mjs";
+import { mayStartTranscription, unknownTranscriptionError, usesTranscriptionTask } from "./asr-dispatch.mjs";
+import { createTranscriptionTasks, onTaskProgress } from "./transcription-tasks.mjs";
 import { classifyBridgeTarget } from "./target-input.mjs";
 import { isLoopback, selectRole, WebSocketPeer } from "./ws.mjs";
 
@@ -280,7 +281,10 @@ export async function createDaemon({
           retryable: true
         }));
       }, timeoutMs) : null;
-      session.pending.set(requestId, { resolve, reject, timer, mayTranscribe: mayStartTranscription(command, options) });
+      session.pending.set(requestId, {
+        resolve, reject, timer, mayTranscribe: mayStartTranscription(command, options),
+        onProgress: options?.[onTaskProgress]
+      });
       const request = options?.remote && REMOTE_VIDEO_COMMANDS.has(command)
         ? { command: "remote-video", options: { ...options, command } }
         : { command, ...(options ? { options } : {}) };
@@ -582,6 +586,10 @@ export async function createDaemon({
     return shutdownPromise;
   };
 
+  const tasks = createTranscriptionTasks((options, respond) =>
+    queueOrDispatch("transcribe", options, respond, () => true)
+  );
+
   const submitBridgeRequest = ({
     command,
     options,
@@ -628,10 +636,23 @@ export async function createDaemon({
       }
       command = options.command;
     }
+    if (command === "task-status") {
+      respond(tasks.status(options));
+      return null;
+    }
+    if (usesTranscriptionTask(command, options)) {
+      onDispatched?.();
+      tasks.start(options, respond);
+      return null;
+    }
     if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
       respond(buildBridgeErrorEnvelope("未知命令", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));
       return null;
     }
+    return queueOrDispatch(command, options, respond, isAlive, onDispatched);
+  };
+
+  function queueOrDispatch(command, options, respond, isAlive, onDispatched) {
     if (router.sessionCount() === 0) {
       const remainingGraceMs = hasSeenExtension || graceExpired ? 0 : graceDeadline - Date.now();
       if (remainingGraceMs > 0) {
@@ -664,7 +685,7 @@ export async function createDaemon({
     onDispatched?.();
     dispatchWithResponder(respond, command, options);
     return null;
-  };
+  }
 
   const executeLocal = (command, options, { signal } = {}) => {
     if (signal?.aborted) {
@@ -732,7 +753,7 @@ export async function createDaemon({
       "Connection: Upgrade",
       `Sec-WebSocket-Accept: ${accept}`,
       `Sec-WebSocket-Protocol: ${role.protocol}`,
-      ...(role.role === "cli" ? ["X-BiliScript-Asr-Guard: 1"] : []),
+      ...(role.role === "cli" ? ["X-BiliScript-Asr-Guard: 1", "X-BiliScript-Asr-Tasks: 1"] : []),
       "\r\n"
     ].join("\r\n"));
     const peer = new WebSocketPeer(socket, { initialData: head });
@@ -1011,6 +1032,10 @@ export async function createDaemon({
             });
           return;
         }
+        if (message?.type === "progress") {
+          session.pending.get(message.id)?.onProgress?.(message.progress);
+          return;
+        }
         if (message?.type !== "response" || typeof message.id !== "string") return;
         const pending = session.pending.get(message.id);
         if (!pending) return;
@@ -1099,6 +1124,7 @@ export async function createDaemon({
         idleShuttingDown ||
         shuttingDown ||
         inFlightCount() > 0 ||
+        tasks.hasResults() ||
         Date.now() - lastActivity < resolvedIdleMs
       ) {
         return;
@@ -1117,6 +1143,7 @@ export async function createDaemon({
   }
 
   const cleanupTimersAndPending = () => {
+    tasks.clear();
     clearInterval(heartbeat);
     if (idleTimer) clearInterval(idleTimer);
     if (graceTimer) {

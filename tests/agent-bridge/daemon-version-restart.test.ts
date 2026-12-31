@@ -249,6 +249,13 @@ describe("Bridge 客户端的转写重派保护", () => {
     return { port, client, calls: bridge.receivedCommands };
   }
 
+  it("仅支持转写防重派的旧 Daemon 不会把后台转写当成同步请求", async () => {
+    const { port, calls } = await interrupted("transcribe");
+    await expect(requestDaemon("transcribe", { port, options: { background: true, bvid: "BV1xx411c7mD" } }))
+      .rejects.toMatchObject({ retryable: false, repair_hint: expect.stringContaining("Daemon") });
+    expect(calls).toEqual([]);
+  });
+
   it("同版本旧 Daemon 不支持转写防重派时，发送前拒绝可能计费的操作，保留只读命令", async () => {
     const scratch = makeTempDir("bridge-old-dispatch-");
     vi.stubEnv("BILISCRIPT_BRIDGE_TOKEN_PATH", join(scratch, "token"));
@@ -269,13 +276,13 @@ describe("Bridge 客户端的转写重派保护", () => {
     expect(bridge.receivedCommands).toEqual(["status", "comments"]);
   });
 
-  it("开启远程转写后，体检识别版本相同但缺少防重派能力的 Daemon", async () => {
+  it.each([[false, "防重派"], [true, "异步转写"]] as const)("体检识别同版本旧 Daemon (asrGuard=%s) 缺少%s能力", async (asrGuard, feature) => {
     const scratch = makeTempDir("doctor-old-dispatch-");
     vi.stubEnv("BILISCRIPT_BRIDGE_TOKEN_PATH", join(scratch, "token"));
     vi.stubEnv("BILISCRIPT_AGENT_TOKEN_PATH", join(scratch, "agent-token"));
     vi.stubEnv("BILISCRIPT_MCP_SERVERS_PATH", join(scratch, "servers.json"));
     const bridge = await createFakeOldBridgeServer({
-      port: 0, token: ensureToken(0),
+      port: 0, token: ensureToken(0), asrGuard,
       statusOverrides: { bridgeVersion: BRIDGE_VERSION, protocolVersion: BRIDGE_PROTOCOL_VERSION, extensionOnline: true }
     });
     const port = (bridge.server.address() as { port: number }).port;
@@ -289,7 +296,7 @@ describe("Bridge 客户端的转写重派保护", () => {
     };
     const report = await runDoctor({ port, mcpHttp: true, mcpHttpPort: (server.address() as { port: number }).port });
     expect(report.checks.find(check => check.id === "mcp-http-tools")).toMatchObject({
-      status: "error", summary: expect.stringContaining("防重派")
+      status: "error", summary: expect.stringContaining(feature)
     });
     expect(report.ok).toBe(false);
     expect(bridge.receivedCommands).toEqual(["status"]);

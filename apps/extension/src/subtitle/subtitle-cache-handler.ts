@@ -52,6 +52,12 @@ function toWireChatImage(rec: ChatImageRecord | null): WireChatImageRecord | nul
   };
 }
 
+async function notifyAsrRecovery() {
+  await chrome.storage.local.set({ [ASR_RECOVERY_KEY]: crypto.randomUUID() });
+}
+
+export const defaultAsrRecovery = createAsrRecoveryStore(defaultSubtitleIdbStore, notifyAsrRecovery);
+
 export function createSubtitleCacheHandler(
   store: SubtitleIdbStore = defaultSubtitleIdbStore,
   options: SubtitleCacheHandlerOptions = {}
@@ -62,9 +68,7 @@ export function createSubtitleCacheHandler(
 ) => void {
   let maxBytesSynced = false;
   let announcedBatch = "";
-  const recover = createAsrRecoveryStore(store, async () => {
-    await chrome.storage.local.set({ [ASR_RECOVERY_KEY]: crypto.randomUUID() });
-  });
+  const recover = store === defaultSubtitleIdbStore ? defaultAsrRecovery : createAsrRecoveryStore(store, notifyAsrRecovery);
   let syncMaxBytesPromise: Promise<void> | null = null;
 
   async function ensureVideoCacheMaxBytesSynced(): Promise<void> {
