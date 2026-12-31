@@ -784,12 +784,12 @@ async function main() {
       ).join(""));
     })()`);
     const openTimeline = async () => {
-      const trigger = await clickInPip("展开时间线", ".chat-turns[data-compact] .chat-turn-ticks, .chat-turns:not([data-compact]) .chat-turn-toggle");
+      await inPip("document.querySelector('.chat-turns')?.focus()");
       await waitFor("独立窗口展开时间线", () => inPip("!!document.querySelector('.chat-turns[data-open]')"));
-      return trigger;
+      return { ok: true };
     };
     const opened = await openTimeline();
-    const cleanHeader = await inPip("!document.querySelector('.chat-turn-header') && !document.querySelector('.chat-turns')?.textContent?.includes('紧凑索引')");
+    const cleanHeader = await inPip("!document.querySelector('.chat-turn-toggle') && !document.querySelector('.chat-turn-header') && !document.querySelector('.chat-turns')?.textContent?.includes('紧凑索引')");
     await captureTargetPng(browserCdp, pipChild.sessionId, "01-d1-timeline.png");
     await worker.evaluate("chrome.storage.sync.set({chatTimelineCompact:true,chatTimelineRight:true})");
     await waitFor("应用右侧紧凑索引偏好", () => inPip("!!document.querySelector('.chat-turns[data-right][data-compact]')"));

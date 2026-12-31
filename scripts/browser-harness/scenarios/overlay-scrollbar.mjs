@@ -303,20 +303,9 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await pointer("mouseMoved", hoverPoint.x, hoverPoint.y);
     await until("长会话悬停单个节点预览", "!nav.querySelector('.chat-turn-preview').hidden && nav.querySelector('.chat-turn-preview').textContent.includes('40')");
     check("长会话悬停仅显示单个节点且保持命中", await run(`!nav.hasAttribute('data-open') && hitAt(turns.children[39],${hoverPoint.x},${hoverPoint.y})`));
-    const clickControl = async (name, selector) => {
-      const point = await run(`(() => {
-        const button = nav.querySelector('${selector}');
-        const {x,y} = center(button);
-        return {x,y,hit:hitAt(button,x,y)};
-      })()`);
-      check(name, point.hit, point);
-      await pointer("mouseMoved", point.x, point.y);
-      await pointer("mousePressed", point.x, point.y, 1);
-      await pointer("mouseReleased", point.x, point.y);
-    };
-    await clickControl("打开全部轮次面板", ".chat-turn-toggle");
+    await run("nav.focus()");
     await until("展开全部轮次面板", "nav.hasAttribute('data-open')");
-    check("展开面板无 1/n 顶栏且无样式切换按钮", await run("!nav.querySelector('.chat-turn-header') && !nav.textContent.includes('紧凑索引')"));
+    check("节点导轨无底部三点按钮且无 1/n 顶栏", await run("!nav.querySelector('.chat-turn-toggle') && !nav.querySelector('.chat-turn-header') && !nav.textContent.includes('紧凑索引')"));
     await pointer("mouseMoved", 2, 2);
     await run("window.__emitSync({ chatTimelineCompact: { newValue: true } })");
     await until("显示紧凑索引刻度", "nav.querySelector('.chat-turn-ticks').offsetHeight > 0 && !nav.hasAttribute('data-open')");
@@ -346,7 +335,7 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await pointer("mouseMoved", rightDot.x, rightDot.y);
     await until("右侧节点悬停显示单个预览", "!nav.querySelector('.chat-turn-preview').hidden && nav.querySelector('.chat-turn-preview').textContent.includes('提问41')");
     check("右侧悬停不展开列表且保持节点命中", await run(`!nav.hasAttribute('data-open') && hitAt(turns.children[40],${rightDot.x},${rightDot.y})`));
-    await clickControl("打开右侧全部轮次面板", ".chat-turn-toggle");
+    await run("nav.focus()");
     await until("右侧面板展开", "nav.hasAttribute('data-open')");
     await run("window.__emitSync({ chatTimelineRight: { newValue: false } })");
     await until("切回左侧节点", "!nav.hasAttribute('data-right') && !nav.hasAttribute('data-open')");
@@ -363,7 +352,7 @@ await withBrowser({ loadExtension: false }, async ctx => {
     const shortDot = await run("center(nav.querySelector('.chat-turn-list button'))");
     await pointer("mouseMoved", shortDot.x, shortDot.y);
     await until("悬停短问题节点预览", "!nav.querySelector('.chat-turn-preview').hidden");
-    await clickControl("展开短问题全部面板", ".chat-turn-toggle");
+    await run("nav.focus()");
     await until("展开短问题预览", "nav.hasAttribute('data-open')");
     const short = await run(`
       const labels = [...nav.querySelectorAll(".chat-turn-list button span")];

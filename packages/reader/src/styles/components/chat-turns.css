@@ -47,14 +47,12 @@
   }
 
   .chat-turns:not([data-open]) .chat-turn-list span,
-  .chat-turns[data-open] .chat-turn-toggle,
-  .chat-turns[data-compact] .chat-turn-toggle,
   .chat-turns[data-compact]:not([data-open]) .chat-turn-list,
   .chat-turns:not([data-compact]) .chat-turn-ticks {
     display: none;
   }
 
-  .chat-turns:not([data-open]) :is(.chat-turn-list button, .chat-turn-toggle),
+  .chat-turns:not([data-open]) .chat-turn-list button,
   .chat-turns[data-compact] .chat-turn-ticks,
   .chat-turns[data-compact][data-open] .chat-turn-list {
     pointer-events: auto;
@@ -81,20 +79,6 @@
 
   .chat-turn-tick[aria-current="true"] {
     background: var(--biliscript-reader-accent);
-    opacity: 1;
-  }
-
-  .chat-turn-toggle {
-    justify-content: center;
-    width: var(--turn-width);
-    height: 24px;
-    margin-top: var(--bs-gap-detail);
-    border-radius: var(--biliscript-radius-pill);
-    color: var(--biliscript-reader-muted);
-    opacity: 0.72;
-  }
-
-  .chat-turn-toggle:is(:hover, :focus-visible) {
     opacity: 1;
   }
 

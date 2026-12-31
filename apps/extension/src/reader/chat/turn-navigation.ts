@@ -1,7 +1,6 @@
 import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { dispatchCrossDocEvent, isHtmlElement, isNode } from "@biliscript/reader/shared/cross-doc";
 import { state } from "@biliscript/reader/state/page-state";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { SCROLLBAR_START } from "@biliscript/reader/ui/overlay-scrollbar";
 import { prefersReducedMotion } from "@biliscript/reader/ui/spring-motion";
 import { watchStorageKeys } from "../../shared/watch-storage-keys.js";
@@ -37,13 +36,6 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   ticks.setAttribute("aria-hidden", "true");
   const list = doc.createElement("div");
   list.className = "chat-turn-list";
-  const toggleMenu = doc.createElement("button");
-  toggleMenu.type = "button";
-  toggleMenu.className = "chat-turn-toggle";
-  toggleMenu.title = "全部轮次";
-  toggleMenu.setAttribute("aria-label", "全部轮次");
-  toggleMenu.setAttribute("aria-expanded", "false");
-  toggleMenu.innerHTML = renderUiIcon("moreVertical", { size: 16 });
   const preview = doc.createElement("div");
   preview.className = "chat-turn-preview";
   preview.setAttribute("aria-hidden", "true");
@@ -53,7 +45,7 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   const previewText = doc.createElement("span");
   previewText.className = "chat-turn-preview-text";
   preview.append(previewIndex, previewText);
-  nav.append(list, ticks, toggleMenu, preview);
+  nav.append(list, ticks, preview);
   messages.after(nav);
 
   let turns: HTMLElement[] = [];
@@ -116,10 +108,6 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     preview.style.top = `${Math.round(targetCenter - navRect.top)}px`;
   }
 
-  function syncExpanded(open: boolean): void {
-    toggleMenu.setAttribute("aria-expanded", String(open));
-  }
-
   function markCurrent(): void {
     if (nav.hidden || !turns.length) return;
     const top = messages.scrollTop;
@@ -147,7 +135,6 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     hidePreview();
     nav.removeAttribute("data-open");
     nav.tabIndex = 0;
-    syncExpanded(false);
     center(current);
   }
 
@@ -240,21 +227,10 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     clearCloseTimer();
     hidePreview();
     nav.setAttribute("data-open", "");
-    syncExpanded(true);
     center(index);
     if (!focus) return;
     nav.tabIndex = -1;
     item.focus({ preventScroll: true });
-  }
-
-  function toggleMenuOpen(trigger: HTMLButtonElement): void {
-    if (nav.hasAttribute("data-open")) {
-      close();
-      return;
-    }
-    const keyboard = trigger.matches(":focus-visible");
-    if (!keyboard && doc.activeElement === trigger) trigger.blur();
-    reveal(Math.max(0, current), keyboard);
   }
 
   function layout(): void {
@@ -286,7 +262,6 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     if (!nav.hasAttribute("data-open")) reveal(Math.max(0, current), false);
   }
 
-  toggleMenu.addEventListener("click", () => toggleMenuOpen(toggleMenu));
   ticks.addEventListener("pointerenter", openCompactOnHover);
   ticks.addEventListener("pointermove", openCompactOnHover);
   ticks.addEventListener("pointerleave", scheduleCompactClose);
