@@ -50,6 +50,7 @@ import {
   setGeneralBrowserLocked
 } from "../general/composer.js";
 import { generalPanel } from "../general/panel-link.js";
+import { snapshotGeneralSegment } from "../general/segment-history.js";
 import { createGeneralSession } from "../general/session.js";
 import { GENERAL_SESSION_PORT } from "../general/session-protocol.js";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
@@ -1683,10 +1684,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       if (isMainGeneralStream && generalEdit) {
         generalSegmentId = generalEdit.segmentId;
         generalSegmentBoundary = generalEdit.boundary;
-        generalActiveHistory = extractSegmentMessages(chatSessionState.chatHistory, generalEdit.segmentId);
+        generalActiveHistory = snapshotGeneralSegment(generalEdit.segmentId);
       } else if (isMainGeneralStream && !branched) {
         const currentSegId = panelLink?.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory);
-        const currentSegMessages = extractSegmentMessages(chatSessionState.chatHistory, currentSegId);
+        const currentSegMessages = snapshotGeneralSegment(currentSegId);
         const forceNewReason = pendingManualGeneralSegment
           ? "manual"
           : panelLink?.isParallelWindow && currentSegMessages.length === 0
@@ -2050,14 +2051,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : persistedTranscriptMode);
       current.transcriptMode = requestedTranscriptMode;
 
-      const rawRequestHistory = branch ? buildBranchRequestHistory(branch) :
-        prefix.length ? [...chatSessionState.chatHistory, ...prefix] : chatSessionState.chatHistory;
-      const requestHistory =
-        isMainGeneralStream && current.generalSegmentId
-          ? branch
-            ? extractSegmentMessages(rawRequestHistory, current.generalSegmentId)
-            : [...(current.generalActiveHistory ?? []), ...prefix]
-          : rawRequestHistory;
+      const baseHistory = branch ? buildBranchRequestHistory(branch) : current.generalActiveHistory ?? chatSessionState.chatHistory;
+      const requestHistory = branch && current.generalSegmentId
+        ? extractSegmentMessages(baseHistory, current.generalSegmentId)
+        : !branch && prefix.length ? [...baseHistory, ...prefix] : baseHistory;
       const rawAnchor = chatSessionState.currentConversationMeta?.id === current.conversationId
         ? chatSessionState.currentConversationMeta.summaryAnchor
         : undefined;
@@ -2165,8 +2162,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       return general.turnPort(turnId, {
         questions, initialRaw: "", initialThinking: "",
         ...(edit ? { replaceFrom: edit.replaceFrom, replaceMessageId: edit.replaceMessageId } : {})
-      },
-        [...chatSessionState.chatHistory, ...questions], current.clearSummaryAnchorOnCommit);
+      }, () => [...chatSessionState.chatHistory, ...questions], current.clearSummaryAnchorOnCommit);
     }
     const history = branch.originalHistory.slice(0, getBranchSliceEnd(branch));
     const question = updateBranchSources(current, branch, history);
@@ -2180,7 +2176,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       initialThinking,
       replaceFrom: branch.userIndex,
       ...(question.id ? { replaceMessageId: question.id } : {})
-    }, history, clearAnchor);
+    }, () => history, clearAnchor);
   }
 
   function updateBranchSources(
@@ -2277,7 +2273,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             providerId: current.providerId,
             model: current.selection.model,
             ...(segId ? { segmentId: segId } : {}),
-            history: segId ? extractSegmentMessages(chatSessionState.chatHistory, segId) : [...chatSessionState.chatHistory],
+            history: segId ? snapshotGeneralSegment(segId) : [...chatSessionState.chatHistory],
             ...(existingAnchor !== undefined ? { summaryAnchor: existingAnchor } : {})
           }
         : null;

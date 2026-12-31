@@ -37,6 +37,21 @@ function ok(extra?: object): { ok: true; handled: true } & Record<string, unknow
 }
 const fail = (error: string): SubtitleCacheErrorResponse => ({ ok: false, handled: true, error });
 
+function isPositiveInteger(value: unknown): boolean {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function isGeneralMessageQuery(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if ("ids" in value) return Array.isArray(value.ids) && value.ids.every(id => typeof id === "string" && !!id);
+  if ("sequences" in value) return Array.isArray(value.sequences) && value.sequences.every(isPositiveInteger);
+  if ("segmentId" in value) return typeof value.segmentId === "string" && !!value.segmentId;
+  if ("around" in value) return typeof value.around === "string" && !!value.around &&
+    (value.radius === 0 || isPositiveInteger(value.radius));
+  if ("recent" in value) return isPositiveInteger(value.recent) && (value.before === undefined || isPositiveInteger(value.before));
+  return isPositiveInteger(value.dirty);
+}
+
 function toWireChatImage(rec: ChatImageRecord | null): WireChatImageRecord | null {
   if (!rec) return null;
   return {
@@ -323,6 +338,15 @@ export function createSubtitleCacheHandler(
       "read-general-index": async (m) => ok({
         entries: await store.readGeneralIndex(Array.isArray(m.keys) ? m.keys.filter(k => typeof k === "string") : [])
       }),
+      "read-general-messages": async (m) => {
+        if (!isGeneralMessageQuery(m.query)) return fail("无效的通用对话查询参数");
+        return ok({ rows: await store.readGeneralMessages(m.query) });
+      },
+      "repair-general-index": async (m) => {
+        if (!Array.isArray(m.sequences) || !m.sequences.every(isPositiveInteger)) return fail("无效的通用对话索引序号");
+        await store.repairGeneralIndex(m.sequences);
+        return ok();
+      },
       "get-conversation": async (m) => ok({ conversation: await store.getConversation(str(m.id)) }),
       "list-conversation-metas": async () => ok({ conversationMetas: await store.listConversationMetas() }),
       "search-conversation-messages": async (m) => ok({
@@ -347,6 +371,12 @@ export function createSubtitleCacheHandler(
       },
       "upsert-conversation-atomic": async (m) => {
         if (!m.conversation || typeof m.conversation !== "object") return fail("缺少对话写入参数");
+        if (m.appendTurn !== undefined && (!Array.isArray(m.appendTurn?.messages) || !m.appendTurn.messages.length)) {
+          return fail("缺少本轮对话消息");
+        }
+        if (m.appendTurn?.replaceMessageId !== undefined && typeof m.appendTurn.replaceMessageId !== "string") {
+          return fail("无效的编辑消息 ID");
+        }
         let maxCount = 0;
         if (m.maxCount !== undefined) {
           const explicit = Math.floor(Number(m.maxCount));
@@ -360,16 +390,7 @@ export function createSubtitleCacheHandler(
           ...(m.replaceSummaries !== undefined ? { replaceSummaries: m.replaceSummaries } : {}),
           images: Array.isArray(m.chatImages) ? m.chatImages : [],
           maxCount,
-          ...(m.appendTurn && Array.isArray(m.appendTurn.messages)
-            ? {
-                appendTurn: {
-                  messages: m.appendTurn.messages,
-                  ...(typeof m.appendTurn.replaceMessageId === "string"
-                    ? { replaceMessageId: m.appendTurn.replaceMessageId }
-                    : {})
-                }
-              }
-            : {})
+          ...(m.appendTurn ? { appendTurn: m.appendTurn } : {})
         });
         if (m.backgroundBatch) {
           await chrome.storage.local.set({

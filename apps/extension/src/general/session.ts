@@ -385,9 +385,10 @@ export function createGeneralSession(options: GeneralClientOptions) {
   }
 
   async function turnPort(
-    turnId: string, view: GeneralTurnView, history: ChatSessionMessage[], clearAnchor: boolean
+    turnId: string, view: GeneralTurnView, getFullHistory: () => ChatSessionMessage[], clearAnchor: boolean
   ): Promise<ChatRuntimePort> {
-    const record = await prepareRecord(sessionId, history, clearAnchor);
+    const messages = isGeneralMainStreamId(sessionId) ? view.questions : getFullHistory();
+    const record = await prepareRecord(sessionId, messages, clearAnchor);
     const handlers: NonNullable<typeof local> = { turnId };
     local = handlers;
     return {

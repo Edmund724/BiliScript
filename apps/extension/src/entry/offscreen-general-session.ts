@@ -1,7 +1,6 @@
 import {
   isGeneralMainStreamId,
-  type ChatSessionAssistantMessage,
-  type ChatSessionMessage
+  type ChatSessionAssistantMessage
 } from "@biliscript/core/ai/conversation-types";
 import { parseConversationId } from "@biliscript/core/shared/brand";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
@@ -11,6 +10,7 @@ import { createOffscreenChatHandler, type AttachOffscreenChatPortDeps } from "./
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type { OffscreenLifetime } from "./offscreen-lifecycle.js";
 import type { OffscreenPortContext } from "../core/offscreen-port-protocol.js";
+import type { PersistedConversationMessage } from "../subtitle/idb-leaf.js";
 import type {
   GeneralClientMessage, GeneralCommit, GeneralDraft, GeneralServerMessage, GeneralTurnView
 } from "../general/session-protocol.js";
@@ -109,15 +109,21 @@ async function commitTurn(
 ): Promise<GeneralCommit | undefined> {
   if (terminal.type === "error") return;
   const { conversation, chatImages } = start.record;
-  const messages = conversation.messages ?? [];
   const isMainStream = isGeneralMainStreamId(conversation.id);
   const activeSegmentId =
     start.view.questions.find(item => typeof item.segmentId === "string" && item.segmentId)?.segmentId ??
     (typeof start.request.activeSegmentId === "string" ? start.request.activeSegmentId : undefined);
+  const questions = conversation.messages ?? [];
+  const messages: PersistedConversationMessage[] = isMainStream
+    ? questions.map(question => ({
+        ...question,
+        ...(activeSegmentId && !question.segmentId ? { segmentId: activeSegmentId } : {}),
+        createdAt: question.createdAt ?? startedAt
+      }))
+    : questions;
   let text = start.view.initialRaw;
   let thinking = start.view.initialThinking;
   let hasOutput = false;
-  const produced: ChatSessionMessage[] = [];
   for (const event of events) {
     if (event.type === "token") text += event.data;
     if (event.type === "reasoning") thinking += event.data;
@@ -133,11 +139,9 @@ async function commitTurn(
       if (stamped.role === "assistant" && stamped.tool_calls?.length) {
         const msg = { ...stamped, ...(thinking && !stamped.thinking ? { thinking } : {}) };
         messages.push(msg);
-        produced.push(msg);
         thinking = "";
       } else {
         messages.push(stamped);
-        produced.push(stamped);
       }
     }
   }
@@ -154,26 +158,15 @@ async function commitTurn(
     ...(terminal.type === "stopped" ? { stopped: true } : {})
   };
   messages.push(answer);
-  produced.push(answer);
-  const turnMessages = isMainStream
-    ? [
-        ...start.view.questions.map(q => ({
-          ...q,
-          ...(activeSegmentId && !q.segmentId ? { segmentId: activeSegmentId } : {}),
-          createdAt: q.createdAt ?? startedAt
-        })),
-        ...produced
-      ]
-    : undefined;
   const result = await sendRuntimeMessagePromise({
     type: "subtitle-cache",
     op: "upsert-conversation-atomic",
-    conversation: { ...conversation, messages, updatedAt: now },
+    conversation: { ...conversation, messages: isMainStream ? [] : messages, updatedAt: now },
     chatImages,
-    ...(turnMessages
+    ...(isMainStream
       ? {
           appendTurn: {
-            messages: turnMessages,
+            messages,
             ...(start.view.replaceMessageId ? { replaceMessageId: start.view.replaceMessageId } : {})
           }
         }

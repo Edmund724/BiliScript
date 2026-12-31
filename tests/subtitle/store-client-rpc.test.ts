@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createFakeChromePort, type FakeChromePort } from "../helpers/fake-chrome-port.js";
 import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
+import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
 import { loadAiArtifactsBatch } from "../../apps/extension/src/subtitle/ai-artifact-cache.js";
 import {
   clearVideoCache,
@@ -338,6 +339,31 @@ describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
     await expect(fallbackStore.getRawTrack(BVID, CID, TRACK_KEY)).resolves.toEqual(
       READONLY_RAW_ITEMS
     );
+  });
+
+  it("通用主流通过后台增量追加，按消息和分段读取原文", async () => {
+    const store = createSubtitleIdbStore({ indexedDB: null });
+    const handler = createSubtitleCacheHandler(store);
+    Object.assign(chrome.runtime, {
+      sendMessage(message: SubtitleCacheMessage, callback: (response: SubtitleCacheResponse) => void) {
+        handler(message, {}, callback);
+      }
+    });
+    const client = resolveActiveSubtitleStore();
+    const conversation = {
+      id: GENERAL_MAIN_STREAM_ID, kind: "chat" as const, contextKey: "general",
+      isVideoContext: false, updatedAt: 1, messages: []
+    };
+    const first = { role: "user", id: "first", segmentId: "A", content: "上一段" };
+    const second = { role: "user", id: "second", segmentId: "B", content: "另一段" };
+    await client.upsertConversationAtomic({ conversation, appendTurn: { messages: [first] } });
+    await client.upsertConversationAtomic({ conversation: { ...conversation, updatedAt: 2 }, appendTurn: { messages: [second] } });
+    await expect(client.readGeneralMessages({ ids: [first.id] })).resolves.toMatchObject([{ message: first }]);
+    await expect(client.readGeneralMessages({ segmentId: "B" })).resolves.toMatchObject([{ message: second }]);
+    await expect(client.upsertConversationAtomic({ conversation, appendTurn: { messages: [] } })).rejects.toThrow("缺少本轮对话消息");
+    await expect(client.repairGeneralIndex([-1])).rejects.toThrow("无效的通用对话索引序号");
+    await expect(client.readGeneralMessages({ recent: -1 })).rejects.toThrow("无效的通用对话查询参数");
+    await expect(store.getConversation(conversation.id)).resolves.toMatchObject({ messages: [first, second] });
   });
 
   it("对齐 readonly SubtitleBodyItem[] 后经 SW RPC 读写三层字幕与 AI 产物正常落盘", async () => {

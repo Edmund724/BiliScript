@@ -655,6 +655,20 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
         (store) => store.readGeneralIndex(keys),
         "读取通用对话索引失败"
       ),
+    readGeneralMessages: (query) =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "read-general-messages", query },
+        (response) => response.rows,
+        (store) => store.readGeneralMessages(query),
+        "读取通用对话原文失败"
+      ),
+    repairGeneralIndex: (sequences) =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "repair-general-index", sequences },
+        () => undefined,
+        (store) => store.repairGeneralIndex(sequences),
+        "修复通用对话索引失败"
+      ),
     getConversation: (id) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-conversation", id },
@@ -737,6 +751,7 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
           type: "subtitle-cache",
           op: "upsert-conversation-atomic",
           conversation: input.conversation,
+          ...(input.appendTurn ? { appendTurn: input.appendTurn } : {}),
           ...(input.replaceSummaries !== undefined ? { replaceSummaries: input.replaceSummaries } : {}),
           ...(wireImages ? { chatImages: wireImages } : {}),
           ...(input.maxCount !== undefined ? { maxCount: input.maxCount } : {})

@@ -3,12 +3,9 @@ import { formatBiliChatPrompt } from "@biliscript/core/bilibili/chat-input";
 import { fetchHotCommentsResultJson } from "@biliscript/core/bilibili/hot-comments";
 import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { logInfo, shouldDebugLog } from "@biliscript/core/shared/logging";
-import {
-  GENERAL_MAIN_STREAM_ID,
-  type ChatSessionMessage
-} from "@biliscript/core/ai/conversation-types";
+import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
+import type { GeneralHistorySource } from "@biliscript/core/ai/general-history-port";
 import { generalSegmentAnchor, getMessageSegmentId } from "@biliscript/core/ai/general-stream";
-import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import {
   createGeneralHistoryTools,
   createPersonalMemoryTool,
@@ -387,11 +384,20 @@ async function loadGeneralAnchor(segmentId: string, history: OffscreenCompactHis
   return generalSegmentAnchor(history, segmentId, anchor);
 }
 
-const generalIndex = {
-  async read(keys: string[]) {
+const generalHistory: GeneralHistorySource = {
+  async read(keys) {
     const response = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "read-general-index", keys });
     if (!response?.ok || !("entries" in response)) throw new Error("读取通用对话索引失败");
     return response.entries;
+  },
+  async messages(query) {
+    const response = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "read-general-messages", query });
+    if (!response?.ok || !("rows" in response)) throw new Error("读取通用对话原文失败");
+    return response.rows;
+  },
+  async repair(sequences) {
+    const response = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "repair-general-index", sequences });
+    if (!response?.ok) throw new Error("修复通用对话索引失败");
   }
 };
 
@@ -1395,25 +1401,12 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
       let segmentAnchor: ConversationSummaryAnchor | undefined;
       const segmentId = msg.conversationId === GENERAL_MAIN_STREAM_ID ? msg.activeSegmentId : undefined;
       if (chatContext?.isVideoContext === false) {
-        const loadMainStreamMessages = async (): Promise<readonly ChatSessionMessage[]> => {
-          const resp = await sendRuntimeMessagePromise({
-            type: "subtitle-cache",
-            op: "get-conversation",
-            id: GENERAL_MAIN_STREAM_ID
-          }).catch(() => null);
-          const conv = resp?.ok && "conversation" in resp ? resp.conversation : null;
-          if (!conv || conv.kind !== "chat" || !Array.isArray(conv.messages)) return [];
-          const normalized = normalizeConversations([conv]);
-          const first = normalized[0];
-          return first && first.kind === "chat" ? first.messages : [];
-        };
         const loadPersonalMemories = async () => {
           const resp = await sendRuntimeMessagePromise({ type: "get-settings" }).catch(() => null);
           const raw = resp?.ok && "settings" in resp ? resp.settings?.personalMemories : undefined;
           return normalizePersonalMemories(raw);
         };
-        const [fullStreamMessages, storedAnchor, personalMemories] = await Promise.all([
-          loadMainStreamMessages(),
+        const [storedAnchor, personalMemories] = await Promise.all([
           segmentId ? loadGeneralAnchor(segmentId, msg.history ?? []) : undefined,
           chatContext.personalMemories !== undefined
             ? Promise.resolve(normalizePersonalMemories(chatContext.personalMemories))
@@ -1424,22 +1417,20 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
         }
         segmentAnchor = storedAnchor;
         const precheckQuery = String(msg.generalUserText ?? msg.prompt ?? "").trim();
-        const precheck = await precheckIndexedGeneralHistory(fullStreamMessages, {
+        const precheck = await precheckIndexedGeneralHistory(generalHistory, {
           ...(segmentAnchor ? { coveredMessageCount: segmentAnchor.coveredMessageCount } : {}),
           ...(typeof msg.activeSegmentId === "string" && msg.activeSegmentId
             ? { activeSegmentId: msg.activeSegmentId }
             : {}),
           userText: precheckQuery
-        }, generalIndex);
+        });
         if (!turn.isCurrent()) return;
         effectiveChatContext = {
           ...chatContext,
           personalMemories,
           ...(precheck.promptBlock ? { generalRecallNote: precheck.promptBlock } : {})
         };
-        for (const tool of createGeneralHistoryTools<ToolStatusPayload>({
-          getMessages: loadMainStreamMessages, indexStore: generalIndex
-        })) {
+        for (const tool of createGeneralHistoryTools<ToolStatusPayload>({ source: generalHistory })) {
           if (!extraTools.some((existing) => existing.name === tool.name)) {
             extraTools.push(tool);
           }
