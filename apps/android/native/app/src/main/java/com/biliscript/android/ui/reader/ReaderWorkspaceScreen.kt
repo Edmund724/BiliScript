@@ -82,6 +82,7 @@ import com.biliscript.android.ui.share.CompanionInlineHandleWidth
 import com.biliscript.android.ui.share.SummaryDelivery
 import com.biliscript.android.ui.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSubpageScaffold
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.android.ui.theme.LocalWindowFold
 import com.biliscript.mobile.theme.safeTopPadding
 import com.biliscript.mobile.reader.MultiPageChip
@@ -282,6 +283,16 @@ internal fun ReaderWorkspaceScreen(
     }
 
     val settings = uiState.settings
+    uiState.resumeTranscription?.let { prompt ->
+        BiliConfirmDialog(
+            title = "继续转写当前分 P？",
+            message = "将重新获取音轨，核对平台配置和已保存的片段，只上传缺失部分。上次未收到结果的请求可能重复计费。",
+            confirmLabel = "继续转写",
+            onConfirm = { activeController.confirmResume(prompt) },
+            onDismiss = { activeController.dismissResume(prompt) },
+            confirmModifier = Modifier.testTag("confirm_asr_resume")
+        )
+    }
     val asrEligible = matchedSnapshot?.asrEligible == true
     val loaded by store.settingsLoaded.collectAsState()
     val asrSetup = when {
@@ -380,6 +391,8 @@ internal fun ReaderWorkspaceScreen(
                 loggedIn = store.accountState.collectAsState().value is AuthAccountState.Authenticated,
                 subtitleFraction = uiState.subtitleFraction,
                 asrPreview = uiState.asrPreview,
+                asrRecovery = matchedSnapshot.asrRecovery,
+                onDiscardRecovery = activeController::discardRecovery,
                 subtitleError = uiState.subtitleError,
                 activeTranslationTask = uiState.activeTranslationTask,
                 translationError = uiState.translationError,

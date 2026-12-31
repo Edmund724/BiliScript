@@ -279,6 +279,9 @@ internal data class OverviewAnalysisModel(
 }
 
 @Immutable
+internal data class AsrRecovery(val completed: Int, val updatedAt: Long)
+
+@Immutable
 internal data class ReaderSnapshotModel(
     val clipKey: String,
     val clip: VideoClip,
@@ -290,7 +293,8 @@ internal data class ReaderSnapshotModel(
     val conversationId: String? = null,
     val overview: OverviewAnalysisModel? = null,
     val highlights: List<HighlightItem> = emptyList(),
-    val activeTasks: List<ActiveTaskItem> = emptyList()
+    val activeTasks: List<ActiveTaskItem> = emptyList(),
+    val asrRecovery: AsrRecovery? = null
 ) {
     companion object {
         fun fromEventJson(payload: JSONObject, previous: ReaderEvent?): ReaderSnapshotModel? {
@@ -309,6 +313,9 @@ internal data class ReaderSnapshotModel(
                 clipKey = clipKey,
                 clip = unchanged("clip")?.clip ?: VideoClip.fromJson(clipKey, clipJson),
                 asrEligible = snapshot.optBooleanOrDefault("asrEligible", false),
+                asrRecovery = snapshot.optJSONObject("asrRecovery")?.let {
+                    AsrRecovery(it.getInt("completed"), it.getLong("updatedAt"))
+                },
                 offline = snapshot.optBooleanOrDefault("offline", false),
                 pages = unchanged("pages")?.pages ?: readVideoPages(snapshot.optJSONArray("pages")),
                 secondaryBody = unchanged("secondary")?.secondaryBody
@@ -378,7 +385,8 @@ internal data class HistoryItem(
     val coverUrl: String = "",
     val excerpt: String = "",
     val hasOverview: Boolean = false,
-    val hasChat: Boolean = false
+    val hasChat: Boolean = false,
+    val unfinishedAsr: Boolean = false
 ) {
     companion object {
         fun listFromJson(raw: String): List<HistoryItem> = decodeRows(raw)

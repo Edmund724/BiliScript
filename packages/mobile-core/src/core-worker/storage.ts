@@ -8,7 +8,7 @@ type PendingKind = "chat" | "translation" | "transfer";
 
 const families = [
   ANALYSIS_FINAL_PREFIX, ANALYSIS_SEGMENT_PREFIX, L1_INDEX_CACHE_PREFIX,
-  SUBTITLE_CACHE_KEY_PREFIX, DANMAKU_DIGEST_CACHE_PREFIX, "asr-preview", "asr-chunk"
+  SUBTITLE_CACHE_KEY_PREFIX, DANMAKU_DIGEST_CACHE_PREFIX, "asr-preview", "asr-chunk", "asr-pending"
 ] as const;
 type Family = typeof families[number];
 
@@ -65,6 +65,9 @@ function checked(result: string) {
 
 export function artifacts(family: Family, clip: string) {
   return {
+    keys(): string[] {
+      return JSON.parse(__bsStorage.subtitleKeys(clip, family));
+    },
     async load(key: string): Promise<unknown> {
       const json = __bsStorage.loadArtifact(family, clip, key);
       return json == null ? undefined : JSON.parse(json);
@@ -83,7 +86,7 @@ export const forgetReading = (url: string, wholeVideo = false) => checked(__bsSt
 export const rememberReading = (url: string, clip: string, header: object) =>
   checked(__bsStorage.rememberReading(url, clip, JSON.stringify(header)));
 
-export const subtitleKeys = (clip: string): string[] => JSON.parse(__bsStorage.subtitleKeys(clip, SUBTITLE_CACHE_KEY_PREFIX));
+export const subtitleKeys = (clip: string): string[] => artifacts(SUBTITLE_CACHE_KEY_PREFIX, clip).keys();
 export const clearAsrChunks = async (clip: string) => checked(__bsStorage.clearChunks(clip));
 export const quotaMonth = () => __bsStorage.quotaMonth();
 export const markQuotaMonth = async (month: string) => checked(__bsStorage.markQuotaMonth(month));

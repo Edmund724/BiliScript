@@ -221,6 +221,7 @@ class AsrTaskTest {
     }
 
     private suspend fun ReaderHost.start(provider: String?, requestId: String = REQUEST) = dispatch("startTask", JSONArray().put(JSONObject()
+        .put("resumeAt", state.value?.snapshotModel?.asrRecovery?.updatedAt)
         .put("kind", "asr").put("providerId", provider).put("clipKey", CLIP).put("requestId", requestId)))
 
     private suspend fun ReaderHost.cancel(clipKey: String, requestId: String) = dispatch("cancelTask",
@@ -279,6 +280,7 @@ class AsrTaskTest {
         }
         val snapshot = open(VIDEO).payload.getJSONObject("snapshot")
         assertEquals(0, snapshot.getJSONArray("activeTasks").length())
+        assertEquals(expectedChunks, snapshot.getJSONObject("asrRecovery").getInt("completed"))
         assertTrue(snapshot.getBoolean("asrEligible"))
         assertEquals(0, server.playRequests.get())
         val terminal = async(start = CoroutineStart.UNDISPATCHED) {
@@ -413,6 +415,38 @@ class AsrTaskTest {
         assertEquals(601.6, body.getJSONObject(body.length() - 1).getDouble("to"), 0.002)
         assertEquals(server.uploads.size, previews.last().getJSONArray("completedChunkIndices").length())
         assertTrue(storage.metadata().none { it.family == "asr-chunk" })
+        assertTrue(storage.asrRecoveries().isEmpty())
+        assertEquals(null, state.value?.snapshotModel?.asrRecovery)
+    }
+
+    @Test
+    fun restartRequiresConfirmationAndDiscardRemovesOnlyPendingRecognition() = exercise {
+        server.seconds = 20
+        interruptAfterFirstChunk("groq", "api.groq.com")
+        val progress = checkNotNull(open(VIDEO).snapshotModel?.asrRecovery)
+        assertEquals(1, progress.completed)
+        val request = JSONObject().put("kind", "asr").put("clipKey", CLIP).put("requestId", REQUEST)
+        val failure = runCatching { dispatch("startTask", JSONArray().put(request)) }.exceptionOrNull()
+        assertTrue(failure?.message.orEmpty().contains("手动继续"))
+        assertEquals(1, server.uploads.size)
+        dispatch("discardAsrRecovery", JSONArray().put(CLIP).put(progress.updatedAt))
+        assertEquals(null, state.value?.snapshotModel?.asrRecovery)
+        assertTrue(storage.asrRecoveries().isEmpty())
+        assertEquals(1, JSONArray(dispatch("listHistory", JSONArray())).length())
+        assertTrue(checkNotNull(open(VIDEO).snapshotModel).asrEligible)
+    }
+
+    @Test
+    fun pendingRecognitionExpiresThirtyDaysFromLastProgressEvenIfReadAgain() = exercise {
+        server.seconds = 20
+        interruptAfterFirstChunk("groq", "api.groq.com")
+        val progress = checkNotNull(open(VIDEO).snapshotModel?.asrRecovery)
+        val expires = progress.updatedAt + TimeUnit.DAYS.toMillis(30)
+        assertEquals(progress, storage.asrRecoveries(expires - 1)[CLIP])
+        assertTrue(storage.asrRecoveries(expires).isEmpty())
+        assertTrue(storage.metadata().none { it.family.startsWith("asr-") })
+        assertEquals(null, open(VIDEO).snapshotModel?.asrRecovery)
+        assertEquals(1, server.uploads.size)
     }
 
     @Test
@@ -433,10 +467,15 @@ class AsrTaskTest {
     }
 
     @Test
-    fun changingProviderDoesNotReuseTheInterruptedTranscript() = exercise {
+    fun changingProviderRequiresDiscardBeforeUploadingAgain() = exercise {
         server.seconds = 20
         interruptAfterFirstChunk("groq", "api.groq.com")
         server.uploads.clear()
+        val (failure, _) = runTask("tencent")
+        assertEquals("failed", failure.type)
+        assertTrue(failure.payload.getString("error").contains("配置已变化"))
+        assertTrue(server.uploads.isEmpty())
+        dispatch("discardAsrRecovery", JSONArray().put(CLIP).put(checkNotNull(state.value?.snapshotModel?.asrRecovery).updatedAt))
         val (event, _) = runTask("tencent")
         assertEquals("asr-ready", event.type)
         assertEquals(22.4, server.uploads.sum(), 0.001)
@@ -444,11 +483,16 @@ class AsrTaskTest {
     }
 
     @Test
-    fun changedAudioOnTheSameClipIsTranscribedAgain() = exercise {
+    fun changedAudioOnTheSameClipRequiresDiscardBeforeUploadingAgain() = exercise {
         server.seconds = 20
         interruptAfterFirstChunk("groq", "api.groq.com")
         server.sampleRate = 44_100
         server.uploads.clear()
+        val (failure, _) = runTask("groq")
+        assertEquals("failed", failure.type)
+        assertTrue(failure.payload.getString("error").contains("音轨"))
+        assertTrue(server.uploads.isEmpty())
+        dispatch("discardAsrRecovery", JSONArray().put(CLIP).put(checkNotNull(state.value?.snapshotModel?.asrRecovery).updatedAt))
         val (event, previews) = runTask("groq")
         assertEquals("asr-ready", event.type)
         assertEquals(server.uploads.size, previews.last().getJSONArray("completedChunkIndices").length())
@@ -630,6 +674,7 @@ class AsrTaskTest {
         server.denyUpload = true
         val (result, _) = runTask("groq")
         assertEquals("failed", result.type)
+        assertEquals(0, state.value?.snapshotModel?.asrRecovery?.completed)
         assertTrue(JSONObject(result.json).getString("error").contains("更换 API Key"))
         assertFalse(result.json.contains("private-response"))
         assertFalse(result.json.contains("test-only"))

@@ -57,7 +57,9 @@ internal fun MobileStorage.installArtifacts(host: JsFunctions) = with(host) {
     }
     function("clearChunks") { args ->
         mutation {
-            remove("cache", metadata().filter { it.family == CHUNK && it.clipKey == args[0] }.map { it.key })
+            remove("cache", metadata().filter {
+                (it.family == CHUNK || it.family == "asr-pending") && it.clipKey == args[0]
+            }.map { it.key })
             emptyList()
         }
     }

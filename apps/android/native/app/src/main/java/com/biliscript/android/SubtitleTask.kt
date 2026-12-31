@@ -58,7 +58,7 @@ internal class SubtitleTask(
     }
 
     private val worker = scope.async(start = CoroutineStart.LAZY) {
-        val payload = if (kind == "asr") request.copy(previewKey = previewKey) else request
+        val payload = if (kind == "asr") request.copy(previewKey = previewKey, recoveryKey = "asr-pending:$clipKey") else request
         val input = buildJsonArray {
             add(workerJson.encodeToJsonElement(payload))
             add(clip)

@@ -7,6 +7,7 @@ import com.biliscript.android.sharedReadingTarget
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.AsrPreviewSnapshot
+import com.biliscript.android.model.AsrRecovery
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.mobile.chat.ChatQuoteAttachment
@@ -80,6 +81,8 @@ internal data class PendingTranscription(
     val requestId: String? = null
 )
 
+internal data class ResumeTranscription(val clipKey: String, val progress: AsrRecovery, val action: AfterTranscription?)
+
 private data class PendingRetranslation(
     val clipKey: String,
     val trackId: String?,
@@ -118,6 +121,7 @@ internal data class ReaderWorkspaceUiState(
     val overviewError: String? = null,
     val overviewCostGuardMessage: String? = null,
     val pendingTranscription: PendingTranscription? = null,
+    val resumeTranscription: ResumeTranscription? = null,
     val aiProviderConfigured: Boolean = true,
     val aiModelChoices: List<ChatModelChoice> = emptyList(),
     val openAtOverview: Boolean = false,
@@ -206,6 +210,7 @@ internal class ReaderWorkspaceController(
     private var latestOverviewForceRefresh: Boolean = false
     private var latestOverviewDeep: Boolean = false
     private var pendingTranscription by drafts::pendingTranscription
+    private var resumeTranscription: ResumeTranscription? = null
 
     private var aiProviderConfigured: Boolean? = null
     private var aiModelChoices: List<ChatModelChoice> = emptyList()
@@ -567,7 +572,35 @@ internal class ReaderWorkspaceController(
 
     private fun requestTranscription(action: AfterTranscription) = requestSubtitleTask(SubtitleTaskKind.ASR, action)
 
-    private fun requestSubtitleTask(kind: SubtitleTaskKind, action: AfterTranscription?) {
+    fun confirmResume(prompt: ResumeTranscription) {
+        if (resumeTranscription !== prompt) return
+        resumeTranscription = null
+        publishState()
+        val current = currentMatchedSnapshot() ?: return
+        if (current.clipKey == prompt.clipKey && current.asrRecovery == prompt.progress) {
+            requestSubtitleTask(SubtitleTaskKind.ASR, prompt.action, prompt.progress.updatedAt)
+        }
+    }
+
+    fun dismissResume(prompt: ResumeTranscription) {
+        if (resumeTranscription !== prompt) return
+        resumeTranscription = null
+        if (pendingTranscription?.action === prompt.action) pendingTranscription = null
+        publishState()
+    }
+
+    fun discardRecovery(clipKey: String, progress: AsrRecovery) {
+        scope.launch {
+            val result = store.discardAsrRecovery(clipKey, progress.updatedAt)
+            if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
+            subtitleError = result.exceptionOrNull()?.let {
+                SubtitleTaskError(SubtitleTaskKind.ASR, "未能删除转写进度，请重新打开视频后重试。")
+            }
+            publishState()
+        }
+    }
+
+    private fun requestSubtitleTask(kind: SubtitleTaskKind, action: AfterTranscription?, resumeAt: Long? = null) {
         val current = currentMatchedSnapshot() ?: return
         val availability = subtitleAvailability(current)
         if (!availability.asrEligible || availability.hasCues) return
@@ -575,6 +608,11 @@ internal class ReaderWorkspaceController(
         if (pending != null && (pending.requestId != null || pending.action != action)) return
         val running = taskLedger.activeTasks.firstOrNull { it.subtitleKind != null }
         if (running != null && (action == null || running.subtitleKind != kind)) return
+        if (running == null && current.asrRecovery != null && resumeAt == null) {
+            resumeTranscription = ResumeTranscription(current.clipKey, current.asrRecovery, action)
+            publishState()
+            return
+        }
         val taskKind = kind.toTaskKind()
         val requestId = running?.requestId ?: taskKind.newRequestId()
         if (action != null) {
@@ -594,7 +632,8 @@ internal class ReaderWorkspaceController(
                 clipKey = current.clipKey,
                 requestId = requestId,
                 providerId = settings.activeAsrProviderId.takeIf { it.isNotBlank() },
-                language = settings.asrLanguage.takeIf { it.isNotBlank() }
+                language = settings.asrLanguage.takeIf { it.isNotBlank() },
+                resumeAt = resumeAt
             ).onFailure { error ->
                 if (error is CancellationException) throw error
                 if (currentMatchedSnapshot()?.clipKey == current.clipKey &&
@@ -1568,6 +1607,7 @@ internal class ReaderWorkspaceController(
     }
 
     private fun resetClipScopedState() {
+        resumeTranscription = null
         partJump = null
         clipEventsJob?.cancel()
         subtitleLoadJob?.cancel()
@@ -1682,6 +1722,7 @@ internal class ReaderWorkspaceController(
             overviewError = overviewError,
             overviewCostGuardMessage = overviewCostGuardMessage,
             pendingTranscription = pending,
+            resumeTranscription = resumeTranscription?.takeIf { it.clipKey == matched?.clipKey && it.progress == matched.asrRecovery },
             aiProviderConfigured = aiProviderConfigured ?: true,
             aiModelChoices = aiModelChoices,
             openAtOverview = openAtOverview,

@@ -57,6 +57,7 @@ import com.biliscript.android.export.SubtitleExportPayload
 import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.AsrPreviewSnapshot
+import com.biliscript.android.model.AsrRecovery
 import com.biliscript.android.model.Choice
 import com.biliscript.mobile.reader.AsrProgressBar
 import com.biliscript.mobile.reader.HighlightItem
@@ -80,6 +81,7 @@ import com.biliscript.mobile.reader.SubtitleOptionsMenu
 import com.biliscript.mobile.reader.SubtitlePicker
 import com.biliscript.mobile.reader.rememberSubtitleSelection
 import com.biliscript.mobile.theme.BiliDangerButton
+import com.biliscript.mobile.theme.BiliConfirmDialog
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliSecondaryButton
@@ -127,6 +129,8 @@ internal fun SubtitlePanel(
     onRetrySubtitles: () -> Unit = {},
     subtitleFraction: Double? = null,
     asrPreview: AsrPreviewSnapshot? = null,
+    asrRecovery: AsrRecovery? = null,
+    onDiscardRecovery: (String, AsrRecovery) -> Unit = { _, _ -> },
     subtitleError: SubtitleTaskError? = null,
     activeTranslationTask: ActiveTaskItem? = null,
     translationError: String? = null,
@@ -327,7 +331,7 @@ internal fun SubtitlePanel(
                         color = colors.danger,
                         modifier = Modifier.weight(1f)
                     )
-                    if (access.offerRecognition && asrSetup == null) {
+                    if (access.offerRecognition && asrSetup == null && asrRecovery == null) {
                         BiliSecondaryButton(
                             text = "重试转写",
                             onClick = { onStartSubtitleTask(failedKind) },
@@ -432,7 +436,46 @@ internal fun SubtitlePanel(
             }
         },
         empty = {
-            if (access.offerRecognition && asrSetup != null) {
+            if (access.offerRecognition && asrRecovery != null) {
+                var deleting by remember(clip.clipKey, asrRecovery) { mutableStateOf(false) }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
+                ) {
+                    Text(
+                        text = if (asrRecovery.completed > 0) "转写未完成 · 已保存 ${asrRecovery.completed} 个片段"
+                            else "转写中断 · 上次请求结果未知",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textPrimary,
+                        modifier = Modifier.testTag("subtitle_asr_recovery")
+                    )
+                    if (asrSetup != null) AsrSetupPrompt(asrSetup, onOpenAsrSettings)
+                    Row(horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)) {
+                        if (asrSetup == null) BiliSecondaryButton(
+                            text = "继续转写",
+                            onClick = { onStartSubtitleTask(SubtitleTaskKind.ASR) },
+                            modifier = Modifier.testTag("subtitle_asr_resume")
+                        )
+                        BiliDangerButton(
+                            text = "删除进度",
+                            onClick = { deleting = true },
+                            modifier = Modifier.testTag("subtitle_asr_discard")
+                        )
+                    }
+                }
+                if (deleting) BiliConfirmDialog(
+                    title = "删除当前分 P 的转写进度？",
+                    message = "已保存的转写片段将被清除，下次需要重新转写。",
+                    confirmLabel = "删除进度",
+                    destructive = true,
+                    onConfirm = {
+                        deleting = false
+                        onDiscardRecovery(clip.clipKey, asrRecovery)
+                    },
+                    onDismiss = { deleting = false },
+                    confirmModifier = Modifier.testTag("confirm_asr_discard")
+                )
+            } else if (access.offerRecognition && asrSetup != null) {
                 AsrSetupPrompt(asrSetup, onOpenAsrSettings)
             } else {
                 SubtitleAccessEmpty(
