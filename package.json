@@ -61,6 +61,7 @@
     "eval:sweep": "node_modules/.bin/esbuild eval/sweep.ts --bundle --platform=node --format=esm --outfile=eval/sweep.mjs && node eval/sweep.mjs",
     "smoke:mermaid": "node scripts/mermaid-smoke/serve.mjs",
     "harness:browser": "node scripts/browser-harness/smoke.mjs",
+    "harness:performance": "node scripts/browser-harness/extension-performance.mjs",
     "harness:scenario": "node scripts/browser-harness/run-scenario.mjs",
     "smoke:firefox": "node scripts/firefox-smoke/smoke-firefox.mjs",
     "skills": "pnpm dlx skills"
