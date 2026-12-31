@@ -1,3 +1,4 @@
+import type { BiliDirectoryPart, BiliDirectorySource } from "../bilibili/part-directory.js";
 import {
   computeCurrentClipSignature,
   extractBvid,
@@ -14,6 +15,7 @@ export type BatchItemStage =
   | "loading-context"
   | "transcribing"
   | "summarizing"
+  | "saving"
   | "advancing";
 
 export type BatchItemOutcome = "success" | "skipped" | "failed";
@@ -28,6 +30,7 @@ export type BatchStopReason =
   | "no-next-video"
   | "advance-timeout"
   | "retry-complete"
+  | "queue-complete"
   | "loop-detected"
   | "user-stopped";
 
@@ -79,6 +82,13 @@ export interface BatchSummaryItem {
 }
 
 export interface BatchSummarySnapshot {
+  readonly background?: {
+    readonly id: string;
+    readonly total: number;
+    readonly waiting: readonly string[];
+    readonly confirmation?: string;
+    readonly notice?: string;
+  };
   readonly status: BatchSummaryStatus;
   readonly config: BatchSummaryConfig;
   readonly currentItem: BatchCurrentItem | null;
@@ -89,6 +99,16 @@ export interface BatchSummarySnapshot {
   readonly failedCount: number;
   readonly stopReason: BatchStopReason | null;
   readonly retryRemaining?: number;
+}
+
+export interface BackgroundBatchPart extends BiliDirectoryPart {
+  readonly existingSummaryId?: string;
+}
+
+export interface BatchDirectoryHost {
+  getBatchVideo(): { bvid: string; cid: string; pageIndex: number; mid?: string; url: string } | null;
+  loadDirectory(source: BiliDirectorySource, signal: AbortSignal): Promise<BackgroundBatchPart[]>;
+  onStartBackground(config: BatchSummaryConfig, parts: BackgroundBatchPart[]): Promise<void>;
 }
 
 export interface BatchRetryPlan {
@@ -103,6 +123,7 @@ export const BATCH_STOP_REASON_LABELS: Readonly<Record<BatchStopReason, string>>
   "no-next-video": "已到列表末尾（无下一集）",
   "advance-timeout": "切集超时未跳转",
   "retry-complete": "失败项重试结束",
+  "queue-complete": "后台总结已完成",
   "loop-detected": "检测到列表循环，已自动停止",
   "user-stopped": "已手动停止"
 });
@@ -111,6 +132,7 @@ export const BATCH_STAGE_LABELS: Readonly<Record<BatchItemStage, string>> = Obje
   "loading-context": "准备字幕",
   transcribing: "语音转写中",
   summarizing: "总结中",
+  saving: "保存中",
   advancing: "切换下一集"
 });
 
