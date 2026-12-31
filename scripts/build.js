@@ -61,6 +61,7 @@ const copyFiles = [
   "entry/credential-transfer.html",
   "entry/feedback.html",
   "side-panel.html",
+  "workbench.html",
   "table-viewer.html",
   ...(targetPlatform === "firefox" ? [] : ["entry/widget-sandbox.html"]),
   "entry/theme-init.js",
@@ -580,6 +581,7 @@ function offscreenOptions() {
     entryPoints: [
       path.join(extensionRoot, "entry/offscreen.ts"),
       path.join(extensionRoot, "entry/ocr-worker.ts"),
+      path.join(extensionRoot, "entry/workbench.ts"),
     ],
     outbase: extensionRoot,
     outdir: distDir,

@@ -37,6 +37,7 @@ const LAYERS = [
   "subtitle",
   "tts",
   "ui",
+  "workbench",
   "youtube",
   "entry"
 ];

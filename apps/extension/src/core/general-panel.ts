@@ -8,6 +8,8 @@ import {
   GENERAL_PANEL_PORT,
   GENERAL_PANEL_PATH,
   GENERAL_TAB_PATH,
+  OPEN_WORKBENCH,
+  WORKBENCH_PATH,
   OPEN_GENERAL_CHAT,
   TAKE_GENERAL_INTENT,
   type GeneralPanelIntent
@@ -19,6 +21,9 @@ const QUOTE = "quote-general-chat";
 
 export function installGeneralMenus(visible: boolean): void {
   chrome.contextMenus?.create({
+    id: OPEN_WORKBENCH, title: "打开工作台", contexts: ["action"], visible
+  });
+  chrome.contextMenus?.create({
     id: OPEN_GENERAL_CHAT, title: "打开通用对话", contexts: ["action"], visible
   });
   chrome.contextMenus?.create({
@@ -28,7 +33,7 @@ export function installGeneralMenus(visible: boolean): void {
 }
 
 export function updateGeneralMenus(visible: boolean): void {
-  for (const id of [OPEN_GENERAL_CHAT, QUOTE]) {
+  for (const id of [OPEN_WORKBENCH, OPEN_GENERAL_CHAT, QUOTE]) {
     void chrome.contextMenus?.update(id, { visible }).catch(() => {});
   }
 }
@@ -36,11 +41,19 @@ export function updateGeneralMenus(visible: boolean): void {
 export function createGeneralPanel(controller: SidePanelController) {
   const collections = createCollectionHandoff();
   const pending = new Map<number, GeneralPanelIntent & { local?: boolean }>();
-  const views = new Map<chrome.runtime.Port, { windowId: number; tabId: number }>();
+  const views = new Map<chrome.runtime.Port, { windowId: number; tabId: number; workbench: boolean }>();
+
+  async function openWorkbench() {
+    const url = chrome.runtime.getURL(WORKBENCH_PATH);
+    const tab = (await chrome.tabs.query({ currentWindow: true })).find(item => item.url === url);
+    if (tab?.id) await chrome.tabs.update(tab.id, { active: true });
+    else await chrome.tabs.create({ url });
+  }
 
   function attach(port: chrome.runtime.Port): boolean {
     if (port.name !== GENERAL_PANEL_PORT) return false;
-    if (port.sender?.id !== chrome.runtime.id || port.sender?.url?.split("?")[0] !== chrome.runtime.getURL(SIDE_PANEL_PAGE_PATH)) {
+    const workbench = port.sender?.url === chrome.runtime.getURL(WORKBENCH_PATH);
+    if (port.sender?.id !== chrome.runtime.id || (!workbench && port.sender?.url?.split("?")[0] !== chrome.runtime.getURL(SIDE_PANEL_PAGE_PATH))) {
       port.disconnect();
       return true;
     }
@@ -48,12 +61,12 @@ export function createGeneralPanel(controller: SidePanelController) {
       if (!info || typeof info !== "object") return;
       const windowId: unknown = Reflect.get(info, "windowId");
       const tabId: unknown = Reflect.get(info, "tabId");
-      if (typeof windowId === "number" && typeof tabId === "number") views.set(port, { windowId, tabId });
+      if (typeof windowId === "number" && typeof tabId === "number") views.set(port, { windowId, tabId, workbench });
     });
     port.onDisconnect.addListener(() => {
       const view = views.get(port);
       views.delete(port);
-      if (view) void checkClosed(view.windowId, view.tabId).catch(() => {});
+      if (view) void checkClosed(view.windowId, view.workbench ? undefined : view.tabId).catch(() => {});
     });
     return true;
   }
@@ -96,7 +109,9 @@ export function createGeneralPanel(controller: SidePanelController) {
 
   function onMenu(info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab): void {
     if (!tab || tab.incognito) return;
-    if (info.menuItemId === OPEN_GENERAL_CHAT) {
+    if (info.menuItemId === OPEN_WORKBENCH) {
+      void openWorkbench();
+    } else if (info.menuItemId === OPEN_GENERAL_CHAT) {
       void open(tab);
     } else if (info.menuItemId === QUOTE && info.selectionText?.trim() && !info.editable && pageFromTab(tab)) {
       void open(tab, { selectionText: info.selectionText });
@@ -145,12 +160,17 @@ export function createGeneralPanel(controller: SidePanelController) {
       void collections.take(sender).then(reply, () => reply(null));
       return true;
     }
-    if (type !== OPEN_GENERAL_CHAT && type !== TAKE_GENERAL_INTENT) return;
+    if (type !== OPEN_GENERAL_CHAT && type !== TAKE_GENERAL_INTENT && type !== OPEN_WORKBENCH) return;
     if (!sender.id || sender.id !== chrome.runtime.id) return false;
     const windowId: unknown = Reflect.get(message, "windowId");
     const tabId: unknown = Reflect.get(message, "tabId");
     const panelUrl = chrome.runtime.getURL(SIDE_PANEL_PAGE_PATH);
     const isPanel = sender.url?.split("?")[0] === panelUrl;
+    if (type === OPEN_WORKBENCH) {
+      if ((!sender.tab && !isPanel) || sender.tab?.incognito || !controller.isGeneralChatEnabled()) return false;
+      void openWorkbench().then(() => reply({ ok: true }), () => reply({ ok: false }));
+      return true;
+    }
     if (type === OPEN_GENERAL_CHAT) {
       const tab = sender.tab ?? (isPanel && typeof tabId === "number" && typeof windowId === "number"
         ? { id: tabId, windowId } : undefined);
@@ -181,7 +201,7 @@ export function createGeneralPanel(controller: SidePanelController) {
   function closeOpenSync(windowId?: number): boolean {
     const matchedPorts: chrome.runtime.Port[] = [];
     for (const [port, view] of views.entries()) {
-      if (windowId === undefined || view.windowId === windowId) {
+      if (!view.workbench && (windowId === undefined || view.windowId === windowId)) {
         matchedPorts.push(port);
       }
     }

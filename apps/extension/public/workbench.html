@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN" data-biliscript-onboarding="1">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script src="./entry/theme-init.js"></script>
+    <title>BiliScript｜工作台</title>
+    <link rel="icon" type="image/png" href="./icons/icon32.png" />
+    <link rel="stylesheet" href="./entry/styles/tokens-primitive.css" />
+    <link rel="stylesheet" href="./entry/styles/reader-gate.css" />
+    <link rel="stylesheet" href="./entry/styles/custom-select.css" />
+    <link rel="stylesheet" href="./entry/styles/workbench.css" />
+  </head>
+  <body class="workbench onboarding-page">
+    <aside id="sidebar">
+      <div class="brand"><img src="./icons/icon32.png" alt="" width="28" height="28" />BiliScript</div>
+      <nav aria-label="工作台">
+        <button id="chat" data-icon="messageSquare" aria-current="page">对话</button>
+        <button id="library" data-icon="bookMarked">资料库</button>
+        <button id="tasks" data-icon="batchSummary">任务<span id="task-count"></span></button>
+      </nav>
+      <button id="start" data-icon="newChat" disabled>新起一段</button>
+      <div class="shortcuts">
+        <section>
+          <header><h2>专题</h2><button id="new-topic" data-icon="plus" aria-label="新建专题" title="新建专题"></button></header>
+          <div id="topics"></div>
+        </section>
+        <section hidden id="recent-section">
+          <header><h2>最近更新</h2></header>
+          <div id="recent"></div>
+        </section>
+      </div>
+    </aside>
+    <main>
+      <section id="conversation" aria-label="对话"></section>
+      <section id="materials" hidden>
+        <header>
+          <h1>资料库</h1>
+          <button id="refresh" data-icon="reset" title="刷新资料" aria-label="刷新资料"></button>
+        </header>
+        <label class="search" data-icon="search">
+          <input id="query" type="search" aria-label="搜索本机资料" placeholder="搜索标题、字幕、笔记和对话" />
+        </label>
+        <div class="filters">
+          <select id="scope" aria-label="资料范围"></select>
+          <select id="kind" aria-label="资料类型">
+            <option value="">所有类型</option>
+            <option value="video">视频</option>
+            <option value="note">笔记</option>
+            <option value="highlight">高亮</option>
+            <option value="chat">对话</option>
+          </select>
+          <button id="create" data-icon="plus">新建专题</button>
+          <button id="remove-topic" hidden>删除专题</button>
+        </div>
+        <div id="results" aria-label="本机资料" tabindex="0">
+          <p id="summary" role="status"></p>
+          <ul id="entries"></ul>
+          <button id="more" hidden>显示更多</button>
+        </div>
+        <footer id="selection" hidden>
+          <button id="clear"></button>
+          <button id="group">加入专题</button>
+          <button id="ungroup" hidden>移出专题</button>
+          <button id="ask" class="primary">引用到对话</button>
+        </footer>
+      </section>
+      <section id="jobs" aria-label="任务" hidden>
+        <header><h1>任务</h1></header>
+        <div id="task-list"></div>
+      </section>
+      <p id="notice" role="status" hidden></p>
+    </main>
+    <dialog id="detail" aria-labelledby="detail-title">
+      <header><h2 id="detail-title"></h2><button data-close data-icon="close" aria-label="关闭"></button></header>
+      <p id="text"></p>
+      <footer>
+        <a id="source" target="_blank" rel="noreferrer noopener">打开原视频</a>
+        <button id="cite" class="primary">引用到对话</button>
+      </footer>
+    </dialog>
+    <dialog id="topic-dialog" aria-labelledby="topic-title">
+      <form id="topic-form">
+        <header><h2 id="topic-title"></h2><button type="button" data-close data-icon="close" aria-label="关闭"></button></header>
+        <div id="destination-field"><select id="destination" aria-label="选择专题"></select></div>
+        <input id="topic-name" required maxlength="60" placeholder="专题名称" aria-label="专题名称" />
+        <p id="topic-description"></p>
+        <footer>
+          <button type="button" data-close>取消</button>
+          <button id="submit-topic" class="primary" type="submit">确定</button>
+        </footer>
+      </form>
+    </dialog>
+    <script type="module" src="./entry/workbench.js"></script>
+  </body>
+</html>

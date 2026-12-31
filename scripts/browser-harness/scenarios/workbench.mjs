@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { CDP, artifactDir, attachPage, createWorkerSession, log, screenshot, waitFor, withBrowser, writeEvidence } from "../harness.mjs";
+
+const dir = artifactDir("scenarios/workbench");
+const checks = [];
+const errors = [];
+
+async function click(cdp, selector, inChat = false) {
+  const p = await waitFor(selector, () => cdp.evaluate(`(() => {
+    const frame = ${inChat} && document.querySelector("#conversation iframe");
+    const doc = frame ? frame.contentDocument : document;
+    if (frame && doc?.body?.dataset.biliscriptReaderMode !== "1") return;
+    const node = doc.querySelector(${JSON.stringify(selector)});
+    if (!node || node.disabled) return;
+    node.scrollIntoView({block:"nearest"});
+    const r = node.getBoundingClientRect(), x = r.x+r.width/2, y = r.y+r.height/2;
+    if (!r.width || !r.height || !node.contains(doc.elementFromPoint(x,y))) return;
+    if (!frame) return {x,y};
+    const offset = frame.getBoundingClientRect(), point = { x:x+offset.x, y:y+offset.y };
+    return document.elementFromPoint(point.x,point.y) === frame ? point : null;
+  })()`));
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...p });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...p, button: "left", buttons: 1, clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...p, button: "left", clickCount: 1 });
+}
+
+async function interceptChat(ctx) {
+  const target = await waitFor("离屏请求执行页", async () => {
+    const all = await (await fetch(`http://127.0.0.1:${ctx.browser.port}/json/list`)).json();
+    return all.find(t => t.url.endsWith("/entry/offscreen.html"));
+  });
+  const offscreen = await CDP.connect(target.webSocketDebuggerUrl);
+  ctx.cdps.push(offscreen);
+  const requests = [];
+  await offscreen.send("Fetch.enable", { patterns: [{urlPattern:"https://api.openai.com/*"}] });
+  offscreen.on("Fetch.requestPaused", ({requestId, request}) => {
+    requests.push(request.postData || "");
+    const body = { choices: [{ index: 0, delta: { content: "已对照两份课程资料" }, finish_reason: "stop" }] };
+    void offscreen.send("Fetch.fulfillRequest", {
+      requestId, responseCode: 200, responseHeaders: [{ name:"Content-Type", value:"text/event-stream" }],
+      body: Buffer.from("data: " + JSON.stringify(body) + "\n\ndata: [DONE]\n\n").toString("base64")
+    });
+  });
+  return requests;
+}
+
+async function run(ctx) {
+  const { cdp } = await attachPage(ctx.browser);
+  ctx.cdps = [cdp];
+  const worker = createWorkerSession({ pageCdp: cdp, browser: ctx.browser });
+  await worker.ensureAlive();
+  ctx.cdps.push(worker.handle.cdp);
+  const url = await worker.evaluate('chrome.runtime.getURL("workbench.html")');
+  await worker.evaluate(`chrome.storage.sync.set({webSearchEnabled:false,aiProviders:[{
+    id:"workbench-test",presetId:"custom",name:"本地测试",baseUrl:"https://api.openai.com/v1",
+    enabled:true,requiresKey:false,protocol:"openai",models:["library-test"]
+  }],defaultAiModel:"workbench-test::library-test"})`);
+  cdp.on("Runtime.exceptionThrown", ({ exceptionDetails: e }) => errors.push(e.exception?.description || e.text));
+  const expect = async (name, expression) => {
+    await waitFor(name, () => cdp.evaluate(expression));
+    log("PASS " + name);
+    checks.push(name);
+  };
+  try {
+    await cdp.send("Page.navigate", { url });
+    await expect("工作台通用对话连接", 'document.querySelector("#start:enabled")');
+    await expect("重复打开复用当前窗口的工作台", `(async () => {
+      const result = await chrome.runtime.sendMessage({ type: "open-workbench" });
+      const tabs = await chrome.tabs.query({ currentWindow: true });
+      return result?.ok && tabs.filter(tab => tab.url === location.href).length === 1;
+    })()`);
+    const saved = await cdp.evaluate(`Promise.all([
+      chrome.runtime.sendMessage({type:"subtitle-cache", op:"put-note-draft",noteDraft:{
+        draftKey:"BV1draft0001:702",site:"bilibili",bvid:"BV1draft0001",cid:"702",contextKey:"lesson",
+        markdown:"# 课程摘录\\n页表记录虚拟地址映射",updatedAt:Date.now()}}),
+      chrome.runtime.sendMessage({type:"subtitle-cache",op:"put-note-highlights",noteHighlights:{
+        videoKey:"BV1draft0001",site:"bilibili",bvid:"BV1draft0001",updatedAt:Date.now(),
+        items:[{id:"h",text:"地址空间",from:30,source:"subtitle",createdAt:Date.now()}]}})
+    ]).then(results=>results.every(r=>r?.ok))`);
+    assert.equal(saved, true);
+    await click(cdp, "#library");
+    await expect("笔记和高亮聚合", 'document.querySelectorAll("#entries li").length===2');
+    await click(cdp, "#kind + .custom-select-trigger");
+    await click(cdp, ".custom-select-option[data-value=note]");
+    await expect("按类型筛选笔记", 'document.querySelectorAll("#entries li").length===1 && document.querySelector("#entries .item span").textContent.startsWith("笔记")');
+    await click(cdp, "#kind + .custom-select-trigger");
+    await click(cdp, '.custom-select-wrapper:has(#kind) .custom-select-option[data-value=""]');
+    await expect("切回所有类型", 'document.querySelectorAll("#entries li").length===2');
+    await click(cdp, "#query");
+    await cdp.send("Input.insertText", { text: "页表" });
+    await expect("全文查找", 'document.querySelectorAll("#entries li").length===1');
+    await click(cdp, "#entries .item");
+    await expect("查看笔记正文", 'document.querySelector("#text").textContent.includes("虚拟地址映射")');
+    await click(cdp, "#detail [data-close]");
+    await click(cdp, "#entries [aria-pressed=false]");
+    await expect("收藏成功", 'document.querySelector("#entries [aria-pressed=true]")');
+    await cdp.send("Page.reload");
+    await expect("重载后恢复会话", 'document.readyState==="complete" && document.querySelector("#start:enabled")');
+    await click(cdp, "#library");
+    await expect("重载保留收藏", 'document.querySelector("#entries [aria-pressed=true]")');
+    const requests = await interceptChat(ctx);
+    await click(cdp, "#entries li:first-child input");
+    await click(cdp, "#entries li:last-child input");
+    await click(cdp, "#group");
+    await click(cdp, "#topic-name");
+    await cdp.send("Input.insertText", { text: "操作系统" });
+    await click(cdp, "#topic-dialog [type=submit]");
+    await expect("专题包含两份资料", 'document.querySelector("#scope").selectedOptions[0]?.textContent==="操作系统" && document.querySelectorAll("#entries li").length===2');
+    await screenshot(cdp, path.join(dir, "topic.png"));
+    await expect("归入专题保留选择", 'document.querySelectorAll("#entries input:checked").length===2');
+    await click(cdp, "#ask");
+    const attached = 'document.querySelector("iframe")?.contentDocument?.querySelector(".chat-file-chip")?.textContent.includes("2 份资料")';
+    await expect("多选引用进入对话附件", attached);
+    await screenshot(cdp, path.join(dir, "chat.png"));
+    await click(cdp, "#tasks");
+    await expect("任务列表加载", 'document.querySelector("#task-list")?.innerText.trim()');
+    await screenshot(cdp, path.join(dir, "tasks.png"));
+    await click(cdp, "#chat");
+    await expect("切换任务保留对话附件", attached);
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 680, deviceScaleFactor: 1, mobile: false });
+    await click(cdp, "#library");
+    await expect("窄屏资料无横向溢出", '["body","#sidebar","#materials","#results"].every(s=>{const n=document.querySelector(s);return n.scrollWidth<=n.clientWidth+1})');
+    await screenshot(cdp, path.join(dir, "compact.png"));
+    await click(cdp, "#remove-topic");
+    await click(cdp, "#topic-dialog [type=submit]");
+    await expect("删除专题保留原资料和收藏", 'document.querySelector("#scope").options.length===2 && document.querySelectorAll("#entries li").length===2 && document.querySelector("#entries [aria-pressed=true]")');
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
+    await click(cdp, "#chat");
+    await click(cdp, "#biliscript-reading-chat-input", true);
+    await cdp.send("Input.insertText", { text: "这两份资料有什么联系？" });
+    assert.equal(requests.length, 0, "浏览、整理和预填引用不请求模型");
+    await click(cdp, ".chat-send-btn", true);
+    await expect("发送后收到模拟回复", 'document.querySelector("iframe").contentDocument.body.innerText.includes("已对照两份课程资料")');
+    assert.equal(requests.length, 1);
+    assert.ok(requests[0].includes("地址空间") && requests[0].includes("页表记录虚拟地址映射") && requests[0].includes("这两份资料有什么联系？"));
+    checks.push("仅在发送后提交选定的两份正文和问题");
+    await screenshot(cdp, path.join(dir, "answer.png"));
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    await screenshot(cdp, path.join(dir, "failure.png")).catch(() => {});
+    throw error;
+  }
+}
+
+try {
+  await withBrowser({ muted: true }, run);
+} finally {
+  await writeEvidence(dir, { checks, errors });
+}

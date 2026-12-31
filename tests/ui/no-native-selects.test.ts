@@ -68,6 +68,7 @@ describe("全扩展不出现原生下拉框", () => {
 
     expect(found).toEqual([
       "apps/extension/public/onboarding.html",
+      "apps/extension/public/workbench.html",
       "apps/extension/src/reader/chat/collection-review.ts",
       "apps/extension/src/reader/subtitle/tab-ui.ts",
       "apps/extension/src/tts/editor.ts",

@@ -424,6 +424,23 @@ async function checkTableViewer(client) {
   return { name: "table-viewer-segmented-control", ok: mode === "scroll" && height === 32, detail: { mode, height } };
 }
 
+async function checkWorkbench(client) {
+  const url = await client.executeSync('return browser.runtime.getURL("workbench.html");');
+  await client.send("WebDriver:Navigate", { url });
+  await waitFor("Firefox 工作台连接通用对话", () => client.executeSync('return !!document.querySelector("#start:enabled");'));
+  await findAndClick(client, "#library", "workbench-library");
+  const library = await waitFor("Firefox 工作台载入资料范围", () => client.executeSync(`
+    return document.querySelector("#materials").offsetWidth > 0 &&
+      document.querySelector("#scope").options.length >= 2 &&
+      document.querySelector("#scope + button").textContent.includes("全部资料");
+  `));
+  await findAndClick(client, "#tasks", "workbench-tasks");
+  const tasks = await waitFor("Firefox 工作台任务列表", () => client.executeSync(`
+    return document.querySelector("#jobs").offsetWidth > 0 && !!document.querySelector("#task-list").innerText.trim();
+  `));
+  return { name: "workbench-chat-library-tasks", ok: library && tasks, detail: { library, tasks } };
+}
+
 async function checkFeedbackPage(client, expectedVersion) {
   const url = await client.executeSync('return browser.runtime.getURL("entry/feedback.html");');
   await client.send("WebDriver:Navigate", { url });
@@ -785,6 +802,7 @@ async function runExtensionChecksInContent(client, expectedVersion) {
   });
 
   coreSuite.results.push(await checkTableViewer(client));
+  coreSuite.results.push(await checkWorkbench(client));
   coreSuite.results.push(await checkFeedbackPage(client, expectedVersion));
   return coreSuite;
 }

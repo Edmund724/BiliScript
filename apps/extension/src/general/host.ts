@@ -11,12 +11,17 @@ import {
 import type { GeneralChatView } from "./panel-link.js";
 import type { GeneralPage } from "./pages.js";
 
-export async function startGeneralPanel(root: HTMLElement): Promise<void> {
+interface WorkbenchHost {
+  tabId: number;
+  setView(view: GeneralChatView | undefined): void;
+}
+
+export async function startGeneralPanel(root: HTMLElement, workbench?: WorkbenchHost): Promise<void> {
   const win = await chrome.windows.getCurrent();
   const windowId = win.id ?? 0;
   const params = new URLSearchParams(location.search);
-  const collection = params.has("collection");
-  let boundTabId = Number(params.get("tabId"));
+  const collection = !workbench && params.has("collection");
+  let boundTabId = workbench?.tabId ?? Number(params.get("tabId"));
   if (!windowId || win.incognito) {
     root.textContent = "通用对话仅支持普通窗口，请切换到普通窗口后重试。";
     return;
@@ -49,7 +54,7 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     if (!connection) {
       connection = chrome.runtime.connect({ name: GENERAL_PANEL_PORT });
       connection.onMessage.addListener((message: unknown) => {
-        if (message && typeof message === "object" && Reflect.get(message, "type") === GENERAL_PANEL_CLOSE) {
+        if (!workbench && message && typeof message === "object" && Reflect.get(message, "type") === GENERAL_PANEL_CLOSE) {
           window.close();
         }
       });
@@ -85,22 +90,24 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     if (selection) selections.set(id, [...(selections.get(id) ?? []), selection]);
     if (seq !== request) return;
     if (current === id) {
-      if (JSON.stringify(pages) !== JSON.stringify(session.pages)) {
+      if (!workbench && JSON.stringify(pages) !== JSON.stringify(session.pages)) {
         pages = session.pages;
         view?.setPages(pages);
       }
-      view?.onActiveTabChanged(target);
+      if (!workbench) view?.onActiveTabChanged(target);
       flush();
       return;
     }
     view = undefined;
+    workbench?.setView(undefined);
     current = id;
-    pages = session.pages;
+    pages = workbench ? [] : session.pages;
     activeSegmentId = session.activeSegmentId;
     isParallelWindow = session.isParallelWindow;
     const isReadOnlyArchive = !isGeneralMainStreamId(id);
     window.biliscriptGeneralPanel = {
       collection,
+      workbench: !!workbench,
       id,
       windowId,
       get activeSegmentId() {
@@ -114,13 +121,14 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
       connect(next) {
         if (current !== id) return;
         view = next;
+        if (!isReadOnlyArchive) workbench?.setView(next);
         next.setPages(pages);
         flush();
       },
       pagesChanged(next) {
         if (current !== id) return;
         pages = next;
-        void setGeneralPages(windowId, next).catch(showError);
+        if (!workbench) void setGeneralPages(windowId, next).catch(showError);
       },
       segmentChanged(nextSegmentId, parallel = false) {
         if (current !== id) return;
@@ -137,7 +145,7 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     url.searchParams.set("general", "chat");
     url.searchParams.set("sid", id);
     if (isReadOnlyArchive) url.searchParams.set("history", "1");
-    if (session.created && !collection && !selection && !isReadOnlyArchive) url.searchParams.set("share", String(target));
+    if (session.created && !collection && !selection && !isReadOnlyArchive && !workbench) url.searchParams.set("share", String(target));
     const frame = document.createElement("iframe");
     frame.className = "general-chat-frame";
     frame.title = "通用对话";
@@ -147,6 +155,7 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
   const activate = (info: { tabId: number; windowId: number }) => {
     if (boundTabId) return;
     if (info.windowId !== windowId || info.tabId === tabId) return;
+    view?.cancelDictation();
     tabId = info.tabId;
     trackView();
     if (current) {
@@ -163,10 +172,11 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     const before = findMine(change.oldValue);
     const after = findMine(change.newValue);
     if (before && !after) {
-      window.biliscriptGeneralPanel?.open(GENERAL_MAIN_STREAM_ID);
+      current = "";
+      void show(tabId).catch(showError);
     }
   };
-  const dispose = collection ? undefined : listenGeneralPanel(windowId, (intent) => {
+  const dispose = collection || workbench ? undefined : listenGeneralPanel(windowId, (intent) => {
     void show(boundTabId || intent.tabId, intent.selectionText, intent.conversationId).catch(showError);
   });
   const onRuntimeCloseMessage = (
@@ -180,7 +190,7 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     if (typeof targetWindowId === "number" && targetWindowId !== windowId) return;
     window.close();
   };
-  chrome.runtime.onMessage.addListener(onRuntimeCloseMessage);
+  if (!workbench) chrome.runtime.onMessage.addListener(onRuntimeCloseMessage);
   chrome.tabs.onActivated.addListener(activate);
   window.addEventListener("focus", trackView);
   chrome.storage.onChanged.addListener(refresh);
@@ -195,5 +205,5 @@ export async function startGeneralPanel(root: HTMLElement): Promise<void> {
     },
     { once: true }
   );
-  if (collection) await show(boundTabId);
+  if (collection || workbench) await show(boundTabId);
 }

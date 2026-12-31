@@ -158,6 +158,9 @@ export function buildUiHtml(): string {
                 </button>
                 <div id="${ids.readingChatMoreMenu}" class="biliscript-reading-chat-more-menu" hidden>
                   <div class="biliscript-reading-chat-more-actions">
+                    <button id="${ids.chatWorkbenchBtn}" type="button" class="biliscript-reading-chat-more-item">
+                      ${renderUiIcon("bookMarked")}<span>打开工作台</span>
+                    </button>
                     ${general ? "" : `<button id="${ids.chatGeneralBtn}" type="button" class="biliscript-reading-chat-more-item">
                       ${renderUiIcon("generalChat")}<span>打开通用对话</span>
                     </button>`}

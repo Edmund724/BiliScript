@@ -2,13 +2,17 @@ import type { CollectionIntent } from "../shared/collection-actions.js";
 import type { GeneralPage } from "./pages.js";
 
 export interface GeneralChatView {
+  newSegment(): void;
+  cancelDictation(): void;
   openCollection(intent: CollectionIntent): void;
   setPages(pages: GeneralPage[]): void;
   onActiveTabChanged(tabId: number): void;
   quote(text: string): void;
+  attachMaterial(file: File): boolean;
 }
 
 export interface GeneralPanelLink {
+  readonly workbench?: boolean;
   readonly collection?: boolean;
   id: string;
   windowId: number;

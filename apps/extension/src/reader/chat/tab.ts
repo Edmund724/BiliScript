@@ -3,6 +3,7 @@ import { parseConversationId } from "@biliscript/core/shared/brand";
 import { ensureConversationId } from "@biliscript/reader/chat/chat-state";
 import { createBrowserControl } from "../../browser/scope.js";
 import { generalPanel } from "../../general/panel-link.js";
+import { OPEN_WORKBENCH } from "../../shared/general-panel.js";
 import {
   initGeneralComposer, connectGeneralComposer, captureGeneralScreenshot, generalDraftChanged
 } from "../../general/composer.js";
@@ -1183,6 +1184,8 @@ surfaceStack.register({
   onOpen: () => {
     const generalButton = activeById(ids.chatGeneralBtn, "button");
     if (generalButton) generalButton.hidden = state.settings.generalChatMode === "off";
+    const workbench = activeById(ids.chatWorkbenchBtn, "button");
+    if (workbench) workbench.hidden = !!general?.workbench || state.settings.generalChatMode === "off";
     if (els.compactChatBtn) els.compactChatBtn.disabled = !chatDomain.canCompactConversation();
   },
   triggerActiveClass: "is-active",
@@ -1616,6 +1619,8 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   if (general) {
     if (els.newChatBtn) {
       const label = general.isReadOnlyArchive ? "返回通用对话" : "新起一段";
+      const caption = els.newChatBtn.querySelector("span");
+      if (caption) caption.textContent = label;
       els.newChatBtn.title = label;
       els.newChatBtn.setAttribute("aria-label", label);
     }
@@ -1638,6 +1643,8 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
       els.sendBtn.disabled = true;
     }
     const { openPagePicker } = initGeneralComposer(general, {
+      newSegment: () => chatDomain.startGeneralNewSegment(),
+      cancelDictation: () => dictation.close(),
       openCollection: collectionActions.openCollection,
       pickCollection: collectionActions.pickForChat,
       input: els.input,
@@ -2003,6 +2010,13 @@ function bindEvents(): void {
     void startFreshConversation();
   });
   activeById(ids.chatGeneralBtn, "button")?.addEventListener("click", () => void openGeneralChat());
+  activeById(ids.chatWorkbenchBtn, "button")?.addEventListener("click", async () => {
+    surfaceStack.close("more");
+    const result = await chrome.runtime.sendMessage({ type: OPEN_WORKBENCH }).catch(() => null);
+    if (!result || typeof result !== "object" || !("ok" in result) || !result.ok) {
+      messagesNotice.show("无法打开工作台，请从普通窗口的扩展图标右键菜单重试。", 5000);
+    }
+  });
   els.nativeVideoToggle?.addEventListener("click", () => {
     nativeVideoState.toggle("chat");
   });

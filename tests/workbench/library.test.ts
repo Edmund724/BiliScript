@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
 import { parseVideoKey } from "@biliscript/core/shared/brand";
+import { TEXT_ATTACHMENT_MAX_BYTES } from "@biliscript/core/shared/text-attachments";
+import { buildMaterialFile } from "../../apps/extension/src/workbench/materials.js";
 import { createSubtitleIdbStore, type SubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
 import {
@@ -31,6 +33,21 @@ describe("工作台本地资料", () => {
     configureSubtitleCacheStoreForTests(store);
   });
   afterEach(() => configureSubtitleCacheStoreForTests(null));
+
+  it("多份资料超出附件上限时保留每份正文和来源，标出节选且不拆开多字节字符", async () => {
+    await store.putRawTrack({ ...video, items: [{ from: 76, to: 86, content: "内存📘".repeat(30000) }] });
+    await store.putNoteDraft(draft);
+    const { items } = await loadLibrary();
+    const file = await buildMaterialFile(items);
+    expect(file.name).toBe("2 份资料（节选）.md");
+    expect(file.size).toBeLessThanOrEqual(TEXT_ATTACHMENT_MAX_BYTES);
+    const content = await file.text();
+    expect(content).toContain("https://www.bilibili.com/video/" + bvid);
+    expect(content).toContain("内存📘");
+    expect(content).toContain("复习页表");
+    expect(content).toContain("（内容已截取）");
+    expect(content).not.toContain("�");
+  });
 
   it("按分 P 匹配视频和笔记，逐条查询可见正文，跨视频搜索不改变缓存使用顺序", async () => {
     await store.putRawTrack(video);

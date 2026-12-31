@@ -61,9 +61,16 @@ export function syncPageAppearance(doc: Document = document): void {
     }
   });
 
-  void readStoredAppearance().then((stored) => {
+  const update = async () => {
+    const stored = await readStoredAppearance();
     loaded = true;
     latestSettings = stored;
     applyAppearance(latestSettings, doc);
+  };
+  void update();
+  globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
+    if (area === "sync" && ("readerTheme" in changes || "readerThemeUserSet" in changes || "readerPalette" in changes)) {
+      void update();
+    }
   });
 }

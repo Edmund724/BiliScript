@@ -227,6 +227,7 @@ declare namespace chrome {
     }
 
     function get(tabId: number): Promise<Tab>;
+    function getCurrent(): Promise<Tab | undefined>;
     function query(queryInfo: {
       active?: boolean;
       currentWindow?: boolean;

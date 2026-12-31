@@ -24,6 +24,7 @@ import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
 import type { MossLiveClientAction, MossLiveServerEvent } from "../live/moss-live-protocol.js";
 import { attachMossLivePort, type MossLiveClientInstance } from "../live/offscreen-moss-port.js";
 import { GENERAL_SESSION_PORT } from "../general/session-protocol.js";
+import { WORKBENCH_PATH } from "../shared/general-panel.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../chat/protocol.js";
 import {
   attachOffscreenChatPort,
@@ -353,7 +354,7 @@ export function createOffscreenPortDescriptors(
         const url = sender.url ?? "";
         const page = url.split(/[?#]/, 1)[0];
         if (page === chrome.runtime.getURL("side-panel.html")) return true;
-        if (page === chrome.runtime.getURL("workbench.html") && sender.frameId === 0 && !sender.tab?.incognito) return true;
+        if (page === chrome.runtime.getURL(WORKBENCH_PATH) && sender.frameId === 0 && !sender.tab?.incognito) return true;
         return sender.tab && sender.frameId === 0 && isSupportedBilibiliPage(url) ? true : null;
       },
       handle: ctx => deps.attachBatch(ctx)

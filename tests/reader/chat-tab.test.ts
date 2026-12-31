@@ -220,6 +220,7 @@ describe("组合根装配与懒加载边界", () => {
     const moreMenu = document.getElementById(ids.readingChatMoreMenu)!;
     const moreActionBtns = Array.from(moreMenu.querySelectorAll<HTMLButtonElement>(".biliscript-reading-chat-more-actions > button"));
     expect(moreActionBtns.map((btn) => btn.id)).toEqual([
+      ids.chatWorkbenchBtn,
       ids.chatGeneralBtn,
       ids.readingChatNewBtn,
       ids.readingChatHistoryBtn,
@@ -227,6 +228,7 @@ describe("组合根装配与懒加载边界", () => {
       ids.readingChatMoreNoteDraftBtn,
       ids.readingChatBatchBtn
     ]);
+    expect(moreMenu.querySelector(`#${ids.chatWorkbenchBtn}`)?.textContent).toContain("打开工作台");
     expect(moreMenu.querySelector(`#${ids.chatGeneralBtn}`)?.textContent).toContain("打开通用对话");
     expect(moreMenu.querySelector(`#${ids.readingChatNewBtn}`)?.textContent).toContain("开启新会话");
     expect(moreMenu.querySelector(`#${ids.readingChatHistoryBtn}`)?.textContent).toContain("历史对话");

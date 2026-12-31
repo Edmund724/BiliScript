@@ -1,4 +1,5 @@
 import { safePostMessage } from "../shared/messaging.js";
+import { WORKBENCH_PATH } from "../shared/general-panel.js";
 import { isRecord } from "@biliscript/core/shared/record";
 import { getSidePanelBridgeRuntime } from "../shared/side-panel-runtime-hooks.js";
 
@@ -20,7 +21,7 @@ export interface PageTask {
 
 function fromWorkbench(sender?: chrome.runtime.MessageSender): boolean {
   return sender?.id === chrome.runtime.id && sender?.frameId === 0 && !sender.tab?.incognito &&
-    sender.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL("workbench.html");
+    sender.url?.split(/[?#]/, 1)[0] === chrome.runtime.getURL(WORKBENCH_PATH);
 }
 
 export function publishPageTask(kind: PageTask["kind"], clip: Pick<PageTask, "title" | "pageIndex">) {

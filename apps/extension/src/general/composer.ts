@@ -1,5 +1,5 @@
 import type { ImagePart } from "@biliscript/core/ai/types";
-import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
+import { TEXT_ATTACHMENT_MAX_COUNT, type TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { ChatMessageQuote } from "@biliscript/reader/chat/message-quote";
 import type { ChatInputImages } from "@biliscript/reader/chat/chat-input-images";
 import type { ChatInputTextAttachments } from "@biliscript/reader/chat/chat-input-attachments";
@@ -15,6 +15,8 @@ interface GeneralDraft {
 }
 
 interface GeneralEditor {
+  newSegment(): void;
+  cancelDictation(): void;
   openCollection: GeneralChatView["openCollection"];
   pickCollection: NonNullable<GeneralPageOptions["pickCollection"]>;
   input: HTMLTextAreaElement;
@@ -47,9 +49,20 @@ export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor) {
 
 export function connectGeneralComposer(link: GeneralPanelLink): void {
   link.connect({
+    newSegment() {
+      editor.newSegment();
+      editor.input.focus();
+    },
+    cancelDictation: editor.cancelDictation,
     openCollection: editor.openCollection,
     setPages: next => pages.setPages(next),
     onActiveTabChanged: tabId => void pages.followTab(tabId, false),
+    attachMaterial(file) {
+      if (editor.files.count() >= TEXT_ATTACHMENT_MAX_COUNT) return false;
+      editor.files.addFiles([file]);
+      editor.input.focus();
+      return true;
+    },
     quote(text) {
       editor.files.addFiles([new File([text], "网页选区.txt", { type: "text/plain" })]);
       editor.input.focus();
@@ -57,7 +70,7 @@ export function connectGeneralComposer(link: GeneralPanelLink): void {
   });
   const share = Number(new URLSearchParams(location.search).get("share"));
   const tabId = link.currentTab();
-  if (!link.isReadOnlyArchive && !link.collection) {
+  if (!link.isReadOnlyArchive && !link.collection && !link.workbench) {
     void pages.followTab(tabId, tabId === share).catch(() => editor.notice("当前页无法共享，请用 @ 重新选择网页。"));
   }
 }
