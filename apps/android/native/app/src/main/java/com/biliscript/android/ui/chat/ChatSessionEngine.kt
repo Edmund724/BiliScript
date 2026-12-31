@@ -40,7 +40,8 @@ internal data class ChatTurn(
     val truncate: Boolean,
     val clearDraft: Boolean,
     val settings: ChatTurnSettings,
-    val queued: Boolean
+    val queued: Boolean,
+    val questionCount: Int = 1
 )
 
 internal class ChatSessionEngine(
@@ -58,7 +59,10 @@ internal class ChatSessionEngine(
         val record: ChatConversationRecord,
         val target: ChatTarget,
         val settings: ChatTurnSettings,
-        val queued: Boolean
+        val queued: Boolean,
+        val questions: List<ChatMessageRecord>?,
+        val replaceFromId: String?,
+        val previous: ChatConversationRecord?
     ) {
         fun payload(requestId: String, confirmed: Boolean) = JSONObject().apply {
             put("clipKey", record.contextKey)
@@ -68,7 +72,11 @@ internal class ChatSessionEngine(
             put("displayedOverview", target.displayedOverview)
             put("search", settings.searchJson())
             if (queued) put("chatClip", target.clip?.rawClipJson)
-            put("messages", JSONArray().apply { record.messages.forEach { put(it.toJson()) } })
+            if (questions != null) {
+                put("incremental", true)
+                put("replaceFromId", replaceFromId)
+            }
+            put("messages", JSONArray().apply { (questions ?: record.messages).forEach { put(it.toJson()) } })
             if (settings.providerId.isNotBlank()) put("providerId", settings.providerId)
             if (settings.model.isNotBlank()) put("model", settings.model)
             put("thinkingLevel", settings.thinkingLevel ?: "default")
@@ -124,8 +132,14 @@ internal class ChatSessionEngine(
     }
 
     fun dismissCostGuard() {
+        if (costGuard != null) restoreGeneralConversation()
         costGuard = null
         pending = null
+    }
+
+    private fun restoreGeneralConversation() {
+        val request = pending ?: return
+        if (request.questions != null && conversation?.id == request.record.id) conversation = request.previous
     }
 
     fun confirmCostGuard() {
@@ -141,16 +155,19 @@ internal class ChatSessionEngine(
             costGuard = message
             error = null
         } else {
+            restoreGeneralConversation()
             costGuard = null
             error = message
         }
     }
 
-    fun complete() {
+    fun complete(): String? {
         requestId?.let { store.host.bindChatSteers(it, null) }
         preview.flush()
         error = null
+        val firstUserId = pending?.questions?.firstOrNull()?.id
         dismissCostGuard()
+        return firstUserId
     }
 
     fun finish(requestId: String, cancelled: Boolean) {
@@ -201,7 +218,7 @@ internal class ChatSessionEngine(
         val additions = queue.takeNext(next).map { userMessage(it.context.target, it.draft) }
         val turn = ChatTurn(
             context.target, draft, messages + additions, truncate = false,
-            clearDraft = false, settings = context.settings, queued = true
+            clearDraft = false, settings = context.settings, queued = true, questionCount = additions.size
         )
         submitReady(turn) {}
     }
@@ -347,8 +364,14 @@ internal class ChatSessionEngine(
             rawExtraJson = existing?.rawExtraJson
         )
         conversation = record
-        val request = Request(record, target, turn.settings, turn.queued)
-        if (!truncate) return dispatch(request, confirmed = false)
+        val main = target.key == GENERAL_CHAT_CONTEXT_KEY && id == GENERAL_MAIN_STREAM_ID
+        val request = Request(
+            record, target, turn.settings, turn.queued,
+            questions = if (main) next.takeLast(turn.questionCount) else null,
+            replaceFromId = if (main && truncate) next.last().id else null,
+            previous = if (main) existing else null
+        )
+        if (main || !truncate) return dispatch(request, confirmed = false)
         publish()
         scope.launch {
             store.saveConversation(record.toJson())

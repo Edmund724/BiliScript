@@ -2,36 +2,96 @@ import {
   extractSegmentMessages, findLatestSegmentId, generalSegmentAnchor, getMessageSegmentId, migrateGeneralAnchor,
   resolveGeneralSegmentDecision, restoreGeneralSegments, stampSegmentOnMessages
 } from "@biliscript/core/ai/general-stream";
-import { syncGeneralIndex, type GeneralIndexStore } from "@biliscript/core/ai/general-index";
+import { applyGeneralIndexChanges, DamagedIndex, GENERAL_INDEX_VERSION } from "@biliscript/core/ai/general-index";
+import type { GeneralHistorySource, GeneralIndexChange } from "@biliscript/core/ai/general-history-port";
 import type { ChatSessionMessage, ConversationSummaryAnchor, OrdinaryConversation } from "@biliscript/core/ai/conversation-types";
+import type { ReaderTask } from "./host-contracts";
 
 declare const __bsStorage: {
   readGeneralSummary(segmentId: string): string | null;
-  readGeneralIndex?(keys: string): string;
-  writeGeneralIndex?(changes: string): string;
+  readGeneralSegment?(segmentId: string | null): string | null;
+  readGeneralIndex(keys: string): string;
+  readGeneralMessages(query: string): string;
+  repairGeneralIndex(sequences: string): string;
+  prepareGeneralIndex(version: string): string;
+  writeGeneralIndex(changes: string, token: number): string;
 };
 
-export const generalIndexStore: GeneralIndexStore = {
+export function hasGeneralStore() {
+  return typeof __bsStorage.readGeneralSegment === "function";
+}
+
+export function readGeneralSegment(segmentId: string | null): (OrdinaryConversation & { lastSegmentId?: string }) | undefined {
+  const data = __bsStorage.readGeneralSegment?.(segmentId);
+  if (data == null) return;
+  if (!data.startsWith("{")) throw new Error(data);
+  return JSON.parse(data);
+}
+
+export const generalSource: GeneralHistorySource = {
   async read(keys) {
-    const result = __bsStorage.readGeneralIndex?.(JSON.stringify(keys));
+    const result = __bsStorage.readGeneralIndex(JSON.stringify(keys));
     if (!result?.startsWith("{")) throw new Error("无法读取对话索引。");
     return JSON.parse(result);
   },
-  async write(changes) {
-    if (__bsStorage.writeGeneralIndex?.(JSON.stringify(changes)) !== "true") throw new Error("无法写入对话索引。");
+  async messages(query) {
+    const result = __bsStorage.readGeneralMessages(JSON.stringify(query));
+    if (!result?.startsWith("[")) throw new Error("无法读取对话原文。");
+    return JSON.parse(result);
+  },
+  async repair(sequences) {
+    if (__bsStorage.repairGeneralIndex(JSON.stringify(sequences)) !== "true") throw new Error("无法修复对话索引。");
   }
 };
 
-export function updateGeneralIndex(messages: readonly ChatSessionMessage[]) {
-  return syncGeneralIndex(generalIndexStore, restoreGeneralSegments(messages));
+export async function updateGeneralIndex(retry = true): Promise<boolean> {
+  if (!hasGeneralStore()) return true;
+  const batch: { token: number; changes: GeneralIndexChange[] } = JSON.parse(__bsStorage.prepareGeneralIndex(GENERAL_INDEX_VERSION));
+  if (!batch.changes.length) return true;
+  const writes: Record<string, string | null> = {};
+  try {
+    await applyGeneralIndexChanges({
+      read: generalSource.read,
+      async write(changes) { Object.assign(writes, changes); }
+    }, batch.changes);
+  } catch (error) {
+    if (!retry || !(error instanceof DamagedIndex)) throw error;
+    await generalSource.repair([]);
+    return updateGeneralIndex(false);
+  }
+  const result = __bsStorage.writeGeneralIndex(JSON.stringify(writes), batch.token);
+  if (result === "stale") return false;
+  if (result !== "true") throw new Error("无法写入对话索引。");
+  return batch.changes.length < 100;
+}
+
+export function prepareGeneralTurn(task: Extract<ReaderTask, { kind: "chat" }>, now: number) {
+  const user = task.messages.at(-1);
+  if (!user || task.messages.some(item => item.role !== "user" || !item.id) || !hasGeneralStore()) {
+    throw new Error("通用对话缺少有效问题，请重新发送。");
+  }
+  const explicit = task.activeSegmentId || user.segmentId?.trim();
+  const previous = readGeneralSegment(explicit || null);
+  const prior = previous?.messages ?? [];
+  const index = task.replaceFromId ? prior.findIndex(item => item.role === "user" && item.id === task.replaceFromId) : prior.length;
+  if (index < 0 || (task.replaceFromId && task.replaceFromId !== task.messages[0]?.id)) {
+    throw new Error("原问题已变更，请重新打开对话。");
+  }
+  const prepared = prepareQuestions(prior.slice(0, index), task.messages, now, explicit);
+  return { ...prepared, previous };
 }
 
 export function prepareGeneralMessages(messages: readonly ChatSessionMessage[], now: number, activeSegmentId?: string) {
-  const user = messages.at(-1);
-  if (user?.role !== "user") throw new Error("通用对话缺少问题，请重新发送。");
   let first = messages.length - 1;
   while (first > 0 && messages[first - 1]?.role === "user" && !messages[first - 1]?.segmentId) first--;
-  const prior = restoreGeneralSegments(messages.slice(0, first));
+  return prepareQuestions(restoreGeneralSegments(messages.slice(0, first)), messages.slice(first), now, activeSegmentId);
+}
+
+function prepareQuestions(
+  prior: ChatSessionMessage[], input: readonly ChatSessionMessage[], now: number, activeSegmentId?: string
+) {
+  const user = input.at(-1);
+  if (user?.role !== "user") throw new Error("通用对话缺少问题，请重新发送。");
   const current = findLatestSegmentId(prior);
   const explicit = activeSegmentId || user.segmentId?.trim();
   const decision = explicit ? { segmentId: explicit, boundary: undefined } : resolveGeneralSegmentDecision({
@@ -41,8 +101,8 @@ export function prepareGeneralMessages(messages: readonly ChatSessionMessage[], 
     hasQuote: Boolean(user.quote),
     nowMs: now
   });
-  const questions = stampSegmentOnMessages(messages.slice(first), decision.segmentId, now, decision.boundary);
-  return { segmentId: decision.segmentId, messages: [...prior, ...questions] };
+  const questions = stampSegmentOnMessages(input, decision.segmentId, now, decision.boundary);
+  return { segmentId: decision.segmentId, messages: [...prior, ...questions], questions };
 }
 
 function storedSummary(segmentId: string): ConversationSummaryAnchor | undefined {
