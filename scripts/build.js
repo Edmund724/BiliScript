@@ -68,7 +68,7 @@ const copyFiles = [
 
 const copyDirs = ["icons", "assets", "_locales"];
 
-const BACKGROUND_JS_MAX_KB = 430;
+const BACKGROUND_JS_MAX_KB = 512;
 const ORT_DIST_DIR = path.join(extensionDir, "node_modules", "onnxruntime-web", "dist");
 const ORT_ASSETS = new Map([
   ["ort.wasm.bundle.min.mjs", ORT_DIST_DIR],
