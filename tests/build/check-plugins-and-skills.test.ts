@@ -459,4 +459,26 @@ it("插件内嵌 skill 缺失脚本被拦截，反斜杠脚本引用被拒而子
   );
   const subPathRes = runChecker(["--skills-dir", path.join(tmp, "subpath-skills"), "--plugins-dir", path.join(FIXTURES_DIR, "plugins/valid"), "--schemas-dir", SCHEMAS_DIR]);
   expect(subPathRes.status).toBe(0);
+
+  const dotSlashSkillDir = path.join(tmp, "dotslash-skills", "ds-skill");
+  mkdirSync(dotSlashSkillDir, { recursive: true });
+  writeFileSync(
+    path.join(dotSlashSkillDir, "SKILL.md"),
+    "---\nname: ds-skill\ndescription: dot slash missing script\n---\n\nRun `./scripts/missing.mjs`.\n",
+    "utf8"
+  );
+  const dotSlashRes = runChecker(["--skills-dir", path.join(tmp, "dotslash-skills"), "--plugins-dir", path.join(FIXTURES_DIR, "plugins/valid"), "--schemas-dir", SCHEMAS_DIR]);
+  expect(dotSlashRes.status).toBe(1);
+  expect(dotSlashRes.stderr).toContain("scripts/missing.mjs");
+
+  const dotBackslashSkillDir = path.join(tmp, "dotbackslash-skills", "dbs-skill");
+  mkdirSync(dotBackslashSkillDir, { recursive: true });
+  writeFileSync(
+    path.join(dotBackslashSkillDir, "SKILL.md"),
+    "---\nname: dbs-skill\ndescription: dot backslash missing script\n---\n\nRun `.\\scripts\\missing.mjs`.\n",
+    "utf8"
+  );
+  const dotBackslashRes = runChecker(["--skills-dir", path.join(tmp, "dotbackslash-skills"), "--plugins-dir", path.join(FIXTURES_DIR, "plugins/valid"), "--schemas-dir", SCHEMAS_DIR]);
+  expect(dotBackslashRes.status).toBe(1);
+  expect(dotBackslashRes.stderr).toContain("scripts\\missing.mjs");
 });

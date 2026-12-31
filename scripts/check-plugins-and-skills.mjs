@@ -838,7 +838,14 @@ function extractScriptReferences(body) {
     const raw = match[0];
     const linePrefix = body.slice(Math.max(0, body.lastIndexOf("\n", start - 1) + 1), start);
     const isRemoteUrl = /https?:\/\/[^\s"'`<>()]*$/.test(linePrefix);
-    const isSubPath = /^[A-Za-z0-9_.-]+[\\/]$/.test(linePrefix.slice(-2)) && !raw.startsWith("/") && !raw.startsWith("..");
+    const parentMatch = /([A-Za-z0-9_.-]+)[\\/]$/.exec(linePrefix);
+    const parentSegment = parentMatch ? parentMatch[1] : null;
+    const isSubPath =
+      parentSegment !== null &&
+      parentSegment !== "." &&
+      parentSegment !== ".." &&
+      !raw.startsWith("/") &&
+      !raw.startsWith("..");
     if (!isRemoteUrl && !isSubPath) {
       const cleaned = raw.endsWith(".") && !raw.endsWith("..") ? raw.slice(0, -1) : raw;
       refs.add(cleaned);
