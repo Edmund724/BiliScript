@@ -926,8 +926,20 @@
     width: 80px;
   }
 
+  .biliscript-reading-sub-actions .biliscript-reading-track-picker[data-bilingual="true"] {
+    width: 116px;
+  }
+
   .biliscript-reading-sub-actions .custom-select-trigger {
     height: var(--sub-control-size);
+  }
+
+  .biliscript-reading-track-picker > .custom-select-trigger > .custom-select-value {
+    margin-inline: auto;
+  }
+
+  .biliscript-reading-track-picker[data-bilingual="true"] > .custom-select-trigger > .custom-select-value {
+    margin-inline-end: 0;
   }
 
   .biliscript-reading-sub-actions .biliscript-reading-icon-btn,
