@@ -34,7 +34,7 @@ async function* records(file) {
 for (const size of [10000, 50000, 100000]) {
   for (const variant of ["before", "after"]) {
     const label = variant + "-" + size;
-    const file = join(output, label + ".gz");
+    const file = join(output, label + ".bin");
     await pipeline(records(join(directory, label + ".jsonl")), createGzip({ level: 1 }),
       createWriteStream(file, { flags: "wx" }));
     console.log(file);

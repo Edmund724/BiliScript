@@ -27,7 +27,7 @@ class GeneralIndexStorageTest {
     }
 
     private fun load(db: SQLiteDatabase, label: String): Long {
-        val asset = instrumentation.context.assets.open("general-index/$label.gz")
+        val asset = instrumentation.context.assets.open("general-index/$label.bin")
         return DataInputStream(GZIPInputStream(asset).buffered()).use { input ->
             var count = 0L
             db.inWrite {
