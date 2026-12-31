@@ -174,7 +174,7 @@ function handleReaderShellEnter(
 
 type AgentBridgeContentMessageType =
   | "agent-bridge-snapshot"
-  | "agent-bridge-subtitles"
+  | "agent-bridge-read-subtitles"
   | "agent-bridge-transcribe"
   | "agent-bridge-comments"
   | "agent-bridge-frame";
@@ -267,7 +267,7 @@ const baseContentMessageHandlers = {
       ok: true,
       snapshot: mod.collectAgentBridgeTabSnapshot()
     })),
-  "agent-bridge-subtitles": (m, sendResponse) =>
+  "agent-bridge-read-subtitles": (m, sendResponse) =>
     handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeSubtitles(m.remote)),
   "agent-bridge-transcribe": (m, sendResponse) =>
     handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeTranscribe(m.force, m.remote)),

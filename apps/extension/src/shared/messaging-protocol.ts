@@ -201,7 +201,7 @@ export type AgentBridgeSnapshotMessage = { type: "agent-bridge-snapshot" };
 export type AgentBridgeSnapshotResponse =
   | { ok: true; snapshot: Omit<AgentBridgeTabSnapshot, "tabId"> }
   | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
-export type AgentBridgeSubtitlesMessage = { type: "agent-bridge-subtitles"; remote?: AgentBridgeRemoteTarget };
+export type AgentBridgeSubtitlesMessage = { type: "agent-bridge-read-subtitles"; remote?: AgentBridgeRemoteTarget };
 export type AgentBridgeSubtitlesResponse =
   | { ok: true; result: AgentBridgeContentSubtitlesResult }
   | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
