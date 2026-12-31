@@ -107,6 +107,7 @@ describe("多站点 Manifest 与多语言文案", () => {
 
   it("apps/extension/public/manifest.json 显式声明桌面视频权限、按需剥离直播伴看宿主权限及最小 WAR 暴露面", () => {
     expect(manifest.host_permissions).toContain("https://www.bilibili.com/*");
+    expect(manifest.host_permissions).toContain("https://space.bilibili.com/*");
     expect(manifest.host_permissions).toContain("https://www.youtube.com/*");
     expect(manifest.host_permissions).not.toContain("https://live.bilibili.com/*");
     expect(manifest.host_permissions).not.toContain("ws://127.0.0.1/*");
@@ -115,7 +116,14 @@ describe("多站点 Manifest 与多语言文案", () => {
     expect(manifest.host_permissions).not.toContain("https://*/*");
     expect(manifest.host_permissions).not.toContain("https://*.youtube.com/*");
 
-    expect(manifest.content_scripts).toHaveLength(3);
+    expect(manifest.content_scripts).toHaveLength(4);
+    expect(manifest.content_scripts).toContainEqual({
+      matches: ["https://space.bilibili.com/*"],
+      js: ["entry/space-favorites.iife.js"],
+      css: ["entry/styles/space-favorites.css"],
+      run_at: "document_idle",
+      all_frames: false
+    });
     expect(manifest.content_scripts[0]?.matches).toContain("https://www.bilibili.com/bangumi/play/*");
     expect(manifest.content_scripts[0]?.matches).toContain("https://www.bilibili.com/cheese/play/*");
     expect(manifest.content_scripts[0]?.matches).toContain("https://www.bilibili.com/medialist/play/*");
