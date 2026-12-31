@@ -313,6 +313,10 @@ function runNextLifecycleOp(): void {
     case "close":
       task = performTryCloseOffscreenDocument(next.generation);
       break;
+    default: {
+      const _exhaustive: never = next.kind;
+      return _exhaustive;
+    }
   }
   void task.then(next.resolve, next.reject).finally(() => {
     lifecycleQueue.shift();
