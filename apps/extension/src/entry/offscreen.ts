@@ -7,7 +7,7 @@ import type { AttachOffscreenChatPortDeps } from "./offscreen-chat-port.js";
 import type { LinkedVideoTranscriber } from "./offscreen-linked-video.js";
 import { isBatchRequest } from "../chat/background-batch-protocol.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
-import { isPlayurlRestrictedError } from "../asr/audio-source.js";
+import { isPlayurlRestrictedError } from "../asr/playurl-restriction.js";
 import { isOffscreenOfflineAsrModelMessage } from "../asr/offline-model-protocol.js";
 import { createOffscreenPortRegistry } from "../core/offscreen-port-registry.js";
 import type { OffscreenPortContext } from "../core/offscreen-port-protocol.js";

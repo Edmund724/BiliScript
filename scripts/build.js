@@ -1184,13 +1184,16 @@ async function main() {
     );
     if (live.length) throw new Error(`Firefox 离屏文档引入了未启用的实时伴看模块，请检查平台判断：${live.join(", ")}`);
   }
-  const eagerAi = findForbiddenInputs(offscreenResult.metafile, {
+  const eagerModules = findForbiddenInputs(offscreenResult.metafile, {
     seed: "entry/offscreen.ts",
-    forbidden: ["shared-ai:", "subtitle/idb-store.ts"],
+    forbidden: [
+      "shared-ai:", "subtitle/idb-store.ts", "asr/audio-source.ts",
+      "settings/current-default-prompts.ts", "settings/presets.ts"
+    ],
     outputExtensions: [".js"],
   });
-  if (eagerAi.length) {
-    throw new Error(`离屏入口静态引入了 ${eagerAi.flatMap(item => item.hits).join(", ")}，请检查按需加载和后台存储边界`);
+  if (eagerModules.length) {
+    throw new Error(`离屏入口静态引入了 ${eagerModules.flatMap(item => item.hits).join(", ")}，请检查按需加载和后台存储边界`);
   }
 
   const offscreenDist = fs.readFileSync(path.join(distDir, "entry", "offscreen.js"), "utf8");
