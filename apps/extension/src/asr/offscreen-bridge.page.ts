@@ -1,6 +1,7 @@
-import { consumeRuntimeLastError, sendRuntimeMessage, sendOffloadMessage } from "../shared/messaging.js";
+import { sendRuntimeMessage, sendOffloadMessage } from "../shared/messaging.js";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { getErrorMessage, withTimeout } from "@biliscript/core/shared/error-helpers";
+import { openOffscreenPort, type OffscreenPortConnection } from "../core/offscreen-port-client.js";
 import {
   ASR_DECODE_PORT_NAME,
   ASR_DECODE_ACTION,
@@ -131,7 +132,7 @@ function createStreamPusher(streamSource: AudioStreamSource) {
       abortController.abort();
       wakeAck();
     },
-    start(port: chrome.runtime.Port, sink: AsrPortSessionSink): void {
+    start(port: OffscreenPortConnection, sink: AsrPortSessionSink): void {
       if (started || sink.isSettled()) return;
       started = true;
       void (async () => {
@@ -221,8 +222,21 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
 
     const streamPusher = args.sourceMode === "stream" ? createStreamPusher(args.streamSource) : null;
     let onStreamReady: (() => void) | undefined;
+    let connection: OffscreenPortConnection | undefined;
 
     try {
+      try {
+        connection = await openOffscreenPort({
+          name: ASR_DECODE_PORT_NAME,
+          policy: "idempotent",
+          ...(signal ? { signal } : {})
+        });
+      } catch (error) {
+        if (signal?.aborted) throw new Error(ASR_ABORTED_MESSAGE);
+        throw error;
+      }
+      if (signal?.aborted) throw new Error(ASR_ABORTED_MESSAGE);
+      const port = connection;
       return await runAsrPortSession(
         {
           ...(onProgress !== undefined ? { onProgress } : {}),
@@ -236,16 +250,15 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
             : {})
         },
         (sink) => {
-          const port = chrome.runtime.connect({ name: ASR_DECODE_PORT_NAME });
           if (streamPusher) {
             onStreamReady = () => streamPusher.start(port, sink);
           }
 
-          port.onMessage.addListener((rawMsg: unknown) => {
+          const offMessage = port.onMessage((rawMsg: unknown) => {
             sink.handleMessage(rawMsg);
           });
-          port.onDisconnect.addListener(() => {
-            consumeRuntimeLastError();
+          const offDisconnect = port.onDisconnect((reason) => {
+            if (signal?.aborted || reason === "aborted") return;
             sink.fail(new Error("音频解码中断：后台连接已断开"));
           });
 
@@ -266,15 +279,15 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
 
           return () => {
             streamPusher?.abort();
-            try {
-              port.disconnect();
-            } catch {
-            }
+            offMessage();
+            offDisconnect();
+            port.close();
             cleanup();
           };
         }
       );
     } finally {
+      connection?.close();
       cleanup();
     }
   };
@@ -307,34 +320,48 @@ export async function probeAsrProviderViaOffscreen(
     }
   } catch {
   }
-  const port = chrome.runtime.connect({ name: ASR_DECODE_PORT_NAME });
+  let connection: OffscreenPortConnection;
+  try {
+    connection = await openOffscreenPort({
+      name: ASR_DECODE_PORT_NAME,
+      policy: "idempotent"
+    });
+  } catch (error) {
+    return { ok: false, error: getErrorMessage(error) };
+  }
   try {
     return await withTimeout(
-      waitProbeResult(port, input),
+      waitProbeResult(connection, input),
       ASR_PROBE_TIMEOUT_MS,
       new Error(PROBE_TIMEOUT_MESSAGE)
     );
   } catch (error) {
     return { ok: false, error: getErrorMessage(error) };
   } finally {
-    try {
-      port.disconnect();
-    } catch {
-    }
+    connection.close();
   }
 }
 
 function waitProbeResult(
-  port: chrome.runtime.Port,
+  port: OffscreenPortConnection,
   input: AsrProbeInput
 ): Promise<AsrProbeResult> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    port.onMessage.addListener((rawMsg: unknown) => {
+    let offMessage: (() => void) | undefined;
+    let offDisconnect: (() => void) | undefined;
+    const settle = (): boolean => {
+      if (settled) return false;
+      settled = true;
+      offMessage?.();
+      offDisconnect?.();
+      return true;
+    };
+    offMessage = port.onMessage((rawMsg: unknown) => {
       if (settled) return;
       const msg = parseAsrProbeResultMessage(rawMsg);
       if (!msg) return;
-      settled = true;
+      settle();
       if (msg.ok) {
         resolve({
           ok: true,
@@ -345,10 +372,8 @@ function waitProbeResult(
         resolve({ ok: false, error: msg.error || "转写请求失败" });
       }
     });
-    port.onDisconnect.addListener(() => {
-      consumeRuntimeLastError();
-      if (settled) return;
-      settled = true;
+    offDisconnect = port.onDisconnect(() => {
+      if (!settle()) return;
       reject(new Error(PROBE_DISCONNECTED_MESSAGE));
     });
     port.postMessage({ action: ASR_PROBE_ACTION, task: { ...input } });

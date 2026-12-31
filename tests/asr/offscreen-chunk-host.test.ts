@@ -11,8 +11,14 @@ function createMockAsrPort() {
     name: "asr-decode",
     posted,
     postMessage: vi.fn((msg: unknown) => posted.push(msg)),
-    onMessage: { addListener: (fn: (msg: unknown) => void) => listeners.add(fn) },
-    onDisconnect: { addListener: (fn: () => void) => disconnectListeners.add(fn) },
+    onMessage: {
+      addListener: (fn: (msg: unknown) => void) => listeners.add(fn),
+      removeListener: (fn: (msg: unknown) => void) => listeners.delete(fn)
+    },
+    onDisconnect: {
+      addListener: (fn: () => void) => disconnectListeners.add(fn),
+      removeListener: (fn: () => void) => disconnectListeners.delete(fn)
+    },
     disconnect: vi.fn(),
     _listeners: listeners,
     _disconnectListeners: disconnectListeners,
@@ -26,13 +32,16 @@ function installConnectMock(
 ) {
   const connections: Array<ReturnType<typeof createMockAsrPort>> = [];
   const sendMessage = vi.fn((message, callback) => {
-    const reply = onSendMessage ? onSendMessage(message) : { ok: true, ruleId: 32001 };
+    const reply = message?.type === "ensure-offscreen"
+      ? { ok: true, ensured: true }
+      : onSendMessage ? onSendMessage(message) : { ok: true, ruleId: 32001 };
     callback?.(reply);
     return undefined;
   });
   const connect = vi.fn(() => {
     const port = createMockAsrPort();
     connections.push(port);
+    queueMicrotask(() => port._emit({ __offscreenAck: true }));
     return port;
   });
   vi.stubGlobal("chrome", {

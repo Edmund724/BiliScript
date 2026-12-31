@@ -69,8 +69,14 @@ interface FakePort {
   name: string;
   postMessage: ReturnType<typeof vi.fn>;
   disconnect: ReturnType<typeof vi.fn>;
-  onMessage: { addListener: (fn: (msg: unknown) => void) => void };
-  onDisconnect: { addListener: (fn: () => void) => void };
+  onMessage: {
+    addListener: (fn: (msg: unknown) => void) => void;
+    removeListener: (fn: (msg: unknown) => void) => void;
+  };
+  onDisconnect: {
+    addListener: (fn: () => void) => void;
+    removeListener: (fn: () => void) => void;
+  };
 }
 const ports: FakePort[] = [];
 
@@ -94,19 +100,27 @@ function stubChromeByType(): void {
   chromeStub.runtime.sendMessage = callbackStyleSendMessage({
     "ai-providers-list": () => ({ ok: true, providers: providerList }),
     "get-settings": () => ({ ok: true, settings: {} }),
-    "subtitle-cache": () => ({ handled: false })
+    "subtitle-cache": () => ({ handled: false }),
+    "ensure-offscreen": () => ({ ok: true, ensured: true })
   });
   chromeStub.runtime.connect = vi.fn(() => {
-    const messageListeners: Array<(msg: unknown) => void> = [];
+    const messageListeners = new Set<(msg: unknown) => void>();
     const port: FakePort = {
       name: "offscreen-chat",
       postMessage: vi.fn(),
       disconnect: vi.fn(),
-      onMessage: { addListener: (fn: (msg: unknown) => void) => messageListeners.push(fn) },
-      onDisconnect: { addListener: (_fn: () => void) => {} }
+      onMessage: {
+        addListener: (fn: (msg: unknown) => void) => messageListeners.add(fn),
+        removeListener: (fn: (msg: unknown) => void) => messageListeners.delete(fn)
+      },
+      onDisconnect: {
+        addListener: (_fn: () => void) => {},
+        removeListener: (_fn: () => void) => {}
+      }
     };
     (port as FakePort & { __fire?: (msg: unknown) => void }).__fire = (msg: unknown) =>
       messageListeners.forEach((fn) => fn(msg));
+    queueMicrotask(() => messageListeners.forEach((fn) => fn({ __offscreenAck: true })));
     ports.push(port);
     return port;
   });
@@ -2193,7 +2207,7 @@ describe("外部设置变更与在途回合（refreshProviders 守卫）", () =>
     });
     chromeStub.runtime.sendMessage = vi.fn((message: { type?: string }, callback?: (resp: unknown) => void) => {
       if (String(message?.type || "") === "ensure-offscreen") {
-        void gate.then(() => callback?.({ ok: true }));
+        void gate.then(() => callback?.({ ok: true, ensured: true }));
         return undefined;
       }
       return original(message, callback);

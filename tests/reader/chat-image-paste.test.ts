@@ -55,16 +55,20 @@ function stubChromeByType(): void {
   };
   chromeStub.runtime.sendMessage = callbackStyleSendMessage({
     "ai-providers-list": () => ({ ok: true, providers: providersPayload }),
-    "subtitle-cache": () => ({ handled: false })
+    "get-settings": () => ({ ok: true, settings: {} }),
+    "subtitle-cache": () => ({ handled: false }),
+    "ensure-offscreen": () => ({ ok: true, ensured: true })
   });
   chromeStub.runtime.connect = vi.fn(() => {
+    const messageListeners = new Set<(msg: unknown) => void>();
     const port: FakePort = {
       name: "offscreen-chat",
       postMessage: vi.fn(),
       disconnect: vi.fn(),
-      onMessage: { addListener: (_fn: (msg: unknown) => void) => {} },
+      onMessage: { addListener: (fn: (msg: unknown) => void) => messageListeners.add(fn) },
       onDisconnect: { addListener: (_fn: () => void) => {} }
     };
+    queueMicrotask(() => messageListeners.forEach((fn) => fn({ __offscreenAck: true })));
     ports.push(port);
     return port;
   });

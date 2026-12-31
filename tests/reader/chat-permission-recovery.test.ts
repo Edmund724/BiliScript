@@ -97,15 +97,16 @@ function fireStorageChanged(
 }
 
 function createFakePort(): FakePort {
-  const messageListeners: Array<(msg: unknown) => void> = [];
+  const messageListeners = new Set<(msg: unknown) => void>();
   const port: FakePort = {
     name: "offscreen-chat",
     postMessage: vi.fn(),
     disconnect: vi.fn(),
-    onMessage: { addListener: (fn) => messageListeners.push(fn) },
+    onMessage: { addListener: (fn) => messageListeners.add(fn) },
     onDisconnect: { addListener: () => {} },
     __fire: (msg) => messageListeners.forEach((fn) => fn(msg))
   };
+  queueMicrotask(() => messageListeners.forEach((fn) => fn({ __offscreenAck: true })));
   ports.push(port);
   return port;
 }
@@ -133,7 +134,8 @@ function stubChrome(): void {
   const baseSendMessage = callbackStyleSendMessage({
     "ai-providers-list": () => ({ ok: true, providers: providersPayload }),
     "get-settings": () => ({ ok: true, settings: {} }),
-    "subtitle-cache": () => ({ handled: false })
+    "subtitle-cache": () => ({ handled: false }),
+    "ensure-offscreen": () => ({ ok: true, ensured: true })
   });
 
   chromeStub.runtime.sendMessage = vi.fn((message: Record<string, unknown>, cb?: (resp: unknown) => void) => {

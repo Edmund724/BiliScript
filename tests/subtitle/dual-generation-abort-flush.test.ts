@@ -35,15 +35,30 @@ function installFakeRuntimePort() {
   const disconnect = vi.fn(() => {
     disconnectedPorts.push("asr-decode");
   });
-  const onMessageListeners: Array<(msg: unknown) => void> = [];
-  const onDisconnectListeners: Array<() => void> = [];
-  chrome.runtime.connect = vi.fn(() => ({
-    name: "asr-decode",
-    onMessage: { addListener: (cb: (msg: unknown) => void) => onMessageListeners.push(cb) },
-    onDisconnect: { addListener: (cb: () => void) => onDisconnectListeners.push(cb) },
-    postMessage: vi.fn(),
-    disconnect
-  })) as unknown as typeof chrome.runtime.connect;
+  chrome.runtime.sendMessage = vi.fn((message: { type?: string }, callback?: (reply: unknown) => void) => {
+    const reply = message?.type === "ensure-offscreen" ? { ok: true, ensured: true } : { ok: true };
+    callback?.(reply);
+    return Promise.resolve(reply);
+  }) as unknown as typeof chrome.runtime.sendMessage;
+  chrome.runtime.connect = vi.fn(() => {
+    const onMessageListeners = new Set<(msg: unknown) => void>();
+    const onDisconnectListeners = new Set<() => void>();
+    const port = {
+      name: "asr-decode",
+      onMessage: {
+        addListener: (cb: (msg: unknown) => void) => onMessageListeners.add(cb),
+        removeListener: (cb: (msg: unknown) => void) => onMessageListeners.delete(cb)
+      },
+      onDisconnect: {
+        addListener: (cb: () => void) => onDisconnectListeners.add(cb),
+        removeListener: (cb: () => void) => onDisconnectListeners.delete(cb)
+      },
+      postMessage: vi.fn(),
+      disconnect
+    };
+    queueMicrotask(() => onMessageListeners.forEach((cb) => cb({ __offscreenAck: true })));
+    return port;
+  }) as unknown as typeof chrome.runtime.connect;
   return { disconnectedPorts, disconnect };
 }
 

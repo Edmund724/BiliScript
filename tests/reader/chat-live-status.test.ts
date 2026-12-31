@@ -202,16 +202,18 @@ beforeEach(async () => {
       ok: true,
       providers: [{ id: "p1", name: "平台一", model: "模型一", enabled: true }]
     }),
-    "get-settings": () => ({ ok: true, settings: {} })
+    "get-settings": () => ({ ok: true, settings: {} }),
+    "ensure-offscreen": () => ({ ok: true, ensured: true })
   }, { fallback: { ok: true } });
   chromeStub.runtime.connect = vi.fn(() => {
-    const messageListeners: Array<(msg: unknown) => void> = [];
+    const messageListeners = new Set<(msg: unknown) => void>();
     const port: FakePort = {
       postMessage: vi.fn(),
       disconnect: vi.fn(),
-      onMessage: { addListener: (fn) => messageListeners.push(fn) },
+      onMessage: { addListener: (fn) => messageListeners.add(fn) },
       onDisconnect: { addListener: () => {} }
     };
+    queueMicrotask(() => messageListeners.forEach((fn) => fn({ __offscreenAck: true })));
     ports.push(port);
     return port;
   });

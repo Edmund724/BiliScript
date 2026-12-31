@@ -187,12 +187,12 @@ function installFakeStreamingChromeHost(): void {
     "asr-providers-list": () => ({ ok: true, providers: [] }),
     "get-settings": () => ({ ok: true, settings: state.settings }),
     "save-settings": () => ({ ok: true }),
-    "ensure-offscreen": () => ({ ok: true }),
+    "ensure-offscreen": () => ({ ok: true, ensured: true }),
     "subtitle-cache": () => ({ handled: false })
   });
   chromeStub.runtime.connect = vi.fn(() => {
-    const listeners: Array<(msg: unknown) => void> = [];
-    return {
+    const listeners = new Set<(msg: unknown) => void>();
+    const port = {
       name: "offscreen-chat",
       postMessage: vi.fn(
         (payload: {
@@ -213,10 +213,13 @@ function installFakeStreamingChromeHost(): void {
       ),
       disconnect: vi.fn(),
       onMessage: {
-        addListener: (fn: (msg: unknown) => void) => listeners.push(fn)
+        addListener: (fn: (msg: unknown) => void) => listeners.add(fn),
+        removeListener: (fn: (msg: unknown) => void) => listeners.delete(fn)
       },
-      onDisconnect: { addListener: () => {} }
+      onDisconnect: { addListener: () => {}, removeListener: () => {} }
     };
+    queueMicrotask(() => listeners.forEach((fn) => fn({ __offscreenAck: true })));
+    return port;
   });
   chromeStub.storage.local = storageLocal;
   chromeStub.storage.sync.set = vi.fn(async () => {});

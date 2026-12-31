@@ -234,6 +234,10 @@ beforeEach(async () => {
           callback?.({ handled: false });
           return undefined;
         }
+        if (msgType === "ensure-offscreen") {
+          callback?.({ ok: true, ensured: true });
+          return undefined;
+        }
         if (msgType === "fetch-json") {
           callback?.({ ok: true, data: { code: 0, data: { replies: [] } } });
           return undefined;
@@ -248,6 +252,7 @@ beforeEach(async () => {
     if (info.name !== OFFSCREEN_CHAT_PORT_NAME) {
       return;
     }
+    queueMicrotask(() => port.emitMessage({ __offscreenAck: true }));
     port.postMessage.mockImplementation((msg: unknown) => {
       port.posted.push(msg);
       const prompt = readChatPrompt(msg);

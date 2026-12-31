@@ -111,16 +111,19 @@ function stubChromeHost(): void {
       runtimeSettings = { ...runtimeSettings, ...payload };
       return { ok: true };
     },
-    "subtitle-cache": () => ({ handled: false })
+    "subtitle-cache": () => ({ handled: false }),
+    "ensure-offscreen": () => ({ ok: true, ensured: true })
   });
   chromeStub.runtime.connect = vi.fn(() => {
+    const messageListeners = new Set<(msg: unknown) => void>();
     const port: FakePort = {
       name: "offscreen-chat",
       postMessage: vi.fn(),
       disconnect: vi.fn(),
-      onMessage: { addListener: () => {} },
+      onMessage: { addListener: (fn) => messageListeners.add(fn) },
       onDisconnect: { addListener: () => {} }
     };
+    queueMicrotask(() => messageListeners.forEach((fn) => fn({ __offscreenAck: true })));
     ports.push(port);
     return port;
   });
