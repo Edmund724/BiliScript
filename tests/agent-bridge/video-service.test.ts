@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { PlayurlRestrictedError } from "../../apps/extension/src/asr/audio-source.js";
 import { SILICONFLOW_BILLING_CUTOFF_MS } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { fetchBiliTargetMeta } from "@biliscript/core/bilibili/video-api";
-import { createAgentBridgeVideoService } from "../../apps/extension/src/agent-bridge/video-service.js";
+import { createAgentBridgeVideoService, type AgentBridgeTranscribeOptions } from "../../apps/extension/src/agent-bridge/video-service.js";
 import { invalidate } from "../../apps/extension/src/core/settings-snapshot.js";
 import { getSubtitleCacheKey, loadSubtitleFromCache, saveSubtitleToCache } from "../../apps/extension/src/subtitle/cache.js";
 import { loadDirectPreferredNativeSubtitle } from "../../apps/extension/src/subtitle/direct-subtitle-cache.js";
+import { createAsrRecoveryStore } from "../../apps/extension/src/asr/recovery-store.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
+import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 
 const bvid = "BV1test000000";
 const provider = {
@@ -249,6 +252,39 @@ describe("Agent Bridge 视频服务", () => {
     const transport = async (url: string) => url.includes("view") ? metaPayload() : playerPayload(false);
     const runtime = { enabled: true, provider, language: "zh" };
     const getAsrRuntime = async () => runtime;
+
+    it("异步转写合并进度订阅，中断后重提只取相同音频的已完成片段，落盘才清理", async () => {
+      const store = createSubtitleIdbStore({ indexedDB: createFakeIdbEnvironment().factory });
+      const recover = createAsrRecoveryStore(store, async () => {});
+      const chunk = { index: 0, configHash: "a".repeat(64), chunkHash: "b".repeat(64) };
+      const interrupted = vi.fn(async (_bvid: string, _cid: string, { recoveryId }: AgentBridgeTranscribeOptions) => {
+        const id = String(recoveryId);
+        await recover({ action: "lookup", id, ...chunk });
+        await recover({ action: "save", id, ...chunk, result: { text: first.content } });
+        throw new Error("第二片中断");
+      });
+      const deps = { transport, getAsrRuntime, recover };
+      const start = createAgentBridgeVideoService({ ...deps, transcribe: interrupted });
+      const request = { bvid, force: true, remote: allowed };
+      await expect(start.transcribeVideo({ ...request, onProgress: vi.fn() })).rejects.toThrow("第二片中断");
+      expect((await recover({ action: "list" })).tasks).toMatchObject([{ completedChunks: 1, busy: false }]);
+      const resume = vi.fn(async (_bvid: string, _cid: string, { recoveryId }: AgentBridgeTranscribeOptions) => {
+        const { result } = await recover({ action: "lookup", id: String(recoveryId), ...chunk });
+        return [{ ...first, content: String(result?.text) }, second];
+      });
+      const left = vi.fn();
+      const right = vi.fn();
+      const service = createAgentBridgeVideoService({ ...deps, transcribe: resume });
+      const [result] = await Promise.all([
+        service.transcribeVideo({ ...request, onProgress: left }),
+        service.transcribeVideo({ ...request, onProgress: right })
+      ]);
+      expect(result.subtitle.items).toEqual([first, second]);
+      expect(resume).toHaveBeenCalledTimes(1);
+      expect(left.mock.calls).toEqual([[{ stage: "transcribing" }], [{ stage: "saving" }]]);
+      expect(right.mock.calls).toEqual(left.mock.calls);
+      expect((await recover({ action: "list" })).tasks).toEqual([]);
+    });
 
     it("扩展重连后复用同一强制转写，各自按时间裁剪，完成后仍可主动重转", async () => {
       const transcribe = vi.fn(async () => [first, second]);

@@ -29,6 +29,7 @@ import {
   redactAgentBridgeDiagnosticText,
   sanitizeAgentBridgeAsrDiagnostics,
   type AgentBridgeAsrDiagnostics,
+  type AgentBridgeAsrProgress,
   type AgentBridgeConnectResult,
   type AgentBridgeDiagnosticCheck,
   type AgentBridgeDiagnosticContext,
@@ -83,6 +84,7 @@ export interface WireRequest {
 }
 
 export type WireResponse =
+  | { type: "progress"; id: string; progress: AgentBridgeAsrProgress }
   | { type: "response"; id: string; ok: true; result: unknown }
   | {
       type: "response";
@@ -811,7 +813,16 @@ export function createAgentBridge({
         if (session !== created || !activeCommands) return;
         void (async () => {
           try {
-            const result = await activeCommands.execute(request.command, request.options);
+            const { command, options } = request;
+            const result = isRecord(options) && options.trackProgress === true
+              ? await activeCommands.execute(command, options, progress => {
+                  if (session !== created) return;
+                  try {
+                    reply({ type: "progress", id: request.id, progress });
+                  } catch {
+                  }
+                })
+              : await activeCommands.execute(command, options);
             if (session === created) {
               reply({ type: "response", id: request.id, ok: true, result });
             }

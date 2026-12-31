@@ -27,17 +27,17 @@ export async function discardAsrRecovery(id: string) {
   await call({ action: "discard", id });
 }
 
-export async function beginAsrRecovery(source: AsrRecoverySource, retry: boolean, resumeId?: string) {
-  const { id } = await call({ action: "begin", source, retry, ...(resumeId !== undefined ? { resumeId } : {}) });
+export async function beginAsrRecovery(source: AsrRecoverySource, retry: boolean, resumeId?: string, recover = call) {
+  const { id } = await recover({ action: "begin", source, retry, ...(resumeId !== undefined ? { resumeId } : {}) });
   if (!id) throw new Error("创建转写进度失败，请检查本机存储。");
   const timer = setInterval(() => {
-    void call({ action: "heartbeat", id }).catch(() => {});
+    void recover({ action: "heartbeat", id }).catch(() => {});
   }, 30000);
   return {
     id,
     async finish(completed: boolean) {
       clearInterval(timer);
-      await call({ action: "finish", id, completed });
+      await recover({ action: "finish", id, completed });
     }
   };
 }

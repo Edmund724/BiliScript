@@ -528,8 +528,15 @@ export type AgentBridgeOffscreenFrameResponse =
   | { ok: true; result: AgentBridgeFramesResult }
   | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 
+export interface AgentBridgeAsrProgress {
+  stage: "preparing" | "transcribing" | "saving";
+  completed?: number;
+  total?: number;
+}
+
 export interface AgentBridgeOffscreenAsrMessage {
   type: "agent-bridge-offscreen-asr";
+  recoveryId?: string;
   asrConfigHash: string;
   bvid: string;
   realBvid?: string;

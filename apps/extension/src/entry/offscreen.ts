@@ -89,6 +89,7 @@ function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeO
   return (
     isRecord(value) &&
     value.type === "agent-bridge-offscreen-asr" &&
+    (value.recoveryId === undefined || (typeof value.recoveryId === "string" && Boolean(value.recoveryId))) &&
     typeof value.asrConfigHash === "string" && /^[0-9a-f]{64}$/.test(value.asrConfigHash) &&
     typeof value.bvid === "string" &&
     (value.realBvid === undefined || typeof value.realBvid === "string") &&
@@ -181,6 +182,14 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
           const items = await runAgentBridgeOffscreenAsr(
             {
               bvid: message.bvid,
+              ...(message.recoveryId ? {
+                recoveryId: message.recoveryId,
+                onProgress(counts) {
+                  void chrome.runtime.sendMessage({
+                    type: "agent-bridge-asr-progress", recoveryId: message.recoveryId, ...counts
+                  }).catch(() => {});
+                }
+              } : {}),
               ...(message.realBvid !== undefined ? { realBvid: message.realBvid } : {}),
               cid: message.cid,
               ...(message.trigger ? { trigger: message.trigger } : {}),
