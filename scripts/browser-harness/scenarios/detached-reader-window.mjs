@@ -784,20 +784,21 @@ async function main() {
       ).join(""));
     })()`);
     const openTimeline = async () => {
-      const trigger = await clickInPip("展开时间线", ".chat-turns[data-compact] .chat-turn-counter, .chat-turns:not([data-compact]) .chat-turn-toggle");
+      await inPip("document.querySelector('.chat-turns')?.focus()");
       await waitFor("独立窗口展开时间线", () => inPip("!!document.querySelector('.chat-turns[data-open]')"));
-      return trigger;
+      return { ok: true };
     };
     const opened = await openTimeline();
-    const cleanHeader = await inPip("!document.querySelector('.chat-turn-header button') && !document.querySelector('.chat-turn-header')?.textContent?.includes('紧凑索引')");
+    const cleanHeader = await inPip("!document.querySelector('.chat-turn-toggle') && !document.querySelector('.chat-turn-header') && !document.querySelector('.chat-turns')?.textContent?.includes('紧凑索引')");
     await captureTargetPng(browserCdp, pipChild.sessionId, "01-d1-timeline.png");
     await worker.evaluate("chrome.storage.sync.set({chatTimelineCompact:true,chatTimelineRight:true})");
     await waitFor("应用右侧紧凑索引偏好", () => inPip("!!document.querySelector('.chat-turns[data-right][data-compact]')"));
-    await openTimeline();
+    await inPip("(() => { const el = document.querySelector('.chat-turns'); el?.focus(); })()");
+    await waitFor("独立窗口展开紧凑索引", () => inPip("!!document.querySelector('.chat-turns[data-open]')"));
     await worker.evaluate("chrome.storage.sync.set({showChatTimeline:false})");
     await waitFor("关闭时间线", () => inPip("document.querySelector('.chat-turns')?.hidden"));
     await worker.evaluate("chrome.storage.sync.remove('showChatTimeline')");
-    await waitFor("恢复默认显示并保留右侧索引", () => inPip("document.querySelector('.chat-turns[data-right] .chat-turn-counter')?.offsetWidth > 0"));
+    await waitFor("恢复默认显示并保留右侧索引", () => inPip("document.querySelector('.chat-turns[data-right] .chat-turn-ticks')?.offsetHeight > 0"));
     check("D1-pip-timeline", openChat.ok && opened.ok && cleanHeader);
     await clickInPip("字幕", "#biliscript-reading-tab-subtitle");
 

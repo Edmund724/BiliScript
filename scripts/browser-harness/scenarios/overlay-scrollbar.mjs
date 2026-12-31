@@ -193,7 +193,7 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await screenshot(cdp, path.join(out, "table.png"));
     await run(`
       const nav = root.querySelector(".chat-turns");
-      const activeTurn = () => nav.querySelector("[aria-current]")?.textContent;
+      const activeTurn = () => turns.querySelector("[aria-current]")?.textContent;
       const turns = nav.querySelector(".chat-turn-list");
       const marksOnly = () => !nav.hidden && !nav.hasAttribute("data-open") &&
         turns.children.length === 3 && turns.offsetHeight > 0 &&
@@ -303,34 +303,30 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await pointer("mouseMoved", hoverPoint.x, hoverPoint.y);
     await until("长会话悬停单个节点预览", "!nav.querySelector('.chat-turn-preview').hidden && nav.querySelector('.chat-turn-preview').textContent.includes('40')");
     check("长会话悬停仅显示单个节点且保持命中", await run(`!nav.hasAttribute('data-open') && hitAt(turns.children[39],${hoverPoint.x},${hoverPoint.y})`));
-    const clickControl = async (name, selector) => {
-      const point = await run(`(() => {
-        const button = nav.querySelector('${selector}');
-        const {x,y} = center(button);
-        return {x,y,hit:hitAt(button,x,y)};
-      })()`);
-      check(name, point.hit, point);
-      await pointer("mouseMoved", point.x, point.y);
-      await pointer("mousePressed", point.x, point.y, 1);
-      await pointer("mouseReleased", point.x, point.y);
-    };
-    await clickControl("打开全部轮次面板", ".chat-turn-toggle");
+    await run("nav.focus()");
     await until("展开全部轮次面板", "nav.hasAttribute('data-open')");
-    check("展开面板仅保留进度且无样式切换按钮", await run("!nav.querySelector('.chat-turn-header button') && !nav.querySelector('.chat-turn-header').textContent.includes('紧凑索引')"));
+    check("节点导轨无底部三点按钮且无 1/n 顶栏", await run("!nav.querySelector('.chat-turn-toggle') && !nav.querySelector('.chat-turn-header') && !nav.textContent.includes('紧凑索引')"));
+    await pointer("mouseMoved", 2, 2);
     await run("window.__emitSync({ chatTimelineCompact: { newValue: true } })");
-    await until("显示紧凑索引", "nav.querySelector('.chat-turn-counter').offsetHeight > 0");
-    check("紧凑索引显示当前轮和总数", await run("nav.querySelector('.chat-turn-counter strong').textContent === '42' && nav.querySelector('.chat-turn-counter span').textContent === '42' && !turns.offsetHeight"));
+    await until("显示紧凑索引刻度", "nav.querySelector('.chat-turn-ticks').offsetHeight > 0 && !nav.hasAttribute('data-open')");
+    check("紧凑索引为短横线刻度且无计数胶囊", await run("nav.querySelectorAll('.chat-turn-tick').length === 42 && !!nav.querySelector('.chat-turn-tick[aria-current]') && !nav.querySelector('.chat-turn-counter') && !turns.offsetHeight"));
     await screenshot(cdp, path.join(out, "compact.png"));
-    const indexPoint = await run("center(nav.querySelector('.chat-turn-counter'))");
+    const indexPoint = await run("center(nav.querySelector('.chat-turn-ticks'))");
     await pointer("mouseMoved", indexPoint.x, indexPoint.y);
-    await until("紧凑索引悬停仅显示当前轮预览", "!nav.querySelector('.chat-turn-preview').hidden && nav.querySelector('.chat-turn-preview').textContent.includes('提问42') && !nav.hasAttribute('data-open')");
-    await clickControl("点击紧凑索引展开面板", ".chat-turn-counter");
-    await until("紧凑索引展开到当前轮", "turns.scrollTop > 0 && nav.hasAttribute('data-open')");
+    await until("悬停紧凑索引刻度弹出列表", "turns.scrollTop > 0 && nav.hasAttribute('data-open') && nav.querySelector('.chat-turn-ticks').offsetHeight > 0");
+    await pointer("mouseMoved", 2, 2);
     await run("window.__emitSync({ chatTimelineRight: { newValue: true } })");
     await until("右侧紧凑索引", "nav.hasAttribute('data-right') && !nav.hasAttribute('data-open')");
     check("右侧紧凑索引避开滚动条", await run("nav.getBoundingClientRect().right === chat.getBoundingClientRect().right - 12 && bar(chat).hit"));
-    await clickControl("点击右侧紧凑索引展开面板", ".chat-turn-counter");
-    await until("右侧预览", "nav.hasAttribute('data-open')");
+    const rightTicksPoint = await run("center(nav.querySelector('.chat-turn-ticks'))");
+    await pointer("mouseMoved", rightTicksPoint.x, rightTicksPoint.y);
+    await until("右侧悬停弹出紧凑列表", "nav.hasAttribute('data-open')");
+    check("右侧紧凑列表无序号且刻度保持可见", await run(`(() => {
+      const listRect = turns.getBoundingClientRect();
+      const ticksRect = nav.querySelector('.chat-turn-ticks').getBoundingClientRect();
+      const labelStyle = getComputedStyle(turns.querySelector('button span'), '::before');
+      return listRect.right < ticksRect.left && (labelStyle.content === 'none' || labelStyle.content === '');
+    })()`));
     await screenshot(cdp, path.join(out, "right.png"));
     await run("window.__emitSync({ chatTimelineCompact: { newValue: false } })");
     await pointer("mouseMoved", 2, 2);
@@ -339,7 +335,7 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await pointer("mouseMoved", rightDot.x, rightDot.y);
     await until("右侧节点悬停显示单个预览", "!nav.querySelector('.chat-turn-preview').hidden && nav.querySelector('.chat-turn-preview').textContent.includes('提问41')");
     check("右侧悬停不展开列表且保持节点命中", await run(`!nav.hasAttribute('data-open') && hitAt(turns.children[40],${rightDot.x},${rightDot.y})`));
-    await clickControl("打开右侧全部轮次面板", ".chat-turn-toggle");
+    await run("nav.focus()");
     await until("右侧面板展开", "nav.hasAttribute('data-open')");
     await run("window.__emitSync({ chatTimelineRight: { newValue: false } })");
     await until("切回左侧节点", "!nav.hasAttribute('data-right') && !nav.hasAttribute('data-open')");
@@ -356,7 +352,7 @@ await withBrowser({ loadExtension: false }, async ctx => {
     const shortDot = await run("center(nav.querySelector('.chat-turn-list button'))");
     await pointer("mouseMoved", shortDot.x, shortDot.y);
     await until("悬停短问题节点预览", "!nav.querySelector('.chat-turn-preview').hidden");
-    await clickControl("展开短问题全部面板", ".chat-turn-toggle");
+    await run("nav.focus()");
     await until("展开短问题预览", "nav.hasAttribute('data-open')");
     const short = await run(`
       const labels = [...nav.querySelectorAll(".chat-turn-list button span")];

@@ -386,7 +386,7 @@ export function bindOverlayScrollbars(root: HTMLElement, selector: string, compa
   });
   mutations.observe(root, {
     subtree: true, childList: true, characterData: true,
-    attributeOldValue: true, attributeFilter: ["hidden", "class", "open"]
+    attributeOldValue: true, attributeFilter: ["hidden", "class", "open", "data-open", "data-compact", "data-right"]
   });
   root.querySelectorAll<HTMLElement>(selector).forEach(register);
   resize.observe(root);

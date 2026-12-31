@@ -1,7 +1,6 @@
 import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { dispatchCrossDocEvent, isHtmlElement, isNode } from "@biliscript/reader/shared/cross-doc";
 import { state } from "@biliscript/reader/state/page-state";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { SCROLLBAR_START } from "@biliscript/reader/ui/overlay-scrollbar";
 import { prefersReducedMotion } from "@biliscript/reader/ui/spring-motion";
 import { watchStorageKeys } from "../../shared/watch-storage-keys.js";
@@ -32,27 +31,11 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   const nav = doc.createElement("nav");
   nav.className = "chat-turns";
   nav.setAttribute("aria-label", "对话轮次");
+  const ticks = doc.createElement("div");
+  ticks.className = "chat-turn-ticks";
+  ticks.setAttribute("aria-hidden", "true");
   const list = doc.createElement("div");
   list.className = "chat-turn-list";
-  const toggleMenu = doc.createElement("button");
-  toggleMenu.type = "button";
-  toggleMenu.className = "chat-turn-toggle";
-  toggleMenu.title = "全部轮次";
-  toggleMenu.setAttribute("aria-label", "全部轮次");
-  toggleMenu.setAttribute("aria-expanded", "false");
-  toggleMenu.innerHTML = renderUiIcon("moreVertical", { size: 16 });
-  const header = doc.createElement("div");
-  header.className = "chat-turn-header";
-  const progress = doc.createElement("span");
-  header.append(progress);
-  const counter = doc.createElement("button");
-  counter.type = "button";
-  counter.className = "chat-turn-counter";
-  counter.title = "全部轮次";
-  counter.setAttribute("aria-expanded", "false");
-  const number = doc.createElement("strong");
-  const total = doc.createElement("span");
-  counter.append(number, total);
   const preview = doc.createElement("div");
   preview.className = "chat-turn-preview";
   preview.setAttribute("aria-hidden", "true");
@@ -62,18 +45,38 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   const previewText = doc.createElement("span");
   previewText.className = "chat-turn-preview-text";
   preview.append(previewIndex, previewText);
-  nav.append(counter, list, toggleMenu, header, preview);
+  nav.append(list, ticks, preview);
   messages.after(nav);
 
   let turns: HTMLElement[] = [];
   let titles: string[] = [];
   let current = -1;
   let previewScrollTop = 0;
+  let closeTimer: number | undefined;
   let motion: AbortController | undefined;
+
+  function clearCloseTimer(): void {
+    if (closeTimer !== undefined) {
+      win.clearTimeout(closeTimer);
+      closeTimer = undefined;
+    }
+  }
+
+  function scheduleCompactClose(): void {
+    if (!state.settings.chatTimelineCompact || !nav.hasAttribute("data-open")) return;
+    if (doc.activeElement?.matches(":focus-visible") && nav.contains(doc.activeElement)) return;
+    clearCloseTimer();
+    closeTimer = win.setTimeout(() => {
+      closeTimer = undefined;
+      if (!nav.matches(":hover") && !ticks.matches(":hover") && !list.matches(":hover")) close();
+    }, 100);
+  }
 
   function center(index: number): void {
     const item = list.children[index];
     if (isHtmlElement(item)) list.scrollTop = item.offsetTop - (list.clientHeight - item.offsetHeight) / 2;
+    const tick = ticks.children[index];
+    if (isHtmlElement(tick)) ticks.scrollTop = tick.offsetTop - (ticks.clientHeight - tick.offsetHeight) / 2;
   }
 
   function hidePreview(): void {
@@ -105,12 +108,6 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     preview.style.top = `${Math.round(targetCenter - navRect.top)}px`;
   }
 
-  function syncExpanded(open: boolean): void {
-    const value = String(open);
-    toggleMenu.setAttribute("aria-expanded", value);
-    counter.setAttribute("aria-expanded", value);
-  }
-
   function markCurrent(): void {
     if (nav.hidden || !turns.length) return;
     const top = messages.scrollTop;
@@ -126,19 +123,18 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     }
     if (index === current) return;
     list.children[current]?.removeAttribute("aria-current");
+    ticks.children[current]?.removeAttribute("aria-current");
     current = index;
     list.children[index]?.setAttribute("aria-current", "true");
-    number.textContent = String(current + 1);
-    progress.textContent = `${current + 1} / ${turns.length}`;
-    counter.setAttribute("aria-label", `第 ${current + 1} 轮，共 ${turns.length} 轮，展开全部轮次`);
+    ticks.children[index]?.setAttribute("aria-current", "true");
     if (!nav.hasAttribute("data-open")) center(current);
   }
 
   function close(): void {
+    clearCloseTimer();
     hidePreview();
     nav.removeAttribute("data-open");
     nav.tabIndex = 0;
-    syncExpanded(false);
     center(current);
   }
 
@@ -180,7 +176,6 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     close();
     turns = next;
     titles = turns.map(question);
-    total.textContent = String(turns.length);
     current = -1;
     const items = turns.map((turn, index) => {
       const button = doc.createElement("button");
@@ -192,7 +187,8 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
       text.textContent = title;
       button.append(text);
       button.addEventListener("pointerenter", (event) => {
-        if (event.pointerType !== "mouse" || event.buttons) return;
+        clearCloseTimer();
+        if (state.settings.chatTimelineCompact || event.pointerType !== "mouse" || event.buttons) return;
         showPreview(index, button);
       });
       button.addEventListener("pointerleave", hidePreview);
@@ -209,7 +205,13 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
       });
       return button;
     });
+    const bars = turns.map(() => {
+      const bar = doc.createElement("span");
+      bar.className = "chat-turn-tick";
+      return bar;
+    });
     list.replaceChildren(...items);
+    ticks.replaceChildren(...bars);
   }
 
   function focusTarget(target: HTMLElement): void {
@@ -222,23 +224,13 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   function reveal(index: number, focus: boolean): void {
     const item = list.children[index];
     if (!isHtmlElement(item)) return;
+    clearCloseTimer();
     hidePreview();
     nav.setAttribute("data-open", "");
-    syncExpanded(true);
     center(index);
     if (!focus) return;
     nav.tabIndex = -1;
     item.focus({ preventScroll: true });
-  }
-
-  function toggleMenuOpen(trigger: HTMLButtonElement): void {
-    if (nav.hasAttribute("data-open")) {
-      close();
-      return;
-    }
-    const keyboard = trigger.matches(":focus-visible");
-    if (!keyboard && doc.activeElement === trigger) trigger.blur();
-    reveal(Math.max(0, current), keyboard);
   }
 
   function layout(): void {
@@ -250,7 +242,9 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     }
     nav.style.top = `${messages.offsetTop + Math.max(60, messages.clientHeight / 2)}px`;
     nav.style.maxWidth = `${Math.min(264, Math.max(0, container.clientWidth - 24))}px`;
-    list.style.maxHeight = `${Math.max(36, messages.clientHeight - 120)}px`;
+    list.style.maxWidth = `${Math.min(264, Math.max(0, container.clientWidth - 48))}px`;
+    list.style.maxHeight = `${Math.max(36, messages.clientHeight - 80)}px`;
+    ticks.style.maxHeight = `${Math.max(36, messages.clientHeight - 80)}px`;
     markCurrent();
     if (!nav.hasAttribute("data-open")) center(current);
   }
@@ -262,13 +256,22 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     layout();
   }
 
-  toggleMenu.addEventListener("click", () => toggleMenuOpen(toggleMenu));
-  counter.addEventListener("click", () => toggleMenuOpen(counter));
-  counter.addEventListener("pointerenter", (event) => {
-    if (event.pointerType !== "mouse" || event.buttons) return;
-    showPreview(current, counter);
+  function openCompactOnHover(event: PointerEvent): void {
+    clearCloseTimer();
+    if (!state.settings.chatTimelineCompact || event.pointerType !== "mouse" || event.buttons) return;
+    if (!nav.hasAttribute("data-open")) reveal(Math.max(0, current), false);
+  }
+
+  ticks.addEventListener("pointerenter", openCompactOnHover);
+  ticks.addEventListener("pointermove", openCompactOnHover);
+  ticks.addEventListener("pointerleave", scheduleCompactClose);
+  ticks.addEventListener("click", () => {
+    if (!state.settings.chatTimelineCompact) return;
+    if (nav.hasAttribute("data-open")) close();
+    else reveal(Math.max(0, current), false);
   });
-  counter.addEventListener("pointerleave", hidePreview);
+  list.addEventListener("pointerenter", clearCloseTimer);
+  list.addEventListener("pointerleave", scheduleCompactClose);
   const unwatch = watchStorageKeys(changes => {
     for (const key of CHAT_TIMELINE_KEYS) {
       if (key in changes) state.patchSettings({ [key]: normalizeSettingField(key, changes[key]?.newValue) });
@@ -329,6 +332,7 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   }, { signal });
 
   return () => {
+    clearCloseTimer();
     stopJump();
     unwatch();
     controller.abort();
