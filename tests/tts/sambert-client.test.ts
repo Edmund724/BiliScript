@@ -105,16 +105,18 @@ describe("SAM_BERT 离屏客户端接线", () => {
   });
 
   it("幂等端口 ACK 前断连时重连一次后继续业务协议", async () => {
-    const { connections } = installChromeStub({ autoAck: (index) => index > 0 });
+    const { connections, createDocument } = installChromeStub({ autoAck: (index) => index > 0 });
     const { requestSambert } = await loadClient();
     const promise = requestSambert(REQUEST, new AbortController().signal);
 
     await vi.waitFor(() => expect(connections).toHaveLength(1));
+    expect(createDocument).toHaveBeenCalledTimes(1);
     expect(connections[0].posted).toEqual([]);
     connections[0].emitDisconnect();
 
     await vi.waitFor(() => expect(connections).toHaveLength(2));
     await vi.waitFor(() => expect(connections[1].posted).toEqual([{ url: REQUEST.url }]));
+    expect(createDocument).toHaveBeenCalledTimes(2);
     connections[1].emitMessage({ open: true });
     await vi.waitFor(() => expect(connections[1].posted).toEqual([{ url: REQUEST.url }, { body: REQUEST.body }]));
     connections[1].emitMessage({ audio: bytesToBase64(AUDIO) });
