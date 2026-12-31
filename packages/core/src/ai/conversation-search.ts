@@ -9,7 +9,7 @@ export function matchConversationMetadata(
   return [summary.title, summary.contextTitle, summary.contextUrl].some(text => text.toLowerCase().includes(needle));
 }
 
-function messageText(message: unknown): string {
+export function messageText(message: unknown): string {
   if (!isRecord(message) || (message.role !== "user" && message.role !== "assistant")) return "";
   const content = typeof message.content === "string" ? message.content : "";
   if (message.role === "assistant") return content.replace(/<think\b[^>]*>[^]*?(?:<\/think>|$)|<\/think>/gi, "");
