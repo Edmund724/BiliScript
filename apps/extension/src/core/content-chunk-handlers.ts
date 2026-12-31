@@ -10,7 +10,7 @@ import type {
 
 export const ALLOWED_CONTENT_CHUNK_FILES = {
   "g-core": ["entry/chunks/g-core.iife.js"],
-  "g-shared": ["entry/chunks/g-shared.iife.js"],
+  "g-shared": ["entry/chunks/g-shared-ai.iife.js", "entry/chunks/g-shared.iife.js"],
   "g-subtitle": ["entry/chunks/g-subtitle.iife.js"],
   "g-buttons": ["entry/chunks/g-buttons.iife.js"],
   "g-app": ["entry/chunks/g-app.iife.js"],

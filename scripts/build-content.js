@@ -378,6 +378,14 @@ globalThis.__BILISCRIPT_LOAD_CHUNK__ = function(groupId, moduleId, needsCore, ne
 `;
 }
 
+function registryModule(slot, id, bindings, prelude = "") {
+  const ref = `globalThis.${slot}[${registryKey(id)}]`;
+  const names = bindings?.get(id);
+  if (!names || names.has("*") || names.has("default")) return { contents: `${prelude}module.exports = ${ref};` };
+  const list = [...names].sort().join(",");
+  return { contents: `${prelude}const {${list}} = ${ref}; export {${list}};` };
+}
+
 function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
   const {
     shimResidentRt = false,
@@ -395,13 +403,6 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
     subtitleGroupActive = false,
     bindings,
   } = options;
-  function registryModule(slot, id) {
-    const ref = `globalThis.${slot}[${registryKey(id)}]`;
-    const names = bindings?.get(id);
-    if (!names || names.has("*") || names.has("default")) return { contents: `module.exports = ${ref};` };
-    const list = [...names].sort().join(",");
-    return { contents: `const {${list}} = ${ref}; export {${list}};` };
-  }
   function matchBridgeCandidates(candidates, kind) {
     if (kind === "dynamic-import") {
       for (const c of candidates) {
@@ -491,7 +492,7 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
       }));
       for (const group of ["core", "shared", "subtitle"]) {
         buildApi.onLoad({ filter: /.*/, namespace: `b2-${group}-sync` }, ({ path: id }) =>
-          registryModule(`__BILISCRIPT_${group.toUpperCase()}__`, id)
+          registryModule(`__BILISCRIPT_${group.toUpperCase()}__`, id, bindings)
         );
       }
     },
@@ -1098,13 +1099,14 @@ async function computeCurrentCoreAndShared() {
     ...common,
     entries: ["entry/side-panel-entry.ts", ...SHARED_PAGE_ENTRIES, ...Object.values(ACTIVE_GROUPS).flatMap(group => group.entries)]
   })]);
-  return { ...closure, consumers };
+  return { ...closure, consumers, transformed: new Map() };
 }
 
-function computeCoreExportsMap({ coreModules, consumers }) {
+function computeCoreExportsMap({ coreModules, consumers, transformed }) {
   const coreSet = new Set(coreModules);
   const consumerFiles = [...consumers].filter((m) => !coreSet.has(m));
   const exportsMap = collectNamedImportsForTargets({
+    transformed,
     consumerFiles,
     targetSet: coreSet,
     extensionRoot,
@@ -1124,7 +1126,7 @@ function computeCoreExportsMap({ coreModules, consumers }) {
   return exportsMap;
 }
 
-function computeSubtitleOverlapExports({ coreModules, sharedModules, subtitleSet, appSet, consumers }) {
+function computeSubtitleOverlapExports({ coreModules, sharedModules, subtitleSet, appSet, consumers, transformed }) {
   const excludeSet = new Set([
     ...RESIDENT_RT_EXPORTS.map((item) => item.id),
     ...DUAL_INSTANCE_ALLOWLIST.map((item) => item.source),
@@ -1133,11 +1135,13 @@ function computeSubtitleOverlapExports({ coreModules, sharedModules, subtitleSet
   ]);
   const candidateTargets = new Set([...subtitleSet].filter((m) => appSet.has(m) && !excludeSet.has(m)));
   const boundary = collectNamedImportsForTargets({
+    transformed,
     consumerFiles: [...consumers].filter(m => !subtitleSet.has(m)),
     targetSet: candidateTargets,
     extensionRoot,
   });
   return collectNamedImportsForTargets({
+    transformed,
     consumerFiles: consumers,
     targetSet: new Set(boundary.keys()),
     internal: new Set(boundary.keys()),
@@ -1293,10 +1297,10 @@ function getCoreGroupOptions(coreExportsMap, coreModuleMap) {
   };
 }
 
-function sharedExportsFor({ consumers }, sharedModules) {
+function sharedExportsFor({ consumers, transformed }, sharedModules) {
   const targets = new Set(sharedModules);
   const symbols = collectNamedImportsForTargets({
-    consumerFiles: consumers, targetSet: targets, internal: targets, extensionRoot
+    consumerFiles: consumers, targetSet: targets, internal: targets, extensionRoot, transformed,
   });
   for (const { entries } of Object.values(ACTIVE_GROUPS)) {
     for (const id of entries) if (targets.has(id)) symbols.set(id, new Set(["*"]));
@@ -1304,10 +1308,11 @@ function sharedExportsFor({ consumers }, sharedModules) {
   return symbols;
 }
 
-function getSharedGroupOptions(sharedExports, sharedModuleMap, coreModuleMap) {
+function getSharedGroupOptions(sharedExports, sharedModuleMap, coreModuleMap, execution) {
   const outfile = path.join(chunksDir, "g-shared.iife.js");
   const entryCode = buildRegistryExportsSnippet(
-    sharedExports, "__BILISCRIPT_SHARED_READY__", "__BILISCRIPT_SHARED__", "shared"
+    new Map([...sharedExports].filter(([id]) => !execution?.has(id))),
+    "__BILISCRIPT_SHARED_READY__", "__BILISCRIPT_SHARED__", "shared"
   );
   return {
     outfile,
@@ -1325,6 +1330,7 @@ function getSharedGroupOptions(sharedExports, sharedModuleMap, coreModuleMap) {
       define: targetDefine,
       plugins: [
         localImportGuard,
+        ...(execution ? [executionPlugin(execution, false)] : []),
         ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
         createDynamicGroupBridgePlugin("g-shared", {
           shimResidentRt: false,
@@ -1453,7 +1459,73 @@ function printReport(groupResults) {
   }
 }
 
-async function buildBundles(coreModules, coreExportsMap, sharedExports, subtitleExportsMap) {
+const executionFile = "g-shared-ai.iife.js";
+
+function executionPlugin(execution, extensionPage) {
+  const modules = new Map();
+  for (const id of execution.keys()) {
+    if (extensionPage && !id.startsWith("@biliscript/core/ai/")) continue;
+    modules.set(moduleIdToAbsPath(id, extensionRoot), id);
+  }
+  return {
+    name: "shared-ai",
+    setup(api) {
+      api.onResolve({ filter: /^(?:\.\.?\/|@biliscript\/core\/)/ }, (args) => {
+        const candidates = args.path.startsWith("@biliscript/core/")
+          ? resolveCandidates(extensionRoot, moduleIdToAbsPath(args.path, extensionRoot))
+          : resolveCandidates(args.resolveDir, args.path);
+        for (const file of candidates) {
+          const id = modules.get(file);
+          if (id) return { path: id, namespace: "shared-ai", sideEffects: false };
+        }
+      });
+      api.onResolve({ filter: /^\/entry\/chunks\// }, ({ path }) =>
+        path === `/entry/chunks/${executionFile}` ? { path, external: true } : undefined
+      );
+      api.onLoad({ filter: /.*/, namespace: "shared-ai" }, ({ path: id }) => {
+        const prelude = extensionPage ? `import "/entry/chunks/${executionFile}";` : "";
+        return registryModule("__BILISCRIPT_SHARED__", id, execution, prelude);
+      });
+    },
+  };
+}
+
+async function executionExports(closure, coreModules, sharedExports) {
+  const opts = { extensionRoot, esbuildTarget, targetDefine, plugins: [localImportGuard] };
+  const [inputs, offscreen] = await Promise.all([
+    collectStaticInputs({ ...opts, entries: ["@biliscript/core/ai/completion.ts"] }),
+    collectConsumers({ ...opts, entries: ["entry/offscreen.ts"] }),
+  ]);
+  // 共享请求执行代码。搜索和视频的入口还会引入站点解析与密钥管理，留在各自宿主。
+  const targets = new Set([...inputs].filter(id => !coreModules.includes(id)));
+  targets.delete("@biliscript/core/ai/native-web-search.ts");
+  targets.delete("@biliscript/core/ai/youtube-native-video.ts");
+  const exports = collectNamedImportsForTargets({
+    transformed: closure.transformed,
+    consumerFiles: new Set([...closure.consumers, ...offscreen]),
+    targetSet: targets, internal: targets, extensionRoot,
+  });
+  for (const [id, names] of sharedExports) {
+    if (targets.has(id)) exports.set(id, new Set([...names, ...(exports.get(id) ?? [])]));
+  }
+  return exports;
+}
+
+function executionGroupOptions(execution) {
+  const outfile = path.join(chunksDir, executionFile);
+  const contents = buildRegistryExportsSnippet(execution, "__BILISCRIPT_AI_READY__", "__BILISCRIPT_SHARED__", "ai");
+  return {
+    outfile,
+    options: {
+      stdin: { contents, resolveDir: extensionRoot, loader: "ts", sourcefile: "g-shared-ai-entry.ts" },
+      outfile, bundle: true, format: "iife", platform: "browser", minify: true, charset: "utf8",
+      sourcemap, metafile: true, target: esbuildTarget, define: targetDefine,
+      plugins: [localImportGuard, createDynamicGroupBridgePlugin("g-shared-ai")],
+    },
+  };
+}
+
+async function buildBundles(coreModules, coreExportsMap, sharedExports, subtitleExportsMap, execution) {
   const sharedModules = [...sharedExports.keys()];
   const coreModuleMap =
     coreModules.length > 0
@@ -1473,8 +1545,9 @@ async function buildBundles(coreModules, coreExportsMap, sharedExports, subtitle
     ...(coreModuleMap ? [{ groupName: "g-core", ...getCoreGroupOptions(coreExportsMap, coreModuleMap) }] : []),
     ...getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap, subtitleModuleMap,
       new Map([...coreExportsMap, ...sharedExports, ...subtitleExportsMap])),
+    { groupName: "g-shared-ai", ...executionGroupOptions(execution) },
     ...(sharedModuleMap
-      ? [{ groupName: "g-shared", ...getSharedGroupOptions(sharedExports, sharedModuleMap, coreModuleMap) }]
+      ? [{ groupName: "g-shared", ...getSharedGroupOptions(sharedExports, sharedModuleMap, coreModuleMap, execution) }]
       : []),
     ...(targetPlatform !== "firefox" ? [{ options: workletOptions }] : []),
   ];
@@ -1561,7 +1634,9 @@ async function expandCoreAndSharedByActualBundles(closure, initialCoreExportsMap
 
   const coreModules = [...coreSet].sort();
 
-  if (sharedSet.size > 0) {
+  let previousSize = 0;
+  while (sharedSet.size > previousSize) {
+    previousSize = sharedSet.size;
     const nextCoreMap =
       coreModules.length > 0
         ? new Map(coreModules.map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id]))
@@ -1622,11 +1697,13 @@ async function buildContent({ cleanDist } = {}) {
   fs.writeFileSync(sharedCacheFile, JSON.stringify([...sharedExports.keys()].sort()), "utf8");
   fs.writeFileSync(subtitleCacheFile, JSON.stringify([...subtitleExportsMap.keys()].sort()), "utf8");
 
-  return buildBundles(coreModules, coreExportsMap, sharedExports, subtitleExportsMap);
+  const execution = await executionExports(closure, coreModules, sharedExports);
+  const contexts = await buildBundles(coreModules, coreExportsMap, sharedExports, subtitleExportsMap, execution);
+  return { contexts, pagePlugin: executionPlugin(execution, true) };
 }
 
 async function main() {
-  const contexts = await buildContent();
+  const { contexts } = await buildContent();
   await Promise.all(contexts.map((ctx) => ctx.watch()));
 }
 

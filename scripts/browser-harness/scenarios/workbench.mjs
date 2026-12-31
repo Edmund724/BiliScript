@@ -50,6 +50,22 @@ async function interceptChat(ctx) {
   });
   const offscreen = await CDP.connect(target.webSocketDebuggerUrl);
   ctx.cdps.push(offscreen);
+  const highlights = await offscreen.evaluate(`new Promise((resolve, reject) => {
+    const port = chrome.runtime.connect({ name: "subtitle-library-highlights" });
+    let data = "";
+    port.onDisconnect.addListener(() => reject(new Error(chrome.runtime.lastError?.message || "离屏检索端口断开")));
+    port.onMessage.addListener(part => {
+      if (part === null) {
+        port.disconnect();
+        resolve(data);
+        return;
+      }
+      data += part;
+      port.postMessage(null);
+    });
+  })`);
+  assert.equal(JSON.parse(highlights.trim()).items[0].text, "地址空间");
+  checks.push("离屏跨视频检索读到工作台高亮");
   const requests = [];
   await offscreen.send("Fetch.enable", { patterns: [{urlPattern:"https://api.openai.com/*"}] });
   offscreen.on("Fetch.requestPaused", ({requestId, request}) => {

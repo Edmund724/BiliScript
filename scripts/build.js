@@ -570,7 +570,7 @@ import "./entry/side-panel-entry.ts";
     ],
   };
 }
-function extensionPageOptions() {
+function extensionPageOptions(pagePlugin) {
   return {
     entryPoints: [
       path.join(extensionRoot, "entry/offscreen.ts"),
@@ -594,7 +594,7 @@ function extensionPageOptions() {
     define: targetDefine,
     metafile: true,
     logLevel: "warning",
-    plugins: [localImportGuard],
+    plugins: [localImportGuard, pagePlugin],
   };
 }
 
@@ -1131,7 +1131,7 @@ function printDistSummary() {
 async function main() {
   process.chdir(root);
   const sandboxTokensMod = await import("./build-widget-sandbox-tokens.mjs");
-  const contentContexts = await buildContent({ cleanDist });
+  const { contexts: contentContexts, pagePlugin } = await buildContent({ cleanDist });
   copyStaticAssets(sandboxTokensMod);
   const { buildFeedback } = await import("./build-feedback.mjs");
   const { buildNotices } = await import("./build-notices.mjs");
@@ -1140,7 +1140,7 @@ async function main() {
 
   const jobOptions = [
     backgroundOptions(),
-    extensionPageOptions(),
+    extensionPageOptions(pagePlugin),
     cssOptions(),
     sharedPageOptions(),
     ...classicContentScriptsOptions(),

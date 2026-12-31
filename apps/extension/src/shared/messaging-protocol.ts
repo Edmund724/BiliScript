@@ -1193,7 +1193,6 @@ export type GetDebugLogGateResponse =
 
 type OpenSettingsPageResponse = { ok: true } | { ok: false; error?: string };
 
-export const CREDENTIAL_TRANSFER_PATH = "entry/credential-transfer.html";
 export type OpenCredentialTransferMessage = { type: "open-credential-transfer" };
 export type OpenCredentialTransferResponse = OpenSettingsPageResponse;
 

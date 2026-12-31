@@ -163,7 +163,7 @@ function resolveImportToModuleId(fromRel, specifier) {
   return prefix + rel + ".ts";
 }
 
-function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot, internal = new Set() }) {
+function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot, internal = new Set(), transformed = new Map() }) {
   const used = new Map();
   const addSymbol = (target, sym) => {
     if (!target || !targetSet.has(target)) return;
@@ -178,9 +178,11 @@ function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot
   const reDynamic = /import\(\s*["']((?:\.\.?\/[^"']+|@biliscript\/(?:core|reader)(?:\/[^"']+)?))["']\s*\)/g;
 
   for (const rel of consumerFiles) {
-    const absPath = moduleIdToAbsPath(rel, extensionRoot);
-    const src = fs.readFileSync(absPath, "utf8");
-    const js = transformSync(src, { loader: "ts" }).code;
+    if (!transformed.has(rel)) {
+      const src = fs.readFileSync(moduleIdToAbsPath(rel, extensionRoot), "utf8");
+      transformed.set(rel, transformSync(src, { loader: "ts" }).code);
+    }
+    const js = transformed.get(rel);
     for (const match of internal.has(rel) ? [] : js.matchAll(reStatic)) {
       const target = resolveImportToModuleId(rel, match[5]);
       if (!target || !targetSet.has(target)) continue;
