@@ -75,6 +75,33 @@ async function visitHit(cdp, worker, selector, bvid, page, seconds) {
   return tab.url;
 }
 
+async function measureToolbar(cdp, width) {
+  const layout = await cdp.evaluate(`(() => {
+    const bar = document.querySelector(".biliscript-reading-sub-toolbar");
+    bar.style.width = "${width}px";
+    const box = selector => bar.querySelector(selector).getBoundingClientRect();
+    const search = box(".biliscript-reading-search");
+    const parts = box("#biliscript-reading-search-parts");
+    const track = box(".biliscript-reading-track-picker .custom-select-trigger");
+    const copy = box("#biliscript-reading-copy-subtitle");
+    const download = box("#biliscript-reading-export-subtitle");
+    const result = {
+      heights: [search.height, parts.height, track.height],
+      search: search.top, parts: parts.top, track: track.top, copy: copy.top, download: download.top,
+      inputWidth: box("#biliscript-reading-search-input").width,
+      overflow: bar.scrollWidth - bar.clientWidth
+    };
+    bar.style.removeProperty("width");
+    return result;
+  })()`);
+  assert.deepEqual(layout.heights, [32, 32, 32], `${width}px 工具栏高度`);
+  assert.equal(layout.track, layout.copy, `${width}px 选轨和复制应同行`);
+  assert.equal(layout.copy, layout.download, `${width}px 复制和导出应同行`);
+  assert.ok(layout.inputWidth >= 48, `${width}px 输入框只剩 ${layout.inputWidth}px`);
+  assert.equal(layout.overflow, 0, `${width}px 工具栏溢出`);
+  return layout;
+}
+
 async function search(cdp, bvid, text) {
   await cdp.send("Page.navigate", { url: `https://www.bilibili.com/video/${bvid}/?biliscript_reader=1` });
   await waitFor("当集原文上屏", () => cdp.evaluate(
@@ -83,6 +110,17 @@ async function search(cdp, bvid, text) {
   await click(cdp, "#biliscript-reading-tab-subtitle");
   await click(cdp, "#biliscript-reading-search-input");
   await cdp.send("Input.insertText", { text: keyword });
+  await waitFor("当前字幕命中", () => cdp.evaluate('!!document.querySelector(".biliscript-reading-search-hit.search-current")'));
+  const regular = await measureToolbar(cdp, 464);
+  const compact = await measureToolbar(cdp, 424);
+  const narrow = await measureToolbar(cdp, 288);
+  const smallest = await measureToolbar(cdp, 260);
+  assert.equal(regular.search, regular.download);
+  assert.equal(compact.search, compact.download);
+  assert.equal(narrow.search, narrow.parts);
+  assert.ok(narrow.track > narrow.search);
+  assert.ok(smallest.parts > smallest.search);
+  assert.equal(smallest.parts, smallest.track);
   await click(cdp, "#biliscript-reading-search-parts");
   return waitFor("跨集命中", () => cdp.evaluate(`(() => {
     const text = document.querySelector("${panel}")?.innerText;

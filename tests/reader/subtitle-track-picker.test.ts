@@ -271,24 +271,19 @@ describe("08 选轨控件：模板与落点", () => {
     expect(select).toBeInstanceOf(HTMLSelectElement);
 
     const bar = toolbar();
-    const children = [...bar.children];
-    const searchIndex = children.findIndex((node) => node.classList.contains("biliscript-reading-search"));
-    const selectIndex = children.findIndex((node) => node.id === ids.readingSubtitleSelect);
-    const copyIndex = children.findIndex((node) => node.id === ids.readingCopySubtitleBtn);
-    expect(searchIndex).toBeGreaterThanOrEqual(0);
-    expect(selectIndex).toBeGreaterThan(searchIndex);
-    expect(selectIndex).toBeLessThan(copyIndex);
+    const controls = () => [...bar.querySelectorAll(
+      `.biliscript-reading-search, .biliscript-reading-track-picker, #${ids.readingSubtitleSelect}, #${ids.readingCopySubtitleBtn}`
+    )];
+    const search = bar.querySelector(".biliscript-reading-search");
+    const copyBtn = bar.querySelector<HTMLButtonElement>(`#${ids.readingCopySubtitleBtn}`);
+    expect(controls()).toEqual([search, select, copyBtn]);
 
     loadTracks();
     shell.renderReadingView();
     expect(select.style.display).toBe("none");
     expect(trigger().tagName).toBe("BUTTON");
-    const after = [...bar.children];
-    const pickerIndex = after.findIndex((node) => node.classList.contains("biliscript-reading-track-picker"));
-    expect(pickerIndex).toBeGreaterThan(searchIndex);
-    expect(pickerIndex).toBeLessThan(after.findIndex((node) => node.id === ids.readingCopySubtitleBtn));
+    expect(controls()).toEqual([search, wrapper(), select, copyBtn]);
     expect(bar.querySelector(".biliscript-reading-search-input")).not.toBeNull();
-    const copyBtn = bar.querySelector<HTMLButtonElement>(`#${ids.readingCopySubtitleBtn}`);
     const exportBtn = bar.querySelector<HTMLButtonElement>(`#${ids.readingExportSubtitleBtn}`);
     expect(copyBtn?.className).toBe("biliscript-reading-icon-btn");
     expect(exportBtn?.className).toBe("biliscript-reading-icon-btn");

@@ -109,24 +109,28 @@ const OCR_TASK_ID = "biliscript-reading-ocr-task";
 export function buildSubtitleTabBodyHtml(): string {
   return `
             <div class="biliscript-reading-sub-toolbar">
-              ${buildSubtitleSearchHtml(getRuntimeCapabilities().supportsShortcuts)}
-              <button id="biliscript-reading-search-parts" type="button" class="biliscript-reading-mini-btn"
-                aria-controls="biliscript-part-search" aria-expanded="false" hidden>搜全 P</button>
-              <select
-                id="${ids.readingSubtitleSelect}"
-                class="biliscript-reading-track-select"
-                aria-label="${SUBTITLE_TRACK_FIELD_LABEL}"
-              ></select>
-              <button
-                id="${ids.readingRegenerateSubtitleBtn}"
-                type="button"
-                class="biliscript-reading-icon-btn"
-                title="重新生成译文"
-                aria-label="重新生成译文"
-                hidden
-              >${READING_RESET_ICON}</button>
-              <button id="${ids.readingCopySubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="复制字幕" aria-label="复制字幕">${renderUiIcon("copy")}</button>
-              <button id="${ids.readingExportSubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="导出字幕" aria-label="导出字幕">${READING_DOWNLOAD_ICON}</button>
+              <div class="biliscript-reading-sub-search">
+                ${buildSubtitleSearchHtml(getRuntimeCapabilities().supportsShortcuts)}
+                <button id="biliscript-reading-search-parts" type="button" class="biliscript-reading-mini-btn"
+                  aria-controls="biliscript-part-search" aria-expanded="false" hidden></button>
+              </div>
+              <div class="biliscript-reading-sub-actions">
+                <select
+                  id="${ids.readingSubtitleSelect}"
+                  class="biliscript-reading-track-select"
+                  aria-label="${SUBTITLE_TRACK_FIELD_LABEL}"
+                ></select>
+                <button
+                  id="${ids.readingRegenerateSubtitleBtn}"
+                  type="button"
+                  class="biliscript-reading-icon-btn"
+                  title="重新生成译文"
+                  aria-label="重新生成译文"
+                  hidden
+                >${READING_RESET_ICON}</button>
+                <button id="${ids.readingCopySubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="复制字幕" aria-label="复制字幕">${renderUiIcon("copy")}</button>
+                <button id="${ids.readingExportSubtitleBtn}" type="button" class="biliscript-reading-icon-btn" title="导出字幕" aria-label="导出字幕">${READING_DOWNLOAD_ICON}</button>
+              </div>
             </div>
 
             <section id="biliscript-part-search" aria-label="全集字幕检索" hidden>

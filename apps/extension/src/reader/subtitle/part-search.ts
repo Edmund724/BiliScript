@@ -70,7 +70,8 @@ export function bindPartSearch(input: HTMLInputElement) {
     const multi = pageCount > 1;
     button.hidden = site !== "bilibili" || contentKind !== "ugc" || !parseBvid(bvid) || (!multi && !seasonId);
     video.hidden = season.hidden = !multi || !seasonId;
-    button.textContent = multi ? "搜全 P" : "搜合集";
+    button.textContent = multi ? "跨 P 搜索" : "跨集搜索";
+    button.title = multi ? "用当前关键词搜索所有分 P 的字幕" : "用当前关键词搜索整个合集的字幕";
     if (active && (button.hidden || anchor !== current())) clear();
   };
   const search = async (scope: Scope) => {
