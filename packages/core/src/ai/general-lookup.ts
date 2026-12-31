@@ -58,7 +58,7 @@ export function bestMatches(matches: HistoryMatch[], limit: number) {
 
 export async function lookupHistory(
   source: GeneralHistorySource, scope: GeneralHistoryScope, query: string, filter: HistoryFilter,
-  eligible: (candidate: GeneralIndexCandidate) => boolean
+  trust?: "recall" | "strict"
 ) {
   let partial = false;
   let missingIndex = false;
@@ -67,15 +67,15 @@ export async function lookupHistory(
   let dirty: GeneralIndexChange[] = [];
   let repair: number[] | undefined;
   try {
-    const [result, changes] = await Promise.all([
-      queryGeneralIndex(source, scope, query, { domain: filter.domain, minTs: filter.minTs }),
-      source.messages({ dirty: DIRTY_LIMIT + 1 })
-    ]);
+    const changes = await source.messages({ dirty: DIRTY_LIMIT + 1 });
     dirty = changes.slice(-DIRTY_LIMIT);
+    const result = await queryGeneralIndex(source, scope, query, {
+      domain: filter.domain, minTs: filter.minTs, ...(trust && { trust }),
+      excludeIds: new Set(dirty.map(row => row.id))
+    });
     missingIndex = !!result.unavailable;
     partial = result.partial || changes.length > DIRTY_LIMIT;
-    const changed = new Set(changes.map(row => row.id));
-    candidates = result.candidates.filter(c => !changed.has(c.msgId) && eligible(c)).slice(0, filter.limit);
+    candidates = result.candidates.slice(0, filter.limit);
     repair = result.repair;
   } catch (error) {
     partial = true;

@@ -1,9 +1,17 @@
 import type { ChatSessionMessage, GeneralPageAnchor } from "./conversation-types.js";
 import { getMessageSegmentId } from "./general-stream.js";
 import { tokenizeDualGranularity } from "./lexical-tokens.js";
-import { isRecord } from "../shared/record.js";
-import { fnv1a32, getSharedZhWordSegmenter } from "../shared/text-primitives.js";
-
+import {
+  DamagedIndex, encodeLocations, encodePostings, encodeReverse, loadReverse, locations, PAGE_SIZE,
+  parseIndexValue, postings, type Location, type Posting, type Reverse
+} from "./general-index-codec.js";
+import {
+  blockBounds, directory, domainOf, DOMAIN_PREFIX, encodeDirectory, ENTITY_PREFIX, GENERAL_INDEX_VERSION,
+  header, pageKey, recordedInBlock, shardOf, updateTerm, type Directory, type Header
+} from "./general-index-directory.js";
+import { rankGeneralIndex, type Filter } from "./general-index-ranking.js";
+export { GENERAL_INDEX_VERSION, DamagedIndex };
+export { trustedMatch, type GeneralIndexCandidate } from "./general-index-ranking.js";
 import type { GeneralIndexChange, GeneralIndexStore } from "./general-history-port.js";
 export type { GeneralIndexChange, GeneralIndexStore } from "./general-history-port.js";
 export interface GeneralHistoryScope {
@@ -78,14 +86,6 @@ export function buildIndexedMessages(messages: readonly ChatSessionMessage[], sc
   return docs;
 }
 
-export const GENERAL_INDEX_VERSION = getSharedZhWordSegmenter() ? "2-intl" : "2-fallback";
-const PAGE_SIZE = 64;
-const SHARDS = 1024;
-const TERM_LIMIT = 40;
-const PAGE_LIMIT = 4;
-const ENTITY_PREFIX = "entity:";
-const DOMAIN_PREFIX = "host:";
-
 const ENTITY_PATTERNS = [
   /\bBV[0-9A-Za-z]{10}\b/gu,
   /\bhttps?:\/\/[\w.-]+(?::\d+)?(?:\/[\w.\/%-]*)?/giu,
@@ -130,133 +130,6 @@ export function buildChangedDocuments(changes: readonly GeneralIndexChange[]): G
   return docs;
 }
 
-interface Header {
-  version: string;
-  count: number;
-  length: number;
-  shards: number[];
-}
-
-type Frequency = [term: string, tf: number];
-type Posting = [term: string, seq: number, tf: number];
-interface Reverse extends Location {
-  terms: Frequency[];
-}
-
-interface Location extends Pick<GeneralIndexedMessage, "msgId" | "role" | "segmentId" | "createdAt" | "pageTitle" | "pageOrigin" | "docLen"> {
-  seq: number;
-  segmentPosition: number;
-}
-
-interface DirectoryEntry {
-  df: number;
-  ranges: number[];
-}
-
-type Directory = Map<string, DirectoryEntry>;
-export class DamagedIndex extends Error {}
-
-function parse(raw: string | undefined): unknown {
-  if (raw !== undefined) {
-    try {
-      return JSON.parse(raw);
-    } catch {
-      throw new DamagedIndex("历史索引记录损坏。");
-    }
-  }
-  throw new DamagedIndex("历史索引记录缺失。");
-}
-
-function header(raw: string): Header {
-  const value = parse(raw);
-  if (!isRecord(value) || value.version !== GENERAL_INDEX_VERSION || typeof value.count !== "number" ||
-      !Number.isSafeInteger(value.count) || value.count <= 0 || typeof value.length !== "number" ||
-      !Number.isFinite(value.length) || value.length <= 0 || !Array.isArray(value.shards) ||
-      !value.shards.every(shard => Number.isInteger(shard) && shard >= 0 && shard < SHARDS)) {
-    throw new DamagedIndex("历史索引版本或统计信息无效。");
-  }
-  return { version: GENERAL_INDEX_VERSION, count: value.count, length: value.length, shards: value.shards };
-}
-
-function isLocation(row: unknown): row is Location {
-  return isRecord(row) && Number.isSafeInteger(row.seq) &&
-    typeof row.msgId === "string" && typeof row.segmentId === "string" && Number.isSafeInteger(row.segmentPosition) &&
-    typeof row.pageTitle === "string" && typeof row.pageOrigin === "string" && Number.isFinite(row.docLen) &&
-    Number.isFinite(row.createdAt) && (row.role === "user" || row.role === "assistant");
-}
-
-function loadReverse(raw: string | undefined): Reverse {
-  const row = parse(raw);
-  if (!isRecord(row) || !isLocation(row) || !Array.isArray(row.terms) ||
-      !row.terms.every(pair => Array.isArray(pair) && typeof pair[0] === "string" && Number.isFinite(pair[1]))) {
-    throw new DamagedIndex("历史索引消息词频无效。");
-  }
-  return { ...row, terms: row.terms };
-}
-
-function directory(raw: string | undefined): Directory {
-  const rows = parse(raw);
-  if (!Array.isArray(rows) || !rows.length || !rows.every(pair => Array.isArray(pair) && typeof pair[0] === "string" &&
-      Number.isSafeInteger(pair[1]?.df) && pair[1].df > 0 && Array.isArray(pair[1]?.ranges) &&
-      pair[1].ranges.length > 0 && pair[1].ranges.length % 2 === 0 &&
-      pair[1].ranges.every((n: unknown, i: number, list: number[]) => typeof n === "number" && Number.isSafeInteger(n) &&
-        n >= 0 && n >= (list[i - 1] ?? -1)))) throw new DamagedIndex("历史索引词项目录无效。");
-  return new Map(rows);
-}
-
-function locations(raw: string | undefined): Location[] {
-  const rows = parse(raw);
-  if (!Array.isArray(rows) || !rows.length || !rows.every(isLocation)) throw new DamagedIndex();
-  return rows;
-}
-
-function postings(raw: string | undefined): Posting[] {
-  const rows = parse(raw);
-  if (!Array.isArray(rows) || !rows.length || !rows.every(row => Array.isArray(row) && typeof row[0] === "string" &&
-      Number.isSafeInteger(row[1]) && Number.isFinite(row[2]))) throw new DamagedIndex();
-  return rows;
-}
-
-function blockOf(seq: number) {
-  return Math.floor((seq - 1) / PAGE_SIZE);
-}
-
-function shardOf(term: string) {
-  return fnv1a32(term) % SHARDS;
-}
-
-function pageKey(block: number, shard: number) {
-  return "p:" + block + ":" + shard;
-}
-
-function updateRanges(ranges: number[], block: number, present: boolean) {
-  let i = 0;
-  while (i < ranges.length) {
-    const left = ranges[i];
-    const right = ranges[i + 1];
-    if (left === undefined || right === undefined) throw new DamagedIndex();
-    if (left > block) break;
-    if (right < block) {
-      i += 2;
-      continue;
-    }
-    if (present) return;
-    ranges.splice(i, 2, ...(left < block ? [left, block - 1] : []), ...(block < right ? [block + 1, right] : []));
-    return;
-  }
-  if (!present) return;
-  const prev = ranges[i - 1] === block - 1;
-  const next = ranges[i] === block + 1;
-  if (prev && next) ranges.splice(i - 1, 2);
-  else if (prev) ranges[i - 1] = block;
-  else if (next) ranges[i] = block;
-  else ranges.splice(i, 0, block, block);
-}
-
-function domainOf(origin: string) {
-  return origin.toLowerCase().replace(/^[a-z]+:\/\//u, "").split(/[:/?#]/u, 1)[0] ?? "";
-}
-
 function frequencies(doc: GeneralIndexedMessage) {
   const terms = doc.tokens;
   for (const entity of extractGeneralEntities([doc.pageOrigin, doc.pageTitle, doc.text].join("\n"), 256)) {
@@ -279,7 +152,7 @@ interface BlockDelta {
 }
 
 function stage(blocks: Map<number, BlockDelta>, reverse: Reverse, add?: Location) {
-  const index = blockOf(reverse.seq);
+  const index = Math.floor((reverse.seq - 1) / PAGE_SIZE);
   let block = blocks.get(index);
   if (!block) {
     block = { removed: new Set(), additions: [], pages: new Map(), counts: new Map() };
@@ -302,18 +175,6 @@ function requireValue<K, V>(map: Map<K, V>, key: K): V {
   return value;
 }
 
-function recordedInBlock(directory: Directory, block: number) {
-  for (const { ranges } of directory.values()) {
-    for (let i = 0; i < ranges.length; i += 2) {
-      const start = ranges[i];
-      const end = ranges[i + 1];
-      if (start === undefined || end === undefined) throw new DamagedIndex();
-      if (block >= start && block <= end) return true;
-    }
-  }
-  return false;
-}
-
 async function retainedLocations(
   store: GeneralIndexStore, raw: Record<string, string>, block: number, removed: Set<number>
 ): Promise<Location[]> {
@@ -321,10 +182,10 @@ async function retainedLocations(
   const ids = raw["i:" + block];
   if (encoded === undefined && ids === undefined && !removed.size) return [];
   try {
-    return locations(encoded).filter(row => !removed.has(row.seq));
+    return locations(encoded, block).filter(row => !removed.has(row.seq));
   } catch (error) {
     if (!(error instanceof DamagedIndex)) throw error;
-    const saved = parse(ids);
+    const saved = parseIndexValue(ids);
     if (!Array.isArray(saved) || !saved.length || !saved.every(id => typeof id === "string")) throw new DamagedIndex();
     const docs = await store.read(saved.map(id => "d:" + id));
     const retained: Location[] = [];
@@ -345,7 +206,7 @@ async function retainedPages(
     const value = raw[pageKey(block, shard)];
     try {
       if (value === undefined && !recordedInBlock(requireValue(directories, shard), block)) continue;
-      for (const row of postings(value)) {
+      for (const row of postings(value, block)) {
         if (!delta.removed.has(row[1])) rows.push(row);
       }
     } catch (error) {
@@ -372,8 +233,8 @@ export async function applyGeneralIndexChanges(
   if (!changes.length) return;
   const unique = new Map(changes.map(change => [change.id, change]));
   const initial = await store.read(["meta", ...Array.from(unique.keys(), id => "d:" + id)]);
-  const meta = initial.meta === undefined
-    ? { version: GENERAL_INDEX_VERSION, count: 0, length: 0, shards: [] }
+  const meta: Header = initial.meta === undefined
+    ? { version: GENERAL_INDEX_VERSION, count: 0, length: 0, shards: [], latest: {} }
     : header(initial.meta);
   const blocks = new Map<number, BlockDelta>();
   const writes: Record<string, string | null> = {};
@@ -397,7 +258,7 @@ export async function applyGeneralIndexChanges(
     stage(blocks, reverse, location);
     meta.count++;
     meta.length += docLen;
-    writes["d:" + msgId] = JSON.stringify(reverse);
+    writes["d:" + msgId] = encodeReverse(reverse);
   }
   if (!blocks.size) return;
   const shards = new Set(meta.shards);
@@ -427,49 +288,24 @@ export async function applyGeneralIndexChanges(
     await retainedPages(store, raw, directories, block, delta, retained);
     const next = retained.concat(delta.additions);
     writes["i:" + block] = next.length ? JSON.stringify(next.map(row => row.msgId)) : null;
-    writes[key] = next.length ? JSON.stringify(next) : null;
-    const present = new Set<string>();
+    writes[key] = next.length ? encodeLocations(next) : null;
+    if (next.length) meta.latest[block] = Math.max(...next.map(doc => doc.createdAt));
+    else delete meta.latest[block];
+    const bounds = blockBounds(next, delta.pages);
     for (const [shard, rows] of delta.pages) {
-      for (const [term] of rows) present.add(term);
-      writes[pageKey(block, shard)] = rows.length ? JSON.stringify(rows) : null;
+      writes[pageKey(block, shard)] = rows.length ? encodePostings(rows, block) : null;
     }
     for (const [term, count] of delta.counts) {
-      const dir = requireValue(directories, shardOf(term));
-      const entry = dir.get(term) ?? { df: 0, ranges: [] };
-      entry.df += count;
-      updateRanges(entry.ranges, block, present.has(term));
-      if (entry.df < 0) throw new DamagedIndex("历史索引文档计数无效。");
-      if (entry.df) dir.set(term, entry);
-      else dir.delete(term);
+      updateTerm(requireValue(directories, shardOf(term)), term, count, block, bounds.get(term));
     }
   }
   for (const [shard, dir] of directories) {
-    writes["t:" + shard] = dir.size ? JSON.stringify([...dir]) : null;
+    writes["t:" + shard] = dir.size ? encodeDirectory(dir) : null;
     if (dir.size) shards.add(shard);
     else shards.delete(shard);
   }
   writes.meta = meta.count ? JSON.stringify({ ...meta, shards: [...shards] }) : null;
   await store.write(writes);
-}
-
-export interface GeneralIndexCandidate extends Location {
-  score: number;
-  rareCount: number;
-  hasVeryRareEntity: boolean;
-  matchedTerms: string[];
-}
-
-interface Filter {
-  domain?: string;
-  minTs?: number;
-  limit?: number;
-}
-
-interface SearchResult {
-  candidates: GeneralIndexCandidate[];
-  partial: boolean;
-  repair?: number[];
-  unavailable?: boolean;
 }
 
 function queryWeights(query: string, domain: string) {
@@ -480,117 +316,9 @@ function queryWeights(query: string, domain: string) {
   return weights;
 }
 
-function visible(doc: Location, scope: GeneralHistoryScope, domain: string, minTs: number) {
-  if (doc.segmentId === scope.activeSegmentId && doc.segmentPosition >= (scope.coveredMessageCount ?? 0)) return false;
-  if (doc.createdAt < minTs) return false;
-  return !domain || doc.pageOrigin.toLowerCase().includes(domain) || doc.pageTitle.toLowerCase().includes(domain);
-}
-
-function addTerm(
-  candidate: GeneralIndexCandidate, term: string, tf: number, df: number, weight: number, meta: Header
-) {
-  const entity = term.startsWith(ENTITY_PREFIX);
-  const bigram = term.startsWith("bg:");
-  const word = entity ? term.slice(ENTITY_PREFIX.length) : bigram ? term.slice(3) : term;
-  const idf = Math.log(1 + (meta.count - df + 0.5) / (df + 0.5));
-  const ratio = candidate.docLen / Math.max(1, meta.length / meta.count);
-  candidate.score += weight * idf * (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * ratio));
-  const seen = candidate.matchedTerms.includes(word);
-  if (entity && df <= 2) candidate.hasVeryRareEntity = true;
-  if (!bigram && !seen && word.length >= 2 && df <= 5) candidate.rareCount++;
-  if (!seen) candidate.matchedTerms.push(word);
-}
-
-function latestBlocks(entry: DirectoryEntry) {
-  const blocks: number[] = [];
-  const { ranges } = entry;
-  for (let i = ranges.length - 1; i > 0; i -= 2) {
-    const start = ranges[i - 1];
-    const end = ranges[i];
-    if (start === undefined || end === undefined) throw new DamagedIndex();
-    for (let block = end; block >= start; block--) {
-      if (blocks.length === PAGE_LIMIT) return { blocks, partial: true };
-      blocks.push(block);
-    }
-  }
-  return { blocks, partial: false };
-}
-
-export async function queryGeneralIndex(
+export function queryGeneralIndex(
   store: Pick<GeneralIndexStore, "read">, scope: GeneralHistoryScope, query: string, filter: Filter = {}
-): Promise<SearchResult> {
+) {
   const domain = filter.domain?.trim().toLowerCase() ?? "";
-  const weights = queryWeights(query, domain);
-  if (!weights.size) return { candidates: [], partial: true };
-  const terms = [...weights.keys()].slice(0, TERM_LIMIT);
-  const shards = new Set(terms.map(shardOf));
-  const initial = await store.read(["meta", ...Array.from(shards, shard => "t:" + shard)]);
-  if (initial.meta === undefined) return { candidates: [], partial: true, unavailable: true };
-  const meta = header(initial.meta);
-  const available = new Set(meta.shards);
-  const directories = new Map<number, Directory>();
-  for (const shard of shards) {
-    if (available.has(shard)) directories.set(shard, directory(initial["t:" + shard]));
-  }
-  const keys = new Set<string>();
-  let partial = weights.size > TERM_LIMIT;
-  type Needed = Map<string, { df: number; weight: number }>;
-  const pages = new Map<number, Map<number, Needed>>();
-  for (const term of terms) {
-    const shard = shardOf(term);
-    const entry = directories.get(shard)?.get(term);
-    if (!entry) continue;
-    const window = latestBlocks(entry);
-    if (window.partial) partial = true;
-    for (const block of window.blocks) {
-      const byShard = pages.get(block) ?? new Map<number, Needed>();
-      const needed: Needed = byShard.get(shard) ?? new Map();
-      needed.set(term, { df: entry.df, weight: requireValue(weights, term) });
-      byShard.set(shard, needed);
-      pages.set(block, byShard);
-      keys.add("b:" + block);
-      keys.add(pageKey(block, shard));
-    }
-  }
-  if (domain && !query.trim() && !keys.size) partial = true;
-  if (!keys.size) return { candidates: [], partial };
-  const raw = await store.read([...keys]);
-  const hits = new Map<number, GeneralIndexCandidate>();
-  const repair = new Set<number>();
-  for (const [block, shards] of pages) {
-    try {
-      const docs = new Map(locations(raw["b:" + block]).map(doc => [doc.seq, doc]));
-      for (const [shard, needed] of shards) {
-        const seen = new Set<string>();
-        for (const [term, seq, tf] of postings(raw[pageKey(block, shard)])) {
-          const stats = needed.get(term);
-          if (!stats) continue;
-          const doc = docs.get(seq);
-          if (!doc) throw new DamagedIndex();
-          seen.add(term);
-          if (!visible(doc, scope, domain, filter.minTs ?? 0)) continue;
-
-          const hit: GeneralIndexCandidate = hits.get(seq) ?? {
-            ...doc, score: 0, rareCount: 0, hasVeryRareEntity: false, matchedTerms: []
-          };
-          if (term.startsWith(DOMAIN_PREFIX)) hit.score = 1;
-          else addTerm(hit, term, tf, stats.df, stats.weight, meta);
-          hits.set(seq, hit);
-        }
-        if (seen.size !== needed.size) throw new DamagedIndex();
-      }
-    } catch (error) {
-      if (!(error instanceof DamagedIndex)) throw error;
-      partial = true;
-      if (repair.size < 256) {
-        for (let i = 1; i <= PAGE_SIZE; i++) repair.add(block * PAGE_SIZE + i);
-      }
-    }
-  }
-  const limit = Math.min(64, Math.max(1, filter.limit ?? 24));
-  const candidates = [...hits.values()].sort((a, b) => b.score - a.score || b.createdAt - a.createdAt || b.seq - a.seq);
-  return {
-    candidates: candidates.slice(0, limit), partial: partial || candidates.length > limit,
-    ...(repair.size ? { repair: [...repair] } : {})
-  };
+  return rankGeneralIndex(store, scope, queryWeights(query, domain), { ...filter, domain });
 }

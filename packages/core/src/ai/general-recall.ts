@@ -1,7 +1,7 @@
 import { isRecord } from "../shared/record.js";
 import type { ChatSessionMessage } from "./conversation-types.js";
 import {
-  buildIndexedMessages, cleanMessageBody, extractGeneralEntities, resolveMsgId,
+  buildIndexedMessages, cleanMessageBody, extractGeneralEntities, resolveMsgId, trustedMatch,
   type GeneralHistoryScope, type GeneralIndexedMessage
 } from "./general-index.js";
 import { bestMatches, lookupHistory, recentHistory, scanHistory, type HistoryMatch } from "./general-lookup.js";
@@ -171,7 +171,7 @@ export async function precheckIndexedGeneralHistory(
   if (!query) return { pointers: [], promptBlock: "" };
   const filter = { limit: MAX_PRECHECK_POINTERS, domain: "", minTs: 0 };
   try {
-    const result = await lookupHistory(source, input, query, filter, candidate => trusted(candidate, query));
+    const result = await lookupHistory(source, input, query, filter, RECALL_CUES_RE.test(query) ? "recall" : "strict");
     return formatPointers([...result.matches, ...precheck(result.fallback, query)]);
   } catch {
     return { pointers: [], promptBlock: "" };
@@ -179,7 +179,7 @@ export async function precheckIndexedGeneralHistory(
 }
 
 function trusted(candidate: { hasVeryRareEntity: boolean; rareCount: number }, query: string) {
-  return candidate.hasVeryRareEntity || candidate.rareCount >= (RECALL_CUES_RE.test(query) ? 1 : 2);
+  return trustedMatch(candidate.rareCount, candidate.hasVeryRareEntity, RECALL_CUES_RE.test(query) ? "recall" : "strict");
 }
 
 function precheck(docs: GeneralIndexedMessage[], query: string): HistoryMatch[] {
@@ -347,7 +347,7 @@ async function searchSource(
     const { matches, partial } = await recentHistory(source, filter);
     return { hits: matches.map(toSearchHit), partial };
   }
-  const result = await lookupHistory(source, {}, args.query, filter, () => true);
+  const result = await lookupHistory(source, {}, args.query, filter);
   const matches = bestMatches([...result.matches, ...searchDocuments(result.fallback, args)], filter.limit);
   return { hits: matches.map(toSearchHit), partial: result.partial };
 }
