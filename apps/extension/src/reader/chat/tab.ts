@@ -11,7 +11,7 @@ import { normalizeSettingField } from "@biliscript/core/settings/schema";
 import { AI_PROVIDER_MODELS_LOCAL_KEY } from "@biliscript/core/settings/defaults";
 import { MAGPIE_THINKING_LEVELS_STORAGE } from "../../ai/magpie-thinking-levels.js";
 import { normalizeNoteExportTarget } from "@biliscript/core/settings/validators";
-import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";
+import { activeById, getActiveReaderWindow, getOpenerWindow, onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 import {
   computeCurrentClipSignature,
@@ -59,7 +59,6 @@ import {
   detachConversationIdentity,
   isPinnedContextStrict,
   parseModelOptionValue,
-  readConversationById,
   syncSavedConversationsFromStorage,
   type ChatTurnKind
 } from "../../chat/tab-domain.js";
@@ -70,18 +69,8 @@ import { isReaderTranscribing } from "../subtitle/transcribe-banner.js";
 import { syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
 import { ensureOnDemandAsrSubtitle, requestReaderManualAsr } from "../../asr/asr-trigger.js";
 import { createChatBatchUi } from "@biliscript/reader/views/chat-batch-ui";
-import type { BatchRetryPlan, BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
-import { isReplaceableSummary } from "../../chat/conversation-storage.js";
-import { createBatchSummaryController } from "./batch-summary-controller.js";
 import { createBackgroundBatchClient } from "./background-batch-client.js";
-import { desktopPlayer } from "../sync.js";
-import {
-  doesConversationMatchCurrentContext,
-  hasCompletedSummaryTurn
-} from "@biliscript/core/ai/conversation";
-import type { ChatConversationSummaryItem } from "@biliscript/reader/chat/conversation-types";
 import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/current-default-prompts";
-import { getSettings } from "../../core/runtime.js";
 import { createExplainIntentController } from "../explain-intent.js";
 import { createReaderChatLists } from "./lists.js";
 import { createReaderChatFeedback } from "@biliscript/reader/views/chat-notices";
@@ -130,8 +119,6 @@ import { createScreenshotCaptureSession } from "../../screenshot/capture-session
 
 import {
   requestSubtitleRefresh,
-  isAutoAsrOnOpenSuppressed,
-  setAutoAsrOnOpenSuppressed,
   setChatTabOutsideClickHandler,
   subscribeReaderPresenter
 } from "../event-bus.js";
@@ -348,7 +335,6 @@ let initInFlight: Promise<void> | null = null;
 let syncMoreMenuSlidersFromState = (): void => {};
 let syncMoreMenuSlidersPatch = (_patch: ChatDisplaySettingsPatch): void => {};
 let sessionClosed = false;
-let latestBatchSnapshot: BatchSummarySnapshot | null = null;
 
 const suggestionsSlot = createChatSuggestionsSlot({
   messages: els.messages,
@@ -790,20 +776,18 @@ const chatDomain = createChatTabDomain({
       }
     },
     resetScrollFollow: () => scrollFollow.reset(),
-    prepareForNewConversation: (opts) => {
+    prepareForNewConversation: () => {
       dictation.close();
       clearPendingQuickActionRetry();
       setupFlow.invalidate();
       surfaceStack.closeAll("new-chat");
       lastObservedConversationId = "";
       chatDomain.cancelUserMessageEdit();
-      if (!opts?.preserveDraft) {
-        slashSkillsUi.clearAttachedSkill();
-        atMentionsUi.clearAttachedMentions();
-        pendingQuote = null;
-        chatQuoteUi.hidePop({ immediate: true });
-        chatQuoteUi.clearQuote();
-      }
+      slashSkillsUi.clearAttachedSkill();
+      atMentionsUi.clearAttachedMentions();
+      pendingQuote = null;
+      chatQuoteUi.hidePop({ immediate: true });
+      chatQuoteUi.clearQuote();
     },
     seekReadingTarget: (seconds) => seekReadingTarget(seconds)
   },
@@ -853,9 +837,6 @@ const chatDomain = createChatTabDomain({
   getPageUrl: resolveActiveVideoUrl,
   isSessionClosed: () => sessionClosed,
   isReaderTranscribing,
-  isBatchTranscribing: () =>
-    latestBatchSnapshot?.status === "running" &&
-    latestBatchSnapshot.currentItem?.stage === "transcribing",
   asrNotice: els.asrNotice,
   pageBvid: () => extractVideoId(resolveActiveVideoUrl()),
   startSubtitleFetch,
@@ -984,17 +965,10 @@ const chatDomain = createChatTabDomain({
     if (committedShortsVideoId) {
       shortsSwipeCoordinator.clearDraft(committedShortsVideoId);
     }
-    batchController.handleTurnCommitted(info);
     void handleCommittedChatTurnForNotes(info, {
       isSessionClosed: () => sessionClosed,
       onNotice: (message, autoHideMs, options) => messagesNotice.show(message, autoHideMs, options)
     });
-  },
-  onTurnFailed: (info) => {
-    batchController.handleTurnFailed(info.error);
-  },
-  onLiveContextSynced: () => {
-    batchController.handleLiveContextSynced();
   }
 });
 
@@ -1025,193 +999,6 @@ async function openBatchSummaryConversation(
   return opened;
 }
 
-async function loadMatchingVideoConversations(): Promise<ChatConversationSummaryItem[]> {
-  await chatDomain.loadConversations();
-  const liveContext = chatSessionState.liveContextData || chatSessionState.contextData;
-  const liveKey = String(chatSessionState.liveContextKey || chatSessionState.currentContextKey || "").trim();
-  return chatSessionState.savedConversations.filter(
-    (item): item is ChatConversationSummaryItem =>
-      item.kind === "chat" &&
-      item.messageCount >= 2 &&
-      doesConversationMatchCurrentContext(item, liveContext, liveKey)
-  );
-}
-
-function pausePlaybackDuringBatch(): () => void {
-  const bridge = getSidePanelBridgeRuntime();
-  if (bridge) {
-    const pause = () => {
-      if (!bridge.getPlaybackState().paused) {
-        void bridge.sendPlayerCommand({ command: "pause" }).catch(() => {});
-      }
-    };
-    const unsubscribe = bridge.subscribePlayback(pause);
-    const unsubscribeSwitch = contentEventBus.on("clip:switch-settled", pause);
-    pause();
-    return () => {
-      unsubscribe();
-      unsubscribeSwitch();
-    };
-  }
-
-  const doc = getOpenerDocument();
-  const pause = (event?: Event) => {
-    const video = getSiteRuntimeVideoElement(doc);
-    if (video && (!event || event.target === video) && !video.paused) {
-      video.pause();
-    }
-  };
-  doc.addEventListener("play", pause, true);
-  doc.addEventListener("playing", pause, true);
-  pause();
-  return () => {
-    doc.removeEventListener("play", pause, true);
-    doc.removeEventListener("playing", pause, true);
-  };
-}
-
-let releaseBatchPlayback: (() => void) | null = null;
-let retryNavigationPending = false;
-
-function cancelRetryNavigation(): void {
-  if (!retryNavigationPending) return;
-  retryNavigationPending = false;
-  void sendRuntimeMessage({ type: "batch-retry", action: "cancel" }).catch(() => {});
-}
-
-const batchController = createBatchSummaryController({
-  player: desktopPlayer,
-  readHostClip: () => {
-    const bridge = getSidePanelBridgeRuntime();
-    const url = bridge ? resolveActiveVideoUrl() : getOpenerWindow()?.location?.href || location.href;
-    return {
-      url,
-      preferClipSignature: Boolean(bridge),
-      bvid: String(state.clip.bvid || ""),
-      aid: String(state.clip.aid || ""),
-      cid: String(state.clip.cid || ""),
-      pageIndex: state.clip.pageIndex,
-      title: String(state.clip.title || ""),
-      currentUrl: String(state.clip.currentUrl || ""),
-      currentClipSignature: String(state.clip.currentClipSignature || ""),
-      liveContextKey: String(chatSessionState.liveContextKey || chatSessionState.currentContextKey || ""),
-      subtitleFetchState: state.clip.subtitleFetchState,
-      noSubtitleReason: state.clip.noSubtitleReason,
-      hasSubtitles: Array.isArray(state.clip.subtitleBody) && state.clip.subtitleBody.length > 0,
-      isTranscribing: isReaderTranscribing(),
-      sessionClosed
-    };
-  },
-  readSettings: () => getSettings().catch(() => state.settings),
-  startSubtitleFetch: () => startSubtitleFetch({ awaitRefresh: true }),
-  syncContext: ({ forceRefresh }) =>
-    chatDomain.loadContextState({ forceRefresh, silent: true, preserveInput: true }),
-  findExistingSummary: async () => {
-    for (const candidate of await loadMatchingVideoConversations()) {
-      const full = await readConversationById(candidate.id).catch(() => null);
-      if (full && full.kind === "chat" && hasCompletedSummaryTurn(full.messages)) {
-        return full.id;
-      }
-    }
-    return null;
-  },
-  collectReplaceableSummaries: async () => {
-    const originals = [];
-    for (const candidate of await loadMatchingVideoConversations()) {
-      const full = await readConversationById(candidate.id);
-      if (full && full.updatedAt === candidate.updatedAt && isReplaceableSummary(full)) {
-        originals.push({ id: full.id, updatedAt: full.updatedAt });
-      }
-    }
-    return originals;
-  },
-  ensureOnDemandAsr: ({ isStillActive, signal }) =>
-    ensureOnDemandAsrSubtitle({
-      isStillActive: () => !sessionClosed && isStillActive(),
-      ...(signal ? { signal } : {})
-    }),
-  startFreshConversation: async () => {
-    await chatDomain.startNewConversation({ silent: true, preserveDraft: true });
-  },
-  sendSummaryTurn: ({ prompt, ...options }) =>
-    chatDomain.sendTurn(prompt, {
-      turnKind: "player-ai",
-      ...options,
-      preserveInputDraft: true
-    }),
-  stopActiveTurn: async () => {
-    if (chatDomain.isTurnActive()) {
-      await chatDomain.settleTurn();
-    }
-  },
-  openConversation: openBatchSummaryConversation,
-  navigateToUrl: async (safeUrl, retry) => {
-    const bridge = getSidePanelBridgeRuntime();
-    if (bridge) {
-      return bridge.navigateVideoTab(safeUrl);
-    }
-    if (retry) {
-      const staged = await sendRuntimeMessage({ type: "batch-retry", action: "stage", plan: retry });
-      if (!staged.ok) return false;
-      retryNavigationPending = true;
-      if (!batchController.isActive()) {
-        cancelRetryNavigation();
-        return false;
-      }
-    }
-    try {
-      getOpenerWindow().location.assign(safeUrl);
-    } catch {
-      location.assign(safeUrl);
-    }
-    return true;
-  },
-  subscribeHostEvents: (handlers) => {
-    const unsubUrl = contentEventBus.on("host:url-change", () => handlers.onHostUrlChange());
-    const unsubStart = contentEventBus.on("clip:switch-start", (event) =>
-      handlers.onClipSwitchStart(event?.signature)
-    );
-    const unsubSettled = contentEventBus.on("clip:switch-settled", (event) =>
-      handlers.onClipSwitchSettled(event?.signature)
-    );
-    const unsubPresenter = subscribeReaderPresenter((event) => {
-      if (event.kind === "subtitle-ready" || event.kind === "rerender") {
-        handlers.onSubtitleStateChange();
-      }
-    });
-    return () => {
-      unsubUrl();
-      unsubStart();
-      unsubSettled();
-      unsubPresenter();
-    };
-  },
-  setAutoAsrSuppressed: (suppressed) => {
-    setAutoAsrOnOpenSuppressed(suppressed);
-    const bridge = getSidePanelBridgeRuntime();
-    if (bridge) {
-      void bridge.setAutoAsrSuppressed(suppressed).catch(() => {});
-    }
-  },
-  isAutoAsrSuppressed: isAutoAsrOnOpenSuppressed,
-  onSnapshot: (next) => {
-    if (next?.status === "running" || next?.status === "paused") {
-      releaseBatchPlayback ??= pausePlaybackDuringBatch();
-    } else {
-      releaseBatchPlayback?.();
-      releaseBatchPlayback = null;
-    }
-    latestBatchSnapshot = next;
-    batchUi.render(visibleBackgroundBatch() ?? next);
-    chatDomain.refreshAsrNotice();
-  }
-});
-
-export function resumeBatchRetry(plan: BatchRetryPlan): void {
-  if (!initialized || sessionClosed || chatDomain.isTurnActive()) return;
-  batchController.resumeRetry(plan);
-}
-
 function getBatchVideo() {
   const clip = state.clip;
   if (general || clip.site !== "bilibili" || clip.contentKind !== "ugc") return null;
@@ -1230,13 +1017,13 @@ const backgroundBatch = createBackgroundBatchClient({
   getBatchVideo,
   model: () => parseModelOptionValue(modelPanel.getSelectedValue()),
   render: snapshot => {
-    if (!sessionClosed && (general || getBatchVideo()) && !batchController.isActive()) batchUi.render(snapshot);
+    if (!sessionClosed && (general || getBatchVideo())) batchUi.render(snapshot);
   },
   notice: text => messagesNotice.show(text, 5000)
 });
 
 function visibleBackgroundBatch() {
-  return (general || getBatchVideo()) && !batchController.isActive() ? backgroundBatch.snapshot() : null;
+  return general || getBatchVideo() ? backgroundBatch.snapshot() : null;
 }
 
 const defaultBatchPrompt = () =>
@@ -1261,72 +1048,36 @@ const batchUi = createChatBatchUi({
   barEl: els.batchBar,
   surfaceStack,
   getDefaultPrompt: defaultBatchPrompt,
-  isBusy: () => chatDomain.isTurnActive(),
-  onStart: (config) => {
-    if (state.clip.site === "bilibili" && state.clip.contentKind === "ugc") {
-      messagesNotice.show("当前视频信息已变更，请重新打开批量总结选择视频。", 5000);
-      return;
-    }
-    batchController.start(config);
-  },
   onRetry: async (indices) => {
     const remote = visibleBackgroundBatch();
-    if (remote?.background) {
-      const approved = await confirmDialog({
-        title: indices.length === 1 ? "重试这项总结？" : `重试 ${indices.length} 项失败的总结？`,
-        message: "后台将沿用原模型、提示词和覆盖策略。转写或总结可能再次计费。",
-        confirmText: "开始重试"
-      });
-      if (approved && !sessionClosed && visibleBackgroundBatch()?.background?.id === remote.background.id) {
-        backgroundBatch.control("retry", [...indices]);
-      }
-      return;
-    }
-    const results = batchController.getSnapshot();
-    if (!results || sessionClosed || batchController.isActive()) return;
-    if (chatDomain.isTurnActive()) {
-      messagesNotice.show("请等当前对话生成结束后再重试。", 4000);
-      return;
-    }
-    const confirmed = await confirmDialog({
+    if (!remote) return;
+    const approved = await confirmDialog({
       title: indices.length === 1 ? "重试这项总结？" : `重试 ${indices.length} 项失败的总结？`,
-      message: "将按原顺序切换视频，沿用本次提示词和覆盖策略。转写或总结可能再次计费。",
+      message: "后台将沿用原模型、提示词和覆盖策略。转写或总结可能再次计费。",
       confirmText: "开始重试"
     });
-    if (confirmed && !sessionClosed && !chatDomain.isTurnActive() && batchController.getSnapshot() === results) {
-      batchController.retry(indices);
+    if (approved && !sessionClosed && visibleBackgroundBatch()?.background.id === remote.background.id) {
+      backgroundBatch.control("retry", [...indices]);
     }
   },
-  onPause: () => visibleBackgroundBatch() ? backgroundBatch.control("pause") : batchController.pause(),
-  onResume: () => visibleBackgroundBatch() ? backgroundBatch.control("resume") : batchController.resume(),
-  onStop: () => {
-    if (visibleBackgroundBatch()) return backgroundBatch.control("stop");
-    cancelRetryNavigation();
-    void batchController.stop();
-  },
-  onDismissSummary: () => {
-    if (visibleBackgroundBatch()) return backgroundBatch.control("dismiss");
-    cancelRetryNavigation();
-    batchController.dismiss();
-  },
+  onPause: () => backgroundBatch.control("pause"),
+  onResume: () => backgroundBatch.control("resume"),
+  onStop: () => backgroundBatch.control("stop"),
+  onDismissSummary: () => backgroundBatch.control("dismiss"),
   onSelectItem: (item) => {
-    if (visibleBackgroundBatch()) {
-      if (!item.conversationId) return;
-      if (general) {
-        general.open(item.conversationId);
-        return;
-      }
-      if (chatDomain.isTurnActive()) {
-        messagesNotice.show("前台对话正在生成，请等回复完成后再查看总结。", 4000);
-        return;
-      }
-      void openBatchSummaryConversation(item.conversationId, () => !sessionClosed && !chatDomain.isTurnActive())
-        .then(opened => {
-          if (!opened && !sessionClosed) messagesNotice.show("未能打开总结，请在对话历史中查看。", 4000);
-        });
+    if (!item.conversationId) return;
+    if (general) {
+      general.open(item.conversationId);
       return;
     }
-    batchController.selectItem(item);
+    if (chatDomain.isTurnActive()) {
+      messagesNotice.show("前台对话正在生成，请等回复完成后再查看总结。", 4000);
+      return;
+    }
+    void openBatchSummaryConversation(item.conversationId, () => !sessionClosed && !chatDomain.isTurnActive())
+      .then(opened => {
+        if (!opened && !sessionClosed) messagesNotice.show("未能打开总结，请在对话历史中查看。", 4000);
+      });
   }
 });
 
@@ -1359,7 +1110,6 @@ const lists = createReaderChatLists({
       general.open(id);
       return true;
     }
-    batchController.clearPendingNavigation();
     const opened = await chatDomain.openConversation(id);
     if (opened) {
       pendingQuote = null;
@@ -1596,12 +1346,11 @@ function activateSessionTriggers(): void {
     void noteDraftDrawer.handleVideoContextChanged();
   }));
 
-  scope.track(batchController.bindHostEvents());
   scope.track(collectionActions.dispose);
   if (general || state.clip.site === "bilibili") {
     scope.track(backgroundBatch.subscribe());
     scope.track(contentEventBus.on("clip:switch-settled", () => {
-      batchUi.render(visibleBackgroundBatch() ?? latestBatchSnapshot);
+      batchUi.render(visibleBackgroundBatch());
     }));
   }
   scope.track(contentEventBus.on("side-panel:state-changed", ({ open }) => {
@@ -1765,8 +1514,6 @@ function activateSessionTriggers(): void {
   let boundWin: Window | null = getActiveReaderWindow();
   const onWindowUnload = (): void => {
     dictation.close();
-    latestBatchSnapshot = null;
-    batchController.closeSession();
     clearPendingQuickActionRetry();
     chatDomain.cancelScrollFollow();
     scrollFollow.reset();
@@ -1990,12 +1737,9 @@ export function deactivateChatTabOverlays(): void {
 }
 
 export function closeChatSession(): void {
-  cancelRetryNavigation();
   browserControl.sync(false);
   sessionGeneration += 1;
   sessionClosed = true;
-  latestBatchSnapshot = null;
-  batchController.closeSession();
   dictation.close();
   initInFlight = null;
   quickActionGeneration += 1;
@@ -2246,7 +1990,6 @@ function bindEvents(): void {
     chatDomain.compactConversation();
   });
   els.newChatBtn?.addEventListener("click", () => {
-    batchController.clearPendingNavigation();
     surfaceStack.closeAll("new-chat");
     void startFreshConversation();
   });

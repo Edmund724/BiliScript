@@ -42,7 +42,6 @@ import {
   applyPrePaintReaderTheme
 } from "../reader/lazy-reader-presentation.js";
 import { ensureReaderDomain } from "../reader/lazy-reader.js";
-import { ensureReaderShell } from "../reader/lazy-shell.js";
 
 import { registerContentCapabilities } from "../reader/event-bus.js";
 
@@ -201,10 +200,7 @@ function init(): void {
   }
   (async () => {
     try {
-      const [settings, retry] = await Promise.all([
-        getSettings(),
-        sendRuntimeMessage({ type: "batch-retry", action: "take" }).catch(() => null)
-      ]);
+      const settings = await getSettings();
       state.setSettings(settings);
       const sidePanelModeActive = supportsBrowserSidePanel() && Boolean(settings.readerSplitLayout);
       syncSidePanelModePreference(sidePanelModeActive);
@@ -226,10 +222,6 @@ function init(): void {
         rollbackEntering();
         removeReaderStyles();
         clearReaderModePageState();
-      } else if (retry?.plan) {
-        const shell = await ensureReaderShell();
-        await shell.enterReaderShell({ intent: "chat", readerUrl: location.href, batchRetry: retry.plan });
-        return;
       }
       let isAutoOpen = Boolean(
         !sidePanelModeActive &&

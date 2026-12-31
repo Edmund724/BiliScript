@@ -100,7 +100,6 @@ export interface ExitReaderShellOptions {
 }
 
 export interface EnterReaderShellOptions {
-  batchRetry?: import("@biliscript/core/ai/batch-summary").BatchRetryPlan;
   readerUrl: string;
   intent: ReaderShellIntent;
   prompt?: string;
@@ -636,7 +635,6 @@ export function enterReaderShell(options: EnterReaderShellOptions): Promise<void
         prompt,
         ...(chatTurnKind !== undefined ? { chatTurnKind } : {})
       });
-      if (options.batchRetry) (await ensureReaderChatTab()).resumeBatchRetry(options.batchRetry);
     } else if (intent === "overview") {
       await dispatchOverviewEntryIntent();
     }

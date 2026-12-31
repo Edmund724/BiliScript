@@ -13,7 +13,9 @@ import {
 } from "../../apps/extension/src/subtitle/idb-store.js";
 import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
 import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
+import { sendRuntimeMessage } from "../../apps/extension/src/shared/messaging.js";
 import {
+  extractImagesForAtomicWrite,
   HISTORY_STORAGE_KEY,
   clearConversationHistory,
   computeChatImageId,
@@ -161,6 +163,10 @@ describe("批量总结安全覆盖", () => {
     { role: "assistant", content: "视频要点", turnKind: "player-ai" }
   ] as const;
 
+  function batchRecord(next: StoredConversation) {
+    return extractImagesForAtomicWrite(normalizeConversations([next])).persisted[0]!;
+  }
+
   it("后台提交先替换同分 P 未修改的纯总结，保留追问和并发修改，避免上限误裁", async () => {
     const store = createSubtitleIdbStore({ indexedDB: null });
     wireSubtitleCacheSwRpc(store, { resolveChatHistoryMaxCount: async () => 5 });
@@ -176,13 +182,13 @@ describe("批量总结安全覆盖", () => {
     await saveConversationEntry(followUp, { storage });
     await saveConversationEntry(other, { storage });
     await saveConversationEntry({ ...changed, updatedAt: 11_000 }, { storage });
-    const result = await saveConversationEntry(makeConversation("new", { messages: [...summary], updatedAt: 12_000 }), {
-      storage,
-      replaceSummaries: [old, followUp, changed, other].map(({ id, updatedAt }) => ({ id, updatedAt })),
-      canReplaceSummaries: () => true
+    const next = makeConversation("new", { messages: [...summary], updatedAt: 12_000 });
+    const result = await sendRuntimeMessage({
+      type: "subtitle-cache", op: "upsert-conversation-atomic", backgroundBatch: true,
+      conversation: batchRecord(next),
+      replaceSummaries: [old, followUp, changed, other].map(({ id, updatedAt }) => ({ id, updatedAt }))
     });
-    expect(result.prunedIds).toEqual(["old"]);
-    expect(chatSessionState.savedConversations.map((item) => item.id).sort()).toEqual(["changed", "earlier", "follow-up", "new", "other"]);
+    expect(result).toMatchObject({ ok: true, prunedIds: ["old"] });
     expect((await listConversationSummaries(storage)).map((item) => item.id).sort()).toEqual(["changed", "earlier", "follow-up", "new", "other"]);
   });
 
@@ -193,9 +199,9 @@ describe("批量总结安全覆盖", () => {
     const old = makeConversation("old", { messages: [...summary] });
     await saveConversationEntry(old, { storage });
     const partial = makeConversation("partial", { messages: [summary[0], { ...summary[1], stopped: true }], updatedAt: 12_000 });
-    await expect(saveConversationEntry(partial, {
-      storage, maxCount: 1, replaceSummaries: [old], canReplaceSummaries: () => true
-    })).rejects.toThrow();
+    await expect(store.upsertConversationAtomic({
+      conversation: batchRecord(partial), maxCount: 1, replaceSummaries: [old]
+    })).rejects.toThrow("新总结不完整");
     expect((await listConversationSummaries(storage)).map((item) => item.id)).toEqual(["old"]);
   });
 
@@ -205,23 +211,12 @@ describe("批量总结安全覆盖", () => {
     const storage = makeMemoryStorage();
     const old = makeConversation("old", { messages: [...summary] });
     await saveConversationEntry({ ...old, updatedAt: 11_000 }, { storage });
-    await expect(saveConversationEntry(makeConversation("new", { messages: [...summary], updatedAt: 12_000 }), {
-      storage, maxCount: 1, replaceSummaries: [old], canReplaceSummaries: () => true
+    const next = makeConversation("new", { messages: [...summary], updatedAt: 12_000 });
+    await expect(store.upsertConversationAtomic({
+      conversation: batchRecord(next), maxCount: 1, replaceSummaries: [old]
     })).rejects.toThrow("对话历史已满");
     expect((await readConversationById("old", storage))?.updatedAt).toBe(11_000);
     expect(await readConversationById("new", storage)).toBeNull();
-  });
-
-  it("写入前批量任务失效时不提交替换", async () => {
-    const store = createSubtitleIdbStore({ indexedDB: null });
-    configureSubtitleCacheStoreForTests(store);
-    const storage = makeMemoryStorage();
-    const old = makeConversation("old", { messages: [...summary] });
-    await saveConversationEntry(old, { storage });
-    await expect(saveConversationEntry(makeConversation("new", { messages: [...summary] }), {
-      storage, replaceSummaries: [old], canReplaceSummaries: () => false
-    })).rejects.toThrow("旧总结已保留");
-    expect((await listConversationSummaries(storage)).map((item) => item.id)).toEqual(["old"]);
   });
 });
 

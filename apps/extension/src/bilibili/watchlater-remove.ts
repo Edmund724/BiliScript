@@ -420,7 +420,7 @@ function resolveCurrentWatchLaterAid(): string {
 }
 
 function findNativeNextEpisodeButton(host: HTMLElement | null): HTMLElement | null {
-  return findNextVideoButton(document, "bilibili", { preferredHost: host });
+  return findNextVideoButton(document, host);
 }
 
 function isDeleteControlNode(el: Element): boolean {

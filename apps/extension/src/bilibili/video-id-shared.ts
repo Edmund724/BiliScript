@@ -24,7 +24,6 @@ import {
   isWatchlaterPage as isWatchlaterPagePure,
   parseBiliUrlTarget,
   parseLiveRoomId as parseLiveRoomIdPure,
-  resolveSafeVideoNavigationUrl,
   stripReaderModeUrl as stripReaderModeUrlPure,
   supportsReaderModeUrlSync as supportsReaderModeUrlSyncPure,
   type BiliContentKind,
@@ -44,7 +43,6 @@ export {
   isSupportedBilibiliPage,
   isSupportedPage,
   parseBiliUrlTarget,
-  resolveSafeVideoNavigationUrl,
   type BiliContentKind,
   type BiliResolvedTarget,
   type ClipSignatureEpisodeHint

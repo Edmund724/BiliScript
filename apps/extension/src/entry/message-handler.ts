@@ -27,8 +27,7 @@ import {
 } from "../reader/auto-open-suppression.js";
 import {
   requestLiveCompanionStop,
-  requestSubtitleRefresh,
-  setAutoAsrOnOpenSuppressed
+  requestSubtitleRefresh
 } from "../reader/event-bus.js";
 import { syncPlayerAiQuickAction } from "../reader/init-essentials.js";
 import { kickSubtitleFetch } from "../subtitle/kick-subtitle-fetch.js";
@@ -282,9 +281,6 @@ const sidePanelContentMessageHandlers = {
   "side-panel-state-changed": (message, sendResponse) => {
     const open = Boolean(message.open);
     setSidePanelOpenForTab(open);
-    if (!open) {
-      setAutoAsrOnOpenSuppressed(false);
-    }
     contentEventBus.emit("side-panel:state-changed", { open });
     if (
       open &&
@@ -350,10 +346,6 @@ const sidePanelContentMessageHandlers = {
   "side-panel-bridge-live-action": (m, sendResponse) =>
     handleSidePanelBridgeMessage(sendResponse, (mod) =>
       mod.handleSidePanelBridgeLiveAction(m)
-    ),
-  "side-panel-bridge-set-auto-asr-suppressed": (m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) =>
-      mod.handleSidePanelBridgeSetAutoAsrSuppressed(m)
     )
 } satisfies { [K in SidePanelContentMessageType]: ContentScriptHandler<K> };
 

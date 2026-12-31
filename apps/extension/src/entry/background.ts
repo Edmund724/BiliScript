@@ -6,7 +6,6 @@ import { ASR_PROVIDER_PRESETS } from "@biliscript/core/settings/presets";
 import { EXTENSION_AI_PRESETS } from "../core/ai-presets.js";
 import { normalizeChatHistoryMaxCount, videoCacheMaxMbToBytes } from "@biliscript/core/settings/validators";
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
-import { createBatchRetryHandoff } from "../core/batch-retry.js";
 import { clearLegacySessionData, ONBOARDING_PAGE_PATH, reinjectOpenSupportedTabs, runOnInstalled } from "./on-installed.js";
 import { SUPPORT_PATHS } from "../shared/support-paths.js";
 import { CREDENTIAL_TRANSFER_PATH } from "../shared/messaging-protocol.js";
@@ -829,7 +828,6 @@ function handleCheckUpdate(_message: Msg<"check-update">, _sender: MessageSender
 }
 
 const readingFontProgressPorts = new Set<chrome.runtime.Port>();
-const batchRetry = createBatchRetryHandoff();
 const messageHandlerTable = {
   "get-settings": handleGetSettings,
   "save-settings": handleSaveSettings,
@@ -923,7 +921,6 @@ const messageHandlerTable = {
   "content-style-read": contentStyleHandlers.read,
   "content-chunk-load": contentChunkHandlers.load,
   "browser-host": (_message, sender, reply) => reply({ tabId: sender.tab?.id ?? 0 }),
-  "batch-retry": batchRetry.handle,
   "browser-task": (message, _sender, reply) => {
     void browserTasks(message).then(reply, () => reply({ ok: false, error: "网页操作中断，请检查目标标签页后重试。" }));
   },
@@ -1065,7 +1062,6 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId, info) => {
-  batchRetry.clear(tabId);
   generalPanel.onTabRemoved(tabId, info?.windowId);
   sidePanelController.handleTabRemoved(tabId);
   void (async () => {

@@ -1274,27 +1274,20 @@ describe("发送闸 createSendGate", () => {
       expect(waitingCalls).toEqual([true, false]);
     });
 
-    it("批量总结处于语音转写阶段时抑制重复的 .chat-asr-notice，退出转写阶段或有待恢复自动总结时恢复显示", () => {
-      let batchTranscribing = true;
-      let pendingAutoResume = false;
+    it("转写期间恢复待处理的自动总结时显示等待提示", () => {
+      let pendingAutoResume = true;
       const asrNotice = document.createElement("div");
       const h = makeHarness({
         asrNotice,
         isReaderTranscribing: () => true,
-        isBatchTranscribing: () => batchTranscribing,
         hasPendingAutoResume: () => pendingAutoResume
       });
 
-      h.gate.refreshAsrNotice();
-      expect(asrNotice.hidden).toBe(true);
-
-      pendingAutoResume = true;
       h.gate.refreshAsrNotice();
       expect(asrNotice.hidden).toBe(false);
       expect(asrNotice.textContent).toBe(ASR_WAITING_NOTICE);
 
       pendingAutoResume = false;
-      batchTranscribing = false;
       h.gate.refreshAsrNotice();
       expect(asrNotice.hidden).toBe(false);
       expect(asrNotice.textContent).toBe(ASR_TRANSCRIBING_NOTICE);

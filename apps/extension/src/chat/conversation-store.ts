@@ -36,7 +36,6 @@ import {
   readConversationById,
   resolveChatHistoryMaxCount,
   saveConversationEntry,
-  type SaveConversationEntryOptions,
   type ConversationSyncSignal
 } from "./conversation-storage.js";
 import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
@@ -269,7 +268,7 @@ export interface ConversationDeletion {
   undo: () => Promise<void>;
 }
 
-export interface PersistCurrentOptions extends Pick<SaveConversationEntryOptions, "replaceSummaries" | "canReplaceSummaries"> {
+export interface PersistCurrentOptions {
   transcriptMode?: ChatTranscriptMode;
   clearSummaryAnchor?: boolean;
   danmakuDigest?: DanmakuDigest | null;
@@ -435,7 +434,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
 
   async function savePersistedConversation(
     nextConversation: OrdinaryConversation,
-    opts: Pick<PersistCurrentOptions, "clearSummaryAnchor" | "replaceSummaries" | "canReplaceSummaries">
+    opts: Pick<PersistCurrentOptions, "clearSummaryAnchor">
   ): Promise<void> {
     const maxCount = await resolveExplicitMaxCount();
     const saved = await saveConversationEntry(nextConversation, {
@@ -662,7 +661,6 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     const chat = chatSessionState.chatHistory;
     const context = chatSessionState.contextData;
     if (!chat.length || !context) {
-      if (opts?.replaceSummaries) throw new Error("缺少新总结或视频信息，旧总结已保留");
       return;
     }
     const now = Date.now();
@@ -732,9 +730,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       }
     });
     await savePersistedConversation(nextConversation, {
-      ...(shouldClearSummaryAnchor ? { clearSummaryAnchor: true } : {}),
-      ...(opts?.replaceSummaries ? { replaceSummaries: opts.replaceSummaries } : {}),
-      ...(opts?.canReplaceSummaries ? { canReplaceSummaries: opts.canReplaceSummaries } : {})
+      ...(shouldClearSummaryAnchor ? { clearSummaryAnchor: true } : {})
     });
   }
 

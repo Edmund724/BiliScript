@@ -1,8 +1,7 @@
 import type { PlayerBridge } from "../shared/player-bridge.js";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { state } from "@biliscript/reader/state/page-state";
-import { activeById, getActiveReaderWindow, getOpenerDocument, isReaderDetached } from "@biliscript/reader/shared/active-host";
-import { advanceToNextVideo, canAdvanceToNextVideo } from "./player-next-video.js";
+import { activeById, getActiveReaderWindow, isReaderDetached } from "@biliscript/reader/shared/active-host";
 import { isElementNode, requireActiveById } from "@biliscript/reader/shared/cross-doc";
 import {
   findActiveSubtitleIndexInItems,
@@ -359,20 +358,6 @@ export const desktopPlayer: PlayerBridge = {
       ...(autoplay !== undefined ? { resumePlayback: autoplay } : {})
     });
     if (time === null) throw new Error(PLAYER_MISSING);
-  },
-  async canAdvanceToNextVideo() {
-    const bridge = getSidePanelBridgeRuntime();
-    if (bridge) {
-      return bridge.canAdvanceToNextVideo();
-    }
-    return canAdvanceToNextVideo(getOpenerDocument(), state.clip.site);
-  },
-  async advanceToNextVideo() {
-    const bridge = getSidePanelBridgeRuntime();
-    if (bridge) {
-      return bridge.advanceToNextVideo();
-    }
-    return advanceToNextVideo(getOpenerDocument(), state.clip.site);
   }
 };
 

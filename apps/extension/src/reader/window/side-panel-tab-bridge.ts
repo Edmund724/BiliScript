@@ -72,8 +72,6 @@ import type {
   SidePanelBridgePlayerCommandMessage,
   SidePanelBridgePlayerCommandResponse,
   SidePanelBridgeResolveAudioSourceMessage,
-  SidePanelBridgeSetAutoAsrSuppressedMessage,
-  SidePanelBridgeSetAutoAsrSuppressedResponse,
   SidePanelBridgeSubtitlesResult,
   SidePanelBridgeSyncPlayerSubtitlesMessage,
   SidePanelLiveStatusSnapshot,
@@ -88,8 +86,7 @@ import { kickSubtitleFetch } from "../../subtitle/kick-subtitle-fetch.js";
 import { readSitePageMetadata } from "../../subtitle/site-page-metadata.js";
 import { slot } from "../../subtitle/slot.js";
 import { isYoutubeBroadcastRestricted } from "../../youtube/broadcast-phase.js";
-import { advanceToNextVideo, canAdvanceToNextVideo } from "../player-next-video.js";
-import { notifyReaderPresenter, setAutoAsrOnOpenSuppressed } from "../event-bus.js";
+import { notifyReaderPresenter } from "../event-bus.js";
 import { bindSidePanelMicrophone } from "./dictation-bridge.js";
 import { bindBiliSidePanelLayout } from "../../bilibili/side-panel-layout.js";
 
@@ -683,7 +680,6 @@ function pushLiveStatusUpdate(): void {
 
 export function syncSidePanelTabBridgeOpenState(open: boolean): void {
   if (!open) {
-    setAutoAsrOnOpenSuppressed(false);
     cancelActiveSidePanelScreenshot();
     cancelAllActiveSidePanelAsrRequests();
     preCancelledAsrRequestIds.clear();
@@ -762,23 +758,6 @@ export async function handleSidePanelBridgePlayerCommand(
   if (payload.command === "getPlaybackState") {
     return { ok: true, playback: readSidePanelPlaybackState(video) };
   }
-  if (payload.command === "canAdvanceToNextVideo") {
-    const doc = typeof document !== "undefined" ? document : null;
-    return {
-      ok: true,
-      playback: readSidePanelPlaybackState(video),
-      canAdvance: canAdvanceToNextVideo(doc, resolveActiveSite())
-    };
-  }
-  if (payload.command === "advanceToNextVideo") {
-    const doc = typeof document !== "undefined" ? document : null;
-    const advanceResult = advanceToNextVideo(doc, resolveActiveSite());
-    return {
-      ok: true,
-      playback: readSidePanelPlaybackState(video),
-      advanceResult
-    };
-  }
 
   if (!video) {
     return { ok: false, error: "当前页面未找到视频播放器。" };
@@ -845,14 +824,6 @@ export async function handleSidePanelBridgePlayerCommand(
     pushPlaybackUpdate(true);
   }
   return { ok: true, playback };
-}
-
-export function handleSidePanelBridgeSetAutoAsrSuppressed(
-  message: SidePanelBridgeSetAutoAsrSuppressedMessage
-): SidePanelBridgeSetAutoAsrSuppressedResponse {
-  const suppressed = Boolean(message.suppressed);
-  setAutoAsrOnOpenSuppressed(suppressed);
-  return { ok: true, suppressed };
 }
 
 export function handleSidePanelBridgeSyncPlayerSubtitles(

@@ -70,7 +70,6 @@ import type {
   VideoFrameQualityWarning,
   VideoFrameResolution
 } from "@biliscript/core/shared/video-frame-detail";
-import type { PlayerAdvanceResult } from "./player-bridge.js";
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import type { VideoPlayerControlResult } from "@biliscript/core/shared/video-player-control";
 import {
@@ -296,8 +295,6 @@ export type SidePanelBridgePlayerCommandResponse =
   | {
       ok: true;
       playback: SidePanelPlaybackState;
-      canAdvance?: boolean;
-      advanceResult?: PlayerAdvanceResult;
     }
   | { ok: false; error?: string };
 
@@ -378,15 +375,6 @@ export type SidePanelBridgeLiveActionResponse =
   | { ok: true; status: SidePanelLiveStatusSnapshot }
   | { ok: false; error?: string };
 
-export type SidePanelBridgeSetAutoAsrSuppressedMessage = {
-  type: "side-panel-bridge-set-auto-asr-suppressed";
-  suppressed: boolean;
-};
-
-export type SidePanelBridgeSetAutoAsrSuppressedResponse =
-  | { ok: true; suppressed: boolean }
-  | { ok: false; error?: string };
-
 export type SidePanelBridgeContentMessage =
   | SidePanelBridgeGetContextMessage
   | SidePanelBridgeFetchSubtitlesMessage
@@ -398,8 +386,7 @@ export type SidePanelBridgeContentMessage =
   | SidePanelBridgeCaptureScreenshotMessage
   | SidePanelBridgeCancelScreenshotMessage
   | SidePanelBridgeCaptureVideoFramesMessage
-  | SidePanelBridgeLiveActionMessage
-  | SidePanelBridgeSetAutoAsrSuppressedMessage;
+  | SidePanelBridgeLiveActionMessage;
 
 export type HostUrlChangedMessage = { type: "host-url-changed" };
 export type HostUrlChangedResponse = { ok: true; version: string } | { ok: false };
@@ -422,7 +409,6 @@ export type ContentScriptMessage =
   | SidePanelBridgeCancelScreenshotMessage
   | SidePanelBridgeCaptureVideoFramesMessage
   | SidePanelBridgeLiveActionMessage
-  | SidePanelBridgeSetAutoAsrSuppressedMessage
   | LiveSessionTakeoverMessage
   | AgentBridgeSnapshotMessage
   | AgentBridgeSubtitlesMessage
@@ -1327,11 +1313,6 @@ export type ContentChunkLoadMessage = {
 };
 export type ContentChunkLoadResponse = { ok: true } | { ok: false; error?: string };
 
-export type BatchRetryMessage = { type: "batch-retry" } & (
-  | { action: "stage"; plan: import("@biliscript/core/ai/batch-summary").BatchRetryPlan }
-  | { action: "take" | "cancel" }
-);
-export type BatchRetryResponse = { ok: boolean; plan?: import("@biliscript/core/ai/batch-summary").BatchRetryPlan };
 export type BrowserHostMessage = { type: "browser-host" };
 export type BrowserHostResponse = { tabId: number };
 export type BrowserTaskMessage = { type: "browser-task"; taskId: string } & BrowserTaskOperation;
@@ -1417,7 +1398,6 @@ export type SidePanelTabEventResponse =
 export type BackgroundMessage =
   | BrowserTaskMessage
   | BrowserHostMessage
-  | BatchRetryMessage
   | GetSettingsMessage
   | SaveSettingsMessage
   | GetBrowserCommandsMessage
@@ -2262,7 +2242,6 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     shape: (message) => isNonEmptyStr(message.chunkId)
   }),
   "browser-host": registerBackgroundMessage<BrowserHostMessage, BrowserHostResponse>({ reply: "sync" }),
-  "batch-retry": registerBackgroundMessage<BatchRetryMessage, BatchRetryResponse>({ reply: "sync" }),
   "browser-task": registerBackgroundMessage<BrowserTaskMessage, BrowserTaskResponse>({
     reply: "async",
     sender: "offscreen",
@@ -2357,7 +2336,6 @@ export type ResponseOf<M> = M extends ReaderEnterMessage ? ReaderEnterResponse
   : M extends SidePanelBridgeCancelScreenshotMessage ? SidePanelBridgeCancelScreenshotResponse
   : M extends SidePanelBridgeCaptureVideoFramesMessage ? SidePanelBridgeCaptureVideoFramesResponse
   : M extends SidePanelBridgeLiveActionMessage ? SidePanelBridgeLiveActionResponse
-  : M extends SidePanelBridgeSetAutoAsrSuppressedMessage ? SidePanelBridgeSetAutoAsrSuppressedResponse
   : M extends LiveSessionTakeoverMessage ? LiveSessionTakeoverResponse
   : M extends AgentBridgeSnapshotMessage ? AgentBridgeSnapshotResponse
   : M extends AgentBridgeSubtitlesMessage ? AgentBridgeSubtitlesResponse

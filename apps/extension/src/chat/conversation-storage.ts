@@ -1,7 +1,5 @@
 import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import { CONVERSATIONS_SYNC_SIGNAL_KEY } from "../shared/messaging-protocol.js";
-import type { SummaryReplacementCandidate } from "@biliscript/core/ai/conversation-types";
-export { isReplaceableSummary } from "@biliscript/core/ai/conversation-types";
 import {
   buildCanonicalVideoUrl,
   extractPageIndexFromUrl,
@@ -763,8 +761,6 @@ export async function countConversationHistory(storage?: StorageArea): Promise<n
 }
 
 export interface SaveConversationEntryOptions {
-  replaceSummaries?: readonly SummaryReplacementCandidate[];
-  canReplaceSummaries?: () => boolean;
   storage?: StorageArea;
   maxCount?: number;
   clientId?: string;
@@ -802,13 +798,9 @@ export async function saveConversationEntry(
     resolvedMaxCount = await resolveChatHistoryMaxCount();
   }
 
-  if (options.replaceSummaries && !options.canReplaceSummaries?.()) {
-    throw new Error("批量总结已停止或视频已切换，旧总结已保留");
-  }
   const res = await store.upsertConversationAtomic({
     conversation: record,
     images,
-    ...(options.replaceSummaries ? { replaceSummaries: options.replaceSummaries } : {}),
     ...(resolvedMaxCount !== undefined ? { maxCount: resolvedMaxCount } : {})
   });
   const prunedIds = parseConversationIdList(res.prunedIds);
