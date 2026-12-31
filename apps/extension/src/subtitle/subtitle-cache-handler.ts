@@ -319,6 +319,10 @@ export function createSubtitleCacheHandler(
         const res = await store.setVideoCacheMaxBytes(maxBytes);
         return ok({ evictedPageIds: res.evictedPageIds, evictedKeys: res.evictedArtifactKeys, usage: res.usage });
       },
+      "get-general-segment-anchor": async (m) => ok({ summaryAnchor: await store.getGeneralSegmentAnchor(str(m.segmentId)) }),
+      "read-general-index": async (m) => ok({
+        entries: await store.readGeneralIndex(Array.isArray(m.keys) ? m.keys.filter(k => typeof k === "string") : [])
+      }),
       "get-conversation": async (m) => ok({ conversation: await store.getConversation(str(m.id)) }),
       "list-conversation-metas": async () => ok({ conversationMetas: await store.listConversationMetas() }),
       "search-conversation-messages": async (m) => ok({
@@ -403,6 +407,7 @@ export function createSubtitleCacheHandler(
         const res = await store.patchConversationSummaryAnchor({
           id: str(m.id),
           summaryAnchor: m.summaryAnchor,
+          ...(typeof m.segmentId === "string" ? { segmentId: m.segmentId } : {}),
           ...(Array.isArray(m.expectedCoveredMessageIds)
             ? { expectedCoveredMessageIds: m.expectedCoveredMessageIds }
             : {}),

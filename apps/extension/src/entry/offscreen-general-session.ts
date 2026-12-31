@@ -244,8 +244,11 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
           terminal = raw;
           return;
         }
-        updateProgress(turn, raw);
-        broadcast(session, { type: "event", turnId: turn.id, event: raw });
+        const event = raw.type === "tool-turn" && isGeneralMainStreamId(start.request.conversationId)
+          ? { ...raw, messages: raw.messages.map(message => ({ ...message, id: crypto.randomUUID() })) }
+          : raw;
+        updateProgress(turn, event);
+        broadcast(session, { type: "event", turnId: turn.id, event });
       }
     }, deps);
     const turn: Turn = { handler, id: start.turnId, view: start.view, events: [] };

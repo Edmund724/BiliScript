@@ -211,7 +211,7 @@ export interface CreateChatTabDomainDeps {
 export interface ChatTabDomain {
   followUps: ReturnType<typeof createChatRuntime>["followUps"];
   refreshFollowUps: () => void;
-  canCompactConversation: () => boolean;
+  canCompactConversation: ReturnType<typeof createChatRuntime>["canCompactConversation"];
   compactConversation: () => void;
   sendManualTurn: ReturnType<typeof createChatRuntime>["sendManualTurn"];
   sendTurn: (text: string, options?: SendTurnOptions) => Promise<SendVerdict>;
