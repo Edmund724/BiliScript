@@ -16,6 +16,8 @@ export interface GeneralIndexStore {
 
 export type GeneralMessageQuery =
   | { ids: string[] }
+  | { sequences: number[] }
+  | { segmentId: string }
   | { around: string; radius: number }
   | { recent: number; before?: number }
   | { dirty: number };
