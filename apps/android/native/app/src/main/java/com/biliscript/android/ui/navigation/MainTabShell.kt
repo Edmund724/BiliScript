@@ -71,6 +71,7 @@ internal fun MainTabShell(
     chatController: UnifiedChatController,
     onOpenVideoInChat: (input: String, clipKey: String) -> Unit,
     onOpenLibrary: () -> Unit,
+    onOpenTasks: () -> Unit,
     onOpenAuthLogin: () -> Unit,
     onOpenWatchHistory: () -> Unit,
     onOpenFavorites: () -> Unit,
@@ -99,6 +100,7 @@ internal fun MainTabShell(
             MainTab.COMPANION -> CompanionTabScreen(
                 store = store,
                 onOpenLibrary = onOpenLibrary,
+                onOpenTasks = onOpenTasks,
                 onOpenVideo = onOpenVideoInChat,
                 onOpenSettings = onOpenSettings,
                 modifier = Modifier.fillMaxSize()

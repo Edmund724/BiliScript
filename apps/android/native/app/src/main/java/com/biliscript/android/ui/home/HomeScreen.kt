@@ -2,6 +2,8 @@ package com.biliscript.android.ui.home
 
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,6 +53,7 @@ internal fun CompanionTabScreen(
     onOpenVideo: (input: String, clipKey: String) -> Unit,
     onOpenSettings: (String) -> Unit,
     onOpenLibrary: (() -> Unit)? = null,
+    onOpenTasks: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -136,6 +139,13 @@ internal fun CompanionTabScreen(
 
     CompanionTabContent(
         headerActions = {
+            if (onOpenTasks != null) {
+                val tasks by store.host.tasks.collectAsState()
+                val count = tasks.count { !it.finished }
+                TextButton(onClick = onOpenTasks, modifier = Modifier.testTag("open_tasks")) {
+                    Text(if (count == 0) "任务" else "任务 $count")
+                }
+            }
             if (onOpenLibrary != null) {
                 BiliSecondaryButton("全部资料", onOpenLibrary, Modifier.testTag("open_library"))
             }

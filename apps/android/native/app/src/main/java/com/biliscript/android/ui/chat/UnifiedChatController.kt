@@ -256,8 +256,12 @@ internal class UnifiedChatController(
             rawBytes = text.encodeToByteArray(),
             existingCount = draft.attachments.size
         )
-        if (video.value != null || isReadOnlyArchive) openGeneralConversation(GENERAL_MAIN_STREAM_ID)
+        returnToGeneralChat()
         updateDraft(draft.copy(attachments = draft.attachments + attachment))
+    }
+
+    fun returnToGeneralChat() {
+        if (video.value != null || isReadOnlyArchive) openGeneralConversation(GENERAL_MAIN_STREAM_ID)
     }
 
     fun followUpActions() = chat.followUpActions(ChatTarget(contextKey, activeConversationId, null), { draft }, ::updateDraft)

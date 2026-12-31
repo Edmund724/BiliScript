@@ -38,6 +38,7 @@ internal class ReaderGenerations(
     private val current: MutableStateFlow<ReaderEvent?>,
     private val evaluate: suspend (String, String, String) -> String,
     private val publish: suspend (ReaderEvent) -> Unit,
+    private val taskList: ReaderTaskList,
     private val transcribe: suspend (Generation, ChatTranscriptionRequest, (String) -> Unit) -> String,
     private val takeSteers: (String) -> JSONArray?
 ) {
@@ -206,6 +207,10 @@ internal class ReaderGenerations(
                     publish(run(generation, clip, lease))
                 }
                 active[key to kind] = generation
+                taskList.start(ReaderTaskEntry(
+                    key, id, kind, clip.stringOrNull("title").orEmpty(), clip.stringOrNull("url").orEmpty(),
+                    generation.conversationId
+                ))
                 generation.job.start()
             }
         }
@@ -309,7 +314,10 @@ internal class ReaderGenerations(
                 active.remove(task.key to task.kind, task)
             }
         }
-        ReaderEvent(terminal.toJsonObject().toOrgJsonObject()).also { diagnostic.complete(it) }
+        ReaderEvent(terminal.toJsonObject().toOrgJsonObject()).also {
+            taskList.finish(it)
+            diagnostic.complete(it)
+        }
     }
 
     private suspend fun generate(
@@ -322,7 +330,10 @@ internal class ReaderGenerations(
                 val event = GenerationEvent.parse(raw)
                 val previous = task.progress
                 if (task.accept(event)) {
-                    if (task.progress != previous) lease?.update(task.progress)
+                    if (task.progress != previous) {
+                        taskList.progress(task.key, task.id, task.progress)
+                        lease?.update(task.progress)
+                    }
                     publish(ReaderEvent(event.toJsonObject().toOrgJsonObject(), task.offset))
                 } else terminal = event
             }
