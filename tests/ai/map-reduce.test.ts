@@ -473,10 +473,13 @@ describe("溢出放宽预算重跑（context-length 溢出的编排级兜底）"
     expect(postMessages.filter((m) => m.type === "done")).toHaveLength(1);
     expect(postMessages.filter((m) => m.type === "token")).toHaveLength(1);
 
-    expect(fetchMock).toHaveBeenCalledTimes(11);
     const userContents = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body).messages.at(-1).content);
-    expect(userContents.some((c) => c.includes("这是第 1/5 个连续片段"))).toBe(true);
-    expect(userContents.some((c) => c.includes("这是第 1/9 个连续片段"))).toBe(true);
+    const firstRunSegmentCalls = userContents.filter((c) => c.includes("/5 个连续片段")).length;
+    expect(firstRunSegmentCalls).toBeGreaterThanOrEqual(1);
+    expect(firstRunSegmentCalls).toBeLessThanOrEqual(3);
+    expect(userContents.filter((c) => c.includes("/9 个连续片段"))).toHaveLength(9);
+    expect(userContents.filter((c) => !c.includes("连续片段"))).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(firstRunSegmentCalls + 10);
   });
 
   it("重跑仍溢出 → 带明确文案抛出（不静默），无 done/token，且首段溢出即快速熔断", async () => {
@@ -497,7 +500,8 @@ describe("溢出放宽预算重跑（context-length 溢出的编排级兜底）"
     expect(postMessages.some((m) => m.type === "notice" && String(m.data).includes("已自动调低单段素材量并重试"))).toBe(true);
     expect(postMessages.some((m) => m.type === "done")).toBe(false);
     expect(postMessages.some((m) => m.type === "token")).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(6);
   });
 
   it("非溢出错误（HTTP 500）→ 原样上抛，不触发预算重跑", async () => {

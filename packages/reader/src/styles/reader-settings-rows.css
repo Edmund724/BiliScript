@@ -554,6 +554,7 @@
     padding: 0 var(--biliscript-space-sm);
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-control);
+    corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-text);
     font: inherit;

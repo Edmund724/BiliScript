@@ -480,14 +480,14 @@ describe("geminiAdapter: thinking 档位 × 模型家族表驱动用例", () => 
     { model: "gemini-flash-lite-latest", level: "off", expectedConfig: { thinkingLevel: "MINIMAL", includeThoughts: false } },
     { model: "gemini-flash-lite-latest", level: "low", expectedConfig: { thinkingLevel: "LOW", includeThoughts: true } },
 
-    { model: "gemini-3-flash", level: "high", expectedConfig: undefined },
-    { model: "gemma-4-27b-it", level: "medium", expectedConfig: undefined },
+    { model: "gemini-3-flash", level: "high", expectedConfig: { thinkingLevel: "HIGH", includeThoughts: true } },
+    { model: "gemma-4-27b-it", level: "medium", expectedConfig: { thinkingLevel: "MEDIUM", includeThoughts: true } },
     { model: "gemma-4-31b-it", level: "high", expectedConfig: undefined },
     { model: "gemini-2.5-pro", level: "off", expectedConfig: undefined },
     { model: "gemini-2.5-pro", level: "high", expectedConfig: undefined },
     { model: "gemini-2.5-flash", level: "medium", expectedConfig: undefined },
     { model: "gemini-2.5-flash-lite", level: "minimal", expectedConfig: undefined },
-    { model: "gemini-4-experimental", level: "high", expectedConfig: undefined },
+    { model: "gemini-4-experimental", level: "high", expectedConfig: { thinkingLevel: "HIGH", includeThoughts: true } },
     { model: "gemini-4-experimental", level: "default", expectedConfig: undefined }
   ];
 
