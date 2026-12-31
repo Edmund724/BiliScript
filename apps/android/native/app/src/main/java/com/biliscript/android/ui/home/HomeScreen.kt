@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.ui.chat.ChatDrafts
@@ -27,6 +28,7 @@ import com.biliscript.mobile.home.CompanionTabContent as SharedCompanionTabConte
 import com.biliscript.mobile.home.OpeningSource
 import com.biliscript.mobile.home.ShelfItem
 import com.biliscript.mobile.home.VideoCoverThumbnail as SharedVideoCoverThumbnail
+import com.biliscript.mobile.theme.BiliSecondaryButton
 import kotlinx.coroutines.launch
 
 @Composable
@@ -48,6 +50,7 @@ internal fun CompanionTabScreen(
     store: ReaderStore,
     onOpenVideo: (input: String, clipKey: String) -> Unit,
     onOpenSettings: (String) -> Unit,
+    onOpenLibrary: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -132,6 +135,11 @@ internal fun CompanionTabScreen(
     }
 
     CompanionTabContent(
+        headerActions = {
+            if (onOpenLibrary != null) {
+                BiliSecondaryButton("全部资料", onOpenLibrary, Modifier.testTag("open_library"))
+            }
+        },
         openMode = opening?.mode ?: VideoOpenMode.SHARE,
         videoInput = videoInput,
         onVideoInputChange = {
@@ -176,6 +184,7 @@ internal fun CompanionTabContent(
     isBookshelfView: Boolean = true,
     onToggleBookshelfView: (Boolean) -> Unit = {},
     openMode: VideoOpenMode = VideoOpenMode.READER,
+    headerActions: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val items = remember(history) {
@@ -193,6 +202,7 @@ internal fun CompanionTabContent(
         }
     }
     SharedCompanionTabContent(
+        headerActions = headerActions,
         openMode = openMode,
         videoInput = videoInput,
         onVideoInputChange = onVideoInputChange,

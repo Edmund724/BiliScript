@@ -38,6 +38,7 @@ import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.auth.BiliAuthLoginScreen
 import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.ui.chat.UnifiedChatController
+import com.biliscript.android.ui.home.LibraryScreen
 import com.biliscript.android.ui.me.FavoritesScreen
 import com.biliscript.android.ui.me.WatchHistoryScreen
 import com.biliscript.android.ui.me.WatchLaterScreen
@@ -248,12 +249,23 @@ internal fun AppNavHost(
                 store = store,
                 chatController = unifiedChatController,
                 onOpenVideoInChat = ::openVideo,
+                onOpenLibrary = { navigator.navigateSingleTop(LibraryRoute) },
                 onOpenAuthLogin = { navigator.navigateSingleTop(BiliAuthLoginRoute) },
                 onOpenWatchHistory = { navigator.navigateSingleTop(WatchHistoryRoute) },
                 onOpenFavorites = navigator::openFavorites,
                 onOpenWatchLater = { navigator.navigateSingleTop(WatchLaterRoute) },
                 onOpenSettings = { group -> navigator.navigateSingleTop(SettingsRoute(group)) },
                 imeVisibleOverride = imeVisibleOverride
+            )
+            LibraryRoute -> LibraryScreen(
+                store = store,
+                onBack = navigator::back,
+                onOpenVideo = { item -> openInReader(item.input, item.clipKey, fallback = true) },
+                onQuote = { text, count ->
+                    unifiedChatController.attachSources(text, count)
+                    selectedTab = MainTab.CHAT
+                    navigator.returnToHome(saveFavorites = false)
+                }
             )
             WatchHistoryRoute -> WatchHistoryScreen(
                 store = store,
