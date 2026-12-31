@@ -1569,6 +1569,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     explicitCreatedAt?: unknown
   ): Promise<void> {
     const existing = normalizeStoredChatImage(await idbReq(imgStore.get(rec.id)));
+    if (isGeneralMainStreamId(rec.conversationId) && existing && existing.conversationId !== rec.conversationId) {
+      throw new Error("通用对话附件 ID 与其他会话冲突，已取消保存");
+    }
     if (existing) addDelta(d, existing, -1);
     const nextRec: StoredChatImageRecord =
       explicitCreatedAt !== undefined
@@ -1583,10 +1586,12 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
   async function delChatImgIdsWithDelta(
     imgStore: IDBObjectStore,
     d: AttachmentDelta,
-    ids: readonly string[]
+    ids: readonly string[],
+    owner?: string
   ): Promise<void> {
     for (const id of ids) {
       const existing = normalizeStoredChatImage(await idbReq(imgStore.get(id)));
+      if (owner && existing?.conversationId !== owner) continue;
       if (existing) addDelta(d, existing, -1);
       imgStore.delete(id);
     }
@@ -3019,7 +3024,11 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
 
             if (preparedImages.length > 0) {
               await mutateAttachmentsWithLedger(tx, ts, async (s, d) => {
-                for (const img of preparedImages) await putChatImgWithDelta(s, d, img, true);
+                for (const img of preparedImages) {
+                  if (delta && (img.conversationId !== split.meta.id ||
+                    !await idbReq(tx.objectStore(GENERAL_REF_COUNTS_IDB_STORE).get(img.id)))) continue;
+                  await putChatImgWithDelta(s, d, img, true);
+                }
               });
             }
 
@@ -3040,7 +3049,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
                 });
               }
               if (staleImgIds.length > 0) {
-                await mutateAttachmentsWithLedger(tx, ts, (s, d) => delChatImgIdsWithDelta(s, d, staleImgIds));
+                await mutateAttachmentsWithLedger(tx, ts, (s, d) => delChatImgIdsWithDelta(s, d, staleImgIds, delta ? split.meta.id : undefined));
               }
             }
 
