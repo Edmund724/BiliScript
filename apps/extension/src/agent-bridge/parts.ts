@@ -2,7 +2,7 @@ import { fetchBiliPartDirectory, type BiliDirectorySource } from "@biliscript/co
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { compactPartHit, findPartHits } from "../bilibili/part-search.js";
-import { resolveDirectSubtitleStore } from "../subtitle/direct-store.js";
+import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { createBridgeError } from "./error-meta.js";
 import type { AgentBridgeVideoServiceDeps } from "./video-service.js";
 
@@ -60,7 +60,10 @@ export async function executePartCommand(
   const { coverage, hits } = await findPartHits(transport, {
     directory, keyword, ...(typeof titleKeyword === "string" ? { titleKeyword } : {}),
     ...(readPublicTrack ? { readPublicTrack } : {})
-  }, (bv, cid) => resolveDirectSubtitleStore().getPageRecord(bv, cid));
+  }, async (bvid, cid) => {
+    const hit = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "get-page", bvid, cid });
+    return hit?.ok && "page" in hit ? hit.page : null;
+  });
   const { items, ...cursor } = paginate(hits, page, 20);
   return { ...summary, ...cursor, coverage, hits: items.map(match => compactPartHit(match, keyword)) };
 }

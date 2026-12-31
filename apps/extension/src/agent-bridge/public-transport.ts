@@ -1,7 +1,8 @@
 import { mapSubtitleTracks } from "@biliscript/core/bilibili/native-payload";
-import { isBridgePublicBiliUrl, isBridgePublicSubtitleUrl } from "@biliscript/core/bilibili/bridge-public";
+import { isBridgePublicBiliUrl, isBridgePublicSubtitleUrl, publicDmUrl } from "@biliscript/core/bilibili/bridge-public";
 import { isRecord } from "@biliscript/core/shared/record";
 import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
+import type { AgentBridgeHostInvoker } from "./host-client.js";
 import type { AgentBridgeHostCallOptions } from "./host-protocol.js";
 
 function needsBrowserSession(url: string, payload: unknown): boolean {
@@ -35,5 +36,18 @@ export function createPublicBiliTransport(
         (data.login_mid === 0 || data.login_mid === "0" || data.need_login_subtitle)) return payload;
       throw error;
     }
+  };
+}
+
+export function createPublicBiliAccess(invoke: AgentBridgeHostInvoker["invokeHost"]) {
+  return {
+    transport: createPublicBiliTransport((url, options) =>
+      invoke("bili.publicJson", {
+        url,
+        ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {})
+      }, options)
+    ),
+    readPublicTrack: (aid: string, cid: string, trackPath: string) =>
+      invoke("bili.publicJson", { url: publicDmUrl(aid, cid), trackPath })
   };
 }
