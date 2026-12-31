@@ -10,15 +10,27 @@ function createMockProbePort() {
     name: "asr-decode",
     posted,
     postMessage: vi.fn((msg: unknown) => posted.push(msg)),
-    onMessage: { addListener: (fn: (msg: unknown) => void) => listeners.add(fn) },
-    onDisconnect: { addListener: (fn: () => void) => disconnectListeners.add(fn) },
+    onMessage: {
+      addListener: (fn: (msg: unknown) => void) => listeners.add(fn),
+      removeListener: (fn: (msg: unknown) => void) => listeners.delete(fn)
+    },
+    onDisconnect: {
+      addListener: (fn: () => void) => disconnectListeners.add(fn),
+      removeListener: (fn: () => void) => disconnectListeners.delete(fn)
+    },
     disconnect: vi.fn(),
     _emit: (msg: unknown) => listeners.forEach((fn) => fn(msg)),
     _emitDisconnect: () => disconnectListeners.forEach((fn) => fn())
   };
 }
 
-function installChromeStub(options: { ensureReply?: unknown; ensureThrows?: boolean } = {}) {
+function installChromeStub(
+  options: {
+    ensureReply?: unknown;
+    ensureThrows?: boolean;
+    autoAck?: boolean | ((index: number) => boolean);
+  } = {}
+) {
   const connections: Array<ReturnType<typeof createMockProbePort>> = [];
   const sendMessage = vi.fn((message: { type?: string }, callback?: (resp: unknown) => void) => {
     if (message?.type === "ensure-offscreen") {
@@ -33,7 +45,12 @@ function installChromeStub(options: { ensureReply?: unknown; ensureThrows?: bool
   });
   const connect = vi.fn(() => {
     const port = createMockProbePort();
+    const index = connections.length;
     connections.push(port);
+    const autoAck = typeof options.autoAck === "function" ? options.autoAck(index) : options.autoAck !== false;
+    if (autoAck) {
+      queueMicrotask(() => port._emit({ __offscreenAck: true }));
+    }
     return port;
   });
   vi.stubGlobal("chrome", {
@@ -60,6 +77,24 @@ async function loadBridge() {
 }
 
 describe("探针客户端：任务下发与回执", () => {
+  it("幂等端口 ACK 前断连自动重试一次，并继续按业务协议下发探针", async () => {
+    const { connections } = installChromeStub({ autoAck: (index) => index > 0 });
+    const bridge = await loadBridge();
+
+    const promise = bridge.probeAsrProviderViaOffscreen(PROBE_INPUT);
+    await vi.waitFor(() => expect(connections).toHaveLength(1));
+    expect(connections[0].posted).toEqual([]);
+    connections[0]._emitDisconnect();
+
+    await vi.waitFor(() => expect(connections).toHaveLength(2));
+    expect(connections[1].posted).toEqual([{ action: "asr-probe", task: PROBE_INPUT }]);
+    connections[1]._emit({ __offscreenAck: true });
+    connections[1]._emit({ type: "probe-result", ok: true });
+
+    expect(await promise).toEqual({ ok: true });
+    expect(connections[1].disconnect).toHaveBeenCalledTimes(1);
+  });
+
   it("草稿 provider 随 asr-probe 任务过去（含新输 Key 与语言档位），成功后断开端口", async () => {
     const { connect, connections } = installChromeStub();
     const bridge = await loadBridge();

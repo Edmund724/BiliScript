@@ -13,7 +13,8 @@ import { compareSpeech, modelReady, type ScanResult } from "./compare-speech.js"
 import { ASR_TASK_CLEANUP, ASR_TASK_PREPARE } from "../asr/protocol.js";
 import { contentFetchJson } from "../bilibili/content-transport.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
-import { consumeRuntimeLastError, sendOffloadMessage } from "../shared/messaging.js";
+import { openOffscreenPort, type OffscreenPortConnection } from "../core/offscreen-port-client.js";
+import { sendOffloadMessage } from "../shared/messaging.js";
 import { OCR_PORT, isOcrEvent, isOcrUrl, supportsLocalSubtitleStorage, supportsLocalTracks, supportsLocalTrackSite, type OcrChoice, type OcrRegion, type OcrStart, type OcrTarget, type SpeechStart } from "./protocol.js";
 
 type OcrOutcome = "done" | "skip" | "pass";
@@ -27,7 +28,7 @@ type Phase =
 interface Job {
   controller: AbortController;
   promise: Promise<OcrOutcome>;
-  port?: chrome.runtime.Port;
+  connection?: OffscreenPortConnection;
   preview: SubtitleBodyItem[];
   mode?: ReviewMode;
 }
@@ -85,8 +86,8 @@ contentEventBus.on("offline-asr:status-changed", ({ modelId }) => {
 });
 
 export function answerOcr(region: OcrRegion | null) {
-  if (!active?.port || phase.kind !== "choose") return;
-  active.port.postMessage({ kind: "region", region });
+  if (!active?.connection || phase.kind !== "choose") return;
+  active.connection.postMessage({ kind: "region", region });
   update({ kind: "starting" });
 }
 
@@ -124,19 +125,44 @@ async function scan(job: Job, start: OcrStart | SpeechStart): Promise<ScanResult
   const { signal } = job.controller;
   const prepared = await sendOffloadMessage({ type: "offload-task", taskType: ASR_TASK_PREPARE });
   if (!prepared.ok || !prepared.ruleId) return { kind: "failed" };
+  let connection: OffscreenPortConnection | undefined;
+  let onAbort: (() => void) | undefined;
   try {
     signal.throwIfAborted();
-    const port = chrome.runtime.connect({ name: OCR_PORT });
-    job.port = port;
-    return await new Promise<ScanResult>((resolve, reject) => {
-      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-      port.onDisconnect.addListener(() => {
-        consumeRuntimeLastError();
-        resolve({ kind: "failed" });
+    try {
+      connection = await openOffscreenPort({
+        name: OCR_PORT,
+        policy: "idempotent",
+        signal
       });
-      port.onMessage.addListener(message => {
-        if (active !== job || job.port !== port) return;
-        if (!isOcrEvent(message)) return resolve({ kind: "failed" });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return { kind: "failed" };
+    }
+    if (signal.aborted) throw signal.reason;
+    const port = connection;
+    job.connection = port;
+    return await new Promise<ScanResult>((resolve, reject) => {
+      let settled = false;
+      const finish = (result: ScanResult) => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(error);
+      };
+      onAbort = () => fail(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+      port.onDisconnect((reason) => {
+        if (signal.aborted || reason === "aborted") return fail(signal.reason);
+        finish({ kind: "failed" });
+      });
+      port.onMessage(message => {
+        if (active !== job || job.connection !== port) return;
+        if (!isOcrEvent(message)) return finish({ kind: "failed" });
         switch (message.kind) {
           case "ready": port.postMessage(start); break;
           case "progress":
@@ -145,10 +171,10 @@ async function scan(job: Job, start: OcrStart | SpeechStart): Promise<ScanResult
             job.preview.push(...message.lines);
             refresh?.();
             break;
-          case "done": resolve({ kind: "done", lines: message.lines }); break;
+          case "done": finish({ kind: "done", lines: message.lines }); break;
           case "failed":
           case "missing":
-          case "miss": resolve({ kind: message.kind }); break;
+          case "miss": finish({ kind: message.kind }); break;
           default: {
             const _exhaustive: never = message;
             return _exhaustive;
@@ -157,7 +183,9 @@ async function scan(job: Job, start: OcrStart | SpeechStart): Promise<ScanResult
       });
     });
   } finally {
-    job.port?.disconnect();
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+    if (job.connection === connection) delete job.connection;
+    connection?.close();
     await sendOffloadMessage({ type: "offload-task", taskType: ASR_TASK_CLEANUP, ruleId: prepared.ruleId });
   }
 }

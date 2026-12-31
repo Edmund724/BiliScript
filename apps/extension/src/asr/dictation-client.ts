@@ -1,7 +1,8 @@
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import { isRecord } from "@biliscript/core/shared/record";
-import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
-import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
+import { isHostPermissionGateError, requestProviderOriginsViaBackground } from "../core/host-permissions.js";
+import { openOffscreenPort, type OffscreenPortConnection } from "../core/offscreen-port-client.js";
+import { sendRuntimeMessage } from "../shared/messaging.js";
 import { DICTATION_PORT } from "./protocol.js";
 
 let pendingGrant: { key: string; origins: string[] } | undefined;
@@ -39,28 +40,50 @@ export async function confirmDictation(key: string, signal: AbortSignal): Promis
 
 export async function transcribeDictation(key: string, pcm: Float32Array, signal: AbortSignal): Promise<string> {
   signal.throwIfAborted();
-  const ready = await waitForReply(sendRuntimeMessage({ type: "ensure-offscreen" }), signal);
-  signal.throwIfAborted();
-  if (!ready.ok || !ready.ensured) throw new Error("无法启动语音识别服务，请刷新页面后重试。");
-  const port = chrome.runtime.connect({ name: DICTATION_PORT });
+  let connection: OffscreenPortConnection;
   try {
+    connection = await openOffscreenPort({
+      name: DICTATION_PORT,
+      policy: "idempotent",
+      signal
+    });
+  } catch (error) {
+    if (signal.aborted) throw signal.reason ?? error;
+    if (isHostPermissionGateError(error)) {
+      throw new Error("无法启动语音识别服务，请刷新页面后重试。");
+    }
+    throw error;
+  }
+  try {
+    if (signal.aborted) throw signal.reason;
     const result = new Promise<string>((resolve, reject) => {
-      port.onDisconnect.addListener(() => {
-        consumeRuntimeLastError();
-        reject(new Error("语音识别连接已中断，请重新录音。"));
+      let settled = false;
+      const finish = (callback: () => void) => {
+        if (settled) return;
+        settled = true;
+        callback();
+      };
+      connection.onDisconnect((reason) => {
+        const aborted = signal.aborted || reason === "aborted";
+        finish(() => reject(
+          aborted
+            ? signal.reason ?? new Error("语音识别连接已中断，请重新录音。")
+            : new Error("语音识别连接已中断，请重新录音。")
+        ));
       });
-      port.onMessage.addListener((reply) => {
+      connection.onMessage((reply) => {
         if (isRecord(reply) && reply.ok === true && typeof reply.text === "string") {
-          resolve(reply.text);
+          const text = reply.text;
+          finish(() => resolve(text));
           return;
         }
-        reject(new Error(isRecord(reply) && typeof reply.error === "string" ? reply.error : "语音转写失败，请重新录音。"));
+        finish(() => reject(new Error(isRecord(reply) && typeof reply.error === "string" ? reply.error : "语音转写失败，请重新录音。")));
       });
       const pcmBase64 = bytesToBase64(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength));
-      port.postMessage({ key, pcmBase64 });
+      connection.postMessage({ key, pcmBase64 });
     });
     return await waitForReply(result, signal);
   } finally {
-    port.disconnect();
+    connection.close();
   }
 }

@@ -19,7 +19,12 @@ import { applyConversationSyncSignal } from "../chat/conversation-store.js";
 import {
   CONVERSATIONS_SYNC_SIGNAL_KEY, extractImagesForAtomicWrite, getTabClientId, patchSavedConversationSummaries
 } from "../chat/conversation-storage.js";
-import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
+import { isHostPermissionGateError } from "../core/host-permissions.js";
+import {
+  OffscreenPortClientError,
+  openOffscreenPort,
+  type OffscreenPortConnection
+} from "../core/offscreen-port-client.js";
 import { toWirePutChatImageInput } from "../subtitle/store-client.js";
 import { getGeneralDraft, restoreGeneralDraft, watchGeneralDraft } from "./composer.js";
 import {
@@ -81,7 +86,7 @@ function sameDraft(a: GeneralDraft, b: GeneralDraft): boolean {
 
 export function createGeneralSession(options: GeneralClientOptions) {
   const { sessionId, windowId, messageArea, ui } = options;
-  let port: chrome.runtime.Port | undefined;
+  let port: OffscreenPortConnection | undefined;
   let binding: Promise<void> | undefined;
   let cancelBinding: (() => void) | undefined;
   let watch: (() => void) | undefined;
@@ -234,7 +239,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
     const channel = port;
     port = undefined;
     binding = undefined;
-    channel?.disconnect();
+    channel?.close();
   }
 
   function dispose(): void {
@@ -248,10 +253,24 @@ export function createGeneralSession(options: GeneralClientOptions) {
 
   async function open(): Promise<void> {
     if (disposed) return;
-    const response = await sendRuntimeMessage({ type: "ensure-offscreen" });
-    if (disposed) return;
-    if (!response?.ok) throw new Error("无法启动通用对话，请重新打开侧栏");
-    const channel = chrome.runtime.connect({ name: GENERAL_SESSION_PORT });
+    let channel: OffscreenPortConnection;
+    try {
+      channel = await openOffscreenPort({
+        name: GENERAL_SESSION_PORT,
+        policy: "stateful"
+      });
+    } catch (error) {
+      if (disposed) return;
+      if (error instanceof OffscreenPortClientError) throw error;
+      if (isHostPermissionGateError(error)) {
+        throw new Error("无法启动通用对话，请重新打开侧栏");
+      }
+      throw error;
+    }
+    if (disposed) {
+      channel.close();
+      return;
+    }
     port = channel;
     await new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(() => {
@@ -263,8 +282,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
         window.clearTimeout(timer);
         resolve();
       };
-      channel.onDisconnect.addListener(() => {
-        consumeRuntimeLastError();
+      channel.onDisconnect(() => {
         window.clearTimeout(timer);
         if (port !== channel) return;
         const onDisconnect = local?.disconnected;
@@ -323,7 +341,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
         }
       }
       let delivery = Promise.resolve();
-      channel.onMessage.addListener(reply => {
+      channel.onMessage(reply => {
         if (!isSessionReply(reply)) return;
         delivery = delivery.then(() => receive(reply)).catch(error => {
           if (port !== channel) return;

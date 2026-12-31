@@ -162,6 +162,7 @@ beforeEach(async () => {
     "subtitle-cache": () => ({ handled: false }),
     "asr-providers-list": () => ({ ok: true, providers: configuredProviders }),
     "offload-task": () => ({ ok: true, ruleId: 1 }),
+    "ensure-offscreen": () => ({ ok: true, ensured: true }),
     "biliscript-subtitle-status": () => ({ ok: true }),
     "fetch-json": (message: unknown) => {
       const url = readMessageUrl(message);
@@ -203,6 +204,7 @@ beforeEach(async () => {
     if (info.name !== ASR_DECODE_PORT_NAME) {
       return;
     }
+    queueMicrotask(() => port.emitMessage({ __offscreenAck: true }));
     port.postMessage.mockImplementation((msg: unknown) => {
       port.posted.push(msg);
       if (readMessageAction(msg) === ASR_DECODE_ACTION) {

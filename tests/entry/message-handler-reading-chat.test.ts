@@ -163,7 +163,11 @@ beforeEach(async () => {
           callback?.({ handled: false });
           return undefined;
         }
-        if (msgType === "ensure-offscreen" || msgType === "save-settings") {
+        if (msgType === "ensure-offscreen") {
+          callback?.({ ok: true, ensured: true });
+          return undefined;
+        }
+        if (msgType === "save-settings") {
           callback?.({ ok: true });
           return undefined;
         }
@@ -181,6 +185,7 @@ beforeEach(async () => {
     if (info.name !== OFFSCREEN_CHAT_PORT_NAME) {
       return;
     }
+    queueMicrotask(() => port.emitMessage({ __offscreenAck: true }));
     chatPorts.push(port);
     port.postMessage.mockImplementation((msg: unknown) => {
       port.posted.push(msg);

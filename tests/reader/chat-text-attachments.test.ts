@@ -60,10 +60,12 @@ function stubChrome(): void {
       ok: true,
       providers: [{ id: "p1", name: "平台一", model: "模型一", enabled: true }]
     }),
-    "subtitle-cache": () => ({ handled: false })
+    "get-settings": () => ({ ok: true, settings: {} }),
+    "subtitle-cache": () => ({ handled: false }),
+    "ensure-offscreen": () => ({ ok: true, ensured: true })
   });
   chromeStub.runtime.connect = vi.fn(() => {
-    const messageListeners: Array<(msg: unknown) => void> = [];
+    const messageListeners = new Set<(msg: unknown) => void>();
     const port: FakePort = {
       name: "offscreen-chat",
       postMessage: vi.fn(),
@@ -71,9 +73,10 @@ function stubChrome(): void {
       emit: (msg: unknown) => {
         messageListeners.forEach((fn) => fn(msg));
       },
-      onMessage: { addListener: (fn) => { messageListeners.push(fn); } },
+      onMessage: { addListener: (fn) => { messageListeners.add(fn); } },
       onDisconnect: { addListener: () => {} }
     };
+    queueMicrotask(() => messageListeners.forEach((fn) => fn({ __offscreenAck: true })));
     ports.push(port);
     return port;
   });

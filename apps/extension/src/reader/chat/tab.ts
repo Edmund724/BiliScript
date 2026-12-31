@@ -27,6 +27,8 @@ import {
 import { isYoutubeShortsPage } from "../../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../../youtube/shorts-swipe-coordinator.js";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
+import { openOffscreenPort } from "../../core/offscreen-port-client.js";
+import type { ChatRuntimePort } from "../../chat/chat-runtime.js";
 import { confirmDialog, dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { cancelComposerStripMotion } from "@biliscript/reader/ui/composer-strip-motion";
 import { buildVideoNotePrompt } from "@biliscript/core/notes/note-prompts";
@@ -931,12 +933,33 @@ const chatDomain = createChatTabDomain({
       ...(signal !== undefined ? { signal } : {})
     }),
   getSpeechVolume: () => CHAT_DISPLAY_SLIDER_SPECS.speechVoiceVolume.normalize(state.settings?.speechVoiceVolume) / 100,
-  connectPort: async () => {
+  connectPort: async (): Promise<ChatRuntimePort> => {
     if (sessionClosed) {
       throw new Error("阅读模式已关闭，对话已中止。");
     }
-    await sendRuntimeMessage({ type: "ensure-offscreen" }).catch(() => null);
-    return chrome.runtime.connect({ name: OFFSCREEN_CHAT_PORT_NAME });
+    const connection = await openOffscreenPort({
+      name: OFFSCREEN_CHAT_PORT_NAME,
+      policy: "stateful"
+    });
+    return {
+      name: connection.name,
+      postMessage(message) {
+        connection.postMessage(message);
+      },
+      disconnect() {
+        connection.close();
+      },
+      onMessage: {
+        addListener(listener) {
+          connection.onMessage(listener);
+        }
+      },
+      onDisconnect: {
+        addListener(listener) {
+          connection.onDisconnect(() => listener());
+        }
+      }
+    };
   },
   isLiveActive: () => isLiveCompanionAllowed() && liveBridge.isActive(),
   onAppendToNote: (historyIndex, raw) => noteDraftDrawer.appendReply(historyIndex, raw),
