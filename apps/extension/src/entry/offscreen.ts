@@ -140,24 +140,24 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
       async () => {
         try {
           const { captureAgentBridgeFrames } = await import("../agent-bridge/offscreen-frame-runtime.js");
-          lifetime.noteHeavyResourceLoaded("video-frames");
-          sendResponse({
-            ok: true,
-            result: await captureAgentBridgeFrames({
-              bvid: message.bvid,
-              cid: message.cid,
-              ...(message.contentKind !== undefined ? { contentKind: message.contentKind } : {}),
-              ...(message.aid !== undefined ? { aid: message.aid } : {}),
-              ...(message.epId !== undefined ? { epId: message.epId } : {}),
-              ...(message.targetTime !== undefined ? { targetTime: message.targetTime } : {}),
-              ...(message.times !== undefined ? { times: message.times } : {}),
-              ...(message.spanSeconds !== undefined ? { spanSeconds: message.spanSeconds } : {}),
-              ...(message.detail !== undefined ? { detail: message.detail } : {}),
-              ...(message.mode !== undefined ? { mode: message.mode } : {}),
-              ...(message.durationSec !== undefined ? { durationSec: message.durationSec } : {}),
-              ...(message.peakItems !== undefined ? { peakItems: message.peakItems } : {})
-            })
+          const result = await captureAgentBridgeFrames({
+            bvid: message.bvid,
+            cid: message.cid,
+            ...(message.contentKind !== undefined ? { contentKind: message.contentKind } : {}),
+            ...(message.aid !== undefined ? { aid: message.aid } : {}),
+            ...(message.epId !== undefined ? { epId: message.epId } : {}),
+            ...(message.targetTime !== undefined ? { targetTime: message.targetTime } : {}),
+            ...(message.times !== undefined ? { times: message.times } : {}),
+            ...(message.spanSeconds !== undefined ? { spanSeconds: message.spanSeconds } : {}),
+            ...(message.detail !== undefined ? { detail: message.detail } : {}),
+            ...(message.mode !== undefined ? { mode: message.mode } : {}),
+            ...(message.durationSec !== undefined ? { durationSec: message.durationSec } : {}),
+            ...(message.peakItems !== undefined ? { peakItems: message.peakItems } : {})
           });
+          if (result.frames.length > 0) {
+            lifetime.noteHeavyResourceLoaded("video-frames");
+          }
+          sendResponse({ ok: true, result });
         } catch (error) {
           sendResponse({ ok: false, ...serializeBridgeErrorFields(error) });
         }
@@ -175,7 +175,6 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
             asrHandlerLoader.load(),
             import("../agent-bridge/offscreen-asr.js")
           ]);
-          lifetime.noteHeavyResourceLoaded("media-decode");
           const items = await runAgentBridgeOffscreenAsr(
             {
               bvid: message.bvid,
@@ -265,6 +264,7 @@ const lifetime = createOffscreenLifetime({
 
 const asrHandlerDeps = {
   onTaskTerminal: lifetime.noteTaskTerminal,
+  onLocalMediaDecode: () => lifetime.noteHeavyResourceLoaded("media-decode"),
   loadOfflineRuntime: () => offlineAsrRuntimeLoader.load(),
   loadSileroVadRunner: () => sileroVadRunnerLoader.load()
 };
@@ -478,10 +478,7 @@ function chatPortDeps(): AttachOffscreenChatPortDeps {
         async transcribe(video) {
           const { transcribeLinkedBiliVideo } = await import("./offscreen-linked-asr.js");
           return lifetime.withTask(
-            () => transcribeLinkedBiliVideo(video, {
-              ...asrHandlerDeps,
-              onLocalMediaDecode: () => lifetime.noteHeavyResourceLoaded("media-decode")
-            }),
+            () => transcribeLinkedBiliVideo(video, asrHandlerDeps),
             { keepalive: true }
           );
         }

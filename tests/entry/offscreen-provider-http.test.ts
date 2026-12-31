@@ -1,22 +1,41 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installMinimalChromeHost, type MinimalChromeHost } from "../helpers/chrome-runtime-host.js";
-import type { createAsrDecodeHandler } from "../../apps/extension/src/entry/offscreen-asr.js";
+import type {
+  CreateAsrDecodeHandlerDeps,
+  createAsrDecodeHandler
+} from "../../apps/extension/src/entry/offscreen-asr.js";
 import type { captureAgentBridgeFrames } from "../../apps/extension/src/agent-bridge/offscreen-frame-runtime.js";
-import { DEFAULT_HEAVY_IDLE_GRACE_MS } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
+import type { runAgentBridgeOffscreenAsr } from "../../apps/extension/src/agent-bridge/offscreen-asr.js";
+import type { AgentBridgeFramesResult } from "../../apps/extension/src/agent-bridge/protocol.js";
+import {
+  DEFAULT_HEAVY_IDLE_GRACE_MS,
+  DEFAULT_LIGHT_TAB_CHECK_DELAY_MS
+} from "../../apps/extension/src/entry/offscreen-lifecycle.js";
 import { OFFSCREEN_PORT_ACK_FRAME } from "../../apps/extension/src/core/offscreen-port-protocol.js";
 
-const { createAsrDecodeHandlerMock, captureAgentBridgeFramesMock } = vi.hoisted(() => ({
+const {
+  createAsrDecodeHandlerMock,
+  captureAgentBridgeFramesMock,
+  runAgentBridgeOffscreenAsrMock
+} = vi.hoisted(() => ({
   createAsrDecodeHandlerMock: vi.fn<typeof createAsrDecodeHandler>(),
-  captureAgentBridgeFramesMock: vi.fn<typeof captureAgentBridgeFrames>()
+  captureAgentBridgeFramesMock: vi.fn<typeof captureAgentBridgeFrames>(),
+  runAgentBridgeOffscreenAsrMock: vi.fn<typeof runAgentBridgeOffscreenAsr>()
 }));
 
 vi.mock("../../apps/extension/src/entry/offscreen-asr.js", () => ({
-  createAsrDecodeHandler: createAsrDecodeHandlerMock
+  createAsrDecodeHandler: createAsrDecodeHandlerMock,
+  createAsrProbeHandler: vi.fn(),
+  handleDictation: vi.fn()
 }));
 
 vi.mock("../../apps/extension/src/agent-bridge/offscreen-frame-runtime.js", () => ({
   captureAgentBridgeFrames: captureAgentBridgeFramesMock
+}));
+
+vi.mock("../../apps/extension/src/agent-bridge/offscreen-asr.js", () => ({
+  runAgentBridgeOffscreenAsr: runAgentBridgeOffscreenAsrMock
 }));
 
 type OnMessageListener = (
@@ -113,6 +132,7 @@ function armTerminalEcho() {
 beforeEach(() => {
   createAsrDecodeHandlerMock.mockReset();
   captureAgentBridgeFramesMock.mockReset();
+  runAgentBridgeOffscreenAsrMock.mockReset();
   fetchMock = vi.fn(async () => ({ status: 200, body: bodyStream(["ok"]) }));
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -221,9 +241,14 @@ describe("offscreen 概览代发端口", () => {
     ]);
   });
 
-  it("后台截帧在飞期间 ASR 终态不自关文档，截帧完成后在短宽限窗口到期才触发自关", async () => {
+  it("后台截帧在飞期间 ASR 终态不自关文档，截帧成功后记录重型并在短宽限窗口到期才触发自关", async () => {
     armTerminalEcho();
-    let resolveCapture!: (value: { bvid: string; cid: string; frames: [] }) => void;
+    const captured: AgentBridgeFramesResult = {
+      bvid: "BV1",
+      cid: "1",
+      frames: [{ data: "AAAA", targetTime: 5, currentTime: 5 }]
+    };
+    let resolveCapture!: (value: AgentBridgeFramesResult) => void;
     captureAgentBridgeFramesMock.mockImplementation(
       () => new Promise((resolve) => {
         resolveCapture = resolve;
@@ -246,12 +271,170 @@ describe("offscreen 概览代发端口", () => {
 
       expect(closeRequests()).toEqual([]);
 
-      resolveCapture({ bvid: "BV1", cid: "1", frames: [] });
+      resolveCapture(captured);
       await vi.advanceTimersByTimeAsync(0);
-      expect(frameReply).toHaveBeenCalledWith({ ok: true, result: { bvid: "BV1", cid: "1", frames: [] } });
+      expect(frameReply).toHaveBeenCalledWith({ ok: true, result: captured });
       expect(closeRequests()).toEqual([]);
 
       await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS);
+      expect(closeRequests()).toHaveLength(1);
+      expect(closeRequests()[0]).toMatchObject({ reason: "asr-idle" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("后台截帧抛错时不记录重型，按轻量策略回收", async () => {
+    captureAgentBridgeFramesMock.mockRejectedValue(
+      Object.assign(new Error("参数错误"), { code: "INVALID_URL" })
+    );
+    await importOffscreen();
+    vi.useFakeTimers();
+    try {
+      const frameReply = vi.fn();
+      onMessageListeners.forEach((fn) =>
+        fn({ type: "agent-bridge-offscreen-frame", bvid: "BV1", cid: "1", targetTime: 5 }, {}, frameReply)
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(frameReply).toHaveBeenCalledWith(
+        expect.objectContaining({ ok: false, error: expect.stringContaining("参数错误") })
+      );
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+      expect(closeRequests()).toHaveLength(1);
+      expect(closeRequests()[0]).toMatchObject({
+        reason: "no-bilibili-tabs",
+        onlyIfNoBilibiliTabs: true
+      });
+      await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS);
+      expect(closeRequests()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("后台截帧成功返回但未捕获到帧时不记录重型，按轻量策略回收", async () => {
+    captureAgentBridgeFramesMock.mockResolvedValue({ bvid: "BV1", cid: "1", frames: [] });
+    await importOffscreen();
+    vi.useFakeTimers();
+    try {
+      const frameReply = vi.fn();
+      onMessageListeners.forEach((fn) =>
+        fn({ type: "agent-bridge-offscreen-frame", bvid: "BV1", cid: "1", targetTime: 5 }, {}, frameReply)
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(frameReply).toHaveBeenCalledWith({
+        ok: true,
+        result: { bvid: "BV1", cid: "1", frames: [] }
+      });
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+      expect(closeRequests()).toHaveLength(1);
+      expect(closeRequests()[0]).toMatchObject({
+        reason: "no-bilibili-tabs",
+        onlyIfNoBilibiliTabs: true
+      });
+      await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS);
+      expect(closeRequests()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("agent-bridge 离屏 ASR 未创建本地解码器即失败时不记录重型，按轻量策略回收", async () => {
+    runAgentBridgeOffscreenAsrMock.mockRejectedValue(new Error("preview only"));
+    await importOffscreen();
+    vi.useFakeTimers();
+    try {
+      const asrReply = vi.fn();
+      onMessageListeners.forEach((fn) =>
+        fn(
+          {
+            type: "agent-bridge-offscreen-asr",
+            bvid: "BV1",
+            cid: "1",
+            trigger: "manual"
+          },
+          {},
+          asrReply
+        )
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asrReply).toHaveBeenCalledWith(expect.objectContaining({ ok: false, error: "preview only" }));
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_LIGHT_TAB_CHECK_DELAY_MS);
+      expect(closeRequests()).toHaveLength(1);
+      expect(closeRequests()[0]).toMatchObject({
+        reason: "no-bilibili-tabs",
+        onlyIfNoBilibiliTabs: true
+      });
+      await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS);
+      expect(closeRequests()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("agent-bridge 离屏 ASR 经解码处理器真正创建本地解码器时通知重型驻留", async () => {
+    createAsrDecodeHandlerMock.mockImplementation((deps) => {
+      return async () => {
+        deps.onLocalMediaDecode?.();
+      };
+    });
+    runAgentBridgeOffscreenAsrMock.mockImplementation(async (_input, decode) => {
+      await decode({ sourceMode: "url", audioUrl: "https://x/a.m4s" }, {} as never);
+      return [];
+    });
+    await importOffscreen();
+    vi.useFakeTimers();
+    try {
+      const asrReply = vi.fn();
+      onMessageListeners.forEach((fn) =>
+        fn(
+          {
+            type: "agent-bridge-offscreen-asr",
+            bvid: "BV1",
+            cid: "1",
+            trigger: "manual"
+          },
+          {},
+          asrReply
+        )
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asrReply).toHaveBeenCalledWith({ ok: true, items: [] });
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS - 1);
+      expect(closeRequests()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(closeRequests()).toHaveLength(1);
+      expect(closeRequests()[0]).toMatchObject({ reason: "asr-idle" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("主 ASR 解码处理器在真正创建本地解码器时通知重型驻留", async () => {
+    let capturedDeps: CreateAsrDecodeHandlerDeps | null = null;
+    createAsrDecodeHandlerMock.mockImplementation((deps) => {
+      capturedDeps = deps;
+      return async (_task, port) => {
+        deps.onLocalMediaDecode?.();
+        deps.onTaskTerminal(port);
+      };
+    });
+    await importOffscreen();
+    vi.useFakeTimers();
+    try {
+      const asr = makePort("asr-decode");
+      host.onConnectListeners[0](asr.port);
+      asr.send({ action: "asr-decode", task: { audioUrl: "https://x/a.m4s" } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(capturedDeps?.onLocalMediaDecode).toBeTypeOf("function");
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS - 1);
+      expect(closeRequests()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
       expect(closeRequests()).toHaveLength(1);
       expect(closeRequests()[0]).toMatchObject({ reason: "asr-idle" });
     } finally {
