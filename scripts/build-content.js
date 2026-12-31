@@ -261,6 +261,32 @@ async function assertBuildVersions() {
 
 const localImportGuard = createLocalImportGuard(extensionRoot, workspaceSourceRoots);
 
+const settingsSearchIndexPlugin = {
+  name: "settings-search-index",
+  setup(api) {
+    api.onLoad({ filter: /[\\/]settings[\\/]search-index\.json$/ }, ({ path: file }) => {
+      const { items, ...metadata } = JSON.parse(fs.readFileSync(file, "utf8"));
+      const dictionary = new Map();
+      function intern(value) {
+        const key = JSON.stringify(value);
+        if (!dictionary.has(key)) dictionary.set(key, dictionary.size);
+        return dictionary.get(key);
+      }
+      const rows = items.map(({ id, title, aliases, path, platforms }) =>
+        [id, title, aliases, intern(path), intern(platforms)]
+      );
+      return {
+        contents: `
+          const data = [${[...dictionary.keys()].join(",")}];
+          const items = ${JSON.stringify(rows)}.map(([id, title, aliases, path, platforms]) =>
+            ({ id, title, aliases, path: data[path], platforms: data[platforms] }));
+          export default { ...${JSON.stringify(metadata)}, items };`,
+        loader: "js",
+      };
+    });
+  },
+};
+
 const liveCompanionSessionSource = path.join(extensionRoot, "live", "live-companion-session.ts");
 const liveCompanionFirefoxStubSource = path.join(extensionRoot, "live", "live-companion-firefox-stub.ts");
 const firefoxLiveCompanionStubPlugin = {
@@ -1394,6 +1420,7 @@ ${subtitleExportsSnippet}`;
         define: targetDefine,
         plugins: [
           localImportGuard,
+          settingsSearchIndexPlugin,
           ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
           createDynamicGroupBridgePlugin(groupName, {
             bindings: groupName === "g-app" ? bindings : undefined,
