@@ -22,11 +22,13 @@ import {
   extractRawSecretsFromServers
 } from "./mcp-config.mjs";
 import { createMcpHub } from "./mcp-hub.mjs";
+import { checkMcpHttp, HTTP_GROUP } from "./doctor-mcp-http.mjs";
 
 const DOCTOR_GROUPS = [
   "连接与进程",
   "鉴权与扩展",
-  "能力与外部服务"
+  "能力与外部服务",
+  HTTP_GROUP
 ];
 
 const DEFAULT_HEALTH_TIMEOUT_MS = 1000;
@@ -478,6 +480,9 @@ async function buildMcpCheck({ mcpConfigPath, mcpHub, mcpTimeoutMs, fetchImpl, k
 
 export async function runDoctor({
   port = configuredPort(),
+  mcpHttp = false,
+  mcpHttpPort = 18493,
+  mcpHttpNetwork,
   agentTokenPath: customAgentTokenPath,
   mcpConfigPath,
   mcpHub,
@@ -829,6 +834,13 @@ export async function runDoctor({
   );
 
   const checks = [portCheck, daemonCheck, pairingCheck, extensionCheck, asrCheck, mcpCheck];
+  if (mcpHttp) {
+    const remoteChecks = await checkMcpHttp({
+      port: mcpHttpPort, daemonPort: port, customAgentTokenPath,
+      timeoutMs: mcpTimeoutMs, network: mcpHttpNetwork, signal
+    });
+    checks.push(...remoteChecks.map(check => makeCheck({ ...check, group: HTTP_GROUP }, secrets)));
+  }
   const summary = { ok: 0, warn: 0, error: 0, skip: 0 };
   for (const check of checks) {
     if (check.status === "ok" || check.status === "warn" || check.status === "error" || check.status === "skip") {

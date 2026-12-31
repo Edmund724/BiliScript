@@ -2,7 +2,7 @@ import http from "node:http";
 import { HOST, SUPPORTED_MCP_PROTOCOL_VERSIONS } from "./constants.mjs";
 import { publicOrigin, readHttpConfig } from "./mcp-http-config.mjs";
 import { createRemoteMcpHandler } from "./mcp-rpc.mjs";
-import { createOAuth, OAuthError } from "./oauth.mjs";
+import { createOAuth, OAuthError, verifyDoctor } from "./oauth.mjs";
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -68,6 +68,29 @@ export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, ex
         json(res, 401, { error: "invalid_token" });
       };
       if (!authorization) return unauthorized();
+      if (authorization.startsWith("Bearer doctor.")) {
+        if (req.socket.remoteAddress !== HOST || req.headers.host !== HOST + ":" + req.socket.localPort ||
+            req.headers.forwarded || req.headers["x-forwarded-host"] || req.headers["x-forwarded-proto"] ||
+            !verifyDoctor(readHttpConfig(file), local, authorization)) return unauthorized();
+        const text = await body(req, "application/json");
+        let request;
+        try {
+          request = JSON.parse(text);
+        } catch {
+          return unauthorized();
+        }
+        if ((request?.method !== "initialize" && request?.method !== "tools/list") ||
+            request.jsonrpc !== "2.0" || request.id !== 1 || !verifyDoctor(readHttpConfig(file), local, authorization)) {
+          return unauthorized();
+        }
+        const inspect = createRemoteMcpHandler({
+          allowPrivate: policy.allowPrivate, allowTranscribe: policy.allowTranscribe,
+          executeDaemon: () => { throw new OAuthError("invalid_request"); }
+        });
+        res.setHeader("X-BiliScript-Static", policy.allowStaticBearer ? "1" : "0");
+        res.setHeader("X-BiliScript-Redirects", String(oauth.extraRedirects));
+        return json(res, 200, await inspect(text));
+      }
       if (!oauth.permissions(readHttpConfig(file), baseUrl, authorization)) return unauthorized();
       const version = req.headers["mcp-protocol-version"];
       if (version && !SUPPORTED_MCP_PROTOCOL_VERSIONS.includes(version)) throw new OAuthError("unsupported_protocol_version");
