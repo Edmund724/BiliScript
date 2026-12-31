@@ -42,7 +42,6 @@ export interface OffscreenPortRegistration {
   readonly lifecycle: OffscreenPortLifecycleClass;
   readonly keepalive: boolean;
   readonly acceptsTabs: boolean;
-  readonly features: readonly string[];
   readonly port: chrome.runtime.Port;
   readonly sender: chrome.runtime.MessageSender;
   readonly signal: AbortSignal;
@@ -60,8 +59,6 @@ export interface OffscreenPortDescriptor<TGate = undefined> {
   readonly lifecycle: OffscreenPortLifecycleClass;
   readonly keepalive?: boolean;
   readonly acceptsTabs?: boolean;
-  readonly ack?: boolean;
-  readonly features?: readonly string[];
   gate?(sender: chrome.runtime.MessageSender, port: chrome.runtime.Port): TGate | null;
   onRegistered?: OffscreenPortLifecycleHook;
   handle(ctx: OffscreenPortContext<TGate>): void | Promise<void>;

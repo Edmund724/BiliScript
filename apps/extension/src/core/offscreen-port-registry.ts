@@ -211,7 +211,6 @@ export function createOffscreenPortRegistry(options: OffscreenPortRegistryOption
       lifecycle: descriptor.lifecycle,
       keepalive: descriptor.keepalive === true,
       acceptsTabs: descriptor.acceptsTabs === true,
-      features: descriptor.features ? [...descriptor.features] : [],
       port,
       sender,
       signal: controller.signal
@@ -225,11 +224,9 @@ export function createOffscreenPortRegistry(options: OffscreenPortRegistryOption
       return;
     }
 
-    if (descriptor.ack !== false) {
-      if (!post(OFFSCREEN_PORT_ACK_FRAME, "ack")) {
-        close();
-        return;
-      }
+    if (!post(OFFSCREEN_PORT_ACK_FRAME, "ack")) {
+      close();
+      return;
     }
 
     const hooks: OffscreenPortLifecycleHook[] = [];

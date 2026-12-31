@@ -447,7 +447,6 @@ describe("离屏端口注册表：生命周期钩子与元数据", () => {
       lifecycle: "asr",
       keepalive: true,
       acceptsTabs: true,
-      features: ["live-caption", "firefox-keepalive"],
       onRegistered: () => descriptorCleanup,
       handle() {}
     };
@@ -462,7 +461,6 @@ describe("离屏端口注册表：生命周期钩子与元数据", () => {
     expect(registration.lifecycle).toBe("asr");
     expect(registration.keepalive).toBe(true);
     expect(registration.acceptsTabs).toBe(true);
-    expect(registration.features).toEqual(["live-caption", "firefox-keepalive"]);
     expect(registration.port).toBe(port);
     expect(registration.sender).toBe(sender);
     expect(registration.signal.aborted).toBe(false);
@@ -495,6 +493,5 @@ describe("离屏端口注册表：生命周期钩子与元数据", () => {
     const registration = must(registrations[0], "registration");
     expect(registration.keepalive).toBe(false);
     expect(registration.acceptsTabs).toBe(false);
-    expect(registration.features).toEqual([]);
   });
 });
