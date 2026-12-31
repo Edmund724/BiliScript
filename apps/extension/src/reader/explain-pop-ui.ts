@@ -57,7 +57,7 @@ export function buildExplainPopHtml(): string {
               <button type="button" class="biliscript-selection-pill-btn biliscript-reading-explain-btn" data-selection-action="explain">AI 解释</button>
               <button type="button" class="biliscript-selection-pill-btn" data-selection-action="quote-card">生成金句卡</button>
               <button type="button" class="biliscript-selection-pill-btn" data-selection-action="copy-timestamp">复制带时间戳</button>
-              <button type="button" class="biliscript-selection-pill-btn" data-selection-action="ab-loop">区间复读</button>
+              <button type="button" class="biliscript-selection-pill-btn" data-selection-action="ab-loop" title="循环播放所选字幕对应的视频片段">区间复读</button>
             </div>
   `;
 }
@@ -277,6 +277,8 @@ export function bindReadingExplainEvents(): void {
       clearFeedbackTimer();
       resetActionButtonLabels();
       if (readingExplainPop.dataset.source !== snapshot.source) {
+        const quoteBtn = readingExplainPop.querySelector<HTMLButtonElement>('[data-selection-action="quote-card"]');
+        if (quoteBtn) quoteBtn.hidden = snapshot.source !== "overview";
         const abLoopBtn = readingExplainPop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]');
         if (abLoopBtn) abLoopBtn.hidden = snapshot.source !== "subtitle";
         readingExplainPop.dataset.source = snapshot.source;

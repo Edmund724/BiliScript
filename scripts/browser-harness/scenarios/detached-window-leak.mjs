@@ -122,6 +122,7 @@ function playerResponse() {
       aid: VIDEO_AID,
       bvid: VIDEO_BVID,
       cid: VIDEO_CID_P1,
+      view_points: [{ from: 0, to: 15, content: "独立窗口的概览划词与分享" }],
       subtitle: {
         ...source.data.subtitle,
         subtitles
@@ -594,6 +595,7 @@ async function main() {
       `(async () => {
         await chrome.storage.sync.set({
           detachedWindowMode: "pip",
+          autoGenerateOverview: false,
           enableDebugLogs: false,
           aiProviders: [{
             id: "leak-fixture-ai",
@@ -777,26 +779,26 @@ async function main() {
       { chatTabClick: chatTabClick.ok, modelChipClick: modelChipClick.ok, modelPanelBox, modelItemCount }
     );
 
-    const subtitleTabClick = await clickDomSelector(
+    const overviewTabClick = await clickDomSelector(
       browserCdp,
       pipChild.sessionId,
-      "subtitle-tab",
-      "#biliscript-reading-tab-subtitle"
+      "overview-tab",
+      "#biliscript-reading-tab-overview"
     );
-    const subtitleTextBox = await waitForDomVisibleBox(
+    const chapterTitle = await waitForDomVisibleBox(
       browserCdp,
       pipChild.sessionId,
-      "subtitle text visible",
-      "#biliscript-reading-subtitle .biliscript-reading-item .biliscript-reading-text",
+      "overview chapter visible",
+      ".biliscript-reading-ov-chapter-title",
       5000
     );
     await dispatchPointerDrag(
       browserCdp,
       pipChild.sessionId,
-      subtitleTextBox.left + 4,
-      subtitleTextBox.cy,
-      Math.min(subtitleTextBox.left + subtitleTextBox.width - 4, subtitleTextBox.left + 140),
-      subtitleTextBox.cy
+      chapterTitle.left + 4,
+      chapterTitle.cy,
+      chapterTitle.left + chapterTitle.width - 4,
+      chapterTitle.cy
     );
     await waitForDomVisibleBox(
       browserCdp,
@@ -834,7 +836,7 @@ async function main() {
     ).catch(() => false);
     check(
       "L4-exercise-quote-share-modal-in-pip",
-      Boolean(subtitleTabClick.ok && quotePillClick.ok && quoteDialogBox && quoteCloseClick.ok && quoteClosed),
+      Boolean(overviewTabClick.ok && quotePillClick.ok && quoteDialogBox && quoteCloseClick.ok && quoteClosed),
       { quotePillClick: quotePillClick.ok, quoteDialogBox, quoteCloseClick: quoteCloseClick.ok, quoteClosed }
     );
 

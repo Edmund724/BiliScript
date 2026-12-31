@@ -95,10 +95,15 @@ async function measure(background) {
   };
   const layout = () => rows.map(row => {
     const left = text(row).getBoundingClientRect().left;
-    return { left, gap: left - time(row).getBoundingClientRect().right, overflow: row.scrollWidth - row.clientWidth };
+    const button = time(row).getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(time(row).firstChild);
+    const digits = range.getBoundingClientRect();
+    const centered = row === active || Math.abs((digits.left - button.left) - (button.right - digits.right)) < 1;
+    return { left, gap: left - button.right, centered, overflow: row.scrollWidth - row.clientWidth };
   });
-  const fits = columns => columns.every(({ left, gap, overflow }) =>
-    Math.abs(left - columns[0].left) < 1 && gap >= 12 && overflow === 0
+  const fits = columns => columns.every(({ left, gap, centered, overflow }) =>
+    Math.abs(left - columns[0].left) < 1 && gap >= 12 && centered && overflow === 0
   );
   const normal = layout();
   view.style.width = "320px";
@@ -126,6 +131,7 @@ await withBrowser({ loadExtension: false }, async ctx => {
   const results = [];
   async function sample(palette, theme, active) {
     const name = `${palette}-${theme}-${active}`;
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
     await cdp.send("Page.setDocumentContent", {
       frameId: target.id,
       html: `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>${css}</style>
@@ -139,6 +145,13 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await cdp.evaluate(`document.querySelector('[data-index="${active}"]').classList.add("is-active");
       document.body.style.webkitTextFillColor = "transparent";
       Promise.all([document.fonts.ready, ...document.getAnimations().map(animation => animation.finished)]).then(() => true)`);
+    const point = await cdp.evaluate(`(() => {
+      const box = document.querySelector('.is-note-highlighted .biliscript-reading-time').getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    })()`);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+    await cdp.evaluate(`Promise.allSettled(document.querySelector(".is-note-highlighted .biliscript-reading-time")
+      .getAnimations().map(animation => animation.finished)).then(() => true)`);
     const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
     const result = await cdp.evaluate(`(${measure.toString()})(${JSON.stringify(data)})`);
     results.push({ name, ...result });

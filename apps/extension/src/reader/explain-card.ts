@@ -216,10 +216,9 @@ function ensureCardShell(root: HTMLElement): HTMLElement {
     <div class="biliscript-reading-explain-card-mask" data-explain-card-action="close"></div>
     <section class="biliscript-reading-explain-card-dialog" role="dialog" aria-modal="true" aria-label="解释" tabindex="-1">
       <header class="biliscript-reading-explain-card-head">
-        <span class="biliscript-reading-explain-card-title">解释</span>
+        <span class="biliscript-reading-explain-card-title biliscript-reading-explain-card-quote"></span>
         <button type="button" class="biliscript-reading-explain-card-close" data-explain-card-action="close" title="关闭" aria-label="关闭解释">${renderUiIcon("close", { size: 16 })}</button>
       </header>
-      <div class="biliscript-reading-explain-card-quote"></div>
       <div class="biliscript-reading-explain-card-content"></div>
     </section>
   `;

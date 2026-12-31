@@ -116,7 +116,7 @@ describe("formatSelectionTimestampCopy", () => {
   });
 });
 
-describe("划词悬浮胶囊交互（4 动作 + 自动关闭）", () => {
+describe("划词工具条的操作与自动关闭", () => {
   const writeText = vi.fn(async () => {});
 
   beforeEach(() => {
@@ -185,7 +185,7 @@ describe("划词悬浮胶囊交互（4 动作 + 自动关闭）", () => {
     expect(pop.style.top).toBe("136px");
   });
 
-  it("字幕选区浮出 4 动作胶囊：高亮存笔记 / AI 解释 / 生成金句卡 / 复制带时间戳", async () => {
+  it("字幕划词支持高亮、解释、复制带时间戳和区间复读", async () => {
     clipState.setBvid("BV1sel00001");
     clipState.setSubtitleBody([{ from: 85, to: 90, content: "这是第一句很重要的字幕" }]);
 
@@ -211,12 +211,6 @@ describe("划词悬浮胶囊交互（4 动作 + 自动关闭）", () => {
       expect.objectContaining({ selection: "这是第一句", from: 85, index: 0 })
     );
 
-    selectTextNode(textNode, 0, 6);
-    pop.querySelector<HTMLButtonElement>('[data-selection-action="quote-card"]')!.click();
-    expect(readerMocks.openQuoteShareModal).toHaveBeenCalledWith(
-      expect.objectContaining({ content: "这是第一句很" })
-    );
-
     selectTextNode(textNode, 5, 11);
     pop.querySelector<HTMLButtonElement>('[data-selection-action="copy-timestamp"]')!.click();
     await vi.waitFor(() => {
@@ -240,13 +234,29 @@ describe("划词悬浮胶囊交互（4 动作 + 自动关闭）", () => {
     expect(pop.hidden).toBe(true);
   });
 
-  it("概览简介选区隐藏区间复读按钮、复制时省略时间戳；Esc 与点击外部自动关闭", async () => {
+  it("从字幕切换到概览选区时，用生成金句卡替换区间复读", () => {
+    const pop = document.getElementById(ids.readingExplainPop)!;
+    const quote = pop.querySelector<HTMLButtonElement>('[data-selection-action="quote-card"]')!;
+    const loop = pop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]')!;
+    selectTextNode(document.querySelector(".biliscript-reading-text")!.firstChild as Text);
+    expect(quote.hidden).toBe(true);
+    expect(loop.hidden).toBe(false);
+
+    selectTextNode(document.querySelector(".biliscript-reading-ov-summary")!.firstChild as Text, 3, 9);
+    expect(quote.hidden).toBe(false);
+    expect(loop.hidden).toBe(true);
+    quote.click();
+    expect(readerMocks.openQuoteShareModal).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "全片核心简介" })
+    );
+  });
+
+  it("概览简介选区复制时省略时间戳；Esc 与点击外部自动关闭", async () => {
     const summaryText = document.querySelector(".biliscript-reading-ov-summary")!.firstChild as Text;
     const pop = document.getElementById(ids.readingExplainPop)!;
 
     selectTextNode(summaryText, 3, 9);
     expect(pop.hidden).toBe(false);
-    expect(pop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]')!.hidden).toBe(true);
     pop.querySelector<HTMLButtonElement>('[data-selection-action="copy-timestamp"]')!.click();
     await vi.waitFor(() => {
       expect(writeText).toHaveBeenCalledWith("全片核心简介");

@@ -131,6 +131,7 @@ function playerResponse(pageIndex = 1) {
       aid: VIDEO_AID,
       bvid: VIDEO_BVID,
       cid,
+      view_points: [{ from: 0, to: 15, content: "独立窗口的概览划词与分享" }],
       subtitle: {
         ...source.data.subtitle,
         subtitles
@@ -607,6 +608,7 @@ async function main() {
       `(async () => {
         await chrome.storage.sync.set({
           detachedWindowMode: "pip",
+          autoGenerateOverview: false,
           enableDebugLogs: false
         });
         await chrome.storage.local.remove("biliscript_detached_window_bounds_v1");
@@ -889,9 +891,11 @@ async function main() {
     })();
 
     const quoteModalTry = await (async () => {
+      await clickInPip("概览", "#biliscript-reading-tab-overview");
+      await waitFor("独立窗口概览章节可见", () => inPip("document.querySelector('.biliscript-reading-ov-chapter-title')?.offsetWidth > 0"));
       const selected = await browserCdp.evaluate(
         `(() => {
-          const txt = document.querySelector("#biliscript-reading-subtitle .biliscript-reading-item .biliscript-reading-text");
+          const txt = document.querySelector(".biliscript-reading-ov-chapter-title");
           if (!txt || !txt.firstChild) return false;
           const r = document.createRange();
           r.selectNodeContents(txt);
@@ -937,7 +941,7 @@ async function main() {
           ),
         { timeoutMs: 4000, intervalMs: 100 }
       ).catch(() => false);
-    const closeClick = await clickInTarget(
+      const closeClick = await clickInTarget(
         browserCdp,
         pipChild.sessionId,
         "quote-close",
@@ -971,6 +975,7 @@ async function main() {
       return Boolean(dialogOpen);
     })();
 
+    await clickInPip("字幕", "#biliscript-reading-tab-subtitle");
     await browserCdp.evaluate("window.focus()", { sessionId: pipChild.sessionId });
     await page.cdp.evaluate("document.querySelector('video').pause(); document.querySelector('video').currentTime = 0;");
     const openerFocusedBeforeSeek = await page.cdp.evaluate("document.hasFocus()");
