@@ -260,35 +260,39 @@ function jsonString(literal) {
   }
 }
 
+function readModelData(source, decoder, label) {
+  const body = sliceSection(source, ` = ${decoder}(`, ");\n");
+  if (body === null) fail(`${label} 里找不到 ${decoder} 的模型数据。`);
+  try {
+    return JSON.parse(body);
+  } catch (error) {
+    fail(`${label} 的模型数据不是合法 JSON：${error.message}`);
+  }
+}
+
 function parseCatalogModule(text, label) {
   const source = normalizeEol(text);
   const hash = source.match(/contentHash: "(sha256:[0-9a-f]{64})"/);
   if (!hash) {
     fail(`${label} 里找不到 contentHash —— 01 产物形状变了（本命令的漂移基准）。`);
   }
-  const marker = "export const UPSTREAM_CATALOG: Readonly<Record<string, Readonly<Record<string, CatalogModelMeta>>>> = {";
-  const body = sliceSection(source, marker, "\n};");
-  if (body === null) {
-    fail(`${label} 里找不到 UPSTREAM_CATALOG —— 01 产物形状变了。`);
-  }
+  const data = readModelData(source, "expandCatalog", label);
   const docs = new Map();
   for (const match of source.matchAll(/^ {4}\{ id: "([^"]+)", doc: "([^"]+)", models: (\d+) \},$/gm)) {
     docs.set(match[1], { doc: match[2], models: Number(match[3]) });
   }
   const upstreams = [];
-  let current = null;
-  for (const raw of body.split("\n")) {
-    const provider = raw.match(/^ {2}"([^"]+)": \{$/);
-    if (provider) {
-      current = { id: provider[1], doc: docs.get(provider[1])?.doc, models: {} };
-      upstreams.push(current);
-      continue;
+  for (const [providerId, rows] of Object.entries(data.models)) {
+    const models = {};
+    for (const [id, [capability, limit, name = id]] of Object.entries(rows)) {
+      if (!data.capabilities[capability] || !data.limits[limit]) {
+        fail(`${label}：${providerId}/${id} 的能力或上下文上限索引无效。`);
+      }
+      const [reasoning, input] = data.capabilities[capability];
+      const [contextWindow, maxTokens] = data.limits[limit];
+      models[id] = { id, name, reasoning, input, contextWindow, maxTokens };
     }
-    const model = raw.match(/^ {4}"((?:[^"\\]|\\.)*)": model\((.*)\),$/);
-    if (model && current) {
-      const [id, name, reasoning, input, contextWindow, maxTokens] = JSON.parse(`[${model[2]}]`);
-      current.models[jsonString(`"${model[1]}"`)] = { id, name, reasoning, input, contextWindow, maxTokens };
-    }
+    upstreams.push({ id: providerId, doc: docs.get(providerId)?.doc, models });
   }
   if (upstreams.length === 0 || upstreams.every((entry) => Object.keys(entry.models).length === 0)) {
     fail(`${label} 的 UPSTREAM_CATALOG 解析出空表 —— 01 产物形状变了。`);
@@ -314,13 +318,9 @@ function parseAssignmentsModule(text, label) {
     "export const VALUESETS: Readonly<Record<string, ThinkingValueset>> = {",
     "\n};"
   );
-  const assignmentBody = sliceSection(
-    source,
-    "export const ASSIGNMENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {",
-    "\n};"
-  );
+  const assignmentData = readModelData(source, "expandAssignments", label);
   const aliasBody = sliceSection(source, "export const MODEL_ID_ALIASES: readonly ThinkingModelAlias[] = [", "\n];");
-  if (valuesetBody === null || assignmentBody === null || aliasBody === null) {
+  if (valuesetBody === null || aliasBody === null) {
     fail(`${label} 里找不到 VALUESETS / ASSIGNMENTS / MODEL_ID_ALIASES —— 02 产物形状变了。`);
   }
   const valuesets = new Map();
@@ -339,18 +339,17 @@ function parseAssignmentsModule(text, label) {
     });
   }
   const assignments = new Map();
-  let provider = null;
-  for (const raw of assignmentBody.split("\n")) {
-    const providerLine = raw.match(/^ {2}"((?:[^"\\]|\\.)*)": \{$/);
-    if (providerLine) {
-      provider = jsonString(`"${providerLine[1]}"`);
-      assignments.set(provider, new Map());
-      continue;
+  const ids = [...valuesets.keys()];
+  for (const [providerId, rows] of Object.entries(assignmentData)) {
+    const table = new Map();
+    for (const [modelId, index] of Object.entries(rows)) {
+      const valuesetId = ids[Math.abs(index) - 1];
+      if (!valuesetId) {
+        fail(`${label}：${providerId}/${modelId} 的值集序号 ${index} 无效。`);
+      }
+      table.set(modelId, valuesetId);
     }
-    const row = raw.match(/^ {4}"((?:[^"\\]|\\.)*)": "((?:[^"\\]|\\.)*)",$/);
-    if (row && provider) {
-      assignments.get(provider).set(jsonString(`"${row[1]}"`), jsonString(`"${row[2]}"`));
-    }
+    assignments.set(providerId, table);
   }
   const aliases = [];
   for (const raw of aliasBody.split("\n")) {
@@ -369,13 +368,6 @@ function parseAssignmentsModule(text, label) {
   }
   if (valuesets.size === 0 || assignments.size === 0) {
     fail(`${label} 的 VALUESETS / ASSIGNMENTS 解析出空表 —— 02 产物形状变了。`);
-  }
-  for (const [providerId, rows] of assignments) {
-    for (const [modelId, valuesetId] of rows) {
-      if (!valuesets.has(valuesetId)) {
-        fail(`${label}：${providerId}/${modelId} 指派到不存在的值集 "${valuesetId}" —— 02 产物自相矛盾。`);
-      }
-    }
   }
   const aliasByUpstream = new Map();
   for (const alias of aliases) {

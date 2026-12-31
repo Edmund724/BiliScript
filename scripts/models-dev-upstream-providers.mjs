@@ -113,18 +113,53 @@ export const UPSTREAM_PROVIDERS = buildUpstreamProviders();
 
 export const LIMITS_MODULE = "packages/core/src/ai/catalog/models-dev-limits.generated.ts";
 
-export function renderModelLimits(upstreams) {
+export function modelDictionary() {
+  const rows = new Map();
+  return {
+    index(...fields) {
+      const key = JSON.stringify(fields);
+      if (!rows.has(key)) rows.set(key, rows.size);
+      return rows.get(key);
+    },
+    render() {
+      return `[\n    ${[...rows.keys()].join(",\n    ")}\n  ]`;
+    }
+  };
+}
+
+export function renderModelTable(upstreams, encode) {
   const blocks = upstreams.map(({ id, models }) => {
-    const rows = Object.entries(models)
-      .filter(([, model]) => model.contextWindow > 0 && model.maxTokens > 0)
-      .map(([key, model]) => `    ${JSON.stringify(key)}: [${model.contextWindow}, ${model.maxTokens}],`);
-    return `  ${JSON.stringify(id)}: {\n${rows.join("\n")}\n  },`;
+    const rows = [];
+    for (const [modelId, model] of Object.entries(models)) {
+      const value = encode(model, modelId, id);
+      if (value !== undefined) rows.push(`      ${JSON.stringify(modelId)}: ${JSON.stringify(value)}`);
+    }
+    return `    ${JSON.stringify(id)}: {\n${rows.join(",\n")}\n    }`;
+  });
+  return `{\n${blocks.join(",\n")}\n  }`;
+}
+
+export function renderModelLimits(upstreams) {
+  const limits = modelDictionary();
+  const models = renderModelTable(upstreams, ({ contextWindow, maxTokens }) => {
+    if (contextWindow > 0 && maxTokens > 0) return limits.index(contextWindow, maxTokens);
   });
   return `// 由 pnpm catalog:sync:upstream 从 models.dev 快照生成。
 type Limits = readonly [contextWindow: number, maxTokens: number];
 
-export const MODEL_LIMITS: Readonly<Record<string, Readonly<Record<string, Limits>>>> = {
-${blocks.join("\n")}
-};
+function expandLimits(data: { limits: Limits[]; models: Record<string, Record<string, number>> }) {
+  const result: Record<string, Record<string, Limits>> = {};
+  for (const [provider, rows] of Object.entries(data.models)) {
+    const table: Record<string, Limits> = {};
+    for (const [id, index] of Object.entries(rows)) table[id] = [...data.limits[index]!];
+    result[provider] = table;
+  }
+  return result;
+}
+
+export const MODEL_LIMITS: Readonly<Record<string, Readonly<Record<string, Limits>>>> = expandLimits({
+  "limits": ${limits.render()},
+  "models": ${models}
+});
 `;
 }

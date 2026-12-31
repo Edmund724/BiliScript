@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_SOURCE, LIMITS_MODULE, renderModelLimits, UPSTREAM_PROVIDERS } from "./models-dev-upstream-providers.mjs";
+import {
+  DEFAULT_SOURCE, LIMITS_MODULE, modelDictionary, renderModelLimits, renderModelTable, UPSTREAM_PROVIDERS
+} from "./models-dev-upstream-providers.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MODULE_FILE = "packages/core/src/ai/catalog/models-dev-catalog.generated.ts";
@@ -148,16 +150,13 @@ function hashCatalog(upstreams) {
   return createHash("sha256").update(JSON.stringify(upstreams), "utf8").digest("hex");
 }
 
-function emitModel(model) {
-  return `model(${KEEP_FIELDS.map(field => JSON.stringify(model[field])).join(", ")})`;
-}
-
 function renderModule({ source, contentHash, upstreams, totalModels }) {
-  const blocks = upstreams.map(({ id, models }) => {
-    const rows = Object.entries(models).map(
-      ([modelId, model]) => `    ${JSON.stringify(modelId)}: ${emitModel(model)},`
-    );
-    return `  ${JSON.stringify(id)}: {\n${rows.join("\n")}\n  },`;
+  const capabilities = modelDictionary();
+  const limits = modelDictionary();
+  const models = renderModelTable(upstreams, ({ id, name, reasoning, input, contextWindow, maxTokens }) => {
+    const row = [capabilities.index(reasoning, input), limits.index(contextWindow, maxTokens)];
+    if (name !== id) row.push(name);
+    return row;
   });
   const sourceRows = upstreams.map(
     ({ id, doc, models }) =>
@@ -206,15 +205,29 @@ ${sourceRows.join("\n")}
   ]
 } as const;
 
-function model(
-  id: string, name: string, reasoning: boolean, input: string[], contextWindow: number, maxTokens: number
-): CatalogModelMeta {
-  return { id, name, reasoning, input, contextWindow, maxTokens };
+function expandCatalog(data: {
+  capabilities: [reasoning: boolean, input: string[]][];
+  limits: [contextWindow: number, maxTokens: number][];
+  models: Record<string, Record<string, [capability: number, limit: number, name?: string]>>;
+}) {
+  const result: Record<string, Record<string, CatalogModelMeta>> = {};
+  for (const [provider, rows] of Object.entries(data.models)) {
+    const table: Record<string, CatalogModelMeta> = {};
+    for (const [id, [capability, limit, name = id]] of Object.entries(rows)) {
+      const [reasoning, input] = data.capabilities[capability]!;
+      const [contextWindow, maxTokens] = data.limits[limit]!;
+      table[id] = { id, name, reasoning, input: [...input], contextWindow, maxTokens };
+    }
+    result[provider] = table;
+  }
+  return result;
 }
 
-export const UPSTREAM_CATALOG: Readonly<Record<string, Readonly<Record<string, CatalogModelMeta>>>> = {
-${blocks.join("\n")}
-};
+export const UPSTREAM_CATALOG: Readonly<Record<string, Readonly<Record<string, CatalogModelMeta>>>> = expandCatalog({
+  "capabilities": ${capabilities.render()},
+  "limits": ${limits.render()},
+  "models": ${models}
+});
 
 // 查表：键是 (upstreamId, modelId)——preset 到 upstreamId 的映射留在调用侧
 // （10 号票搬进 presets.ts）。精确匹配、不做大小写折叠；查不到返回 null，
