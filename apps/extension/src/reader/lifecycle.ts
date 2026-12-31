@@ -173,6 +173,15 @@ export function clearReadingSubtitleSearch(): void {
 const overviewCoordinator: ReaderOverviewCoordinator = createOverviewCoordinator({
   getClip: () => state.clip,
   getOverviewConfig: () => resolveOverviewConfigFromSettings(state.settings),
+  shouldShowChapterHotspots: () => state.settings?.overviewDanmakuHotspots === true,
+  loadChapterDanmaku: async ({ bvid, cid, videoDuration, authorMid }) => {
+    const { fetchSiteDanmakuWithLedger, createEphemeralCommunityLedger } = await import("../subtitle/fetcher.js");
+    const { digest } = await fetchSiteDanmakuWithLedger({
+      site: "bilibili", videoId: bvid, cid, durationSeconds: videoDuration,
+      ...(authorMid ? { authorMid } : {})
+    }, { clipState: createEphemeralCommunityLedger() });
+    return digest;
+  },
   nativeVideo: nativeVideoState,
   ensureSubtitleFetch: () => maybeRefreshReaderSubtitleInBackground(),
   ensureOnDemandAsr: () => ensureOnDemandAsrSubtitle(),

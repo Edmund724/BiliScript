@@ -735,6 +735,27 @@ describe("章节完整标题渲染", () => {
   });
 });
 
+it("关闭 AI 生成时可按设置显示已有弹幕热点并从原生章节跳到热点起点", () => {
+  seedClip({ chapters: [{ title: "第一章", from: 0 }, { title: "第二章", from: 120 }] });
+  state.clip.site = "bilibili";
+  state.settings.overviewAiSummary = false;
+  state.settings.overviewAiChapters = false;
+  state.clip.danmakuDigest = {
+    upItems: [], featuredItems: [], sampledSegments: 1, totalSegments: 1, totalRawCount: 45,
+    hotspots: [{ startSec: 170, endSec: 180, count: 26, repetitive: false, examples: [{ timeSec: 171, content: "讲得好" }] }]
+  };
+  bindOverviewDelegation();
+  reader.renderReadingOverview();
+  expect(overviewText()).not.toContain("弹幕热点");
+  state.settings.overviewDanmakuHotspots = true;
+  reader.renderReadingOverview();
+  const video = document.querySelector("video")!;
+  video.play = async () => {};
+  overviewBody().querySelector<HTMLElement>('.biliscript-reading-ov-hotspot .biliscript-reading-time')!.click();
+  expect(video.currentTime).toBe(170);
+  expect(runOverviewMock).not.toHaveBeenCalled();
+});
+
 describe("概览点击 seek（章节/引用跳播）与引用卡片入口", () => {
   beforeEach(async () => {
     seedClip();

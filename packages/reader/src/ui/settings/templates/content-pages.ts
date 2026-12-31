@@ -415,6 +415,7 @@ export function buildOverviewPreferencesHtml(): string {
           <p class="biliscript-set-hint">深入的档位跟随对话</p>
           ${renderToggle(ids.overviewAiSummary, "overview.aiSummary", "AI 生成全片简介")}
           ${renderToggle(ids.overviewAiChapters, "overview.aiChapters", "AI 生成章节与小结")}
+          ${renderToggle(ids.overviewDanmakuHotspots, "overview.danmakuHotspots", "显示章节弹幕热点", "打开 B 站视频概览时读取弹幕。悬停预览，点击跳转。")}
         </div>
       </section>
 
