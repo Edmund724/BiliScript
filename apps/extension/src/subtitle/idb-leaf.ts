@@ -13,7 +13,8 @@ import {
   type VideoKey
 } from "@biliscript/core/shared/brand";
 import type { LiveTextToolRecord, SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
-import type { SummaryReplacementCandidate } from "@biliscript/core/ai/conversation-types";
+import type { GeneralIndexChange, GeneralMessageQuery } from "@biliscript/core/ai/general-history-port";
+import type { GeneralPageAnchor, GeneralSegmentBoundary, SummaryReplacementCandidate } from "@biliscript/core/ai/conversation-types";
 import type { QuizProgressStore } from "@biliscript/core/ai/quiz-progress";
 import {
   normalizeSiteId,
@@ -31,7 +32,7 @@ import {
 import type { PersistedTextAttachmentEntry } from "@biliscript/core/shared/text-attachments";
 
 export const SUBTITLE_IDB_NAME = "biliscript-subtitle-store";
-export const SUBTITLE_IDB_VERSION = 8;
+export const SUBTITLE_IDB_VERSION = 9;
 
 export const SUBTITLE_IDB_STORE = "subtitle_pages";
 export const SUBTITLE_IDB_LAST_USED_INDEX = "by_lastUsed";
@@ -55,6 +56,12 @@ export const CONVERSATION_META_IDB_STORE = "conversation_meta";
 export const CONVERSATION_META_INDEX_UPDATED_AT = "by_updatedAt";
 export const CONVERSATION_META_INDEX_CONTEXT_KEY = "by_contextKey";
 export const CONVERSATION_MESSAGES_IDB_STORE = "conversation_messages";
+export const GENERAL_MESSAGES_IDB_STORE = "general_messages";
+export const GENERAL_SEGMENTS_IDB_STORE = "general_segments";
+export const GENERAL_REF_COUNTS_IDB_STORE = "general_ref_counts";
+export const GENERAL_PENDING_IDB_STORE = "general_pending";
+export const GENERAL_SEQUENCE_INDEX = "by_seq";
+export const GENERAL_SEGMENT_INDEX = "by_segment";
 export const GENERAL_SEGMENT_ANCHORS_IDB_STORE = "general_segment_anchors";
 export const GENERAL_SEARCH_INDEX_IDB_STORE = "general_search_index";
 export const QUIZ_PROGRESS_IDB_STORE = "quiz_progress";
@@ -519,6 +526,9 @@ export interface PersistedConversationImageEntry {
 }
 
 export interface PersistedConversationMessage {
+  createdAt?: number;
+  pageAnchor?: GeneralPageAnchor;
+  segmentBoundary?: GeneralSegmentBoundary;
   segmentId?: string;
   id?: string;
   role: string;
@@ -738,6 +748,8 @@ export interface SubtitleIdbStore extends QuizProgressStore {
   setVideoCacheMaxBytes(maxBytes: number): Promise<VideoCacheLimitUpdateResult>;
 
   getGeneralSegmentAnchor(segmentId: string): Promise<ConversationSummaryAnchor | null>;
+  readGeneralMessages(query: GeneralMessageQuery): Promise<GeneralIndexChange[]>;
+  repairGeneralIndex(sequences: number[]): Promise<void>;
   readGeneralIndex(keys: string[]): Promise<Record<string, string>>;
   getConversation(id: string): Promise<PersistedConversationRecord | null>;
   listConversationMetas(): Promise<ConversationMetaRecord[]>;

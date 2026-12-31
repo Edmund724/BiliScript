@@ -222,7 +222,7 @@ describe("批量总结安全覆盖", () => {
 
 describe("对话图片外置、单会话懒迁移与原子回收", () => {
   it("使用支持独立附件表的数据库版本且保留 ai/conversation.ts 同步数据结构契约", () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(8);
+    expect(SUBTITLE_IDB_VERSION).toBe(9);
     const conv = makeConversation("conv-sync", {
       messages: [
         { role: "user", content: "看图", images: [IMG_A] },
