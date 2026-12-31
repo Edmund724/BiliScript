@@ -2,8 +2,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { validHostname } from "./mcp-http-config.mjs";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1"]);
-const CALLBACK_HOSTS = new Set(["chatgpt.com", "chat.openai.com", "gemini.google.com"]);
-const CALLBACK_SUFFIXES = [".google.com", ".googleapis.com", ".googleusercontent.com"];
+const CHATGPT_REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect";
+const RESPONSE_PARAMS = ["code", "state", "error", "error_description", "error_uri"];
 const CODE_SECONDS = 90;
 const ACCESS_SECONDS = 3600;
 const REFRESH_SECONDS = 30 * 86400;
@@ -45,21 +45,14 @@ function verify(config, baseUrl, type, token) {
   return claims;
 }
 
-export function allowedExtraHost(host) {
-  return validHostname(host) && host !== "claude.ai" && !host.endsWith(".claude.ai");
-}
-
-function callbackUrl(raw, extraHosts) {
-  if (!raw || raw.length > 2048 || /[\\#\s]/.test(raw)) return null;
+export function validRedirectUri(raw) {
+  if (typeof raw !== "string" || raw.length > 2048 || /[\\#*]|[^\x21-\x7e]|%(?![\da-f]{2})/i.test(raw)) return false;
+  const host = /^https?:\/\/([a-z0-9.-]+)(?::\d{1,5})?(?=[/?]|$)/i.exec(raw)?.[1].toLowerCase();
+  if (!validHostname(host) || host === "claude.ai" || host.endsWith(".claude.ai")) return false;
   const url = URL.parse(raw);
-  if (!url || url.username || url.password || !validHostname(url.hostname)) return null;
-  const host = url.hostname;
-  if (LOOPBACK.has(host)) return ["http:", "https:"].includes(url.protocol) ? url : null;
-  if (url.protocol !== "https:" || !allowedExtraHost(host)) return null;
-  if (CALLBACK_HOSTS.has(host) || CALLBACK_SUFFIXES.some(suffix => host.endsWith(suffix)) || extraHosts.includes(host)) {
-    return url;
-  }
-  return null;
+  if (!url || url.hostname !== host || url.port === "0") return false;
+  if (url.protocol === "http:" && !LOOPBACK.has(host)) return false;
+  return !RESPONSE_PARAMS.some(name => url.searchParams.has(name));
 }
 
 function authenticateClient(config, params, authorization) {
@@ -82,7 +75,8 @@ function checkResource(params, baseUrl) {
   }
 }
 
-function consentPage(callback, ticket, scopes) {
+function consentPage(redirect, ticket, scopes) {
+  const callback = redirect.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>授权访问 BiliScript</title>
@@ -95,12 +89,12 @@ input{box-sizing:border-box;width:100%;margin:.4rem 0 1rem}button{cursor:pointer
 button:first-of-type{background:#0759ad;color:white;border-color:transparent;margin-right:.5rem}
 </style></head><body><main>
 <h1>允许访问 BiliScript？</h1>
-<p>授权结果将发往 <strong>${callback.host}</strong>。请核对回调域名，只批准你刚刚发起的连接。</p>
-<ul><li>读取指定视频的元信息、字幕、评论、画面和分 P，搜索分 P 字幕。</li>
-${scopes.includes("mcp:private") ? "<li>读取已打开的视频标签页和登录账号的片单。</li>" : ""}
-${scopes.includes("mcp:transcribe") ? "<li>主动调用扩展转写，可能产生费用。</li>" : ""}
+<p>授权结果将发往 <strong>${callback}</strong>。请核对完整回调地址，只批准你刚刚发起的连接。</p>
+<ul><li>读取指定视频的元信息、已有字幕、转写缓存、评论和分 P，搜索分 P 字幕。</li>
+<li>按指定时间截取视频画面，或自动选取画面生成拼图。</li>
+${scopes.includes("mcp:private") ? "<li>读取已打开的视频标签页和登录账号的片单，截取当前画面。</li>" : ""}
+${scopes.includes("mcp:transcribe") ? "<li>允许主动转写，也允许按扩展设置自动转写无字幕视频。两种方式都可能消耗额度。</li>" : ""}
 ${scopes.includes("offline_access") ? "<li>允许后台刷新授权，最长 30 天。</li>" : ""}</ul>
-<p>扩展的自动转写设置仍然生效，读取无字幕视频可能消耗额度。</p>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="ticket" value="${ticket}">
 <label>本机确认码<small>从运行 mcp-http 的终端或凭据文件中复制 approval_code。</small>
@@ -109,7 +103,9 @@ ${scopes.includes("offline_access") ? "<li>允许后台刷新授权，最长 30 
 </form></main></body></html>`;
 }
 
-export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, redirectHosts = [] }) {
+export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, redirectUris = [] }) {
+  if (!redirectUris.every(validRedirectUri)) throw new TypeError("无效的 OAuth redirect_uri");
+  const callbacks = new Set([CHATGPT_REDIRECT, ...redirectUris]);
   const supported = ["mcp:read", "offline_access"];
   if (allowPrivate) supported.push("mcp:private");
   if (allowTranscribe) supported.push("mcp:transcribe");
@@ -141,34 +137,33 @@ export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, 
   function authorize(config, baseUrl, params) {
     checkResource(params, baseUrl);
     const redirect = params.get("redirect_uri");
-    const callback = callbackUrl(redirect, redirectHosts);
     const state = params.get("state");
     const challenge = params.get("code_challenge");
-    if (!callback || params.get("client_id") !== config.client_id || params.get("response_type") !== "code" ||
+    if (!callbacks.has(redirect) || params.get("client_id") !== config.client_id || params.get("response_type") !== "code" ||
         params.get("code_challenge_method") !== "S256" || !/^[A-Za-z0-9_-]{43}$/.test(challenge ?? "") ||
         state?.length > 2048) throw new OAuthError("invalid_request");
     const scopes = params.has("scope") ? [...new Set(params.get("scope").split(" "))] : supported;
     if (!scopes.includes("mcp:read") || scopes.some(s => !supported.includes(s))) throw new OAuthError("invalid_scope");
     const ticket = sign(config, baseUrl, "consent", { instance, redirect, state, challenge, scopes }, 300);
-    return consentPage(callback, ticket, scopes);
+    return consentPage(redirect, ticket, scopes);
   }
 
   function approve(config, baseUrl, params) {
     const ticket = verify(config, baseUrl, "consent", params.get("ticket"));
     if (!ticket || ticket.instance !== instance) throw new OAuthError("invalid_request");
     const { redirect, state, challenge, scopes } = ticket;
-    const callback = new URL(redirect);
+    const response = new URLSearchParams();
     if (params.get("decision") === "deny") {
-      callback.searchParams.set("error", "access_denied");
+      response.set("error", "access_denied");
     } else {
       if (params.get("decision") !== "allow" || !equal(params.get("approval_code"), config.approval_code)) {
         throw new OAuthError("access_denied", 403);
       }
       const code = sign(config, baseUrl, "code", { instance, redirect, challenge, scopes }, CODE_SECONDS);
-      callback.searchParams.set("code", code);
+      response.set("code", code);
     }
-    if (state !== null) callback.searchParams.set("state", state);
-    return callback.href;
+    if (state !== null) response.set("state", state);
+    return redirect + (redirect.includes("?") ? "&" : "?") + response;
   }
 
   function exchange(config, baseUrl, params, authorization) {

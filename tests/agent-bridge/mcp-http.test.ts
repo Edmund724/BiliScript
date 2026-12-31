@@ -57,9 +57,9 @@ function close(server: http.Server) {
   return new Promise<void>(resolveClose => server.close(resolveClose));
 }
 
-async function start(flags: string[] = []) {
+async function start(flags: string[] = [], redirectUris: string[] = []) {
   const parsed = parseCliArgs(["mcp-http", ...flags]);
-  const options = parsed?.options as { publicUrl?: string };
+  const options = { redirectUris, ...parsed?.options as { publicUrl?: string } };
   const { file, data } = prepareHttpConfig(options);
   const server = await startMcpHttpServer({
     ...options, file, port: 0,
@@ -153,34 +153,94 @@ describe("MCP HTTP 端口、发现与鉴权", () => {
 });
 
 describe("MCP OAuth 授权码与刷新", () => {
-  it.each(["https://gemini.google.com/cb", "https://chat.openai.com/cb", "https://a.google.com/cb",
-    "https://a.googleapis.com/cb", "https://a.googleusercontent.com/cb", "http://localhost:7777/cb",
-    "http://127.0.0.1/cb", "https://my.example/cb"])("接受回调 %s", async redirect_uri => {
-    const app = await start(["--allow-redirect-host", "my.example"]);
-    expect((await app.authorize({ redirect_uri })).status).toBe(200);
-  });
-
-  it.each(["https://claude.ai/cb", "https://chatgpt.com.evil.org", "https://evilgoogle.com", "http://chatgpt.com/cb",
-    "https://user@chatgpt.com", "https://chatgpt.com/cb#fragment", "https://evil.org"])("拒绝回调 %s", async redirect_uri => {
+  it.each([
+    redirect + "/", redirect + "?app=other", redirect.replace(".com/", ".com:443/"),
+    redirect.replace(".com/", ".com:8443/"), redirect.replace("/connector", "/%63onnector"),
+    "https://chatgpt.com/cb", "https://gemini.google.com/cb", "https://chat.openai.com/cb",
+    "https://a.google.com/cb", "https://a.googleapis.com/cb", "https://a.googleusercontent.com/r/other",
+    "http://localhost:7777/cb", "http://127.0.0.1/cb", "https://claude.ai/cb", "https://chatgpt.com.evil.org",
+    "https://evilgoogle.com", "http://chatgpt.com/cb", "https://user@chatgpt.com", redirect + "#fragment", "https://evil.org"
+  ])("默认拒绝未注册回调 %s", async redirect_uri => {
     const app = await start();
-    expect((await app.authorize({ redirect_uri })).status).toBe(400);
+    const response = await app.authorize({ redirect_uri });
+    expect(response.status).toBe(400);
+    expect(response.headers.has("location")).toBe(false);
   });
 
-  it("确认页只显示目标域名和权限，绑定原始请求并验证本机确认码", async () => {
+  it.each([
+    ["https://a.googleusercontent.com/r/app", "https://a.googleusercontent.com/r/other"],
+    ["https://a.googleusercontent.com/a/app", "https://b.googleusercontent.com/a/app"],
+    ["http://localhost:7777/cb", "http://localhost:7778/cb"],
+    ["http://127.0.0.1/cb", "http://127.0.0.1/cb?other"],
+    ["https://my.example/cb", "https://my.example/other"]
+  ])("追加回调 %s 仅允许原文匹配", async (redirect_uri, other) => {
+    const app = await start([], [redirect_uri]);
+    expect((await app.authorize()).status).toBe(200);
+    expect((await app.authorize({ redirect_uri })).status).toBe(200);
+    expect((await app.authorize({ redirect_uri: other })).status).toBe(400);
+  });
+
+  it.each([
+    "https://claude.ai/cb", "https://app.Claude.ai/cb", "http://my.example/cb", "http://127.1/cb",
+    "https://user:pass@my.example/cb", "https://my.example/cb#", "https://*.example/cb", "https://my.example/*",
+    "https://my.example/cb?code=other", "https://my.example/cb?%73tate=other", "https://my.example/cb?error=other"
+  ])("拒绝注册非法回调 %s", async redirect_uri => {
+    await expect(start([], [redirect_uri]).then(() => null)).rejects.toThrow("redirect_uri");
+  });
+
+  it("确认页转义完整回调，跳转保留原查询串，兑换绑定签发时的 URI", async () => {
+    const redirect_uri = "https://my.example/cb?name=a%20b&copy=1";
+    const other = "https://my.example/cb?name=a+b&copy=1";
+    const app = await start([], [other, redirect_uri]);
+    const html = await (await app.authorize({ redirect_uri })).text();
+    expect(html.includes("https://my.example/cb?name=a%20b&amp;copy=1")).toBe(true);
+    const ticket = /name="ticket" value="([^"]+)"/.exec(html)?.[1] ?? "";
+    const response = await app.approve(ticket);
+    expect(response.status).toBe(303);
+    const location = response.headers.get("location") ?? "";
+    expect(location.startsWith(redirect_uri + "&")).toBe(true);
+    const code = new URL(location).searchParams.get("code") ?? "";
+    expect((await app.exchange(code, { redirect_uri: other })).status).toBe(400);
+    expect((await app.exchange(code, { redirect_uri })).status).toBe(200);
+  });
+
+  it("确认页显示完整回调和权限，绑定原始请求并验证本机确认码", async () => {
     const app = await start();
     expect((await app.authorize({ code_challenge_method: "plain" })).status).toBe(400);
     expect((await app.authorize({ resource: "https://other.example.org/mcp" })).status).toBe(400);
     expect((await app.authorize({ client_id: "other" })).status).toBe(400);
     const page = await app.authorize();
     const html = await page.text();
-    expect(html).toContain("chatgpt.com");
-    expect(html).toContain("分 P");
+    expect(html.includes(redirect)).toBe(true);
+    expect(html.includes("分 P")).toBe(true);
+    expect(html.includes("指定时间")).toBe(true);
+    expect(html.includes("转写缓存")).toBe(true);
+    expect(html.includes("当前画面")).toBe(false);
+    expect(html.includes("消耗额度")).toBe(false);
     expect(html.includes(app.data.approval_code) || html.includes(app.data.client_secret)).toBe(false);
     const ticket = /name="ticket" value="([^"]+)"/.exec(html)?.[1] ?? "";
     expect((await app.approve(ticket, { approval_code: "" })).status).toBe(403);
     expect((await app.approve(ticket + "x")).status).toBe(400);
     const denied = await app.approve(ticket, { decision: "deny" });
     expect(new URL(denied.headers.get("location") ?? "").searchParams.get("error")).toBe("access_denied");
+  });
+
+  it("确认页仅在请求转写权限时提示主动和自动转写的费用", async () => {
+    const app = await start(["--allow-transcribe"]);
+    const read = await (await app.authorize({ scope: "mcp:read" })).text();
+    expect(read.includes("消耗额度")).toBe(false);
+    const transcribe = await (await app.authorize({ scope: "mcp:read mcp:transcribe" })).text();
+    expect(transcribe.includes("主动转写")).toBe(true);
+    expect(transcribe.includes("自动转写")).toBe(true);
+    expect(transcribe.includes("消耗额度")).toBe(true);
+  });
+
+  it("确认页仅在请求私有权限时列出当前画面", async () => {
+    const app = await start(["--allow-private"]);
+    const read = await (await app.authorize({ scope: "mcp:read" })).text();
+    expect(read.includes("当前画面")).toBe(false);
+    const privatePage = await (await app.authorize({ scope: "mcp:read mcp:private" })).text();
+    expect(privatePage.includes("截取当前画面")).toBe(true);
   });
 
   it("校验客户端、回调、PKCE、资源及授权码单次消费，支持 Basic 与表单凭据", async () => {
