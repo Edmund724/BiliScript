@@ -1,6 +1,10 @@
-import type { BackgroundBatchPart, BatchDirectoryHost, BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
+import type { BackgroundBatchPart, BatchDirectoryHost, BatchSummaryConfig, BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
+import type { CollectionsQueryInput } from "@biliscript/core/bilibili/collections-api";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
-import { BACKGROUND_BATCH_KEY, BACKGROUND_BATCH_PORT, partKey, isBatchEvent, type BatchCommand } from "../../chat/background-batch-protocol.js";
+import {
+  BACKGROUND_BATCH_KEY, BACKGROUND_BATCH_PORT, partKey, isBatchEvent, type BatchCommand, type BatchResult,
+  type CollectionExportFormat, type CollectionExportResult
+} from "../../chat/background-batch-protocol.js";
 import { sendRuntimeMessagePromise } from "../../shared/messaging.js";
 import { watchStorageKeys } from "../../shared/watch-storage-keys.js";
 import { openOffscreenPort, type OffscreenPortConnection } from "../../core/offscreen-port-client.js";
@@ -18,7 +22,8 @@ export function createBackgroundBatchClient(options: ClientOptions) {
   let seq = 0;
   let latest: BatchSummarySnapshot | null = null;
   const pending = new Map<number, {
-    resolve(parts?: BackgroundBatchPart[]): void;
+    resolve(result?: BatchResult): void;
+    chunks?: string[][];
     reject(error: Error): void;
   }>();
 
@@ -31,9 +36,13 @@ export function createBackgroundBatchClient(options: ClientOptions) {
     }
     const request = pending.get(event.requestId);
     if (!request) return;
+    if (event.type === "file") {
+      if (request.chunks) (request.chunks[event.index] ??= []).push(event.content);
+      return;
+    }
     pending.delete(event.requestId);
     if (event.error) request.reject(new Error(event.error));
-    else request.resolve(event.parts);
+    else request.resolve(event.result);
   }
 
   function close(): void {
@@ -75,18 +84,18 @@ export function createBackgroundBatchClient(options: ClientOptions) {
     return opening;
   }
 
-  async function request(command: BatchCommand, signal?: AbortSignal): Promise<BackgroundBatchPart[] | undefined> {
+  async function request(command: BatchCommand, signal?: AbortSignal, chunks?: string[][]): Promise<BatchResult | undefined> {
     const port = await connect();
     signal?.throwIfAborted();
     const requestId = ++seq;
     const cancel = () => {
-      port.postMessage({ action: "cancel-directory", requestId: ++seq });
+      port.postMessage({ action: "cancel", target: requestId, requestId: ++seq });
       pending.get(requestId)?.reject(new DOMException("已取消", "AbortError"));
     };
     signal?.addEventListener("abort", cancel, { once: true });
     try {
-      return await new Promise<BackgroundBatchPart[] | undefined>((resolve, reject) => {
-        pending.set(requestId, { resolve, reject });
+      return await new Promise<BatchResult | undefined>((resolve, reject) => {
+        pending.set(requestId, { resolve, reject, ...(chunks ? { chunks } : {}) });
         if (!port.postMessage({ ...command, requestId })) reject(new Error("无法连接后台，请重新打开文摘。"));
       });
     } finally {
@@ -95,15 +104,48 @@ export function createBackgroundBatchClient(options: ClientOptions) {
     }
   }
 
+  async function queryCollections(input: CollectionsQueryInput, signal: AbortSignal) {
+    const result = await request({ action: "collections", input }, signal);
+    if (!result || !("collections" in result)) throw new Error("读取片单失败，请重试。");
+    return result.collections;
+  }
+
+  async function loadParts(command: Extract<BatchCommand, { action: "directory" | "selection" }>, signal: AbortSignal) {
+    const result = await request(command, signal);
+    if (!result || !("parts" in result)) throw new Error("读取视频目录失败，请重试。");
+    return result;
+  }
+
+  function loadSelection(bvids: string[], signal: AbortSignal) {
+    return loadParts({ action: "selection", bvids }, signal);
+  }
+
+  async function exportSelection(
+    keys: string[], format: CollectionExportFormat, signal: AbortSignal
+  ): Promise<CollectionExportResult> {
+    const chunks: string[][] = [];
+    const result = await request({ action: "export", keys, format }, signal, chunks);
+    if (!result || !("exported" in result)) throw new Error("导出失败，请重试。");
+    const files = result.exported.map(({ name, length }, index) => {
+      const content = chunks[index]?.join("") ?? "";
+      if (content.length !== length) throw new Error("未收到完整的导出文件，请重试。");
+      return { name, content };
+    });
+    return { files, failures: result.failures };
+  }
+
+  async function startSelection(
+    config: BatchSummaryConfig, parts: BackgroundBatchPart[], { providerId, model }: ReturnType<ClientOptions["model"]>
+  ) {
+    await request({ action: "start", config, keys: parts.map(partKey), providerId, model });
+  }
+
   const directory: BatchDirectoryHost = {
     getBatchVideo: options.getBatchVideo,
     async loadDirectory(source, signal) {
-      return await request({ action: "directory", source }, signal) ?? [];
+      return (await loadParts({ action: "directory", source }, signal)).parts;
     },
-    async onStartBackground(config, parts) {
-      const { providerId, model } = options.model();
-      await request({ action: "start", config, keys: parts.map(partKey), providerId, model });
-    }
+    onStartBackground: (config, parts) => startSelection(config, parts, options.model())
   };
 
   function control(action: "stop" | "dismiss" | "pause" | "resume" | "retry", indices?: number[]): void {
@@ -131,5 +173,5 @@ export function createBackgroundBatchClient(options: ClientOptions) {
     };
   }
 
-  return { directory, subscribe, control, snapshot: () => latest };
+  return { directory, queryCollections, loadSelection, startSelection, exportSelection, subscribe, control, snapshot: () => latest };
 }
