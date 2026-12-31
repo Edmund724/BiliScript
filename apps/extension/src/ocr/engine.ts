@@ -18,6 +18,7 @@ interface ScanOptions {
   choose: (from: number, to: number, times: number[], emptySelection: boolean) => Promise<Box | null>;
   preview: (lines: OcrLine[]) => void;
   progress: (seconds: number) => void;
+  onHeavyResourceLoaded?: (kind: string) => void;
   target: OcrTarget;
 }
 
@@ -259,7 +260,9 @@ export async function scanOcr(options: ScanOptions): Promise<OcrLine[] | null> {
     local ??= createRecognizer(options.runtime, options.model, signal);
     receive(area ? await readRegion(local, frame, area, change) : await probe(local, frame));
   };
-  const pool = typeof __BILISCRIPT_TARGET__ === "string" ? createOcrWorkers(options.model, signal, serial) : undefined;
+  const pool = typeof __BILISCRIPT_TARGET__ === "string"
+    ? createOcrWorkers(options.model, signal, serial, () => options.onHeavyResourceLoaded?.("ocr-worker"))
+    : undefined;
   try {
     if (!pool) return await scan(options, serial);
     return await scan({

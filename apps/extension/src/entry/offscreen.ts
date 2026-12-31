@@ -304,7 +304,8 @@ const geminiLiveLoader = isFirefoxTarget
 const onnxRuntimeManagerLoader = createLazyLoader(async () => {
   const { createOnnxRuntimeManager } = await import("../asr/onnx-runtime-manager.js");
   return createOnnxRuntimeManager({
-    onActiveSessionsChanged: (active) => lifetime.setIdleHold(active)
+    onActiveSessionsChanged: (active) => lifetime.setIdleHold(active),
+    onLocalResourceLoaded: () => lifetime.noteHeavyResourceLoaded("onnx")
   });
 });
 
@@ -477,7 +478,10 @@ function chatPortDeps(): AttachOffscreenChatPortDeps {
         async transcribe(video) {
           const { transcribeLinkedBiliVideo } = await import("./offscreen-linked-asr.js");
           return lifetime.withTask(
-            () => transcribeLinkedBiliVideo(video, asrHandlerDeps),
+            () => transcribeLinkedBiliVideo(video, {
+              ...asrHandlerDeps,
+              onLocalMediaDecode: () => lifetime.noteHeavyResourceLoaded("media-decode")
+            }),
             { keepalive: true }
           );
         }

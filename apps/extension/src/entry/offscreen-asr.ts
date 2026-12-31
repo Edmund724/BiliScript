@@ -159,6 +159,7 @@ export async function requestAsrRuntimeConfig(timeoutMs = 5000): Promise<AsrRunt
 
 export interface CreateAsrDecodeHandlerDeps {
   onTaskTerminal: (port: AsrDecodePort) => void;
+  onLocalMediaDecode?: () => void;
   loadOfflineRuntime?: () => Promise<OffscreenOfflineAsrRuntime>;
   loadSileroVadRunner?: () => Promise<SileroVadRunner>;
 }
@@ -232,7 +233,14 @@ export function createAsrDecodeHandler(deps: CreateAsrDecodeHandlerDeps, config?
     checkPermissions: checkAsrProviderPermissions,
     resolveAdapter: getAsrAdapter,
     openAudioSource,
-    createAudioDecoder: createWebAudioDecoder
+    createAudioDecoder: () => {
+      const decoder = createWebAudioDecoder();
+      try {
+        deps.onLocalMediaDecode?.();
+      } catch {
+      }
+      return decoder;
+    }
   });
 }
 

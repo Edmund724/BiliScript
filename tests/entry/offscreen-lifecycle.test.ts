@@ -297,6 +297,35 @@ describe("活跃占用与重型资源驻留", () => {
     expect(second.closeSelf).toHaveBeenLastCalledWith({ reason: "light-idle" });
   });
 
+  it("重型驻留与 heavy-media 媒体宽限并存时短宽限优先，记录重型会取消 45 秒媒体计时", () => {
+    const first = setup();
+    const ocr = makePort();
+    first.lifetime.trackPort(ocr.port, { lifecycle: "heavy-media", keepalive: true });
+    first.lifetime.noteHeavyResourceLoaded("ocr");
+    first.lifetime.notifyAllBilibiliTabsClosed();
+    expect(first.closeSelf).not.toHaveBeenCalled();
+    ocr.fireDisconnect();
+    vi.advanceTimersByTime(DEFAULT_HEAVY_IDLE_GRACE_MS - 1);
+    expect(first.closeSelf).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(first.closeSelf).toHaveBeenCalledTimes(1);
+    expect(first.closeSelf).toHaveBeenCalledWith({ reason: "asr-idle" });
+    first.lifetime.dispose();
+
+    const second = setup();
+    const media = makePort();
+    second.lifetime.trackPort(media.port, { lifecycle: "heavy-media" });
+    media.fireDisconnect();
+    vi.advanceTimersByTime(10_000);
+    second.lifetime.noteHeavyResourceLoaded("ocr-worker");
+    vi.advanceTimersByTime(DEFAULT_HEAVY_IDLE_GRACE_MS - 1);
+    expect(second.closeSelf).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(second.closeSelf).toHaveBeenCalledTimes(1);
+    expect(second.closeSelf).toHaveBeenCalledWith({ reason: "asr-idle" });
+    second.lifetime.dispose();
+  });
+
   it("离线模型进度端口活跃期间禁止回收并持有 keepalive，断连后按轻量策略释放计数", () => {
     const notify = vi.fn(async () => {});
     const { closeSelf, lifetime } = setup({ keepalive: { enabled: true, notify } });

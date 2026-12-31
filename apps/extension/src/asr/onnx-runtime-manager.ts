@@ -84,6 +84,7 @@ export interface OnnxRuntimeManagerDeps {
   readonly clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
   readonly onActiveSessionsChanged?: (hasActiveSessions: boolean) => void;
   readonly onSessionDisposed?: (modelId: string, backend: OnnxBackend) => void;
+  readonly onLocalResourceLoaded?: (modelId: string, backend: OnnxBackend) => void;
 }
 
 export interface OnnxRuntimeManager {
@@ -200,6 +201,7 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
   const clearTimer = deps.clearTimer ?? ((timer) => clearTimeout(timer));
   const onActiveSessionsChanged = deps.onActiveSessionsChanged;
   const onSessionDisposed = deps.onSessionDisposed;
+  const onLocalResourceLoaded = deps.onLocalResourceLoaded;
 
   let ortPromise: Promise<OnnxRuntimeModuleLike> | null = null;
   const sessions = new Map<string, ManagedSessionEntry>();
@@ -422,6 +424,10 @@ export function createOnnxRuntimeManager(deps: OnnxRuntimeManagerDeps = {}): Onn
       sessions.set(config.modelId, entry);
       scheduleIdleTimer(entry);
       syncActiveSessionsState();
+      try {
+        onLocalResourceLoaded?.(config.modelId, backend);
+      } catch {
+      }
       return entry;
     })();
 

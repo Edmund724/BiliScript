@@ -93,15 +93,19 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
       Tensor: FakeTensor as unknown as OnnxRuntimeModuleLike["Tensor"]
     };
 
+    const localLoaded = vi.fn();
     const runtimeManager = createOnnxRuntimeManager({
       ortLoader: async () => ort,
-      isCrossOriginIsolated: () => false
+      isCrossOriginIsolated: () => false,
+      onLocalResourceLoaded: localLoaded
     });
     const loadModelBytes = vi.fn(async () => new Uint8Array([1, 2, 3, 4]));
     const runner = createSileroVadRunner({ runtimeManager, loadModelBytes });
 
     const scorer = await runner.createScorer();
     expect(scorer.kind).toBe("silero");
+    expect(localLoaded).toHaveBeenCalledTimes(1);
+    expect(localLoaded).toHaveBeenCalledWith(SILERO_VAD_MODEL_ID, "wasm");
     expect(createSpy).toHaveBeenCalledTimes(1);
     expect(createSpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -136,6 +140,7 @@ describe("Chromium Silero VAD v5 ONNX 推理封装（asr/silero-vad）", () => {
     const scorer2 = await runner.createScorer();
     expect(createSpy).toHaveBeenCalledTimes(1);
     expect(loadModelBytes).toHaveBeenCalledTimes(1);
+    expect(localLoaded).toHaveBeenCalledTimes(1);
     await scorer2.dispose();
     await scorer.dispose();
     expect(disposeSpy).toHaveBeenCalledTimes(9);

@@ -23,6 +23,7 @@ import { createSenseVoiceEngine } from "./sensevoice-engine.js";
 export interface OffscreenOfflineAsrRuntimeDeps {
   readonly withTask: <T>(run: () => Promise<T>, options?: { keepalive?: boolean }) => Promise<T>;
   readonly onIdleHoldChanged?: (active: boolean) => void;
+  readonly onLocalResourceLoaded?: (modelId: string, backend: OnnxBackend) => void;
   readonly store?: OfflineModelStore;
   readonly runtimeManager?: OnnxRuntimeManager;
   readonly idleTimeoutMs?: number;
@@ -47,6 +48,9 @@ export function createOffscreenOfflineAsrRuntime(
       defaultIdleTimeoutMs: deps.idleTimeoutMs ?? DEFAULT_ONNX_IDLE_TIMEOUT_MS,
       onActiveSessionsChanged: (hasActive) => {
         deps.onIdleHoldChanged?.(hasActive);
+      },
+      onLocalResourceLoaded: (modelId, backend) => {
+        deps.onLocalResourceLoaded?.(modelId, backend);
       }
     });
 

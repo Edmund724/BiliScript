@@ -216,7 +216,10 @@ export function createOffscreenPortDescriptors(
               ctx,
               loaded.runtime,
               (run) => deps.lifetime.withTask(run, { keepalive: true }),
-              deps.loadOfflineRuntime
+              deps.loadOfflineRuntime,
+              {
+                onHeavyResourceLoaded: (kind) => deps.lifetime.noteHeavyResourceLoaded(kind)
+              }
             );
           } catch (error) {
             if (!ctx.signal.aborted) {

@@ -13,6 +13,7 @@ import {
   createOffscreenPortDescriptors,
   type OffscreenPortRuntimeDeps
 } from "../../apps/extension/src/entry/offscreen-ports.js";
+import { createOffscreenLifetime } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import { createFakeChromePort, type FakeChromePort } from "../helpers/fake-chrome-port.js";
 import { setupEnvironment } from "../setup.js";
@@ -488,6 +489,201 @@ describe("离屏声明式端口描述符", () => {
     expect(attached.isConnected()).toBe(false);
   });
 
+  it("离线模型进度端口懒加载期间断连只清理一次并释放生命周期计数与保活", async () => {
+    vi.useFakeTimers();
+    try {
+      const closeSelf = vi.fn();
+      const notify = vi.fn(async () => {});
+      const lifetime = createOffscreenLifetime({
+        closeSelf,
+        keepalive: { enabled: true, notify }
+      });
+      let resolveLoad!: (value: unknown) => void;
+      const loadOfflineRuntime = vi.fn(
+        () => new Promise((resolve) => {
+          resolveLoad = resolve;
+        })
+      );
+      const { deps, spies } = makeDeps({
+        lifetime,
+        loadOfflineRuntime: loadOfflineRuntime as never
+      });
+      const descriptors = createOffscreenPortDescriptors(deps);
+      const registry = createOffscreenPortRegistry({
+        descriptors,
+        lifecycle: (registration) =>
+          lifetime.trackPort(registration.port, {
+            lifecycle: registration.lifecycle,
+            keepalive: registration.keepalive
+          })
+      });
+      const port = createFakeChromePort({
+        name: OFFLINE_ASR_MODEL_PORT_NAME,
+        sender: validSenderFor(OFFLINE_ASR_MODEL_PORT_NAME)
+      });
+
+      registry.handleConnect(port);
+      expect(port.posted).toEqual([OFFSCREEN_PORT_ACK_FRAME]);
+      expect(loadOfflineRuntime).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(notify).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(closeSelf).not.toHaveBeenCalled();
+
+      port.emitDisconnect();
+      port.emitDisconnect();
+      resolveLoad({ modelRuntime: { attachProgressPort: spies.attachProgressPort } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(spies.attachProgressPort).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(closeSelf).toHaveBeenCalledTimes(1);
+      expect(closeSelf).toHaveBeenLastCalledWith({
+        reason: "no-bilibili-tabs",
+        onlyIfNoBilibiliTabs: true
+      });
+      const calls = notify.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(notify).toHaveBeenCalledTimes(calls);
+      lifetime.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("离线模型进度端口懒加载异常只断连并清理一次，随后按轻量策略回收", async () => {
+    vi.useFakeTimers();
+    try {
+      const closeSelf = vi.fn();
+      const notify = vi.fn(async () => {});
+      const lifetime = createOffscreenLifetime({
+        closeSelf,
+        keepalive: { enabled: true, notify }
+      });
+      const { deps } = makeDeps({
+        lifetime,
+        loadOfflineRuntime: vi.fn(async () => {
+          throw new Error("runtime boom");
+        })
+      });
+      const descriptors = createOffscreenPortDescriptors(deps);
+      const registry = createOffscreenPortRegistry({
+        descriptors,
+        lifecycle: (registration) =>
+          lifetime.trackPort(registration.port, {
+            lifecycle: registration.lifecycle,
+            keepalive: registration.keepalive
+          })
+      });
+      const port = createFakeChromePort({
+        name: OFFLINE_ASR_MODEL_PORT_NAME,
+        sender: validSenderFor(OFFLINE_ASR_MODEL_PORT_NAME)
+      });
+
+      registry.handleConnect(port);
+      await vi.waitFor(() => expect(port.disconnect).toHaveBeenCalledTimes(1));
+      port.emitDisconnect();
+      port.emitDisconnect();
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(closeSelf).toHaveBeenCalledTimes(1);
+      expect(closeSelf).toHaveBeenLastCalledWith({
+        reason: "no-bilibili-tabs",
+        onlyIfNoBilibiliTabs: true
+      });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(notify).not.toHaveBeenCalled();
+      lifetime.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("OCR 模型加载成功通知重型驻留，缺失模型不通知，断连后按 4 秒短宽限回收", async () => {
+    vi.useFakeTimers();
+    try {
+      const { attachOcr } = await import("../../apps/extension/src/ocr/offscreen.js");
+      const closeSelf = vi.fn();
+      const lifetime = createOffscreenLifetime({ closeSelf });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          throw new Error("offline");
+        })
+      );
+      const loadAsr = vi.fn(async () => {
+        throw new Error("asr should not load");
+      });
+      const withActivity = (run: () => Promise<void>) => run();
+      const runtime = {} as never;
+
+      const missingPort = createFakeChromePort({
+        name: OCR_PORT,
+        sender: validSenderFor(OCR_PORT)
+      });
+      const missingHeavy = vi.fn();
+      attachOcr(
+        resolveOffscreenPortContext(missingPort),
+        runtime,
+        withActivity,
+        loadAsr,
+        {
+          onHeavyResourceLoaded: missingHeavy,
+          loadModel: async () => null
+        }
+      );
+      missingPort.emitMessage({
+        kind: "start",
+        urls: ["https://upos-01.bilivideo.com/a.mp4"],
+        duration: 10,
+        target: "detect"
+      });
+      await vi.waitFor(() => expect(missingPort.posted).toContainEqual({ kind: "missing" }));
+      expect(missingHeavy).not.toHaveBeenCalled();
+      missingPort.emitDisconnect();
+
+      const port = createFakeChromePort({
+        name: OCR_PORT,
+        sender: validSenderFor(OCR_PORT)
+      });
+      const onHeavy = vi.fn((kind: string) => lifetime.noteHeavyResourceLoaded(kind));
+      lifetime.trackPort(port, { lifecycle: "heavy-media", keepalive: true });
+      attachOcr(
+        resolveOffscreenPortContext(port),
+        runtime,
+        withActivity,
+        loadAsr,
+        {
+          onHeavyResourceLoaded: onHeavy,
+          loadModel: async () => ({
+            detector: new Uint8Array([1]),
+            recognizer: new Uint8Array([1]),
+            alphabet: ["", "a"]
+          })
+        }
+      );
+      port.emitMessage({
+        kind: "start",
+        urls: ["https://upos-01.bilivideo.com/a.mp4"],
+        duration: 10,
+        target: "detect"
+      });
+      await vi.waitFor(() => expect(onHeavy).toHaveBeenCalledWith("ocr"));
+      expect(onHeavy).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(port.posted).toContainEqual({ kind: "failed" }));
+      port.emitDisconnect();
+
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(closeSelf).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(closeSelf).toHaveBeenCalledTimes(1);
+      expect(closeSelf).toHaveBeenCalledWith({ reason: "asr-idle" });
+      lifetime.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("MOSS 实时端口在 ACK 后接管 start，断连关闭客户端且不泄漏异常", async () => {
     const { deps, spies } = makeDeps();
     spies.loadMossLiveClient.mockResolvedValue(FakeMossClientClass as never);
@@ -599,6 +795,12 @@ describe("离屏声明式端口描述符", () => {
     expect(offscreen).toContain("offscreenPorts.handleConnect(port)");
     expect(offscreen).not.toMatch(/port\.name\s*===\s*[A-Z_]+_PORT/);
     expect(offscreen).not.toContain("dispatchAsrTask");
+    expect(offscreen).toContain("onLocalResourceLoaded: () => lifetime.noteHeavyResourceLoaded(\"onnx\")");
+
+    const portDescriptors = readSource("../../apps/extension/src/entry/offscreen-ports.ts");
+    expect(portDescriptors).toContain(
+      "onHeavyResourceLoaded: (kind) => deps.lifetime.noteHeavyResourceLoaded(kind)"
+    );
 
     const generalSession = readSource("../../apps/extension/src/entry/offscreen-general-session.ts");
     expect(generalSession).not.toContain("port.sender");

@@ -201,6 +201,7 @@ describe("SenseVoice 离线引擎与可插拔注册表（asr/sensevoice-engine�
   it("空闲 3 分钟自动释放推理会话并保留 OPFS 文件，下次调用自动重新加载", async () => {
     vi.useFakeTimers();
     const activeTransitions: boolean[] = [];
+    const localLoaded: Array<[string, string]> = [];
     const fake = makeFakeOrt();
     const store = makeFakeStore(true);
     const runtimeManager = createOnnxRuntimeManager({
@@ -208,13 +209,15 @@ describe("SenseVoice 离线引擎与可插拔注册表（asr/sensevoice-engine�
       isCrossOriginIsolated: () => true,
       getHardwareConcurrency: () => 8,
       defaultIdleTimeoutMs: DEFAULT_ONNX_IDLE_TIMEOUT_MS,
-      onActiveSessionsChanged: (hasActive) => activeTransitions.push(hasActive)
+      onActiveSessionsChanged: (hasActive) => activeTransitions.push(hasActive),
+      onLocalResourceLoaded: (modelId, backend) => localLoaded.push([modelId, backend])
     });
     const engine = createSenseVoiceEngine({ store, runtimeManager });
 
     await engine.transcribeChunk(makePcm1s());
     expect(engine.getActiveBackend()).toBe("wasm");
     expect(activeTransitions).toEqual([true]);
+    expect(localLoaded).toEqual([[SENSEVOICE_SMALL_INT8_MODEL_ID, "wasm"]]);
 
     await vi.advanceTimersByTimeAsync(179_999);
     expect(engine.getActiveBackend()).toBe("wasm");
@@ -229,6 +232,10 @@ describe("SenseVoice 离线引擎与可插拔注册表（asr/sensevoice-engine�
     const second = await engine.transcribeChunk(makePcm1s());
     expect(second.backend).toBe("wasm");
     expect(fake.createdEps).toEqual(["wasm", "wasm"]);
+    expect(localLoaded).toEqual([
+      [SENSEVOICE_SMALL_INT8_MODEL_ID, "wasm"],
+      [SENSEVOICE_SMALL_INT8_MODEL_ID, "wasm"]
+    ]);
   });
 
   it("未下载模型时 selfTest 直接拒绝且不触发任何写入；已下载时跑 1 秒音频自检回显 WASM 线程数", async () => {

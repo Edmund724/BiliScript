@@ -97,7 +97,8 @@ describe("builtin-offline 归一化、10/15s 短分片串行切片与离屏生�
       ortLoader: async () => fakeOrt,
       isCrossOriginIsolated: () => false,
       defaultIdleTimeoutMs: DEFAULT_ONNX_IDLE_TIMEOUT_MS,
-      onActiveSessionsChanged: (active) => lifetime.setIdleHold(active)
+      onActiveSessionsChanged: (active) => lifetime.setIdleHold(active),
+      onLocalResourceLoaded: () => lifetime.noteHeavyResourceLoaded("onnx")
     });
 
     const port = { onDisconnect: { addListener: vi.fn(), removeListener: vi.fn() } };
@@ -106,7 +107,6 @@ describe("builtin-offline 归一化、10/15s 短分片串行切片与离屏生�
       modelId: "sensevoice-small-int8",
       modelSource: new Uint8Array([1])
     });
-    lifetime.noteHeavyResourceLoaded("onnx");
     lifetime.noteTaskTerminal(port);
 
     await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS + 10_000);

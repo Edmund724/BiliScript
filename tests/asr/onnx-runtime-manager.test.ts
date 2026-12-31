@@ -221,6 +221,50 @@ describe("离屏 ONNX 运行时与会话生命周期管理（asr/onnx-runtime-ma
     await expect(handle.run({ speech: tensor })).rejects.toThrow(/已释放/);
   });
 
+  it("本地 WASM 会话创建成功才触发 onLocalResourceLoaded，失败与缓存复用不重复触发", async () => {
+    const loaded: Array<[string, string]> = [];
+    const fake = createFakeOrt();
+    const manager = createOnnxRuntimeManager({
+      ortLoader: async () => fake.ort,
+      isCrossOriginIsolated: () => false,
+      onLocalResourceLoaded: (modelId, backend) => loaded.push([modelId, backend])
+    });
+
+    await manager.acquireSession({ modelId: "m1", modelSource: new Uint8Array([1]) });
+    await manager.acquireSession({ modelId: "m1", modelSource: new Uint8Array([1]) });
+    expect(loaded).toEqual([["m1", "wasm"]]);
+
+    const createFailLoaded = vi.fn();
+    const createFailed = createOnnxRuntimeManager({
+      ortLoader: async () => ({
+        env: { wasm: {} },
+        InferenceSession: {
+          create: vi.fn(async () => {
+            throw new Error("session create failed");
+          })
+        },
+        Tensor: class {} as unknown as OnnxRuntimeModuleLike["Tensor"]
+      }),
+      onLocalResourceLoaded: createFailLoaded
+    });
+    await expect(
+      createFailed.acquireSession({ modelId: "m2", modelSource: new Uint8Array([1]) })
+    ).rejects.toThrow("session create failed");
+    expect(createFailLoaded).not.toHaveBeenCalled();
+
+    const loaderFailLoaded = vi.fn();
+    const loaderFailed = createOnnxRuntimeManager({
+      ortLoader: async () => {
+        throw new Error("ort load failed");
+      },
+      onLocalResourceLoaded: loaderFailLoaded
+    });
+    await expect(
+      loaderFailed.acquireSession({ modelId: "m3", modelSource: new Uint8Array([1]) })
+    ).rejects.toThrow("ort load failed");
+    expect(loaderFailLoaded).not.toHaveBeenCalled();
+  });
+
   it("releaseAll 释放所有已缓存会话", async () => {
     const fake = createFakeOrt();
     const manager = createOnnxRuntimeManager({

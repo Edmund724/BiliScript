@@ -81,11 +81,17 @@ function previewFrame(frame: VideoFrame): string {
   return canvas.toDataURL("image/jpeg", 0.86);
 }
 
+export interface AttachOcrOptions {
+  readonly onHeavyResourceLoaded?: (kind: string) => void;
+  readonly loadModel?: typeof loadOcrModel;
+}
+
 export function attachOcr(
   input: OffscreenPortContextInput,
   runtime: OnnxRuntimeManager,
   withActivity: (run: () => Promise<void>) => Promise<void>,
-  loadAsr: () => Promise<OffscreenOfflineAsrRuntime>
+  loadAsr: () => Promise<OffscreenOfflineAsrRuntime>,
+  options: AttachOcrOptions = {}
 ) {
   const ctx = resolveOffscreenPortContext(input);
   const { port, signal } = ctx;
@@ -103,8 +109,9 @@ export function attachOcr(
       send(result);
       return;
     }
-    const model = await loadOcrModel();
+    const model = await (options.loadModel ?? loadOcrModel)();
     if (!model) return send({ kind: "missing" });
+    options.onHeavyResourceLoaded?.("ocr");
     const video = await openVideo(job, signal);
     try {
       let lastSecond = -1;
@@ -118,6 +125,9 @@ export function attachOcr(
           lastSecond = Math.floor(seconds);
           send({ kind: "progress", seconds, duration: video.duration });
         },
+        ...(options.onHeavyResourceLoaded
+          ? { onHeavyResourceLoaded: options.onHeavyResourceLoaded }
+          : {}),
         choose: async (from, to, times, emptySelection) => {
           if (!emptySelection) {
             images = [];

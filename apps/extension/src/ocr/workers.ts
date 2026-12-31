@@ -13,7 +13,12 @@ interface PendingFrame extends OcrFrame {
   timer: number;
 }
 
-export function createOcrWorkers(model: OcrModel, signal: AbortSignal, serial: FrameReader) {
+export function createOcrWorkers(
+  model: OcrModel,
+  signal: AbortSignal,
+  serial: FrameReader,
+  onWorkerCreated?: () => void
+) {
   const workers = new Set<Worker>();
   const pending = new Map<Worker, PendingFrame>();
   let wake: (() => void) | undefined;
@@ -47,6 +52,10 @@ export function createOcrWorkers(model: OcrModel, signal: AbortSignal, serial: F
       wake?.();
     };
     worker.postMessage(model);
+    try {
+      onWorkerCreated?.();
+    } catch {
+    }
   }
 
   signal.addEventListener("abort", dispose, { once: true });
