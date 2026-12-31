@@ -333,17 +333,19 @@ export function createCrossVideoToolRuntime(deps: CreateCrossVideoToolRuntimeDep
   };
 
   const readTranscriptRange: ReadTranscriptRangeFn = async (
-    range: ParsedTranscriptRangeArgs
+    range: ParsedTranscriptRangeArgs,
+    options
   ): Promise<ReadTranscriptRangeResult> => {
     const rawVideo = String(range.video ?? "").trim();
     if (!rawVideo || isSameAsCurrentVideo(rawVideo, currentHint)) {
-      return readTranscriptRangeFromBody(mainBody, range);
+      return readTranscriptRangeFromBody(mainBody, range, options);
     }
     const { record } = await fetcher.fetchVideoContext(rawVideo, {
       preferSubtitles: true,
       ...(deps.signal ? { signal: deps.signal } : {})
     });
     return readTranscriptRangeFromBody(record.subtitleItems, range, {
+      ...options,
       videoLabel: record.title || rawVideo
     });
   };

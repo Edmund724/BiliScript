@@ -20,6 +20,12 @@ import {
   type ToolLoopRequestProfile,
   type ToolStatusPayload
 } from "../../apps/extension/src/ai/tool-loop.js";
+import {
+  MAX_TRANSCRIPT_RANGES_PER_CALL,
+  parseTranscriptRangeRequest,
+  READ_TRANSCRIPT_RANGE_TOOL as CORE_READ_TRANSCRIPT_RANGE_TOOL,
+  TRANSCRIPT_RANGE_MAX_CHARS
+} from "@biliscript/core/ai/tool-loop";
 import type { ChatMessage } from "@biliscript/core/ai/types";
 import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
 import { isAbortedMarkerError } from "@biliscript/core/shared/error-helpers";
@@ -639,5 +645,186 @@ describe("当前视频区间逐字稿精读工具 read_transcript_range", () => 
     expect(firstReceipt?.content).toContain("公式推导第一步");
     const thirdReceipt = calls[3]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "tr_3");
     expect(thirdReceipt?.content).toContain("上限（2 次）");
+  });
+
+  it("ranges 批量校验拦截超限、空数组、非法项及与 from/to 混传", () => {
+    expect(MAX_TRANSCRIPT_RANGES_PER_CALL).toBe(4);
+    expect(CORE_READ_TRANSCRIPT_RANGE_TOOL.function.parameters).not.toHaveProperty("required");
+
+    expect(
+      parseTranscriptRangeRequest(
+        JSON.stringify({
+          ranges: [
+            { from: "00:00", to: "00:10" },
+            { from: 120, to: 145 }
+          ],
+          keyword: " 梯度  ETA ",
+          video: "BV1test"
+        })
+      )
+    ).toEqual({
+      ranges: [
+        { from: 0, to: 10 },
+        { from: 120, to: 145 }
+      ],
+      isBatch: true,
+      keyword: "梯度  ETA",
+      video: "BV1test"
+    });
+
+    expect(() => parseTranscriptRangeRequest(JSON.stringify({ ranges: [] }))).toThrow("不能为空");
+    expect(() =>
+      parseTranscriptRangeRequest(
+        JSON.stringify({
+          ranges: [
+            { from: 0, to: 10 },
+            { from: 10, to: 20 },
+            { from: 20, to: 30 },
+            { from: 30, to: 40 },
+            { from: 40, to: 50 }
+          ]
+        })
+      )
+    ).toThrow("最多支持 4 个区间");
+    expect(() => parseTranscriptRangeRequest(JSON.stringify({ ranges: "00:00-01:00" }))).toThrow("数组");
+    expect(() => parseTranscriptRangeRequest(JSON.stringify({ ranges: [null] }))).toThrow("ranges[0]");
+    expect(() => parseTranscriptRangeRequest(JSON.stringify({ ranges: [{ from: 50, to: 10 }] }))).toThrow("ranges[0]: to 不能小于 from");
+    expect(() => parseTranscriptRangeRequest(JSON.stringify({ ranges: [{ from: "bad", to: 10 }] }))).toThrow("ranges[0]: from");
+    expect(() => parseTranscriptRangeRequest(JSON.stringify({ from: 0, to: 10, ranges: [{ from: 0, to: 10 }] }))).toThrow("不要同时传入");
+    expect(() => parseTranscriptRangeRequest(JSON.stringify({ from: 0, to: 10, keyword: 123 }))).toThrow("keyword 必须是字符串");
+    expect(() => parseTranscriptRangeRequest(JSON.stringify({ from: 0, to: 10, keyword: "a".repeat(121) }))).toThrow("120");
+  });
+
+  it("keyword 本地过滤支持不区分大小写多词 OR、附带前后 1 行上下文、统计命中数并在截断提示中保留", () => {
+    const body = [
+      { from: 0, to: 10, content: "无关开场" },
+      { from: 10, to: 20, content: "损失函数定义" },
+      { from: 20, to: 30, content: "关键公式：Batch_Size 设为 64" },
+      { from: 30, to: 40, content: "紧随其后的补充说明" },
+      { from: 40, to: 50, content: "中间跳过段一" },
+      { from: 50, to: 60, content: "中间跳过段二" },
+      { from: 60, to: 70, content: "动量更新前一行" },
+      { from: 70, to: 80, content: "引入学习率 ETA 调节" },
+      { from: 80, to: 90, content: "结尾收束" }
+    ];
+
+    const hit = readTranscriptRangeFromBody(body, { from: 0, to: 90, keyword: "batch_size eta" });
+    expect(hit.keywordHitCount).toBe(2);
+    expect(hit.totalInRange).toBe(9);
+    expect(hit.totalMatched).toBe(6);
+    expect(hit.returnedCount).toBe(6);
+    expect(hit.truncated).toBe(false);
+    expect(hit.content).toContain("关键词「batch_size eta」命中 2/9 条");
+    expect(hit.content).toContain("[00:10] 损失函数定义");
+    expect(hit.content).toContain("[00:20] 关键公式：Batch_Size 设为 64");
+    expect(hit.content).toContain("[00:30] 紧随其后的补充说明");
+    expect(hit.content).toContain("\n...\n");
+    expect(hit.content).toContain("[01:00] 动量更新前一行");
+    expect(hit.content).toContain("[01:10] 引入学习率 ETA 调节");
+    expect(hit.content).toContain("[01:20] 结尾收束");
+    expect(hit.content).not.toContain("中间跳过段一");
+    expect(hit.content).not.toContain("无关开场");
+
+    const miss = readTranscriptRangeFromBody(body, { from: 0, to: 90, keyword: "不存在词" });
+    expect(miss.keywordHitCount).toBe(0);
+    expect(miss.totalInRange).toBe(9);
+    expect(miss.returnedCount).toBe(0);
+    expect(miss.content).toContain("命中 0/9 条字幕");
+
+    const dense = Array.from({ length: 12 }, (_, idx) => ({
+      from: 60 + idx * 10,
+      to: 70 + idx * 10,
+      content: `命中词ALPHA 第${idx + 1}条 ${"X".repeat(36)}`
+    }));
+    const truncated = readTranscriptRangeFromBody(dense, { from: 60, to: 180, keyword: "alpha" }, { maxChars: 380 });
+    expect(truncated.truncated).toBe(true);
+    expect(truncated.content.length).toBeLessThanOrEqual(380);
+    expect(truncated.content).toContain('keyword="alpha"');
+  });
+
+  it("runToolLoop 批量读取 4 个区间仅消耗 1 次调用配额，均分预算且总长严格不超过 6000 字符", async () => {
+    const longBody = Array.from({ length: 160 }, (_, idx) => ({
+      from: idx * 5,
+      to: idx * 5 + 5,
+      content: `第${idx + 1}条长逐字稿推导记录_${"B".repeat(55)}`
+    }));
+    const statuses: ToolStatusPayload[] = [];
+    const { calls, fetchImpl } = createScriptedFetch([
+      makeToolCallRound("batch_1", "read_transcript_range", {
+        ranges: [
+          { from: 0, to: 200 },
+          { from: 200, to: 400 },
+          { from: 400, to: 600 },
+          { from: 600, to: 615 }
+        ]
+      }),
+      makeToolCallRound("batch_invalid", "read_transcript_range", {
+        ranges: [
+          { from: 0, to: 10 },
+          { from: 10, to: 20 },
+          { from: 20, to: 30 },
+          { from: 30, to: 40 },
+          { from: 40, to: 50 }
+        ]
+      }),
+      makeToolCallRound("single_after", "read_transcript_range", { from: 600, to: 610 }),
+      FINAL_ROUND
+    ]);
+
+    await runToolLoop(
+      makeBaseInput(fetchImpl, {
+        readTranscriptRange: createTranscriptRangeReader(longBody),
+        onToolStatus: (payload) => statuses.push(payload)
+      })
+    );
+
+    const batchReceipt = String(calls[1]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "batch_1")?.content ?? "");
+    expect(batchReceipt.length).toBeLessThanOrEqual(TRANSCRIPT_RANGE_MAX_CHARS);
+    expect(batchReceipt).toContain("区间 00:00–03:20");
+    expect(batchReceipt).toContain("区间 03:20–06:40");
+    expect(batchReceipt).toContain("区间 06:40–10:00");
+    expect(batchReceipt).toContain("区间 10:00–10:15");
+    expect(batchReceipt).toContain("已按字幕行边界截断");
+    expect(batchReceipt).toContain("[本段未截断]");
+
+    const invalidReceipt = String(calls[2]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "batch_invalid")?.content ?? "");
+    expect(invalidReceipt).toContain("最多支持 4 个区间");
+
+    const singleAfterReceipt = String(calls[3]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "single_after")?.content ?? "");
+    expect(singleAfterReceipt).toContain("区间 10:00–10:10");
+    expect(statuses.some((s) => s.tool === "read_transcript_range" && s.callId === "batch_1" && s.status === "done" && s.truncated === true)).toBe(true);
+  });
+
+  it("自定义 readTranscriptRange 忽略 options.maxChars 时批量输出仍严格截断在 6000 字符内", async () => {
+    const oversizedText = Array.from({ length: 80 }, (_, idx) => `[00:${String(idx % 60).padStart(2, "0")}] 超长内容_${"Z".repeat(45)}`).join("\n");
+    const { calls, fetchImpl } = createScriptedFetch([
+      makeToolCallRound("custom_batch", "read_transcript_range", {
+        ranges: [
+          { from: 0, to: 100 },
+          { from: 100, to: 200 },
+          { from: 200, to: 300 },
+          { from: 300, to: 400 }
+        ]
+      }),
+      FINAL_ROUND
+    ]);
+
+    await runToolLoop(
+      makeBaseInput(fetchImpl, {
+        readTranscriptRange: async (range) => ({
+          from: range.from,
+          to: range.to,
+          rangeLabel: formatTranscriptRangeLabel(range.from, range.to),
+          totalMatched: 80,
+          returnedCount: 80,
+          truncated: false,
+          content: `头部\n${oversizedText}`
+        })
+      })
+    );
+
+    const receipt = String(calls[1]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "custom_batch")?.content ?? "");
+    expect(receipt.length).toBeLessThanOrEqual(TRANSCRIPT_RANGE_MAX_CHARS);
+    expect(receipt).toContain("超出批量预算上限");
   });
 });

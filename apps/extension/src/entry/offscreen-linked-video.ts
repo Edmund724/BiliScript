@@ -198,11 +198,11 @@ export async function prepareLinkedBiliVideos(args: {
       sections.push(input + "：" + failure);
     }
   }
-  const readTranscriptRange: ReadTranscriptRangeFn = range => {
+  const readTranscriptRange: ReadTranscriptRangeFn = (range, options) => {
     const video = range.video ? videos.get(range.video.trim()) : !fallback && seen.size === 1 ? videos.values().next().value : undefined;
-    if (video) return readTranscriptRangeFromBody(video.items, range, { videoLabel: video.title });
-    if (fallback) return fallback(range);
-    return readTranscriptRangeFromBody([], range, { videoLabel: range.video ?? "本轮链接" });
+    if (video) return readTranscriptRangeFromBody(video.items, range, { ...options, videoLabel: video.title });
+    if (fallback) return fallback(range, options);
+    return readTranscriptRangeFromBody([], range, { ...options, videoLabel: range.video ?? "本轮链接" });
   };
   return {
     linkedVideoSections: sections,
