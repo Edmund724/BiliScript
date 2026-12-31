@@ -188,7 +188,7 @@ internal class ConversationHistory(private val store: MobileStorage) {
             val task = store.activeChatTask(clip)?.let { Json.parseToJsonElement(it).jsonObject }
             val inflight = task?.get("conversation") as? JsonObject
             if (inflight != null && inflight.text("id") == id) {
-                if (task != null && clip == "general" && id == GENERAL_MAIN_STREAM_ID &&
+                if (clip == "general" && id == GENERAL_MAIN_STREAM_ID &&
                     task["incremental"]?.jsonPrimitive?.booleanOrNull == true) {
                     val saved = record(GENERAL_MAIN_KEY)?.get("messages") as? JsonArray
                     val replaced = task.stringOrNull("replaceFromId")
