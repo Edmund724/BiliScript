@@ -343,7 +343,7 @@ describe("双语开：两列 + 页脚开关 + 徽标", () => {
     expect(colTexts("sub").some((text) => text.includes("转写"))).toBe(false);
     expect(switchButton().getAttribute("aria-checked")).toBe("true");
     expect(switchButton().dataset.on).toBe("true");
-    expect(badge()?.textContent).toBe("双语");
+    expect(badge()?.textContent).toBe("+ 英文");
     expect(triggerValueText()).toBe("中文");
     expect(colTexts("main")).toContain("中文（B 站 AI）");
   });
@@ -528,6 +528,7 @@ describe("副列的三套空态 + 单轨禁用", () => {
 
     expect(footerNoteText()).toBe("主副字幕相同");
     expect(footer().textContent?.trim()).toBe("双语字幕主副字幕相同");
+    expect(badge()?.textContent).toBe("+ 待选");
     expect(placeholder()).toBeNull();
     expect(lazy.secondaryCalls).toHaveLength(0);
     expect(colTexts("sub")).toEqual(["中文", "English", "日本語", "Español", "Bahasa Indonesia"]);
@@ -548,6 +549,7 @@ describe("副列的三套空态 + 单轨禁用", () => {
     expect(col("sub")).not.toBeNull();
     expect(colTexts("sub")).not.toContain("中文");
     expect(secondarySelect().value).toBe("en");
+    expect(badge()?.textContent).toBe("+ 英文");
     expect(lazy.secondaryCalls).toHaveLength(0);
   });
 
@@ -595,19 +597,21 @@ describe("偏好落盘与跨上下文收敛", () => {
     expect(lazy.secondaryCalls[0]).toEqual([EN_URL, "English", state.clip.fetchRunId, EN_ID, false]);
   });
 
-  it("别的设备换了副轨语言：本页副列选中行跟着换", async () => {
+  it("同步副轨语言时更新已加载的副轨、选中行和工具栏语言", async () => {
     loadTracks(SAMPLE_TRACKS, "ai-zh");
     setBilingual(true, "en-US");
+    state.clip.applySecondarySubtitle({ id: EN_ID, url: EN_URL, body: EN_BODY as never });
     shell.renderReadingView();
     expect(colRows("sub").find((row) => row.dataset.selected === "true")?.textContent).toBe("English");
 
     fireStorageChange({ secondarySubtitleLang: { oldValue: "en-US", newValue: "ja-JP" } });
 
     expect(state.settings.secondarySubtitleLang).toBe("ja-JP");
+    await vi.waitFor(() => expect(state.clip.secondarySubtitle.id).toBe(JA_ID));
     await vi.waitFor(() =>
       expect(colRows("sub").find((row) => row.dataset.selected === "true")?.textContent).toBe("日本語")
     );
-    expect(lazy.secondaryCalls.at(-1)).toEqual([JA_URL, "日本語", state.clip.fetchRunId, JA_ID, false]);
+    expect(badge()?.textContent).toBe("+ 日语");
   });
 });
 
@@ -747,7 +751,7 @@ describe("YouTube 单语 tlang 自动翻译选择", () => {
     expect(colTexts("main")).toEqual(["英语"]);
     expect(col("main")?.querySelector(".custom-select-group-label")).toBeNull();
     expect(triggerValueText()).toBe("英语");
-    expect(badge()?.textContent).toBe("双语");
+    expect(badge()?.textContent).toBe("+ 中文");
     expect(lazy.secondaryCalls.at(-1)).toEqual([
       "https://www.youtube.com/api/timedtext?v=ytSingle001&lang=en&tlang=zh-Hans",
       "zh",

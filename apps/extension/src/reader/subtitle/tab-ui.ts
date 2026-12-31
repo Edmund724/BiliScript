@@ -27,6 +27,8 @@ import { isYoutubeShortsPage } from "../../youtube/broadcast-phase.js";
 import { watchStorageKeys } from "../../shared/watch-storage-keys.js";
 import { ensureBilingualSubtitleStyles } from "../../shared/style-injector.js";
 import { ensureSummarizeChain } from "../../subtitle/lazy.js";
+import { LIVE_INTERPRET_TARGET_LANG_OPTIONS } from "@biliscript/core/settings/interpret-subtitle-preferences";
+import { getLangFamily } from "@biliscript/core/subtitle/lang-family";
 import {
   ASR_SUBTITLE_TRIGGER_LABEL,
   formatSubtitleTrackOptionLabel,
@@ -521,7 +523,6 @@ export function createSubtitleToolbar(deps: SubtitleToolbarDeps = {}): SubtitleT
 }
 
 const SUBTITLE_BILINGUAL_SWITCH_LABEL = "双语字幕";
-const SUBTITLE_BILINGUAL_BADGE_TEXT = "双语";
 const SUBTITLE_BILINGUAL_BADGE_ID = "biliscript-reading-bilingual-badge";
 const SECONDARY_SUBTITLE_FIELD_LABEL = "副字幕轨";
 const SINGLE_TRACK_HINT_TEXT = "本视频只有一条字幕轨";
@@ -791,7 +792,6 @@ function buildBilingualCard(mainSelect: HTMLSelectElement, pickerWrapper: HTMLEl
   const badge = doc.createElement("span");
   badge.className = "biliscript-bilingual-badge";
   badge.id = SUBTITLE_BILINGUAL_BADGE_ID;
-  badge.textContent = SUBTITLE_BILINGUAL_BADGE_TEXT;
 
   const ocrMenu = doc.createElement("div");
   ocrMenu.id = "biliscript-reading-ocr-menu";
@@ -898,6 +898,9 @@ function projectBilingualPicker(facts: SubtitleToolbarFacts, context?: SubtitleT
       : buildSecondaryOptions(tracks);
     writeTrackOptions(nodes.secondarySelect, options.join(""));
     setCustomSelectValue(nodes.secondarySelect, picker.selectedValue);
+    const language = secondaryLanguageLabel(nodes.secondarySelect);
+    nodes.badge.textContent = `+ ${language}`;
+    nodes.badge.title = language;
     setCustomSelectState(nodes.secondarySelect, {
       disabled: picker.busy ? false : picker.selectDisabled,
       busy: picker.busy
@@ -926,6 +929,15 @@ function projectBilingualPicker(facts: SubtitleToolbarFacts, context?: SubtitleT
   if (isToggle && isOpen && dropdown && beforeRect && beforeRect.width > 0) {
     animateBilingualDropdownResize(dropdown, nodes.subCol, beforeRect, dual);
   }
+}
+
+function secondaryLanguageLabel(select: HTMLSelectElement): string {
+  const option = select.selectedOptions[0];
+  if (!option) return "待选";
+  const lang = getLangFamily(option.dataset.lang);
+  if (lang === "en") return "英文";
+  const name = LIVE_INTERPRET_TARGET_LANG_OPTIONS.find(({ value }) => value === lang)?.label;
+  return name || option.dataset.label || option.text;
 }
 
 function buildSecondaryOptions(tracks: SubtitleTrack[]): string[] {

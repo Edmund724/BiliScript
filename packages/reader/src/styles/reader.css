@@ -927,7 +927,7 @@
   }
 
   .biliscript-reading-sub-actions .biliscript-reading-track-picker[data-bilingual="true"] {
-    width: 116px;
+    width: max-content;
   }
 
   .biliscript-reading-sub-actions .custom-select-trigger {
@@ -938,7 +938,8 @@
     margin-inline: auto;
   }
 
-  .biliscript-reading-track-picker[data-bilingual="true"] > .custom-select-trigger > .custom-select-value {
+  :scope#biliscript-reading-view .biliscript-reading-track-picker[data-bilingual="true"] > .custom-select-trigger > .custom-select-value {
+    min-width: min(2em, 40%);
     margin-inline-end: 0;
   }
 

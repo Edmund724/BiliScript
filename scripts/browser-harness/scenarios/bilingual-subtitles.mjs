@@ -1084,7 +1084,7 @@ async function main() {
       await waitSubtextState("ready", 30000, META.zhSegments);
       s2.pickerBilingualOn = await pageCdp.evaluate(JS.picker);
       checkEquals("S2.switch-on", s2.pickerBilingualOn.switch?.ariaChecked, "true");
-      check("S2.badge-present", s2.pickerBilingualOn.badge?.text === "双语", { badge: s2.pickerBilingualOn.badge });
+      checkEquals("S2.secondary-language", s2.pickerBilingualOn.badge?.text, "+ 英文");
       check("S2.sub-options-8", s2.pickerBilingualOn.subOptions?.length === 8, { subOptions: s2.pickerBilingualOn.subOptions?.length });
       checkSubColumnHittable("S2", s2.pickerBilingualOn);
       try {

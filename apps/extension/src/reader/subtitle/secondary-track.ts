@@ -899,6 +899,13 @@ export function syncBilingualSettingsFromStorage(
     youtubeOfficialFallbackKeys.clear();
   }
   state.setSettings({ ...state.settings, ...updates });
+  const slot = state.clip.secondarySubtitle;
+  if (updates.secondarySubtitleLang !== undefined && slot.url && !isSecondarySubtitleLoadInFlight()) {
+    const plan = resolveCurrentBilingualPlan();
+    if (plan.kind === "native-pair" && (plan.partner.kind === "none" || plan.partner.target.url !== slot.url)) {
+      clearSecondary();
+    }
+  }
   const loadOutcome: SecondaryEnsureOutcome =
     state.settings.bilingualSubtitles === true
       ? (ensureYoutubeOfficialSecondary() ?? activatePreferredNativeSecondary())

@@ -323,13 +323,13 @@ html[data-biliscript-panel-resizing="1"] #biliscript-reading-view .biliscript-bi
 }
 
 #biliscript-reading-view .biliscript-reading-track-picker .biliscript-bilingual-badge {
-  flex: 0 0 auto;
+  min-width: 0;
   margin-right: auto;
-  padding: 0 var(--biliscript-space-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: transparent;
   color: var(--biliscript-reader-muted);
-  font-size: var(--biliscript-font-size-sm);
-  line-height: 16px;
 }
 
 #biliscript-reading-view .biliscript-reading-text .biliscript-reading-subtext {
