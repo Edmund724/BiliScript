@@ -392,6 +392,7 @@ const offscreenPorts = createOffscreenPortRegistry({
 });
 
 chrome.runtime.onConnect.addListener((port) => {
+  if (!offscreenPorts.hasPort(port.name)) return;
   offscreenPorts.handleConnect(port);
 });
 
