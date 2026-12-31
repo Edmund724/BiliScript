@@ -161,6 +161,24 @@ describe("通用主流召回", () => {
     expect(repaired.candidates.map(row => row.seq)).toEqual([2]);
   });
 
+  it("空词频块和位置块按损坏处理，增量写入时恢复未编辑消息", async () => {
+    const store = storage();
+    await applyGeneralIndexChanges(store, [change(1, "rust"), change(2, "rust")]);
+    const key = [...store.values.keys()].find(key => key.startsWith("p:"));
+    store.values.set(key ?? "", "[]");
+    store.values.set("b:0", "[]");
+    expect((await queryGeneralIndex(store, {}, "rust")).repair).toContain(2);
+    await applyGeneralIndexChanges(store, [change(1, "sqlite")]);
+    expect((await queryGeneralIndex(store, {}, "rust")).candidates.map(row => row.seq)).toEqual([2]);
+  });
+
+  it("丢失反向记录时重写同一条消息请求重建，避免重复计数", async () => {
+    const store = storage();
+    await applyGeneralIndexChanges(store, [change(1, "rust")]);
+    store.values.delete("d:m1");
+    await expect(applyGeneralIndexChanges(store, [change(1, "sqlite")])).rejects.toThrow(DamagedIndex);
+  });
+
   it("区分未补建、版本过期、词项目录缺失和临时读写错误", async () => {
     const store = storage();
     const fail = async () => { throw new Error("unavailable"); };

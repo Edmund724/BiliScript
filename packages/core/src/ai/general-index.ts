@@ -170,8 +170,9 @@ function parse(raw: string | undefined): unknown {
 function header(raw: string): Header {
   const value = parse(raw);
   if (!isRecord(value) || value.version !== GENERAL_INDEX_VERSION || typeof value.count !== "number" ||
-      !Number.isSafeInteger(value.count) || value.count < 0 || typeof value.length !== "number" ||
-      !Number.isFinite(value.length) || !Array.isArray(value.shards) || !value.shards.every(Number.isInteger)) {
+      !Number.isSafeInteger(value.count) || value.count <= 0 || typeof value.length !== "number" ||
+      !Number.isFinite(value.length) || value.length <= 0 || !Array.isArray(value.shards) ||
+      !value.shards.every(shard => Number.isInteger(shard) && shard >= 0 && shard < SHARDS)) {
     throw new DamagedIndex("历史索引版本或统计信息无效。");
   }
   return { version: GENERAL_INDEX_VERSION, count: value.count, length: value.length, shards: value.shards };
@@ -195,8 +196,9 @@ function loadReverse(raw: string | undefined): Reverse {
 
 function directory(raw: string | undefined): Directory {
   const rows = parse(raw);
-  if (!Array.isArray(rows) || !rows.every(pair => Array.isArray(pair) && typeof pair[0] === "string" &&
-      Number.isSafeInteger(pair[1]?.df) && Array.isArray(pair[1]?.ranges) && pair[1].ranges.length % 2 === 0 &&
+  if (!Array.isArray(rows) || !rows.length || !rows.every(pair => Array.isArray(pair) && typeof pair[0] === "string" &&
+      Number.isSafeInteger(pair[1]?.df) && pair[1].df > 0 && Array.isArray(pair[1]?.ranges) &&
+      pair[1].ranges.length > 0 && pair[1].ranges.length % 2 === 0 &&
       pair[1].ranges.every((n: unknown, i: number, list: number[]) => typeof n === "number" && Number.isSafeInteger(n) &&
         n >= 0 && n >= (list[i - 1] ?? -1)))) throw new DamagedIndex("历史索引词项目录无效。");
   return new Map(rows);
@@ -204,13 +206,13 @@ function directory(raw: string | undefined): Directory {
 
 function locations(raw: string | undefined): Location[] {
   const rows = parse(raw);
-  if (!Array.isArray(rows) || !rows.every(isLocation)) throw new DamagedIndex();
+  if (!Array.isArray(rows) || !rows.length || !rows.every(isLocation)) throw new DamagedIndex();
   return rows;
 }
 
 function postings(raw: string | undefined): Posting[] {
   const rows = parse(raw);
-  if (!Array.isArray(rows) || !rows.every(row => Array.isArray(row) && typeof row[0] === "string" &&
+  if (!Array.isArray(rows) || !rows.length || !rows.every(row => Array.isArray(row) && typeof row[0] === "string" &&
       Number.isSafeInteger(row[1]) && Number.isFinite(row[2]))) throw new DamagedIndex();
   return rows;
 }
@@ -323,7 +325,7 @@ async function retainedLocations(
   } catch (error) {
     if (!(error instanceof DamagedIndex)) throw error;
     const saved = parse(ids);
-    if (!Array.isArray(saved) || !saved.every(id => typeof id === "string")) throw new DamagedIndex();
+    if (!Array.isArray(saved) || !saved.length || !saved.every(id => typeof id === "string")) throw new DamagedIndex();
     const docs = await store.read(saved.map(id => "d:" + id));
     const retained: Location[] = [];
     for (const id of saved) {
@@ -381,6 +383,7 @@ export async function applyGeneralIndexChanges(
     if (raw === undefined) continue;
     if (!initial.meta) throw new DamagedIndex("缺少历史索引统计信息。");
     const old = loadReverse(raw);
+    if (old.msgId !== id) throw new DamagedIndex("历史索引消息标识不一致。");
     stage(blocks, old);
     meta.count--;
     meta.length -= old.docLen;
@@ -418,6 +421,9 @@ export async function applyGeneralIndexChanges(
   for (const [block, delta] of blocks) {
     const key = "b:" + block;
     const retained = await retainedLocations(store, raw, block, delta.removed);
+    if (retained.some(row => unique.has(row.msgId)) || (retained.length && !initial.meta)) {
+      throw new DamagedIndex("历史索引缺少消息词频或统计信息。");
+    }
     await retainedPages(store, raw, directories, block, delta, retained);
     const next = retained.concat(delta.additions);
     writes["i:" + block] = next.length ? JSON.stringify(next.map(row => row.msgId)) : null;
