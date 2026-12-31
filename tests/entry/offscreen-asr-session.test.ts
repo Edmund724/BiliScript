@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { bridgeAsrConfigHash } from "../../apps/extension/src/agent-bridge/asr-config.js";
+import { bridgeAsrConfigHash, bridgeAsrConfigKey } from "../../apps/extension/src/agent-bridge/asr-config.js";
 import {
   createAsrDecodeSession,
   createAsrProbeSession,
@@ -627,7 +627,7 @@ describe("createAsrDecodeSession：前置校验、权限预检、配置跳过与
     const fixture = createDecodeFixture();
     const { port, posted } = createMemoryPort();
     const original = { ...resolveAsrProvider(RUNTIME_CONFIG_BASE), baseUrl: "https://other.example.org" };
-    const expected = bridgeAsrConfigHash(original, original.language);
+    const expected = await bridgeAsrConfigHash(bridgeAsrConfigKey(original, original.language));
     await fixture.handler({ audioUrl: "https://cdn.example/a.m4s", trigger: "manual" }, port, expected);
     expect(fixture.openAudioSource).not.toHaveBeenCalled();
     expect(fixture.defaultAdapter).not.toHaveBeenCalled();
@@ -638,7 +638,7 @@ describe("createAsrDecodeSession：前置校验、权限预检、配置跳过与
     const fixture = createDecodeFixture();
     const { port, posted } = createMemoryPort();
     const original = { ...resolveAsrProvider(RUNTIME_CONFIG_BASE), apiKey: "" };
-    const expected = bridgeAsrConfigHash(original, original.language);
+    const expected = await bridgeAsrConfigHash(bridgeAsrConfigKey(original, original.language));
     await fixture.handler({ audioUrl: "https://cdn.example/a.m4s", trigger: "manual" }, port, expected);
     expect(fixture.defaultAdapter).toHaveBeenCalled();
     expect(posted.at(-1)).toMatchObject({ type: "done" });

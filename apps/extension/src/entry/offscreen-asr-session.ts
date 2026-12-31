@@ -1,4 +1,4 @@
-import { bridgeAsrConfigHash } from "../agent-bridge/asr-config.js";
+import { bridgeAsrConfigHash, bridgeAsrConfigKey } from "../agent-bridge/asr-config.js";
 import {
   ASR_MSG_PROGRESS,
   ASR_MSG_CHUNK_PLAN,
@@ -497,7 +497,8 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       try {
         runtimeConfig = await ports.loadRuntimeConfig();
         provider = resolveAsrProvider(runtimeConfig, { trigger });
-        if (expectedConfigHash !== undefined && bridgeAsrConfigHash(provider, provider.language) !== expectedConfigHash) {
+        if (expectedConfigHash !== undefined &&
+            await bridgeAsrConfigHash(bridgeAsrConfigKey(provider, provider.language)) !== expectedConfigHash) {
           throw makeAsrSkipError("语音转写配置已变化，已停止本次转写，请确认配置后再试。", "asr-config-changed");
         }
         providerRef = provider;

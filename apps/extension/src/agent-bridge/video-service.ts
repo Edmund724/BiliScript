@@ -27,7 +27,7 @@ import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
 import { normalizeAsrVideoMetadata } from "../asr/protocol.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
-import { bridgeAsrConfigHash } from "./asr-config.js";
+import { bridgeAsrConfigHash, bridgeAsrConfigKey } from "./asr-config.js";
 import { isKeylessAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import { shouldBlockSiliconFlowAutoFallback } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
@@ -554,8 +554,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     }
     if (cacheOnly) throw remoteTranscribeDisabledError();
 
-    const asrConfigHash = bridgeAsrConfigHash(provider, runtime.language);
-    const taskKey = JSON.stringify([site, bvid, cid, resolved.contentKind, resolved.epId, resolved.isPreview, asrConfigHash]);
+    const configKey = bridgeAsrConfigKey(provider, runtime.language);
+    const taskKey = JSON.stringify([site, bvid, cid, resolved.contentKind, resolved.epId, resolved.isPreview, configKey]);
     let task = activeAsr.get(taskKey);
     if (!task) {
       const videoMeta = normalizeAsrVideoMetadata({
@@ -565,7 +565,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       task = (async () => {
         const raw = normalizeItems(
           await transcribe(bvid, cid, {
-            asrConfigHash,
+            asrConfigHash: await bridgeAsrConfigHash(configKey),
             trigger,
             ...(resolved.realBvid ? { realBvid: resolved.realBvid } : {}),
             contentKind: resolved.contentKind,
