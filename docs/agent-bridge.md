@@ -76,7 +76,7 @@
 
 - **CLI 模式**：`npx -y biliscript <cmd>`（如 `status`、`doctor`、`fetch --video <BV>`、`subtitles --video <BV> --index`、`setup`）
 - **MCP Server 模式**：`npx -y biliscript mcp`
-- **一键诊断**：`npx -y biliscript doctor`（支持 `--json` 与 `--port <n>`）
+- **一键诊断**：`npx -y biliscript doctor`（支持 `--json` 与 `--port <n>`）。已启动远程 MCP 的用户可加 `--mcp-http` 做[远程接入体检](#远程接入体检)。
 - **生成工具接入配置**：`npx -y biliscript setup [--tool <id>] [--port <n>] [--json]`
 
 自定义端口时传入 `--port <n>` 或设置环境变量 `BILISCRIPT_BRIDGE_PORT=<n>`。扩展离线时，公开 B 站 / YouTube 视频元信息与公开字幕以及公开网页正文抓取自动降级由本机 Bridge 直出；涉及登录态、当前播放页、截帧或扩展 ASR 转写的请求继续要求扩展在线。新版 CLI / `npx` 连上旧版 Daemon 时会自动发起平滑替换。
@@ -248,6 +248,26 @@ pnpm dlx skills add Edmund724/BiliScript --skill biliscript -g -y
 
 5. 浏览器访问 `https://<your-host>.ts.net/.well-known/oauth-protected-resource`，确认 `resource` 为 `https://<your-host>.ts.net/mcp`。直接打开 `/mcp` 返回 405 属于正常行为。服务只接受带 Bearer 凭据的 JSON POST，不保持 SSE 连接。
 
+### 远程接入体检
+
+保持 HTTP 服务运行，另开终端执行以下命令。第二条同时演示自定义端口和结构化报告。
+
+```sh
+biliscript doctor --mcp-http
+biliscript doctor --mcp-http --port 18492 --mcp-http-port 18493 --json
+```
+
+`--port` 指向本机 Daemon。`--mcp-http-port` 优先于 `BILISCRIPT_MCP_HTTP_PORT`，默认检查 `18493`。两个服务必须使用独立端口。普通 `doctor` 保留原有六项检查。加上 `--mcp-http` 后，报告增加「远程 MCP HTTP」分组。
+
+| 检查 | 如何解读 |
+|---|---|
+| 本机凭据 | 只读检查 `mcp-http.json`，缺失时先启动服务。POSIX 检查属主和权限，Windows 需自行确认目录访问权限。 |
+| OAuth 发现与访问控制 | 核对资源地址、授权端点及 PKCE S256。验证 GET 返回 405，匿名 POST 返回 401 并指向正确的发现地址。 |
+| 握手与权限 | 在回环端口用 15 秒有效的诊断凭据执行 `initialize` 和 `tools/list`。默认列出 6 个工具。报告提示个人数据、转写、静态凭据开关和额外回调数量。诊断凭据不能调用工具。 |
+| 公网 HTTPS | 配置 `--public-url` 后，从本机向该地址匿名请求公开资源元数据。不携带凭据，不跟随跳转。未配置则跳过。私网解析或网络不可达会给出警告，需从外网复核。 |
+
+发现错误时退出码为 1。仅有警告或跳过时退出码为 0。若前置检查失败，先按报告修复再运行。体检不会创建或轮换 HTTP 凭据，也不会代替网页端完成 OAuth 授权。公网元数据可达后，仍需在目标平台验证回调和实际调用。
+
 ### 在网页端连接
 
 - [Gemini 网页端](https://support.google.com/gemini/answer/17209137?hl=en) 打开 Settings → Connected Apps → Custom apps，填入上述以 `/mcp` 结尾的 HTTPS 地址。展开 Advanced features，填入 Client ID 和 Client Secret。
@@ -329,6 +349,14 @@ biliscript mcp-http --public-url https://<your-host>.ts.net --allow-redirect-uri
 3. **检查代理与站点前提**：
    - 若本机开启了代理软件且报错提示音轨下载/解码失败，按 [配置与排障指南](guide.md#开启代理软件时语音转写提示音轨下载或解码失败怎么办) 为直连流媒体放行系统 DNS；
    - YouTube 视频转写需保持目标视频在浏览器标签页中处于打开状态。
+
+### 转写中断后能否重试？
+
+收到 `EXECUTION_UNKNOWN`、`retryable: false` 表示请求已发出，但未收到确定结果。**不要自动重试或立即加 `--force`**。先在扩展中核对已有字幕、转写进度和服务商用量。确认原任务未执行或确实需要重新转写后，再手动发起。取消等待或客户端超时也可能留下正在执行的任务。
+
+保护覆盖显式 `transcribe` 和可能按扩展设置自动转写的 `fetch`、`subtitles`。发送后失联时，桥接不会将这类请求重新派发给另一个扩展实例。未获转写权限的远程只读请求仍可切换实例。
+
+同一 Daemon 客户端连接会忽略尚未完成的重复请求 ID。同一扩展后台内，B 站视频、分 P、预览状态和转写配置匹配的并发请求共享正在执行的转写，各自按请求时间范围返回字幕。连接重建后仍可复用。YouTube 在同一视频页内复用任务。任务结束后释放记录，此时 `force=true` 会重新转写。不同浏览器、不同页面与后台之间、扩展进程重启后没有跨进程去重保证。
 
 ### MCP 调用截帧或无字幕视频时客户端报超时（Timeout）
 

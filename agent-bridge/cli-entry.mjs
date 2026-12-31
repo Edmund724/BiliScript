@@ -20,6 +20,7 @@ import {
   normalizePairingCode
 } from "./auth.mjs";
 import {
+  canRetryDaemonConnection,
   checkDaemonVersionCompatibility,
   compareBridgeVersions,
   createPortConflictError,
@@ -33,6 +34,7 @@ import {
 import {
   BRIDGE_PROTOCOL_VERSION,
   BRIDGE_VERSION,
+  DEFAULT_MCP_HTTP_PORT,
   DEFAULT_PORT,
   DEFAULT_FRAME_TIMEOUT_MS,
   FRAME_DEDUPE_TOLERANCE_SECONDS,
@@ -226,7 +228,7 @@ async function waitForDaemon(command, port, options) {
     try {
       return await requestDaemon(command, { port, options, timeoutMs: commandTimeout(command, options) });
     } catch (error) {
-      if (error.remote || error.portConflict || error.versionMismatch) throw error;
+      if (!canRetryDaemonConnection(error)) throw error;
       if (isPortConflictError(error)) throw createPortConflictError(port, error.message);
       lastError = error;
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -262,7 +264,7 @@ async function runCommand(command, options, { port = configuredPort() } = {}) {
         timeoutMs: commandTimeout(command, options)
       });
     } catch (error) {
-      if (error.remote || error.portConflict || error.versionMismatch) throw error;
+      if (!canRetryDaemonConnection(error)) throw error;
       if (isPortConflictError(error)) throw createPortConflictError(port, error.message);
     }
   }
@@ -298,7 +300,8 @@ export async function startMcpServer({
   await Promise.all(inFlight);
 }
 
-const CLI_USAGE = "用法：node biliscript.mjs <version|--version|setup [--tool <id>] [--port <n>] [--json]|doctor [--json] [--port <n>]|pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]|mcp-http [--port <n>] [--public-url <https://host>]>；parts | search-parts --keyword <text> [--title-keyword <text>] [--video <BV/URL>|--mid <uid> --list-id <id>] [--scope <video|season|series>] [--page <n>] [--port <n>]；collections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
+const DOCTOR_USAGE = "用法：node biliscript.mjs doctor [--json] [--port <n>] [--mcp-http [--mcp-http-port <n>]]";
+const CLI_USAGE = "用法：node biliscript.mjs <version|--version|setup [--tool <id>] [--port <n>] [--json]|doctor [--json] [--port <n>] [--mcp-http [--mcp-http-port <n>]]|pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]|mcp-http [--port <n>] [--public-url <https://host>]>；parts | search-parts --keyword <text> [--title-keyword <text>] [--video <BV/URL>|--mid <uid> --list-id <id>] [--scope <video|season|series>] [--page <n>] [--port <n>]；collections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
 
 const CLI_PARAM_FLAG_LABELS = {
   video: "--video/--bvid",
@@ -347,7 +350,7 @@ const partFlags = ["bvid", "video", "scope", "mid", "list-id", "page"];
 const subtitleFlags = [...targetFlags, "from", "to", "index", "segment", "out"];
 const transcribeFlags = [...targetFlags, "from", "to", "out", "force"];
 const commandFlags = {
-  doctor: ["json"],
+  doctor: ["json", "mcp-http", "mcp-http-port"],
   setup: ["tool", "json"],
   pair: ["force"],
   tabs: [],
@@ -366,13 +369,14 @@ const commandFlags = {
   frame: [...targetFlags, "time", "times", "span", "detail", "out"]
 };
 const booleanFlags = new Set([
-  "force", "wait", "include-invalid", "background", "index", "json",
+  "force", "wait", "include-invalid", "background", "index", "json", "mcp-http",
   "trust-proxy", "rotate-secret", "allow-static-bearer", "allow-transcribe", "allow-private"
 ]);
 const numericFlags = new Set(["tab", "page", "pageSize", "page-size", "from", "to", "span", "segment"]);
 const argKeys = {
   tab: "tabId", bvid: "video", "page-size": "pageSize", span: "spanSeconds",
   "title-keyword": "titleKeyword", "list-id": "listId",
+  "mcp-http": "mcpHttp", "mcp-http-port": "mcpHttpPort",
   "public-url": "publicUrl", "trust-proxy": "trustProxy", "rotate-secret": "rotateSecret",
   "allow-static-bearer": "allowStaticBearer", "allow-transcribe": "allowTranscribe", "allow-private": "allowPrivate"
 };
@@ -405,7 +409,7 @@ function tokenizeCliCommand(command, args) {
     }
     if (options[name].type === "string" && (!value || value.startsWith("--"))) return null;
     const key = argKeys[name] ?? name;
-    if (command === "mcp-http") {
+    if (command === "mcp-http" || command === "doctor") {
       if (name === "allow-redirect-uri") {
         if (!validRedirectUri(value)) return { error: "--allow-redirect-uri 需要完整的 HTTPS 回调地址，只有本机调试允许 HTTP" };
         (rawArgs.redirectUris ??= []).push(value);
@@ -522,6 +526,7 @@ function parseCliCommand(args) {
 
 export function parseCliArgs(args) {
   if (args[0] === "mcp-http") return parseMcpHttpArgs(args);
+  if (args[0] === "doctor") return parseDoctorArgs(args);
   const parsed = parseCliCommand(args);
   if (!parsed) return null;
   if (parsed.error) return { command: parsed.command, error: parsed.error };
@@ -534,14 +539,35 @@ function parseMcpArgs(args) {
   return { port: parsed.port ?? configuredPort() };
 }
 
+function resolveMcpHttpPort(explicitPort, daemonPort) {
+  const port = explicitPort ?? parsePortValue(process.env.BILISCRIPT_MCP_HTTP_PORT ?? String(DEFAULT_MCP_HTTP_PORT));
+  if (!port) return { error: "BILISCRIPT_MCP_HTTP_PORT 必须是 1 到 65535 之间的正整数" };
+  if (port === DEFAULT_PORT || port === daemonPort) return { error: "MCP HTTP 必须使用独立端口，不能占用 Bridge 端口" };
+  return { port };
+}
+
+function parseDoctorArgs(args) {
+  const command = "doctor";
+  const parsed = tokenizeCliCommand(command, args);
+  if (!parsed || parsed.error) return { command, error: parsed?.error || DOCTOR_USAGE };
+  const port = parsed.port ?? configuredPort();
+  const { json, mcpHttp, mcpHttpPort } = parsed.rawArgs;
+  if (mcpHttpPort !== undefined && !mcpHttp) return { command, error: "--mcp-http-port 需要同时指定 --mcp-http" };
+  if (!mcpHttp) return { command, port, json };
+  const explicitPort = mcpHttpPort === undefined ? undefined : parsePortValue(mcpHttpPort);
+  if (explicitPort === null) return { command, error: "--mcp-http-port 必须是 1 到 65535 之间的正整数" };
+  const http = resolveMcpHttpPort(explicitPort, port);
+  if (http.error) return { command, error: http.error };
+  return { command, port, json, mcpHttp, mcpHttpPort: http.port };
+}
+
 function parseMcpHttpArgs(args) {
   const command = "mcp-http";
   const parsed = tokenizeCliCommand(command, args);
   if (!parsed || parsed.error) return { command, error: parsed?.error ||
     "用法：biliscript mcp-http [--port <n>] [--public-url <https://host>] [--trust-proxy] [--allow-redirect-uri <uri>] [--allow-static-bearer] [--allow-transcribe] [--allow-private] [--rotate-secret]" };
-  const port = parsed.port ?? parsePortValue(process.env.BILISCRIPT_MCP_HTTP_PORT ?? "18493");
-  if (!port) return { command, error: "BILISCRIPT_MCP_HTTP_PORT 必须是 1 到 65535 之间的正整数" };
-  if (port === DEFAULT_PORT || port === configuredPort()) return { command, error: "MCP HTTP 必须使用独立端口，不能占用 Bridge 端口" };
+  const { port, error } = resolveMcpHttpPort(parsed.port, configuredPort());
+  if (error) return { command, error };
   const options = parsed.rawArgs;
   if (options.publicUrl !== undefined) {
     options.publicUrl = publicOrigin(options.publicUrl);
@@ -661,7 +687,7 @@ async function main() {
   if (args[0] === "doctor") {
     let parsedDoctor;
     try {
-      parsedDoctor = tokenizeCliCommand("doctor", args);
+      parsedDoctor = parseDoctorArgs(args);
     } catch (error) {
       console.error(JSON.stringify(buildBridgeErrorEnvelope(error, {
         defaultCode: BRIDGE_ERROR_CODES.INVALID_URL
@@ -669,18 +695,18 @@ async function main() {
       process.exitCode = 1;
       return;
     }
-    if (!parsedDoctor || parsedDoctor.error) {
+    if (parsedDoctor.error) {
       console.error(JSON.stringify(buildBridgeErrorEnvelope(
-        parsedDoctor?.error || "用法：node biliscript.mjs doctor [--json] [--port <n>]",
-        { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }
+        parsedDoctor.error,
+        { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL, repairHint: DOCTOR_USAGE }
       )));
       process.exitCode = 1;
       return;
     }
     try {
-      const port = parsedDoctor.port ?? configuredPort();
-      const report = await runDoctor({ port });
-      if (parsedDoctor.rawArgs.json) {
+      const { port, mcpHttp, mcpHttpPort } = parsedDoctor;
+      const report = await runDoctor({ port, mcpHttp, mcpHttpPort });
+      if (parsedDoctor.json) {
         console.log(JSON.stringify(report));
       } else {
         console.log(formatDoctorReport(report));

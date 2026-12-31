@@ -840,8 +840,13 @@ export function createAgentBridgeCommandRouter(
     let response: ResponseOf<M> | undefined;
     try {
       response = await host.sendTabMessage(target.tabId, target.remote ? { ...message, remote: target.remote } : message);
-    } catch {
-      return null;
+    } catch (error) {
+      if (/Receiving end does not exist|No tab with id/i.test(getErrorMessage(error))) return null;
+    }
+    const mayTranscribe = message.type === "agent-bridge-transcribe" ||
+      (message.type === "agent-bridge-subtitles" && target.remote?.allowTranscribe !== false);
+    if (mayTranscribe && (!response || (!response.ok && !response.error && !response.error_code))) {
+      throw createBridgeError("未收到页面执行结果，转写可能已启动，已停止重派。", "EXECUTION_UNKNOWN");
     }
     const result = unwrapTabResult<Extract<ResponseOf<M>, { ok: true }>["result"]>(response, fallbackError);
     if (target.remote && result) verifyRemoteTabResult(target.remote, result);

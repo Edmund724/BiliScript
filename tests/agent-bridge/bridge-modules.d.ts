@@ -93,6 +93,8 @@ declare module "*/agent-bridge/doctor.mjs" {
   }
   export function runDoctor(options?: {
     port?: number;
+    mcpHttp?: boolean;
+    mcpHttpPort?: number;
     agentTokenPath?: string;
     mcpConfigPath?: string;
     mcpHub?: Pick<ReturnType<typeof createMcpHub>, "checkHealth" | "closeAll">;

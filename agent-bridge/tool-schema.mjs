@@ -843,7 +843,7 @@ async function buildMcpErrorEnvelope(error, executeDaemon, fallback) {
     : "";
   let repairHint = existingHint || undefined;
   let pairingCode;
-  if (error?.extensionOnline === false) {
+  if (error?.extensionOnline === false && error?.error_code !== BRIDGE_ERROR_CODES.EXECUTION_UNKNOWN) {
     try {
       const pair = await executeDaemon("pair", undefined);
       const code = pair?.formattedCode || pair?.pairingCode;

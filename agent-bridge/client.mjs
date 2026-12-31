@@ -11,6 +11,7 @@ import {
   HOST
 } from "./constants.mjs";
 import { createDaemon } from "./daemon.mjs";
+import { mayStartTranscription, unknownTranscriptionError } from "./asr-dispatch.mjs";
 import { attachBridgeErrorMeta, BRIDGE_ERROR_CODES } from "./error-envelope.mjs";
 import { selectClosestFrame, validateFrameData } from "./formatting.mjs";
 import { connectWebSocket } from "./ws.mjs";
@@ -400,6 +401,11 @@ export async function ensureCompatibleDaemon({
   return { action: "spawn", replaced: true, previousCompat: compat, stopResult };
 }
 
+export function canRetryDaemonConnection(error) {
+  return !error?.remote && !error?.portConflict && !error?.versionMismatch &&
+    error?.error_code !== BRIDGE_ERROR_CODES.EXECUTION_UNKNOWN;
+}
+
 export async function requestDaemon(
   command,
   { port = configuredPort(), timeoutMs = 8000, options = undefined, signal = undefined } = {}
@@ -411,8 +417,10 @@ export async function requestDaemon(
     timeoutMs: timeoutMs > 0 ? Math.min(timeoutMs, 2000) : 2000,
     signal
   });
+  const mayTranscribe = mayStartTranscription(command, options);
   return new Promise((resolve, reject) => {
     let settled = false;
+    let sent = false;
     const id = randomBytes(12).toString("hex");
     const cleanup = () => {
       if (timer) clearTimeout(timer);
@@ -423,14 +431,15 @@ export async function requestDaemon(
       settled = true;
       cleanup();
       peer.close();
-      reject(signal.reason instanceof Error ? signal.reason : new Error("请求已取消"));
+      if (sent && mayTranscribe) reject(unknownTranscriptionError());
+      else reject(signal.reason instanceof Error ? signal.reason : new Error("请求已取消"));
     };
     const timer = timeoutMs > 0 ? setTimeout(() => {
       if (settled) return;
       settled = true;
       cleanup();
       peer.close();
-      reject(attachBridgeErrorMeta(new Error("等待本地 Bridge 响应超时"), {
+      reject(mayTranscribe ? unknownTranscriptionError() : attachBridgeErrorMeta(new Error("等待本地 Bridge 响应超时"), {
         error_code: BRIDGE_ERROR_CODES.TIMEOUT,
         retryable: true
       }));
@@ -461,12 +470,13 @@ export async function requestDaemon(
       if (settled) return;
       settled = true;
       cleanup();
-      reject(attachBridgeErrorMeta(new Error("本地 Bridge 连接已断开"), {
+      reject(mayTranscribe ? unknownTranscriptionError() : attachBridgeErrorMeta(new Error("本地 Bridge 连接已断开"), {
         error_code: BRIDGE_ERROR_CODES.INTERNAL_ERROR,
         retryable: true
       }));
     };
     peer.sendJSON({ type: "request", id, command, ...(options ? { options } : {}) });
+    sent = true;
   });
 }
 
@@ -651,7 +661,7 @@ export function createAdaptiveBridgeClient({
     try {
       return await executeExternal(command, options, signal);
     } catch (error) {
-      if (closed || error?.remote || error?.portConflict || error?.versionMismatch || signal?.aborted) {
+      if (closed || !canRetryDaemonConnection(error) || signal?.aborted) {
         throw error;
       }
       verifiedExternal = false;

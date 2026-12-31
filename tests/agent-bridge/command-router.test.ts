@@ -164,6 +164,24 @@ describe("远程视频目标", () => {
     expect(host.queryTabs).not.toHaveBeenCalled();
   });
 
+  it.each(["fetch", "subtitles"])("页内 %s 已派发后失联，不在后台重新转写", async command => {
+    const host = tabHost(biliUrl, { ...bili, remoteVideo: true });
+    host.sendTabMessage = vi.fn(async (_id: number, message: AgentBridgeTabMessage) => {
+      if (message.type === "agent-bridge-snapshot") return { ok: true, snapshot: { ...bili, remoteVideo: true } };
+      throw new Error("The message port closed before a response was received.");
+    }) as AgentBridgeHostAdapter["sendTabMessage"];
+    await expect(biliRouter(host).execute("remote-video", {
+      command, remote: { ...remote, allowTranscribe: true }, bvid: biliUrl
+    })).rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+  });
+
+  it("已发送 YouTube 转写且无回执时不提示自动重试", async () => {
+    const host = tabHost(ytUrl, { ...youtube, remoteVideo: true });
+    await expect(createAgentBridgeCommandRouter({ host }).execute("remote-video", {
+      command: "transcribe", bvid: ytUrl, remote: { ...remote, allowTranscribe: true }
+    })).rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+  });
+
   it("保留 av 指定的分 P，拒绝内容页返回其他 cid", async () => {
     const url = "https://www.bilibili.com/video/av170001/?p=2";
     const host = tabHost(url, { ...bili, remoteVideo: true }, {
@@ -919,7 +937,9 @@ describe("Agent Bridge 命令路由", () => {
     const router = createAgentBridgeCommandRouter({
       host: createHostStub({
         queryTabs: vi.fn(async (info) => (info.active ? [(await queryTabs())[1]!] : queryTabs())),
-        sendTabMessage: vi.fn(async () => undefined) as AgentBridgeHostAdapter["sendTabMessage"]
+        sendTabMessage: vi.fn(async () => {
+          throw new Error("Could not establish connection. Receiving end does not exist.");
+        })
       }),
       videoService: createVideoServiceStub({ getSubtitles })
     });

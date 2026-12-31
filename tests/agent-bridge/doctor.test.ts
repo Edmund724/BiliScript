@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -377,6 +377,33 @@ describe("agent-bridge doctor 诊断", () => {
     expect(textOutput).not.toContain(secretMcpEnv);
     expect(jsonOutput).toContain("[redacted]");
     expect(textOutput).toContain("[redacted]");
+  });
+
+  it("doctor --mcp-http 单独检查 HTTP 端口，缺少凭据时报告失败且不初始化配置", async () => {
+    const port = await getUnusedPort();
+    const httpPort = await getUnusedPort();
+    const result = spawnSync(process.execPath, [
+      CLI_ENTRY, "doctor", "--mcp-http", "--port", String(port), "--mcp-http-port", String(httpPort), "--json"
+    ], { encoding: "utf8", env: { ...process.env, BILISCRIPT_MCP_HTTP_PORT: "invalid" } });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe("");
+    const report = JSON.parse(result.stdout);
+    expect(report).toMatchObject({
+      ok: false, port, checks: expect.arrayContaining([expect.objectContaining({ id: "mcp-http-config", status: "error" })])
+    });
+    expect(existsSync(path.join(tempDir, "mcp-http.json"))).toBe(false);
+  });
+
+  it.each([
+    ["--mcp-http", "--mcp-http-port", "18492"],
+    ["--mcp-http", "--port", "19523", "--mcp-http-port", "19523"],
+    ["--mcp-http-port", "19523"],
+    ["--mcp-http", "--mcp-http-port", "70000"],
+    ["--mcp-http", "--mcp-http"]
+  ])("doctor 拒绝错误端口或不完整的 HTTP 参数 %s %s %s", (...args) => {
+    const result = spawnSync(process.execPath, [CLI_ENTRY, "doctor", ...args], { encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stderr)).toMatchObject({ error_code: "INVALID_URL", retryable: false });
   });
 
   it("CLI 子命令 doctor 支持默认分组文本输出与 --json 结构化输出", async () => {

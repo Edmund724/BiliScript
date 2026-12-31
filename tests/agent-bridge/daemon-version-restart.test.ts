@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BRIDGE_PROTOCOL_VERSION,
   BRIDGE_VERSION,
@@ -41,7 +41,8 @@ function createFakeOldBridgeServer({
   statusOverrides = {},
   supportsShutdown = true,
   shutdownDelayMs = 20,
-  onRequest
+  onRequest,
+  disconnectOnce
 }: {
   port: number;
   token: string;
@@ -49,6 +50,7 @@ function createFakeOldBridgeServer({
   supportsShutdown?: boolean;
   shutdownDelayMs?: number;
   onRequest?: (command: string, options: unknown) => void;
+  disconnectOnce?: string;
 }) {
   const receivedCommands: string[] = [];
   const sockets = new Set<import("node:net").Socket>();
@@ -81,6 +83,11 @@ function createFakeOldBridgeServer({
       const command = String(message.command || "");
       receivedCommands.push(command);
       onRequest?.(command, message.options);
+      if (command === disconnectOnce) {
+        disconnectOnce = undefined;
+        socket.destroy();
+        return;
+      }
       if (command === "status") {
         peer.sendJSON({
           type: "response",
@@ -212,8 +219,67 @@ function runMcpInitialize(env: Record<string, string | undefined>): Promise<Reco
 let cleanup = async () => {};
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await cleanup();
   cleanup = async () => {};
+});
+
+describe("Bridge 客户端的转写重派保护", () => {
+  async function interrupted(command: string, onRequest?: (command: string) => void) {
+    const scratch = makeTempDir("bridge-interrupted-");
+    vi.stubEnv("BILISCRIPT_BRIDGE_TOKEN_PATH", join(scratch, "token"));
+    const bridge = await createFakeOldBridgeServer({
+      port: 0, token: ensureToken(0), disconnectOnce: command,
+      ...(onRequest ? { onRequest } : {}),
+      statusOverrides: { bridgeVersion: BRIDGE_VERSION, protocolVersion: BRIDGE_PROTOCOL_VERSION }
+    });
+    const port = (bridge.server.address() as { port: number }).port;
+    const client = createAdaptiveBridgeClient({ port });
+    cleanup = async () => {
+      await client.close();
+      await bridge.close();
+      rmSync(scratch, { recursive: true, force: true });
+    };
+    return { port, client, calls: bridge.receivedCommands };
+  }
+
+  it("CLI 已发送转写后断线，不重新启动 Daemon 并派发第二次", async () => {
+    const { port, calls } = await interrupted("transcribe");
+    const result = await runCliRaw(["transcribe", "--video", "BV1xx411c7mD", "--force", "--port", String(port)], process.env);
+    expect(calls.filter(c => c === "transcribe")).toHaveLength(1);
+    expect(result).toMatchObject({
+      code: 1, json: { error_code: "EXECUTION_UNKNOWN", retryable: false, repair_hint: expect.stringContaining("转写") }
+    });
+  });
+
+  it.each([
+    ["transcribe", { force: true }],
+    ["fetch", { bvid: "BV1xx411c7mD" }],
+    ["subtitles", { tabId: 42 }],
+    ["remote-video", { command: "subtitles", remote: { allowPrivate: false, allowTranscribe: true } }]
+  ] as const)("自适应客户端不重派可能触发转写的 %s", async (command, options) => {
+    const { client, calls } = await interrupted(command);
+    await expect(client.execute(command, options)).rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+    expect(calls.filter(c => c === command)).toHaveLength(1);
+  });
+
+  it("外部 Daemon 收到转写之后取消监听，拒绝自动重派", async () => {
+    const controller = new AbortController();
+    const { client, calls } = await interrupted("transcribe", command => {
+      if (command === "transcribe") controller.abort();
+    });
+    await expect(client.execute("transcribe", { bvid: "BV1xx411c7mD" }, controller.signal))
+      .rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+    expect(calls.filter(c => c === "transcribe")).toHaveLength(1);
+  });
+
+  it("未开放转写的远程读取断线仍可重试", async () => {
+    const { client, calls } = await interrupted("remote-video");
+    await expect(client.execute("remote-video", {
+      command: "fetch", remote: { allowPrivate: false, allowTranscribe: false }, bvid: "BV1xx411c7mD"
+    })).resolves.toHaveProperty("ok", true);
+    expect(calls.filter(c => c === "remote-video")).toHaveLength(2);
+  });
 });
 
 describe("Bridge Daemon 版本握手与平滑自愈替换", () => {

@@ -1325,6 +1325,7 @@ var BRIDGE_ERROR_CODES = Object.freeze({
   NO_SUBTITLE: "NO_SUBTITLE",
   INVALID_URL: "INVALID_URL",
   TIMEOUT: "TIMEOUT",
+  EXECUTION_UNKNOWN: "EXECUTION_UNKNOWN",
   INTERNAL_ERROR: "INTERNAL_ERROR"
 });
 var VALID_ERROR_CODE_SET = new Set(Object.values(BRIDGE_ERROR_CODES));
@@ -1391,6 +1392,8 @@ function defaultRepairHintForCode(errorCode, message = "") {
         return "\u8BF7\u5148\u8C03\u7528 biliscript_tabs\uFF08CLI: tabs\uFF09\u67E5\u770B\u5F53\u524D\u5728\u7EBF\u6807\u7B7E\u9875 ID\uFF0C\u518D\u4F7F\u7528\u6709\u6548 tabId \u91CD\u8BD5\u3002";
       }
       return "\u8BF7\u68C0\u67E5\u89C6\u9891\u94FE\u63A5\u3001BV/av \u53F7\u6216\u5DE5\u5177\u53C2\u6570\u683C\u5F0F\uFF0C\u4EC5\u652F\u6301 B \u7AD9\u4E0E YouTube \u6807\u51C6\u89C6\u9891\u76EE\u6807\u53CA\u5408\u6CD5\u53C2\u6570\u8303\u56F4\u3002";
+    case BRIDGE_ERROR_CODES.EXECUTION_UNKNOWN:
+      return "\u8BF7\u5148\u5728\u6269\u5C55\u4E2D\u6838\u5BF9\u8F6C\u5199\u72B6\u6001\u548C\u5DF2\u6709\u5B57\u5E55\uFF0C\u786E\u8BA4\u539F\u4EFB\u52A1\u672A\u6267\u884C\u540E\u518D\u624B\u52A8\u53D1\u8D77\u3002\u4E0D\u8981\u81EA\u52A8\u91CD\u8BD5\u6216\u5F3A\u5236\u8F6C\u5199\u3002";
     case BRIDGE_ERROR_CODES.TIMEOUT:
       return "\u8BF7\u6C42\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\uFF1B\u82E5\u4E3A\u591A\u70B9\u622A\u5E27\u6216\u957F\u89C6\u9891\u8BED\u97F3\u8F6C\u5199\uFF0C\u8BF7\u51CF\u5C11\u5355\u6B21\u622A\u5E27\u6570\u6216\u8C03\u5927\u5BA2\u6237\u7AEF\u5DE5\u5177\u8C03\u7528\u8D85\u65F6\uFF08\u5EFA\u8BAE \u2265 180 \u79D2\uFF09\u3002";
     case BRIDGE_ERROR_CODES.INTERNAL_ERROR:
@@ -5744,6 +5747,22 @@ function createExtensionRouter({ sendRequest }) {
   };
 }
 
+function mayStartTranscription(command, options) {
+  const action = command === "remote-video" ? options?.command : command;
+  if (action === "transcribe") return true;
+  if (action !== "fetch" && action !== "subtitles") return false;
+  if (options?.remote?.allowTranscribe === false) return false;
+  if (options?.tabId !== void 0 || !options?.bvid) return true;
+  const kind = classifyBridgeTarget(options.bvid);
+  return kind !== "web-url" && kind !== "bili-article";
+}
+function unknownTranscriptionError() {
+  return attachBridgeErrorMeta(new Error("\u8BF7\u6C42\u5DF2\u53D1\u51FA\uFF0C\u672A\u6536\u5230\u6267\u884C\u7ED3\u679C\u3002\u8BED\u97F3\u8F6C\u5199\u53EF\u80FD\u5DF2\u542F\u52A8\uFF0C\u4E3A\u907F\u514D\u91CD\u590D\u8BA1\u8D39\uFF0C\u5DF2\u505C\u6B62\u91CD\u6D3E\u3002"), {
+    error_code: BRIDGE_ERROR_CODES.EXECUTION_UNKNOWN,
+    retryable: false
+  });
+}
+
 import { createHash as createHash2, randomBytes as randomBytes4 } from "node:crypto";
 import net2 from "node:net";
 function encodeFrame(opcode, payload = Buffer.alloc(0), masked = false) {
@@ -6184,7 +6203,7 @@ async function createDaemon({
           retryable: true
         }));
       }, timeoutMs) : null;
-      session.pending.set(requestId, { resolve, reject, timer });
+      session.pending.set(requestId, { resolve, reject, timer, mayTranscribe: mayStartTranscription(command, options) });
       const request = options?.remote && REMOTE_VIDEO_COMMANDS.has(command) ? { command: "remote-video", options: { ...options, command } } : { command, ...options ? { options } : {} };
       session.peer.sendJSON({ type: "request", id: requestId, ...request });
     });
@@ -6538,6 +6557,7 @@ async function createDaemon({
       executeLocalPublicFetch(respond, command, options, onlineTarget, isAlive);
       return null;
     }
+    onDispatched?.();
     dispatchWithResponder(respond, command, options);
     return null;
   };
@@ -6549,6 +6569,7 @@ async function createDaemon({
     return new Promise((resolve, reject) => {
       let settled = false;
       let cancelWaiting = null;
+      let dispatched = false;
       const cleanupAbort = () => {
         if (signal) signal.removeEventListener("abort", onAbort);
       };
@@ -6568,7 +6589,8 @@ async function createDaemon({
         cleanupAbort();
         cancelWaiting?.();
         cancelWaiting = null;
-        reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
+        if (dispatched && mayStartTranscription(command, options)) reject(unknownTranscriptionError());
+        else reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
       };
       if (signal) {
         signal.addEventListener("abort", onAbort, { once: true });
@@ -6579,6 +6601,7 @@ async function createDaemon({
         respond: finish,
         isAlive: () => !settled,
         onDispatched: () => {
+          dispatched = true;
           cancelWaiting = null;
         }
       });
@@ -6882,6 +6905,10 @@ async function createDaemon({
         for (const [requestId, pending] of session.pending) {
           if (pending.timer) clearTimeout(pending.timer);
           session.pending.delete(requestId);
+          if (pending.mayTranscribe) {
+            pending.reject(unknownTranscriptionError());
+            continue;
+          }
           const error = attachBridgeErrorMeta(new Error("\u6269\u5C55\u8FDE\u63A5\u5DF2\u65AD\u5F00"), {
             error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
             retryable: false
@@ -6895,6 +6922,7 @@ async function createDaemon({
       return;
     }
     const waitingCancels =  new Set();
+    const pendingIds =  new Set();
     clients.add(peer);
     peer.onClose = () => {
       clients.delete(peer);
@@ -6905,11 +6933,16 @@ async function createDaemon({
       lastActivity = Date.now();
       if (message?.type !== "request" || typeof message.id !== "string") return;
       const requestId = message.id;
+      if (pendingIds.has(requestId)) return;
+      pendingIds.add(requestId);
       let cancel = null;
       cancel = submitBridgeRequest({
         command: String(message.command || ""),
         options: message.options,
-        respond: (payload) => respondToCli(peer, requestId, payload),
+        respond: (payload) => {
+          pendingIds.delete(requestId);
+          respondToCli(peer, requestId, payload);
+        },
         isAlive: () => clients.has(peer),
         onDispatched: () => {
           if (cancel) waitingCancels.delete(cancel);
@@ -6956,7 +6989,7 @@ async function createDaemon({
       for (const [requestId, pending] of session.pending) {
         if (pending.timer) clearTimeout(pending.timer);
         session.pending.delete(requestId);
-        pending.reject(new Error("\u672C\u5730 Bridge \u5DF2\u5173\u95ED"));
+        pending.reject(pending.mayTranscribe ? unknownTranscriptionError() : new Error("\u672C\u5730 Bridge \u5DF2\u5173\u95ED"));
       }
       session.pending.clear();
     }
@@ -7369,6 +7402,9 @@ async function ensureCompatibleDaemon({
   const stopResult = await restartOutdatedDaemon({ port, status, compat, graceMs, signal });
   return { action: "spawn", replaced: true, previousCompat: compat, stopResult };
 }
+function canRetryDaemonConnection(error) {
+  return !error?.remote && !error?.portConflict && !error?.versionMismatch && error?.error_code !== BRIDGE_ERROR_CODES.EXECUTION_UNKNOWN;
+}
 async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3, options = void 0, signal = void 0 } = {}) {
   const token = ensureToken(port);
   const peer = await connectWebSocket({
@@ -7377,8 +7413,10 @@ async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3
     timeoutMs: timeoutMs > 0 ? Math.min(timeoutMs, 2e3) : 2e3,
     signal
   });
+  const mayTranscribe = mayStartTranscription(command, options);
   return new Promise((resolve, reject) => {
     let settled = false;
+    let sent = false;
     const id = randomBytes6(12).toString("hex");
     const cleanup = () => {
       if (timer) clearTimeout(timer);
@@ -7389,14 +7427,15 @@ async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3
       settled = true;
       cleanup();
       peer.close();
-      reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
+      if (sent && mayTranscribe) reject(unknownTranscriptionError());
+      else reject(signal.reason instanceof Error ? signal.reason : new Error("\u8BF7\u6C42\u5DF2\u53D6\u6D88"));
     };
     const timer = timeoutMs > 0 ? setTimeout(() => {
       if (settled) return;
       settled = true;
       cleanup();
       peer.close();
-      reject(attachBridgeErrorMeta(new Error("\u7B49\u5F85\u672C\u5730 Bridge \u54CD\u5E94\u8D85\u65F6"), {
+      reject(mayTranscribe ? unknownTranscriptionError() : attachBridgeErrorMeta(new Error("\u7B49\u5F85\u672C\u5730 Bridge \u54CD\u5E94\u8D85\u65F6"), {
         error_code: BRIDGE_ERROR_CODES.TIMEOUT,
         retryable: true
       }));
@@ -7427,12 +7466,13 @@ async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3
       if (settled) return;
       settled = true;
       cleanup();
-      reject(attachBridgeErrorMeta(new Error("\u672C\u5730 Bridge \u8FDE\u63A5\u5DF2\u65AD\u5F00"), {
+      reject(mayTranscribe ? unknownTranscriptionError() : attachBridgeErrorMeta(new Error("\u672C\u5730 Bridge \u8FDE\u63A5\u5DF2\u65AD\u5F00"), {
         error_code: BRIDGE_ERROR_CODES.INTERNAL_ERROR,
         retryable: true
       }));
     };
     peer.sendJSON({ type: "request", id, command, ...options ? { options } : {} });
+    sent = true;
   });
 }
 function isLegacyMultiPointResponse(frames, requestedTimes, spanSeconds) {
@@ -7594,7 +7634,7 @@ function createAdaptiveBridgeClient({
     try {
       return await executeExternal(command, options, signal);
     } catch (error) {
-      if (closed || error?.remote || error?.portConflict || error?.versionMismatch || signal?.aborted) {
+      if (closed || !canRetryDaemonConnection(error) || signal?.aborted) {
         throw error;
       }
       verifiedExternal = false;

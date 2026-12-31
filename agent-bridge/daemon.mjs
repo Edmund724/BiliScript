@@ -45,6 +45,7 @@ import {
   HOST_BRIDGE_CAPABILITIES
 } from "./host-router.mjs";
 import { createExtensionRouter } from "./instance-router.mjs";
+import { mayStartTranscription, unknownTranscriptionError } from "./asr-dispatch.mjs";
 import { classifyBridgeTarget } from "./target-input.mjs";
 import { isLoopback, selectRole, WebSocketPeer } from "./ws.mjs";
 
@@ -279,7 +280,7 @@ export async function createDaemon({
           retryable: true
         }));
       }, timeoutMs) : null;
-      session.pending.set(requestId, { resolve, reject, timer });
+      session.pending.set(requestId, { resolve, reject, timer, mayTranscribe: mayStartTranscription(command, options) });
       const request = options?.remote && REMOTE_VIDEO_COMMANDS.has(command)
         ? { command: "remote-video", options: { ...options, command } }
         : { command, ...(options ? { options } : {}) };
@@ -660,6 +661,7 @@ export async function createDaemon({
       executeLocalPublicFetch(respond, command, options, onlineTarget, isAlive);
       return null;
     }
+    onDispatched?.();
     dispatchWithResponder(respond, command, options);
     return null;
   };
@@ -672,6 +674,7 @@ export async function createDaemon({
     return new Promise((resolve, reject) => {
       let settled = false;
       let cancelWaiting = null;
+      let dispatched = false;
       const cleanupAbort = () => {
         if (signal) signal.removeEventListener("abort", onAbort);
       };
@@ -691,7 +694,8 @@ export async function createDaemon({
         cleanupAbort();
         cancelWaiting?.();
         cancelWaiting = null;
-        reject(signal.reason instanceof Error ? signal.reason : new Error("请求已取消"));
+        if (dispatched && mayStartTranscription(command, options)) reject(unknownTranscriptionError());
+        else reject(signal.reason instanceof Error ? signal.reason : new Error("请求已取消"));
       };
       if (signal) {
         signal.addEventListener("abort", onAbort, { once: true });
@@ -702,6 +706,7 @@ export async function createDaemon({
         respond: finish,
         isAlive: () => !settled,
         onDispatched: () => {
+          dispatched = true;
           cancelWaiting = null;
         }
       });
@@ -1030,6 +1035,10 @@ export async function createDaemon({
         for (const [requestId, pending] of session.pending) {
           if (pending.timer) clearTimeout(pending.timer);
           session.pending.delete(requestId);
+          if (pending.mayTranscribe) {
+            pending.reject(unknownTranscriptionError());
+            continue;
+          }
           const error = attachBridgeErrorMeta(new Error("扩展连接已断开"), {
             error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
             retryable: false
@@ -1044,6 +1053,7 @@ export async function createDaemon({
     }
 
     const waitingCancels = new Set();
+    const pendingIds = new Set();
     clients.add(peer);
     peer.onClose = () => {
       clients.delete(peer);
@@ -1054,11 +1064,16 @@ export async function createDaemon({
       lastActivity = Date.now();
       if (message?.type !== "request" || typeof message.id !== "string") return;
       const requestId = message.id;
+      if (pendingIds.has(requestId)) return;
+      pendingIds.add(requestId);
       let cancel = null;
       cancel = submitBridgeRequest({
         command: String(message.command || ""),
         options: message.options,
-        respond: (payload) => respondToCli(peer, requestId, payload),
+        respond: (payload) => {
+          pendingIds.delete(requestId);
+          respondToCli(peer, requestId, payload);
+        },
         isAlive: () => clients.has(peer),
         onDispatched: () => {
           if (cancel) waitingCancels.delete(cancel);
@@ -1113,7 +1128,7 @@ export async function createDaemon({
       for (const [requestId, pending] of session.pending) {
         if (pending.timer) clearTimeout(pending.timer);
         session.pending.delete(requestId);
-        pending.reject(new Error("本地 Bridge 已关闭"));
+        pending.reject(pending.mayTranscribe ? unknownTranscriptionError() : new Error("本地 Bridge 已关闭"));
       }
       session.pending.clear();
     }

@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { promisify } from "node:util";
 import http, { type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatDoctorReport, runDoctor } from "../../agent-bridge/doctor.mjs";
 import { prepareHttpConfig } from "../../agent-bridge/mcp-http-config.mjs";
 import { startMcpHttpServer } from "../../agent-bridge/mcp-http.mjs";
+import { createDaemon } from "../../agent-bridge/cli-entry.mjs";
+import { ensureToken } from "../../agent-bridge/auth.mjs";
 
 let dir: string;
 let server: Server;
@@ -43,6 +47,30 @@ async function start(options = {}) {
 }
 
 describe("doctor --mcp-http", () => {
+  it.each(["npm/biliscript/bin/biliscript.mjs", "skills/biliscript/scripts/biliscript.mjs"])(
+    "分发命令 %s 使用环境指定的独立端口并返回完整 JSON", async script => {
+      const { data } = await start();
+      const daemon = await createDaemon({ port: 0, token: ensureToken(0), exitOnIdle: false, agentToken: "a".repeat(64) });
+      const daemonPort = (daemon.server.address() as { port: number }).port;
+      try {
+        vi.stubEnv("BILISCRIPT_MCP_HTTP_PORT", String(port()));
+        const { stdout, stderr } = await promisify(execFile)(process.execPath,
+          [script, "doctor", "--mcp-http", "--json", "--port", String(daemonPort)]);
+        expect(Object.values(data).some(value => (stdout + stderr).includes(value))).toBe(false);
+        expect(JSON.parse(stdout)).toMatchObject({
+          ok: true, port: daemonPort,
+          checks: expect.arrayContaining([
+            expect.objectContaining({ id: "daemon", status: "ok" }),
+            expect.objectContaining({ id: "mcp-http-tools", status: "ok" })
+          ])
+        });
+        expect(executeDaemon).not.toHaveBeenCalled();
+      } finally {
+        await daemon.close();
+      }
+    }
+  );
+
   it("真实握手并发现默认六个工具，配置不变且不调用 Daemon", async () => {
     const { file, data } = await start();
     const before = readFileSync(file, "utf8");

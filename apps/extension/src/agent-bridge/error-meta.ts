@@ -7,6 +7,7 @@ export type AgentBridgeErrorCode =
   | "NO_SUBTITLE"
   | "INVALID_URL"
   | "TIMEOUT"
+  | "EXECUTION_UNKNOWN"
   | "INTERNAL_ERROR";
 
 export interface AgentBridgeErrorMeta {
@@ -26,6 +27,7 @@ const VALID_ERROR_CODES: ReadonlySet<string> = new Set<AgentBridgeErrorCode>([
   "NO_SUBTITLE",
   "INVALID_URL",
   "TIMEOUT",
+  "EXECUTION_UNKNOWN",
   "INTERNAL_ERROR"
 ]);
 
@@ -80,6 +82,8 @@ export function defaultRepairHintForCode(code: AgentBridgeErrorCode, message = "
         return "请先调用 biliscript_tabs（CLI: tabs）查看当前在线标签页 ID，再使用有效 tabId 重试。";
       }
       return "请检查视频链接、BV/av 号或工具参数格式，仅支持 B 站与 YouTube 标准视频目标及合法参数范围。";
+    case "EXECUTION_UNKNOWN":
+      return "请先在扩展中核对转写状态和已有字幕，确认原任务未执行后再手动发起。不要自动重试或强制转写。";
     case "TIMEOUT":
       return "请求超时，请稍后重试；若为多点截帧或长视频语音转写，请减少单次截帧数或调大客户端工具调用超时（建议 ≥ 180 秒）。";
     case "INTERNAL_ERROR":

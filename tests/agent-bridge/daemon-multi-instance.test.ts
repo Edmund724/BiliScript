@@ -3,6 +3,7 @@ import { parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
 import {
   computeAgentClientProof,
   connectWebSocket,
+  createDaemon,
   requestDaemon,
   startDaemon
 } from "../../skills/biliscript/scripts/biliscript.mjs";
@@ -153,6 +154,103 @@ afterEach(async () => {
 });
 
 describe("回环地址归一与多浏览器实例共存", () => {
+  async function connectedBridge() {
+    const token = "a".repeat(64);
+    const daemon = await createDaemon({ port: 0, token, agentToken: TEST_AGENT_TOKEN, exitOnIdle: false });
+    const port = (daemon.server.address() as { port: number }).port;
+    const extension = await connectWebSocket({
+      port, protocol: "biliscript-extension-v1", origin: "chrome-extension://" + "b".repeat(32)
+    });
+    await authenticateExtension(extension);
+    const client = await connectWebSocket({ port, protocol: "biliscript-cli-v1." + token });
+    cleanup = async () => {
+      extension.close();
+      client.close();
+      await daemon.close();
+    };
+    return { daemon, extension, client };
+  }
+
+  it("同一连接重复提交仍在执行的转写请求 ID 只向扩展派发一次", async () => {
+    const { extension, client } = await connectedBridge();
+    const sends: unknown[] = [];
+    const reply = new Promise<unknown>(resolve => { client.onMessage = resolve; });
+    extension.onMessage = ({ id, command }) => {
+      if (command === "transcribe") sends.push(id);
+      if (command === "comments") extension.sendJSON({ type: "response", id: sends[0], ok: true, result: { received: true } });
+    };
+    const request = { type: "request", id: "asr-1", command: "transcribe", options: { bvid: "BV1xx411c7mD", force: true } };
+    client.sendJSON(request);
+    client.sendJSON(request);
+    client.sendJSON({ ...request, command: "comments", id: "barrier" });
+    await expect(reply).resolves.toMatchObject({ id: "asr-1", ok: true, result: { received: true } });
+    expect(sends).toHaveLength(1);
+  });
+
+  it("内嵌客户端在扩展已接单后取消等待，不把结果当成未执行", async () => {
+    const { daemon, extension } = await connectedBridge();
+    const controller = new AbortController();
+    extension.onMessage = ({ command }) => {
+      if (command === "transcribe") controller.abort();
+    };
+    await expect(daemon.executeLocal("transcribe", { bvid: "BV1xx411c7mD" }, { signal: controller.signal }))
+      .rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+  });
+
+  async function disconnectAfterDispatch() {
+    const daemon = await createDaemon({
+      port: 0, token: "a".repeat(64), agentToken: TEST_AGENT_TOKEN, exitOnIdle: false
+    });
+    const options = {
+      port: (daemon.server.address() as { port: number }).port,
+      protocol: "biliscript-extension-v1", origin: "chrome-extension://" + "b".repeat(32)
+    };
+    const first = await connectWebSocket(options);
+    await authenticateExtension(first);
+    const second = await connectWebSocket(options);
+    await authenticateExtension(second);
+    cleanup = async () => {
+      first.close();
+      second.close();
+      await daemon.close();
+    };
+    const sent: string[] = [];
+    first.onMessage = ({ type, command, id }) => {
+      if (type !== "request") return;
+      if (command === "tabs") {
+        first.sendJSON({ type: "response", id, ok: true, result: { tabs: [{ tabId: 1, bvid: "BV1xx411c7mD", active: true }] } });
+        return;
+      }
+      sent.push("first:" + command);
+      first.close();
+    };
+    second.onMessage = ({ type, command, id }) => {
+      if (type !== "request") return;
+      if (command !== "tabs") sent.push("second:" + command);
+      second.sendJSON({ type: "response", id, ok: true, result: { tabs: [], from: "second" } });
+    };
+    return { daemon, sent };
+  }
+
+  it.each([
+    ["transcribe", { force: true }],
+    ["fetch", {}],
+    ["remote-video", { command: "subtitles", remote: { allowTranscribe: true, allowPrivate: false } }]
+  ] as const)("扩展收到 %s 后断开，不把可能计费的请求发给其他实例", async (command, options) => {
+    const { daemon, sent } = await disconnectAfterDispatch();
+    await expect(daemon.executeLocal(command, { ...options, bvid: "BV1xx411c7mD" }))
+      .rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+    expect(sent).toEqual(["first:" + command]);
+  });
+
+  it("只读远程请求仍可切换实例", async () => {
+    const { daemon, sent } = await disconnectAfterDispatch();
+    await expect(daemon.executeLocal("remote-video", {
+      command: "fetch", bvid: "BV1xx411c7mD", remote: { allowTranscribe: false, allowPrivate: false }
+    })).resolves.toMatchObject({ from: "second" });
+    expect(sent).toEqual(["first:remote-video", "second:remote-video"]);
+  });
+
   it("localhost 与 [::1] 归一至 127.0.0.1 后可真实连通本地 Daemon", async () => {
     const port = randomPort();
     const server = await startDaemon({ port, agentToken: TEST_AGENT_TOKEN, extensionGraceMs: 500 });

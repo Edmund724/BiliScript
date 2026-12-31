@@ -15,7 +15,8 @@ import {
 } from "./client.mjs";
 import {
   BRIDGE_PROTOCOL_VERSION,
-  BRIDGE_VERSION
+  BRIDGE_VERSION,
+  DEFAULT_MCP_HTTP_PORT
 } from "./constants.mjs";
 import {
   createMcpConfigStore,
@@ -481,7 +482,7 @@ async function buildMcpCheck({ mcpConfigPath, mcpHub, mcpTimeoutMs, fetchImpl, k
 export async function runDoctor({
   port = configuredPort(),
   mcpHttp = false,
-  mcpHttpPort = 18493,
+  mcpHttpPort = DEFAULT_MCP_HTTP_PORT,
   mcpHttpNetwork,
   agentTokenPath: customAgentTokenPath,
   mcpConfigPath,

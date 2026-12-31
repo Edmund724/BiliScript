@@ -1,4 +1,5 @@
 export const DEFAULT_PORT = 18492;
+export const DEFAULT_MCP_HTTP_PORT = 18493;
 export const REMOTE_VIDEO_COMMANDS = new Set(["fetch", "subtitles", "comments", "frame", "transcribe"]);
 export const HOST = "127.0.0.1";
 export const BRIDGE_VERSION = "3.2.0";
