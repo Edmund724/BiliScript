@@ -7,7 +7,7 @@ export const DEFAULT_PLAYER_AI_QUICK_PROMPT = [
   "3. 核心启发或行动建议（仅在视频明确提供时给出，无则省略）"
 ].join("\n");
 
-export const MAX_INITIAL_QUICK_PROMPTS = 3;
+export { MAX_INITIAL_QUICK_PROMPTS } from "./quick-prompt-limit.js";
 
 export const DEFAULT_INITIAL_QUICK_PROMPTS = [
   "用 3 句话总结这个视频",
