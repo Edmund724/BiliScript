@@ -177,8 +177,8 @@ export async function prepareGeneralIndexBatch(tx: IDBTransaction, limit: number
   }
   if (through === undefined) return;
   const queue = tx.objectStore(GENERAL_PENDING_IDB_STORE);
-  // 预留下一批，以便检索能区分正在补建与已覆盖全部历史。
-  let remaining = limit * 2 - await idbReq(queue.count());
+  const currentAndNextBatch = limit * 2;
+  let remaining = currentAndNextBatch - await idbReq(queue.count());
   if (remaining <= 0) return;
   const index = tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SEQUENCE_INDEX);
   let next: number | undefined;
