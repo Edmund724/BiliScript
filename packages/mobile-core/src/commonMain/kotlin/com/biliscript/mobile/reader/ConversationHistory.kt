@@ -187,6 +187,16 @@ internal class ConversationHistory(private val store: MobileStorage) {
         }
     }
 
+    fun transcript(clip: String, id: String): String = store.serialized {
+        val messages = record(prefix(clip) + id)?.get("messages") as? JsonArray
+        messages.orEmpty().mapNotNull { message ->
+            val text = messageSearchText(message).trim()
+            if (text.isEmpty()) return@mapNotNull null
+            val speaker = if (message.jsonObject.text("role") == "user") "用户" else "助手"
+            "$speaker：$text"
+        }.joinToString("\n\n")
+    }
+
     fun remove(clip: String, id: String) {
         validateId(id)
         store.serialized {

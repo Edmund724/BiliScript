@@ -45,6 +45,8 @@ internal class ReadingHistory(private val store: MobileStorage) {
 
     fun loadConversation(clip: String, id: String) = conversations.load(clip, id)
 
+    fun conversationText(clip: String, id: String) = conversations.transcript(clip, id)
+
     fun deleteConversation(clip: String, id: String) = conversations.remove(clip, id)
 
     fun loadQuiz(clip: String, id: String, card: String) = conversations.loadQuiz(clip, id, card)
@@ -76,19 +78,28 @@ internal class ReadingHistory(private val store: MobileStorage) {
 
     fun loadHighlights(clip: String) = store.serialized { highlights(store.read(ASSETS, HIGHLIGHTS + clip)).toString() }
 
+    fun highlightClips() = store.serialized {
+        store.keys(ASSETS).filter { it.startsWith(HIGHLIGHTS) }.map { it.removePrefix(HIGHLIGHTS) }
+    }
+
     fun saveHighlights(clip: String, raw: String) = store.serialized {
         val data = highlights(raw).toString()
         store.persist(ASSETS, listOf(LocalRecord(HIGHLIGHTS + clip, data)))
         data
     }
 
+    fun visits() = store.serialized {
+        store.metadata().filter { it.family == HISTORY }.sortedWith(byRecency.reversed()).mapNotNull { visit ->
+            val record = store.read("cache", visit.key)?.let { Json.parseToJsonElement(it) as? JsonObject }
+            record?.let { visit to it }
+        }
+    }
+
     fun list(keyword: String) = store.serialized {
         val query = keyword.trim()
         val chatClips = conversations.clips()
-        val visits = store.metadata().filter { it.family == HISTORY }.sortedWith(byRecency.reversed())
         buildJsonArray {
-            for (visit in visits) {
-                val record = store.read("cache", visit.key)?.let { Json.parseToJsonElement(it) as? JsonObject } ?: continue
+            for ((visit, record) in visits()) {
                 val overview = store.read("cache", OVERVIEW + visit.clipKey)?.let { Json.parseToJsonElement(it) as? JsonObject }
                 val summary = overview?.text("summary").orEmpty()
                 if (!summary.contains(query, ignoreCase = true) &&
