@@ -7407,7 +7407,7 @@ async function ensureCompatibleDaemon({
 function canRetryDaemonConnection(error) {
   return !error?.remote && !error?.portConflict && !error?.versionMismatch && error?.error_code !== BRIDGE_ERROR_CODES.EXECUTION_UNKNOWN;
 }
-async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3, options = void 0, signal = void 0 } = {}) {
+async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3, options = void 0, signal = void 0, includeAsrGuard = false } = {}) {
   const token = ensureToken(port);
   const peer = await connectWebSocket({
     port,
@@ -7464,7 +7464,7 @@ async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3
       cleanup();
       peer.close();
       if (message.ok) {
-        resolve(message.result);
+        resolve(includeAsrGuard && command === "status" ? { ...message.result, asrGuard: peer.asrGuard } : message.result);
       } else {
         reject(attachBridgeErrorMeta(new Error(String(message.error || "\u6865\u63A5\u547D\u4EE4\u6267\u884C\u5931\u8D25")), {
           ...message,

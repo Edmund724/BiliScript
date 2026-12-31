@@ -19,6 +19,9 @@ import {
   requestDaemon
 } from "../../agent-bridge/cli-entry.mjs";
 import { createAdaptiveBridgeClient } from "../../agent-bridge/client.mjs";
+import { runDoctor } from "../../agent-bridge/doctor.mjs";
+import { prepareHttpConfig } from "../../agent-bridge/mcp-http-config.mjs";
+import { startMcpHttpServer } from "../../agent-bridge/mcp-http.mjs";
 import { ensureToken } from "../../agent-bridge/auth.mjs";
 import { selectRole, WebSocketPeer } from "../../agent-bridge/ws.mjs";
 
@@ -264,6 +267,32 @@ describe("Bridge 客户端的转写重派保护", () => {
     });
     await expect(requestDaemon("comments", { port })).resolves.toMatchObject({ command: "comments" });
     expect(bridge.receivedCommands).toEqual(["status", "comments"]);
+  });
+
+  it("开启远程转写后，体检识别版本相同但缺少防重派能力的 Daemon", async () => {
+    const scratch = makeTempDir("doctor-old-dispatch-");
+    vi.stubEnv("BILISCRIPT_BRIDGE_TOKEN_PATH", join(scratch, "token"));
+    vi.stubEnv("BILISCRIPT_AGENT_TOKEN_PATH", join(scratch, "agent-token"));
+    vi.stubEnv("BILISCRIPT_MCP_SERVERS_PATH", join(scratch, "servers.json"));
+    const bridge = await createFakeOldBridgeServer({
+      port: 0, token: ensureToken(0),
+      statusOverrides: { bridgeVersion: BRIDGE_VERSION, protocolVersion: BRIDGE_PROTOCOL_VERSION, extensionOnline: true }
+    });
+    const port = (bridge.server.address() as { port: number }).port;
+    vi.stubEnv("BILISCRIPT_BRIDGE_PORT", String(port));
+    const { file } = prepareHttpConfig({});
+    const server = await startMcpHttpServer({ file, port: 0, allowTranscribe: true, executeDaemon: vi.fn() });
+    cleanup = async () => {
+      await new Promise<void>(done => server.close(done));
+      await bridge.close();
+      rmSync(scratch, { recursive: true, force: true });
+    };
+    const report = await runDoctor({ port, mcpHttp: true, mcpHttpPort: (server.address() as { port: number }).port });
+    expect(report.checks.find(check => check.id === "mcp-http-tools")).toMatchObject({
+      status: "error", summary: expect.stringContaining("防重派")
+    });
+    expect(report.ok).toBe(false);
+    expect(bridge.receivedCommands).toEqual(["status"]);
   });
 
   it("CLI 已发送转写后断线，不重新启动 Daemon 并派发第二次", async () => {

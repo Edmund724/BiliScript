@@ -95,7 +95,7 @@ async function publicDiscovery(origin, timeoutMs, signal, { dnsLookup, rawReques
   }
 }
 
-export async function checkMcpHttp({ port, daemonPort, customAgentTokenPath, timeoutMs, network, signal }) {
+export async function checkMcpHttp({ port, daemonPort, asrGuard, customAgentTokenPath, timeoutMs, network, signal }) {
   const checks = [];
   const add = (key, label, status, summary, repairHint, details) =>
     checks.push({ id: "mcp-http-" + key, label, status, summary, repairHint, details });
@@ -146,6 +146,11 @@ export async function checkMcpHttp({ port, daemonPort, customAgentTokenPath, tim
       return checks;
     }
     const { toolCount, allowPrivate, allowTranscribe, allowStatic, extraRedirects } = details;
+    if (allowTranscribe && asrGuard === false) {
+      add("tools", "握手与权限", "error", "已开放远程转写，但当前 Daemon 不支持防重派，转写请求会被拒绝。",
+        "请等待原有任务结束，再更新并重启 Daemon 和扩展。", details);
+      return checks;
+    }
     const status = allowPrivate || allowTranscribe || allowStatic ? "warn" : "ok";
     add("tools", "握手与权限", status, "已发现 " + toolCount + " 个工具，个人数据" + (allowPrivate ? "开启" : "关闭") +
       "，转写" + (allowTranscribe ? "开启" : "关闭") + "，静态凭据" + (allowStatic ? "开启" : "关闭") +

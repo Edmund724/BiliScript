@@ -408,7 +408,7 @@ export function canRetryDaemonConnection(error) {
 
 export async function requestDaemon(
   command,
-  { port = configuredPort(), timeoutMs = 8000, options = undefined, signal = undefined } = {}
+  { port = configuredPort(), timeoutMs = 8000, options = undefined, signal = undefined, includeAsrGuard = false } = {}
 ) {
   const token = ensureToken(port);
   const peer = await connectWebSocket({
@@ -465,7 +465,9 @@ export async function requestDaemon(
       cleanup();
       peer.close();
       if (message.ok) {
-        resolve(message.result);
+        resolve(includeAsrGuard && command === "status"
+          ? { ...message.result, asrGuard: peer.asrGuard }
+          : message.result);
       } else {
         reject(attachBridgeErrorMeta(new Error(String(message.error || "桥接命令执行失败")), {
           ...message,

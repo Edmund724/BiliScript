@@ -7445,7 +7445,7 @@ async function ensureCompatibleDaemon({
 function canRetryDaemonConnection(error) {
   return !error?.remote && !error?.portConflict && !error?.versionMismatch && error?.error_code !== BRIDGE_ERROR_CODES.EXECUTION_UNKNOWN;
 }
-async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3, options = void 0, signal = void 0 } = {}) {
+async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3, options = void 0, signal = void 0, includeAsrGuard = false } = {}) {
   const token = ensureToken(port);
   const peer = await connectWebSocket({
     port,
@@ -7502,7 +7502,7 @@ async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3
       cleanup();
       peer.close();
       if (message.ok) {
-        resolve(message.result);
+        resolve(includeAsrGuard && command === "status" ? { ...message.result, asrGuard: peer.asrGuard } : message.result);
       } else {
         reject(attachBridgeErrorMeta(new Error(String(message.error || "\u6865\u63A5\u547D\u4EE4\u6267\u884C\u5931\u8D25")), {
           ...message,
@@ -8883,7 +8883,7 @@ async function publicDiscovery(origin, timeoutMs, signal, { dnsLookup, rawReques
     return false;
   }
 }
-async function checkMcpHttp({ port, daemonPort, customAgentTokenPath, timeoutMs, network, signal }) {
+async function checkMcpHttp({ port, daemonPort, asrGuard, customAgentTokenPath, timeoutMs, network, signal }) {
   const checks = [];
   const add = (key, label, status, summary, repairHint, details) => checks.push({ id: "mcp-http-" + key, label, status, summary, repairHint, details });
   if (!Number.isInteger(port) || port < 1 || port > 65535 || port === DEFAULT_PORT || port === daemonPort) {
@@ -8945,6 +8945,17 @@ async function checkMcpHttp({ port, daemonPort, customAgentTokenPath, timeoutMs,
       return checks;
     }
     const { toolCount, allowPrivate, allowTranscribe, allowStatic, extraRedirects } = details;
+    if (allowTranscribe && asrGuard === false) {
+      add(
+        "tools",
+        "\u63E1\u624B\u4E0E\u6743\u9650",
+        "error",
+        "\u5DF2\u5F00\u653E\u8FDC\u7A0B\u8F6C\u5199\uFF0C\u4F46\u5F53\u524D Daemon \u4E0D\u652F\u6301\u9632\u91CD\u6D3E\uFF0C\u8F6C\u5199\u8BF7\u6C42\u4F1A\u88AB\u62D2\u7EDD\u3002",
+        "\u8BF7\u7B49\u5F85\u539F\u6709\u4EFB\u52A1\u7ED3\u675F\uFF0C\u518D\u66F4\u65B0\u5E76\u91CD\u542F Daemon \u548C\u6269\u5C55\u3002",
+        details
+      );
+      return checks;
+    }
     const status = allowPrivate || allowTranscribe || allowStatic ? "warn" : "ok";
     add("tools", "\u63E1\u624B\u4E0E\u6743\u9650", status, "\u5DF2\u53D1\u73B0 " + toolCount + " \u4E2A\u5DE5\u5177\uFF0C\u4E2A\u4EBA\u6570\u636E" + (allowPrivate ? "\u5F00\u542F" : "\u5173\u95ED") + "\uFF0C\u8F6C\u5199" + (allowTranscribe ? "\u5F00\u542F" : "\u5173\u95ED") + "\uFF0C\u9759\u6001\u51ED\u636E" + (allowStatic ? "\u5F00\u542F" : "\u5173\u95ED") + "\uFF0C\u989D\u5916\u56DE\u8C03 " + extraRedirects + " \u4E2A\u3002", status === "warn" ? "\u786E\u8BA4\u4EC5\u542F\u7528\u5FC5\u9700\u7684\u6743\u9650\u3002" : void 0, details);
   } catch {
@@ -9408,7 +9419,12 @@ async function runDoctor({
   expectedVersion = BRIDGE_VERSION,
   expectedProtocolVersion = BRIDGE_PROTOCOL_VERSION,
   probeHealth = probeDaemonHealth,
-  requestStatus = (targetPort, timeoutMs, signal2) => requestDaemon("status", { port: targetPort, timeoutMs, signal: signal2 }),
+  requestStatus = (targetPort, timeoutMs, signal2) => requestDaemon("status", {
+    port: targetPort,
+    timeoutMs,
+    signal: signal2,
+    includeAsrGuard: mcpHttp
+  }),
   extraSecrets = [],
   signal
 } = {}) {
@@ -9723,6 +9739,7 @@ async function runDoctor({
     const remoteChecks = await checkMcpHttp({
       port: mcpHttpPort,
       daemonPort: port,
+      asrGuard: statusPayload?.asrGuard,
       customAgentTokenPath,
       timeoutMs: mcpTimeoutMs,
       network: mcpHttpNetwork,

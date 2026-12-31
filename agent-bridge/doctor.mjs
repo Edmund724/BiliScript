@@ -495,7 +495,9 @@ export async function runDoctor({
   expectedVersion = BRIDGE_VERSION,
   expectedProtocolVersion = BRIDGE_PROTOCOL_VERSION,
   probeHealth = probeDaemonHealth,
-  requestStatus = (targetPort, timeoutMs, signal) => requestDaemon("status", { port: targetPort, timeoutMs, signal }),
+  requestStatus = (targetPort, timeoutMs, signal) => requestDaemon("status", {
+    port: targetPort, timeoutMs, signal, includeAsrGuard: mcpHttp
+  }),
   extraSecrets = [],
   signal
 } = {}) {
@@ -837,7 +839,7 @@ export async function runDoctor({
   const checks = [portCheck, daemonCheck, pairingCheck, extensionCheck, asrCheck, mcpCheck];
   if (mcpHttp) {
     const remoteChecks = await checkMcpHttp({
-      port: mcpHttpPort, daemonPort: port, customAgentTokenPath,
+      port: mcpHttpPort, daemonPort: port, asrGuard: statusPayload?.asrGuard, customAgentTokenPath,
       timeoutMs: mcpTimeoutMs, network: mcpHttpNetwork, signal
     });
     checks.push(...remoteChecks.map(check => makeCheck({ ...check, group: HTTP_GROUP }, secrets)));
