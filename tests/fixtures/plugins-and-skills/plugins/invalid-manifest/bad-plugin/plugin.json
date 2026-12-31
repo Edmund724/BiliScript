@@ -1,0 +1,6 @@
+{
+  "name": "Bad_Plugin",
+  "version": "not-semver",
+  "description": "非法插件清单",
+  "extraKey": true
+}
