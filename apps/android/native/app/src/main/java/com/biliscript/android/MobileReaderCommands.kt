@@ -189,6 +189,7 @@ internal fun ReaderHost.registerMobileCommands(
     register("cacheBytes") { storage.getCacheTotalBytes().toString() }
     register("clearCache") {
         storage.clearCache()
+        current.value?.clipKey?.let { key -> current.updateSnapshot(key) { it.setAsrRecovery(null) } }
         "null"
     }
 }

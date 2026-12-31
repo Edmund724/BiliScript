@@ -2,6 +2,7 @@ package com.biliscript.android
 
 import android.content.Context
 import com.biliscript.android.auth.registerAuthCommands
+import com.biliscript.android.model.AsrRecovery
 import com.biliscript.android.model.ReaderSnapshotModel
 import com.biliscript.android.model.VideoClip
 import com.biliscript.mobile.core.ReadingInput
@@ -241,6 +242,17 @@ internal class ReaderHost(
                 "overview", "chat" -> generations.start(task)
                 else -> error("当前版本不支持此任务，请检查可用功能。")
             }
+        }
+        register("discardAsrRecovery") { args ->
+            val key = args.getString(0)
+            withContext(Dispatchers.IO) {
+                synchronized(subtitleTasks) {
+                    require(!subtitleTasks.containsKey(key)) { "正在转写，请先取消任务。" }
+                    storage.discardAsrRecovery(key, args.getLong(1))
+                    current.updateSnapshot(key) { it.setAsrRecovery(null) }
+                }
+            }
+            "null"
         }
         register("cancelTask") { args ->
             val task = args.taskArgument()
@@ -489,6 +501,7 @@ internal class ReaderHost(
                 .put("conversationId", history.latestConversation(clipKey))
                 .put("overview", history.overview(clipKey)?.let(::JSONObject) ?: JSONObject.NULL)
                 .put("highlights", JSONArray(history.loadHighlights(clipKey)))
+            if (snapshot.getBoolean("asrEligible")) snapshot.setAsrRecovery(storage.asrRecoveries()[clipKey])
             clipKey to snapshot
         }
     }
@@ -499,7 +512,12 @@ internal class ReaderHost(
         snapshot.put("activeTasks", active)
     }
 
-    private fun refresh(clipKey: String, fields: SubtitleTaskResult? = null) = current.updateSnapshot(clipKey) { snapshot ->
+    private fun refresh(
+        clipKey: String,
+        fields: SubtitleTaskResult? = null,
+        recovery: AsrRecovery? = null
+    ) = current.updateSnapshot(clipKey) { snapshot ->
+        snapshot.setAsrRecovery(recovery)
         if (fields != null && snapshot.getJSONObject("clip").getString("subtitleFetchState") != "ready") {
             val clip = snapshot.editClip()
             val values = fields.raw.toOrgJsonObject()
@@ -541,6 +559,11 @@ internal class ReaderHost(
             // 字幕任务使用独立引擎，登记和停止不应等待其他视频的网络请求。
             synchronized(subtitleTasks) {
                 eligibleSnapshot()
+                val recovery = storage.asrRecoveries()[clipKey]
+                if (recovery?.updatedAt != start.resumeAt) {
+                    refresh(clipKey, recovery = recovery)
+                    error("转写进度已变化，请在字幕页核对后手动继续。")
+                }
                 subtitleTasks[clipKey] = running
                 refresh(clipKey)
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -565,6 +588,7 @@ internal class ReaderHost(
         )
         val (running, owned) = synchronized(subtitleTasks) {
             subtitleTasks[clipKey]?.let { return@synchronized it to false }
+            if (storage.asrRecoveries().containsKey(clipKey)) return "该视频有未完成的转写，请打开对应视频，在字幕页手动继续。"
             SubtitleTask(application, storage, http.fork(), subtitleRuntimes, scope, request, input.clip).also {
                 subtitleTasks[clipKey] = it
                 refresh(clipKey)
@@ -611,7 +635,10 @@ internal class ReaderHost(
             }
         } finally {
             fun finish() = synchronized(subtitleTasks) {
-                if (subtitleTasks.remove(clipKey, running)) refresh(clipKey, fields)
+                if (subtitleTasks.remove(clipKey, running)) {
+                    val recovery = if (fields == null) storage.asrRecoveries()[clipKey] else null
+                    refresh(clipKey, fields, recovery)
+                }
             }
             // 同一视频可能正在重新读取字幕缓存，成稿要在打开完成后再合入。
             if (fields == null) finish() else withContext(NonCancellable) {

@@ -18,6 +18,7 @@ internal data class TaskIdentity(
 internal data class SubtitleTaskStart(
     val clipKey: String,
     val requestId: String,
+    val resumeAt: Long? = null,
     val providerId: String? = null,
     val language: String? = null
 )
@@ -30,7 +31,8 @@ internal data class SubtitleTaskRequest(
     val providerId: String? = null,
     val language: String? = null,
     val reuseTranscript: Boolean? = null,
-    val previewKey: String? = null
+    val previewKey: String? = null,
+    val recoveryKey: String? = null
 )
 
 @Serializable

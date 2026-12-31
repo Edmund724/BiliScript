@@ -183,7 +183,7 @@ internal fun CompanionTabContent(
             ShelfItem(
                 clipKey = item.clipKey,
                 input = item.input,
-                title = item.title,
+                title = if (item.unfinishedAsr) "转写未完成 · ${item.title}" else item.title,
                 author = item.author,
                 coverUrl = item.coverUrl,
                 excerpt = item.excerpt,

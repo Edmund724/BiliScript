@@ -47,6 +47,7 @@ const ASR_CHUNK_FAMILY = "asr-chunk";
 interface AsrTask {
   clipKey: string;
   previewKey?: string;
+  recoveryKey?: string;
   requestId: string;
   providerId?: string;
   language?: string;
@@ -157,32 +158,58 @@ async function digest(data: BufferSource) {
   return bytesToBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
 }
 
-function videoTranscriber(task: AsrTask, http: HttpStreamPort) {
+async function videoTranscriber(
+  task: AsrTask, http: HttpStreamPort, provider: AsrTranscribeArgs["provider"],
+  videoMeta: AsrTranscribeArgs["videoMeta"]
+) {
   const upload = cloudTranscriber(http);
   const cache = artifacts(ASR_CHUNK_FAMILY, task.clipKey);
+  const { id, type, presetId, model, baseUrl, language, supportsTimestamps } = provider;
+  const config = task.previewKey ? await digest(new TextEncoder().encode(JSON.stringify([
+    id, type, presetId, baseUrl, model, language, supportsTimestamps,
+    type === "tencent-asr" ? resolveTencentFreeEngine(model, videoMeta) : null
+  ]))) : "";
+  const prefix = `${ASR_CHUNK_FAMILY}:${task.clipKey}:${config}:`;
+  const prior = new Map<string, string>();
+  if (task.recoveryKey) {
+    const pending = await artifacts("asr-pending", task.clipKey).load(task.recoveryKey);
+    const incompatible = "转写配置已变化，请恢复原平台、模型和语言，或删除进度后重新转写。";
+    if (pending != null && (!isRecord(pending) || pending.config !== config)) throw new AsrNotice(incompatible);
+    for (const key of cache.keys()) {
+      if (!key.startsWith(prefix)) throw new AsrNotice(incompatible);
+      const start = key.slice(prefix.length).split(":", 1)[0];
+      if (!start || prior.has(start)) throw new AsrNotice("已有片段冲突，请删除进度后重新转写。");
+      prior.set(start, key);
+    }
+  }
   const keys: string[] = [];
   let reused = 0;
-  let config: string | undefined;
+  let marked: Promise<void> | undefined;
   return {
     get reused() { return reused; },
+    get resuming() { return prior.size > 0; },
     discardEmptyResults: () => cache.discard(keys),
     async transcribe(args: AsrTranscribeArgs) {
       if (!task.previewKey) return upload(args);
-      const { provider, startSec, durationSec, wavBlob, signal } = args;
-      const { id, type, presetId, model, baseUrl, language, supportsTimestamps } = provider;
-      config ??= await digest(new TextEncoder().encode(JSON.stringify([
-        id, type, presetId, baseUrl, model, language, supportsTimestamps,
-        type === "tencent-asr" ? resolveTencentFreeEngine(model, args.videoMeta) : null
-      ])));
+      const { startSec, durationSec, wavBlob, signal } = args;
       const audio = await digest(await wavBlob.arrayBuffer());
-      const key = `${ASR_CHUNK_FAMILY}:${task.clipKey}:${config}:${startSec}:${durationSec}:${audio}`;
+      const key = `${prefix}${startSec}:${durationSec}:${audio}`;
+      const previous = prior.get(String(startSec));
+      if (previous && previous !== key) throw new AsrNotice("原音轨或分片范围已变化，请删除进度后重新转写。");
       keys.push(key);
       const cached = await cache.load(key).catch(() => null);
       signal?.throwIfAborted();
       const saved = isRecord(cached) && typeof cached.text === "string" ? parseAsrChunkResult(cached) : null;
       if (saved?.text !== undefined) {
         reused++;
+        prior.delete(String(startSec));
         return { ...saved, text: saved.text };
+      }
+      if (previous) throw new AsrNotice("已保存的片段无法读取，请删除进度后重新转写。");
+      if (task.recoveryKey) {
+        marked ??= artifacts("asr-pending", task.clipKey).save(task.recoveryKey, { config });
+        await marked.catch(() => { throw new AsrNotice("无法保存转写进度，请检查本机存储空间后重试。"); });
+        signal?.throwIfAborted();
       }
       const result = await upload(args);
       const { text, segments, words } = result;
@@ -237,12 +264,14 @@ export async function runAndroidAsr(
     describeProvider(provider);
     signal.throwIfAborted();
     const { id: providerId, model, language } = provider;
+    const videoMeta = { title: clip.title ?? "", description: clip.description ?? "" };
+    const recovery = await videoTranscriber(task, http, provider, videoMeta);
+    signal.throwIfAborted();
     const sourceKey = subtitleSourceKey({ kind: "asr", providerId, model, lang: language });
     __subtitleProgress(JSON.stringify({ message: "正在获取 B 站音轨", fraction: 0 }));
     diagnostic("stage", "audio");
     const urls = await getMediaUrls(clip, http, signal);
     signal.throwIfAborted();
-    const recovery = videoTranscriber(task, http);
     const preview = createPreview(task, signal, language, clip.videoDuration ?? 0, segmentation, recovery);
     const vadMode =
       !provider.supportsTimestamps ||
@@ -259,9 +288,9 @@ export async function runAndroidAsr(
       signal,
       provider,
       transcribe: recovery.transcribe,
-      videoMeta: { title: clip.title ?? "", description: clip.description ?? "" },
+      videoMeta,
       vadMode: vadMode ? "vad" : "fixed",
-      concurrency: scheduling.concurrency,
+      concurrency: recovery.resuming ? 1 : scheduling.concurrency,
       engineOptions: {
         ...scheduling,
         onRetry: taskRetry,
@@ -272,6 +301,10 @@ export async function runAndroidAsr(
         }),
         onChunkError(_chunk, error) {
           taskFailure(error);
+          if (error instanceof AsrNotice) {
+            controller.abort(error);
+            return;
+          }
           const kind = readAsrFailureSummary(error)?.kind ?? "asr-unknown";
           const message = error instanceof LocalNetworkFailure
             ? error.notice("语音转写服务") : formatAsrFailureNoticeMessage(kind);
@@ -281,6 +314,7 @@ export async function runAndroidAsr(
       onStreamEvent: preview.handleStreamEvent
     });
     signal.throwIfAborted();
+    if (recovery.resuming) throw new AsrNotice("音轨未包含上次保存的全部片段，请检查音轨后重试。");
     if (!body.length) {
       diagnostic("failure", "media");
       await recovery.discardEmptyResults().catch(() => {});

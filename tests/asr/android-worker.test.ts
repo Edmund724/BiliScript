@@ -29,9 +29,9 @@ const audioUrl = "https://upos-test.bilivideo.com/audio.m4s";
 async function startWorker(
   seconds: number,
   responses: (number | null)[],
-  options: { provider?: TestProvider; samples?: Float32Array } = {}
+  options: { provider?: TestProvider; samples?: Float32Array; recoverable?: boolean } = {}
 ) {
-  installWorkerStorage();
+  const { cache } = installWorkerStorage();
   const controller = new AbortController();
   const selectedProvider = options.provider ?? provider;
   const samples = options.samples ?? new Float32Array(16_000).fill(0.125);
@@ -83,8 +83,14 @@ async function startWorker(
   const settings = createSettings(http);
   await settings.saveProviders("asr", [selectedProvider]);
   await settings.saveSettings({ activeAsrProviderId: selectedProvider.id, asrLanguage: "en" });
-  const result = runAndroidAsr(task, { ...clip, videoDuration: seconds }, http, controller.signal);
-  return { result, controller, closeAudio, reads: () => reads, uploads, blocked, progress };
+  const request = options.recoverable
+    ? { ...task, previewKey: "asr-preview:" + task.clipKey, recoveryKey: "asr-pending:" + task.clipKey }
+    : task;
+  const run = (language?: string) => {
+    reads = 0;
+    return runAndroidAsr({ ...request, ...(language ? { language } : {}) }, { ...clip, videoDuration: seconds }, http, controller.signal);
+  };
+  return { result: run(), run, cache, controller, closeAudio, reads: () => reads, uploads, blocked, progress };
 }
 
 afterEach(() => {
@@ -93,6 +99,21 @@ afterEach(() => {
 });
 
 describe("Android QuickJS 转写任务", () => {
+  it("中断后拒绝沿用变化的配置和音频，恢复原条件只上传未完成片段", async () => {
+    const samples = new Float32Array(16_000).fill(0.125);
+    const job = await startWorker(20, [200, 401, 200], { samples, recoverable: true });
+    await expect(job.result).rejects.toThrow(/API Key/);
+    expect(job.uploads).toHaveLength(2);
+    expect(JSON.stringify([...job.cache])).not.toMatch(/fixture|private-response|audio\.m4s/);
+    await expect(job.run("zh")).rejects.toThrow("配置已变化");
+    samples.fill(-0.125);
+    await expect(job.run()).rejects.toThrow("音轨");
+    expect(job.uploads).toHaveLength(2);
+    samples.fill(0.125);
+    await expect(job.run()).resolves.toMatchObject({ trackId: "asr" });
+    expect(job.uploads).toHaveLength(3);
+  });
+
   it("局域网连接失败取消另一片上传，保留失败片的局域网提示", async () => {
     const job = await startWorker(120, [0, null]);
     await expect(job.result).rejects.toThrow("语音转写服务连接失败，请检查局域网。");

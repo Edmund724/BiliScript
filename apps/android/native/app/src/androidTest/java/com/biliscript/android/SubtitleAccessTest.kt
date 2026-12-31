@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.export.SubtitleExporter
 import com.biliscript.android.model.ActiveTaskItem
+import com.biliscript.android.model.AsrRecovery
 import com.biliscript.android.model.ReaderPalette
 import com.biliscript.android.model.ReaderThemeMode
 import com.biliscript.android.model.VideoClip
@@ -31,6 +32,7 @@ class SubtitleAccessTest {
     private var loggedIn by mutableStateOf(false)
     private var loading by mutableStateOf(false)
     private var task by mutableStateOf<ActiveTaskItem?>(null)
+    private var recovery by mutableStateOf<AsrRecovery?>(null)
     private val actions = mutableListOf<String>()
 
     private fun showPanel() {
@@ -55,12 +57,30 @@ class SubtitleAccessTest {
                     onOpenAuthLogin = { actions += "login"; loggedIn = true },
                     onRequestFullSheet = {},
                     asrEligible = true,
+                    asrRecovery = recovery,
+                    onDiscardRecovery = { key, progress ->
+                        actions += "discard:$key:${progress.updatedAt}"
+                        recovery = null
+                    },
                     loggedIn = loggedIn,
                     onRetrySubtitles = { actions += "retry"; loading = true },
                     onStartSubtitleTask = { actions += it.wire; task = ActiveTaskItem("speech", it.wire) }
                 )
             }
         }
+    }
+
+    @Test fun interruptedRecognitionRequiresAnActionAndDeletionRequiresConfirmation() {
+        recovery = AsrRecovery(3, 1234L)
+        showPanel()
+        compose.onNodeWithTag("subtitle_asr_recovery").assertTextEquals("转写未完成 · 已保存 3 个片段")
+        compose.onNodeWithTag("subtitle_asr_start_button").assertDoesNotExist()
+        compose.onNodeWithTag("subtitle_asr_resume").assertIsDisplayed()
+        compose.onNodeWithTag("subtitle_asr_discard").performClick()
+        assertEquals(emptyList<String>(), actions)
+        compose.onNodeWithTag("confirm_asr_discard").performClick()
+        compose.onNodeWithTag("subtitle_asr_start_button").assertIsDisplayed()
+        assertEquals(listOf("discard:video:1234"), actions)
     }
 
     @Test fun loginAndRecognitionRemainSeparateAndActiveTaskTakesPriority() {

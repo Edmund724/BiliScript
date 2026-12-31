@@ -4,6 +4,7 @@ import com.biliscript.android.model.readActiveTask
 import android.content.Context
 import com.biliscript.android.LocalNetworkFailure
 import com.biliscript.android.ReaderHost
+import com.biliscript.android.asrRecoveries
 import com.biliscript.android.UiBootstrapPrefs
 import com.biliscript.android.VideoOpenMode
 import com.biliscript.android.VideoOpening
@@ -134,6 +135,7 @@ internal class ReaderStore(
         scope.launch(Dispatchers.IO) {
             val _ = runCatching { ArtifactExporter.cleanExpiredExports(context) }
             val _ = runCatching { host.storage.feedback.expire() }
+            val _ = runCatching { host.storage.asrRecoveries() }
         }
     }
 
@@ -244,7 +246,10 @@ internal class ReaderStore(
         historyMutex.withLock {
             if (keyword != null) historyKeyword = keyword
             val raw = host.dispatch("listHistory", JSONArray().put(historyKeyword))
-            HistoryItem.listFromJson(raw).also { _history.value = it }
+            val pending = host.storage.asrRecoveries()
+            HistoryItem.listFromJson(raw).map { item ->
+                item.copy(unfinishedAsr = item.clipKey in pending)
+            }.also { _history.value = it }
         }
     }
 
@@ -432,7 +437,8 @@ internal class ReaderStore(
         clipKey: String,
         requestId: String,
         providerId: String? = null,
-        language: String? = null
+        language: String? = null,
+        resumeAt: Long? = null
     ): Result<Unit> {
         val payload = JSONObject()
             .put("kind", kind.wire)
@@ -441,8 +447,16 @@ internal class ReaderStore(
             .apply {
                 if (!providerId.isNullOrBlank()) put("providerId", providerId)
                 if (!language.isNullOrBlank()) put("language", language)
+                if (resumeAt != null) put("resumeAt", resumeAt)
             }
         return startTask(payload)
+    }
+
+    suspend fun discardAsrRecovery(clipKey: String, updatedAt: Long): Result<Unit> = safeCall {
+        host.dispatch("discardAsrRecovery", JSONArray().put(clipKey).put(updatedAt))
+        syncSnapshot()
+        refreshHistory()
+        refreshCacheBytes()
     }
 
     suspend fun startTranslationTask(

@@ -116,7 +116,7 @@ export function installWorkerStorage() {
     },
     clearChunks(clip: string) {
       for (const [key, row] of cache) {
-        if (row.family === "asr-chunk" && row.clip === clip) cache.delete(key);
+        if ((row.family === "asr-chunk" || row.family === "asr-pending") && row.clip === clip) cache.delete(key);
       }
       return "[]";
     },
