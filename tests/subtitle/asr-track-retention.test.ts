@@ -84,7 +84,7 @@ let selection: typeof import("@biliscript/core/subtitle/selection");
 
 let storageHost: ChromeHost;
 let metaConfig: StubMetaConfig;
-let bundleQueue: RawBiliTrack[][];
+let bundleQueue: (RawBiliTrack[] | null)[];
 let bodyResponses: Map<string, { ok: true; body: typeof NATIVE_BODY } | { ok: false; error: string }>;
 let configuredProviders: AsrProviderListEntry[];
 let bundleFetchCount: number;
@@ -102,7 +102,7 @@ function configureMeta(overrides: Partial<StubMetaConfig> = {}) {
   };
 }
 
-function queueBundleTracks(...responses: RawBiliTrack[][]) {
+function queueBundleTracks(...responses: (RawBiliTrack[] | null)[]) {
   bundleQueue = [...responses];
 }
 
@@ -172,8 +172,9 @@ beforeEach(async () => {
       }
       if (url.includes("/x/player/wbi/v2") || url.includes("/x/player/v2")) {
         bundleFetchCount += 1;
-        const tracks = bundleQueue.length > 1 ? bundleQueue.shift()! : (bundleQueue[0] ?? []);
-        return { ok: true, data: { code: 0, data: { subtitle: { subtitles: tracks }, view_points: [] } } };
+        const tracks = bundleQueue.length > 1 ? bundleQueue.shift() : bundleQueue[0];
+        const subtitle = tracks === null ? {} : { subtitles: tracks ?? [] };
+        return { ok: true, data: { code: 0, data: { subtitle, view_points: [] } } };
       }
       if (url.includes("/x/v2/reply/main")) {
         return { ok: true, data: { code: 0, data: { replies: [] } } };
@@ -258,6 +259,16 @@ afterEach(() => {
 });
 
 describe("refreshClip：无字幕视频重抓保留 / 重种 ASR 伪轨", () => {
+  it.each([
+    { reason: "缺少字幕列表", tracks: null },
+    { reason: "轨道缺少地址", tracks: [{ ...toRawTrack(NATIVE_ZH_FRESH), subtitle_url: "" }] }
+  ])("$reason 时报告抓取失败，不启动自动转写", async ({ tracks }) => {
+    queueBundleTracks(tracks);
+    await fetcher.refreshClip();
+    expect(asrDecodeCount).toBe(0);
+    expect(coreState.clipState.subtitleFetchState).toBe("error");
+  });
+
   it("同视频已有 ASR 伪轨 + 缓存时再次 refreshClip 且 bundle.tracks 为空：保留 ASR 伪轨并从缓存恢复，不洗成空", async () => {
     const { state, clipState } = coreState;
     await cache.persistAsrSubtitleToCache({

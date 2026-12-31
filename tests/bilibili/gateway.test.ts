@@ -12,6 +12,7 @@ import {
   resolveVideoPageFromMeta
 } from "../../apps/extension/src/bilibili/gateway.js";
 import { buildSubtitleInfoRequests } from "@biliscript/core/bilibili/bili-api-shared";
+import { inspectBiliSubtitles } from "@biliscript/core/bilibili/subtitle-inspection";
 import {
   normalizeBiliCoverUrl,
   resolveBiliSubtitleAccessBlocker
@@ -52,6 +53,17 @@ const viewPoints = [
 
 const withAid = { bvid: "BV1abcDEFghi", cid: "42", aid: "123" };
 const noAid = { bvid: "BV1abcDEFghi", cid: "42" };
+
+it.each([
+  { name: "两次都返回空列表", data: subtitlePayload([]).data, anonymous: subtitlePayload([]), failed: false, eligible: true },
+  { name: "播放器轨道缺少地址", data: subtitlePayload([{ id_str: "1" }]).data, anonymous: subtitlePayload([]), failed: false, eligible: false },
+  { name: "匿名字幕接口失败", data: subtitlePayload([]).data, anonymous: { code: -1 }, failed: true, eligible: false },
+  { name: "匿名结果缺少字幕列表", data: subtitlePayload([]).data, anonymous: { code: 0, data: {} }, failed: false, eligible: false }
+])("未登录时按两次字幕响应判断转写资格：$name", async ({ data, anonymous, failed, eligible }) => {
+  const transport = fakeTransport([[wbiMatch, { code: 0, data: { ...data, login_mid: 0 } }], [dmMatch, anonymous]]);
+  const result = await inspectBiliSubtitles({ subtitleBundleParams: withAid, isPreview: false, meta: {} }, transport);
+  expect(result).toMatchObject({ failed, asrEligible: eligible });
+});
 
 describe("fetchSubtitleBundle：主备源回退三形态", () => {
   it("形态1 主来源成功且有字幕：直接返回主来源轨道与章节，不请求次来源", async () => {

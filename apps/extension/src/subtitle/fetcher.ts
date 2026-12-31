@@ -94,10 +94,8 @@ import {
 } from "../bilibili/gateway.js";
 import type { ResolvedBiliTargetUnit, SubtitleTrack, VideoMeta } from "../bilibili/gateway.js";
 import { normalizeVideoTags, normalizeVideoTagsStatus } from "@biliscript/core/shared/video-dto";
-import {
-  resolveBiliSubtitleAccessBlocker,
-  type BiliSubtitleAccessBlocker
-} from "@biliscript/core/bilibili/video-api";
+import type { BiliSubtitleAccessBlocker } from "@biliscript/core/bilibili/video-api";
+import { resolveBiliSubtitleAvailability } from "@biliscript/core/bilibili/subtitle-inspection";
 import { loadTrackBody, type SubtitleBodyHooks } from "./body.js";
 import { slot } from "./slot.js";
 import { clearTurnCapturedFrameCache } from "@biliscript/reader/notes/turn-frame-cache";
@@ -411,16 +409,12 @@ async function loadRetainedAsrTrack({
   track,
   forceRefresh,
   fallbackBody,
-  hasOtherTracks,
-  manualAsr = false,
   signal
 }: {
   runId: number;
   track: SubtitleTrack;
   forceRefresh: boolean;
   fallbackBody: SubtitleBodyItem[] | null;
-  hasOtherTracks: boolean;
-  manualAsr?: boolean;
   signal?: AbortSignal;
 }): Promise<boolean> {
   if (signal?.aborted) {
@@ -439,14 +433,7 @@ async function loadRetainedAsrTrack({
   if (signal?.aborted) {
     throw makeStaleRunError();
   }
-  if (result === "done") {
-    return true;
-  }
-  if (hasOtherTracks) {
-    return false;
-  }
-  await finishNoSubtitle(runId, null, manualAsr, signal);
-  return false;
+  return result === "done";
 }
 
 async function loadClipMetadata<T>(
@@ -568,13 +555,9 @@ async function refreshYoutubeClip({
 
   setStatus("正在获取可用字幕...");
 
-  if (primaryTracks.length === 0) {
-    await finishNoSubtitle(runId, null, manualAsr, signal);
-    return;
-  }
-
-  const preferred = await selectSubtitleTrack(runId, null, manualAsr, signal, cachedPage?.preferredTrackId);
+  const preferred = selectSubtitleTrack(cachedPage?.preferredTrackId);
   if (!preferred) {
+    await finishNoSubtitle(runId, null, manualAsr, signal);
     return;
   }
   if (isLocalSubtitleOrigin(preferred.origin)) {
@@ -720,7 +703,7 @@ export async function refreshClip(options?: {
       throw makeStaleRunError();
     }
 
-    const accessBlocker = resolveBiliSubtitleAccessBlocker(unit.meta, subtitleBundle);
+    const { blocker: accessBlocker, asrEligible } = resolveBiliSubtitleAvailability(unit, subtitleBundle);
     const currentRef = readClipVideoRef(state.clip);
     const sameClip =
       prevRef && currentRef
@@ -773,24 +756,29 @@ export async function refreshClip(options?: {
       );
     }
 
-    let preferred = await selectSubtitleTrack(runId, accessBlocker, manualAsr, signal, cachedPage?.preferredTrackId);
-    if (!preferred) {
-      return;
-    }
-
-    if (isAsrSubtitleTrack(preferred)) {
+    let preferred = selectSubtitleTrack(cachedPage?.preferredTrackId);
+    if (preferred && isAsrSubtitleTrack(preferred)) {
       const asrLoaded = await loadRetainedAsrTrack({
         runId,
         track: preferred,
         forceRefresh,
         fallbackBody: !forceRefresh && sameClip ? prevAsrBody : null,
-        hasOtherTracks: primaryTracks.length > 0,
-        manualAsr,
         ...(signal ? { signal } : {})
       });
-      if (asrLoaded || !primaryTracks[0]) return;
+      if (asrLoaded) return;
       clipState.setSubtitles(primaryTracks);
-      preferred = primaryTracks[0];
+      preferred = primaryTracks[0] ?? null;
+    }
+    if (!preferred) {
+      if (!accessBlocker && !asrEligible && !manualAsr) {
+        if (unit.isPreview) {
+          await commitNoSubtitle({ noSubtitleReason: "bili-preview-only", runId });
+          return;
+        }
+        throw new Error("未能确认 B 站字幕列表为空，已停止自动转写。请重新抓取字幕。");
+      }
+      await finishNoSubtitle(runId, accessBlocker, manualAsr, signal);
+      return;
     }
     if (isLocalSubtitleOrigin(preferred.origin)) {
       await loadLocalTrack(preferred, runId);
@@ -1063,29 +1051,12 @@ async function resolveClipMeta(
   return unit;
 }
 
-async function selectSubtitleTrack(
-  runId: number,
-  accessBlocker: BiliSubtitleAccessBlocker | null = null,
-  manualAsr = false,
-  signal?: AbortSignal,
-  preferredTrackId?: string
-): Promise<SubtitleTrack | null> {
-  if (state.clip.subtitles.length === 0) {
-    await finishNoSubtitle(runId, accessBlocker, manualAsr, signal);
-    return null;
-  }
-
-  const preferred = pickPreferredSubtitle(state.clip.subtitles, preferredTrackId ? { previousId: preferredTrackId } : {
+function selectSubtitleTrack(preferredTrackId?: string): SubtitleTrack | null {
+  return pickPreferredSubtitle(state.clip.subtitles, preferredTrackId ? { previousId: preferredTrackId } : {
     previousId: state.clip.selectedSubtitleId,
     previousUrl: state.clip.selectedSubtitleUrl,
     previousLang: state.clip.selectedSubtitleLang
   });
-
-  if (!preferred) {
-    await finishNoSubtitle(runId, accessBlocker, manualAsr, signal);
-    return null;
-  }
-  return preferred;
 }
 
 async function handleClipFetchError(error: unknown, runId: number): Promise<void> {

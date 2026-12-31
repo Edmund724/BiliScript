@@ -78,7 +78,7 @@ describe("ASR 转写进行中：meta 行显示 UP主", () => {
       tags: [],
       tagsStatus: "empty"
     });
-    vi.mocked(gateway.fetchSubtitleBundle).mockResolvedValue({ tracks: [], chapters: [] });
+    vi.mocked(gateway.fetchSubtitleBundle).mockResolvedValue({ tracks: [], chapters: [], absence: "empty" });
 
     ids = (await import("@biliscript/reader/shared/dom-ids")).ids;
     if (openReader) {
