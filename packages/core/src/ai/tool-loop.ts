@@ -1046,21 +1046,6 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   const activeDisclosedMcpTools = disclosedMcpTools ?? new Set<string>();
   const pendingDisclosedMcpTools = new Set<string>();
 
-  const registerDisclosedMcpTool = (name: string): boolean => {
-    const descriptor = mcpDescriptorsByName.get(name);
-    if (!descriptor || registry.has(name)) {
-      return false;
-    }
-    const meta = mcpMetadataByName.get(name);
-    if (meta && isMcpToolOversized(meta, MCP_TOOL_SEARCH_MAX_BYTES)) {
-      return false;
-    }
-    registry.register(descriptor);
-    otherDescriptors.push(descriptor);
-    otherClientTools.push(descriptor.definition);
-    return true;
-  };
-
   if (mcpProgressiveDisclosureActive) {
     for (const descriptor of mcpDescriptors) {
       const namespace = resolveMcpToolNamespace(descriptor.name, descriptor.namespace);
@@ -1126,6 +1111,21 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   ]);
 
   const otherClientTools: ChatToolDefinition[] = otherDescriptors.map((item) => item.definition);
+
+  const registerDisclosedMcpTool = (name: string): boolean => {
+    const descriptor = mcpDescriptorsByName.get(name);
+    const meta = mcpMetadataByName.get(name);
+    if (!descriptor || !meta || registry.has(name)) {
+      return false;
+    }
+    if (isMcpToolOversized(meta, MCP_TOOL_SEARCH_MAX_BYTES)) {
+      return false;
+    }
+    registry.register(descriptor);
+    otherDescriptors.push(descriptor);
+    otherClientTools.push(descriptor.definition);
+    return true;
+  };
 
   if (mcpProgressiveDisclosureActive && activeDisclosedMcpTools.size > 0) {
     for (const name of activeDisclosedMcpTools) {

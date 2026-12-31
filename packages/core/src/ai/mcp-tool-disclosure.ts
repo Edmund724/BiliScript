@@ -74,7 +74,7 @@ export interface ExecuteMcpToolSearchInput {
 }
 
 export function isMcpToolName(name: string): boolean {
-  return typeof name === "string" && name.startsWith(MCP_TOOL_PREFIX);
+  return typeof name === "string" && name.startsWith(MCP_TOOL_PREFIX) && name.length > MCP_TOOL_PREFIX.length;
 }
 
 export function resolveMcpToolNamespace(name: string, explicitNamespace?: string): string {
@@ -374,7 +374,16 @@ function buildSafeFallbackResponse(
       ...base.noticeParts,
       `响应受 ${maxKb} KB 预算限制已精简，请指定更窄的 namespace、query 或 select`
     ]) ?? `响应受 ${maxKb} KB 预算限制已精简`;
-  const minimal: McpToolSearchResponse = {
+  const summaryOnlyNotice =
+    buildNoticeText([
+      base.selectTruncated
+        ? `select 超出单次上限，已截断处理`
+        : "",
+      base.unknown?.length ? `存在 ${base.unknown.length} 个未找到的外部 MCP 工具（名称过长已省略）` : "",
+      base.oversized?.length ? `存在 ${base.oversized.length} 个 oversized 工具（名称过长已省略）` : "",
+      `响应受 ${maxKb} KB 预算限制已精简，请指定更窄的 namespace、query 或 select`
+    ]) ?? `响应受 ${maxKb} KB 预算限制已精简`;
+  const minimalWithLists: McpToolSearchResponse = {
     mode: base.mode,
     totalMcpTools: base.totalMcpTools,
     totalNamespaces: base.totalNamespaces,
@@ -391,7 +400,24 @@ function buildSafeFallbackResponse(
     ...(base.selectTruncated ? { selectTruncated: true } : {}),
     notice: truncateUtf8Text(fallbackNotice, Math.max(0, base.maxBytes - 256))
   };
-  const { content, response } = serializeWithFinalByteLength(minimal);
+  const chosen = fitsWithinBudget(minimalWithLists, base.maxBytes)
+    ? minimalWithLists
+    : {
+        mode: base.mode,
+        totalMcpTools: base.totalMcpTools,
+        totalNamespaces: base.totalNamespaces,
+        namespaces: [],
+        matchedCount: base.matchedCount,
+        disclosed: [],
+        tools: [],
+        byteLength: base.maxBytes,
+        maxBytes: base.maxBytes,
+        budgetTruncated: true,
+        truncatedCount: base.truncatedCount,
+        ...(base.selectTruncated ? { selectTruncated: true } : {}),
+        notice: truncateUtf8Text(summaryOnlyNotice, Math.max(0, base.maxBytes - 256))
+      };
+  const { content, response } = serializeWithFinalByteLength(chosen);
   return { content, response, newlyDisclosed: [] };
 }
 
@@ -543,16 +569,7 @@ export function executeMcpToolSearch(input: ExecuteMcpToolSearchInput): McpToolS
       continue;
     }
 
-    const singleCheck = buildDraft(
-      [buildDisclosedEntry(tool, schemaBytes)],
-      [tool.name],
-      [],
-      [],
-      false,
-      0
-    );
-    const singleProbeFits = fitsWithinBudget(singleCheck, maxBytes);
-    const toolOversized = !singleProbeFits || isMcpToolOversized(tool, maxBytes);
+    const toolOversized = isMcpToolOversized(tool, maxBytes);
 
     if (toolOversized) {
       const stub = buildOversizedEntry(tool, schemaBytes, maxBytes);

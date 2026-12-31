@@ -181,6 +181,9 @@ function sortAggregatedToolsDeterministically(tools: readonly AggregatedMcpTool[
     })
     .map((tool) => ({
       serverName: tool.serverName,
+      ...(typeof tool.namespace === "string" && tool.namespace.trim()
+        ? { namespace: tool.namespace.trim() }
+        : {}),
       toolName: tool.toolName,
       qualifiedName: tool.qualifiedName,
       description: String(tool.description || ""),
@@ -435,6 +438,7 @@ function buildDirectDescriptors(
     };
     return {
       name: functionName,
+      namespace: tool.namespace ?? tool.serverName,
       definition,
       unavailableActionLabel: "调用外部 MCP 工具",
       resolveApproval({ rawArguments, parsedArgs }) {

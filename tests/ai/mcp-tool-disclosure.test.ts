@@ -161,6 +161,7 @@ function makeFinalResponse(text: string): Response {
 describe("mcp-tool-disclosure 纯函数逻辑", () => {
   it("阈值判定与 namespace 解析遵循 mcp__ 约定", () => {
     expect(isMcpToolName("mcp__github__search")).toBe(true);
+    expect(isMcpToolName("mcp__")).toBe(false);
     expect(isMcpToolName("web_search")).toBe(false);
     expect(resolveMcpToolNamespace("mcp__github__search")).toBe("github");
     expect(resolveMcpToolNamespace("mcp__github__search", "custom_ns")).toBe("custom_ns");
@@ -277,9 +278,66 @@ describe("mcp-tool-disclosure 纯函数逻辑", () => {
     expect(outcome.response.tools[0]?.parameters).toBeUndefined();
     expect(outcome.response.byteLength).toBeLessThanOrEqual(MCP_TOOL_SEARCH_MAX_BYTES);
   });
+
+  it("超长 unknown 列表不影响正常小工具的 oversized 判定且整包仍受 32 KB 约束", () => {
+    const normal = makeMetadata("notes", "ping", { description: "轻量探活" });
+    const longUnknowns = Array.from({ length: 15 }, (_, idx) => `mcp__missing__${"u".repeat(2200)}_${idx}`);
+
+    const outcome = executeMcpToolSearch({
+      tools: [normal],
+      args: { select: [...longUnknowns, normal.name] }
+    });
+
+    expect(outcome.response.oversized).toBeUndefined();
+    expect(outcome.response.byteLength).toBeLessThanOrEqual(MCP_TOOL_SEARCH_MAX_BYTES);
+    expect(computeUtf8ByteLength(outcome.content)).toBeLessThanOrEqual(MCP_TOOL_SEARCH_MAX_BYTES);
+  });
 });
 
 describe("runToolLoop 渐进式披露与审批门控", () => {
+  it("外部 mcp__* 工具为 13 与 16 个时均保持直出且不暴露 mcp_tool_search", async () => {
+    const sentTools13: ChatToolDefinition[][] = [];
+    const fetch13 = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { tools?: ChatToolDefinition[] };
+      sentTools13.push(body.tools ?? []);
+      return makeFinalResponse("直出 13");
+    });
+    await runToolLoop({
+      requestProfile: {
+        provider: PROVIDER,
+        stream: false,
+        includeWebSearchTool: false,
+        http: createBrowserHttpStreamPort({ fetchImpl: fetch13 })
+      },
+      messages: [{ role: "user", content: "hi" }],
+      maxToolCalls: 0,
+      executeSearch: async () => ({ results: [], platform: "none" }),
+      extraTools: makeDescriptorBatch(13, "obsidian")
+    });
+    expect(sentTools13[0]).toHaveLength(13);
+    expect(sentTools13[0]?.map((item) => item.function.name)).not.toContain(MCP_TOOL_SEARCH_NAME);
+
+    const sentTools16: ChatToolDefinition[][] = [];
+    const fetch16 = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { tools?: ChatToolDefinition[] };
+      sentTools16.push(body.tools ?? []);
+      return makeFinalResponse("直出 16");
+    });
+    await runToolLoop({
+      requestProfile: {
+        provider: PROVIDER,
+        stream: false,
+        includeWebSearchTool: false,
+        http: createBrowserHttpStreamPort({ fetchImpl: fetch16 })
+      },
+      messages: [{ role: "user", content: "hi" }],
+      maxToolCalls: 0,
+      executeSearch: async () => ({ results: [], platform: "none" }),
+      extraTools: makeDescriptorBatch(MCP_DISCLOSURE_THRESHOLD, "obsidian")
+    });
+    expect(sentTools16[0]).toHaveLength(MCP_DISCLOSURE_THRESHOLD);
+    expect(sentTools16[0]?.map((item) => item.function.name)).not.toContain(MCP_TOOL_SEARCH_NAME);
+  });
   it("外部 mcp__* 工具总数 <= 16 时保持直出且不暴露 mcp_tool_search", async () => {
     const sentTools: ChatToolDefinition[][] = [];
     const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {

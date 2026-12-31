@@ -5195,6 +5195,7 @@ function createMcpHub({
         const qualifiedName = buildQualifiedMcpToolName(entry.name, toolName, usedNames);
         const normalized = {
           serverName: entry.name,
+          namespace: entry.name,
           toolName,
           qualifiedName,
           description: typeof rawTool.description === "string" ? rawTool.description : "",
