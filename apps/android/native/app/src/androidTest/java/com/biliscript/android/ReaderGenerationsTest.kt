@@ -121,6 +121,8 @@ internal class CompactionServer(private val rejectFirst: Boolean = false, firstA
 
 @RunWith(AndroidJUnit4::class)
 class ReaderGenerationsTest {
+    private fun distinctReply(length: Int) = CharArray(length) { ('一'.code + it).toChar() }.concatToString()
+
     private fun exercise(client: OkHttpClient, verify: suspend ReaderHost.() -> Unit) = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val database = "generation-${UUID.randomUUID()}.db"
@@ -168,7 +170,7 @@ class ReaderGenerationsTest {
 
     @Test
     fun longReplyTriggersBackgroundSummaryAndNextTurnReusesIt() {
-        val server = CompactionServer(firstAnswer = "飞行数据".repeat(2_750))
+        val server = CompactionServer(firstAnswer = distinctReply(11_000))
         exercise(server.client) {
             val original = "轨道参数".repeat(3_000)
             val record = compactionRecord(KEY, original)
@@ -221,7 +223,7 @@ class ReaderGenerationsTest {
 
     @Test
     fun generalSegmentsCompactAndRecall() {
-        val firstReply = "遥测校验码 QX4729。" + "飞行读数".repeat(1_050)
+        val firstReply = "遥测校验码 QX4729。" + distinctReply(4_200)
         val server = CompactionServer(firstAnswer = firstReply)
         exercise(server.client) {
             val key = GENERAL_CHAT_CONTEXT_KEY

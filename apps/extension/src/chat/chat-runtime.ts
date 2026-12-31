@@ -40,6 +40,7 @@ import {
   extractSegmentMessages,
   findLatestSegmentId,
   getMessageSegmentId,
+  historyBeforeGeneralReplacement,
   resolveGeneralSegmentDecision
 } from "@biliscript/core/ai/general-stream";
 import { buildBrowserScope, currentBrowserTarget, type BrowserControl } from "../browser/scope.js";
@@ -672,7 +673,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       return [
         ...branch.originalHistory.slice(0, branch.userIndex),
         ...(userMessage !== undefined ? [userMessage] : []),
-        { role: "assistant", content: branch.initialRaw }
+        { role: "assistant", content: branch.initialRaw, ...(userMessage?.segmentId ? { segmentId: userMessage.segmentId } : {}) }
       ];
     }
     return branch.originalHistory.slice(0, branch.userIndex);
@@ -1514,14 +1515,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       editEpoch === acceptanceEpoch &&
       chatSessionState.currentConversationId === initialConversationId;
 
-    if (plan.shouldClearSummaryAnchor && originalMeta) {
-      const nextMeta = { ...originalMeta };
-      delete nextMeta.summaryAnchor;
-      applyConversationIdentity({ meta: nextMeta, history: plan.truncatedHistory });
-    } else {
-      applyConversationIdentity({ history: plan.truncatedHistory });
-    }
-
     const original = originalHistory[payload.historyIndex];
     const generalEdit = isGeneralMainStreamId(initialConversationId) && original?.role === "user" && original.id
       ? {
@@ -1531,6 +1524,14 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           ...(original.segmentBoundary ? { boundary: original.segmentBoundary } : {})
         }
       : undefined;
+    const kept = generalEdit ? historyBeforeGeneralReplacement(originalHistory, payload.historyIndex) : plan.truncatedHistory;
+    if (plan.shouldClearSummaryAnchor && originalMeta) {
+      const nextMeta = { ...originalMeta };
+      delete nextMeta.summaryAnchor;
+      applyConversationIdentity({ meta: nextMeta, history: kept });
+    } else {
+      applyConversationIdentity({ history: kept });
+    }
     if (!generalEdit && plan.truncatedHistory.length > 0) {
       await Promise.resolve(
         deps.store.persistCurrent(plan.shouldClearSummaryAnchor ? { clearSummaryAnchor: true } : undefined)
@@ -1541,7 +1542,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       return false;
     }
 
-    messageArea.removeMessagesFrom?.(payload.node);
+    if (kept.length > payload.historyIndex) deps.onEditRollbackReplay?.();
+    else messageArea.removeMessagesFrom?.(payload.node);
 
     const verdict = await sendTurn(historyContent, sendOpts, { text: payload.text, ...(generalEdit ? { generalEdit } : {}) });
     if (verdict !== "accepted") {
@@ -1708,6 +1710,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       } else if (isMainGeneralStream && branch) {
         const targetMsg = branch.originalHistory[branch.userIndex];
         generalSegmentId = getMessageSegmentId(targetMsg);
+      }
+      if (generalSegmentId && (generalEdit || branch)) {
+        pendingManualGeneralSegment = false;
+        panelLink?.segmentChanged(generalSegmentId, false);
       }
       const prefix = batch.slice(0, -1).map(item => ({
         role: "user" as const,
@@ -2310,8 +2316,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       if (isStopped && (!activeBranch.hasNewOutput || (!hasContent && !hasThinking))) {
         return false;
       }
-      const history = activeBranch.originalHistory.slice(0, getBranchSliceEnd(activeBranch));
-      if (current.port?.name === GENERAL_SESSION_PORT) updateBranchSources(current, activeBranch, history);
+      let history = activeBranch.originalHistory.slice(0, getBranchSliceEnd(activeBranch));
+      if (current.port?.name === GENERAL_SESSION_PORT) {
+        const question = updateBranchSources(current, activeBranch, history);
+        if (segId) history = [...historyBeforeGeneralReplacement(activeBranch.originalHistory, activeBranch.userIndex), question];
+      }
       history.push(...stampedTools, assistantMsg);
       const mutationIndex =
         activeBranch.kind === "continue-append" ? activeBranch.historyIndex : activeBranch.userIndex;

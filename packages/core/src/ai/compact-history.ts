@@ -1,6 +1,6 @@
 import {
   getUserTurnStartIndexes, historyFingerprint, historyTranscript,
-  isCompleteUserTurnBoundary, matchesSummaryPrefix, sliceActiveHistory,
+  isCompleteUserTurnBoundary, isSummaryPrefixValid, sliceActiveHistory,
   type HistoryItem, type SummaryAnchorLike
 } from "./compaction.js";
 import { chatCompletion } from "./completion.js";
@@ -148,7 +148,7 @@ export async function pendingSummary(
   const pending = inFlight.get(key);
   if (!pending) return null;
   const anchor = await pending;
-  if (!matchesSummaryPrefix(history, anchor)) return null;
+  if (!isSummaryPrefixValid(history, anchor)) return null;
   return anchor.coveredMessageCount > (current?.coveredMessageCount ?? 0) ? anchor : null;
 }
 

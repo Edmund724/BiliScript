@@ -1516,7 +1516,6 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     if (changed) indexReady = false;
     if (indexReady || indexScheduled) return;
     indexScheduled = true;
-    // 每个批次都从事务内读取最新主流，避免删除、编辑或另一个窗口提交后回写旧索引。
     void enqueue(async () => {
       indexScheduled = false;
       const stores = [CONVERSATION_MESSAGES_IDB_STORE, GENERAL_SEARCH_INDEX_IDB_STORE];

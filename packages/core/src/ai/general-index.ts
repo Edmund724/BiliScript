@@ -1,6 +1,6 @@
 import type { ChatSessionMessage, GeneralPageAnchor } from "./conversation-types.js";
 import { getMessageSegmentId } from "./general-stream.js";
-import { tokenizeDualGranularity } from "./l0-bm25.js";
+import { tokenizeDualGranularity } from "./lexical-tokens.js";
 import { isRecord } from "../shared/record.js";
 import { fnv1a32, getSharedZhWordSegmenter } from "../shared/text-primitives.js";
 

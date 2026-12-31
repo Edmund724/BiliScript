@@ -32,7 +32,7 @@ export interface HistoryItem {
   quote?: unknown;
 }
 
-export function matchesSummaryPrefix(history: readonly HistoryItem[], anchor: SummaryAnchorLike | null | undefined): anchor is SummaryAnchorLike {
+export function isSummaryPrefixValid(history: readonly HistoryItem[], anchor: SummaryAnchorLike | null | undefined): anchor is SummaryAnchorLike {
   if (!anchor?.boundaryHash || !isSummaryAnchorValidForMessages(history, anchor)) return false;
   const ids = anchor.coveredMessageIds;
   return !ids || (Array.isArray(ids) && ids.length === anchor.coveredMessageCount &&

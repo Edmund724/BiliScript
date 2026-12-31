@@ -221,8 +221,7 @@ async function openChatMenu(panel, file) {
 
 function compactionFixture(offscreen) {
   const { calls, summaries } = compactionRequests;
-  // 手动压缩后剩余 7,400 + 600 字，追加 7,000 字跨过 32K 模型的后台线；后两轮共 24,000 字跨过请求前压缩线。
-  const sizes = [0, 800, 7400, 600, 7000, 17000, 800, 0];
+  const sizes = [0, 800, 7400, 600, 7000, 17000, 800, 0, 0, 0];
   let overflow = true;
   let turn = 0;
   function respond({ requestId, request }) {
@@ -373,6 +372,7 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   await click(panel, "#biliscript-reading-chat-input");
   await panel.send("Input.insertText", {text:"待发送草稿"});
   await click(panel, menu);
+  await waitFor("当前段可压缩", () => panel.evaluate(child('d.querySelector("#biliscript-reading-chat-compact-btn")?.disabled === false')));
   await click(panel, compact);
   const manualAnchor = await nextAnchor("归档结果1");
   const manual = await record();
@@ -386,8 +386,8 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   await worker.evaluate(`chrome.tabs.update(${otherId},{active:true})`);
   await waitFor("已切换标签", () => panel.evaluate(`window.biliscriptGeneralPanel?.currentTab() === ${otherId}`));
   await worker.evaluate(`chrome.tabs.update(${sourceId},{active:true})`);
-  await waitFor("重开已压缩对话", () => panel.evaluate(child(
-    'input?.value === "待发送草稿" && d.body.innerText.includes("早期事实")'
+  await waitFor("切回已压缩对话", () => panel.evaluate(child(
+    `window.biliscriptGeneralPanel.currentTab() === ${sourceId} && input?.value === "待发送草稿" && d.body.innerText.includes("已收到问题 8")`
   )));
   await click(panel, ".chat-send-btn");
   await waitForAnswer(panel, 9);
@@ -418,6 +418,20 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
     calls.length === 9 && calls[7].includes("模拟超限") && calls[8].includes("模拟超限") &&
     calls[8].includes("归档结果5") && summaries[4].includes("归档结果4") &&
     recovered.messages.length === 16 && recovered.messages[2].content === "早期事实");
+  await click(panel, menu);
+  await click(panel, "#biliscript-reading-chat-new-btn");
+  await send(panel, "独立段的内容", 13);
+  await click(panel, '.chat-msg-user[data-history-index="14"] .chat-msg-edit-btn');
+  await waitFor("编辑旧段问题", () => panel.evaluate(child('d.activeElement?.matches(".chat-msg-edit-textarea")')));
+  await panel.send("Input.insertText", { text: "，继续核对" });
+  await click(panel, ".chat-msg-edit-submit-btn");
+  await waitForAnswer(panel, 14);
+  const edited = await record();
+  check("编辑旧段保留后续独立段，追问沿用编辑段摘要",
+    calls.at(-1).includes("归档结果5") && !calls.at(-1).includes("独立段的内容") &&
+    edited.messages[14]?.content === "独立段的内容" && edited.messages[16]?.content === "模拟超限，继续核对" &&
+    await panel.evaluate(child('d.body.textContent.includes("独立段的内容") && window.biliscriptGeneralPanel.activeSegmentId === ' +
+      JSON.stringify(initial.messages[2].segmentId))));
 }
 
 async function checkCrop(panel, page) {

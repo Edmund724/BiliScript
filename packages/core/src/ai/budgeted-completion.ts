@@ -1,7 +1,7 @@
 import type { chatCompletion, ChatCompletionInput } from "./completion.js";
 import { pendingSummary, runConversationCompaction } from "./compact-history.js";
 import {
-  isSummaryAnchorValidForMessages, matchesSummaryPrefix, TOOL_RESULT_FOLD_MIN_CHARS, type HistoryItem, type SummaryAnchorLike
+  isSummaryAnchorValidForMessages, isSummaryPrefixValid, TOOL_RESULT_FOLD_MIN_CHARS, type HistoryItem, type SummaryAnchorLike
 } from "./compaction.js";
 import {
   conversationBudget, conversationBudgetState, conversationScopeKey, measureRequest, tightenConversationBudget,
@@ -45,7 +45,7 @@ function trimToolResults(messages: ChatMessage[], lastUser: number, target: numb
 export function createBudgetedTurn(turn: Turn) {
   const id = turn.conversationId ?? turn.provider.sessionId ?? "";
   const state = conversationBudgetState(turn.provider, id, turn.budgetState, turn.segmentId);
-  const valid = turn.segmentId ? matchesSummaryPrefix : isSummaryAnchorValidForMessages;
+  const valid = turn.segmentId ? isSummaryPrefixValid : isSummaryAnchorValidForMessages;
   let anchor = valid(turn.history, turn.summaryAnchor) ? turn.summaryAnchor : null;
   const initial = turn.build(anchor);
   let prefix = initial;
@@ -82,7 +82,7 @@ export function createBudgetedTurn(turn: Turn) {
       if (turn.segmentId) {
         const key = conversationScopeKey(id, turn.segmentId);
         const candidate = await (turn.waitForBackground?.() ?? pendingSummary(key, turn.history, anchor)).catch(() => null);
-        if (matchesSummaryPrefix(turn.history, candidate) && candidate.coveredMessageCount > (anchor?.coveredMessageCount ?? 0)) {
+        if (isSummaryPrefixValid(turn.history, candidate) && candidate.coveredMessageCount > (anchor?.coveredMessageCount ?? 0)) {
           const rebuilt = turn.build(candidate);
           const projected = project(rebuilt);
           const after = measure(projected);

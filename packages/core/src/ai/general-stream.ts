@@ -6,7 +6,7 @@ import type {
   GeneralSegmentBoundary,
   GeneralSegmentBoundaryReason
 } from "./conversation-types.js";
-import { matchesSummaryPrefix, type HistoryItem } from "./compaction.js";
+import { isSummaryPrefixValid, type HistoryItem } from "./compaction.js";
 
 export const GENERAL_SEGMENT_TIMEOUT_MS = 30 * 60_000;
 export const GENERAL_CONTINUATION_MAX_GAP_MS = 4 * 60 * 60_000;
@@ -92,21 +92,23 @@ export function extractSegmentMessages<T extends { segmentId?: string }>(
 export function restoreGeneralSegments<T extends HistoryItem>(messages: readonly T[]): T[] {
   let segmentId = LEGACY_GENERAL_SEGMENT_ID;
   return messages.map(message => {
-    if (message.role === "user") segmentId = getMessageSegmentId(message);
-    return message.segmentId?.trim() ? message : { ...message, segmentId };
+    if (!message || typeof message !== "object") return message;
+    const explicit = typeof message.segmentId === "string" ? message.segmentId.trim() : "";
+    if (message.role === "user") segmentId = explicit || LEGACY_GENERAL_SEGMENT_ID;
+    return explicit ? message : { ...message, segmentId };
   });
 }
 
 export function generalSegmentAnchor(
   messages: readonly HistoryItem[], segmentId: string, anchor: ConversationSummaryAnchor | null | undefined
 ): ConversationSummaryAnchor | undefined {
-  return anchor && matchesSummaryPrefix(extractSegmentMessages(messages, segmentId), anchor) ? anchor : undefined;
+  return anchor && isSummaryPrefixValid(extractSegmentMessages(messages, segmentId), anchor) ? anchor : undefined;
 }
 
 export function migrateGeneralAnchor(
   messages: readonly HistoryItem[], anchor: ConversationSummaryAnchor | null | undefined
 ) {
-  if (!matchesSummaryPrefix(messages, anchor)) return;
+  if (!isSummaryPrefixValid(messages, anchor)) return;
   const segmentId = getMessageSegmentId(messages[0]);
   if (messages.slice(0, anchor.coveredMessageCount).some(message => getMessageSegmentId(message) !== segmentId)) return;
   return { segmentId, anchor };
@@ -285,6 +287,13 @@ export interface AppendGeneralTurnOptions {
   replaceMessageId?: string;
 }
 
+export function historyBeforeGeneralReplacement<T extends { segmentId?: string }>(
+  existing: readonly T[], index: number
+): T[] {
+  const replaced = getMessageSegmentId(existing[index]);
+  return existing.filter((message, i) => i < index || getMessageSegmentId(message) !== replaced);
+}
+
 export function appendGeneralTurnMessages<T extends { id?: string; segmentId?: string }>(
   existing: readonly T[],
   turnMessages: readonly T[],
@@ -295,12 +304,7 @@ export function appendGeneralTurnMessages<T extends { id?: string; segmentId?: s
   if (replaceId) {
     const idx = existing.findIndex((msg) => msg.id === replaceId);
     if (idx >= 0) {
-      const targetSegment = getMessageSegmentId(existing[idx]);
-      const keptBefore = existing.slice(0, idx);
-      const keptAfterOtherSegments = existing
-        .slice(idx)
-        .filter((msg) => getMessageSegmentId(msg) !== targetSegment);
-      return [...keptBefore, ...keptAfterOtherSegments, ...turnMessages];
+      return [...historyBeforeGeneralReplacement(existing, idx), ...turnMessages];
     }
   }
   const existingIds = new Set(existing.map((msg) => msg.id).filter((id): id is string => Boolean(id)));
