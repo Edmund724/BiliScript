@@ -17,7 +17,10 @@ function updateProgress(previous, progress) {
   if (!Number.isSafeInteger(completed) || completed < 0 ||
       (total !== undefined && (!Number.isSafeInteger(total) || completed > total || total < 1)) ||
       (stage === previous.stage && completed < previous.completed)) return previous;
-  return { stage, completed, ...(total !== undefined ? { total } : {}) };
+  return {
+    stage, completed, ...(total !== undefined ? { total } : {}),
+    ...(progress.checkpointFailed === true || previous.checkpointFailed ? { checkpointFailed: true } : {})
+  };
 }
 
 function validOwner({ remote, taskOwner }) {
@@ -35,7 +38,9 @@ function terminalFields(payload, remote) {
   return {
     status: "failed", error_code, retryable,
     error: remote ? "扩展未返回转写结果，请核对已有字幕与服务商用量。" : payload.error,
-    repair_hint: remote ? defaultRepairHintForCode(error_code) : payload.repair_hint
+    repair_hint: !remote ? payload.repair_hint : error_code === BRIDGE_ERROR_CODES.NO_SUBTITLE
+      ? "请在扩展中核对识别平台配置、计费确认和音轨是否有语音。请勿自动重提。"
+      : defaultRepairHintForCode(error_code)
   };
 }
 

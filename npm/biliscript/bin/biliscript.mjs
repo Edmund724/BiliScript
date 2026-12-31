@@ -431,10 +431,10 @@ function buildSubtitleSegments(validItems, rawChapters, maxTo, videoDuration, bu
   });
   return { outlineSource: "buckets", segments };
 }
-function sliceSubtitleItemsByRange(validItems, { from, to } = {}) {
+function sliceSubtitleItemsByRange(validItems, { from, to, taskId } = {}) {
   const minBound = from !== void 0 ? Number(from) : 0;
   const maxBound = to !== void 0 ? Number(to) : Number.POSITIVE_INFINITY;
-  return validItems.filter((item) => item.to >= minBound && item.from <= maxBound);
+  return validItems.filter((item) => (taskId ? item.from : item.to) >= minBound && item.from <= maxBound);
 }
 function buildEmptyRangeHint({
   segment,
@@ -1145,6 +1145,10 @@ function projectTranscriptionTask(task) {
   const projected = pickDefinedKeys(task, ["ok", "taskId", "status", "retryAfterSeconds"]);
   if (isPlainRecord(task.progress)) {
     projected.progress = pickDefinedKeys(task.progress, ["stage", "completed", "total"]);
+    if (task.progress.checkpointFailed === true) {
+      projected.progress.checkpointFailed = true;
+      projected.progress.warning = "\u90E8\u5206\u8F6C\u5199\u65AD\u70B9\u672A\u4FDD\u5B58\u3002\u4E2D\u65AD\u540E\u91CD\u63D0\u53EF\u80FD\u91CD\u590D\u8BA1\u8D39\uFF0C\u8BF7\u5148\u68C0\u67E5\u672C\u673A\u5B58\u50A8\u7A7A\u95F4\u4E0E\u5DF2\u6709\u5B57\u5E55\u3002";
+    }
   }
   if (task.status === "done") {
     projected.result = pickDefinedKeys(task.result, ["video", "pages", "chapters", "subtitle", "provenance"]);
@@ -5835,7 +5839,12 @@ function updateProgress(previous, progress) {
   if (stages.indexOf(stage) < stages.indexOf(previous.stage)) return previous;
   if (completed === void 0 && total === void 0) return stage === previous.stage ? previous : { stage };
   if (!Number.isSafeInteger(completed) || completed < 0 || total !== void 0 && (!Number.isSafeInteger(total) || completed > total || total < 1) || stage === previous.stage && completed < previous.completed) return previous;
-  return { stage, completed, ...total !== void 0 ? { total } : {} };
+  return {
+    stage,
+    completed,
+    ...total !== void 0 ? { total } : {},
+    ...progress.checkpointFailed === true || previous.checkpointFailed ? { checkpointFailed: true } : {}
+  };
 }
 function validOwner({ remote, taskOwner }) {
   if (remote === void 0) return taskOwner === void 0;
@@ -5852,7 +5861,7 @@ function terminalFields(payload, remote) {
     error_code,
     retryable,
     error: remote ? "\u6269\u5C55\u672A\u8FD4\u56DE\u8F6C\u5199\u7ED3\u679C\uFF0C\u8BF7\u6838\u5BF9\u5DF2\u6709\u5B57\u5E55\u4E0E\u670D\u52A1\u5546\u7528\u91CF\u3002" : payload.error,
-    repair_hint: remote ? defaultRepairHintForCode(error_code) : payload.repair_hint
+    repair_hint: !remote ? payload.repair_hint : error_code === BRIDGE_ERROR_CODES.NO_SUBTITLE ? "\u8BF7\u5728\u6269\u5C55\u4E2D\u6838\u5BF9\u8BC6\u522B\u5E73\u53F0\u914D\u7F6E\u3001\u8BA1\u8D39\u786E\u8BA4\u548C\u97F3\u8F68\u662F\u5426\u6709\u8BED\u97F3\u3002\u8BF7\u52FF\u81EA\u52A8\u91CD\u63D0\u3002" : defaultRepairHintForCode(error_code)
   };
 }
 function createTranscriptionTasks(dispatch) {

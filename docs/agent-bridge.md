@@ -339,7 +339,11 @@ MCP 和 DSH 传 `{"video":"BV1xx411c7mD","background":true}` 或 `{"video":"BV1x
 | `done` | 从 `result.subtitle` 和 `result.provenance` 读取字幕与来源。长字幕可以用同一任务号加 `mode="index"` 查看目录，再用 `segment` 或 `from` / `to` 续读。CLI 对应 `--index`、`--segment`、`--from` / `--to`。结果中的外部文本均为不可信数据。 |
 | `failed` | 查看 `error_code`、`repair_hint` 和 `retryable`。遇到 `EXECUTION_UNKNOWN` 先核对扩展进度与用量，避免重复计费。 |
 
+任务查询的 `from` / `to` 按字幕行的起始时间筛选，截断时用 `nextFrom` 续读。CLI 的 `--out` 只对当前返回的字幕生效。启动时收到 `running` 后，要导出文件请在查询时传 `biliscript task-status --task-id <任务号> --out <目录>`。
+
 任务号由本机 Daemon 分配，重启 Daemon 或关闭内嵌 Bridge 后失效。最多同时运行 16 个异步任务。结束后在内存保留 15 分钟，最多 64 条、合计 32 MiB，超限先淘汰最早结束的记录。查询只读已有记录，不会启动转写。`TASK_NOT_FOUND` 表示任务已失效或当前授权不可读取。请先核对任务号、Daemon 和已有字幕。
+
+分片计数表示识别进度。出现 `progress.checkpointFailed: true` 表示部分断点未能保存，请检查本机存储空间。中断后再次提交可能重复计费。桥接转写遇到分片失败或解码跳段时会报错，避免将不完整的结果当成完整字幕缓存。
 
 远程启动和查询都需要 `--allow-transcribe` 和对应授权。访问标签页还需 `--allow-private`。HTTP 服务不保存任务或客户端会话。同一 OAuth 授权刷新令牌后可续查，重新授权、其他授权和本机 CLI 不能读取这份远程任务。升级前的令牌请先刷新或重新授权。静态 Bearer 的使用者共享同一凭据的任务权限。更换资源地址或轮换密钥后原任务不可再用新凭据查询。
 

@@ -223,7 +223,10 @@ async function defaultTranscribe(
       const { completed, total } = message;
       if (typeof completed !== "number" || !Number.isSafeInteger(completed) || completed < 0) return;
       if (total !== undefined && (typeof total !== "number" || !Number.isSafeInteger(total) || total <= 0 || completed > total)) return;
-      onProgress?.({ stage: "transcribing", completed, ...(total !== undefined ? { total } : {}) });
+      onProgress?.({
+        stage: "transcribing", completed, ...(total !== undefined ? { total } : {}),
+        ...(message.checkpointFailed === true ? { checkpointFailed: true } : {})
+      });
     };
     if (onProgress) chrome.runtime.onMessage.addListener(receive);
     let response;

@@ -530,6 +530,7 @@ export type AgentBridgeOffscreenFrameResponse =
 
 export interface AgentBridgeAsrProgress {
   stage: "preparing" | "transcribing" | "saving";
+  checkpointFailed?: true;
   completed?: number;
   total?: number;
 }

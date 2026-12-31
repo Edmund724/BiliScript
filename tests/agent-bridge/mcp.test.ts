@@ -399,9 +399,33 @@ describe("异步转写的 MCP 工具", () => {
     expect(segment).toMatchObject({ mode: "inline", segment: 2, truncated: true, nextFrom: expect.any(Number) });
     expect(utf8Bytes(String(segment.text))).toBeLessThanOrEqual(MCP_SUBTITLE_RANGE_MAX_BYTES);
     const next = await query({ from: segment.nextFrom });
+    expect(next.from).toBe(segment.nextFrom);
     expect(next.text).toContain("第" + (Number(segment.nextFrom) + 1) + "条");
     expect(next.to).toBe(500);
     expect(transport.mock.calls).toEqual(Array(4).fill(["task-status", { taskId }]));
+  });
+
+  it("首尾相接的长行按游标续读能抵达末行，不再从同一行重复截断", async () => {
+    const items = buildSubtitleItems(2, 1, "字".repeat(9000));
+    const transport = async () => ({ taskId, status: "done", result: { subtitle: { items } } });
+    const read = async (from: number) => {
+      const response = await call("biliscript_task_status", { taskId, from }, transport);
+      const { result } = parseToolText(response);
+      return (result as { subtitle: { from: number; nextFrom: number } }).subtitle;
+    };
+    const first = await read(0);
+    expect(first.nextFrom).toBe(1);
+    const second = await read(first.nextFrom);
+    expect(second.from).toBe(1);
+    expect(second).not.toHaveProperty("nextFrom");
+  });
+
+  it("只投影断点失败标记，提醒可能重复计费", async () => {
+    const progress = { stage: "transcribing", checkpointFailed: true };
+    const response = await call("biliscript_task_status", { taskId }, async () => ({
+      taskId, status: "running", progress: { ...progress, warning: "/private" }
+    }));
+    expect(parseToolText(response).progress).toEqual({ ...progress, warning: expect.stringContaining("重复计费") });
   });
 
   it("任务失败保留任务编号和可重试标记并返回 MCP 工具错误", async () => {

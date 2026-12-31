@@ -127,11 +127,14 @@ describe("Daemon 转写任务", () => {
     await expect(status(task.taskId)).rejects.toMatchObject(missing);
     await expect(status(task.taskId, { ...grant, taskOwner: "2".repeat(64) })).rejects.toMatchObject(missing);
     await expect(status(task.taskId, { ...grant, remote: { ...grant.remote, allowTranscribe: false } })).rejects.toMatchObject(missing);
-    peer.sendJSON({ type: "response", id: requests[0]?.id, ok: false, error: "/private/path", repair_hint: "/private/path" });
+    peer.sendJSON({ type: "progress", id: requests[0]?.id, progress: { stage: "transcribing", completed: 3, checkpointFailed: true } });
+    peer.sendJSON({ type: "response", id: requests[0]?.id, ok: false, error_code: "NO_SUBTITLE", error: "/private/path", repair_hint: "/private/path" });
     await vi.waitFor(async () => expect(await status(task.taskId, grant)).toMatchObject({ status: "failed" }));
     const error = await status(task.taskId, grant);
     expect(JSON.stringify(error)).not.toContain("/private");
     expect(error).not.toHaveProperty("taskOwner");
+    expect(error.repair_hint).not.toContain("biliscript_transcribe");
+    expect(error.progress).toMatchObject({ checkpointFailed: true });
     expect(requests).toHaveLength(1);
   });
 

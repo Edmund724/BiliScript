@@ -239,10 +239,10 @@ function buildSubtitleSegments(validItems, rawChapters, maxTo, videoDuration, bu
   return { outlineSource: "buckets", segments };
 }
 
-function sliceSubtitleItemsByRange(validItems, { from, to } = {}) {
+function sliceSubtitleItemsByRange(validItems, { from, to, taskId } = {}) {
   const minBound = from !== undefined ? Number(from) : 0;
   const maxBound = to !== undefined ? Number(to) : Number.POSITIVE_INFINITY;
-  return validItems.filter((item) => item.to >= minBound && item.from <= maxBound);
+  return validItems.filter((item) => (taskId ? item.from : item.to) >= minBound && item.from <= maxBound);
 }
 
 function buildEmptyRangeHint({
@@ -1071,6 +1071,10 @@ export function projectTranscriptionTask(task) {
   const projected = pickDefinedKeys(task, ["ok", "taskId", "status", "retryAfterSeconds"]);
   if (isPlainRecord(task.progress)) {
     projected.progress = pickDefinedKeys(task.progress, ["stage", "completed", "total"]);
+    if (task.progress.checkpointFailed === true) {
+      projected.progress.checkpointFailed = true;
+      projected.progress.warning = "部分转写断点未保存。中断后重提可能重复计费，请先检查本机存储空间与已有字幕。";
+    }
   }
   if (task.status === "done") {
     projected.result = pickDefinedKeys(task.result, ["video", "pages", "chapters", "subtitle", "provenance"]);
