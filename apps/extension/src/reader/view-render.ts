@@ -6,7 +6,8 @@ import {
 } from "@biliscript/reader/state/transcribing";
 import { applyReadingViewPresentation } from "./presentation.js";
 import { ids } from "@biliscript/reader/shared/dom-ids";
-import { projectReaderSettingsMode } from "./settings-mode.js";
+import { showPanelToast } from "@biliscript/reader/ui/panel-toast";
+import { closeReaderSettingsMode, projectReaderSettingsMode } from "./settings-mode.js";
 import { projectSubtitleList } from "./subtitle/transcribe-banner.js";
 import { syncReaderUndoCapsuleLayout } from "./undo-controller.js";
 
@@ -70,12 +71,17 @@ function projectReadingMetaLine(): void {
 export function renderReaderPanels() {
   projectReaderSettingsMode();
   syncReaderUndoCapsuleLayout();
-  if (state.reader.readingSettingsExpanded) {
-    void (async () => {
-      const mod = await import("../ui/settings-panel.js").catch(() => null);
-      mod?.renderReaderSettingsPanel();
-    })();
-  }
+  if (!state.reader.readingSettingsExpanded) return;
+  void import("../ui/settings-panel.js").then(
+    mod => {
+      if (state.reader.readingSettingsExpanded) void mod.renderReaderSettingsPanel();
+    },
+    () => {
+      if (!state.reader.readingSettingsExpanded) return;
+      closeReaderSettingsMode();
+      showPanelToast("设置面板加载失败，请重新打开设置。");
+    }
+  );
 }
 
 const BASE_PROJECTIONS: readonly ReaderViewProjection[] = [

@@ -4,6 +4,7 @@ export const SIDE_PANEL_ALLOWED_CHUNKS = {
   "g-subtitle": "./entry/chunks/g-subtitle.iife.js",
   "g-buttons": "./entry/chunks/g-buttons.iife.js",
   "g-app": "./entry/chunks/g-app.iife.js",
+  "g-settings": "./entry/chunks/g-settings.iife.js",
   "g-mermaid": "./entry/chunks/g-mermaid.iife.js",
   "g-math": "./entry/chunks/g-math.iife.js"
 } as const satisfies Record<string, string>;

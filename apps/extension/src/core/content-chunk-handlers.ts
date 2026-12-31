@@ -14,6 +14,7 @@ export const ALLOWED_CONTENT_CHUNK_FILES = {
   "g-subtitle": ["entry/chunks/g-subtitle.iife.js"],
   "g-buttons": ["entry/chunks/g-buttons.iife.js"],
   "g-app": ["entry/chunks/g-app.iife.js"],
+  "g-settings": ["entry/chunks/g-settings.iife.js"],
   "g-mermaid": ["entry/chunks/g-mermaid.iife.js"],
   "g-math": ["entry/chunks/g-math.iife.js"],
   "g-live-room": ["entry/chunks/g-live-room.iife.js"]

@@ -423,6 +423,7 @@ function createSidePanelSharedPlugin({
         }
         if (targetToGroup.has(c)) {
           const info = targetToGroup.get(c);
+          if (info.group === "g-settings") throw new Error("侧栏请通过阅读器打开设置面板");
           const needsCore = coreGroupActive;
           const needsShared = sharedGroupActive && (info.group === "g-app" || info.group === "g-live-room");
           const needsSubtitle = subtitleGroupActive && info.group === "g-app";
