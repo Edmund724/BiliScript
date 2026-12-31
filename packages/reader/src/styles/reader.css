@@ -1265,12 +1265,22 @@
   }
 
   .biliscript-reading-item button.biliscript-reading-time {
+    --play-width: calc(1em + var(--bs-gap-detail));
     display: inline-flex;
-    min-width: calc(5ch + 1em + var(--bs-gap-detail) + 2 * var(--biliscript-space-xs));
+    min-width: calc(5ch + 2 * var(--biliscript-space-xs));
     align-items: center;
+    justify-content: center;
     gap: var(--bs-gap-detail);
     border: 0;
     cursor: pointer;
+  }
+
+  .biliscript-reading-item.is-active button.biliscript-reading-time {
+    min-width: calc(5ch + var(--play-width) + 2 * var(--biliscript-space-xs));
+  }
+
+  .biliscript-reading-item:not(.is-active) button.biliscript-reading-time {
+    margin-inline-start: var(--play-width);
   }
 
   .biliscript-reading-item .biliscript-reading-time > svg {
@@ -1280,7 +1290,7 @@
   }
 
   .biliscript-reading-item:not(.is-active) .biliscript-reading-time > svg {
-    visibility: hidden;
+    display: none;
   }
 
   .biliscript-speech-btn,
@@ -1944,12 +1954,14 @@
     z-index: calc(var(--biliscript-z-sticky) - 2);
     display: inline-flex;
     flex-wrap: wrap;
+    justify-content: center;
     align-items: center;
     gap: var(--bs-gap-detail);
     padding: var(--biliscript-space-xs);
     max-width: calc(100% - 16px);
     border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-pill);
+    border-radius: var(--biliscript-radius-xl);
+    corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-popover-bg);
     -webkit-backdrop-filter: var(--biliscript-reader-glass-filter, blur(18px) saturate(160%));
     backdrop-filter: var(--biliscript-reader-glass-filter, blur(18px) saturate(160%));
@@ -1962,9 +1974,10 @@
     border: none;
     background: transparent;
     color: var(--biliscript-reader-text);
+    min-height: 32px;
     padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
     border-radius: var(--btn-radius);
-    font-size: var(--biliscript-font-size-sm);
+    font-size: var(--biliscript-font-size-md);
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 600;
     line-height: 1.3;
@@ -1974,6 +1987,23 @@
     transition-property: transform, background, color;
     transition-duration: var(--bs-tr-instant);
     transition-timing-function: var(--bs-tr-out);
+  }
+
+  .biliscript-selection-pill-btn.biliscript-speech-btn {
+    width: 32px;
+    padding: var(--biliscript-space-xs);
+  }
+
+  .biliscript-selection-pill-btn svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  @media (pointer: coarse) {
+    .biliscript-selection-pill-btn {
+      min-width: 44px;
+      min-height: 44px;
+    }
   }
 
   .biliscript-selection-pill-btn:focus-visible,
@@ -2103,19 +2133,28 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: var(--bs-gap-related);
     padding: var(--biliscript-space-md) var(--biliscript-space-lg) var(--biliscript-space-sm);
   }
 
   .biliscript-reading-explain-card-title {
+    min-width: 0;
+    max-height: 4.5em;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
     font-size: var(--biliscript-font-size-md);
     font-family: var(--biliscript-reader-font-sans);
     font-weight: 700;
     letter-spacing: -0.015em;
     text-wrap: balance;
-    color: var(--biliscript-reader-accent);
+    color: var(--biliscript-reader-text);
   }
 
   .biliscript-reading-explain-card-close {
+    flex-shrink: 0;
+    align-self: flex-start;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2147,23 +2186,6 @@
   .biliscript-reading-explain-card-close:hover {
     background: var(--biliscript-reader-fill-hover);
     color: var(--biliscript-reader-text);
-  }
-
-  .biliscript-reading-explain-card-quote {
-    font-family: var(--biliscript-reader-font-sans);
-    font-size-adjust: from-font;
-    flex: 0 0 auto;
-    max-height: 68px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    margin: 0 0 var(--bs-gap-item);
-    padding: var(--biliscript-space-md) var(--biliscript-space-lg);
-    background: var(--biliscript-reader-accent-soft);
-    color: var(--biliscript-reader-muted);
-    font-size: var(--biliscript-font-size-base);
-    font-style: normal;
-    line-height: 1.6;
-    word-break: break-word;
   }
 
   .biliscript-reading-explain-card-content {
@@ -5211,7 +5233,7 @@
   .biliscript-reading-ov-chapter-title,
   .markdown-body :is(h1, h2, h3),
   .markdown-body :is(h1, h2, h3) :is(strong, b),
-  .biliscript-reading-explain-card-quote,
+  .biliscript-reading-explain-card-title,
   .biliscript-reading-chat-intent-quote {
     font-family: var(--biliscript-reader-font-serif);
     font-variant-numeric: lining-nums;
@@ -5224,7 +5246,6 @@
     font-weight: 600;
   }
 
-  .biliscript-reading-explain-card-quote,
   .biliscript-reading-chat-intent-quote {
     font-weight: 400;
     font-style: normal;
