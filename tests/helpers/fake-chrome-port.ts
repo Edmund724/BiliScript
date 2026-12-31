@@ -11,6 +11,7 @@ export interface FakeChromePort extends chrome.runtime.Port {
 
 export interface FakeChromePortOptions {
   name: string;
+  sender?: chrome.runtime.MessageSender;
   onPostMessage?: (message: unknown, port: FakeChromePort) => void;
 }
 
@@ -21,6 +22,7 @@ export function createFakeChromePort(options: FakeChromePortOptions): FakeChrome
 
   const port: FakeChromePort = {
     name: options.name,
+    ...(options.sender ? { sender: options.sender } : {}),
     posted,
     disconnected: false,
     postMessage: vi.fn((message: unknown) => {
