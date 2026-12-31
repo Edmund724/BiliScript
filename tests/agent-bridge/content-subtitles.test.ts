@@ -34,6 +34,20 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
     await expect(handleAgentBridgeSubtitles({ ...remote, pageIndex: 2 })).rejects.toMatchObject({ error_code: "INVALID_URL" });
   });
 
+  it("按需加载桥接后，受限转写的消息响应保留错误分类和修复建议", async () => {
+    const { dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
+    const reply = new Promise((resolve) => {
+      expect(dispatchContentScriptMessage({ type: "agent-bridge-transcribe", remote }, resolve)).toBe(true);
+    });
+    await expect(reply).resolves.toMatchObject({
+      ok: false,
+      error: "当前远程连接未获语音转写权限。",
+      error_code: "NO_SUBTITLE",
+      retryable: false,
+      repair_hint: expect.any(String)
+    });
+  });
+
   it("等待已有任务期间切换视频时，不返回另一条视频的字幕", async () => {
     const { clipState } = await import("@biliscript/reader/state/page-state");
     const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
