@@ -229,11 +229,16 @@ function pageKey(block: number, shard: number) {
 
 function updateRanges(ranges: number[], block: number, present: boolean) {
   let i = 0;
-  while (i < ranges.length && ranges[i + 1]! < block) i += 2;
-  if (i < ranges.length && ranges[i]! <= block) {
+  while (i < ranges.length) {
+    const left = ranges[i];
+    const right = ranges[i + 1];
+    if (left === undefined || right === undefined) throw new DamagedIndex();
+    if (left > block) break;
+    if (right < block) {
+      i += 2;
+      continue;
+    }
     if (present) return;
-    const left = ranges[i]!;
-    const right = ranges[i + 1]!;
     ranges.splice(i, 2, ...(left < block ? [left, block - 1] : []), ...(block < right ? [block + 1, right] : []));
     return;
   }
@@ -289,10 +294,19 @@ function stage(blocks: Map<number, BlockDelta>, reverse: Reverse, add?: Location
   }
 }
 
+function requireValue<K, V>(map: Map<K, V>, key: K): V {
+  const value = map.get(key);
+  if (value === undefined) throw new Error("通用对话索引缺少对应的变更记录。");
+  return value;
+}
+
 function recordedInBlock(directory: Directory, block: number) {
   for (const { ranges } of directory.values()) {
     for (let i = 0; i < ranges.length; i += 2) {
-      if (block >= ranges[i]! && block <= ranges[i + 1]!) return true;
+      const start = ranges[i];
+      const end = ranges[i + 1];
+      if (start === undefined || end === undefined) throw new DamagedIndex();
+      if (block >= start && block <= end) return true;
     }
   }
   return false;
@@ -328,7 +342,7 @@ async function retainedPages(
   for (const [shard, rows] of delta.pages) {
     const value = raw[pageKey(block, shard)];
     try {
-      if (value === undefined && !recordedInBlock(directories.get(shard)!, block)) continue;
+      if (value === undefined && !recordedInBlock(requireValue(directories, shard), block)) continue;
       for (const row of postings(value)) {
         if (!delta.removed.has(row[1])) rows.push(row);
       }
@@ -345,7 +359,7 @@ async function retainedPages(
     const { terms, seq } = loadReverse(saved);
     for (const [term, tf] of terms) {
       const shard = shardOf(term);
-      if (repairs.has(shard)) delta.pages.get(shard)!.push([term, seq, tf]);
+      if (repairs.has(shard)) requireValue(delta.pages, shard).push([term, seq, tf]);
     }
   }
 }
@@ -374,7 +388,7 @@ export async function applyGeneralIndexChanges(
   }
   for (const doc of buildChangedDocuments([...unique.values()])) {
     const { msgId, index: seq, docLen, role, segmentId, createdAt, pageTitle, pageOrigin } = doc;
-    const segmentPosition = unique.get(msgId)!.segmentPosition;
+    const segmentPosition = requireValue(unique, msgId).segmentPosition;
     const location = { seq, msgId, role, segmentId, segmentPosition, createdAt, pageTitle, pageOrigin, docLen };
     const reverse = { ...location, terms: frequencies(doc) };
     stage(blocks, reverse, location);
@@ -414,7 +428,7 @@ export async function applyGeneralIndexChanges(
       writes[pageKey(block, shard)] = rows.length ? JSON.stringify(rows) : null;
     }
     for (const [term, count] of delta.counts) {
-      const dir = directories.get(shardOf(term))!;
+      const dir = requireValue(directories, shardOf(term));
       const entry = dir.get(term) ?? { df: 0, ranges: [] };
       entry.df += count;
       updateRanges(entry.ranges, block, present.has(term));
@@ -485,7 +499,10 @@ function latestBlocks(entry: DirectoryEntry) {
   const blocks: number[] = [];
   const { ranges } = entry;
   for (let i = ranges.length - 1; i > 0; i -= 2) {
-    for (let block = ranges[i]!; block >= ranges[i - 1]!; block--) {
+    const start = ranges[i - 1];
+    const end = ranges[i];
+    if (start === undefined || end === undefined) throw new DamagedIndex();
+    for (let block = end; block >= start; block--) {
       if (blocks.length === PAGE_LIMIT) return { blocks, partial: true };
       blocks.push(block);
     }
@@ -511,7 +528,8 @@ export async function queryGeneralIndex(
   }
   const keys = new Set<string>();
   let partial = weights.size > TERM_LIMIT;
-  const pages = new Map<number, Map<number, Set<string>>>();
+  type Needed = Map<string, { df: number; weight: number }>;
+  const pages = new Map<number, Map<number, Needed>>();
   for (const term of terms) {
     const shard = shardOf(term);
     const entry = directories.get(shard)?.get(term);
@@ -519,9 +537,9 @@ export async function queryGeneralIndex(
     const window = latestBlocks(entry);
     if (window.partial) partial = true;
     for (const block of window.blocks) {
-      const byShard = pages.get(block) ?? new Map<number, Set<string>>();
-      const needed = byShard.get(shard) ?? new Set<string>();
-      needed.add(term);
+      const byShard = pages.get(block) ?? new Map<number, Needed>();
+      const needed: Needed = byShard.get(shard) ?? new Map();
+      needed.set(term, { df: entry.df, weight: requireValue(weights, term) });
       byShard.set(shard, needed);
       pages.set(block, byShard);
       keys.add("b:" + block);
@@ -539,7 +557,8 @@ export async function queryGeneralIndex(
       for (const [shard, needed] of shards) {
         const seen = new Set<string>();
         for (const [term, seq, tf] of postings(raw[pageKey(block, shard)])) {
-          if (!needed.has(term)) continue;
+          const stats = needed.get(term);
+          if (!stats) continue;
           const doc = docs.get(seq);
           if (!doc) throw new DamagedIndex();
           seen.add(term);
@@ -549,7 +568,7 @@ export async function queryGeneralIndex(
             ...doc, score: 0, rareCount: 0, hasVeryRareEntity: false, matchedTerms: []
           };
           if (term.startsWith(DOMAIN_PREFIX)) hit.score = 1;
-          else addTerm(hit, term, tf, directories.get(shard)!.get(term)!.df, weights.get(term)!, meta);
+          else addTerm(hit, term, tf, stats.df, stats.weight, meta);
           hits.set(seq, hit);
         }
         if (seen.size !== needed.size) throw new DamagedIndex();
