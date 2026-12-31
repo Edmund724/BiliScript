@@ -18,6 +18,7 @@ import java.security.KeyStore
 import java.util.UUID
 
 private const val MIB = 1024L * 1024
+private const val MAIN_STREAM_KEY = "androidConversation:general:general-main-stream"
 
 internal fun NativeStorage.seedCache(
     key: String, clip: String, family: String, data: String, time: Long, bytes: Long
@@ -73,6 +74,110 @@ class NativeStorageTest {
             } finally {
                 runtime.close()
             }
+        }
+    }
+
+    private fun seedVersionTwo(assets: Map<String, String>) {
+        context.openOrCreateDatabase(database, 0, null).use { db ->
+            for (table in listOf("preferences", "local_values", "credentials", "user_assets", "general_index")) {
+                db.execSQL("CREATE TABLE $table (name TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL)")
+            }
+            db.execSQL("""CREATE TABLE cache (
+                name TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL, family TEXT NOT NULL, clipKey TEXT NOT NULL,
+                bytes INTEGER NOT NULL, updatedAtMs INTEGER NOT NULL, lastUsedAtMs INTEGER NOT NULL
+            )""")
+            assets.forEach { (key, json) ->
+                db.execSQL("INSERT INTO user_assets VALUES (?, ?)", arrayOf(key, json.toByteArray()))
+            }
+            db.execSQL("INSERT INTO general_index VALUES ('meta', ?)", arrayOf("""{"docs":[]}""".toByteArray()))
+            db.version = 2
+        }
+    }
+
+    @Test
+    fun migratesOnlyGeneralMainStreamFromV2() {
+        val main = compactionRecord("general", "轨道参数").put("id", "general-main-stream")
+        val rows = main.getJSONArray("messages")
+        val largeReply = "遥测".repeat(360_000)
+        rows.getJSONObject(0).put("segmentId", "seg-a")
+        rows.getJSONObject(2).put("segmentId", "seg-a").put("attachments", JSONArray(
+            """[{"name":"旧记录.txt","mime":"text/plain","content":"QX4729","byteLength":6}]"""
+        ))
+        rows.getJSONObject(3).put("content", largeReply)
+        rows.getJSONObject(4).put("segmentId", "seg-b")
+        val videoKey = "androidConversation:bilibili|BV1mAam6tEL8|101:conv-1"
+        val video = compactionRecord("bilibili|BV1mAam6tEL8|101", "视频问题").toString()
+        val archiveKey = "androidConversation:general:conv-1"
+        val archive = compactionRecord("general", "归档问题").toString()
+        val anchor = """{"text":"轨道周期","coveredMessageCount":2,"coveredMessageIds":["q1","a1"],"boundaryHash":"n41lai"}"""
+        seedVersionTwo(mapOf(
+            MAIN_STREAM_KEY to main.toString(), videoKey to video, archiveKey to archive, "generalSummary:seg-a" to anchor
+        ))
+        withStorage { runtime ->
+            val latest = JSONObject(runtime.evaluate("__bsStorage.readGeneralSegment()"))
+            assertEquals(6, latest.getInt("messageCount"))
+            val segment = latest.getJSONArray("messages")
+            assertEquals(2, segment.length())
+            assertEquals("q3", segment.getJSONObject(0).getString("id"))
+            assertEquals("seg-b", segment.getJSONObject(1).getString("segmentId"))
+            assertEquals(anchor, runtime.evaluate("__bsStorage.readGeneralSummary('seg-a')"))
+            assertEquals(video, read("user-asset", videoKey))
+            assertEquals(archive, read("user-asset", archiveKey))
+        }
+        context.openOrCreateDatabase(database, 0, null).use { db ->
+            assertEquals(3, db.version)
+            assertEquals(6L, db.compileStatement("SELECT COUNT(*) FROM general_messages").use { it.simpleQueryForLong() })
+            val header = db.rawQuery("SELECT value FROM user_assets WHERE name=?", arrayOf(MAIN_STREAM_KEY)).use {
+                check(it.moveToFirst())
+                JSONObject(it.getBlob(0).decodeToString())
+            }
+            assertFalse(header.has("messages"))
+            assertEquals(2L, header.getLong("updatedAt"))
+        }
+        NativeStorage(context, database).use { storage ->
+            val saved = JSONObject(checkNotNull(storage.history.loadConversation("general", "general-main-stream")))
+            val messages = saved.getJSONArray("messages")
+            assertEquals(6, messages.length())
+            assertEquals("seg-a", messages.getJSONObject(1).getString("segmentId"))
+            val attachment = messages.getJSONObject(2).getJSONArray("attachments").getJSONObject(0)
+            assertEquals("QX4729", attachment.getString("content"))
+            assertTrue(largeReply == messages.getJSONObject(3).getString("content"))
+            assertEquals("a3", messages.getJSONObject(5).getString("id"))
+        }
+    }
+
+    @Test
+    fun malformedV2StreamRollsBackSchemaAndData() {
+        val broken = """{"id":"general-main-stream","messages":[{"role":"user","content":"保留原文"},null]}"""
+        seedVersionTwo(mapOf(MAIN_STREAM_KEY to broken))
+        NativeStorage(context, database).use { storage ->
+            assertTrue(runCatching { storage.contains("user-asset", MAIN_STREAM_KEY) }.isFailure)
+        }
+        context.openOrCreateDatabase(database, 0, null).use { db ->
+            assertEquals(2, db.version)
+            val sql = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='general_messages'"
+            assertEquals(0L, db.compileStatement(sql).use { it.simpleQueryForLong() })
+            db.rawQuery("SELECT value FROM user_assets WHERE name=?", arrayOf(MAIN_STREAM_KEY)).use {
+                check(it.moveToFirst())
+                assertEquals(broken, it.getBlob(0).decodeToString())
+            }
+            assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM general_index").use { it.simpleQueryForLong() })
+        }
+    }
+
+    @Test
+    fun deleteDuringBackfillRejectsStaleGeneralIndex() {
+        val main = compactionRecord("general", "轨道参数").put("id", "general-main-stream")
+        seedVersionTwo(mapOf(MAIN_STREAM_KEY to main.toString()))
+        withStorage { runtime ->
+            val batch = JSONObject(runtime.evaluate("__bsStorage.prepareGeneralIndex('test')"))
+            assertEquals(6, batch.getJSONArray("changes").length())
+            val token = batch.getLong("token")
+            history.deleteConversation("general", "general-main-stream")
+            assertEquals("stale", runtime.evaluate("""__bsStorage.writeGeneralIndex('{"d:q1":"旧词条"}', $token)"""))
+            assertEquals("{}", runtime.evaluate("""__bsStorage.readGeneralIndex('["d:q1"]')"""))
+            assertEquals("[]", runtime.evaluate("""__bsStorage.readGeneralMessages('{"ids":["q1"]}')"""))
+            assertEquals(null, history.loadConversation("general", "general-main-stream"))
         }
     }
 

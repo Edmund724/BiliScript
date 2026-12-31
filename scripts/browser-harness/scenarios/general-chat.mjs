@@ -341,6 +341,30 @@ async function checkLinkedVideo(panel, worker, fixture) {
     fixture.calls.filter(path => path.endsWith("/audio/transcriptions")).length === 1);
 }
 
+async function observeGeneralReads(panel, action) {
+  await panel.evaluate(`(() => {
+    const reads = [];
+    const listener = ({ type, op, query, id }) => {
+      if (type === "subtitle-cache" && ["read-general-index", "read-general-messages", "get-conversation"].includes(op)) {
+        reads.push({ op, query, id });
+      }
+    };
+    chrome.runtime.onMessage.addListener(listener);
+    window.finishGeneralReads = () => {
+      chrome.runtime.onMessage.removeListener(listener);
+      delete window.finishGeneralReads;
+      return reads;
+    };
+  })()`);
+  let reads;
+  try {
+    await action();
+  } finally {
+    reads = await panel.evaluate("window.finishGeneralReads()");
+  }
+  return reads;
+}
+
 async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   const { calls, summaries } = fixture;
   const id = await panel.evaluate("window.biliscriptGeneralPanel.id");
@@ -396,14 +420,15 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   const background = await nextAnchor("归档结果2");
   check("达到有效窗口六成后后台只合并本段摘要", background.coveredMessageCount === 4 &&
     summaries[1].includes("归档结果1") && summaries[1].includes("保留问题甲") && !summaries[1].includes("任务窃取策略"));
+  const docs = initial.messages.map(message => "d:" + message.id);
   const indexed = await waitFor("两段原文均已写入检索索引", () => panel.evaluate(`chrome.runtime.sendMessage({
-    type:"subtitle-cache",op:"read-general-index",keys:["meta"]
-  }).then(r => {
-    const ids = r.entries?.meta && JSON.parse(r.entries.meta).docs.map(([id]) => id);
-    return ids?.length === 10 && ids;
-  })`));
-  check("后台摘要保留旧段和已归档消息的检索索引", initial.messages.every(message => indexed.includes(message.id)));
-  await send(panel, "之前说过的 Tokio 调度器是什么？", 10);
+    type:"subtitle-cache",op:"read-general-index",keys:${JSON.stringify(["meta", ...docs])}
+  }).then(r => r.entries?.meta && JSON.parse(r.entries.meta).count === 10 && r.entries)`));
+  check("后台摘要保留旧段和已归档消息的检索索引", docs.every(key => indexed[key]));
+  const reads = await observeGeneralReads(panel, () => send(panel, "之前说过的 Tokio 调度器是什么？", 10));
+  check("跨段追问先查索引，按候选 ID 取回旧段原文", reads.some(r => r.op === "read-general-index") &&
+    reads.some(r => r.query?.ids?.includes(initial.messages[0].id) && r.query.ids.length < initial.messages.length) &&
+    !reads.some(r => r.op === "get-conversation" && r.id === id));
   check("下一轮复用增量摘要，携带旧段命中指针和本段最近回复", calls[5].includes("归档结果2") &&
     !calls[5].includes("保留问题甲") && calls[5].includes("已收到问题 9") &&
     calls[5].includes(initial.messages[0].id) && calls[5].includes("任务窃取策略") && !calls[5].includes("已收到问题 5"));

@@ -189,14 +189,16 @@ class ReaderGenerationsTest {
         }
     }
 
-    private suspend fun ReaderHost.awaitSegmentIndex(segmentId: String, count: Int): Set<String> {
+    private suspend fun ReaderHost.awaitSegmentIndex(segmentId: String, count: Int, ids: List<String>) {
         while (!storage.contains("user-asset", "generalSummary:$segmentId")) yield()
-        val read = "__bsStorage.readGeneralIndex(JSON.stringify(['meta']))"
+        val keys = JSONArray(ids.map { "d:$it" }).put("meta")
+        val read = "__bsStorage.readGeneralIndex(JSON.stringify($keys))"
         while (true) {
-            val meta = JSONObject(evaluateCore(read)).optString("meta")
-            if (meta.isNotBlank()) {
-                val docs = JSONObject(meta).getJSONArray("docs")
-                if (docs.length() == count) return (0 until count).map { docs.getJSONArray(it).getString(0) }.toSet()
+            val entries = JSONObject(evaluateCore(read))
+            val meta = entries.optString("meta")
+            if (meta.isNotBlank() && JSONObject(meta).optInt("count") == count) {
+                assertTrue(ids.all { entries.optString("d:$it").isNotBlank() })
+                return
             }
             yield()
         }
@@ -214,11 +216,11 @@ class ReaderGenerationsTest {
         return record.put("messages", history)
     }
 
-    private fun generalQuestion(messages: JSONArray, requestId: String, content: String): JSONObject {
+    private fun generalQuestion(requestId: String, content: String): JSONObject {
         val user = JSONObject().put("role", "user").put("content", content)
             .put("id", requestId).put("segmentId", "seg-b")
         return chat(GENERAL_CHAT_CONTEXT_KEY).put("conversationId", GENERAL_MAIN_STREAM_ID)
-            .put("requestId", requestId).put("messages", messages.put(user))
+            .put("requestId", requestId).put("incremental", true).put("messages", JSONArray().put(user))
     }
 
     @Test
@@ -231,18 +233,24 @@ class ReaderGenerationsTest {
             val original = "轨道参数".repeat(2_650)
             val record = generalRecord(original)
             dispatch("saveConversation", JSONArray().put(record))
-            next(generalQuestion(record.getJSONArray("messages"), "probe-1", "继续分析"), "done")
+            next(generalQuestion("probe-1", "继续分析"), "done")
             assertTrue(server.requests.single().contains(original))
             assertFalse(server.requests.single().contains("旧段问题标记"))
             server.summaryRequested.await()
-            val indexed = awaitSegmentIndex("seg-b", 10)
-            assertTrue(indexed.containsAll(listOf("old-answer", "q1", "probe-1")))
+            awaitSegmentIndex("seg-b", 10, listOf("old-answer", "q1", "probe-1"))
             assertTrue(server.summaries.single().contains(original))
             assertFalse(server.summaries.single().contains("旧段问题标记"))
             val saved = JSONObject(dispatch("loadConversation", JSONArray().put(id).put(key))).getJSONArray("messages")
             assertEquals(original, saved.getJSONObject(2).getString("content"))
             assertEquals("seg-b", saved.getJSONObject(9).getString("segmentId"))
-            next(generalQuestion(saved, "probe-2", "之前说过的 Tokio 调度器是什么？"), "done")
+            val active = JSONObject(evaluateCore("__bsStorage.readGeneralSegment('seg-b')"))
+            assertEquals(10, active.getInt("messageCount"))
+            assertEquals(8, active.getJSONArray("messages").length())
+            assertEquals("q1", active.getJSONArray("messages").getJSONObject(0).getString("id"))
+            val hits = JSONArray(evaluateCore("__bsStorage.readGeneralMessages(JSON.stringify({ids:['old-answer']}))"))
+            assertEquals(1, hits.length())
+            assertEquals("Tokio 调度器采用任务窃取策略", hits.getJSONObject(0).getJSONObject("message").getString("content"))
+            next(generalQuestion("probe-2", "之前说过的 Tokio 调度器是什么？"), "done")
             val followup = server.requests.last()
             assertEquals(2, server.requests.size)
             assertEquals(1, server.summaries.size)
