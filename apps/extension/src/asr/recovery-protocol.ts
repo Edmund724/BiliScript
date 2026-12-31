@@ -30,7 +30,7 @@ interface ChunkRequest {
 }
 
 export type AsrRecoveryRequest =
-  | { action: "list" }
+  | { action: "list"; pagesOnly?: boolean }
   | { action: "begin"; source: AsrRecoverySource; resumeId?: string; retry: boolean }
   | { action: "discard"; id: string }
   | { action: "heartbeat"; id: string }

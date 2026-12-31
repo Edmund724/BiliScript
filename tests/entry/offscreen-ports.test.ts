@@ -269,6 +269,17 @@ describe("离屏声明式端口描述符", () => {
     });
   });
 
+  it("批量总结端口允许普通工作台主帧，拒绝同名外站、内嵌帧与隐身窗口", () => {
+    const { deps } = makeDeps();
+    const gate = descriptorByName(BACKGROUND_BATCH_PORT, deps).gate;
+    const port = createFakeChromePort({ name: BACKGROUND_BATCH_PORT });
+    const sender = makeSender({ url: chrome.runtime.getURL("workbench.html#tasks"), frameId: 0, tab: { id: 8 } });
+    expect(gate?.(sender, port)).toBe(true);
+    expect(gate?.({ ...sender, frameId: 1 }, port)).toBeNull();
+    expect(gate?.({ ...sender, tab: { incognito: true } }, port)).toBeNull();
+    expect(gate?.({ ...sender, url: "https://example.com/workbench.html" }, port)).toBeNull();
+  });
+
   it("general-session 门禁精确校验扩展页 URL、general=chat、sid 与 history 参数", () => {
     const { deps } = makeDeps();
     const descriptor = descriptorByName(GENERAL_SESSION_PORT, deps);

@@ -64,7 +64,8 @@ export function createAsrRecoveryStore(
     if (expired.length) await commit();
 
     if (request.action === "list") {
-      return { tasks: entries.map(entry => summary(entry, busy(entry.id))).sort((a, b) => b.updatedAt - a.updatedAt) };
+      const visible = request.pagesOnly ? entries.filter(entry => !entry.origin) : entries;
+      return { tasks: visible.map(entry => summary(entry, busy(entry.id))).sort((a, b) => b.updatedAt - a.updatedAt) };
     }
     if (request.action === "begin") {
       const { site, bvid, cid, title, pageIndex, durationSec, audioTrackId, origin } = request.source;

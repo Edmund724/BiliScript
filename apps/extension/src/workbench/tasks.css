@@ -1,0 +1,67 @@
+.workbench .wb-tasks {
+  display: grid;
+  min-width: 0;
+  gap: var(--bs-gap-group);
+  overflow-wrap: anywhere;
+}
+
+.workbench .wb-tasks > :empty,
+.workbench .wb-tasks [hidden],
+.workbench .wb-tasks footer:empty {
+  display: none;
+}
+
+.workbench .wb-tasks article {
+  padding-block: var(--bs-gap-group);
+  border-bottom: 1px solid var(--biliscript-reader-border);
+  display: grid;
+  gap: var(--bs-gap-related);
+  min-width: 0;
+}
+
+.workbench .wb-tasks header,
+.workbench .wb-tasks footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--bs-gap-related);
+}
+
+.workbench .wb-tasks header {
+  justify-content: space-between;
+}
+
+.workbench .wb-tasks p,
+.workbench .wb-tasks ol {
+  margin: 0;
+  color: var(--biliscript-reader-muted);
+}
+
+.workbench .wb-tasks progress {
+  width: 100%;
+  height: var(--bs-gap-related);
+  accent-color: var(--biliscript-reader-accent);
+}
+
+.workbench .wb-tasks summary {
+  cursor: pointer;
+  padding-block: var(--bs-gap-related);
+}
+
+.workbench .wb-tasks ol {
+  padding-inline-start: var(--bs-gap-section);
+}
+
+.workbench .wb-tasks li {
+  padding-block: var(--bs-gap-detail);
+}
+
+.workbench .wb-tasks li button {
+  margin-inline-start: var(--bs-gap-related);
+}
+
+.workbench .wb-tasks a {
+  color: var(--biliscript-reader-text);
+  text-underline-offset: 0.2em;
+  text-decoration-color: var(--biliscript-reader-accent);
+}

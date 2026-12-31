@@ -45,6 +45,7 @@ import {
 import { sleep } from "@biliscript/core/shared/utils";
 import { sendRuntimeMessage } from "../shared/messaging.js";
 import { trackDiagnostic } from "../shared/diagnostics.js";
+import { publishPageTask, type PageTaskResult } from "../workbench/tasks-publisher.js";
 import { isBuiltinOfflineAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import {
   isOfflineModelStatusSnapshot,
@@ -439,12 +440,16 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     const initialPlan = provider.type ? buildChunkPlan(provider.type) : undefined;
     const transcribeAbortController = new AbortController();
     let recovery: Awaited<ReturnType<typeof beginAsrRecovery>> | undefined;
+    let task: ReturnType<typeof publishPageTask>;
+    let taskResult: PageTaskResult = "failed";
     let completed = false;
     const isRunCurrent = (): boolean =>
       !transcribeAbortController.signal.aborted && !isStale() && state.clip.fetchRunId === runId;
 
     const runAttempt = async (): Promise<AsrSharedTranscribeResult> => {
       emptyDiag = "";
+      const chunks = new Set<number>();
+      let total = 0;
       let outcome: AsrPipelineOutcome = { totalChunks: 0, failedChunks: 0, elapsedMs: 0 };
       const previewDetachController = new AbortController();
       const previewNotifier = createThrottledPreviewNotifier(() => {
@@ -505,8 +510,11 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           onStreamEvent: (event) => {
             previewController.handleStreamEvent(event);
             if (event.type === "slicing-done") {
+              total = event.totalChunks;
               previewNotifier.flush();
-            }
+            } else if (event.type === "chunk-result") chunks.add(event.record.index);
+            else return;
+            task?.progress(chunks.size, total, 0);
           },
           onEmptyDiagnostic: (diagText) => {
             emptyDiag = diagText;
@@ -565,6 +573,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
             audioTrackId: identity.kind === "asr" ? String(identity.audioTrackId ?? "") : ""
           }, Boolean(retry), resumeId);
         }
+        task = publishPageTask("transcription", state.clip);
         let outcome: AsrPipelineOutcome = { totalChunks: 0, failedChunks: 0, elapsedMs: 0 };
         let body: SubtitleItem[] = [];
         for (let attemptNo = 0; attemptNo <= ASR_RUN_RETRIES; attemptNo += 1) {
@@ -599,6 +608,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
         if (!transcribeAbortController.signal.aborted) {
           const gaps = outcome.failedChunks || outcome.skippedSegments;
+          if (body.length) taskResult = gaps ? "partial" : "completed";
           if (gaps) diagnostic.finish(body.length ? "partial" : "failed", readAsrFailureSummary(outcome) ?? "media");
           else if (body.length) diagnostic.finish("done");
         }
@@ -613,6 +623,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
         throw error;
       } finally {
+        task?.finish(transcribeAbortController.signal.aborted ? "stopped" : taskResult);
         await recovery?.finish(completed).catch(() => {
           logWarn("[BILISCRIPT] 无法更新本机转写进度，请重新打开字幕页核对。");
         });
