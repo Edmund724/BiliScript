@@ -13,6 +13,7 @@ import type { AiContext, AiProvider, SubtitleBodyItem } from "@biliscript/core/a
 import { fetchBiliDanmakuResult } from "@biliscript/core/bilibili/danmaku";
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import { fetchHotCommentsResultJson } from "@biliscript/core/bilibili/hot-comments";
+import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import { fetchBiliTargetUnit, type ResolvedBiliTargetUnit } from "@biliscript/core/bilibili/video-api";
 import { buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
 import { computeContextStateSignature, createReaderContextPayload } from "@biliscript/core/settings/context-payload";
@@ -192,15 +193,23 @@ export async function runBackgroundItem(
   const transport: JsonTransport = (url, options) => bgFetchJson(url, {
     ...options, signal: options?.signal ? AbortSignal.any([options.signal, signal]) : signal
   });
-  const unit = await fetchBiliTargetUnit(transport, { kind: "ugc", bvid: part.bvid }, { pageIndex: part.pageIndex })
+  const parsed = parseBiliTargetInput(part.bvid);
+  if (!parsed.ok || (parsed.target.kind !== "ugc" && parsed.target.kind !== "cheese")) {
+    throw new Error("批量总结仅支持普通投稿和课程，请重新选择视频。");
+  }
+  const { target } = parsed;
+  const unit = await fetchBiliTargetUnit(transport, target, target.kind === "ugc" ? { pageIndex: part.pageIndex } : {})
     .catch(() => {
       signal.throwIfAborted();
       throw new Error("读取视频信息失败，请检查播放权限后重试。");
     });
   signal.throwIfAborted();
-  if (unit.contentKind !== "ugc" || unit.storageBvid !== part.bvid || unit.realBvid !== part.bvid ||
-      unit.cid !== part.cid || unit.pageIndex !== part.pageIndex || (!unit.page && part.pageIndex > 1)) {
-    throw new Error("视频目录已变更，请重新选择分 P。");
+  const matchesPage = target.kind === "cheese"
+    ? unit.page?.cid === part.cid
+    : unit.realBvid === part.bvid && (unit.page !== null || part.pageIndex === 1);
+  if (!matchesPage || unit.contentKind !== target.kind || unit.storageBvid !== part.bvid ||
+      unit.cid !== part.cid || unit.pageIndex !== part.pageIndex) {
+    throw new Error("视频目录已变更，请重新选择视频。");
   }
   if (unit.isPreview || unit.meta.upowerBlocked) return { outcome: "skipped", reason: "视频受限" };
   const response = await sendRuntimeMessagePromise({ type: "get-settings" });
