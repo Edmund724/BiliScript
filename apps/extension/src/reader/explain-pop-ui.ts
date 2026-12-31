@@ -30,8 +30,7 @@ export type SelectionToolbarAction =
   | "highlight"
   | "explain"
   | "quote-card"
-  | "copy-timestamp"
-  | "ab-loop";
+  | "copy-timestamp";
 
 interface SelectionSnapshot {
   source: NoteHighlightSource;
@@ -52,12 +51,11 @@ interface PendingPlacementTarget {
 export function buildExplainPopHtml(): string {
   return `
             <div id="${ids.readingExplainPop}" class="biliscript-reading-explain-pop" role="toolbar" aria-label="划词快捷操作" hidden>
-              ${speechButton("selection", "biliscript-selection-pill-btn")}
+              ${speechButton("selection", "biliscript-selection-pill-btn", "text")}
               <button type="button" class="biliscript-selection-pill-btn" data-selection-action="highlight">高亮存笔记</button>
               <button type="button" class="biliscript-selection-pill-btn biliscript-reading-explain-btn" data-selection-action="explain">AI 解释</button>
               <button type="button" class="biliscript-selection-pill-btn" data-selection-action="quote-card">生成金句卡</button>
               <button type="button" class="biliscript-selection-pill-btn" data-selection-action="copy-timestamp">复制带时间戳</button>
-              <button type="button" class="biliscript-selection-pill-btn" data-selection-action="ab-loop" title="循环播放所选字幕对应的视频片段">区间复读</button>
             </div>
   `;
 }
@@ -103,8 +101,7 @@ const SELECTION_TOOLBAR_LABELS: Record<SelectionToolbarAction, string> = {
   highlight: "高亮存笔记",
   explain: "AI 解释",
   "quote-card": "生成金句卡",
-  "copy-timestamp": "复制带时间戳",
-  "ab-loop": "区间复读"
+  "copy-timestamp": "复制带时间戳"
 };
 
 function isSelectionToolbarAction(value: string | undefined): value is SelectionToolbarAction {
@@ -279,8 +276,6 @@ export function bindReadingExplainEvents(): void {
       if (readingExplainPop.dataset.source !== snapshot.source) {
         const quoteBtn = readingExplainPop.querySelector<HTMLButtonElement>('[data-selection-action="quote-card"]');
         if (quoteBtn) quoteBtn.hidden = snapshot.source !== "overview";
-        const abLoopBtn = readingExplainPop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]');
-        if (abLoopBtn) abLoopBtn.hidden = snapshot.source !== "subtitle";
         readingExplainPop.dataset.source = snapshot.source;
       }
       readingExplainPop.dataset.itemIndex = snapshot.itemIndex;
@@ -405,25 +400,6 @@ export function bindReadingExplainEvents(): void {
           if (popover.getTarget()?.snapshot === snapshot) flashButtonAndClose(btn, "复制失败");
         }
       })();
-      return;
-    }
-
-    if (action === "ab-loop") {
-      const startIndex = snapshot.itemIndex !== "" ? Number(snapshot.itemIndex) : -1;
-      const endIndex = snapshot.endItemIndex !== "" ? Number(snapshot.endItemIndex) : startIndex;
-      resolveNodeWindow(readingExplainPop).getSelection?.()?.removeAllRanges();
-      popover.hide();
-      if (
-        snapshot.source === "subtitle" &&
-        Number.isInteger(startIndex) &&
-        startIndex >= 0 &&
-        Number.isInteger(endIndex) &&
-        endIndex >= 0
-      ) {
-        withReader("start subtitle ab-loop", (reader) =>
-          reader.startSubtitleRangeLoop(startIndex, endIndex)
-        );
-      }
       return;
     }
 

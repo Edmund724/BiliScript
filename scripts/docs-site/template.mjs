@@ -705,7 +705,7 @@ export function renderLandingBody({ siteUrl, basePath, androidRelease, iosReleas
         <article class="workflow-row">
           <div class="workflow-copy">
             <h3 class="workflow-title">字幕精读、免 Key 双语翻译与无字幕语音转写</h3>
-            <p class="workflow-text">逐句时间轴跳播、划词区间复读、关键词检索与多格式导出（Markdown / SRT / WebVTT / TXT）。内置免 Key <code>Index-Translate</code> 与 Chrome 本地翻译，支持播放器双语叠层及画中画同步跟随；遇到无字幕视频，支持浏览器内置离线 SenseVoice（免 Key）、阿里云百炼、Groq（需国外网络）、腾讯云 ASR 或本地 Whisper 边转边看。</p>
+            <p class="workflow-text">逐句时间轴跳播、划词朗读、当前句复读、关键词检索与多格式导出（Markdown / SRT / WebVTT / TXT）。内置免 Key <code>Index-Translate</code> 与 Chrome 本地翻译，支持播放器双语叠层及画中画同步跟随；遇到无字幕视频，支持浏览器内置离线 SenseVoice（免 Key）、阿里云百炼、Groq（需国外网络）、腾讯云 ASR 或本地 Whisper 边转边看。</p>
             <a class="text-link" href="${escapeAttr(siteUrl("docs/guide.html"))}#语音识别无字幕视频转写">查看翻译与 ASR 配置 ${ICONS.arrowRight}</a>
           </div>
           <div class="workflow-media">

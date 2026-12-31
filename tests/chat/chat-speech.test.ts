@@ -13,6 +13,7 @@ import {
   type ChatSpeechSpeakOptions,
   type ChatSpeechVoice
 } from "../../apps/extension/src/chat/chat-speech.js";
+import { speechButton } from "@biliscript/reader/ui/speech-button";
 import { renderMarkdown } from "@biliscript/reader/ui/markdown";
 
 class FakeSpeechEngine implements ChatSpeechEngine {
@@ -41,6 +42,22 @@ function makeController(engine: ChatSpeechEngine, onError = vi.fn()) {
 }
 
 describe("朗读正文", () => {
+  it("划词朗读时显示停止，结束后恢复文字按钮", async () => {
+    const engine = new FakeSpeechEngine();
+    engine.voices = [localVoice("local-zh", "zh-CN")];
+    const { controller } = makeController(engine);
+    const root = document.createElement("div");
+    root.innerHTML = speechButton("selection", "biliscript-selection-pill-btn", "text");
+    const button = root.querySelector("button")!;
+
+    await controller.toggle(button, "选中文字");
+    await vi.waitFor(() => expect(engine.speak).toHaveBeenCalledTimes(1));
+    expect(button.textContent).toBe("停止");
+    engine.emit(0, "end");
+    expect(button.textContent).toBe("朗读");
+    expect(button.getAttribute("aria-label")).toBe("朗读选中文字");
+  });
+
   it("只读可见文本：链接不读 URL，代码块提示跳过，段落保持分隔", () => {
     const root = document.createElement("div");
     root.innerHTML = renderMarkdown("第一段\n\n[链接文字](https://example.com/path)\n\n```js\nconst secret = 1;\n```\n\n第二段");

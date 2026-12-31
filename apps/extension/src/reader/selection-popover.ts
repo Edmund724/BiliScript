@@ -3,6 +3,7 @@ import {
   isElementNode,
   isNode,
   isTextNode,
+  resolveCreationDocument,
   resolveNodeDocument,
   resolveNodeWindow,
   scheduleActiveAnimationFrame,
@@ -26,7 +27,7 @@ export function computeSelectionPopPosition(params: {
   gap?: number;
 }): { left: number; top: number; placedAbove: boolean; originX: number; originY: number } {
   const margin = params.margin ?? 8;
-  const gap = params.gap ?? 4;
+  const gap = params.gap ?? 8;
   const { containerRect, selectionRect, popWidth, popHeight, viewportWidth, viewportHeight } = params;
 
   const selectionCenter = Math.round(selectionRect.left + selectionRect.width / 2 - containerRect.left);
@@ -41,8 +42,8 @@ export function computeSelectionPopPosition(params: {
   const maxLeft = Math.max(minLeft, viewportMaxLeft);
   const left = Math.min(Math.max(minLeft, selectionCenter - Math.round(popWidth / 2)), maxLeft);
 
-  const aboveTop = Math.round(selectionRect.top - containerRect.top) - popHeight - gap;
-  const belowTop = Math.round(selectionRect.bottom - containerRect.top) + gap;
+  const aboveTop = selectionRect.top - containerRect.top - popHeight - gap;
+  const belowTop = selectionRect.bottom - containerRect.top + gap;
   const containerMaxTop = Math.max(margin, Math.round(containerRect.height) - popHeight - margin);
 
   const aboveInContainer = aboveTop >= margin;
@@ -163,8 +164,8 @@ export function createSelectionPopover<T extends SelectionTarget>(options: Selec
     current = target;
     anchorRect = rect;
     pop.dataset.placement = placed.placedAbove ? "above" : "below";
-    pop.style.left = `${placed.left}px`;
-    pop.style.top = `${placed.top}px`;
+    pop.style.left = `${placed.left - container.clientLeft}px`;
+    pop.style.top = `${placed.top - container.clientTop}px`;
     pop.style.visibility = "";
     if (entering) {
       animateTriggerEnter({
@@ -208,7 +209,7 @@ export function createSelectionPopover<T extends SelectionTarget>(options: Selec
   function bind(): AbortSignal {
     if (bindings) return bindings.signal;
     const doc = resolveNodeDocument(pop);
-    bindings = new (doc.defaultView?.AbortController ?? AbortController)();
+    bindings = new (resolveCreationDocument(pop).defaultView?.AbortController ?? AbortController)();
     const { signal } = bindings;
     pop.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
     for (const el of options.scrollTargets) {

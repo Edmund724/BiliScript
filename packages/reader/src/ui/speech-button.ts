@@ -10,8 +10,10 @@ const speechLabels = {
   translation: "朗读译文"
 };
 
-export function speechButton(action: keyof typeof speechLabels, className = ""): string {
+export function speechButton(action: keyof typeof speechLabels, className = "", display: "icon" | "text" = "icon"): string {
   const label = speechLabels[action];
   const id = action === "overview" ? `id="${ids.readingOverviewSpeechBtn}" hidden` : "";
-  return `<button type="button" ${id} class="biliscript-speech-btn ${className}" data-speech-action="${action}" data-speech-label="${label}" title="${label}" aria-label="${label}" aria-pressed="false">${READING_SPEAKER_ICON}</button>`;
+  const text = display === "text" ? "朗读" : "";
+  const classes = text ? className : `biliscript-speech-btn ${className}`;
+  return `<button type="button" ${id} class="${classes}" data-speech-action="${action}" data-speech-label="${label}" ${text ? `data-speech-text="${text}"` : ""} title="${label}" aria-label="${label}" aria-pressed="false">${text || READING_SPEAKER_ICON}</button>`;
 }

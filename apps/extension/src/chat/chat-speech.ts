@@ -706,7 +706,11 @@ function setButtonSpeaking(button: HTMLButtonElement, state: SpeechButtonState):
   } else {
     button.removeAttribute("aria-busy");
   }
-  button.innerHTML = active ? READING_STOP_ICON : READING_SPEAKER_ICON;
+  if (button.dataset.speechText) {
+    button.textContent = active ? "停止" : button.dataset.speechText;
+  } else {
+    button.innerHTML = active ? READING_STOP_ICON : READING_SPEAKER_ICON;
+  }
 }
 
 export function createChatSpeechController(deps: CreateChatSpeechControllerDeps = {}): ChatSpeechController {

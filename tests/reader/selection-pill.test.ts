@@ -26,8 +26,7 @@ import { resolveActiveSubtitleStore } from "../../apps/extension/src/subtitle/st
 const readerMocks = vi.hoisted(() => ({
   openReaderExplainCard: vi.fn(),
   onReaderExplainCardClick: vi.fn(),
-  openQuoteShareModal: vi.fn(),
-  startSubtitleRangeLoop: vi.fn()
+  openQuoteShareModal: vi.fn()
 }));
 
 vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
@@ -89,7 +88,7 @@ describe("computeSelectionPopPosition 视口与面板边界防裁切", () => {
       viewportHeight: 800
     });
     expect(pos.placedAbove).toBe(true);
-    expect(pos.top).toBe(200 - 34 - 4);
+    expect(pos.top).toBe(200 - 34 - 8);
     expect(pos.left).toBe(80);
   });
 
@@ -103,7 +102,7 @@ describe("computeSelectionPopPosition 视口与面板边界防裁切", () => {
       viewportHeight: 800
     });
     expect(pos.placedAbove).toBe(false);
-    expect(pos.top).toBe(38 + 4);
+    expect(pos.top).toBe(38 + 8);
     expect(pos.left).toBeLessThanOrEqual(400 - 280 - 8);
   });
 });
@@ -137,7 +136,6 @@ describe("划词工具条的操作与自动关闭", () => {
     }
     readerMocks.openReaderExplainCard.mockClear();
     readerMocks.openQuoteShareModal.mockClear();
-    readerMocks.startSubtitleRangeLoop.mockClear();
     writeText.mockClear();
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText },
@@ -167,13 +165,14 @@ describe("划词工具条的操作与自动关闭", () => {
     expect(press.defaultPrevented).toBe(false);
   });
 
-  it("首帧按实际按钮宽度在选区上方居中", () => {
+  it("首帧按实际按钮宽度居中，扣除容器边框后与选区间隔 8px", () => {
     const frames: FrameRequestCallback[] = [];
     vi.mocked(window.requestAnimationFrame).mockImplementation((callback) => frames.push(callback));
     const pop = document.getElementById(ids.readingExplainPop)!;
     const item = document.querySelector<HTMLElement>(".biliscript-reading-item")!;
     vi.spyOn(pop.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 400));
-    vi.spyOn(item, "getBoundingClientRect").mockReturnValue(new DOMRect(200, 180, 100, 20));
+    Object.defineProperties(pop.parentElement!, { clientTop: { value: 1 }, clientLeft: { value: 1 } });
+    vi.spyOn(item, "getBoundingClientRect").mockReturnValue(new DOMRect(200, 180.5, 100, 20));
     Object.defineProperties(pop, { offsetWidth: { value: 220 }, offsetHeight: { value: 40 } });
 
     selectTextNode(item.querySelector(".biliscript-reading-text")!.firstChild as Text);
@@ -181,11 +180,11 @@ describe("划词工具条的操作与自动关闭", () => {
 
     expect(pop.hidden).toBe(false);
     expect(pop.style.visibility).not.toBe("hidden");
-    expect(pop.style.left).toBe("140px");
-    expect(pop.style.top).toBe("136px");
+    expect(pop.style.left).toBe("139px");
+    expect(pop.style.top).toBe("131.5px");
   });
 
-  it("字幕划词支持高亮、解释、复制带时间戳和区间复读", async () => {
+  it("字幕划词支持朗读、高亮、解释和复制带时间戳", async () => {
     clipState.setBvid("BV1sel00001");
     clipState.setSubtitleBody([{ from: 85, to: 90, content: "这是第一句很重要的字幕" }]);
 
@@ -217,34 +216,18 @@ describe("划词工具条的操作与自动关闭", () => {
       expect(writeText).toHaveBeenCalledWith("[1:25] 很重要的字幕");
     });
     expect(document.querySelector(".biliscript-reading-item")!.classList.contains("is-copy-sweeping")).toBe(true);
-
-    const secondTextNode = document.querySelectorAll(".biliscript-reading-text")[1]!.firstChild as Text;
-    const multiRange = document.createRange();
-    multiRange.setStart(textNode, 2);
-    multiRange.setEnd(secondTextNode, 6);
-    const sel = window.getSelection();
-    sel?.removeAllRanges();
-    sel?.addRange(multiRange);
-    document.dispatchEvent(new Event("selectionchange"));
-    const abLoopBtn = pop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]')!;
-    expect(pop.hidden).toBe(false);
-    expect(abLoopBtn.hidden).toBe(false);
-    abLoopBtn.click();
-    expect(readerMocks.startSubtitleRangeLoop).toHaveBeenCalledWith(0, 1);
-    expect(pop.hidden).toBe(true);
   });
 
-  it("从字幕切换到概览选区时，用生成金句卡替换区间复读", () => {
+  it("仅在概览选区显示生成金句卡", () => {
     const pop = document.getElementById(ids.readingExplainPop)!;
     const quote = pop.querySelector<HTMLButtonElement>('[data-selection-action="quote-card"]')!;
-    const loop = pop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]')!;
     selectTextNode(document.querySelector(".biliscript-reading-text")!.firstChild as Text);
     expect(quote.hidden).toBe(true);
-    expect(loop.hidden).toBe(false);
+    expect(Array.from(pop.querySelectorAll("button:not([hidden])"), button => button.textContent))
+      .toEqual(["朗读", "高亮存笔记", "AI 解释", "复制带时间戳"]);
 
     selectTextNode(document.querySelector(".biliscript-reading-ov-summary")!.firstChild as Text, 3, 9);
     expect(quote.hidden).toBe(false);
-    expect(loop.hidden).toBe(true);
     quote.click();
     expect(readerMocks.openQuoteShareModal).toHaveBeenCalledWith(
       expect.objectContaining({ content: "全片核心简介" })

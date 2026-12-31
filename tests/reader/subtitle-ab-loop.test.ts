@@ -2,23 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { clipState, state } from "@biliscript/reader/state/page-state";
 import {
-  bindReadingExplainEvents,
-  buildExplainCardHostHtml,
-  buildExplainPopHtml,
-  unbindReadingExplainEvents
-} from "../../apps/extension/src/reader/explain-pop-ui.js";
-import {
   disposeReaderPlayerSession,
   ensureReaderPlayerSession,
   startSubtitleRangeLoop,
   toggleCurrentSubtitleLoop
 } from "../../apps/extension/src/reader/player-session.js";
 
-vi.mock("../../apps/extension/src/ui/reader-gate.js", () => ({
-  withReader: (_label: string | null, fn: (reader: { startSubtitleRangeLoop: typeof startSubtitleRangeLoop }) => unknown) => {
-    void fn({ startSubtitleRangeLoop });
-  }
-}));
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { onReadingSubtitleClick } from "../../apps/extension/src/reader/sync.js";
 import { getActiveVideoPlayerController } from "../../apps/extension/src/reader/video-player-controller.js";
@@ -79,17 +68,12 @@ function mountReaderSubtitleDom(doc: Document = document): void {
             </button>
           </div>
         </div>
-        <div id="${ids.readingTabBodyOverview}" class="biliscript-reading-tab-body" hidden>
-          <div id="${ids.readingOverviewBody}"></div>
-        </div>
-        ${buildExplainPopHtml()}
-        ${buildExplainCardHostHtml()}
       </aside>
     </section>
   `;
 }
 
-describe("字幕划词区间复读、句尾防吞音垫片与点外自动解绑（#87）", () => {
+describe("字幕区间复读、句尾防吞音垫片与点外自动解绑（#87）", () => {
   beforeEach(() => {
     resetModuleState();
     resetActiveReaderHost();
@@ -102,12 +86,11 @@ describe("字幕划词区间复读、句尾防吞音垫片与点外自动解绑�
   });
 
   afterEach(() => {
-    unbindReadingExplainEvents();
     disposeReaderPlayerSession("panel-close");
     resetActiveReaderHost();
   });
 
-  it("跨多句划词点击区间复读启动 ab-loop、展示状态条并施加 +0.2s 垫片与下一句边界钳制", async () => {
+  it("跨多句复读启动 ab-loop、展示状态条并施加 +0.2s 垫片与下一句边界钳制", async () => {
     mountReaderSubtitleDom();
     const video = createFakeVideo(document, 30);
     state.reader.readingVideoEl = video;
@@ -121,28 +104,7 @@ describe("字幕划词区间复读、句尾防吞音垫片与点外自动解绑�
     ]);
 
     ensureReaderPlayerSession();
-    bindReadingExplainEvents();
-
-    const texts = document.querySelectorAll(".biliscript-reading-text");
-    const range = document.createRange();
-    range.setStart(texts[0]!.firstChild as Text, 0);
-    range.setEnd(texts[1]!.firstChild as Text, 6);
-    const sel = window.getSelection();
-    sel?.removeAllRanges();
-    sel?.addRange(range);
-    document.dispatchEvent(new Event("selectionchange"));
-
-    const pop = document.getElementById(ids.readingExplainPop)!;
-    expect(pop.hidden).toBe(false);
-    pop.querySelector<HTMLButtonElement>('[data-selection-action="ab-loop"]')!.click();
-
-    await vi.waitFor(
-      () => {
-        const state = getActiveVideoPlayerController()?.getRangeState();
-        expect(state?.mode).toBe("ab-loop");
-      },
-      { timeout: 5000 }
-    );
+    await startSubtitleRangeLoop(0, 1);
 
     const loopState = getActiveVideoPlayerController()!.getRangeState();
     expect(loopState.mode).toBe("ab-loop");
@@ -157,10 +119,6 @@ describe("字幕划词区间复读、句尾防吞音垫片与点外自动解绑�
     expect(loopBar).not.toBeNull();
     expect(loopBar?.hidden).toBe(false);
     expect(loopBar?.textContent).toContain("AB 复读中 00:10 - 00:17");
-
-    document.querySelectorAll(".biliscript-reading-item").forEach((item) => {
-      expect(item.querySelectorAll("button").length).toBe(0);
-    });
 
     await startSubtitleRangeLoop(0, 0);
     const singleState = getActiveVideoPlayerController()!.getRangeState();

@@ -2039,16 +2039,6 @@
     transition-timing-function: var(--bs-tr-out);
   }
 
-  .biliscript-selection-pill-btn.biliscript-speech-btn {
-    width: 32px;
-    padding: var(--biliscript-space-xs);
-  }
-
-  .biliscript-selection-pill-btn svg {
-    width: 24px;
-    height: 24px;
-  }
-
   @media (pointer: coarse) {
     .biliscript-selection-pill-btn {
       min-width: 44px;
