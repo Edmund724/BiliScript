@@ -30,7 +30,8 @@ import {
   HOST,
   PAIRING_MAX_ATTEMPTS,
   PAIRING_STEP_TIMEOUT_MS,
-  PAIRING_WINDOW_TTL_MS
+  PAIRING_WINDOW_TTL_MS,
+  REMOTE_VIDEO_COMMANDS
 } from "./constants.mjs";
 import {
   attachBridgeErrorMeta,
@@ -279,7 +280,10 @@ export async function createDaemon({
         }));
       }, timeoutMs) : null;
       session.pending.set(requestId, { resolve, reject, timer });
-      session.peer.sendJSON({ type: "request", id: requestId, command, ...(options ? { options } : {}) });
+      const request = options?.remote && REMOTE_VIDEO_COMMANDS.has(command)
+        ? { command: "remote-video", options: { ...options, command } }
+        : { command, ...(options ? { options } : {}) };
+      session.peer.sendJSON({ type: "request", id: requestId, ...request });
     });
   };
 
@@ -389,7 +393,9 @@ export async function createDaemon({
     }
 
     activeRequests += 1;
-    void hostRouter.execute("video.publicSubtitles", { url: targetInfo.target }, {
+    void hostRouter.execute("video.publicSubtitles", {
+      url: targetInfo.target, requireExactTarget: Boolean(options?.remote)
+    }, {
       danmakuLimit: command === "fetch" ? danmakuLimit : undefined
     })
       .then((raw) => {
@@ -611,6 +617,15 @@ export async function createDaemon({
     if (command === "pair") {
       respond({ ok: true, result: startPairing({ force: options?.force === true }) });
       return null;
+    }
+    if (command === "remote-video") {
+      const remote = options?.remote;
+      if (!REMOTE_VIDEO_COMMANDS.has(options?.command) ||
+          typeof remote?.allowPrivate !== "boolean" || typeof remote.allowTranscribe !== "boolean") {
+        respond(buildBridgeErrorEnvelope("远程视频请求缺少有效的命令或权限。", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));
+        return null;
+      }
+      command = options.command;
     }
     if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
       respond(buildBridgeErrorEnvelope("未知命令", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));

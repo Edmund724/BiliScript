@@ -118,7 +118,7 @@ import {
 import { handleMcpJsonRpcText, MCP_SERVER_INSTRUCTIONS } from "./mcp-rpc.mjs";
 import { startMcpHttpServer } from "./mcp-http.mjs";
 import { prepareHttpConfig, publicOrigin } from "./mcp-http-config.mjs";
-import { allowedExtraHost } from "./oauth.mjs";
+import { validRedirectUri } from "./oauth.mjs";
 import { connectWebSocket } from "./ws.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -352,7 +352,7 @@ const commandFlags = {
   pair: ["force"],
   tabs: [],
   mcp: [],
-  "mcp-http": ["public-url", "trust-proxy", "rotate-secret", "allow-static-bearer", "allow-redirect-host",
+  "mcp-http": ["public-url", "trust-proxy", "rotate-secret", "allow-static-bearer", "allow-redirect-uri",
     "allow-transcribe", "allow-private"],
   status: ["wait"],
   parts: partFlags,
@@ -406,10 +406,9 @@ function tokenizeCliCommand(command, args) {
     if (options[name].type === "string" && (!value || value.startsWith("--"))) return null;
     const key = argKeys[name] ?? name;
     if (command === "mcp-http") {
-      if (name === "allow-redirect-host") {
-        const host = value.toLowerCase();
-        if (!allowedExtraHost(host)) return { error: "--allow-redirect-host 需要允许的完整主机名" };
-        (rawArgs.redirectHosts ??= []).push(host);
+      if (name === "allow-redirect-uri") {
+        if (!validRedirectUri(value)) return { error: "--allow-redirect-uri 需要完整的 HTTPS 回调地址，只有本机调试允许 HTTP" };
+        (rawArgs.redirectUris ??= []).push(value);
       } else {
         if (rawArgs[key] !== undefined) return { error: "--" + name + " 不能重复指定" };
         rawArgs[key] = value ?? true;
@@ -539,7 +538,7 @@ function parseMcpHttpArgs(args) {
   const command = "mcp-http";
   const parsed = tokenizeCliCommand(command, args);
   if (!parsed || parsed.error) return { command, error: parsed?.error ||
-    "用法：biliscript mcp-http [--port <n>] [--public-url <https://host>] [--trust-proxy] [--allow-redirect-host <host>] [--allow-static-bearer] [--allow-transcribe] [--allow-private] [--rotate-secret]" };
+    "用法：biliscript mcp-http [--port <n>] [--public-url <https://host>] [--trust-proxy] [--allow-redirect-uri <uri>] [--allow-static-bearer] [--allow-transcribe] [--allow-private] [--rotate-secret]" };
   const port = parsed.port ?? parsePortValue(process.env.BILISCRIPT_MCP_HTTP_PORT ?? "18493");
   if (!port) return { command, error: "BILISCRIPT_MCP_HTTP_PORT 必须是 1 到 65535 之间的正整数" };
   if (port === DEFAULT_PORT || port === configuredPort()) return { command, error: "MCP HTTP 必须使用独立端口，不能占用 Bridge 端口" };
@@ -612,7 +611,8 @@ async function main() {
     try {
       await runMcpHttp(args);
     } catch (error) {
-      console.error(error.code === "EADDRINUSE" ? "MCP HTTP 端口已占用，请通过 --port 指定其他端口。" :
+      console.error(error.code === "MCP_HTTP_CONFIG_BUSY" ? "MCP HTTP 凭据正在更新，请稍后重试。若进程异常退出，请确认没有写入进程后再清理 mcp-http.json.lock 目录。" :
+        error.code === "EADDRINUSE" ? "MCP HTTP 端口已占用，请通过 --port 指定其他端口。" :
         "无法启动 MCP HTTP。请检查端口、参数及 mcp-http.json 的格式和文件权限。");
       process.exitCode = 1;
     }

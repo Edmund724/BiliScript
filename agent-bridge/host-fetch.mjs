@@ -643,6 +643,12 @@ function createAuthRequiredError(message, extra = {}) {
   });
 }
 
+function publicTargetMismatch() {
+  return Object.assign(new Error("公开视频与请求的编号或分 P 不一致，请核对视频链接。"), {
+    error_code: BRIDGE_ERROR_CODES.INVALID_URL, retryable: false
+  });
+}
+
 function parsePageIndexFromUrl(raw) {
   let pageIndex = 1;
   try {
@@ -654,7 +660,7 @@ function parsePageIndexFromUrl(raw) {
   return pageIndex;
 }
 
-function extractBiliTarget(input) {
+function extractBiliTarget(input, requireExactTarget) {
   const raw = String(input || "").trim();
   if (!raw) return null;
   if (BVID_RE.test(raw)) {
@@ -675,6 +681,7 @@ function extractBiliTarget(input) {
       });
     }
   }
+  if (requireExactTarget) return null;
   const match = raw.match(/(BV[0-9A-Za-z]{10})/);
   if (!match?.[1]) return null;
   return { bvid: match[1], pageIndex };
@@ -838,7 +845,7 @@ function formatUploadDateFromEpoch(epochSec) {
 
 async function fetchYoutubePublicSubtitles(
   videoId,
-  { language = "", timeoutMs, signal, dnsLookup, rawRequest }
+  { language = "", timeoutMs, signal, dnsLookup, rawRequest, requireExactTarget }
 ) {
   const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&hl=en`;
   const page = await fetchPublicTextWithRedirects(watchUrl, {
@@ -873,6 +880,7 @@ async function fetchYoutubePublicSubtitles(
   }
 
   const details = playerResponse.videoDetails || {};
+  if (requireExactTarget && details.videoId !== videoId) throw publicTargetMismatch();
   const microformat = playerResponse.microformat?.playerMicroformatRenderer || {};
   const duration = Number(details.lengthSeconds) || 0;
   const description = String(details.shortDescription || "");
@@ -1157,6 +1165,10 @@ async function fetchBilibiliPublicSubtitles(target, options) {
     part: "",
     duration: Number(data.duration) || 0
   };
+  if (options.requireExactTarget && (
+    (target.bvid && target.bvid !== data.bvid) || (target.aid && String(target.aid) !== String(data.aid)) ||
+    targetPage.page !== pageIndex || !targetPage.cid
+  )) throw publicTargetMismatch();
   const video = {
     site: "bilibili",
     bvid: String(data.bvid || target.bvid || ""),
@@ -1295,13 +1307,14 @@ export async function fetchPublicVideoSubtitles(
     }
   }
 
-  const bili = extractBiliTarget(input);
+  const fetchOptions = { language, timeoutMs, signal, dnsLookup, rawRequest, requireExactTarget: options.requireExactTarget };
+  const bili = extractBiliTarget(input, options.requireExactTarget);
   if (bili) {
-    return fetchBilibiliPublicSubtitles(bili, { language, timeoutMs, signal, dnsLookup, rawRequest, danmakuLimit });
+    return fetchBilibiliPublicSubtitles(bili, { ...fetchOptions, danmakuLimit });
   }
   const ytId = extractYoutubeVideoId(input);
   if (ytId) {
-    return fetchYoutubePublicSubtitles(ytId, { language, timeoutMs, signal, dnsLookup, rawRequest });
+    return fetchYoutubePublicSubtitles(ytId, fetchOptions);
   }
   throw new Error("请提供有效的 YouTube 或 B 站公开视频链接 / ID");
 }

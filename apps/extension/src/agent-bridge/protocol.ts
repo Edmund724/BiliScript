@@ -108,9 +108,12 @@ export type AgentBridgePairResult =
       error: string;
     };
 
-export interface AgentBridgeRemoteTarget {
-  allowPrivate: boolean;
-  allowTranscribe: boolean;
+export interface AgentBridgeRemotePermissions {
+  readonly allowPrivate: boolean;
+  readonly allowTranscribe: boolean;
+}
+
+export interface AgentBridgeRemoteTarget extends AgentBridgeRemotePermissions {
   site: SiteId;
   bvid: string;
   cid: string;

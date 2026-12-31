@@ -41,6 +41,7 @@ import { fetchYoutubeHotCommentsResult, fetchYoutubeVideoBundle } from "../youtu
 import type {
   AgentBridgeContentCommentsResult,
   AgentBridgeContentSubtitlesResult,
+  AgentBridgeRemoteTarget,
   AgentBridgeSubtitleItem,
   AgentBridgeVideo
 } from "./protocol.js";
@@ -127,6 +128,27 @@ function isCurrentClip(): boolean {
       return _exhaustive;
     }
   }
+}
+
+function assertBridgeTarget(target: AgentBridgeRemoteTarget): void {
+  const ref = parseCurrentClipVideoRef();
+  const pair = ref && toLegacyVideoStoragePair(ref);
+  const pageIndex = target.site === "youtube" ? 1 : state.clip.pageIndex;
+  if (!isCurrentClip() || ref?.site !== target.site || pair?.bvid !== target.bvid ||
+      pair.cid !== target.cid || pageIndex !== target.pageIndex) {
+    throw createBridgeError("标签页视频或分 P 已变化，请重新指定视频。", "INVALID_URL");
+  }
+}
+
+export async function withBridgeTarget<T>(
+  target: AgentBridgeRemoteTarget | undefined,
+  read: () => Promise<T>
+): Promise<T> {
+  if (!target) return read();
+  assertBridgeTarget(target);
+  const result = await read();
+  assertBridgeTarget(target);
+  return result;
 }
 
 function buildBiliExtraVideoFields(bvid: string): Pick<AgentBridgeVideo, "url" | "contentKind" | "epId" | "seasonId" | "isPreview"> {
@@ -333,9 +355,15 @@ async function waitForSubtitles(timeoutMs = WAIT_FOR_SUBTITLES_TIMEOUT_MS): Prom
   }
 }
 
-export async function getAgentBridgeSubtitles(
-  options: { timeoutMs?: number } = {}
+export function getAgentBridgeSubtitles(
+  options: { timeoutMs?: number; remote?: AgentBridgeRemoteTarget } = {}
 ): Promise<AgentBridgeContentSubtitlesResult> {
+  return withBridgeTarget(options.remote, () => readBridgeSubtitles(
+    options.timeoutMs, options.remote === undefined || options.remote.allowTranscribe
+  ));
+}
+
+async function readBridgeSubtitles(timeoutMs: number | undefined, allowTranscribe: boolean): Promise<AgentBridgeContentSubtitlesResult> {
   if (
     resolveActiveSite() === "youtube" &&
     isCurrentClip() &&
@@ -347,6 +375,9 @@ export async function getAgentBridgeSubtitles(
   if (ready) return ready;
 
   if (!isCurrentClip() || state.clip.subtitleFetchState !== "loading") {
+    if (!allowTranscribe) {
+      throw createBridgeError("当前页面没有已就绪的字幕，远程只读请求不会启动自动转写。", "NO_SUBTITLE");
+    }
     const started = await kickSubtitleFetch((chain) => chain.refreshClip(), {
       awaitVideoMetadata: true
     });
@@ -355,7 +386,7 @@ export async function getAgentBridgeSubtitles(
     if (completed) return completed;
     throw noSubtitleError();
   }
-  return waitForSubtitles(options.timeoutMs);
+  return waitForSubtitles(timeoutMs);
 }
 
 export async function transcribeAgentBridgeSubtitles(

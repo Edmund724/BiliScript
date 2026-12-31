@@ -13,6 +13,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
 var DEFAULT_PORT = 18492;
+var REMOTE_VIDEO_COMMANDS =  new Set(["fetch", "subtitles", "comments", "frame", "transcribe"]);
 var HOST = "127.0.0.1";
 var BRIDGE_VERSION = "3.2.0";
 var BRIDGE_PROTOCOL_VERSION = 1;
@@ -2614,6 +2615,12 @@ function createAuthRequiredError(message, extra = {}) {
     ...extra
   });
 }
+function publicTargetMismatch() {
+  return Object.assign(new Error("\u516C\u5F00\u89C6\u9891\u4E0E\u8BF7\u6C42\u7684\u7F16\u53F7\u6216\u5206 P \u4E0D\u4E00\u81F4\uFF0C\u8BF7\u6838\u5BF9\u89C6\u9891\u94FE\u63A5\u3002"), {
+    error_code: BRIDGE_ERROR_CODES.INVALID_URL,
+    retryable: false
+  });
+}
 function parsePageIndexFromUrl(raw) {
   let pageIndex = 1;
   try {
@@ -2624,7 +2631,7 @@ function parsePageIndexFromUrl(raw) {
   }
   return pageIndex;
 }
-function extractBiliTarget(input) {
+function extractBiliTarget(input, requireExactTarget) {
   const raw = String(input || "").trim();
   if (!raw) return null;
   if (BVID_RE2.test(raw)) {
@@ -2645,6 +2652,7 @@ function extractBiliTarget(input) {
       });
     }
   }
+  if (requireExactTarget) return null;
   const match = raw.match(/(BV[0-9A-Za-z]{10})/);
   if (!match?.[1]) return null;
   return { bvid: match[1], pageIndex };
@@ -2784,7 +2792,7 @@ function formatUploadDateFromEpoch(epochSec) {
   if (!Number.isFinite(num) || num <= 0) return "";
   return new Date(num * 1e3).toISOString().slice(0, 10);
 }
-async function fetchYoutubePublicSubtitles(videoId, { language = "", timeoutMs, signal, dnsLookup, rawRequest }) {
+async function fetchYoutubePublicSubtitles(videoId, { language = "", timeoutMs, signal, dnsLookup, rawRequest, requireExactTarget }) {
   const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&hl=en`;
   const page = await fetchPublicTextWithRedirects(watchUrl, {
     headers: {
@@ -2814,6 +2822,7 @@ async function fetchYoutubePublicSubtitles(videoId, { language = "", timeoutMs, 
     );
   }
   const details = playerResponse.videoDetails || {};
+  if (requireExactTarget && details.videoId !== videoId) throw publicTargetMismatch();
   const microformat = playerResponse.microformat?.playerMicroformatRenderer || {};
   const duration = Number(details.lengthSeconds) || 0;
   const description = String(details.shortDescription || "");
@@ -3077,6 +3086,7 @@ async function fetchBilibiliPublicSubtitles(target, options) {
     part: "",
     duration: Number(data.duration) || 0
   };
+  if (options.requireExactTarget && (target.bvid && target.bvid !== data.bvid || target.aid && String(target.aid) !== String(data.aid) || targetPage.page !== pageIndex || !targetPage.cid)) throw publicTargetMismatch();
   const video = {
     site: "bilibili",
     bvid: String(data.bvid || target.bvid || ""),
@@ -3192,13 +3202,14 @@ async function fetchPublicVideoSubtitles(options = {}, { signal, dnsLookup = dns
       });
     }
   }
-  const bili = extractBiliTarget(input);
+  const fetchOptions = { language, timeoutMs, signal, dnsLookup, rawRequest, requireExactTarget: options.requireExactTarget };
+  const bili = extractBiliTarget(input, options.requireExactTarget);
   if (bili) {
-    return fetchBilibiliPublicSubtitles(bili, { language, timeoutMs, signal, dnsLookup, rawRequest, danmakuLimit });
+    return fetchBilibiliPublicSubtitles(bili, { ...fetchOptions, danmakuLimit });
   }
   const ytId = extractYoutubeVideoId(input);
   if (ytId) {
-    return fetchYoutubePublicSubtitles(ytId, { language, timeoutMs, signal, dnsLookup, rawRequest });
+    return fetchYoutubePublicSubtitles(ytId, fetchOptions);
   }
   throw new Error("\u8BF7\u63D0\u4F9B\u6709\u6548\u7684 YouTube \u6216 B \u7AD9\u516C\u5F00\u89C6\u9891\u94FE\u63A5 / ID");
 }
@@ -6174,7 +6185,8 @@ async function createDaemon({
         }));
       }, timeoutMs) : null;
       session.pending.set(requestId, { resolve, reject, timer });
-      session.peer.sendJSON({ type: "request", id: requestId, command, ...options ? { options } : {} });
+      const request = options?.remote && REMOTE_VIDEO_COMMANDS.has(command) ? { command: "remote-video", options: { ...options, command } } : { command, ...options ? { options } : {} };
+      session.peer.sendJSON({ type: "request", id: requestId, ...request });
     });
   };
   const router = createExtensionRouter({ sendRequest: sendExtensionRequest });
@@ -6272,7 +6284,10 @@ async function createDaemon({
       return;
     }
     activeRequests += 1;
-    void hostRouter.execute("video.publicSubtitles", { url: targetInfo.target }, {
+    void hostRouter.execute("video.publicSubtitles", {
+      url: targetInfo.target,
+      requireExactTarget: Boolean(options?.remote)
+    }, {
       danmakuLimit: command === "fetch" ? danmakuLimit : void 0
     }).then((raw) => {
       lastActivity = Date.now();
@@ -6481,6 +6496,14 @@ async function createDaemon({
     if (command === "pair") {
       respond({ ok: true, result: startPairing({ force: options?.force === true }) });
       return null;
+    }
+    if (command === "remote-video") {
+      const remote = options?.remote;
+      if (!REMOTE_VIDEO_COMMANDS.has(options?.command) || typeof remote?.allowPrivate !== "boolean" || typeof remote.allowTranscribe !== "boolean") {
+        respond(buildBridgeErrorEnvelope("\u8FDC\u7A0B\u89C6\u9891\u8BF7\u6C42\u7F3A\u5C11\u6709\u6548\u7684\u547D\u4EE4\u6216\u6743\u9650\u3002", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));
+        return null;
+      }
+      command = options.command;
     }
     if (!ALLOWED_BRIDGE_COMMANDS.includes(command)) {
       respond(buildBridgeErrorEnvelope("\u672A\u77E5\u547D\u4EE4", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));

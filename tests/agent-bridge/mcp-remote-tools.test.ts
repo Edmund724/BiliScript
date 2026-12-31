@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRemoteMcpHandler, handleMcpJsonRpc } from "../../agent-bridge/mcp-rpc.mjs";
+import { parseCliArgs } from "../../skills/biliscript/scripts/biliscript.mjs";
 
 const video = "BV1xx411c7mD";
 
@@ -8,6 +9,53 @@ function call(name: string, args: Record<string, unknown>) {
 }
 
 describe("远程 MCP 单视频权限", () => {
+  it("CLI 只追加完整的回调 URI，拒绝旧的整域参数和不安全的地址", () => {
+    const endpoints = ["https://example.org/oauth/callback", "http://localhost:7777/callback"];
+    expect(parseCliArgs(["mcp-http", "--allow-redirect-uri", endpoints[0], "--allow-redirect-uri", endpoints[1]]))
+      .toMatchObject({ command: "mcp-http", options: { redirectUris: endpoints } });
+    expect(parseCliArgs(["mcp-http", "--allow-redirect-host", "example.org"])).toHaveProperty("error");
+    expect(parseCliArgs(["mcp-http", "--allow-redirect-uri", "http://example.org/callback"])).toHaveProperty("error");
+    expect(parseCliArgs(["mcp-http", "--allow-redirect-uri", "https://claude.ai/cb"])).toHaveProperty("error");
+  });
+
+  it.each([{ video }, { video, mode: "single" }])("默认拒绝返回播放器当前画面和播放进度 %j", async args => {
+    const executeDaemon = vi.fn();
+    const remote = createRemoteMcpHandler({ executeDaemon });
+    await expect(remote(call("biliscript_frame", args))).resolves.toMatchObject({
+      error: { code: -32003, data: { error_code: "PERMISSION_DENIED" } }
+    });
+    expect(executeDaemon).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [false, { video, time: 0 }],
+    [false, { video, times: [2] }],
+    [false, { video, mode: "storyboard" }],
+    [true, { video }]
+  ] as const)("截帧携带已核准权限，个人权限 %s 目标 %j", async (allowPrivate, args) => {
+    const executeDaemon = vi.fn().mockResolvedValue({
+      frames: [{ data: "/9j/AA==", targetTime: 0, currentTime: 0 }]
+    });
+    const remote = createRemoteMcpHandler({ executeDaemon, allowPrivate });
+    await expect(remote(call("biliscript_frame", args))).resolves.toMatchObject({
+      result: { content: [expect.objectContaining({ type: "text" }), expect.objectContaining({ type: "image" })] }
+    });
+    expect(executeDaemon).toHaveBeenCalledExactlyOnceWith("remote-video", expect.objectContaining({
+      command: "frame", bvid: video, remote: { allowPrivate, allowTranscribe: false }
+    }));
+  });
+
+  it("远程只读与本地 stdio 对同一目标使用独立的权限边界", async () => {
+    const executeDaemon = vi.fn().mockResolvedValue({ subtitle: { items: [] } });
+    const request = call("biliscript_subtitles", { video });
+    await createRemoteMcpHandler({ executeDaemon })(request);
+    await handleMcpJsonRpc(JSON.parse(request), executeDaemon);
+    expect(executeDaemon.mock.calls).toEqual([
+      ["remote-video", { command: "subtitles", bvid: video, remote: { allowPrivate: false, allowTranscribe: false } }],
+      ["subtitles", { bvid: video }]
+    ]);
+  });
+
   it.each([
     ["biliscript_fetch", {}],
     ["biliscript_fetch", { video: "https://example.org/video" }],
@@ -32,7 +80,9 @@ describe("远程 MCP 单视频权限", () => {
     const remote = createRemoteMcpHandler({ executeDaemon, allowPrivate: true, allowTranscribe: true });
     await expect(remote(call("biliscript_frame", { video, time: 10 })))
       .resolves.toMatchObject({ result: { isError: true } });
-    expect(executeDaemon).toHaveBeenCalledExactlyOnceWith("frame", expect.objectContaining({ bvid: video }));
+    expect(executeDaemon).toHaveBeenCalledExactlyOnceWith("remote-video", expect.objectContaining({
+      command: "frame", bvid: video, remote: { allowPrivate: true, allowTranscribe: true }
+    }));
   });
 
   it("开放片单后可用明确的 tabId 读取视频，仍禁止隐式当前页或网页", async () => {
@@ -42,7 +92,9 @@ describe("远程 MCP 单视频权限", () => {
     await expect(remote(call("biliscript_frame", {}))).resolves.toMatchObject({ error: { code: -32003 } });
     await expect(remote(call("biliscript_fetch", { video: "https://example.org" })))
       .resolves.toMatchObject({ error: { code: -32003 } });
-    expect(executeDaemon).toHaveBeenCalledExactlyOnceWith("comments", { tabId: 42 });
+    expect(executeDaemon).toHaveBeenCalledExactlyOnceWith("remote-video", {
+      command: "comments", tabId: 42, remote: { allowPrivate: true, allowTranscribe: false }
+    });
   });
 
   it("远程参数描述只列可用目标，不修改本地工具定义", async () => {

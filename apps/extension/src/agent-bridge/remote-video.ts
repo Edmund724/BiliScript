@@ -8,11 +8,10 @@ import type {
   AgentBridgeContentCommentsResult,
   AgentBridgeContentSubtitlesResult,
   AgentBridgeFramesResult,
+  AgentBridgeRemotePermissions,
   AgentBridgeRemoteTarget,
   AgentBridgeTabSnapshot
 } from "./protocol.js";
-
-export type RemotePermissions = Pick<AgentBridgeRemoteTarget, "allowPrivate" | "allowTranscribe">;
 
 export function parseRemoteVideoRequest(options: Record<string, unknown>) {
   const { command, remote, tabId, bvid, targetTime, times, mode } = options;
@@ -49,7 +48,7 @@ export async function resolveRemoteBiliVideo(
   transport: JsonTransport,
   target: BiliResolvedTarget,
   pageIndex: number,
-  remote: RemotePermissions
+  remote: AgentBridgeRemotePermissions
 ) {
   const ugc = target.kind === "ugc" || target.kind === "ugc-av";
   if (!ugc && target.targetType !== "ep") {

@@ -58,6 +58,7 @@ import {
   type AgentBridgeFramesResult,
   type AgentBridgeOffscreenFrameMessage,
   type AgentBridgeOffscreenFrameResponse,
+  type AgentBridgeRemotePermissions,
   type AgentBridgeRemoteTarget,
   type AgentBridgeRequestOptions,
   type AgentBridgeSubtitlesResult,
@@ -87,8 +88,7 @@ import {
 import {
   parseRemoteVideoRequest,
   resolveRemoteBiliVideo,
-  verifyRemoteTabResult,
-  type RemotePermissions
+  verifyRemoteTabResult
 } from "./remote-video.js";
 
 const TAB_SNAPSHOT_TIMEOUT_MS = 2000;
@@ -743,7 +743,7 @@ export function createAgentBridgeCommandRouter(
 
   const resolveRemoteTarget = async (
     options: Record<string, unknown>,
-    permissions: RemotePermissions
+    permissions: AgentBridgeRemotePermissions
   ): Promise<ResolvedTarget> => {
     const explicitTab = typeof options.tabId === "number" ? await host.getTab(options.tabId) : undefined;
     const input = parseTargetInput(explicitTab ? explicitTab.url : options.bvid);
@@ -772,7 +772,7 @@ export function createAgentBridgeCommandRouter(
     return { ...parsed, tabId: tab.id };
   };
 
-  const resolveTarget = async (rawOptions: unknown, remote?: RemotePermissions): Promise<ResolvedTarget> => {
+  const resolveTarget = async (rawOptions: unknown, remote?: AgentBridgeRemotePermissions): Promise<ResolvedTarget> => {
     const options = parseBridgeRequestOptions(rawOptions);
     if (remote) return attachRequestOptions(await resolveRemoteTarget(options, remote), options);
     let target: ResolvedTarget;

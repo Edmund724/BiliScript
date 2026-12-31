@@ -9,6 +9,7 @@ import {
   executeMcpToolCall
 } from "../../agent-bridge/tool-schema.mjs";
 import { connectWebSocket } from "../../agent-bridge/ws.mjs";
+import { createRemoteMcpHandler } from "../../agent-bridge/mcp-rpc.mjs";
 
 const TEST_AGENT_TOKEN = "f".repeat(64);
 const PUBLIC_DNS = async () => [{ address: "93.184.216.34", family: 4 }];
@@ -191,6 +192,36 @@ describe("离线 B 站公开弹幕", () => {
     return (command: string, args?: Record<string, unknown>) => daemon.executeLocal(command, args);
   }
 
+  it("远程离线请求不会把 YouTube 查询串中的 BV 号当成目标", async () => {
+    const execute = await start({ ...buildBiliRoutes(), ...buildYoutubeRoutes() });
+    await expect(execute("remote-video", {
+      command: "fetch", bvid: "https://youtu.be/dQw4w9WgXcQ?ref=" + bvid,
+      remote: { allowPrivate: false, allowTranscribe: false }
+    })).resolves.toMatchObject({ video: { site: "youtube", bvid: "dQw4w9WgXcQ" } });
+  });
+
+  it("远程离线请求拒绝越界分 P，本地读取保留首 P 回退", async () => {
+    const execute = await start(buildBiliRoutes());
+    const video = "https://www.bilibili.com/video/" + bvid + "?p=2";
+    await expect(execute("fetch", { bvid: video })).resolves.toMatchObject({ video: { page: 1 } });
+    await expect(execute("remote-video", {
+      command: "fetch", bvid: video, remote: { allowPrivate: false, allowTranscribe: false }
+    })).rejects.toMatchObject({ error_code: "INVALID_URL" });
+  });
+
+  it.each([
+    [bvid, "https://api.bilibili.com/x/web-interface/view?bvid=BV1offTest01", bvid, "BV1offTest02"],
+    ["av123456", "https://api.bilibili.com/x/web-interface/view?aid=123456", "123456", "123457"],
+    ["https://youtu.be/dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&hl=en", "dQw4w9WgXcQ", "dQw4w9WgXcR"]
+  ])("远程离线字幕拒绝与 %s 不符的视频元数据", async (video, url, requested, received) => {
+    const routes = { ...buildBiliRoutes(), ...buildYoutubeRoutes() };
+    routes[url]!.body = routes[url]!.body!.replace(requested, received);
+    const execute = await start(routes);
+    await expect(execute("remote-video", {
+      command: "subtitles", bvid: video, remote: { allowPrivate: false, allowTranscribe: false }
+    })).rejects.toMatchObject({ error_code: "INVALID_URL" });
+  });
+
   it("按分 P 的 cid 取样，解码实体并按原始秒数排序，MCP 和 CLI 保留同一份弹幕", async () => {
     const xml = [
       '<i><d p="3601.2,1,25">末尾</d>',
@@ -304,6 +335,45 @@ describe("离线 B 站公开弹幕", () => {
 });
 
 describe("扩展离线本地自动降级直出 (#323)", () => {
+  it("远程读取保留离线公开降级，连接后只派发带权限的远程命令", async () => {
+    const handle = await createDaemon({
+      port: 0, token: TEST_AGENT_TOKEN, agentToken: TEST_AGENT_TOKEN, extensionGraceMs: 0, exitOnIdle: false,
+      hostDnsLookup: PUBLIC_DNS, hostRawRequest: createStubRawRequest(buildBiliRoutes())
+    });
+    cleanup = () => handle.close();
+    const remote = createRemoteMcpHandler({ executeDaemon: handle.executeLocal });
+    const request = JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name: "biliscript_fetch", arguments: { video: "BV1offTest01" } }
+    });
+    expect(JSON.stringify(await remote(request))).toContain("local-public");
+    const extension = await connectWebSocket({
+      port: (handle.server.address() as { port: number }).port,
+      protocol: "biliscript-extension-v1",
+      origin: "chrome-extension://" + "a".repeat(32)
+    });
+    cleanup = async () => {
+      extension.close();
+      await handle.close();
+    };
+    const requests: unknown[] = [];
+    const acked = new Promise<void>(resolve => {
+      extension.onMessage = (msg: { type?: string; id?: string; command?: string; options?: unknown }) => {
+        if (msg.type === "hello-ack") return resolve();
+        if (msg.type !== "request") return;
+        requests.push({ command: msg.command, options: msg.options });
+        extension.sendJSON({ type: "response", id: msg.id, ok: false, error: "旧扩展不支持此命令" });
+      };
+    });
+    sendAuthenticatedHello(extension);
+    await acked;
+    await expect(remote(request)).resolves.toMatchObject({ result: { isError: true } });
+    expect(requests).toEqual([{
+      command: "remote-video",
+      options: { command: "fetch", bvid: "BV1offTest01", remote: { allowTranscribe: false, allowPrivate: false } }
+    }]);
+  });
+
   it("扩展离线时 B 站 BV/av/多P/b23 短链与 YouTube 公开视频自动走本地直出并保持 untrusted_content", async () => {
     const routes: Record<string, StubRoute> = {
       ...buildBiliRoutes({

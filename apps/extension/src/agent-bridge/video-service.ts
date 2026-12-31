@@ -69,16 +69,12 @@ import type {
   AgentBridgeContentSubtitlesResult,
   AgentBridgeFetchResult,
   AgentBridgeOffscreenAsrResponse,
+  AgentBridgeRemotePermissions,
   AgentBridgeSubtitle,
   AgentBridgeSubtitleItem,
   AgentBridgeSubtitlesResult,
   AgentBridgeVideo
 } from "./protocol.js";
-
-export interface AgentBridgeRemotePermissions {
-  readonly allowTranscribe: boolean;
-  readonly allowPrivate: boolean;
-}
 
 export interface AgentBridgeSubtitleQuery {
   bvid: string;

@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
 describe("agent-bridge content-subtitles 轮询边界", () => {
+  const remote = {
+    site: "bilibili", bvid: "BV1test000000", cid: "101", pageIndex: 1, allowPrivate: false, allowTranscribe: false
+  } as const;
   beforeEach(() => {
     (globalThis as unknown as { jsdom?: { reconfigure: (opts: { url: string }) => void } }).jsdom?.reconfigure({
       url: NORMAL_PAGE_URL
@@ -14,6 +17,50 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("远程只读可复用现成字幕，拒绝不匹配的目标和分 P", async () => {
+    const { clipState } = await import("@biliscript/reader/state/page-state");
+    const { handleAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content.js");
+    clipState.setBvid(remote.bvid);
+    clipState.setCid(remote.cid);
+    clipState.setPageIndex(1);
+    clipState.setSubtitleBody([{ from: 0, to: 3, content: "已有字幕" }]);
+    await expect(handleAgentBridgeSubtitles(remote)).resolves.toMatchObject({
+      result: { subtitle: { items: [{ content: "已有字幕" }] } }
+    });
+    await expect(handleAgentBridgeSubtitles({ ...remote, bvid: "BV1other00000" })).rejects.toMatchObject({ error_code: "INVALID_URL" });
+    await expect(handleAgentBridgeSubtitles({ ...remote, cid: "202" })).rejects.toMatchObject({ error_code: "INVALID_URL" });
+    await expect(handleAgentBridgeSubtitles({ ...remote, pageIndex: 2 })).rejects.toMatchObject({ error_code: "INVALID_URL" });
+  });
+
+  it("等待已有任务期间切换视频时，不返回另一条视频的字幕", async () => {
+    const { clipState } = await import("@biliscript/reader/state/page-state");
+    const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
+    clipState.setBvid(remote.bvid);
+    clipState.setCid(remote.cid);
+    clipState.setPageIndex(1);
+    clipState.setSubtitleFetchState("loading");
+    clipState.setSubtitleBody([]);
+    const result = getAgentBridgeSubtitles({ remote });
+    const assertion = expect(result).rejects.toMatchObject({ error_code: "INVALID_URL" });
+    setLocationUrl("https://www.bilibili.com/video/BV1other00000/");
+    clipState.setBvid("BV1other00000");
+    clipState.setCid("202");
+    clipState.setSubtitleBody([{ from: 0, to: 3, content: "另一视频" }]);
+    clipState.setSubtitleFetchState("ready");
+    await Promise.all([vi.advanceTimersByTimeAsync(250), assertion]);
+  });
+
+  it("未获转写权限且无现成字幕时直接报告缺失，不启动全页刷新", async () => {
+    const { clipState } = await import("@biliscript/reader/state/page-state");
+    const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
+    clipState.setBvid(remote.bvid);
+    clipState.setCid(remote.cid);
+    clipState.setPageIndex(1);
+    clipState.setSubtitleFetchState("empty");
+    clipState.setSubtitleBody([]);
+    await expect(getAgentBridgeSubtitles({ remote })).rejects.toMatchObject({ error_code: "NO_SUBTITLE" });
   });
 
   it("subtitleFetchState=loading 持续卡住时在有界超时后退出，不无限轮询", async () => {

@@ -253,17 +253,29 @@ pnpm dlx skills add Edmund724/BiliScript --skill biliscript -g -y
 - [Gemini 网页端](https://support.google.com/gemini/answer/17209137?hl=en) 打开 Settings → Connected Apps → Custom apps，填入上述以 `/mcp` 结尾的 HTTPS 地址。展开 Advanced features，填入 Client ID 和 Client Secret。
 - [ChatGPT 网页端](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) 从账号或工作区的应用管理入口添加自定义 MCP 连接，填入同一 HTTPS 地址，选择 OAuth 和预注册客户端凭据，填写 Client ID 和 Client Secret，再扫描工具。
 
-入口受地区、账号、套餐与工作区策略影响。此服务使用预注册凭据，不提供动态客户端注册。如果界面只支持自动注册，请勿改成匿名访问。确认授权页位于自己的 HTTPS 域名，核对回调域名和权限，输入独立的本机确认码 `approval_code` 并允许访问。确认码只在自己的授权页输入，不能交给客户端。连接后可试问「读取这个 BV 号对应的视频，按时间戳列出三条要点」。
+入口受地区、账号、套餐与工作区策略影响。此服务使用预注册凭据，不提供动态客户端注册。如果界面只支持自动注册，请勿改成匿名访问。
+
+默认只登记 [ChatGPT 的固定回调](https://developers.openai.com/plugins/build/auth) `https://chatgpt.com/connector_platform_oauth_redirect`。如果 ChatGPT 显示连接专属回调，或使用 [Gemini 的应用回调](https://developers.google.com/connected-apps/mcp/oauth)，从平台的应用配置中核实并复制完整地址。停止第一个终端的服务，把下面的占位符换成实际值，再启动并重新连接。
+
+```sh
+biliscript mcp-http --public-url https://<your-host>.ts.net --allow-redirect-uri "<完整回调地址>"
+```
+
+每次启动都要传入额外回调，多个地址可重复传参。`--allow-redirect-host` 已移除。协议、主机、端口、路径和查询串均须完全匹配，不支持通配符或片段。仅 `localhost` 和 `127.0.0.1` 调试地址可用 HTTP，也需登记完整 URI。
+
+确认授权页位于自己的 HTTPS 域名，核对完整回调地址和权限，输入独立的本机确认码 `approval_code` 并允许访问。确认码只在自己的授权页输入，不能交给客户端。连接后可试问「读取这个 BV 号对应的视频，按时间戳列出三条要点」。
 
 ### 权限与撤销
 
 - 默认只开放 `biliscript_fetch`、`biliscript_subtitles`、`biliscript_comments`、`biliscript_frame`、`biliscript_parts`、`biliscript_search_parts`。传入明确的单视频编号或完整链接。目录及检索只覆盖该视频的分 P。通用网页、短链、当前页推断和浏览器控制不开放。
-- `--allow-private` 允许读取标签页、按 `tabId` 指定视频和检索个人片单。`--allow-transcribe` 允许主动转写，可能产生费用。若要避免自动转写消耗，还需在扩展关闭「无字幕自动语音转写」。新增权限后请重新授权并扫描工具。
+- 默认截帧要指定 `time`、`times` 或拼图模式 `storyboard`、`slides`、`peaks`。`--allow-private` 允许截取当前播放画面、读取标签页、按 `tabId` 指定视频和检索个人片单。
+- 默认可读原生字幕和已有转写缓存。即使扩展开启「无字幕自动语音转写」，远程读取也不会启动转写。`--allow-transcribe` 允许主动转写和按扩展设置自动转写，可能产生费用。新增权限后请重新授权并扫描工具。
+- 升级后重启本机 Daemon 和 HTTP 服务，更新扩展并刷新已打开的视频页。远程读取会核对站点、视频和分 P。旧组件不支持远程权限校验或读取时视频已切换，可能导致请求被拒绝。此时请刷新目标页并核对链接。本地 CLI 和 stdio MCP 保留原有行为。
 - OAuth 使用授权码和 PKCE S256。确认页 5 分钟内有效，授权码 90 秒内只能兑换一次。访问令牌最多有效 1 小时，申请 `offline_access` 可在首次授权后的 30 天内刷新。凭据轮换会同时撤销所有客户端的旧令牌。
 - 仅当平台不支持 OAuth 时，才考虑 `--allow-static-bearer`。开启后从配置文件读取独立的 `static_bearer`，按平台要求设置 `Authorization: Bearer <凭据>`。它跳过逐次授权确认，能使用当前服务开放的全部工具，泄露后应立即轮换。不要放入 URL。
-- 默认回调仅允许指定的 ChatGPT、Google 域名和本机调试地址。可重复传入 `--allow-redirect-host <host>` 追加精确主机名。仅为核实过的回调添加例外。非本机回调必须使用 HTTPS。
 - 服务仅监听 `127.0.0.1`。端口优先使用 `--port`，其次是 `BILISCRIPT_MCP_HTTP_PORT`。改端口时同步修改 Funnel 目标。`--public-url` 会保存到配置文件，换域名时重新指定。不使用已保存的地址时可在停机后移除 `public_url` 字段。只有在未配置公网地址且显式启用 `--trust-proxy` 时才读取 `X-Forwarded-Proto` 和 `X-Forwarded-Host`，代理必须覆盖外部传入的同名请求头。
 - 停止共享时按 Ctrl+C 结束两个前台进程，并用 `tailscale funnel status` 确认映射已关闭。另开终端执行 `biliscript mcp-http --rotate-secret` 可立即轮换客户端密钥、签名密钥、确认码和静态凭据。该命令执行后退出，已运行的服务在后续请求中使用新凭据。重新填写客户端密钥并授权。
+- 启动、更新公网地址和轮换凭据时会串行读写配置。配置被占用约 2 秒后操作会失败，请稍后重试。若进程被强制结束后持续报占用，先确认没有进程在启动或轮换，再清理配置文件旁遗留的 `mcp-http.json.lock` 目录。保留 `mcp-http.json`，重新执行未完成的操作。
 
 ## 通过 Agent 调用扩展
 

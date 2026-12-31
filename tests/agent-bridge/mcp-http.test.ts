@@ -191,7 +191,7 @@ describe("MCP OAuth 授权码与刷新", () => {
   it("确认页转义完整回调，跳转保留原查询串，兑换绑定签发时的 URI", async () => {
     const redirect_uri = "https://my.example/cb?name=a%20b&copy=1";
     const other = "https://my.example/cb?name=a+b&copy=1";
-    const app = await start([], [other, redirect_uri]);
+    const app = await start(["--allow-redirect-uri", other, "--allow-redirect-uri", redirect_uri]);
     const html = await (await app.authorize({ redirect_uri })).text();
     expect(html.includes("https://my.example/cb?name=a%20b&amp;copy=1")).toBe(true);
     const ticket = /name="ticket" value="([^"]+)"/.exec(html)?.[1] ?? "";
@@ -328,7 +328,7 @@ describe("远程工具授权范围", () => {
       port: 0, token: ensureToken(0), agentToken: "a".repeat(64), extensionGraceMs: 0, exitOnIdle: false,
       hostDnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
       hostRawRequest: async () => ({
-        status: 200, headers: {}, body: JSON.stringify({ code: 0, data: { bvid: video, title: "来自独立端口" } })
+        status: 200, headers: {}, body: JSON.stringify({ code: 0, data: { bvid: video, cid: 9001, title: "来自独立端口" } })
       })
     });
     const probe = http.createServer();
@@ -354,7 +354,7 @@ describe("远程工具授权范围", () => {
       });
       expect(response.status).toBe(200);
       expect(JSON.parse((await response.json()).result.content[0].text)).toMatchObject({
-        video: { title: "来自独立端口" }, fallback: "local-public", untrusted_content: true
+        video: { title: "来自独立端口", bvid: video, cid: "9001" }, fallback: "local-public", untrusted_content: true
       });
       expect(existsSync(join(dir, "agent-token"))).toBe(false);
     } finally {

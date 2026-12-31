@@ -24,7 +24,7 @@ declare module "*/agent-bridge/mcp-http.mjs" {
     allowPrivate?: boolean;
     allowTranscribe?: boolean;
     allowStaticBearer?: boolean;
-    redirectHosts?: string[];
+    redirectUris?: string[];
     executeDaemon: Parameters<typeof executeMcpToolCall>[2];
   }): Promise<Server>;
 }

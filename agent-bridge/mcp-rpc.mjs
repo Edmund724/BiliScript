@@ -1,4 +1,4 @@
-import { BRIDGE_VERSION, SUPPORTED_MCP_PROTOCOL_VERSIONS } from "./constants.mjs";
+import { BRIDGE_VERSION, REMOTE_VIDEO_COMMANDS, SUPPORTED_MCP_PROTOCOL_VERSIONS } from "./constants.mjs";
 import { BRIDGE_ERROR_CODES, buildBridgeErrorEnvelope } from "./error-envelope.mjs";
 import { createRemoteToolPolicy } from "./mcp-remote-tools.mjs";
 import { isPlainObject } from "./shared.mjs";
@@ -11,6 +11,9 @@ export function createRemoteMcpHandler({ executeDaemon, allowPrivate = false, al
   const policy = createRemoteToolPolicy({ allowPrivate, allowTranscribe });
   const execute = (command, options) => {
     if (!policy.commands.has(command)) throw new Error("远程 MCP 不允许此操作。");
+    if (REMOTE_VIDEO_COMMANDS.has(command)) {
+      return executeDaemon("remote-video", { ...options, command, remote: { allowPrivate, allowTranscribe } });
+    }
     return executeDaemon(command, options);
   };
   return text => handleMcpJsonRpcText(text, execute, policy);

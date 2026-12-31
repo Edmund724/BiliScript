@@ -15,7 +15,8 @@ import {
   type VideoRef
 } from "@biliscript/core/shared/video-ref";
 import type { ContentScriptMessage } from "../shared/messaging-protocol.js";
-import type { AgentBridgeTabSnapshot } from "./protocol.js";
+import type { AgentBridgeRemoteTarget, AgentBridgeTabSnapshot } from "./protocol.js";
+import { createBridgeError } from "./error-meta.js";
 
 const YOUTUBE_TITLE_SELECTORS = [
   "ytd-watch-metadata h1 yt-formatted-string",
@@ -131,6 +132,8 @@ export function collectAgentBridgeTabSnapshot(): Omit<AgentBridgeTabSnapshot, "t
     site,
     bvid,
     cid,
+    remoteVideo: true,
+    pageIndex: site === "youtube" ? 1 : clipState.pageIndex,
     ...(contentKind ? { contentKind } : {}),
     ...(epId ? { epId } : {}),
     ...(seasonId ? { seasonId } : {}),
@@ -141,24 +144,34 @@ export function collectAgentBridgeTabSnapshot(): Omit<AgentBridgeTabSnapshot, "t
   };
 }
 
-export async function handleAgentBridgeSubtitles() {
+export async function handleAgentBridgeSubtitles(remote?: AgentBridgeRemoteTarget) {
   const mod = await import("./content-subtitles.js");
-  return { ok: true as const, result: await mod.getAgentBridgeSubtitles() };
+  return { ok: true as const, result: await mod.getAgentBridgeSubtitles(remote ? { remote } : {}) };
 }
 
-export async function handleAgentBridgeTranscribe(force?: boolean) {
+export async function handleAgentBridgeTranscribe(force?: boolean, remote?: AgentBridgeRemoteTarget) {
+  if (remote && !remote.allowTranscribe) throw createBridgeError("当前远程连接未获语音转写权限。", "NO_SUBTITLE");
   const mod = await import("./content-subtitles.js");
-  return { ok: true as const, result: await mod.transcribeAgentBridgeSubtitles(force ? { force: true } : {}) };
+  const result = await mod.withBridgeTarget(remote, () => mod.transcribeAgentBridgeSubtitles(force ? { force: true } : {}));
+  return { ok: true as const, result };
 }
 
-export async function handleAgentBridgeComments() {
+export async function handleAgentBridgeComments(remote?: AgentBridgeRemoteTarget) {
   const mod = await import("./content-subtitles.js");
-  return { ok: true as const, result: await mod.getAgentBridgeComments() };
+  return { ok: true as const, result: await mod.withBridgeTarget(remote, () => mod.getAgentBridgeComments()) };
 }
 
 export async function handleAgentBridgeFrame(
   message: Extract<ContentScriptMessage, { type: "agent-bridge-frame" }>
 ) {
   const mod = await import("./frame.js");
-  return { ok: true as const, result: await mod.captureAgentBridgeFrames(message) };
+  const { remote } = message;
+  if (!remote) return { ok: true as const, result: await mod.captureAgentBridgeFrames(message) };
+  if (!remote.allowPrivate && message.targetTime === undefined && !message.times &&
+      (!message.mode || message.mode === "single")) {
+    throw createBridgeError("读取当前画面需要个人数据权限。", "INVALID_URL");
+  }
+  const { withBridgeTarget } = await import("./content-subtitles.js");
+  const result = await withBridgeTarget(remote, () => mod.captureAgentBridgeFrames(message));
+  return { ok: true as const, result };
 }

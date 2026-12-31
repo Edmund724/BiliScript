@@ -268,12 +268,12 @@ const baseContentMessageHandlers = {
       ok: true,
       snapshot: mod.collectAgentBridgeTabSnapshot()
     })),
-  "agent-bridge-subtitles": (_m, sendResponse) =>
-    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeSubtitles()),
+  "agent-bridge-subtitles": (m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeSubtitles(m.remote)),
   "agent-bridge-transcribe": (m, sendResponse) =>
-    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeTranscribe(m.force)),
-  "agent-bridge-comments": (_m, sendResponse) =>
-    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeComments()),
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeTranscribe(m.force, m.remote)),
+  "agent-bridge-comments": (m, sendResponse) =>
+    handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeComments(m.remote)),
   "agent-bridge-frame": (m, sendResponse) =>
     handleAgentBridgeMessage(sendResponse, (mod) => mod.handleAgentBridgeFrame(m))
 } satisfies { [K in BaseContentMessageType]: ContentScriptHandler<K> };
