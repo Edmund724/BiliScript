@@ -88,6 +88,7 @@ async function measureToolbar(cdp, width) {
     const result = {
       heights: [search.height, parts.height, track.height],
       search: search.top, parts: parts.top, track: track.top, copy: copy.top, download: download.top,
+      fullWidth: search.width === bar.clientWidth,
       inputWidth: box("#biliscript-reading-search-input").width,
       overflow: bar.scrollWidth - bar.clientWidth
     };
@@ -95,6 +96,8 @@ async function measureToolbar(cdp, width) {
     return result;
   })()`);
   assert.deepEqual(layout.heights, [32, 32, 32], `${width}px 工具栏高度`);
+  assert.equal(layout.parts, layout.track, `${width}px 跨集搜索和选轨应同行`);
+  assert.equal(layout.fullWidth, layout.track > layout.search, `${width}px 换行后搜索框应占满首行`);
   assert.equal(layout.track, layout.copy, `${width}px 选轨和复制应同行`);
   assert.equal(layout.copy, layout.download, `${width}px 复制和导出应同行`);
   assert.ok(layout.inputWidth >= 48, `${width}px 输入框只剩 ${layout.inputWidth}px`);
@@ -113,14 +116,14 @@ async function search(cdp, bvid, text) {
   await waitFor("当前字幕命中", () => cdp.evaluate('!!document.querySelector(".biliscript-reading-search-hit.search-current")'));
   const regular = await measureToolbar(cdp, 464);
   const compact = await measureToolbar(cdp, 424);
+  const medium = await measureToolbar(cdp, 380);
   const narrow = await measureToolbar(cdp, 288);
   const smallest = await measureToolbar(cdp, 260);
   assert.equal(regular.search, regular.download);
   assert.equal(compact.search, compact.download);
-  assert.equal(narrow.search, narrow.parts);
+  assert.ok(medium.track > medium.search);
   assert.ok(narrow.track > narrow.search);
-  assert.ok(smallest.parts > smallest.search);
-  assert.equal(smallest.parts, smallest.track);
+  assert.ok(smallest.track > smallest.search);
   await click(cdp, "#biliscript-reading-search-parts");
   return waitFor("跨集命中", () => cdp.evaluate(`(() => {
     const text = document.querySelector("${panel}")?.innerText;

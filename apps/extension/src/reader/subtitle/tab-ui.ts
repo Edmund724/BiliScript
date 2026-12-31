@@ -109,12 +109,10 @@ const OCR_TASK_ID = "biliscript-reading-ocr-task";
 export function buildSubtitleTabBodyHtml(): string {
   return `
             <div class="biliscript-reading-sub-toolbar">
-              <div class="biliscript-reading-sub-search">
-                ${buildSubtitleSearchHtml(getRuntimeCapabilities().supportsShortcuts)}
+              ${buildSubtitleSearchHtml(getRuntimeCapabilities().supportsShortcuts)}
+              <div class="biliscript-reading-sub-actions">
                 <button id="biliscript-reading-search-parts" type="button" class="biliscript-reading-mini-btn"
                   aria-controls="biliscript-part-search" aria-expanded="false" hidden></button>
-              </div>
-              <div class="biliscript-reading-sub-actions">
                 <select
                   id="${ids.readingSubtitleSelect}"
                   class="biliscript-reading-track-select"

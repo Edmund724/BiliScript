@@ -886,34 +886,29 @@
     flex-wrap: wrap;
     gap: var(--bs-gap-detail);
     margin-bottom: var(--bs-gap-related);
-    container-type: inline-size;
   }
 
-  .biliscript-reading-sub-search,
   .biliscript-reading-sub-actions {
     display: flex;
+    flex: auto;
     align-items: center;
     min-width: 0;
     gap: var(--bs-gap-detail);
   }
 
-  .biliscript-reading-sub-search {
+  .biliscript-reading-sub-toolbar .biliscript-reading-search {
     flex: 4 1 auto;
-  }
-
-  .biliscript-reading-sub-search .biliscript-reading-search {
-    flex: auto;
     gap: 0;
     padding-inline: var(--biliscript-space-sm) 0;
     height: var(--sub-control-size);
   }
 
-  .biliscript-reading-sub-search .biliscript-reading-search-input {
+  .biliscript-reading-sub-toolbar .biliscript-reading-search-input {
     flex: auto;
     width: 52px;
   }
 
-  .biliscript-reading-sub-search .biliscript-reading-search:has(.biliscript-reading-search-nav:disabled) {
+  .biliscript-reading-sub-toolbar .biliscript-reading-search:has(.biliscript-reading-search-nav:disabled) {
     width: 188px;
     padding-inline-end: var(--biliscript-space-sm);
   }
@@ -926,10 +921,6 @@
     white-space: nowrap;
   }
 
-  .biliscript-reading-sub-actions {
-    flex: auto;
-  }
-
   .biliscript-reading-sub-actions .biliscript-reading-track-picker {
     flex: auto;
     width: 80px;
@@ -940,7 +931,7 @@
   }
 
   .biliscript-reading-sub-actions .biliscript-reading-icon-btn,
-  .biliscript-reading-sub-search :is(.biliscript-reading-search-clear, .biliscript-reading-search-nav) {
+  .biliscript-reading-sub-toolbar :is(.biliscript-reading-search-clear, .biliscript-reading-search-nav) {
     box-sizing: border-box;
     flex: none;
     width: var(--sub-control-size);
@@ -957,16 +948,6 @@
 
   #biliscript-reading-search-next {
     padding-inline-end: var(--biliscript-space-sm);
-  }
-
-  @container (max-width: 280px) {
-    .biliscript-reading-sub-search {
-      display: contents;
-    }
-
-    .biliscript-reading-sub-search .biliscript-reading-search {
-      flex-basis: 100%;
-    }
   }
 
   @media (pointer: coarse) {
