@@ -2,6 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installMinimalChromeHost, type MinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import { createOffscreenLifetime } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
+import { createOffscreenPortDescriptors, type OffscreenPortRuntimeDeps } from "../../apps/extension/src/entry/offscreen-ports.js";
+import { createOffscreenPortRegistry } from "../../apps/extension/src/core/offscreen-port-registry.js";
+import { OFFSCREEN_PORT_ACK_FRAME } from "../../apps/extension/src/core/offscreen-port-protocol.js";
+import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME } from "../../apps/extension/src/core/provider-http-offscreen.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+import { OCR_PORT } from "../../apps/extension/src/ocr/protocol.js";
+import { OFFLINE_ASR_MODEL_PORT_NAME } from "../../apps/extension/src/asr/offline-model-protocol.js";
+import { createFakeChromePort } from "../helpers/fake-chrome-port.js";
 import { createOffscreenOfflineModelRuntime } from "../../apps/extension/src/asr/offscreen-offline-model.js";
 import type { OfflineModelDownloader } from "../../apps/extension/src/asr/offline-model-downloader.js";
 import type { OfflineModelStatusSnapshot } from "../../apps/extension/src/asr/offline-model-protocol.js";
@@ -84,10 +92,10 @@ describe("Firefox 离屏单一 keepalive 计时器接线", () => {
     await importOffscreen("firefox");
     vi.useFakeTimers();
 
-    const relay = makePort("provider-http-offscreen");
+    const relay = makePort(PROVIDER_HTTP_OFFSCREEN_PORT_NAME);
     host.onConnectListeners[0](relay.port);
     relay.send({ action: "provider-http", url: "https://api.example.com/v1/messages", method: "POST" });
-    const chat = makePort("offscreen-chat");
+    const chat = makePort(OFFSCREEN_CHAT_PORT_NAME);
     host.onConnectListeners[0](chat.port);
     await vi.advanceTimersByTimeAsync(0);
 
@@ -114,7 +122,7 @@ describe("Firefox 离屏单一 keepalive 计时器接线", () => {
     await importOffscreen("chrome");
     vi.useFakeTimers();
 
-    const relay = makePort("provider-http-offscreen");
+    const relay = makePort(PROVIDER_HTTP_OFFSCREEN_PORT_NAME);
     host.onConnectListeners[0](relay.port);
     relay.send({ action: "provider-http", url: "https://api.example.com/v1/messages", method: "POST" });
     await vi.advanceTimersByTimeAsync(20_000);
@@ -183,6 +191,74 @@ describe("Firefox 离屏单一 keepalive 计时器接线", () => {
       onlyIfNoBilibiliTabs: true
     });
     await vi.advanceTimersByTimeAsync(6_000);
+    expect(notify).toHaveBeenCalledTimes(2);
+    lifetime.dispose();
+  });
+
+  it("OCR 与离线模型进度端口经真实注册表描述符共享单一计时器，逐一断连后立即停止", async () => {
+    stubOffscreenEnv();
+    vi.useFakeTimers();
+    const notify = vi.fn(async () => {});
+    const closeSelf = vi.fn();
+    const lifetime = createOffscreenLifetime({
+      closeSelf,
+      keepalive: { enabled: true, notify }
+    });
+    const attachProgressPort = vi.fn();
+    const deps = {
+      lifetime,
+      loadAsrHandlers: vi.fn(async () => ({
+        decode: vi.fn(async () => {}),
+        probe: vi.fn(async () => {}),
+        dictate: vi.fn(async () => {})
+      })),
+      loadOfflineRuntime: vi.fn(async () => ({
+        modelRuntime: { attachProgressPort }
+      })),
+      loadSileroVad: vi.fn(async () => {
+        throw new Error("silero VAD should not load");
+      }),
+      loadOnnxRuntimeManager: vi.fn(async () => ({})),
+      loadMossLiveClient: null,
+      loadGeminiLiveClient: null,
+      getChatPortDeps: vi.fn(() => {
+        throw new Error("chat deps should not load");
+      })
+    } as unknown as OffscreenPortRuntimeDeps;
+    const registry = createOffscreenPortRegistry({
+      descriptors: createOffscreenPortDescriptors(deps),
+      lifecycle: (registration) =>
+        lifetime.trackPort(registration.port, {
+          lifecycle: registration.lifecycle,
+          keepalive: registration.keepalive
+        })
+    });
+    const sender = {
+      id: chrome.runtime.id,
+      tab: { id: 7 } as chrome.tabs.Tab,
+      url: "https://www.bilibili.com/video/BV1test000000/"
+    };
+    const ocr = createFakeChromePort({ name: OCR_PORT, sender });
+    const progress = createFakeChromePort({ name: OFFLINE_ASR_MODEL_PORT_NAME, sender });
+
+    registry.handleConnect(ocr);
+    registry.handleConnect(progress);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ocr.posted[0]).toEqual(OFFSCREEN_PORT_ACK_FRAME);
+    expect(progress.posted[0]).toEqual(OFFSCREEN_PORT_ACK_FRAME);
+    expect(attachProgressPort).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(notify).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    ocr.emitDisconnect();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(notify).toHaveBeenCalledTimes(2);
+
+    progress.emitDisconnect();
+    await vi.advanceTimersByTimeAsync(20_000);
     expect(notify).toHaveBeenCalledTimes(2);
     lifetime.dispose();
   });

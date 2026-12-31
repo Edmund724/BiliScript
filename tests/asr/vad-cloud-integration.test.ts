@@ -522,8 +522,10 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
     };
 
     const onTaskTerminal = vi.fn();
+    const onLocalMediaDecode = vi.fn();
     const handler = createAsrDecodeHandler({
       onTaskTerminal,
+      onLocalMediaDecode,
       loadSileroVadRunner: async () => fakeRunner
     });
 
@@ -539,6 +541,7 @@ describe("未知/自定义云端端点首片探测与第 2 片起自动切换 VA
 
     expect(fakeRunner.createScorer).toHaveBeenCalledTimes(1);
     expect(scorerSpy).toHaveBeenCalled();
+    expect(onLocalMediaDecode).toHaveBeenCalledTimes(1);
 
     const transcriptionCalls = fetchMock.mock.calls.filter(([url]) =>
       String(url).includes("/audio/transcriptions")
