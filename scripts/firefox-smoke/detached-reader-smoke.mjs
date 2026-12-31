@@ -19,7 +19,7 @@ const STANDALONE_EVIDENCE_FILE = path.join(REPO_ROOT, ".scratch", "firefox-smoke
 const EXPECTED_EXTENSION_ID = "biliscript@edmund724.github.io";
 const MIN_FIREFOX_MAJOR = 153;
 const ELEMENT_KEY = "element-6066-11e4-a52e-4f735466cecf";
-const TEST_VIDEO_URL = "https://www.bilibili.com/video/BV1test000000/";
+export const TEST_VIDEO_URL = "https://www.bilibili.com/video/BV1test000000/";
 const PIP_BVID = "BV1test000001";
 const TEST_HOME_URL = "https://www.bilibili.com/";
 
@@ -257,7 +257,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#f6f7f8;color:#18
 </div></body></html>`;
 }
 
-async function startMockBilibiliProxy() {
+export async function startMockBilibiliProxy() {
   const { keyPem, certPem } = createSelfSignedCert([
     "www.bilibili.com",
     "api.bilibili.com",
@@ -380,7 +380,9 @@ async function startMockBilibiliProxy() {
           send({tool_calls:[{index:0,id:"fx-read",type:"function",function:{name:"browser_snapshot", arguments:"{}"}}]});
           send({}, "tool_calls");
         } else {
-          const text = last?.role === "tool" && last.content.includes("FX_BROWSER_BODY") ? "已读网页 [1]" : payload;
+          const probe = JSON.stringify(last)?.match(/PERF_QUESTION_(\d+)/);
+          const text = probe ? "测试回复 " + probe[1] :
+            last?.role === "tool" && last.content.includes("FX_BROWSER_BODY") ? "已读网页 [1]" : payload;
           const mid = Math.floor(text.length / 2);
           send({ content: text.slice(0, mid) });
           send({ content: text.slice(mid) });
@@ -433,6 +435,7 @@ async function startMockBilibiliProxy() {
 
   return {
     port,
+    spki: crypto.createHash("sha256").update(new crypto.X509Certificate(certPem).publicKey.export({ type: "spki", format: "der" })).digest("base64"),
     getDeepseekRequestCount: () => deepseekRequestCount,
     async close() {
       for (const s of activeSockets) {
@@ -448,7 +451,7 @@ async function startMockBilibiliProxy() {
   };
 }
 
-function writeTempProfilePrefs(profileDir, marionettePort, proxyPort) {
+export function writeTempProfilePrefs(profileDir, marionettePort, proxyPort) {
   const prefs = [
     `user_pref("marionette.port", ${marionettePort});`,
     'user_pref("marionette.enabled", true);',

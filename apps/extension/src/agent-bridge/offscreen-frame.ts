@@ -1,7 +1,7 @@
 import {
   clusterYoutubeFrameWindows,
-  createHistoricalVideoFrameSession,
-  type HistoricalVideoFrameSession
+  type HistoricalVideoFrameSession,
+  type HistoricalVideoFrameSessionInput
 } from "../chat/historical-video-frame.js";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
 import {
@@ -57,6 +57,7 @@ export interface AgentBridgeFrameOptions {
 
 export interface AgentBridgeFrameCapturerDeps {
   resolveSite: () => SiteId;
+  createSession: (input: HistoricalVideoFrameSessionInput) => HistoricalVideoFrameSession;
   captureCurrentFrame?: (detail?: VideoFrameDetail) => Promise<AgentBridgeFrame>;
   fetchPeakItems?: (input: { cid: string; durationSec: number }) => Promise<DanmakuPeakInputItem[]>;
 }
@@ -258,7 +259,7 @@ export function createAgentBridgeFrameCapturer(deps: AgentBridgeFrameCapturerDep
         closeHistoricalSession();
       }
       if (!historicalSession) {
-        historicalSession = createHistoricalVideoFrameSession({
+        historicalSession = deps.createSession({
           site: resolvedSite,
           bvid: pair.bvid,
           cid: pair.cid,

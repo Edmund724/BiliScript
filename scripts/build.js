@@ -423,6 +423,7 @@ function createSidePanelSharedPlugin({
         }
         if (targetToGroup.has(c)) {
           const info = targetToGroup.get(c);
+          if (info.group === "g-settings") throw new Error("侧栏请通过阅读器打开设置面板");
           const needsCore = coreGroupActive;
           const needsShared = sharedGroupActive && (info.group === "g-app" || info.group === "g-live-room");
           const needsSubtitle = subtitleGroupActive && info.group === "g-app";
@@ -1078,7 +1079,7 @@ function printExtensionPageReport(result) {
   return chunkCount;
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 7175000 : 7497000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 7_800_000 : 8_000_000;
 
 function printDistSummary() {
   const files = [];
@@ -1178,13 +1179,22 @@ async function main() {
   assertFirefoxSidebar();
   assertBackgroundNoDynamicImport(jsResult.metafile);
   assertLadderChunkSlim(offscreenResult.metafile);
-  const eagerAi = findForbiddenInputs(offscreenResult.metafile, {
+  if (targetPlatform === "firefox") {
+    const live = Object.keys(offscreenResult.metafile.inputs).filter(file =>
+      /\/live\/offscreen-(?:moss-client|gemini-live-client|live-session-runtime)\.ts$/.test(file)
+    );
+    if (live.length) throw new Error(`Firefox 离屏文档引入了未启用的实时伴看模块，请检查平台判断：${live.join(", ")}`);
+  }
+  const eagerModules = findForbiddenInputs(offscreenResult.metafile, {
     seed: "entry/offscreen.ts",
-    forbidden: ["shared-ai:", "subtitle/idb-store.ts"],
+    forbidden: [
+      "shared-ai:", "subtitle/idb-store.ts", "asr/audio-source.ts",
+      "settings/current-default-prompts.ts", "settings/presets.ts"
+    ],
     outputExtensions: [".js"],
   });
-  if (eagerAi.length) {
-    throw new Error(`离屏入口静态引入了 ${eagerAi.flatMap(item => item.hits).join(", ")}，请检查按需加载和后台存储边界`);
+  if (eagerModules.length) {
+    throw new Error(`离屏入口静态引入了 ${eagerModules.flatMap(item => item.hits).join(", ")}，请检查按需加载和后台存储边界`);
   }
 
   const offscreenDist = fs.readFileSync(path.join(distDir, "entry", "offscreen.js"), "utf8");

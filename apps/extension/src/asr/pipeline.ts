@@ -25,7 +25,7 @@ import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import type { AsrRetryData } from "@biliscript/reader/state/page-state";
 import { logWarn } from "@biliscript/core/shared/logging";
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
-import { resolveBiliAudio } from "./audio-source.js";
+import { runBiliAsrChunks } from "./bili-chunks.js";
 import {
   createOffscreenChunkHost,
   type AudioStreamSource,
@@ -104,15 +104,7 @@ export interface RunAsrPipelineArgs {
   signal?: AbortSignal | null;
 }
 
-export async function runAsrPipeline(args: RunAsrPipelineArgs): Promise<RichSubtitleItem[]> {
-  return runAsrPipelineWithHost({
-    ...args,
-    chunkHost: args.chunkHost ?? createOffscreenChunkHost(),
-    resolveStreamSource: args.resolveStreamSource ?? resolveSiteAsrAudioStreamSource
-  });
-}
-
-export async function runAsrPipelineWithHost({
+export async function runAsrPipeline({
   recoveryId,
   bvid,
   cid,
@@ -125,16 +117,16 @@ export async function runAsrPipelineWithHost({
   trigger,
   videoMeta,
   streamSource,
-  resolveStreamSource,
+  resolveStreamSource = resolveSiteAsrAudioStreamSource,
   onProgress,
   onStreamEvent,
-  chunkHost: host,
+  chunkHost: host = createOffscreenChunkHost(),
   sourceTransport,
   onEmptyDiagnostic,
   retry,
   onAttemptOutcome,
   signal
-}: RunAsrPipelineArgs & { chunkHost: OffscreenChunkHost }): Promise<RichSubtitleItem[]> {
+}: RunAsrPipelineArgs): Promise<RichSubtitleItem[]> {
   const startedAt = Date.now();
   const isYoutube = site === "youtube";
 
@@ -177,32 +169,34 @@ export async function runAsrPipelineWithHost({
 
   let hostResult;
   let effectiveStreamSource = streamSource;
-  if (isYoutube && typeof effectiveStreamSource !== "function" && resolveStreamSource) {
+  if (isYoutube && typeof effectiveStreamSource !== "function") {
     effectiveStreamSource = await resolveStreamSource({
       site,
       bvid,
       ...(onProgress !== undefined ? { onProgress } : {})
     });
   }
+  const chunkOptions = {
+    ...(recoveryId ? { recoveryId } : {}),
+    ...(retry ? { retryChunks: retry.chunks } : {}),
+    ...(trigger !== undefined ? { trigger } : {}),
+    ...(videoMeta !== undefined ? { videoMeta } : {}),
+    ...(onProgress !== undefined ? { onProgress } : {}),
+    ...(handleStreamEvent !== undefined ? { onStreamEvent: handleStreamEvent } : {}),
+    ...(signal !== undefined ? { signal } : {})
+  };
   if (isYoutube || typeof effectiveStreamSource === "function") {
     if (typeof effectiveStreamSource !== "function") {
       throw new Error("YouTube 语音转写需要页内音频流采集源");
     }
     onProgress?.("无字幕轨，正在采集音频流…");
     hostResult = await host({
+      ...chunkOptions,
       sourceMode: "stream",
-      ...(recoveryId ? { recoveryId } : {}),
-      streamSource: effectiveStreamSource,
-      ...(retry ? { retryChunks: retry.chunks } : {}),
-      ...(trigger !== undefined ? { trigger } : {}),
-      ...(videoMeta !== undefined ? { videoMeta } : {}),
-      ...(onProgress !== undefined ? { onProgress } : {}),
-      ...(handleStreamEvent !== undefined ? { onStreamEvent: handleStreamEvent } : {}),
-      ...(signal !== undefined ? { signal } : {})
+      streamSource: effectiveStreamSource
     });
   } else {
-    onProgress?.("无字幕轨，正在获取音频流…");
-    const source = await resolveBiliAudio({
+    hostResult = await runBiliAsrChunks({
       bvid,
       cid,
       ...(contentKind !== undefined ? { contentKind } : {}),
@@ -210,21 +204,7 @@ export async function runAsrPipelineWithHost({
       ...(epId !== undefined ? { epId } : {}),
       ...(expectedDurationSec !== undefined ? { expectedDurationSec } : {}),
       ...(isPreviewHint !== undefined ? { isPreviewHint } : {})
-    }, sourceTransport);
-
-    onProgress?.("音频下载与解码中…");
-    hostResult = await host({
-      sourceMode: "url",
-      ...(recoveryId ? { recoveryId } : {}),
-      audioUrl: source.url ?? "",
-      ...(retry ? { retryChunks: retry.chunks } : {}),
-      backupUrls: source.backupUrls || [],
-      ...(trigger !== undefined ? { trigger } : {}),
-      ...(videoMeta !== undefined ? { videoMeta } : {}),
-      ...(onProgress !== undefined ? { onProgress } : {}),
-      ...(handleStreamEvent !== undefined ? { onStreamEvent: handleStreamEvent } : {}),
-      ...(signal !== undefined ? { signal } : {})
-    });
+    }, host, chunkOptions, sourceTransport);
   }
   const { totalChunks, skippedSegments, failedChunks, retryChunks } = hostResult;
   const results = retry

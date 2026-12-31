@@ -1,6 +1,6 @@
 import type { ChatEventSink, ChatPortMessage } from "./chat-protocol.js";
 import type { AiContext } from "./types.js";
-import { MAX_INITIAL_QUICK_PROMPTS } from "../settings/current-default-prompts.js";
+import { MAX_INITIAL_QUICK_PROMPTS } from "../settings/quick-prompt-limit.js";
 
 const GUIDANCE = `以观众口吻写 ${MAX_INITIAL_QUICK_PROMPTS} 个可以直接发出的中文追问，每个不超过 16 字（含末尾问号）。紧扣视频中的具体观点、例子或步骤，角度各不相同，避免重复已解答的问题。`;
 

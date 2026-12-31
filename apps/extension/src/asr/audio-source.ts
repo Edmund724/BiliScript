@@ -8,6 +8,15 @@ import {
   extractMediaHost,
   prioritizeBiliMediaUrls
 } from "@biliscript/core/bilibili/media-cdn";
+import { PlayurlRestrictedError, type PlayurlRestrictionReason } from "./playurl-restriction.js";
+
+export {
+  isPlayurlRestrictedError,
+  noSubtitleReasonFromPlayurlRestriction,
+  PlayurlRestrictedError,
+  type PlayurlRestrictedNoSubtitleReason,
+  type PlayurlRestrictionReason
+} from "./playurl-restriction.js";
 
 const NO_AUDIO_MESSAGE = "该视频没有可用音轨，无法语音识别";
 const REGION_LIMIT_RE = /地区|区域|area|region/i;
@@ -32,13 +41,6 @@ export interface AudioSource {
   backupUrls: string[];
 }
 
-export type PlayurlRestrictionReason = "vip-or-paid-required" | "preview-only" | "region-limited";
-
-export type PlayurlRestrictedNoSubtitleReason =
-  | "bili-vip-required"
-  | "bili-preview-only"
-  | "bili-region-limited";
-
 export type PlayurlAccessDecision =
   | { status: "full"; audioUrls: readonly string[]; audioSource: AudioSource }
   | { status: "restricted"; reason: PlayurlRestrictionReason; message: string };
@@ -56,49 +58,6 @@ export interface PlayurlTarget {
 export interface BuildPlayurlOptions {
   fnval?: number;
   qn?: number;
-}
-
-export function noSubtitleReasonFromPlayurlRestriction(
-  reason: PlayurlRestrictionReason
-): PlayurlRestrictedNoSubtitleReason {
-  switch (reason) {
-    case "vip-or-paid-required":
-      return "bili-vip-required";
-    case "preview-only":
-      return "bili-preview-only";
-    case "region-limited":
-      return "bili-region-limited";
-    default: {
-      const _exhaustive: never = reason;
-      return _exhaustive;
-    }
-  }
-}
-
-export class PlayurlRestrictedError extends Error {
-  readonly reason: PlayurlRestrictionReason;
-  readonly noSubtitleReason: PlayurlRestrictedNoSubtitleReason;
-
-  constructor(reason: PlayurlRestrictionReason, message: string) {
-    super(message);
-    this.name = "PlayurlRestrictedError";
-    this.reason = reason;
-    this.noSubtitleReason = noSubtitleReasonFromPlayurlRestriction(reason);
-  }
-}
-
-export function isPlayurlRestrictedError(error: unknown): error is PlayurlRestrictedError {
-  return (
-    error instanceof PlayurlRestrictedError ||
-    (typeof error === "object" &&
-      error !== null &&
-      "name" in error &&
-      error.name === "PlayurlRestrictedError" &&
-      "reason" in error &&
-      (error.reason === "vip-or-paid-required" ||
-        error.reason === "preview-only" ||
-        error.reason === "region-limited"))
-  );
 }
 
 function collectTrackUrls(track: DashAudioTrack | null | undefined): string[] {

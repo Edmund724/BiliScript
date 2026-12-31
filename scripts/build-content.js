@@ -216,10 +216,12 @@ const ALL_GROUPS = {
       "agent-bridge/content.ts",
       "agent-bridge/content-subtitles.ts",
       "agent-bridge/frame.ts",
-      "ui/settings-panel.ts",
       "ui/provider-editor.ts",
       "@biliscript/core/ai/model-catalog.ts",
     ],
+  },
+  "g-settings": {
+    entries: ["ui/settings-panel.ts"],
   },
   "g-mermaid": {
     entries: ["@biliscript/reader/ui/mermaid-render.ts"],
@@ -428,6 +430,8 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
     shimSubtitleSync = Boolean(subtitleModuleMap),
     shimSubtitleDyn = Boolean(subtitleModuleMap),
     subtitleGroupActive = false,
+    appImports,
+    appExports,
     bindings,
   } = options;
   function matchBridgeCandidates(candidates, kind) {
@@ -446,6 +450,9 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
           const info = targetToGroup.get(c);
           if (info.group === currentGroupName) {
             return { path: `__B2_SAME__/${info.id}`, external: true };
+          }
+          if (info.group === "g-settings" && currentGroupName !== "g-app") {
+            throw new Error(`设置面板依赖阅读器，请从 g-app 加载，当前分组为 ${currentGroupName}`);
           }
           const needsCore = Boolean(coreGroupActive);
           const needsShared = Boolean(
@@ -491,6 +498,11 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
         }
       }
     }
+    if (appImports) {
+      for (const c of candidates) {
+        if (appImports.has(c)) return { path: appImports.get(c), namespace: "b2-app-sync" };
+      }
+    }
     return undefined;
   }
   return {
@@ -499,6 +511,14 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
       buildApi.onResolve({ filter: /^__b2_module__\// }, (args) => ({
         path: moduleIdToAbsPath(args.path.slice("__b2_module__/".length), extensionRoot),
       }));
+      if (appExports) {
+        buildApi.onResolve({ filter: /^__app_exports__\// }, ({ path }) => ({
+          path: path.slice("__app_exports__/".length), namespace: "app-exports",
+        }));
+        buildApi.onLoad({ filter: /.*/, namespace: "app-exports" }, ({ path: id }) => ({
+          contents: `export { ${[...appExports.get(id)].sort().join(",")} } from ${JSON.stringify("__b2_module__/" + id)};`,
+        }));
+      }
       buildApi.onResolve({ filter: /^\.\.?\// }, (args) =>
         matchBridgeCandidates(resolveCandidates(args.resolveDir, args.path), args.kind)
       );
@@ -516,6 +536,9 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
       buildApi.onLoad({ filter: /.*/, namespace: "b2-rt-sync" }, (args) => ({
         contents: `module.exports = globalThis.__BILISCRIPT_RT__[${JSON.stringify(args.path)}];`,
         loader: "js",
+      }));
+      buildApi.onLoad({ filter: /.*/, namespace: "b2-app-sync" }, ({ path: id }) => ({
+        contents: `module.exports = globalThis.__BILISCRIPT_RESOLVE_CHUNK__(${JSON.stringify(id)});`,
       }));
       for (const group of ["core", "shared", "subtitle"]) {
         buildApi.onLoad({ filter: /.*/, namespace: `b2-${group}-sync` }, ({ path: id }) =>
@@ -1117,7 +1140,7 @@ async function computeCurrentCoreAndShared() {
   const [closure, consumers] = await Promise.all([computeCoreAndSharedModules({
     buttonsEntries: ACTIVE_GROUPS["g-buttons"].entries,
     subtitleEntries: ACTIVE_GROUPS["g-subtitle"].entries,
-    appEntries: ACTIVE_GROUPS["g-app"].entries,
+    appEntries: [...ACTIVE_GROUPS["g-app"].entries, ...ACTIVE_GROUPS["g-settings"].entries],
     liveEntries: ALL_GROUPS["g-live-room"].entries,
     pageEntries: SHARED_PAGE_ENTRIES,
     excludeModules: excludeSet,
@@ -1376,13 +1399,16 @@ function getSharedGroupOptions(sharedExports, sharedModuleMap, coreModuleMap, ex
   };
 }
 
-function getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap, subtitleModuleMap, bindings) {
+function getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap, subtitleModuleMap, bindings, bridge) {
   const coreGroupActive = Boolean(coreModuleMap);
   const sharedGroupActive = Boolean(sharedModuleMap);
   const subtitleGroupActive = Boolean(subtitleModuleMap);
   const specs = [];
   for (const [groupName, cfg] of Object.entries(ACTIVE_GROUPS)) {
     const outfile = path.join(chunksDir, `${groupName}.iife.js`);
+    const appGroup = groupName === "g-app" || groupName === "g-settings";
+    const appExports = groupName === "g-app" ? bridge?.symbols : undefined;
+    const entries = appExports ? [...cfg.entries, ...appExports.keys()] : cfg.entries;
     const subtitleExportsSnippet =
       groupName === "g-subtitle"
         ? buildRegistryExportsSnippet(
@@ -1394,16 +1420,19 @@ function getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap
         : "";
     const entryCode = `
 const fac = (globalThis.__BILISCRIPT_CHUNK_FACTORIES__ = globalThis.__BILISCRIPT_CHUNK_FACTORIES__ || {});
-${cfg.entries
+${entries
   .map((rel) => {
-    const reqSpec = workspaceOwner(rel) ? rel.replace(/\.ts$/, "") : `./${rel}`;
+    const names = appExports?.get(rel);
+    const reqSpec = names && !names.has("*")
+      ? `__app_exports__/${rel}`
+      : workspaceOwner(rel) ? rel.replace(/\.ts$/, "") : `./${rel}`;
     return `if (!fac[${JSON.stringify(rel)}]) fac[${JSON.stringify(rel)}] = () => require(${JSON.stringify(reqSpec)});`;
   })
   .join("\n")}
 ${subtitleExportsSnippet}`;
     const useCore = coreGroupActive;
-    const useShared = Boolean(sharedModuleMap && (groupName === "g-app" || groupName === "g-live-room"));
-    const useSubtitle = Boolean(subtitleModuleMap && groupName === "g-app");
+    const useShared = Boolean(sharedModuleMap && (appGroup || groupName === "g-live-room"));
+    const useSubtitle = Boolean(subtitleModuleMap && appGroup);
     specs.push({
       groupName,
       outfile,
@@ -1425,7 +1454,9 @@ ${subtitleExportsSnippet}`;
           ...(groupName === "g-mermaid" ? [mermaidThemePlugin] : []),
           ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
           createDynamicGroupBridgePlugin(groupName, {
-            bindings: groupName === "g-app" ? bindings : undefined,
+            bindings: appGroup ? bindings : undefined,
+            appImports: groupName === "g-settings" ? bridge?.imports : undefined,
+            appExports,
             shimResidentRt: true,
             coreModuleMap: useCore ? coreModuleMap : null,
             shimCoreSync: useCore,
@@ -1553,6 +1584,34 @@ function executionGroupOptions(execution) {
   };
 }
 
+async function settingsAppBridge(specs) {
+  const probe = async name => {
+    const { options } = specs.find(spec => spec.groupName === name);
+    const result = await build({ ...options, write: false, sourcemap: false });
+    return result.metafile.inputs;
+  };
+  const [app, settings] = await Promise.all([probe("g-app"), probe("g-settings")]);
+  const imports = new Map();
+  const consumerFiles = [];
+  for (const [file, input] of Object.entries(settings)) {
+    if (Object.hasOwn(app, file)) continue;
+    const consumer = metaInputToModuleId(file);
+    if (consumer) consumerFiles.push(consumer);
+    for (const edge of input.imports) {
+      if (edge.external || !Object.hasOwn(app, edge.path)) continue;
+      const id = metaInputToModuleId(edge.path);
+      if (id) imports.set(toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id);
+    }
+  }
+  const targets = new Set(imports.values());
+  for (const entry of ACTIVE_GROUPS["g-app"].entries) targets.delete(entry);
+  const symbols = collectNamedImportsForTargets({ consumerFiles, targetSet: targets, extensionRoot });
+  for (const id of targets) {
+    if (!symbols.has(id)) symbols.set(id, new Set(["*"]));
+  }
+  return { imports, symbols };
+}
+
 async function buildBundles(coreModules, coreExportsMap, sharedExports, subtitleExportsMap, execution) {
   const sharedModules = [...sharedExports.keys()];
   const coreModuleMap =
@@ -1568,11 +1627,13 @@ async function buildBundles(coreModules, coreExportsMap, sharedExports, subtitle
       ? new Map([...subtitleExportsMap.keys()].map((id) => [toCanonicalAbsPath(moduleIdToAbsPath(id, extensionRoot)), id]))
       : null;
 
+  const bindings = new Map([...coreExportsMap, ...sharedExports, ...subtitleExportsMap]);
+  const groups = bridge => getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap, subtitleModuleMap, bindings, bridge);
+  const bridge = await settingsAppBridge(groups());
   const specs = [
     { options: getResidentOptions(Boolean(coreModuleMap), Boolean(sharedModuleMap), Boolean(subtitleModuleMap)) },
     ...(coreModuleMap ? [{ groupName: "g-core", ...getCoreGroupOptions(coreExportsMap, coreModuleMap) }] : []),
-    ...getGroupBuildEntries(coreModuleMap, sharedModuleMap, subtitleExportsMap, subtitleModuleMap,
-      new Map([...coreExportsMap, ...sharedExports, ...subtitleExportsMap])),
+    ...groups(bridge),
     { groupName: "g-shared-ai", ...executionGroupOptions(execution) },
     ...(sharedModuleMap
       ? [{ groupName: "g-shared", ...getSharedGroupOptions(sharedExports, sharedModuleMap, coreModuleMap, execution) }]

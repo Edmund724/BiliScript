@@ -1,5 +1,6 @@
 import type { BiliContentKind } from "@biliscript/reader/shared/site";
-import { runAsrPipelineWithHost } from "../asr/pipeline.js";
+import { mergeChunkResults } from "@biliscript/core/asr/pipeline";
+import { runBiliAsrChunks } from "../asr/bili-chunks.js";
 import { runAsrPortSession } from "../asr/port-session.js";
 import type { OffscreenChunkHost, OffscreenChunkHostResult } from "../asr/offscreen-bridge.page.js";
 import { normalizeAsrVideoMetadata, type AsrDecodePort, type AsrVideoMetadata } from "../asr/protocol.js";
@@ -110,9 +111,19 @@ export async function runAgentBridgeOffscreenAsr(
   const report = () => input.onProgress?.({
     completed: completed.size, ...(total ? { total } : {}), ...(checkpointFailed ? { checkpointFailed: true } : {})
   });
-  const items = await runAsrPipelineWithHost({
+  const host = createLoopbackChunkHost(decode, () => {
+    checkpointFailed = true;
+    report();
+  });
+  const { results, failedChunks, skippedSegments } = await runBiliAsrChunks({
     bvid: effectiveBvid,
     cid: input.cid,
+    ...(input.contentKind !== undefined ? { contentKind: input.contentKind } : {}),
+    ...(input.aid !== undefined ? { aid: input.aid } : {}),
+    ...(input.epId !== undefined ? { epId: input.epId } : {}),
+    ...(input.expectedDurationSec !== undefined ? { expectedDurationSec: input.expectedDurationSec } : {}),
+    ...(input.isPreviewHint !== undefined ? { isPreviewHint: input.isPreviewHint } : {})
+  }, host, {
     ...(input.recoveryId ? {
       recoveryId: input.recoveryId,
       onStreamEvent(event) {
@@ -122,24 +133,13 @@ export async function runAgentBridgeOffscreenAsr(
         report();
       }
     } : {}),
-    onAttemptOutcome({ failedChunks, skippedSegments }) {
-      if (failedChunks || skippedSegments) {
-        throw new Error("部分音频分片转写失败，请检查转写设置并核对已有进度。");
-      }
-    },
     ...(input.trigger ? { trigger: input.trigger } : {}),
-    ...(input.contentKind !== undefined ? { contentKind: input.contentKind } : {}),
-    ...(input.aid !== undefined ? { aid: input.aid } : {}),
-    ...(input.epId !== undefined ? { epId: input.epId } : {}),
-    ...(input.expectedDurationSec !== undefined ? { expectedDurationSec: input.expectedDurationSec } : {}),
-    ...(input.isPreviewHint !== undefined ? { isPreviewHint: input.isPreviewHint } : {}),
-    ...(input.videoMeta !== undefined ? { videoMeta: input.videoMeta } : {}),
-    chunkHost: createLoopbackChunkHost(decode, () => {
-      checkpointFailed = true;
-      report();
-    })
+    ...(input.videoMeta !== undefined ? { videoMeta: input.videoMeta } : {})
   });
-  return items.map((item) => ({
+  if (failedChunks || skippedSegments) {
+    throw new Error("部分音频分片转写失败，请检查转写设置并核对已有进度。");
+  }
+  return mergeChunkResults(results).map((item) => ({
     from: Number(item.from) || 0,
     to: Number(item.to) || Number(item.from) || 0,
     content: String(item.content || "").trim()

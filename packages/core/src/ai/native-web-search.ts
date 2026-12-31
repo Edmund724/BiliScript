@@ -1,5 +1,5 @@
 import type { HttpStreamPort } from "../ports/http-stream.js";
-import { extractHttpsHost } from "../settings/ai-credential-reference.js";
+import { extractHttpsHost } from "../settings/https-host.js";
 import { mapSearchResultRows } from "../search/adapters/rows.js";
 import { SEARCH_SNIPPET_MAX_LENGTH, type NormalizedSearchResult } from "../search/adapters/types.js";
 import { SEARCH_RESULT_COUNT } from "../search/search-executor.js";

@@ -1,4 +1,5 @@
 import { getSiteRuntimeVideoElement } from "../core/site-video-probe.js";
+import { createHistoricalVideoFrameSession } from "../chat/historical-video-frame.js";
 import { state } from "@biliscript/reader/state/page-state";
 import { capturePageVideoFrame } from "../live/page-video-frame-capture.js";
 import { bytesToBase64 } from "@biliscript/core/shared/bytes";
@@ -25,6 +26,7 @@ function resolveSite(): SiteId {
 
 const pageCapturer = createAgentBridgeFrameCapturer({
   resolveSite,
+  createSession: createHistoricalVideoFrameSession,
   captureCurrentFrame: async (explicitDetail) => {
     const frame = await capturePageVideoFrame({
       getVideo: () => getSiteRuntimeVideoElement(),

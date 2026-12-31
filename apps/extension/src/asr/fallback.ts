@@ -4,7 +4,7 @@ import { state, clipState, registerSubtitleSessionBoundaryHooks, triggerSubtitle
 import type { AsrRetryData, NoSubtitleReason, SubtitleBodyItem } from "@biliscript/reader/state/page-state";
 import { buildAsrPreviewClipKey } from "@biliscript/reader/state/transcribing";
 import { getAsrFailureNotice, reasonFromFailureKind, buildAsrNoSubtitleMessage } from "@biliscript/core/settings/asr-failure-notice";
-import { isPlayurlRestrictedError } from "./audio-source.js";
+import { isPlayurlRestrictedError } from "./playurl-restriction.js";
 import { beforeSpeech } from "../ocr/task.js";
 import { notifyReaderPresenter } from "../reader/event-bus.js";
 import { prepareAsrTrack } from "@biliscript/core/asr/spacing";
