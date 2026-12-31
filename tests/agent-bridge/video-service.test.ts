@@ -307,6 +307,17 @@ describe("Agent Bridge 视频服务", () => {
       expect(transcribe).toHaveBeenCalledTimes(1);
     });
 
+    it.each(["语音服务响应超时", "The message port closed before a response was received."])(
+      "已提交后台转写但未拿到回执时禁止自动重试 %s", async message => {
+        const transcribe = vi.fn().mockRejectedValue(new Error(message));
+        const service = createAgentBridgeVideoService({ transport, getAsrRuntime, transcribe });
+        await expect(service.transcribeVideo({ bvid, force: true })).rejects.toMatchObject({
+          error_code: "EXECUTION_UNKNOWN", retryable: false
+        });
+        expect(transcribe).toHaveBeenCalledTimes(1);
+      }
+    );
+
     it("不同分 P 保持独立，失败任务释放后可手动重试", async () => {
       const transcribe = vi.fn().mockRejectedValueOnce(new Error("转写中断")).mockResolvedValueOnce([second]).mockResolvedValueOnce([first]);
       const service = createAgentBridgeVideoService({ transport, getAsrRuntime, transcribe });
