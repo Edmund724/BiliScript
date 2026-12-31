@@ -62,6 +62,30 @@ const query = "BV1xx411c7mD";
 const prompt = { userText: query, activeSegmentId: "now", coveredMessageCount: 1 };
 
 describe("通用对话按需读取", () => {
+  it("低置信度的高分命中不会挤掉旧段长消息中的唯一 BV 号", async () => {
+    const topic = "rust sqlite replay cache thread timer network model";
+    const rows = [
+      row(1, query + " " + "extra ".repeat(500)),
+      ...Array.from({ length: 128 }, (_, i) => row(i + 2, topic)),
+      ...Array.from({ length: 512 }, (_, i) => row(i + 130, "无关记录"))
+    ];
+    const { source, reads } = history(rows);
+    await applyGeneralIndexChanges(source, rows);
+    const result = await precheckIndexedGeneralHistory(source, { ...prompt, userText: topic + " " + query });
+    expect(result.pointers.map(p => p.msgId)).toEqual(["m1"]);
+    expect(reads).toEqual([{ dirty: 33 }, { ids: ["m1"] }]);
+  });
+
+  it("普通提问需两个不同的稀有词，有回指时一个稀有词即可触发预检", async () => {
+    const rows = [row(1, "tokio mutex"), row(2, "tokio")];
+    const { source } = history(rows);
+    await applyGeneralIndexChanges(source, rows);
+    const strict = await precheckIndexedGeneralHistory(source, { ...prompt, userText: "tokio mutex" });
+    const recall = await precheckIndexedGeneralHistory(source, { ...prompt, userText: "之前说过的 tokio mutex" });
+    expect(strict.pointers.map(p => p.msgId)).toEqual(["m1"]);
+    expect(recall.pointers.map(p => p.msgId).sort()).toEqual(["m1", "m2"]);
+  });
+
   it("预检仅回读已归档的命中，工具按消息取相邻原文", async () => {
     const rows = [row(1, query, "now"), row(2, query, "now"), row(3, "无关记录")];
     const { source, reads, execute } = history(rows);

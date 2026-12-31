@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { applyGeneralIndexChanges, DamagedIndex, queryGeneralIndex, type GeneralIndexChange, type GeneralIndexStore } from "@biliscript/core/ai/general-index";
+import {
+  applyGeneralIndexChanges, DamagedIndex, queryGeneralIndex,
+  type GeneralHistoryScope, type GeneralIndexChange, type GeneralIndexStore
+} from "@biliscript/core/ai/general-index";
 import type { ChatSessionMessage } from "@biliscript/core/ai/conversation-types";
 import {
   createGeneralHistoryTools, precheckGeneralHistory, readGeneralHistoryContext
@@ -54,6 +57,98 @@ function dropPosting(store: ReturnType<typeof storage>, term: string) {
   if (!posting) throw new Error("缺少测试词项 " + term);
   store.values.delete(posting[0]);
 }
+
+function captionHistory() {
+  return [
+    { ...change(1, "字幕 字幕 字幕 字幕 字幕"), pageOrigin: "https://old.example.org" },
+    ...Array.from({ length: 256 }, (_, i) => change(i + 2, "今天讨论了一次关于字幕的事情，请继续推进这次的工作"))
+  ];
+}
+
+function timed(seq: number, createdAt: number, content = "rust"): GeneralIndexChange {
+  const id = "m" + seq;
+  return { id, seq, segmentPosition: seq - 1, message: { id, role: "user", content, createdAt, segmentId: "a" } };
+}
+
+function varied(seq: number) {
+  const text = "字幕 ".repeat(seq % 4) + "sqlite ".repeat(seq % 7) + "翻译 ".repeat(seq % 3) + "清理 ".repeat(seq % 11);
+  return { ...timed(seq, seq % 39, text || "空白"), pageOrigin: "https://docs" + (seq % 5) + ".example.org" };
+}
+
+async function compareRankings(
+  store: ReturnType<typeof storage>, query: string, limit: number,
+  filter: { domain?: string; minTs?: number } = {}, scope: GeneralHistoryScope = {}
+) {
+  const ranked = storage(store.values);
+  const full = storage(store.values);
+  const fast = await queryGeneralIndex(ranked, scope, query, { ...filter, limit });
+  const fullFilter = { ...filter, limit, exhaustive: true };
+  const all = await queryGeneralIndex(full, scope, query, fullFilter);
+  expect(all.candidates).toHaveLength(limit);
+  expect(fast.candidates).toEqual(all.candidates);
+  return {
+    seqs: fast.candidates.map(row => row.seq),
+    reads: ranked.reads.flat().length, fullReads: full.reads.flat().length
+  };
+}
+
+describe("通用历史全局排序", () => {
+  it("追加第 257 条后仍将最早的高相关字幕记录排在第一", async () => {
+    const store = storage();
+    const history = captionHistory();
+    await applyGeneralIndexChanges(store, history.slice(0, 256));
+    expect((await queryGeneralIndex(store, {}, "字幕")).candidates[0].seq).toBe(1);
+    await applyGeneralIndexChanges(store, history.slice(256));
+    expect((await queryGeneralIndex(store, {}, "字幕")).candidates[0].seq).toBe(1);
+  });
+
+  it("域名过滤后只有最早一条匹配，仍能返回这条记录", async () => {
+    const store = storage();
+    await applyGeneralIndexChanges(store, captionHistory());
+    const result = await queryGeneralIndex(store, {}, "字幕", { domain: "old.example.org" });
+    expect(result.candidates.map(row => row.seq)).toEqual([1]);
+  });
+
+  it("同分时先按消息时间再按序号排序，不受块的补建顺序影响", async () => {
+    const store = storage();
+    const history = Array.from({ length: 640 }, (_, i) => timed(i + 1, 20));
+    await applyGeneralIndexChanges(store, history.slice(384));
+    await applyGeneralIndexChanges(store, [timed(1, 30), ...history.slice(1, 192)]);
+    await applyGeneralIndexChanges(store, history.slice(192, 384));
+    const result = await compareRankings(store, "rust", 3);
+    expect(result.seqs).toEqual([1, 640, 639]);
+  });
+
+  it("编辑或删除最强命中后按新词频和文档长度重新排序", async () => {
+    const store = storage();
+    await applyGeneralIndexChanges(store, Array.from({ length: 960 }, (_, i) => change(i + 1, "rust sqlite cache")));
+    await applyGeneralIndexChanges(store, [change(1, "rust rust rust"), change(65, "rust")]);
+    expect((await compareRankings(store, "rust", 2)).seqs).toEqual([1, 65]);
+    await applyGeneralIndexChanges(store, [change(1, "rust " + "cache ".repeat(80))]);
+    expect((await compareRankings(store, "rust", 2)).seqs).toEqual([65, 960]);
+    await applyGeneralIndexChanges(store, [{ id: "m65", seq: 65, segmentPosition: 64 }]);
+    expect((await compareRankings(store, "rust", 2)).seqs).toEqual([960, 959]);
+  });
+
+  it("多词与中文双字混排时先过滤来源、时间和活跃段再取前五名", async () => {
+    const store = storage();
+    await applyGeneralIndexChanges(store, Array.from({ length: 1200 }, (_, i) => varied(i + 1)));
+    const result = await compareRankings(store, "翻译 字幕 sqlite", 5, {
+      domain: "docs2.example.org", minTs: 16
+    }, { activeSegmentId: "a", coveredMessageCount: 420 });
+    expect(result.seqs.every(seq => seq <= 420 && seq % 5 === 2 && seq % 39 >= 16)).toBe(true);
+  });
+
+  it("查到高分旧消息后跳过不可能超过它的块，结果与完整评分一致", async () => {
+    const store = storage();
+    const best = Array.from({ length: 5 }, (_, i) => change(i + 1, "rust rust rust"));
+    const weak = Array.from({ length: 1536 }, (_, i) => change(i + 6, "rust " + "sqlite ".repeat(12)));
+    await applyGeneralIndexChanges(store, [...best, ...weak]);
+    const result = await compareRankings(store, "rust", 5);
+    expect(result.seqs).toEqual([5, 4, 3, 2, 1]);
+    expect(result.reads).toBeLessThan(result.fullReads);
+  });
+});
 
 describe("通用主流召回", () => {
   it("补建后只读命中块，追加高频词不重写旧块，稀有词仍能命中较早的消息", async () => {
