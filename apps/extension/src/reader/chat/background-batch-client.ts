@@ -16,7 +16,9 @@ interface ClientOptions {
   notice(text: string): void;
 }
 
-export function createBackgroundBatchClient(options: ClientOptions) {
+type MonitorOptions = Pick<ClientOptions, "render" | "notice">;
+
+function createBatchConnection(options: MonitorOptions) {
   let opening: Promise<OffscreenPortConnection> | undefined;
   let generation = 0;
   let seq = 0;
@@ -104,6 +106,41 @@ export function createBackgroundBatchClient(options: ClientOptions) {
     }
   }
 
+  function control(action: "stop" | "dismiss" | "pause" | "resume" | "retry", indices?: number[]): void {
+    const background = latest?.background;
+    if (!background) return;
+    const { id, confirmation } = background;
+    const operation: BatchCommand = action === "retry" ? { action, id, indices: indices ?? [] }
+      : action === "resume" && confirmation ? { action, id, confirmation } : { action, id };
+    void request(operation).catch(error => options.notice(getErrorMessage(error)));
+  }
+
+  function subscribe(): () => void {
+    const epoch = generation;
+    const watch = () => void connect().catch(() => options.notice("后台连接失败，请重新打开文摘核对进度。"));
+    const unwatch = watchStorageKeys(changes => {
+      if (changes[BACKGROUND_BATCH_KEY]?.newValue) watch();
+    }, { local: [BACKGROUND_BATCH_KEY] });
+    void sendRuntimeMessagePromise({ type: "subtitle-cache", op: "get-store-meta", key: BACKGROUND_BATCH_KEY })
+      .then(response => {
+        if (epoch === generation && response?.ok && "metaValue" in response && response.metaValue) watch();
+      }).catch(() => {});
+    return () => {
+      unwatch();
+      close();
+    };
+  }
+
+  return { request, monitor: { subscribe, control, snapshot: () => latest } };
+}
+
+export function createBackgroundBatchMonitor(options: MonitorOptions) {
+  return createBatchConnection(options).monitor;
+}
+
+export function createBackgroundBatchClient(options: ClientOptions) {
+  const { request, monitor } = createBatchConnection(options);
+
   async function queryCollections(input: CollectionsQueryInput, signal: AbortSignal) {
     const result = await request({ action: "collections", input }, signal);
     if (!result || !("collections" in result)) throw new Error("读取片单失败，请重试。");
@@ -148,30 +185,5 @@ export function createBackgroundBatchClient(options: ClientOptions) {
     onStartBackground: (config, parts) => startSelection(config, parts, options.model())
   };
 
-  function control(action: "stop" | "dismiss" | "pause" | "resume" | "retry", indices?: number[]): void {
-    const background = latest?.background;
-    if (!background) return;
-    const { id, confirmation } = background;
-    const operation: BatchCommand = action === "retry" ? { action, id, indices: indices ?? [] }
-      : action === "resume" && confirmation ? { action, id, confirmation } : { action, id };
-    void request(operation).catch(error => options.notice(getErrorMessage(error)));
-  }
-
-  function subscribe(): () => void {
-    const epoch = generation;
-    const watch = () => void connect().catch(() => options.notice("后台连接失败，请重新打开文摘核对进度。"));
-    const unwatch = watchStorageKeys(changes => {
-      if (changes[BACKGROUND_BATCH_KEY]?.newValue) watch();
-    }, { local: [BACKGROUND_BATCH_KEY] });
-    void sendRuntimeMessagePromise({ type: "subtitle-cache", op: "get-store-meta", key: BACKGROUND_BATCH_KEY })
-      .then(response => {
-        if (epoch === generation && response?.ok && "metaValue" in response && response.metaValue) watch();
-      }).catch(() => {});
-    return () => {
-      unwatch();
-      close();
-    };
-  }
-
-  return { directory, queryCollections, loadSelection, startSelection, exportSelection, subscribe, control, snapshot: () => latest };
+  return { directory, queryCollections, loadSelection, startSelection, exportSelection, ...monitor };
 }

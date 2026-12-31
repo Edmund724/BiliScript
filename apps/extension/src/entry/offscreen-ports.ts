@@ -351,7 +351,9 @@ export function createOffscreenPortDescriptors(
       acceptsTabs: true,
       gate: sender => {
         const url = sender.url ?? "";
-        if (url.split(/[?#]/, 1)[0] === chrome.runtime.getURL("side-panel.html")) return true;
+        const page = url.split(/[?#]/, 1)[0];
+        if (page === chrome.runtime.getURL("side-panel.html")) return true;
+        if (page === chrome.runtime.getURL("workbench.html") && sender.frameId === 0 && !sender.tab?.incognito) return true;
         return sender.tab && sender.frameId === 0 && isSupportedBilibiliPage(url) ? true : null;
       },
       handle: ctx => deps.attachBatch(ctx)

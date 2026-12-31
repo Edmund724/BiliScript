@@ -49,6 +49,7 @@ import {
   isYoutubeAutoTranslateTrackId
 } from "@biliscript/core/subtitle/youtube-tlang";
 import { notifyReaderPresenter, persistReaderSettingsThroughSeam } from "../event-bus.js";
+import { publishPageTask, type PageTaskResult } from "../../workbench/tasks-publisher.js";
 
 export type { BilingualAiRefineAction, BilingualTranslationOption };
 
@@ -464,6 +465,8 @@ async function runTranslationWithAbort(
   });
   progress = { total: 0, done: 0, failed: 0 };
   notifyReaderPresenter({ kind: "rerender" });
+  const task = effectiveMode === "translate" ? publishPageTask("translation", state.clip) : undefined;
+  let taskResult: PageTaskResult = "failed";
   try {
     const chain = await ensureSummarizeChain();
     if (abort.signal.aborted) {
@@ -481,6 +484,7 @@ async function runTranslationWithAbort(
           return;
         }
         progress = { total: next.total, done: next.done, failed: next.failed };
+        task?.progress(next.done, next.total, next.failed);
         notifyReaderPresenter({ kind: "rerender" });
       },
       onNotice: (text) => {
@@ -490,6 +494,8 @@ async function runTranslationWithAbort(
         notifyReaderPresenter({ kind: "notice", text });
       }
     });
+    taskResult = result.kind === "aborted" ? "stopped"
+      : result.failed || result.kind === "pending" ? "partial" : "completed";
     return { kind: result.kind === "pending" ? "pending" : "done" };
   } catch (error) {
     if (abort.signal.aborted) {
@@ -499,6 +505,7 @@ async function runTranslationWithAbort(
     notifyReaderPresenter({ kind: "notice", text: `译文生成失败：${getErrorMessage(error)}` });
     return { kind: "skipped" };
   } finally {
+    task?.finish(abort.signal.aborted ? "stopped" : taskResult);
     externalSignal?.removeEventListener("abort", onExternalAbort);
     unregisterBoundary();
     if (activeAbort === abort) {

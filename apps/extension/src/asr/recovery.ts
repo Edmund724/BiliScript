@@ -15,8 +15,8 @@ async function call(request: AsrRecoveryRequest) {
   return response.recovery;
 }
 
-export async function listAsrRecoveries(): Promise<AsrRecoveryTask[]> {
-  return (await call({ action: "list" })).tasks ?? [];
+export async function listAsrRecoveries(options?: { pagesOnly: boolean }): Promise<AsrRecoveryTask[]> {
+  return (await call({ action: "list", ...options })).tasks ?? [];
 }
 
 export function watchAsrRecoveries(onChange: () => void) {
