@@ -286,7 +286,7 @@ const ytTempTab = createYoutubeTempTabCollector({
       await injectReaderContent(tabId);
     }
   },
-  requestSubtitles: (tabId) => sendMessageToTab(tabId, { type: "agent-bridge-subtitles" }),
+  requestSubtitles: (tabId) => sendMessageToTab(tabId, { type: "agent-bridge-read-subtitles" }),
   storage: chrome.storage.session ?? chrome.storage.local
 });
 

@@ -214,14 +214,14 @@ describe("远程视频目标", () => {
 
   it("YouTube fetch 在字幕和评论都返回后拒绝串视频的评论", async () => {
     const host = tabHost(ytUrl, { ...youtube, remoteVideo: true }, {
-      "agent-bridge-subtitles": { ok: true, result: { ...youtube, chapters: [], subtitle } },
+      "agent-bridge-read-subtitles": { ok: true, result: { ...youtube, chapters: [], subtitle } },
       "agent-bridge-comments": { ok: true, result: {
         site: "youtube", video: { ...youtube, page: 1, bvid: "otherID-123" }, comments: []
       } }
     });
     const router = createAgentBridgeCommandRouter({ host });
     await expect(router.execute("remote-video", { command: "fetch", bvid: ytUrl, remote })).rejects.toThrow("目标");
-    expect(host.sendTabMessage).toHaveBeenCalledWith(7, { type: "agent-bridge-subtitles", remote: { ...remote, ...youtube } });
+    expect(host.sendTabMessage).toHaveBeenCalledWith(7, { type: "agent-bridge-read-subtitles", remote: { ...remote, ...youtube } });
     expect(host.sendTabMessage).toHaveBeenCalledWith(7, { type: "agent-bridge-comments", remote: { ...remote, ...youtube } });
   });
 
@@ -277,7 +277,7 @@ describe("远程视频目标", () => {
     expect(host.queryTabs).not.toHaveBeenCalled();
   });
 
-  it.each(["fetch", "subtitles"])("页内 %s 已派发后失联，不在后台重新转写", async command => {
+  it.each(["fetch", "subtitles"])("页内 %s 失联后继续读取后台原生字幕", async command => {
     const host = tabHost(biliUrl, { ...bili, remoteVideo: true });
     host.sendTabMessage = vi.fn(async (_id: number, message: AgentBridgeTabMessage) => {
       if (message.type === "agent-bridge-snapshot") return { ok: true, snapshot: { ...bili, remoteVideo: true } };
@@ -285,7 +285,10 @@ describe("远程视频目标", () => {
     }) as AgentBridgeHostAdapter["sendTabMessage"];
     await expect(biliRouter(host).execute("remote-video", {
       command, remote: { ...remote, allowTranscribe: true }, bvid: biliUrl
-    })).rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+    })).resolves.toMatchObject({
+      video: { bvid: bili.bvid, cid: "102", page: 2 },
+      subtitle: { source: "player-wbi-v2", items: subtitle.items }
+    });
   });
 
   it.each([undefined, { ok: false, error: "转写超时", error_code: "TIMEOUT", retryable: true }])(
@@ -300,11 +303,11 @@ describe("远程视频目标", () => {
   it("保留 av 指定的分 P，拒绝内容页返回其他 cid", async () => {
     const url = "https://www.bilibili.com/video/av170001/?p=2";
     const host = tabHost(url, { ...bili, remoteVideo: true }, {
-      "agent-bridge-subtitles": { ok: true, result: { ...bili, cid: "101", chapters: [], subtitle } }
+      "agent-bridge-read-subtitles": { ok: true, result: { ...bili, cid: "101", chapters: [], subtitle } }
     });
     await expect(biliRouter(host).execute("remote-video", { command: "subtitles", bvid: url, remote }))
       .rejects.toThrow("目标");
-    expect(host.sendTabMessage).toHaveBeenCalledWith(7, { type: "agent-bridge-subtitles", remote: { ...remote, ...bili } });
+    expect(host.sendTabMessage).toHaveBeenCalledWith(7, { type: "agent-bridge-read-subtitles", remote: { ...remote, ...bili } });
   });
 
   it("不把不存在的分 P 解析为首个 cid", async () => {
@@ -333,12 +336,14 @@ describe("远程视频目标", () => {
     expect(host.sendTabMessage).not.toHaveBeenCalled();
   });
 
-  it.each(["fetch", "subtitles"])("未授权转写且页内字幕未就绪时 %s 读取目标原生轨", async (command) => {
+  it.each([
+    ["fetch", false], ["fetch", true], ["subtitles", false], ["subtitles", true]
+  ])("页内字幕未就绪时 %s 读取目标原生轨，转写授权 %s", async (command, allowTranscribe) => {
     const host = tabHost(biliUrl, { ...bili, remoteVideo: true }, {
-      "agent-bridge-subtitles": { ok: false, error_code: "NO_SUBTITLE", error: "页内字幕尚未就绪" }
+      "agent-bridge-read-subtitles": { ok: false, error_code: "NO_SUBTITLE", error: "页内字幕尚未就绪" }
     });
     await expect(biliRouter(host).execute("remote-video", {
-      command, bvid: biliUrl, remote, remoteMeta: { bvid: "BV1two000002", defaultCid: "101" }
+      command, bvid: biliUrl, remote: { ...remote, allowTranscribe }, remoteMeta: { bvid: "BV1two000002", defaultCid: "101" }
     })).resolves.toMatchObject({
       video: { bvid: bili.bvid, cid: "102", page: 2 },
       subtitle: { source: "player-wbi-v2", items: subtitle.items }
@@ -383,7 +388,7 @@ describe("远程视频目标", () => {
     const url = "https://www.bilibili.com/bangumi/play/ep5002";
     const episode = { ...bili, bvid: "pgc~5002", epId: "5002", contentKind: "bangumi" };
     const host = tabHost(url, { ...episode, remoteVideo: true }, {
-      "agent-bridge-subtitles": { ok: true, result: { ...episode, chapters: [], subtitle } }
+      "agent-bridge-read-subtitles": { ok: true, result: { ...episode, chapters: [], subtitle } }
     });
     const router = createAgentBridgeCommandRouter({
       host,
@@ -521,7 +526,7 @@ describe("Agent Bridge 命令路由", () => {
           if (msg.type === "agent-bridge-snapshot") {
             return { ok: true, snapshot: { bvid: "BV1open000000", cid: "100", title: "打开的视频" } };
           }
-          if (msg.type === "agent-bridge-subtitles") {
+          if (msg.type === "agent-bridge-read-subtitles") {
             return {
               ok: true,
               result: {
@@ -591,7 +596,7 @@ describe("Agent Bridge 命令路由", () => {
               }
             };
           }
-          if (msg.type === "agent-bridge-subtitles") {
+          if (msg.type === "agent-bridge-read-subtitles") {
             return {
               ok: true,
               result: {

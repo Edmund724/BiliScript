@@ -110,7 +110,7 @@ export type AgentBridgeTabMessage = Extract<
   {
     type:
       | "agent-bridge-snapshot"
-      | "agent-bridge-subtitles"
+      | "agent-bridge-read-subtitles"
       | "agent-bridge-transcribe"
       | "agent-bridge-comments"
       | "agent-bridge-frame";
@@ -847,13 +847,12 @@ export function createAgentBridgeCommandRouter(
     } catch (error) {
       if (/Receiving end does not exist|No tab with id/i.test(getErrorMessage(error))) return null;
     }
-    const mayTranscribe = message.type === "agent-bridge-transcribe" ||
-      (message.type === "agent-bridge-subtitles" && target.remote?.allowTranscribe !== false);
     const missingReply = !response || (!response.ok && !response.error && !response.error_code);
     const timedOut = response && !response.ok && response.error_code === "TIMEOUT";
-    if (mayTranscribe && (missingReply || timedOut)) {
+    if (message.type === "agent-bridge-transcribe" && (missingReply || timedOut)) {
       throw unknownTranscriptionError();
     }
+    if (message.type === "agent-bridge-read-subtitles" && missingReply) return null;
     const result = unwrapTabResult<Extract<ResponseOf<M>, { ok: true }>["result"]>(response, fallbackError);
     if (target.remote && result) verifyRemoteTabResult(target.remote, result);
     return result;
@@ -1114,7 +1113,7 @@ export function createAgentBridgeCommandRouter(
                 },
                 "页内语音转写失败"
               )
-            : await requestTabResult(target, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH);
+            : await requestTabResult(target, { type: "agent-bridge-read-subtitles" }, ERR_SUBTITLE_FETCH);
         if (!content) throw new Error(ERR_EXT_NOT_LOADED);
         const subtitleSource =
           command === "transcribe"
@@ -1127,7 +1126,7 @@ export function createAgentBridgeCommandRouter(
       case "fetch": {
         validateSubtitleRange(target.from, target.to);
         const [content, commentsOutcome] = await Promise.all([
-          requestTabResult(target, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH),
+          requestTabResult(target, { type: "agent-bridge-read-subtitles" }, ERR_SUBTITLE_FETCH),
           requestTabResult(target, { type: "agent-bridge-comments" }, ERR_COMMENTS_FETCH).then(
             (res): CommentsOutcome => {
               if (!res) {
@@ -1178,9 +1177,9 @@ export function createAgentBridgeCommandRouter(
 
   const requestBiliSubtitles = async (target: ResolvedBiliTarget) => {
     try {
-      return await requestTabResult(target, { type: "agent-bridge-subtitles" }, ERR_SUBTITLE_FETCH);
+      return await requestTabResult(target, { type: "agent-bridge-read-subtitles" }, ERR_SUBTITLE_FETCH);
     } catch (error) {
-      if (target.remote && !target.remote.allowTranscribe && extractBridgeErrorMeta(error)?.error_code === "NO_SUBTITLE") {
+      if (extractBridgeErrorMeta(error)?.error_code === "NO_SUBTITLE") {
         return null;
       }
       throw error;

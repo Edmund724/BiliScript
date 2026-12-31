@@ -43,7 +43,7 @@ describe("shared/tab-utils sendMessageToTab", () => {
       tabs: { sendMessage }
     });
 
-    await expect(sendMessageToTab(9, { type: "agent-bridge-subtitles" })).rejects.toThrow("tab closed");
+    await expect(sendMessageToTab(9, { type: "agent-bridge-read-subtitles" })).rejects.toThrow("tab closed");
   });
 
   it("无 lastError 但回包为空/原始值/数组时兜底返回 { ok: false }", async () => {
