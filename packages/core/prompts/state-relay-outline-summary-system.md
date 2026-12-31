@@ -3,6 +3,8 @@
 请基于本窗口字幕完成：
 1. 更新后的滑动状态卡（nextStateCard）。
 
+{{asrCorrectionBlock}}
+
 {{stateRelayCardBlock}}
 
 输出纯 JSON（不要加 markdown 代码围栏）：

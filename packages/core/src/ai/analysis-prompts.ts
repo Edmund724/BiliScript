@@ -467,6 +467,7 @@ function buildStateRelaySystemPrompt(site: SiteId, split: string, chapter: strin
     videoLabel,
     splitRule: split,
     chapterRule: chapter,
+    asrCorrectionBlock: buildAsrCorrectionBlock(site),
     stateRelayCardBlock: STATE_RELAY_CARD_RULE
   });
 }
@@ -476,6 +477,7 @@ function buildStateRelayGivenChaptersSystemPrompt(site: SiteId, writing: Overvie
   return renderStateRelayGivenChaptersSystem({
     videoLabel,
     chapterRule: writing.chapter,
+    asrCorrectionBlock: buildAsrCorrectionBlock(site),
     stateRelayCardBlock: STATE_RELAY_CARD_RULE
   });
 }
@@ -484,6 +486,7 @@ function buildStateRelayOutlineSummarySystemPrompt(site: SiteId | unknown = "bil
   const { videoLabel } = getAnalysisSiteLabels(site);
   return renderStateRelayOutlineSummarySystem({
     videoLabel,
+    asrCorrectionBlock: buildAsrCorrectionBlock(site),
     stateRelayCardBlock: STATE_RELAY_CARD_RULE
   });
 }
