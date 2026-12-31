@@ -1265,7 +1265,6 @@ export async function bootBilibiliVideoPage(options: BootOptions = {}): Promise<
 
   if (isContentScriptBoot) {
     await import("../../../apps/extension/src/entry/content.js");
-    // 样式加载前后的设置、主题和阅读器导入都必须在下一次 resetModules 前完成。
     await vi.dynamicImportSettled();
     await flushStyles();
     await vi.dynamicImportSettled();

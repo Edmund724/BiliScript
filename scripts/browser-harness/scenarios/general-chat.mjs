@@ -209,12 +209,12 @@ async function openChatMenu(panel, file) {
     return menu?.offsetWidth && !menu.getAnimations().length;
   })()`)));
   await screenshot(panel, path.join(out, file));
-  check("更多菜单在侧栏内完整显示新会话和历史入口", await panel.evaluate(child(`(() => {
+  check("更多菜单在侧栏内完整显示工作台、分段和历史入口", await panel.evaluate(child(`(() => {
     const menu = d.querySelector(".biliscript-reading-chat-more-menu");
     const r = menu.getBoundingClientRect();
     const actions = [...menu.querySelectorAll(".biliscript-reading-chat-more-actions button")];
     return r.left >= 0 && r.right <= d.documentElement.clientWidth && r.bottom <= d.documentElement.clientHeight &&
-      actions.map(b => b.innerText.trim()).join() === "开启新会话,历史对话,压缩对话";
+      actions.map(b => b.innerText.trim()).join() === "打开工作台,新起一段,历史对话,压缩对话";
   })()`)));
 }
 
@@ -239,11 +239,23 @@ function compactionFixture(offscreen) {
       overflow = false;
       return reply(400, "application/json", JSON.stringify({error:{message:"maximum context length exceeded"}}));
     }
-    const content = "已收到问题 " + (turn + 5) + " " + "盐".repeat(sizes[turn++]);
+    const size = sizes[turn++];
+    const content = "已收到问题 " + (turn + 4) + " " +
+      Array.from({ length: size }, (_, i) => String.fromCodePoint(0x4e00 + i)).join("");
     const chunk = { choices: [{ index:0, delta:{ content }, finish_reason:"stop" }] };
     return reply(200, "text/event-stream", "data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n");
   }
   return { calls, summaries, respond };
+}
+
+async function clearMain(panel, id) {
+  await click(panel, "#biliscript-reading-chat-more-btn");
+  await click(panel, "#biliscript-reading-chat-history-btn");
+  await click(panel, `.chat-history-remove[data-id="${id}"]`);
+  await waitFor("删除当前会话后主对话就绪", () => panel.evaluate(child(
+    '!!input?.getClientRects().length && !!d.querySelector(".general-page-bar") && !d.querySelector(".chat-msg, .general-page-chip")'
+  )), { timeoutMs: 5000 });
+  check("删除当前记录后自动打开空白对话", await panel.evaluate(child('!input.value && !d.querySelector(".chat-msg, .general-page-chip")')));
 }
 
 async function checkRegeneration(panel, page) {
@@ -361,7 +373,7 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   check("手动压缩保留草稿", await panel.evaluate(child('input.value === "待发送草稿"')));
   await screenshot(panel, path.join(out, "compacted.png"));
   await worker.evaluate(`chrome.tabs.update(${otherId},{active:true})`);
-  await waitFor("离开已压缩对话", () => panel.evaluate(`window.biliscriptGeneralPanel?.id !== "${id}"`));
+  await waitFor("已切换标签", () => panel.evaluate(`window.biliscriptGeneralPanel?.currentTab() === ${otherId}`));
   await worker.evaluate(`chrome.tabs.update(${sourceId},{active:true})`);
   await waitFor("重开已压缩对话", () => panel.evaluate(child(
     'input?.value === "待发送草稿" && d.querySelector(".chat-msg-user-body")?.textContent === "早期事实"'
@@ -497,14 +509,17 @@ try {
         if (!request.url.startsWith("https://api.openai.com/") || request.url.endsWith("/audio/transcriptions")) {
           return video.respond({requestId, request});
         }
+        if (compaction && (!browse || request.postData?.includes("对话记忆归档助手"))) {
+          return compaction.respond({ requestId, request });
+        }
         if (browse) {
           browserRequests++;
           return browse({ requestId, request });
         }
-        if (compaction) return compaction.respond({requestId, request});
         requests.push(request.postData || "");
         const content = "已收到问题 " + requests.length +
-          (requests.length === 1 ? "\n\n海水中的盐分来自岩石风化，洋流、海水蒸发量和降水变化都会影响盐度。".repeat(16) : "");
+          (requests.length === 1 ? Array.from({ length: 20 }, (_, i) =>
+            "\n\n第 " + (i + 1) + " 号观测站的海水盐度为 " + (32 + i / 10) + "，水深 " + (i * 40 + 50) + " 米。").join("") : "");
         const data = { choices: [{ index: 0, delta: { content }, finish_reason: "stop" }] };
         const respond = () => offscreen.send("Fetch.fulfillRequest", {
           requestId, responseCode: 200, responseHeaders: [{name:"Content-Type",value:"text/event-stream"}],
@@ -534,7 +549,7 @@ try {
       await screenshot(panel, path.join(out, "conversation.png"));
       await openChatMenu(panel, "menu.png");
       await click(panel, "#biliscript-reading-chat-history-btn");
-      await waitFor("历史列表", () => panel.evaluate(child('d.querySelector(".chat-history-title-main")?.textContent.includes("这篇文章")')));
+      await waitFor("历史列表", () => panel.evaluate(child('d.querySelector(".chat-history-title-main")?.textContent.includes("通用对话")')));
       check("历史标识为通用", await panel.evaluate(child('d.querySelector(".chat-history-site")?.textContent === "通用"')));
       const saved = await panel.evaluate(`(async () => {
         const id = window.biliscriptGeneralPanel.id;
@@ -557,9 +572,8 @@ try {
       await panel.send("Input.insertText", { text: "保留草稿" });
       const id = await panel.evaluate("window.biliscriptGeneralPanel.id");
       const other = await worker.evaluate('chrome.tabs.create({active:true,url:"about:blank"})');
-      await waitFor("切到独立标签", () => panel.evaluate(`!!document.querySelector(".general-chat-start") ||
-        (!!window.biliscriptGeneralPanel && window.biliscriptGeneralPanel.id !== "${id}" && !!document.querySelector("iframe")?.contentDocument?.querySelector(".chat-input-card"))`));
-      check("未共享标签不展示原会话", !await panel.evaluate(child('d.body.innerText.includes("已收到问题 2") || input?.value === "保留草稿"')));
+      await waitFor("切到未共享标签", () => panel.evaluate(`window.biliscriptGeneralPanel.currentTab() === ${other.id}`));
+      check("同一窗口切页保留草稿与对话", await panel.evaluate(child('d.body.innerText.includes("已收到问题 2") && input?.value === "保留草稿"')));
       await worker.evaluate(`chrome.tabs.update(${sourceId},{active:true})`);
       await waitFor("恢复草稿与历史", () => panel.evaluate(child('input?.value === "保留草稿" && d.body.innerText.includes("已收到问题 3") && !!d.querySelector(".general-page-chip")')));
       check("切回后恢复草稿、记录与共享", await panel.evaluate(`window.biliscriptGeneralPanel.id === "${id}"`));
@@ -576,7 +590,7 @@ try {
       await waitFor("第四轮开始", () => requests.length === 4);
       check("跳过时不使用上次正文", !/LATEST_SAMPLE|SECOND_PAGE/.test(requests[3]));
       await worker.evaluate(`chrome.tabs.update(${other.id},{active:true})`);
-      await waitFor("切换中", () => panel.evaluate(`window.biliscriptGeneralPanel?.id !== "${id}"`));
+      await waitFor("切换中", () => panel.evaluate(`window.biliscriptGeneralPanel.currentTab() === ${other.id}`));
       release.resolve();
       await waitFor("在后台完成回复", () => panel.evaluate(`chrome.runtime.sendMessage({
         type:"subtitle-cache",op:"get-conversation",id:"${id}"
@@ -591,25 +605,19 @@ try {
       await screenshot(panel, path.join(out, "restored.png"));
       await resizePanel(panel, 216);
       await openChatMenu(panel, "compact-menu.png");
+      const segment = await panel.evaluate("window.biliscriptGeneralPanel.activeSegmentId");
       await click(panel, "#biliscript-reading-chat-new-btn");
-      await waitFor("新会话就绪", () => panel.evaluate(child(`window.biliscriptGeneralPanel?.id !== "${id}" &&
-        !!input && !!d.querySelector(".general-page-bar")`)));
-      check("从更多开启空白新会话", await panel.evaluate(child('!input.value && !d.querySelector(".chat-msg, .general-page-chip")')));
+      await waitFor("新段就绪", () => panel.evaluate(`window.biliscriptGeneralPanel.activeSegmentId !== ${JSON.stringify(segment)}`));
+      check("新起一段保留已有消息", await panel.evaluate(child('!input.value && d.body.innerText.includes("已收到问题 4")')));
+      await clearMain(panel, id);
       check("未选网页时不占用输入框上方空间", await panel.evaluate(child('d.querySelector(".general-page-bar").offsetHeight === 0')));
       await screenshot(panel, path.join(out, "new-chat.png"));
       await checkRegeneration(panel, cdp);
       await checkLinkedVideo(panel, worker, video);
-      const deletedId = await panel.evaluate("window.biliscriptGeneralPanel.id");
-      await click(panel, "#biliscript-reading-chat-more-btn");
-      await click(panel, "#biliscript-reading-chat-history-btn");
-      await click(panel, `.chat-history-remove[data-id="${deletedId}"]`);
-      await waitFor("删除当前会话后新对话就绪", () => panel.evaluate(child(`window.biliscriptGeneralPanel?.id !== "${deletedId}" &&
-        !!input?.getClientRects().length && !!d.querySelector(".general-page-bar")`)), { timeoutMs: 5000 });
-      check("删除当前会话后自动打开空白对话", await panel.evaluate(child(
-        '!input.value && !d.querySelector(".chat-msg, .general-page-chip")'
-      )));
+      await clearMain(panel, id);
       compaction = compactionFixture(offscreen);
       await checkCompaction(panel, compaction, worker, sourceId, other.id);
+      await clearMain(panel, id);
       await checkBrowserOperations({
         ctx, panel, cdp, worker, offscreen, listen: handler => { browse = handler; }, out, check, child, click, send
       });

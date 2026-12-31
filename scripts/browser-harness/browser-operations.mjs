@@ -61,10 +61,10 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
   await cdp.evaluate("document.body.innerHTML = " + JSON.stringify(fixture));
   const model = operationFixture(offscreen, readTools, 12);
   listen(model.respond);
-  const oldId = await panel.evaluate("window.biliscriptGeneralPanel.id");
+  const previousSegment = await panel.evaluate("window.biliscriptGeneralPanel.activeSegmentId");
   await click(panel, "#biliscript-reading-chat-more-btn");
   await click(panel, "#biliscript-reading-chat-new-btn");
-  await waitFor("切换到浏览任务", () => panel.evaluate(child(`window.biliscriptGeneralPanel?.id !== "${oldId}" && !!input`)));
+  await waitFor("切换到浏览任务", () => panel.evaluate(child(`window.biliscriptGeneralPanel.activeSegmentId !== ${JSON.stringify(previousSegment)} && !!input`)));
   const isEnabled = () => panel.evaluate(child(`d.querySelector("${toggle}").getAttribute("aria-pressed") === "true"`));
   check("新对话默认关闭浏览器操作", !await isEnabled());
   await click(panel, ".chat-tools-btn");
@@ -126,8 +126,9 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
   const target = await worker.evaluate('chrome.tabs.query({url:"https://api.deepseek.com/next"}).then(t=>t[0])');
   check("临时页后台静音", !target.active && target.mutedInfo.muted);
   await worker.evaluate(`chrome.tabs.update(${target.id},{active:true})`);
-  await waitFor("接管后离开原对话", () => panel.evaluate('!!document.querySelector(".general-chat-start")'));
+  await waitFor("切到接管的页面", () => panel.evaluate(`window.biliscriptGeneralPanel.currentTab() === ${target.id}`));
   await worker.evaluate(`chrome.tabs.update(${current},{active:true})`);
+  await waitFor("切回原标签页", () => panel.evaluate(`window.biliscriptGeneralPanel.currentTab() === ${current}`));
   await waitFor("切回后保留浏览开关", isEnabled);
   again.resume();
   await waitFor("完成已接管的任务", () => panel.evaluate(child('d.body.innerText.includes("已收到问题 14")')));
