@@ -9,6 +9,9 @@ import {
   normalizeMagpieGatewayBaseUrl,
   type AiProviderPreset
 } from "./presets.js";
+import { extractHttpsHost } from "./https-host.js";
+
+export { extractHttpsHost };
 
 export type AiCredentialPresetLike = Pick<
   AiProviderPreset,
@@ -103,20 +106,6 @@ export const AI_CREDENTIAL_REFERENCE_SPECS: Readonly<
 const ALL_CREDENTIAL_SPECS: readonly AiCredentialReferenceSpec[] = Object.values(
   AI_CREDENTIAL_REFERENCE_SPECS
 );
-
-export function extractHttpsHost(baseUrl: unknown): string {
-  const raw = String(baseUrl || "").trim();
-  if (!raw) return "";
-  try {
-    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`;
-    const url = new URL(withScheme);
-    if (url.protocol !== "https:") return "";
-    if (url.port && url.port !== "443") return "";
-    return url.hostname.toLowerCase();
-  } catch {
-    return "";
-  }
-}
 
 export function isOfficialAiCredentialEndpoint(
   target: AiCredentialReferenceTarget,
