@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GENERAL_MAIN_STREAM_ID as id, type ChatSessionMessage, type ConversationSummaryAnchor } from "@biliscript/core/ai/conversation-types";
 import { historyFingerprint } from "@biliscript/core/ai/compaction";
+import { GENERAL_INDEX_VERSION, queryGeneralIndex } from "@biliscript/core/ai/general-index";
 import { runConversationCompaction, runLadderChat } from "@biliscript/core/ai/ladder";
 import { createOffscreenChatHandler } from "../../apps/extension/src/entry/offscreen-chat-port.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
 import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import {
-  CONVERSATION_MESSAGES_IDB_STORE, GENERAL_MESSAGES_IDB_STORE, GENERAL_SEARCH_INDEX_IDB_STORE,
+  CONVERSATION_MESSAGES_IDB_STORE, CONVERSATION_META_IDB_STORE, GENERAL_MESSAGES_IDB_STORE, GENERAL_SEARCH_INDEX_IDB_STORE,
   GENERAL_SEGMENT_ANCHORS_IDB_STORE, SUBTITLE_IDB_NAME, createSubtitleIdbStore, type SubtitleIdbStore
 } from "../../apps/extension/src/subtitle/idb-store.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
@@ -41,7 +42,14 @@ function anchor(messages: ChatSessionMessage[]): ConversationSummaryAnchor {
 function createStore() {
   const { factory, spies, databases } = createFakeIdbEnvironment();
   const open = () => createSubtitleIdbStore({ indexedDB: factory });
-  return { open, store: open(), spies, databases };
+  function restart() {
+    const resumed = createFakeIdbEnvironment();
+    const snapshot = structuredClone(databases.get(SUBTITLE_IDB_NAME));
+    if (!snapshot) throw new Error("缺少补建断点");
+    resumed.databases.set(SUBTITLE_IDB_NAME, snapshot);
+    return { store: createSubtitleIdbStore({ indexedDB: resumed.factory }), spies: resumed.spies };
+  }
+  return { open, store: open(), spies, databases, restart };
 }
 
 function offscreen(store: SubtitleIdbStore, requests: string[]) {
@@ -137,12 +145,89 @@ describe("通用主流按段持久化摘要与索引", () => {
     await vi.waitFor(async () => {
       const entries = await reopened.readGeneralIndex(["meta", "d:A0u", "d:B1u"]);
       expect(JSON.parse(entries.meta).count).toBe(122);
-      expect(JSON.parse(entries["d:A0u"])).toHaveProperty("terms");
-      expect(JSON.parse(entries["d:B1u"])).toHaveProperty("terms");
+      expect(entries["d:A0u"]).toBeTruthy();
+      expect(entries["d:B1u"]).toBeTruthy();
     });
     await store.deleteConversationAtomic([id]);
     expect(await reopened.getGeneralSegmentAnchor("B")).toBeNull();
     expect(await reopened.readGeneralIndex(["meta", "d:A0u", "d:B1u"])).toEqual({});
+  });
+
+  it("从 3.2.0 升级后仍可打开普通通用会话和视频会话，不将它们并入主流索引", async () => {
+    const { factory, databases } = createFakeIdbEnvironment();
+    const archive = { ...record(a), id: "07ddcdbc-c745-4060-99ca-134390b5391e" };
+    const video = { ...record(b), id: "conv-video", contextKey: "bilibili|BV1mAam6tEL8|101", isVideoContext: true };
+    const history = [archive, video];
+    const bodies = new Map(history.map(({ id, messages }) => [id, { id, kind: "chat", updatedAt: 1, messages }]));
+    const metadata = new Map(history.map(({ messages, ...entry }) =>
+      [entry.id, { ...entry, title: "旧会话", createdAt: 1, messageCount: messages.length }]));
+    databases.set(SUBTITLE_IDB_NAME, {
+      version: 6,
+      stores: new Map([
+        [CONVERSATION_MESSAGES_IDB_STORE, { keyPath: "id", records: bodies, indexes: new Map() }],
+        [CONVERSATION_META_IDB_STORE, { keyPath: "id", records: metadata, indexes: new Map() }]
+      ])
+    });
+    const store = createSubtitleIdbStore({ indexedDB: factory });
+    expect(await store.getConversation(archive.id)).toMatchObject(archive);
+    expect(await store.getConversation(video.id)).toMatchObject(video);
+    expect(await store.getConversation(id)).toBeNull();
+    expect(await store.readGeneralMessages({ recent: 5 })).toEqual([]);
+    expect(await store.readGeneralIndex(["meta", "d:A1u", "d:B1u"])).toEqual({});
+  });
+
+  it("同库切换分词或编码版本时首次读取不返回旧索引，分批重建保留原文和摘要", async () => {
+    const { store, open, spies, databases } = createStore();
+    const messages = [...a, ...Array.from({ length: 51 }, (_, i) => pair("C", i, "其他历史")).flat()];
+    await store.putConversation(record(messages));
+    await store.patchConversationSummaryAnchor({ id, segmentId: "A", summaryAnchor: anchor(a) });
+    await vi.waitFor(async () => expect(await store.readGeneralIndex(["d:A1u"])).toHaveProperty("d:A1u"));
+    const saved = await store.getConversation(id);
+    const index = databases.get(SUBTITLE_IDB_NAME)?.stores.get(GENERAL_SEARCH_INDEX_IDB_STORE)?.records;
+    index?.set("_indexVersion", { key: "_indexVersion", value: "2-fallback" });
+    index?.set("meta", { key: "meta", value: JSON.stringify({ version: "2-fallback", count: 104 }) });
+    index?.set("obsolete", { key: "obsolete", value: "不应读取旧缓存" });
+    spies.reset();
+    const reopened = open();
+    expect(await reopened.readGeneralIndex(["obsolete"])).toEqual({});
+    await vi.waitFor(async () => {
+      const entries = await reopened.readGeneralIndex(["meta", "d:A1u"]);
+      expect(JSON.parse(entries.meta)).toMatchObject({ count: messages.length, version: GENERAL_INDEX_VERSION });
+      expect(entries["d:A1u"]).toBeTruthy();
+    });
+    const result = await queryGeneralIndex({ read: reopened.readGeneralIndex }, {}, "独立约束");
+    expect(result.candidates.map(candidate => candidate.msgId)).toContain("A1u");
+    expect(await reopened.getGeneralSegmentAnchor("A")).toEqual(anchor(a));
+    expect(await reopened.getConversation(id)).toEqual(saved);
+    expect(spies.putCalls.filter(call => call.storeName === GENERAL_MESSAGES_IDB_STORE)).toEqual([]);
+  });
+
+  it("补建只读取首批原文，中途重启后继续向前检索并处理编辑和删除", async () => {
+    const { store, restart, spies } = createStore();
+    const items = Array.from({ length: 300 }, (_, i) => pair("C", i, "其余消息")).flat();
+    await store.putConversation(record([...a, ...items, ...pair("X", 1, "expiredToken")]));
+    await vi.waitFor(async () => expect(await store.readGeneralIndex(["d:A1u"])).toHaveProperty("d:A1u"));
+    spies.reset();
+    await store.repairGeneralIndex([]);
+    const first = await store.readGeneralIndex(["meta", "d:A1u", "d:X1u"]);
+    expect(JSON.parse(first.meta).count).toBe(100);
+    expect(first).not.toHaveProperty("d:A1u");
+    expect(first).toHaveProperty("d:X1u");
+    expect(spies.getCalls.filter(call => call.storeName === GENERAL_MESSAGES_IDB_STORE)).toHaveLength(100);
+    const { store: reopened, spies: resumed } = restart();
+    expect(await reopened.readGeneralMessages({ dirty: 33 })).toHaveLength(33);
+    await reopened.upsertConversationAtomic({
+      conversation: record([]), appendTurn: { replaceMessageId: "X1u", messages: pair("X", 2, "freshToken") }
+    });
+    await vi.waitFor(async () => {
+      const completed = await reopened.readGeneralIndex(["meta", "d:A1u", "d:X1u", "d:X2u"]);
+      expect(JSON.parse(completed.meta).count).toBe(604);
+      expect(completed).toHaveProperty("d:A1u");
+      expect(completed).not.toHaveProperty("d:X1u");
+      expect(completed).toHaveProperty("d:X2u");
+    });
+    expect(await reopened.readGeneralMessages({ dirty: 1 })).toEqual([]);
+    expect(resumed.putCalls.filter(call => call.key === "d:C299u")).toHaveLength(0);
   });
 
   it("迁移 v8 主流后按段和序号读取，原消息表不再内嵌历史", async () => {

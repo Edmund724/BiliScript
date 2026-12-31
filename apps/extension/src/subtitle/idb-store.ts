@@ -9,7 +9,7 @@ import { applyGeneralIndexChanges, DamagedIndex } from "@biliscript/core/ai/gene
 import type { GeneralIndexStore } from "@biliscript/core/ai/general-history-port";
 import { generalSegmentAnchor, restoreGeneralSegments } from "@biliscript/core/ai/general-stream";
 import {
-  appendGeneralTurn, checkGeneralIndexVersion, clearGeneralStream, GENERAL_INDEX_STORES,
+  appendGeneralTurn, prepareGeneralIndexBatch, clearGeneralStream, GENERAL_INDEX_STORES,
   GENERAL_STORES, loadGeneralBody, readGeneralMessages, replaceGeneralStream, requeueGeneralIndex, segmentPrefix
 } from "./idb-general.js";
 import { idbReq, walkCursor, walkKeyCursor } from "./idb-request.js";
@@ -1481,7 +1481,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
   const CONV_STORES = [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, ...GENERAL_STORES];
   const CONV_IMG_META_STORES = [...CONV_STORES, ...IMG_META_STORES, QUIZ_PROGRESS_IDB_STORE];
 
-  let indexScheduled = false;
+  const indexBatchSize = 100;
+  let indexScheduled: Promise<void> | undefined;
   let indexReady = false;
   let lastRebuild = -Infinity;
   async function repairGeneralIndex(sequences: number[]) {
@@ -1494,23 +1495,23 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
   function scheduleIndexRefresh(changed: boolean): void {
     if (changed) indexReady = false;
     if (indexReady || indexScheduled) return;
-    indexScheduled = true;
-    void enqueue(async () => {
+    indexScheduled = enqueue(async () => {
       try {
         indexReady = await withTx(GENERAL_INDEX_STORES, "readwrite", async tx => {
-          await checkGeneralIndexVersion(tx);
-          const changes = await readGeneralMessages(tx, { dirty: 100 });
+          await prepareGeneralIndexBatch(tx, indexBatchSize);
+          const changes = await readGeneralMessages(tx, { dirty: indexBatchSize });
           if (!changes.length) return true;
           await applyGeneralIndexChanges(generalIndexStore(tx), changes);
           const queue = tx.objectStore(GENERAL_PENDING_IDB_STORE);
           for (const change of changes) queue.delete(change.id);
-          return changes.length < 100;
+          return changes.length < indexBatchSize;
         });
       } finally {
-        indexScheduled = false;
+        indexScheduled = undefined;
       }
       if (!indexReady) scheduleIndexRefresh(false);
-    }).catch(async error => {
+    });
+    void indexScheduled.catch(async error => {
       indexReady = false;
       if (error instanceof DamagedIndex) await repairGeneralIndex([]);
     }).catch(() => { indexReady = false; });
@@ -2868,12 +2869,14 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     getGeneralSegmentAnchor: segmentId => enqueue(() =>
       withTx(GENERAL_SEGMENT_ANCHORS_IDB_STORE, "readonly", tx => readGeneralAnchor(tx, segmentId))
     ),
-    readGeneralIndex: keys => {
+    readGeneralIndex: async keys => {
       scheduleIndexRefresh(false);
+      if (indexScheduled) await indexScheduled;
       return withTx(GENERAL_SEARCH_INDEX_IDB_STORE, "readonly", tx => generalIndexStore(tx).read(keys));
     },
-    readGeneralMessages: query => {
+    readGeneralMessages: async query => {
       scheduleIndexRefresh(false);
+      if (indexScheduled && "dirty" in query) await indexScheduled;
       return withTx([GENERAL_MESSAGES_IDB_STORE, GENERAL_PENDING_IDB_STORE], "readonly", tx => readGeneralMessages(tx, query));
     },
     repairGeneralIndex: sequences => enqueue(() => repairGeneralIndex(sequences)),

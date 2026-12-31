@@ -149,28 +149,46 @@ export async function readGeneralMessages(tx: IDBTransaction, query: GeneralMess
   return [...prev.reverse(), target, ...next].map(toChange);
 }
 
-function resetIndex(tx: IDBTransaction) {
+function resetIndex(tx: IDBTransaction, through?: number) {
   const store = tx.objectStore(GENERAL_SEARCH_INDEX_IDB_STORE);
   store.clear();
-  store.put({ key: VERSION_KEY, value: GENERAL_INDEX_VERSION });
+  store.put({ key: VERSION_KEY, value: GENERAL_INDEX_VERSION, through });
   tx.objectStore(GENERAL_PENDING_IDB_STORE).clear();
 }
 
 export async function requeueGeneralIndex(tx: IDBTransaction, sequences: readonly number[]): Promise<void> {
+  if (!sequences.length) {
+    resetIndex(tx, MAX_SEQ);
+    return;
+  }
   const queue = tx.objectStore(GENERAL_PENDING_IDB_STORE);
   const index = tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SEQUENCE_INDEX);
   const enqueue = (id: IDBValidKey, seq: IDBValidKey) => { queue.put({ id, seq }); };
-  if (!sequences.length) {
-    resetIndex(tx);
-    await walkKeyCursor(index, undefined, enqueue);
-    return;
-  }
   await Promise.all(sequences.map(seq => walkKeyCursor(index, seq, enqueue)));
 }
 
-export async function checkGeneralIndexVersion(tx: IDBTransaction): Promise<void> {
-  const entry = await idbReq(tx.objectStore(GENERAL_SEARCH_INDEX_IDB_STORE).get(VERSION_KEY));
-  if (entry?.value !== GENERAL_INDEX_VERSION) await requeueGeneralIndex(tx, []);
+export async function prepareGeneralIndexBatch(tx: IDBTransaction, limit: number): Promise<void> {
+  const store = tx.objectStore(GENERAL_SEARCH_INDEX_IDB_STORE);
+  const entry = await idbReq(store.get(VERSION_KEY));
+  let through: number | undefined = entry?.through;
+  if (entry?.value !== GENERAL_INDEX_VERSION) {
+    through = MAX_SEQ;
+    resetIndex(tx, through);
+  }
+  if (through === undefined) return;
+  const queue = tx.objectStore(GENERAL_PENDING_IDB_STORE);
+  // 预留下一批，以便检索能区分正在补建与已覆盖全部历史。
+  let remaining = limit * 2 - await idbReq(queue.count());
+  if (remaining <= 0) return;
+  const index = tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SEQUENCE_INDEX);
+  let next: number | undefined;
+  await walkKeyCursor(index, bound(1, through), (id, seq) => {
+    queue.put({ id, seq });
+    if (--remaining > 0) return true;
+    if (Number(seq) > 1) next = Number(seq) - 1;
+    return false;
+  }, "prev");
+  store.put({ key: VERSION_KEY, value: GENERAL_INDEX_VERSION, through: next });
 }
 
 function changeRefs(refs: Map<string, number>, message: PersistedConversationMessage, direction: 1 | -1) {
