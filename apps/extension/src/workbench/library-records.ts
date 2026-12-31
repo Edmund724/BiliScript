@@ -1,0 +1,234 @@
+import { messageText } from "@biliscript/core/ai/conversation-search";
+import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
+import { getMessageSegmentId } from "@biliscript/core/ai/general-stream";
+import { buildCanonicalVideoUrl, extractBvid, extractPageIndex } from "@biliscript/core/bilibili/video-id-shared";
+import { parseBiliStorageId } from "@biliscript/core/shared/brand";
+import { formatClock } from "@biliscript/core/shared/clock-text";
+import { isRecord } from "@biliscript/core/shared/record";
+import { formatBiliStorageDisplayId, isBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
+import {
+  formatVideoRefDisplayId, fromLegacyVideoStoragePair, parseVideoRef, toVideoStorageBvid, toVideoStorageIdentity,
+  toVideoStorageKey, type VideoRef
+} from "@biliscript/core/shared/video-ref";
+import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
+import {
+  hasSubtitleTrackTier, type ConversationMetaRecord, type NoteHighlightBucketRecord,
+  type PersistedConversationMessage, type SubtitleIdbStore, type SubtitlePageHeaderRecord
+} from "../subtitle/idb-leaf.js";
+
+export interface SavedVideo {
+  ref: VideoRef;
+  title: string;
+  pageIndex?: number;
+  updatedAt: number;
+}
+
+interface LibraryEntry {
+  id: string;
+  title: string;
+  detail: string;
+  updatedAt: number;
+  available: boolean;
+  url?: string;
+}
+
+export type LibraryItem = LibraryEntry & (
+  | { kind: "video"; source: SavedVideo }
+  | { kind: "note"; draftKey: string }
+  | { kind: "highlight"; videoKey: string; highlightId: string }
+  | { kind: "chat"; conversationId: string; segmentId?: string }
+);
+
+export function videoId(ref: VideoRef): string {
+  return "video:" + toVideoStorageKey(ref);
+}
+
+function displayTitle(title: string, ref: VideoRef) {
+  const display = ref.site === "youtube" ? ref.videoId : formatBiliStorageDisplayId(ref.bvid);
+  return title.trim().replaceAll(toVideoStorageBvid(ref), display) ||
+    (ref.site === "youtube" ? display : formatVideoRefDisplayId(ref));
+}
+
+function conversationSource(meta: ConversationMetaRecord): SavedVideo | undefined {
+  if (!meta.isVideoContext) return;
+  const context = isRecord(meta.contextRef) ? meta.contextRef : {};
+  const ref = parseVideoRef(meta) ?? parseVideoRef(context);
+  if (!ref) return;
+  const title = meta.contextTitle || (typeof context.title === "string" ? context.title : "");
+  const page = typeof context.pageIndex === "number" ? context.pageIndex :
+    ref.site === "bilibili" && extractBvid(meta.contextUrl) === ref.bvid ? extractPageIndex(meta.contextUrl) : 0;
+  return {
+    ref, title: displayTitle(title, ref), updatedAt: meta.updatedAt,
+    ...(Number.isSafeInteger(page) && page > 0 ? { pageIndex: page } : {})
+  };
+}
+
+function videoItem(source: SavedVideo, available: boolean): LibraryItem {
+  const { ref, title, updatedAt, pageIndex } = source;
+  const label = ref.site === "youtube" ? "YouTube" : isBiliEpisodeStorageKey(ref.bvid) ? "B 站" :
+    pageIndex ? "B 站 · P" + pageIndex : "B 站 · 分 P 编号未记录";
+  return {
+    kind: "video", id: videoId(ref), source, title, updatedAt, available,
+    detail: label, url: buildCanonicalVideoUrl(ref, pageIndex)
+  };
+}
+
+function stamp(seconds: number | null) {
+  return seconds === null ? "" : "[" + formatClock(seconds, { hours: "auto" }) + "] ";
+}
+
+function highlightSource(bucket: NoteHighlightBucketRecord, from: number | null) {
+  const bvid = bucket.bvid || bucket.videoKey;
+  const youtube = fromLegacyVideoStoragePair({ bvid, site: bucket.site });
+  if (youtube?.site === "youtube") {
+    return { title: youtube.videoId, url: buildCanonicalVideoUrl(youtube, 1, "youtube", from ?? undefined) };
+  }
+  const bili = parseBiliStorageId(bvid);
+  if (!bili) return { title: "视频高亮" };
+  return { title: formatBiliStorageDisplayId(bili), url: buildCanonicalVideoUrl(bili) };
+}
+
+function chatLine(message: PersistedConversationMessage) {
+  const text = messageText(message).trim();
+  return text ? (message.role === "user" ? "用户" : "助手") + "\n" + text : "";
+}
+
+interface GeneralSegment {
+  title: string;
+  updatedAt: number;
+  lines: string[];
+}
+
+async function readGeneralSegments(store: SubtitleIdbStore) {
+  const result = new Map<string, GeneralSegment>();
+  const stream = await store.getConversation(GENERAL_MAIN_STREAM_ID);
+  for (const message of stream?.messages ?? []) {
+    const line = chatLine(message);
+    if (!line) continue;
+    const id = getMessageSegmentId("segmentId" in message && typeof message.segmentId === "string"
+      ? { segmentId: message.segmentId } : undefined);
+    const segment = result.get(id) ?? { title: "", updatedAt: 0, lines: [] };
+    if (!segment.title && message.role === "user") {
+      segment.title = messageText(message).trim().split("\n", 1)[0]?.slice(0, 80) ?? "";
+    }
+    if ("createdAt" in message && typeof message.createdAt === "number") {
+      segment.updatedAt = Math.max(segment.updatedAt, message.createdAt);
+    }
+    segment.lines.push(line);
+    result.set(id, segment);
+  }
+  return result;
+}
+
+export function collectVideos(headers: SubtitlePageHeaderRecord[], conversations: ConversationMetaRecord[], saved: SavedVideo[]) {
+  const sources = new Map(saved.map(video => [videoId(video.ref), video]));
+  for (const meta of conversations) {
+    const video = conversationSource(meta);
+    if (!video) continue;
+    const id = videoId(video.ref);
+    const known = sources.get(id);
+    if (!known || known.updatedAt < video.updatedAt) sources.set(id, video);
+  }
+  const videos = new Map(saved.map(video => [videoId(video.ref), videoItem(video, false)]));
+  for (const header of headers) {
+    const ref = fromLegacyVideoStoragePair(header);
+    if (!ref || !hasSubtitleTrackTier(header, "raw")) continue;
+    const id = videoId(ref);
+    const source = sources.get(id) ?? { ref, title: displayTitle("", ref) };
+    videos.set(id, videoItem({ ...source, updatedAt: Math.max(header.updatedAt, header.lastUsed) }, true));
+  }
+  return { sources, videos };
+}
+
+export async function collectLibraryItems(store: SubtitleIdbStore, saved: SavedVideo[]): Promise<LibraryItem[]> {
+  const [headers, conversations, notes, highlights] = await Promise.all([
+    store.listPageHeaders(), store.listConversationMetas(), store.listNoteDrafts(), store.listNoteHighlights()
+  ]);
+  const { sources, videos } = collectVideos(headers, conversations, saved);
+  const items = [...videos.values()];
+  for (const meta of conversations) {
+    if (meta.kind !== "chat" || !meta.messageCount) continue;
+    if (meta.id === GENERAL_MAIN_STREAM_ID) {
+      for (const [segmentId, segment] of await readGeneralSegments(store)) {
+        items.push({
+          kind: "chat", id: "segment:" + segmentId, segmentId, conversationId: meta.id, available: true,
+          title: segment.title || "通用对话", detail: "通用对话 · " + segment.lines.length + " 条消息",
+          updatedAt: segment.updatedAt || meta.createdAt
+        });
+      }
+      continue;
+    }
+    const video = conversationSource(meta);
+    items.push({
+      kind: "chat", id: "chat:" + meta.id, conversationId: meta.id, available: true,
+      title: video ? displayTitle(meta.title || video.title, video.ref) : meta.title || "通用对话",
+      detail: [video?.title, meta.messageCount + " 条消息"].filter(Boolean).join(" · "),
+      updatedAt: meta.updatedAt, ...(video ? { url: buildCanonicalVideoUrl(video.ref, video.pageIndex) } : {})
+    });
+  }
+  for (const note of notes) {
+    const text = note.markdown.trim();
+    if (!text) continue;
+    const ref = fromLegacyVideoStoragePair(note);
+    const source = ref && sources.get(videoId(ref));
+    const title = text.split("\n", 1)[0]?.replace(/^#+\s*/, "").trim().slice(0, 100);
+    items.push({
+      kind: "note", id: "note:" + note.draftKey, draftKey: note.draftKey, available: true,
+      title: title || "笔记草稿", updatedAt: note.updatedAt,
+      detail: source?.title || (ref ? displayTitle("", ref) : "笔记草稿"),
+      ...(ref ? { url: buildCanonicalVideoUrl(ref, source?.pageIndex) } : {})
+    });
+  }
+  for (const bucket of highlights) {
+    for (const highlight of bucket.items) {
+      const source = highlightSource(bucket, highlight.from);
+      items.push({
+        kind: "highlight", id: "highlight:" + JSON.stringify([bucket.videoKey, highlight.id]),
+        videoKey: bucket.videoKey, highlightId: highlight.id, available: true, ...source,
+        detail: stamp(highlight.from) + highlight.text.slice(0, 120), updatedAt: highlight.createdAt
+      });
+    }
+  }
+  return items.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+}
+
+async function readSubtitles(store: SubtitleIdbStore, ref: VideoRef) {
+  const { bvid, cid } = toVideoStorageIdentity(ref);
+  const page = await store.getPageRecord(bvid, cid);
+  if (!page) return "";
+  const preferred = page.preferredTrackId && subtitleSourceKey({ kind: "track", trackId: page.preferredTrackId });
+  const tracks = Object.values(page.rawTracks).filter(track => track.items.length);
+  const rank = (track: typeof tracks[number]) => track.kind === "manual" ? 3 :
+    track.trackKey === preferred ? 2 : track.kind === "srt" ? 1 : 0;
+  const best = tracks.sort((a, b) => rank(b) - rank(a) || b.updatedAt - a.updatedAt)[0];
+  return best?.items.map(line => stamp(line.from) + line.content).join("\n") ?? "";
+}
+
+export function createBodyReader(store: SubtitleIdbStore) {
+  let segments: ReturnType<typeof readGeneralSegments> | undefined;
+  const buckets = new Map<string, ReturnType<SubtitleIdbStore["getNoteHighlights"]>>();
+  return async (item: LibraryItem): Promise<string> => {
+    switch (item.kind) {
+      case "note":
+        return (await store.getNoteDraft(item.draftKey))?.markdown.trim() ?? "";
+      case "highlight": {
+        const bucket = buckets.get(item.videoKey) ?? store.getNoteHighlights(item.videoKey);
+        buckets.set(item.videoKey, bucket);
+        const entry = (await bucket)?.items.find(mark => mark.id === item.highlightId);
+        return entry ? stamp(entry.from) + entry.text : "";
+      }
+      case "chat": {
+        if (item.segmentId) {
+          segments ??= readGeneralSegments(store);
+          return (await segments).get(item.segmentId)?.lines.join("\n\n") ?? "";
+        }
+        const record = await store.getConversation(item.conversationId);
+        return (record?.messages ?? []).map(chatLine).filter(Boolean).join("\n\n");
+      }
+      case "video":
+        return readSubtitles(store, item.source.ref);
+      default:
+        return item satisfies never;
+    }
+  };
+}
