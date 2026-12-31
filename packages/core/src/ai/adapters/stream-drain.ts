@@ -23,8 +23,8 @@ export async function readSseLines(
       buffer = lines.pop() ?? "";
       for (const rawLine of lines) {
         onLine(rawLine);
+        if (signal?.aborted) throw makeAbortedError();
       }
-      if (signal?.aborted) throw makeAbortedError();
     }
     if (signal?.aborted) throw makeAbortedError();
     buffer += decoder.decode();
