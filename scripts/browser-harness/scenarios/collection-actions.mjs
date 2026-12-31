@@ -26,9 +26,12 @@ const submit = review + " button[data-collection-submit]";
 const picker = "dialog.biliscript-collection-picker[open]";
 
 function renderFolder(pages) {
+  const toolbar = document.querySelector(".fav-list-header-filter");
+  toolbar.remove();
+  document.querySelector(".favlist-info-batch").onclick = () => document.querySelector(".fav-list-header").append(toolbar);
   const list = document.querySelector(".items");
-  const count = document.querySelector(".selected");
-  const all = document.querySelector("#all");
+  const count = toolbar.querySelector(".selected");
+  const all = toolbar.querySelector("#all");
   const selected = new Set();
   let visible = pages[0];
   const paint = () => {
@@ -79,7 +82,8 @@ function renderFolder(pages) {
 const space = `<!doctype html><meta charset="utf-8"><title>个人收藏夹</title>
 <style>body{margin:80px}.fav-list-header-filter,.fav-list-header-filter__right{display:flex;gap:16px;align-items:center}
 button,.items__item{padding:10px}.bili-card-checkbox--checked{background:#00aeec}</style>
-<div id="app"><main class="fav-list-main"><div class="fav-list-header"><div class="fav-list-header-filter">
+<div id="app"><main class="fav-list-main"><button class="favlist-info-batch">批量操作</button>
+<div class="fav-list-header"><div class="fav-list-header-filter">
 <div class="fav-list-header-filter__left"><label><input id="all" type="checkbox">全选</label><span class="selected"></span></div>
 <div class="fav-list-header-filter__right"><button>复制至</button><button>移动至</button></div></div></div>
 <div class="items"></div><div class="card-pagenation">
@@ -184,7 +188,7 @@ function surface(cdp, mode) {
 async function popupTarget(ctx, extensionId) {
   const target = await waitFor("打开一次性收藏夹操作窗口", async () => {
     const targets = await (await fetch(`http://127.0.0.1:${ctx.browser.port}/json/list`)).json();
-    return targets.find(t => t.type === "page" && t.url.startsWith(`chrome-extension://${extensionId}/side-panel.html?general=1`));
+    return targets.find(t => t.type === "page" && t.url.startsWith(`chrome-extension://${extensionId}/side-panel.html?general=1&collection=`));
   });
   const panel = await CDP.connect(target.webSocketDebuggerUrl);
   ctx.cdps.push(panel);
@@ -207,9 +211,11 @@ async function nativeSelection(ui) {
     await ui.click(selector);
     await waitFor("原生已选 " + count, () => ui.read(`
       d.querySelector(".selected")?.textContent === "已选择${count}个视频" &&
+      !d.querySelector("#biliscript-fav-status")?.textContent &&
       d.querySelector("#biliscript-fav-toggle")?.disabled === ${count === 0}`));
   }
   const card = video => `[data-id="${video.bvid}"] .bili-card-checkbox`;
+  await ui.click(".favlist-info-batch");
   await waitFor("收藏夹注入入口", () => ui.read('!!d.querySelector("#biliscript-fav-toggle")'));
   await select(card(course), 1);
   await ui.click('[data-page="2"]');
@@ -217,8 +223,9 @@ async function nativeSelection(ui) {
   await ui.click('[data-page="1"]');
   await select(card(course), 1);
   await select("#all", 2);
-  await select("#all", 0);
   await ui.click('[data-page="2"]');
+  await waitFor("全选后第二页出现，原选中项已清空", () => ui.read(`!!d.querySelector('${card(other)}:not(.bili-card-checkbox--checked)')`));
+  await select("#all", 0);
   await select(card(other), 1);
   await ui.click('[data-page="1"]');
   await waitFor("新一页卡片准备就绪", () => ui.read(`!!d.querySelector('${card(course)}')`));
@@ -327,4 +334,3 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
   }
 });
 await writeEvidence(out, evidence);
-
