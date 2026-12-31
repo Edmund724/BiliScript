@@ -722,6 +722,7 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
           type: "subtitle-cache",
           op: "upsert-conversation-atomic",
           conversation: input.conversation,
+          ...(input.replaceSummaries !== undefined ? { replaceSummaries: input.replaceSummaries } : {}),
           ...(wireImages ? { chatImages: wireImages } : {}),
           ...(input.maxCount !== undefined ? { maxCount: input.maxCount } : {})
         },

@@ -50,6 +50,22 @@ export function isGeneralMainStreamId(id: unknown): boolean {
   return id === GENERAL_MAIN_STREAM_ID;
 }
 
+export interface SummaryReplacementCandidate {
+  readonly id: string;
+  readonly updatedAt: number;
+}
+
+export function isReplaceableSummary(record: { kind: string; messages: readonly unknown[] }): boolean {
+  if (record.kind !== "chat") return false;
+  const { messages } = record;
+  const first = messages[0];
+  const last = messages.at(-1);
+  if (!isRecord(first) || first.role !== "user" || !isRecord(last) ||
+      last.role !== "assistant" || last.turnKind !== "player-ai") return false;
+  return messages.slice(1, -1).every((message) => isRecord(message) &&
+    (message.role === "tool" || (message.role === "assistant" && Array.isArray(message.tool_calls) && message.tool_calls.length > 0)));
+}
+
 export type GeneralSegmentBoundaryReason =
   | "url-change"
   | "timeout"

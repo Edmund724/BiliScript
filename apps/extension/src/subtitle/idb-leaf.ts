@@ -13,6 +13,7 @@ import {
   type VideoKey
 } from "@biliscript/core/shared/brand";
 import type { LiveTextToolRecord, SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
+import type { SummaryReplacementCandidate } from "@biliscript/core/ai/conversation-types";
 import {
   normalizeSiteId,
   resolveVideoStorageKey,
@@ -589,6 +590,7 @@ export interface PruneConversationsResult {
 
 export interface UpsertConversationAtomicInput {
   conversation: PersistedConversationRecord;
+  replaceSummaries?: readonly SummaryReplacementCandidate[];
   images?: readonly PutChatImageInput[];
   maxCount?: number;
   appendTurn?: {

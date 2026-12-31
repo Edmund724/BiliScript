@@ -67,8 +67,9 @@ function makeConversation(
   id: string,
   options: {
     bvid?: string;
+    cid?: string;
     updatedAt?: number;
-    messages?: Array<{ role: "user" | "assistant"; content: string; images?: Array<Record<string, unknown>> }>;
+    messages?: Array<{ role: "user" | "assistant"; content: string; images?: Array<Record<string, unknown>>; turnKind?: "player-ai"; stopped?: boolean }>;
   } = {}
 ): StoredConversation {
   const bvid = options.bvid ?? "BV1chatimg01";
@@ -77,7 +78,7 @@ function makeConversation(
   return {
     id,
     title: `视频 ${id}`,
-    contextKey: `video:${bvid}|101`,
+    contextKey: `video:${bvid}|${options.cid ?? "101"}`,
     contextTitle: `视频 ${id}`,
     contextUrl: url,
     isVideoContext: true,
@@ -89,7 +90,7 @@ function makeConversation(
       author: "",
       uploadDate: "",
       bvid,
-      cid: "101",
+      cid: options.cid ?? "101",
       aid: "",
       pageIndex: 1,
       pageCount: 0,
@@ -152,6 +153,76 @@ beforeEach(() => {
 afterEach(() => {
   configureSubtitleCacheStoreForTests(null);
   vi.restoreAllMocks();
+});
+
+describe("批量总结安全覆盖", () => {
+  const summary = [
+    { role: "user", content: "总结" },
+    { role: "assistant", content: "视频要点", turnKind: "player-ai" }
+  ] as const;
+
+  it("后台提交先替换同分 P 未修改的纯总结，保留追问和并发修改，避免上限误裁", async () => {
+    const store = createSubtitleIdbStore({ indexedDB: null });
+    wireSubtitleCacheSwRpc(store, { resolveChatHistoryMaxCount: async () => 5 });
+    const storage = makeMemoryStorage();
+    const old = makeConversation("old", { messages: [...summary] });
+    const changed = makeConversation("changed", { messages: [...summary] });
+    const other = makeConversation("other", { cid: "202", messages: [...summary] });
+    const followUp = makeConversation("follow-up", {
+      messages: [...summary, { role: "user", content: "细节呢？" }, { role: "assistant", content: "细节" }]
+    });
+    await saveConversationEntry(makeConversation("earlier", { updatedAt: 500 }), { storage });
+    await saveConversationEntry(old, { storage });
+    await saveConversationEntry(followUp, { storage });
+    await saveConversationEntry(other, { storage });
+    await saveConversationEntry({ ...changed, updatedAt: 11_000 }, { storage });
+    const result = await saveConversationEntry(makeConversation("new", { messages: [...summary], updatedAt: 12_000 }), {
+      storage,
+      replaceSummaries: [old, followUp, changed, other].map(({ id, updatedAt }) => ({ id, updatedAt })),
+      canReplaceSummaries: () => true
+    });
+    expect(result.prunedIds).toEqual(["old"]);
+    expect(chatSessionState.savedConversations.map((item) => item.id).sort()).toEqual(["changed", "earlier", "follow-up", "new", "other"]);
+    expect((await listConversationSummaries(storage)).map((item) => item.id).sort()).toEqual(["changed", "earlier", "follow-up", "new", "other"]);
+  });
+
+  it("未完成的新总结不能替换旧记录或挤占历史名额", async () => {
+    const store = createSubtitleIdbStore({ indexedDB: null });
+    configureSubtitleCacheStoreForTests(store);
+    const storage = makeMemoryStorage();
+    const old = makeConversation("old", { messages: [...summary] });
+    await saveConversationEntry(old, { storage });
+    const partial = makeConversation("partial", { messages: [summary[0], { ...summary[1], stopped: true }], updatedAt: 12_000 });
+    await expect(saveConversationEntry(partial, {
+      storage, maxCount: 1, replaceSummaries: [old], canReplaceSummaries: () => true
+    })).rejects.toThrow();
+    expect((await listConversationSummaries(storage)).map((item) => item.id)).toEqual(["old"]);
+  });
+
+  it("记录已更新且达到上限时不允许容量裁剪间接删掉受保护记录", async () => {
+    const store = createSubtitleIdbStore({ indexedDB: null });
+    configureSubtitleCacheStoreForTests(store);
+    const storage = makeMemoryStorage();
+    const old = makeConversation("old", { messages: [...summary] });
+    await saveConversationEntry({ ...old, updatedAt: 11_000 }, { storage });
+    await expect(saveConversationEntry(makeConversation("new", { messages: [...summary], updatedAt: 12_000 }), {
+      storage, maxCount: 1, replaceSummaries: [old], canReplaceSummaries: () => true
+    })).rejects.toThrow("对话历史已满");
+    expect((await readConversationById("old", storage))?.updatedAt).toBe(11_000);
+    expect(await readConversationById("new", storage)).toBeNull();
+  });
+
+  it("写入前批量任务失效时不提交替换", async () => {
+    const store = createSubtitleIdbStore({ indexedDB: null });
+    configureSubtitleCacheStoreForTests(store);
+    const storage = makeMemoryStorage();
+    const old = makeConversation("old", { messages: [...summary] });
+    await saveConversationEntry(old, { storage });
+    await expect(saveConversationEntry(makeConversation("new", { messages: [...summary] }), {
+      storage, replaceSummaries: [old], canReplaceSummaries: () => false
+    })).rejects.toThrow("旧总结已保留");
+    expect((await listConversationSummaries(storage)).map((item) => item.id)).toEqual(["old"]);
+  });
 });
 
 describe("对话图片外置、单会话懒迁移与原子回收", () => {

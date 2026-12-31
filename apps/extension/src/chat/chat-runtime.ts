@@ -1,5 +1,6 @@
 import { createFollowUpQueue, type PendingMessage, type RequestSelection } from "./follow-ups.js";
 import type { ChatFollowUpMode, SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
+import type { PersistCurrentOptions } from "./conversation-store.js";
 export type { SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
 import { DEFAULT_SETTINGS, type NoteExportTarget } from "@biliscript/core/settings/defaults";
 import { normalizeVideoQuestions } from "@biliscript/core/ai/video-questions";
@@ -131,11 +132,7 @@ export type { ChatPortMessage };
 
 export interface ChatRuntimeStore {
   isCurrent(id: string): boolean;
-  persistCurrent(opts?: {
-    transcriptMode?: ChatTranscriptMode;
-    clearSummaryAnchor?: boolean;
-    danmakuDigest?: DanmakuDigest | null;
-  }): Promise<void>;
+  persistCurrent(opts?: PersistCurrentOptions): Promise<void>;
 }
 
 export interface ChatRuntimeUi {
@@ -327,6 +324,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   interface ActiveTurnState {
+    replaceSummaries?: SendTurnOptions["replaceSummaries"];
+    canReplaceSummaries?: () => boolean;
     selection: RequestSelection;
     submitted: PendingMessage[];
     prefix: ChatSessionMessage[];
@@ -1811,6 +1810,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         providerId,
         kind: sendOptions.turnKind ?? "user",
         expectedClipSignature: branch ? "" : String(sendOptions.expectedClipSignature || ""),
+        ...(sendOptions.replaceSummaries ? { replaceSummaries: sendOptions.replaceSummaries } : {}),
+        ...(sendOptions.canReplaceSummaries ? { canReplaceSummaries: sendOptions.canReplaceSummaries } : {}),
         userNode,
         userPrompt: text,
         outgoingPrompt: effectiveOutgoingPrompt,
@@ -2213,7 +2214,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       thinkingText ||
       current.toolMessages.some((m) => m.role === "assistant" && typeof m.thinking === "string" && m.thinking.trim())
     );
-    const isStopped = Boolean(opts.stopped);
+    const isStopped = Boolean(opts.stopped || (current.replaceSummaries && current.truncatedNotice));
 
     const assistantMsg: ChatSessionMessage = {
       role: "assistant",
@@ -2243,11 +2244,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         current.capturedFrames,
         committedIndex
       );
-      const persistOpts: {
-        transcriptMode?: ChatTranscriptMode;
-        clearSummaryAnchor?: boolean;
-        danmakuDigest?: DanmakuDigest;
-      } = {
+      const persistOpts: PersistCurrentOptions = {
+        ...(current.replaceSummaries ? { replaceSummaries: current.replaceSummaries } : {}),
+        ...(current.canReplaceSummaries ? { canReplaceSummaries: current.canReplaceSummaries } : {}),
         ...(current.transcriptMode ? { transcriptMode: current.transcriptMode } : {}),
         ...(clearSummaryAnchor ? { clearSummaryAnchor: true } : {}),
         ...(current.danmakuDigest ? { danmakuDigest: current.danmakuDigest } : {})
@@ -2273,8 +2272,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           if (compactionSnapshot) {
             void compaction.schedule(compactionSnapshot);
           }
-        })
-        .catch(() => {});
+        });
+      void persistPromise.catch(() => {});
       current.notified = true;
       deps.onTurnCommitted?.({
         raw: assistantMsg.content,

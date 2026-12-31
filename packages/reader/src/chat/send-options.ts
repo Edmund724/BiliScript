@@ -3,6 +3,7 @@ import type { AiContext, ImagePart } from "@biliscript/core/ai/types";
 import type { ChatMessageQuote, SlashSkillMeta } from "./conversation-types.js";
 import type { ChatTranscriptMode, ChatTurnKind } from "@biliscript/core/ai/chat-protocol";
 import type { ChatFollowUpMode } from "@biliscript/core/settings/defaults";
+import type { SummaryReplacementCandidate } from "@biliscript/core/ai/conversation-types";
 
 export type { ChatFollowUpMode };
 
@@ -53,6 +54,8 @@ export interface SendTurnOptions {
   turnKind?: ChatTurnKind;
   transcriptMode?: ChatTranscriptMode;
   expectedClipSignature?: string;
+  replaceSummaries?: readonly SummaryReplacementCandidate[];
+  canReplaceSummaries?: () => boolean;
   slashSkill?: SlashSkillMeta;
   userInput?: string;
   quote?: ChatMessageQuote;

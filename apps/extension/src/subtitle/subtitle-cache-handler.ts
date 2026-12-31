@@ -286,6 +286,7 @@ export function createSubtitleCacheHandler(
         }
         const res = await store.upsertConversationAtomic({
           conversation: m.conversation,
+          ...(m.replaceSummaries !== undefined ? { replaceSummaries: m.replaceSummaries } : {}),
           images: Array.isArray(m.chatImages) ? m.chatImages : [],
           maxCount,
           ...(m.appendTurn && Array.isArray(m.appendTurn.messages)

@@ -1,6 +1,8 @@
 import { isSummaryAnchorValidForMessages, summaryForWrite } from "@biliscript/core/ai/compaction";
 import {
-  isGeneralMainStreamId
+  isGeneralMainStreamId,
+  isReplaceableSummary,
+  type SummaryReplacementCandidate
 } from "@biliscript/core/ai/conversation-types";
 import { appendGeneralTurnMessages } from "@biliscript/core/ai/general-stream";
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
@@ -1633,15 +1635,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     return { removedIds, removedImageIds };
   }
 
-  async function pruneConvsInTx(
-    tx: IDBTransaction,
-    limit: number,
-    ts: number
-  ): Promise<{ removedIds: string[]; keptCount: number }> {
-    const metas = sortByUpdatedDesc(
-      await collectCursor(tx.objectStore(CONVERSATION_META_IDB_STORE), undefined, normalizeConversationMetaRecord)
-    );
-    const chatMetas = metas.filter((m) => m.kind !== LIVE_TEXT_TOOL_HISTORY_KIND);
+  function planConversationPrune(metas: ConversationMetaRecord[], limit: number) {
+    const chatMetas = sortByUpdatedDesc(metas.filter((m) => m.kind !== LIVE_TEXT_TOOL_HISTORY_KIND));
     if (!Number.isFinite(limit) || limit <= 0 || chatMetas.length <= limit) {
       return { removedIds: [], keptCount: chatMetas.length };
     }
@@ -1649,11 +1644,59 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     const protectedCount = chatMetas.length - prunable.length;
     const keepPrunable = Math.max(0, limit - protectedCount);
     const removedIds = prunable.slice(keepPrunable).map((m) => m.id);
-    if (removedIds.length === 0) {
-      return { removedIds: [], keptCount: chatMetas.length };
-    }
-    await deleteConvsAndImgsInTx(tx, removedIds, ts);
     return { removedIds, keptCount: chatMetas.length - removedIds.length };
+  }
+
+  async function pruneConvsInTx(
+    tx: IDBTransaction,
+    limit: number,
+    ts: number
+  ): Promise<{ removedIds: string[]; keptCount: number }> {
+    const metas = await collectCursor(tx.objectStore(CONVERSATION_META_IDB_STORE), undefined, normalizeConversationMetaRecord);
+    const plan = planConversationPrune(metas, limit);
+    if (plan.removedIds.length) await deleteConvsAndImgsInTx(tx, plan.removedIds, ts);
+    return plan;
+  }
+
+  async function planSummaryReplacement(
+    tx: IDBTransaction,
+    next: ConversationMetaRecord,
+    body: ConversationMessagesRecord,
+    candidates: readonly SummaryReplacementCandidate[],
+    limit: number
+  ): Promise<string[]> {
+    const answer = body.kind === "chat" ? body.messages.at(-1) : undefined;
+    if (!Array.isArray(candidates) || !next.isVideoContext || isGeneralMainStreamId(next.id) ||
+        body.kind !== "chat" || !isReplaceableSummary(body) || answer?.stopped ||
+        typeof answer?.content !== "string" || !answer.content.trim()) {
+      throw new Error("新总结不完整，旧总结已保留");
+    }
+    const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
+    const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
+    if (await idbReq(metaStore.get(next.id))) throw new Error("新总结与已有对话冲突，旧总结已保留");
+    const replaced = new Set<string>();
+    for (const { id, updatedAt } of candidates) {
+      if (!id || id === next.id || isGeneralMainStreamId(id)) continue;
+      const meta = normalizeConversationMetaRecord(await idbReq(metaStore.get(id)));
+      if (!meta?.isVideoContext || meta.kind !== "chat" || meta.updatedAt !== updatedAt ||
+          meta.site !== next.site || !next.bvid || meta.bvid !== next.bvid ||
+          (next.site !== "youtube" && (!next.cid || meta.cid !== next.cid))) continue;
+      const previous = normalizeConversationMessagesRecord(await idbReq(msgStore.get(id)));
+      if (previous?.kind === "chat" && previous.updatedAt === updatedAt && isReplaceableSummary(previous)) {
+        replaced.add(id);
+      }
+    }
+    if (!Number.isFinite(limit) || limit <= 0) return [...replaced];
+
+    const metas = await collectCursor(metaStore, undefined, normalizeConversationMetaRecord);
+    const remaining = metas.filter((meta) => !replaced.has(meta.id));
+    const { removedIds } = planConversationPrune([...remaining, next], limit);
+    const evicted = new Set<string>(removedIds);
+    if (evicted.has(next.id) || candidates.some(({ id }) => evicted.has(id)) ||
+        remaining.some((meta) => evicted.has(meta.id) && meta.contextKey === next.contextKey)) {
+      throw new Error("对话历史已满，请提高历史条数上限或清理后重试");
+    }
+    return [...replaced, ...removedIds];
   }
 
   async function prepareChatImages(
@@ -2837,6 +2880,10 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
             const imgStore = tx.objectStore(CHAT_IMAGES_IDB_STORE);
 
+            const replacement = input.replaceSummaries !== undefined
+              ? await planSummaryReplacement(tx, split.meta, split.body, input.replaceSummaries, limit)
+              : null;
+
             if (
               split.body.kind === "chat" &&
               isGeneralMainStreamId(split.meta.id) &&
@@ -2910,6 +2957,10 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               idbReq(msgStore.put(split.body))
             ]);
 
+            if (replacement) {
+              if (replacement.length) await deleteConvsAndImgsInTx(tx, replacement, ts);
+              return { summary: cloneValue(split.meta), prunedIds: replacement };
+            }
             const prunedIds =
               split.meta.kind !== LIVE_TEXT_TOOL_HISTORY_KIND && Number.isFinite(limit) && limit > 0
                 ? (await pruneConvsInTx(tx, limit, ts)).removedIds

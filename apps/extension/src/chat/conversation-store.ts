@@ -35,6 +35,7 @@ import {
   readConversationById,
   resolveChatHistoryMaxCount,
   saveConversationEntry,
+  type SaveConversationEntryOptions,
   type ConversationSyncSignal
 } from "./conversation-storage.js";
 import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
@@ -267,7 +268,7 @@ export interface ConversationDeletion {
   undo: () => Promise<void>;
 }
 
-export interface PersistCurrentOptions {
+export interface PersistCurrentOptions extends Pick<SaveConversationEntryOptions, "replaceSummaries" | "canReplaceSummaries"> {
   transcriptMode?: ChatTranscriptMode;
   clearSummaryAnchor?: boolean;
   danmakuDigest?: DanmakuDigest | null;
@@ -433,15 +434,16 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
 
   async function savePersistedConversation(
     nextConversation: OrdinaryConversation,
-    opts?: { clearSummaryAnchor?: boolean }
+    opts: Pick<PersistCurrentOptions, "clearSummaryAnchor" | "replaceSummaries" | "canReplaceSummaries">
   ): Promise<void> {
     const maxCount = await resolveExplicitMaxCount();
-    await saveConversationEntry(nextConversation, {
+    const saved = await saveConversationEntry(nextConversation, {
       ...(storage !== undefined ? { storage } : {}),
       ...(maxCount !== undefined ? { maxCount } : {}),
       ...(clientId ? { clientId } : {}),
-      ...(opts?.clearSummaryAnchor ? { clearSummaryAnchor: true } : {})
+      ...opts
     });
+    if (!saved.summary || saved.prunedIds.includes(nextConversation.id)) throw new Error("新对话未能保存到历史记录");
     emitChange({});
   }
 
@@ -659,6 +661,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     const chat = chatSessionState.chatHistory;
     const context = chatSessionState.contextData;
     if (!chat.length || !context) {
+      if (opts?.replaceSummaries) throw new Error("缺少新总结或视频信息，旧总结已保留");
       return;
     }
     const now = Date.now();
@@ -709,11 +712,6 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       ...(nextSummaryAnchor ? { summaryAnchor: nextSummaryAnchor } : {}),
       ...(nextDanmakuDigest ? { danmakuDigest: nextDanmakuDigest } : {})
     };
-    const nextSummary = toConversationSummaryItem(nextConversation);
-    if (nextSummary) {
-      const filtered = saved().filter((item) => item.id !== currentId);
-      commitSaved([nextSummary, ...filtered]);
-    }
     applyConversationIdentity({
       meta: {
         id: nextConversation.id,
@@ -732,10 +730,11 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
         ...(nextDanmakuDigest ? { danmakuDigest: nextDanmakuDigest } : {})
       }
     });
-    await savePersistedConversation(
-      nextConversation,
-      shouldClearSummaryAnchor ? { clearSummaryAnchor: true } : undefined
-    );
+    await savePersistedConversation(nextConversation, {
+      ...(shouldClearSummaryAnchor ? { clearSummaryAnchor: true } : {}),
+      ...(opts?.replaceSummaries ? { replaceSummaries: opts.replaceSummaries } : {}),
+      ...(opts?.canReplaceSummaries ? { canReplaceSummaries: opts.canReplaceSummaries } : {})
+    });
   }
 
   async function hydratePinned({ silent = false, preserveInput = false }: HydratePinnedOptions = {}): Promise<boolean> {

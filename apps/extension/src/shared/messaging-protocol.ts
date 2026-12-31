@@ -10,6 +10,7 @@ import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-nati
 import type { BrowserScope, BrowserTaskOperation, BrowserTaskReply } from "../browser/protocol.js";
 import type { ChatMsg } from "../ai/ladder.js";
 import type { ChatTranscriptMode, ChatTurnKind } from "../chat/protocol.js";
+import type { SummaryReplacementCandidate } from "@biliscript/core/ai/conversation-types";
 import type { ChatMcpSelection } from "../chat/mcp-prefs.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
 import type {
@@ -818,6 +819,7 @@ export type SubtitleCacheRequestPayloadMap = {
   "prune-conversations": { maxCount: number };
   "upsert-conversation-atomic": {
     conversation: PersistedConversationRecord;
+    replaceSummaries?: readonly SummaryReplacementCandidate[];
     chatImages?: PutChatImageInput[];
     maxCount?: number;
     appendTurn?: {
