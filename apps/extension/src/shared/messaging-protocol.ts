@@ -56,6 +56,7 @@ import type {
   AgentBridgeDiagnosticCheck,
   AgentBridgeErrorCode,
   AgentBridgeFramesResult,
+  AgentBridgeRemoteTarget,
   AgentBridgePairErrorReason,
   AgentBridgeSubtitlesResult,
   AgentBridgeTabSnapshot,
@@ -200,23 +201,25 @@ export type AgentBridgeSnapshotMessage = { type: "agent-bridge-snapshot" };
 export type AgentBridgeSnapshotResponse =
   | { ok: true; snapshot: Omit<AgentBridgeTabSnapshot, "tabId"> }
   | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
-export type AgentBridgeSubtitlesMessage = { type: "agent-bridge-subtitles" };
+export type AgentBridgeSubtitlesMessage = { type: "agent-bridge-subtitles"; remote?: AgentBridgeRemoteTarget };
 export type AgentBridgeSubtitlesResponse =
   | { ok: true; result: AgentBridgeContentSubtitlesResult }
   | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 export type AgentBridgeTranscribeMessage = {
   type: "agent-bridge-transcribe";
+  remote?: AgentBridgeRemoteTarget;
   force?: boolean;
 };
 export type AgentBridgeTranscribeResponse =
   | { ok: true; result: AgentBridgeContentSubtitlesResult }
   | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
-export type AgentBridgeCommentsMessage = { type: "agent-bridge-comments" };
+export type AgentBridgeCommentsMessage = { type: "agent-bridge-comments"; remote?: AgentBridgeRemoteTarget };
 export type AgentBridgeCommentsResponse =
   | { ok: true; result: AgentBridgeContentCommentsResult }
   | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 export type AgentBridgeFrameMessage = {
   type: "agent-bridge-frame";
+  remote?: AgentBridgeRemoteTarget;
   bvid: string;
   cid: string;
   contentKind?: BiliContentKind;
