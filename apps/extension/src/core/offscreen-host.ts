@@ -1,10 +1,13 @@
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { OFFSCREEN_CREATE_REASONS, OFFSCREEN_URL } from "../shared/offscreen-constants.js";
-import type { MessageSender } from "../shared/messaging-protocol.js";
+import type {
+  MessageSender,
+  OffloadTaskResponse,
+  OffscreenRequestCloseResponse
+} from "../shared/messaging-protocol.js";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
-import { ASR_OFFSCREEN_REJECTION_MESSAGE } from "../asr/protocol.js";
-import { createAsrSessionRuleManager } from "../asr/session-rule-manager.js";
+import { createMediaSessionRuleManager } from "./media-session-rule-manager.js";
 
 export const BILI_MEDIA_CDN_DOMAINS = ["bilivideo.com", "bilivideo.cn", "akamaized.net"] as const;
 export const BILI_MEDIA_ORIGIN_PAGE = "https://www.bilibili.com" as const;
@@ -21,7 +24,7 @@ export const INDEX_TRANSLATE_ORIGIN_HEADER = "https://index-translate.bilibili.c
 export const INDEX_TRANSLATE_USER_AGENT_VALUE = "Index-Translate-Client/1.0" as const;
 
 export const OFFSCREEN_IFRAME_ID = "biliscript-offscreen-iframe";
-export const OFFSCREEN_SENDER_REJECTION_MESSAGE = ASR_OFFSCREEN_REJECTION_MESSAGE;
+export const OFFSCREEN_SENDER_REJECTION_MESSAGE = "仅接受 offscreen 文档发送" as const;
 export const NON_TAB_DNR_TAB_ID = -1;
 
 export type BiliMediaSessionRuleKind = "audio-xhr" | "video-media";
@@ -40,7 +43,7 @@ interface QueuedLifecycleOp {
   reject: (reason: unknown) => void;
 }
 
-const sessionRuleManager = createAsrSessionRuleManager();
+const mediaSessionRuleManager = createMediaSessionRuleManager();
 
 let inflightIframePromise: Promise<boolean> | null = null;
 let cancelInflightIframe: ((reason: Error) => void) | null = null;
@@ -398,6 +401,78 @@ export function isOffscreenDocumentSender(sender: MessageSender): boolean {
   return !sender?.tab && sender?.url === chrome.runtime.getURL(OFFSCREEN_URL);
 }
 
+function taskOwnerKey(sender: MessageSender): string {
+  const tabId = sender?.tab?.id;
+  return tabId != null ? "t" + String(tabId) : "o";
+}
+
+function toHandlerErrorText(error: unknown): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error && error.message) {
+    return String(error.message);
+  }
+  return String(error);
+}
+
+export async function handleMediaSessionRulePrepare(
+  kind: BiliMediaSessionRuleKind,
+  sender: MessageSender,
+  sendResponse: (response: OffloadTaskResponse) => void
+): Promise<void> {
+  try {
+    const ruleId = await acquireBiliMediaSessionRule(kind, taskOwnerKey(sender));
+    sendResponse({ ok: true, ruleId });
+  } catch (error) {
+    sendResponse({ ok: false, error: toHandlerErrorText(error) });
+  }
+}
+
+export async function handleMediaSessionRuleCleanup(
+  message: unknown,
+  sender: MessageSender,
+  sendResponse: (response: OffloadTaskResponse) => void
+): Promise<void> {
+  try {
+    const ruleId =
+      typeof message === "object" && message !== null && "ruleId" in message ? Number(message.ruleId) || 0 : 0;
+    if (ruleId > 0) {
+      await releaseBiliMediaSessionRule(ruleId, taskOwnerKey(sender));
+    }
+    sendResponse({ ok: true });
+  } catch (error) {
+    sendResponse({ ok: false, error: toHandlerErrorText(error) });
+  }
+}
+
+export async function handleOffscreenRequestClose(
+  message: unknown,
+  sender: MessageSender,
+  sendResponse: (response: OffscreenRequestCloseResponse) => void
+): Promise<void> {
+  if (!isOffscreenDocumentSender(sender)) {
+    sendResponse({ ok: false, error: OFFSCREEN_SENDER_REJECTION_MESSAGE });
+    return;
+  }
+  const onlyIfNoBilibiliTabs = Boolean(
+    typeof message === "object" &&
+      message !== null &&
+      "onlyIfNoBilibiliTabs" in message &&
+      message.onlyIfNoBilibiliTabs
+  );
+  try {
+    if (onlyIfNoBilibiliTabs && (await hasOpenSupportedTabs())) {
+      sendResponse({ ok: true, closed: false });
+      return;
+    }
+    const closed = await tryCloseOffscreenDocument();
+    sendResponse(closed ? { ok: true } : { ok: true, closed: false });
+  } catch (error) {
+    sendResponse({ ok: false, error: toHandlerErrorText(error) });
+  }
+}
+
 function resolveExtensionInitiatorDomain(): string | null {
   if (typeof chrome === "undefined") {
     return null;
@@ -521,15 +596,15 @@ export async function acquireBiliMediaSessionRule(
 ): Promise<number> {
   let ruleId = 0;
   try {
-    await sessionRuleManager.ensureReconciled();
-    await sessionRuleManager.reapOrphans();
-    ruleId = await sessionRuleManager.allocate(ownerKey);
+    await mediaSessionRuleManager.ensureReconciled();
+    await mediaSessionRuleManager.reapOrphans();
+    ruleId = await mediaSessionRuleManager.allocate(ownerKey);
     await ensureOffscreenDocument();
     await addBiliMediaSessionRule(ruleId, kind);
     return ruleId;
   } catch (error) {
     if (ruleId) {
-      sessionRuleManager.release(ruleId);
+      mediaSessionRuleManager.release(ruleId);
     }
     throw error;
   }
@@ -541,7 +616,7 @@ export async function releaseBiliMediaSessionRule(ruleId: number, ownerKey?: str
     return;
   }
   if (ownerKey !== undefined) {
-    const recordedOwner = sessionRuleManager.getOwner(id);
+    const recordedOwner = mediaSessionRuleManager.getOwner(id);
     if (recordedOwner && recordedOwner !== ownerKey) {
       throw new Error("防盗链规则不属于当前来源");
     }
@@ -549,7 +624,7 @@ export async function releaseBiliMediaSessionRule(ruleId: number, ownerKey?: str
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: [id]
   });
-  sessionRuleManager.release(id);
+  mediaSessionRuleManager.release(id);
 }
 
 export async function withBiliMediaSessionRule<T>(
@@ -566,11 +641,11 @@ export async function withBiliMediaSessionRule<T>(
 }
 
 export async function reapAllBiliMediaSessionRules(): Promise<void> {
-  await sessionRuleManager.clearAll();
+  await mediaSessionRuleManager.clearAll();
 }
 
 export function getBiliMediaSessionRuleOwner(ruleId: number): string {
-  return sessionRuleManager.getOwner(ruleId) ?? "";
+  return mediaSessionRuleManager.getOwner(ruleId) ?? "";
 }
 
 export async function ensureIndexTranslateSessionRule(): Promise<void> {

@@ -1,7 +1,7 @@
-export const ASR_AUDIO_SESSION_RULE_ID_BASE: number = 32001;
-export const ASR_AUDIO_SESSION_RULE_ID_MAX: number = 32100;
+export const MEDIA_SESSION_RULE_ID_BASE: number = 32001;
+export const MEDIA_SESSION_RULE_ID_MAX: number = 32100;
 
-export interface AsrSessionRuleManager {
+export interface MediaSessionRuleManager {
   ensureReconciled(): Promise<void>;
   allocate(owner: string): Promise<number>;
   release(ruleId: number): void;
@@ -10,8 +10,8 @@ export interface AsrSessionRuleManager {
   getOwner(ruleId: number): string | undefined;
 }
 
-export function createAsrSessionRuleManager(): AsrSessionRuleManager {
-  let nextSessionRuleId: number = ASR_AUDIO_SESSION_RULE_ID_BASE;
+export function createMediaSessionRuleManager(): MediaSessionRuleManager {
+  let nextSessionRuleId: number = MEDIA_SESSION_RULE_ID_BASE;
   const activeSessionRuleIds = new Map<number, string>();
   const freeSessionRuleIds: number[] = [];
 
@@ -19,17 +19,17 @@ export function createAsrSessionRuleManager(): AsrSessionRuleManager {
 
   async function reconcileSessionRuleIds(): Promise<void> {
     const rules = await chrome.declarativeNetRequest.getSessionRules();
-    let maxSessionRuleId = ASR_AUDIO_SESSION_RULE_ID_BASE - 1;
+    let maxSessionRuleId = MEDIA_SESSION_RULE_ID_BASE - 1;
     for (const rule of rules) {
       const id = Number(rule?.id) || 0;
-      if (id >= ASR_AUDIO_SESSION_RULE_ID_BASE && id <= ASR_AUDIO_SESSION_RULE_ID_MAX) {
+      if (id >= MEDIA_SESSION_RULE_ID_BASE && id <= MEDIA_SESSION_RULE_ID_MAX) {
         activeSessionRuleIds.set(id, "");
         if (id > maxSessionRuleId) {
           maxSessionRuleId = id;
         }
       }
     }
-    nextSessionRuleId = Math.max(ASR_AUDIO_SESSION_RULE_ID_BASE, maxSessionRuleId + 1);
+    nextSessionRuleId = Math.max(MEDIA_SESSION_RULE_ID_BASE, maxSessionRuleId + 1);
     freeSessionRuleIds.length = 0;
   }
 
@@ -48,7 +48,7 @@ export function createAsrSessionRuleManager(): AsrSessionRuleManager {
 
     let ruleId = freeSessionRuleIds.pop();
     if (ruleId === undefined) {
-      if (nextSessionRuleId > ASR_AUDIO_SESSION_RULE_ID_MAX) {
+      if (nextSessionRuleId > MEDIA_SESSION_RULE_ID_MAX) {
         throw new Error("防盗链规则 id 已耗尽（活跃转写任务过多），请稍后重试");
       }
       ruleId = nextSessionRuleId++;
@@ -106,11 +106,11 @@ export function createAsrSessionRuleManager(): AsrSessionRuleManager {
     const rules = await chrome.declarativeNetRequest.getSessionRules();
     const removeRuleIds = rules
       .map((rule) => Number(rule?.id) || 0)
-      .filter((id) => id >= ASR_AUDIO_SESSION_RULE_ID_BASE && id <= ASR_AUDIO_SESSION_RULE_ID_MAX);
+      .filter((id) => id >= MEDIA_SESSION_RULE_ID_BASE && id <= MEDIA_SESSION_RULE_ID_MAX);
     if (removeRuleIds.length > 0) {
       await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds });
     }
-    nextSessionRuleId = ASR_AUDIO_SESSION_RULE_ID_BASE;
+    nextSessionRuleId = MEDIA_SESSION_RULE_ID_BASE;
     activeSessionRuleIds.clear();
     freeSessionRuleIds.length = 0;
     sessionRuleIdsReconcilePromise = null;

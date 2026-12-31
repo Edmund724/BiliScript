@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import type { MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
+import { MEDIA_SESSION_RULE_ID_BASE } from "../../apps/extension/src/core/media-session-rule-manager.js";
 
 interface FakeSessionRule {
   id: number;
@@ -63,19 +64,19 @@ function stubSwEnv({ contextsResult, contextsError, updateSessionRules, getSessi
 
 const existingDocContexts = [{ contextType: "OFFSCREEN_DOCUMENT" }];
 
-let bridge: typeof import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+let host: typeof import("../../apps/extension/src/core/offscreen-host.js");
 
 beforeEach(() => {
   resetModuleState();
 });
 
-describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
+describe("handleMediaSessionRulePrepare 的 offscreen 文档守卫", () => {
   it("无文档时真正创建 offscreen 文档", async () => {
     const { createDocument } = stubSwEnv({ contextsResult: [] });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
-    await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
+    await host.handleMediaSessionRulePrepare("audio-xhr", {}, sendResponse);
 
     expect(createDocument).toHaveBeenCalledTimes(1);
     expect(createDocument.mock.calls[0][0]).toMatchObject({
@@ -87,10 +88,10 @@ describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
 
   it("文档已存在（如 sidepanel 聊天创建的 offscreen-chat 文档）时不重复创建", async () => {
     const { createDocument } = stubSwEnv({ contextsResult: existingDocContexts });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
-    await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
+    await host.handleMediaSessionRulePrepare("audio-xhr", {}, sendResponse);
 
     expect(createDocument).not.toHaveBeenCalled();
     expect(sendResponse).toHaveBeenCalledWith({ ok: true, ruleId: 32001 });
@@ -98,10 +99,10 @@ describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
 
   it("getContexts 异常降级为直接尝试创建：仍返回 ok:true（前探测失败也不吞创建失败）", async () => {
     const { createDocument } = stubSwEnv({ contextsError: new Error("boom") });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
-    await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
+    await host.handleMediaSessionRulePrepare("audio-xhr", {}, sendResponse);
 
     expect(createDocument).toHaveBeenCalledTimes(1);
     expect(sendResponse).toHaveBeenCalledWith({ ok: true, ruleId: 32001 });
@@ -113,15 +114,15 @@ describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
       updateSessionRules: vi.fn(async () => {})
     });
     createDocument.mockRejectedValueOnce(new Error("offscreen reasons invalid"));
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
-    await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
+    await host.handleMediaSessionRulePrepare("audio-xhr", {}, sendResponse);
 
     expect(sendResponse).toHaveBeenCalledWith({ ok: false, error: "offscreen reasons invalid" });
 
     const retried: BridgeResponse[] = [];
-    await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, (r) => retried.push(r as BridgeResponse));
+    await host.handleMediaSessionRulePrepare("audio-xhr", {}, (r) => retried.push(r as BridgeResponse));
     expect(retried[0]).toEqual({ ok: true, ruleId: 32001 });
   });
 
@@ -134,10 +135,10 @@ describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
       updateSessionRules: vi.fn(async () => {})
     });
     createDocument.mockRejectedValueOnce(new Error(message));
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
-    await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
+    await host.handleMediaSessionRulePrepare("audio-xhr", {}, sendResponse);
 
     expect(sendResponse).toHaveBeenCalledWith({ ok: true, ruleId: 32001 });
   });
@@ -148,10 +149,10 @@ describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
       updateSessionRules: vi.fn(async () => {})
     });
     createDocument.mockRejectedValueOnce(new Error("offscreen reasons invalid"));
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
-    await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, sendResponse);
+    await host.handleMediaSessionRulePrepare("audio-xhr", {}, sendResponse);
 
     expect(sendResponse).toHaveBeenCalledWith({ ok: false, error: "offscreen reasons invalid" });
   });
@@ -160,13 +161,13 @@ describe("handleAsrDecodePrepare 的 offscreen 文档守卫", () => {
 describe("cleanup 的标签页归属校验（跨标签页请求拒绝执行）", () => {
   async function prepareFrom(sender: MessageSender) {
     const responses: BridgeResponse[] = [];
-    await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, sender, (r) => responses.push(r as BridgeResponse));
+    await host.handleMediaSessionRulePrepare("audio-xhr", sender, (r) => responses.push(r as BridgeResponse));
     return responses[0] as PrepareResponse;
   }
 
   async function cleanupFrom(sender: MessageSender, ruleId: number) {
     const responses: BridgeResponse[] = [];
-    await bridge.handleAsrDecodeCleanup({ taskType: "asr-decode-cleanup", ruleId }, sender, (r) => responses.push(r as BridgeResponse));
+    await host.handleMediaSessionRuleCleanup({ taskType: "asr-decode-cleanup", ruleId }, sender, (r) => responses.push(r as BridgeResponse));
     return responses[0];
   }
 
@@ -182,7 +183,7 @@ describe("cleanup 的标签页归属校验（跨标签页请求拒绝执行）",
 
   it("同标签页 cleanup 照常删除自己的规则", async () => {
     const store = freshBridge();
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const prepared = await prepareFrom({ tab: { id: 7 } });
     await expect(cleanupFrom({ tab: { id: 7 } }, prepared.ruleId)).resolves.toEqual({ ok: true });
@@ -191,7 +192,7 @@ describe("cleanup 的标签页归属校验（跨标签页请求拒绝执行）",
 
   it("跨标签页 cleanup 被拒绝：ok:false 且规则不被删、不影响池状态", async () => {
     const store = freshBridge();
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const prepared = await prepareFrom({ tab: { id: 7 } });
     await expect(cleanupFrom({ tab: { id: 8 } }, prepared.ruleId)).resolves.toEqual({
@@ -205,7 +206,7 @@ describe("cleanup 的标签页归属校验（跨标签页请求拒绝执行）",
 
   it("offscreen 来源的 ruleId 不能被标签页 cleanup 冒领", async () => {
     const store = freshBridge();
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const prepared = await prepareFrom({ url: "chrome-extension://test/entry/offscreen.html" });
     await expect(cleanupFrom({ tab: { id: 7 } }, prepared.ruleId)).resolves.toMatchObject({ ok: false });
@@ -227,13 +228,13 @@ const EXPECTED_RULE_SHAPE = {
 
 async function prepareOnce() {
   const responses: BridgeResponse[] = [];
-  await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, {}, (r) => responses.push(r as BridgeResponse));
+  await host.handleMediaSessionRulePrepare("audio-xhr", {}, (r) => responses.push(r as BridgeResponse));
   return responses[0] as PrepareResponse;
 }
 
 async function cleanupOnce(ruleId: number) {
   const responses: BridgeResponse[] = [];
-  await bridge.handleAsrDecodeCleanup(
+  await host.handleMediaSessionRuleCleanup(
     { taskType: "asr-decode-cleanup", ruleId },
     {},
     (r) => responses.push(r as BridgeResponse)
@@ -249,19 +250,19 @@ describe("防盗链规则 id 按任务分配（多转写任务并发互不删除
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const first = await prepareOnce();
     const second = await prepareOnce();
 
     expect(first.ok).toBe(true);
     expect(second.ok).toBe(true);
-    expect(second.ruleId).toBe(bridge.ASR_AUDIO_SESSION_RULE_ID_BASE + 1);
+    expect(second.ruleId).toBe(MEDIA_SESSION_RULE_ID_BASE + 1);
     expect(second.ruleId).not.toBe(first.ruleId);
     expect(store.rules.size).toBe(2);
     expect([...store.rules.keys()].sort((a, b) => a - b)).toEqual([
-      bridge.ASR_AUDIO_SESSION_RULE_ID_BASE,
-      bridge.ASR_AUDIO_SESSION_RULE_ID_BASE + 1
+      MEDIA_SESSION_RULE_ID_BASE,
+      MEDIA_SESSION_RULE_ID_BASE + 1
     ]);
     for (const rule of store.rules.values()) {
       expect(rule).toMatchObject(EXPECTED_RULE_SHAPE);
@@ -275,12 +276,12 @@ describe("防盗链规则 id 按任务分配（多转写任务并发互不删除
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const first = await prepareOnce();
     const second = await prepareOnce();
     const cleanupResponses: BridgeResponse[] = [];
-    await bridge.handleAsrDecodeCleanup(
+    await host.handleMediaSessionRuleCleanup(
       { taskType: "asr-decode-cleanup", ruleId: first.ruleId },
       {},
       (r) => cleanupResponses.push(r as BridgeResponse)
@@ -297,19 +298,19 @@ describe("防盗链规则 id 按任务分配（多转写任务并发互不删除
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const first = await prepareOnce();
     const cleanup = (ruleId: number) => cleanupOnce(ruleId);
 
     await expect(cleanup(first.ruleId)).resolves.toEqual({ ok: true });
     await expect(cleanup(first.ruleId)).resolves.toEqual({ ok: true });
-    const unknownId = bridge.ASR_AUDIO_SESSION_RULE_ID_BASE + 500;
+    const unknownId = MEDIA_SESSION_RULE_ID_BASE + 500;
     await expect(cleanup(unknownId)).resolves.toEqual({ ok: true });
     expect(store.rules.size).toBe(0);
 
     const next = await prepareOnce();
-    expect(next.ruleId).toBe(bridge.ASR_AUDIO_SESSION_RULE_ID_BASE);
+    expect(next.ruleId).toBe(MEDIA_SESSION_RULE_ID_BASE);
   });
 
   it("cleanup 归还 id 后分配器复用：新任务拿回已释放的 id", async () => {
@@ -319,7 +320,7 @@ describe("防盗链规则 id 按任务分配（多转写任务并发互不删除
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const first = await prepareOnce();
     await cleanupOnce(first.ruleId);
@@ -340,14 +341,14 @@ describe("防盗链规则 id 按任务分配（多转写任务并发互不删除
         .mockImplementation(store.updateSessionRules),
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const failed = await prepareOnce();
     expect(failed.ok).toBe(false);
     expect(failed.error).toContain("dnr quota exceeded");
 
     const retried = await prepareOnce();
-    expect(retried).toEqual({ ok: true, ruleId: bridge.ASR_AUDIO_SESSION_RULE_ID_BASE });
+    expect(retried).toEqual({ ok: true, ruleId: MEDIA_SESSION_RULE_ID_BASE });
   });
 });
 
@@ -363,7 +364,7 @@ describe("SW 冷启动对账（分配器账本以平台为事实源重建）", (
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
     return store;
   }
 
@@ -422,7 +423,7 @@ describe("SW 冷启动对账（分配器账本以平台为事实源重建）", (
     await prepareOnce();
     await expect(cleanupOnce(32001)).resolves.toEqual({ ok: true });
     await expect(cleanupOnce(32001)).resolves.toEqual({ ok: true });
-    await expect(cleanupOnce(bridge.ASR_AUDIO_SESSION_RULE_ID_BASE + 4)).resolves.toEqual({ ok: true });
+    await expect(cleanupOnce(MEDIA_SESSION_RULE_ID_BASE + 4)).resolves.toEqual({ ok: true });
 
     const next = await prepareOnce();
     expect(next.ruleId).toBe(32001);
@@ -440,13 +441,13 @@ describe("prepare 前的死标签页残留回收（异常取消 / 后台终止�
       getSessionRules: store.getSessionRules,
       ...(tabsGet !== undefined ? { tabsGet } : {})
     });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
     return store;
   }
 
   async function prepareFrom(tabId: number) {
     const responses: BridgeResponse[] = [];
-    await bridge.handleAsrDecodePrepare({ taskType: "asr-decode-prepare" }, { tab: { id: tabId } }, (r) => responses.push(r as BridgeResponse));
+    await host.handleMediaSessionRulePrepare("audio-xhr", { tab: { id: tabId } }, (r) => responses.push(r as BridgeResponse));
     expect(responses[0].ok).toBe(true);
     return responses[0] as PrepareResponse;
   }
@@ -469,7 +470,7 @@ describe("prepare 前的死标签页残留回收（异常取消 / 后台终止�
     const third = await prepareFrom(9);
     expect(store.rules.has(alive.ruleId)).toBe(true);
     expect(store.rules.size).toBe(2);
-    expect(third.ruleId).toBe(bridge.ASR_AUDIO_SESSION_RULE_ID_BASE + 1);
+    expect(third.ruleId).toBe(MEDIA_SESSION_RULE_ID_BASE + 1);
   });
 
   it("offscreen / 对账收编来源（无法核验）的规则不被误收；tabs.get 全线异常时保守保留", async () => {
@@ -500,7 +501,7 @@ describe("prepare 前的死标签页残留回收（异常取消 / 后台终止�
   });
 });
 
-describe("reapAllSessionRules（安装/更新整池清理）", () => {
+describe("reapAllBiliMediaSessionRules（安装/更新整池清理）", () => {
   it("清空池区间内全部规则，区间外的动态规则不受影响", async () => {
     const foreignRule = { id: 999, priority: 1, action: { type: "block" }, condition: {} };
     const store = makeRuleStore([residueRule(32001), foreignRule]);
@@ -509,9 +510,9 @@ describe("reapAllSessionRules（安装/更新整池清理）", () => {
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
-    await bridge.reapAllSessionRules();
+    await host.reapAllBiliMediaSessionRules();
 
     expect(store.rules.has(32001)).toBe(false);
     expect(store.rules.has(999)).toBe(true);
@@ -524,11 +525,11 @@ describe("reapAllSessionRules（安装/更新整池清理）", () => {
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const first = await prepareOnce();
     expect(first.ruleId).toBe(32001);
-    await bridge.reapAllSessionRules();
+    await host.reapAllBiliMediaSessionRules();
     expect(store.rules.size).toBe(0);
 
     const after = await prepareOnce();
@@ -545,10 +546,10 @@ describe("后台视频帧媒体会话规则", () => {
       updateSessionRules: store.updateSessionRules,
       getSessionRules: store.getSessionRules
     });
-    bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    host = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const frameResponses: BridgeResponse[] = [];
-    await bridge.handleVideoFramePrepare({}, {}, (response) => frameResponses.push(response as BridgeResponse));
+    await host.handleMediaSessionRulePrepare("video-media", {}, (response) => frameResponses.push(response as BridgeResponse));
     const frame = frameResponses[0] as PrepareResponse;
     const asr = await prepareOnce();
 

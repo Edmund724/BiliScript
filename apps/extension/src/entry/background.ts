@@ -122,6 +122,9 @@ import { SIDE_PANEL_RECONNECT } from "../shared/side-panel-protocol.js";
 import {
   ensureIndexTranslateSessionRule,
   ensureOffscreenDocument,
+  handleMediaSessionRuleCleanup,
+  handleMediaSessionRulePrepare,
+  handleOffscreenRequestClose,
   hasOffscreenDocument,
   hasOpenSupportedTabs,
   isOffscreenDocumentSender,
@@ -130,9 +133,7 @@ import {
 } from "../core/offscreen-host.js";
 import { attachTtsPort } from "../tts/background.js";
 import { attachChatSpeechPort } from "../chat/chat-speech-bg.js";
-import {
-  handleAsrDecodePrepare, handleAsrDecodeCleanup, handleOffscreenRequestClose, requestOfflineAsrModel
-} from "../asr/offscreen-bridge.bg.js";
+import { requestOfflineAsrModel } from "../asr/offscreen-bridge.bg.js";
 import { LIVE_CAPTION_PORT } from "../asr/live-caption-protocol.js";
 import { safePostMessage } from "../shared/messaging.js";
 import { ASR_TASK_PREPARE, ASR_TASK_CLEANUP } from "../asr/protocol.js";
@@ -767,8 +768,12 @@ function handleLiveSessionCleanup(
 }
 
 const offloadTaskHandlers = new Map<string, (message: unknown, sender: MessageSender, sendResponse: Reply<"offload-task">) => void>([
-  [ASR_TASK_PREPARE, handleAsrDecodePrepare],
-  [ASR_TASK_CLEANUP, handleAsrDecodeCleanup]
+  [ASR_TASK_PREPARE, (_message, sender, sendResponse) => {
+    void handleMediaSessionRulePrepare("audio-xhr", sender, sendResponse);
+  }],
+  [ASR_TASK_CLEANUP, (message, sender, sendResponse) => {
+    void handleMediaSessionRuleCleanup(message, sender, sendResponse);
+  }]
 ]);
 
 function handleOffloadTask(message: Msg<"offload-task">, _sender: MessageSender, sendResponse: Reply<"offload-task">): MessageReplyDecision {

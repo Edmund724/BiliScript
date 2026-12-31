@@ -60,7 +60,7 @@ beforeEach(() => {
 describe("handleOffscreenRequestClose 执行器", () => {
   it("offscreen 文档来源：执行 closeDocument 并回 { ok:true }", async () => {
     const { closeDocument } = stubSwEnv();
-    const bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    const bridge = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
     await bridge.handleOffscreenRequestClose({}, offscreenSender, sendResponse);
@@ -71,7 +71,7 @@ describe("handleOffscreenRequestClose 执行器", () => {
 
   it("closeDocument 抛错：明确回 { ok:false, error }（原始错误文案）", async () => {
     stubSwEnv({ closeError: new Error("No current offscreen document") });
-    const bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    const bridge = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
     await bridge.handleOffscreenRequestClose({}, offscreenSender, sendResponse);
@@ -85,7 +85,7 @@ describe("handleOffscreenRequestClose 执行器", () => {
     ["空 sender", {}]
   ])("非 offscreen 来源（%s）被拒绝：回 ok:false 且 closeDocument 不被触碰", async (_label, sender) => {
     const { closeDocument } = stubSwEnv();
-    const bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    const bridge = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
     await bridge.handleOffscreenRequestClose({}, sender, sendResponse);
@@ -96,9 +96,9 @@ describe("handleOffscreenRequestClose 执行器", () => {
 
   it("SW 重启（模块重载 = 新实例）：执行器照常工作，自关不失效", async () => {
     const { closeDocument } = stubSwEnv();
-    await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    await import("../../apps/extension/src/core/offscreen-host.js");
     resetModuleState();
-    const fresh = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    const fresh = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
     await fresh.handleOffscreenRequestClose({}, offscreenSender, sendResponse);
@@ -111,7 +111,7 @@ describe("handleOffscreenRequestClose 执行器", () => {
     const { closeDocument, tabsQuery } = stubSwEnv({
       bilibiliTabs: [{ id: 12, url: "https://www.bilibili.com/video/BV1/" }]
     });
-    const bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    const bridge = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
     await bridge.handleOffscreenRequestClose(
@@ -129,7 +129,7 @@ describe("handleOffscreenRequestClose 执行器", () => {
 
   it("onlyIfNoBilibiliTabs=true 且全部支持站点标签页已关闭：执行 closeDocument 并回 { ok:true }", async () => {
     const { closeDocument, tabsQuery } = stubSwEnv({ bilibiliTabs: [] });
-    const bridge = await import("../../apps/extension/src/asr/offscreen-bridge.bg.js");
+    const bridge = await import("../../apps/extension/src/core/offscreen-host.js");
 
     const sendResponse = vi.fn();
     await bridge.handleOffscreenRequestClose(

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import {
-  ASR_AUDIO_SESSION_RULE_ID_BASE,
-  ASR_AUDIO_SESSION_RULE_ID_MAX
-} from "../../apps/extension/src/asr/session-rule-manager.js";
+  MEDIA_SESSION_RULE_ID_BASE,
+  MEDIA_SESSION_RULE_ID_MAX
+} from "../../apps/extension/src/core/media-session-rule-manager.js";
 import {
   MOSS_LIVE_WS_RULE_ID,
   setMossLiveWsAuthRule,
@@ -47,8 +47,8 @@ beforeEach(() => {
 describe("MOSS-LIVE DNR session rules", () => {
   it("uses rule ID 9002 which does not collide with ASR dynamic rule pool", () => {
     expect(MOSS_LIVE_WS_RULE_ID).toBe(9002);
-    expect(MOSS_LIVE_WS_RULE_ID).toBeLessThan(ASR_AUDIO_SESSION_RULE_ID_BASE);
-    expect(MOSS_LIVE_WS_RULE_ID).toBeLessThan(ASR_AUDIO_SESSION_RULE_ID_MAX);
+    expect(MOSS_LIVE_WS_RULE_ID).toBeLessThan(MEDIA_SESSION_RULE_ID_BASE);
+    expect(MOSS_LIVE_WS_RULE_ID).toBeLessThan(MEDIA_SESSION_RULE_ID_MAX);
   });
 
   it("extractDomainFromUrl parses hostnames faithfully and falls back safely", () => {
