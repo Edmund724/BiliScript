@@ -61,6 +61,7 @@ import {
   createBridgeError,
   createErrorFromBridgeResponse,
   extractBridgeErrorMeta,
+  unknownTranscriptionError,
   type AgentBridgeErrorCode
 } from "./error-meta.js";
 import type {
@@ -216,7 +217,7 @@ async function defaultTranscribe(
       })
     );
     if (!response || (!response.ok && !response.error && !response.error_code && !response.reason)) {
-      throw createBridgeError("未收到后台转写结果，已停止重派。", "EXECUTION_UNKNOWN");
+      throw unknownTranscriptionError();
     }
     if (!response.ok) {
       throw createErrorFromBridgeResponse(response, "Offscreen 文档未完成语音转写");
@@ -616,7 +617,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       }
       const meta = classifyExtensionBridgeError(error);
       if (meta.error_code === "TIMEOUT" || /message (?:port|channel) closed/i.test(getErrorMessage(error))) {
-        throw createBridgeError("未收到后台转写结果，已停止重派。", "EXECUTION_UNKNOWN");
+        throw unknownTranscriptionError();
       }
       throw attachBridgeErrorMeta(new Error(`ASR 转写失败：${getErrorMessage(error)}`), meta);
     }

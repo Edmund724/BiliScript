@@ -71,6 +71,7 @@ import {
   createBridgeError,
   createErrorFromBridgeResponse,
   extractBridgeErrorMeta,
+  unknownTranscriptionError,
   type AgentBridgeErrorCode
 } from "./error-meta.js";
 import {
@@ -848,7 +849,7 @@ export function createAgentBridgeCommandRouter(
     const missingReply = !response || (!response.ok && !response.error && !response.error_code);
     const timedOut = response && !response.ok && response.error_code === "TIMEOUT";
     if (mayTranscribe && (missingReply || timedOut)) {
-      throw createBridgeError("未收到页面执行结果，转写可能已启动，已停止重派。", "EXECUTION_UNKNOWN");
+      throw unknownTranscriptionError();
     }
     const result = unwrapTabResult<Extract<ResponseOf<M>, { ok: true }>["result"]>(response, fallbackError);
     if (target.remote && result) verifyRemoteTabResult(target.remote, result);

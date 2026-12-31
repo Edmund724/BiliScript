@@ -132,6 +132,10 @@ export function createBridgeError(
   return Object.assign(new Error(message), extra);
 }
 
+export function unknownTranscriptionError() {
+  return createBridgeError("未收到执行结果，转写可能已启动，已停止重派。", "EXECUTION_UNKNOWN");
+}
+
 export function extractBridgeErrorMeta(value: unknown): Partial<AgentBridgeErrorMeta> | undefined {
   if (!isRecord(value)) return undefined;
   const meta: Partial<AgentBridgeErrorMeta> = {};
