@@ -114,7 +114,7 @@ internal fun AndroidChatComposer(
     } else null
     ChatComposerBar(
         state = state,
-        placeholder = if (input.isVideoContext) "问问这个视频" else "输入问题",
+        placeholder = if (input.isVideoContext) "问问这个视频" else "提问或粘贴 B 站链接",
         sendOnEnter = input.sendOnEnter,
         onStop = activeTaskRequestId?.let { id -> { input.onCancelTask(id) } },
         attachments = attachments,

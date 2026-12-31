@@ -1021,7 +1021,6 @@ class ThreeTabUnifiedChatAndShareTest {
                 }
             }
 
-            // Narrow: Bottom 3 tabs default to Companion (伴读) with compact floating pill
             composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()
             val navBounds = composeRule.onNodeWithTag("main_bottom_nav").getUnclippedBoundsInRoot()
             val pillBounds = composeRule.onNodeWithTag("main_bottom_nav_pill").getUnclippedBoundsInRoot()
@@ -1032,18 +1031,18 @@ class ThreeTabUnifiedChatAndShareTest {
                 pillWidth < navWidth * 0.70f
             )
             composeRule.onNodeWithTag("main_nav_rail").assertDoesNotExist()
-            composeRule.onNodeWithTag("companion_tab_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
+            composeRule.onNodeWithText("可按住 转文字").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_quick_prompts_column").assertDoesNotExist()
+            composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
 
-            // Middle tab: Unified Chat (对话) starts in pure general mode
             composeRule.onNodeWithTag("main_bottom_nav_pill").performTouchInput {
                 swipeRight(startX = width / 6f, endX = centerX, durationMillis = 500)
             }
             composeRule.waitForIdle()
             assertEquals(listOf(HapticFeedbackType.SegmentTick), haptics)
-            composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
-            composeRule.onNodeWithText("可按住 转文字").assertIsDisplayed()
-            composeRule.onNodeWithTag("chat_quick_prompts_column").assertDoesNotExist()
-            composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
+            composeRule.onNodeWithTag("companion_tab_screen").assertIsDisplayed()
+            composeRule.onNodeWithText("资料").assertIsDisplayed()
 
             // Right tab: Me (我) shows 3-section structure and subpages hide bottom nav
             composeRule.onNodeWithTag("main_tab_me").performClick()
@@ -1398,6 +1397,7 @@ class ThreeTabUnifiedChatAndShareTest {
                 }
             }
             val outgoing = interceptChooser {
+                composeRule.onNodeWithTag("main_tab_companion").performClick()
                 composeRule.onNodeWithTag("home_video_input").performTextInput("av42")
                 composeRule.onNodeWithTag("home_open_button").performClick()
             }
@@ -1433,6 +1433,7 @@ class ThreeTabUnifiedChatAndShareTest {
                 }
             }
             val outgoing = interceptChooser {
+                composeRule.onNodeWithTag("main_tab_companion").performClick()
                 composeRule.onNodeWithTag("home_video_input").performTextInput("BV1mAam6tEL8")
                 composeRule.onNodeWithTag("home_open_button").performClick()
             }
@@ -1461,6 +1462,7 @@ class ThreeTabUnifiedChatAndShareTest {
             }
             try {
                 clipboard.setPrimaryClip(ClipData.newPlainText("初始内容", "等待转写"))
+                composeRule.onNodeWithTag("main_tab_companion").performClick()
                 composeRule.onNodeWithTag("home_video_input").performTextInput("BV1mAam6tEL8")
                 composeRule.onNodeWithTag("home_open_button").performClick()
                 composeRule.waitUntil(20_000) {
@@ -1487,6 +1489,7 @@ class ThreeTabUnifiedChatAndShareTest {
                     AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
                 }
             }
+            composeRule.onNodeWithTag("main_tab_companion").performClick()
             composeRule.onNodeWithTag("home_video_input").performTextInput("https://b23.tv/second")
             composeRule.onNodeWithTag("home_open_button").performClick()
             composeRule.waitUntil(15_000) {
@@ -1715,7 +1718,7 @@ class ThreeTabUnifiedChatAndShareTest {
                 }
             }
 
-            // Open video from left Companion tab -> jumps directly to middle Unified Chat tab
+            composeRule.onNodeWithTag("main_tab_companion").performClick()
             composeRule.onNodeWithTag("home_video_input").performTextInput(video)
             composeRule.onNodeWithTag("home_open_button").performClick()
 

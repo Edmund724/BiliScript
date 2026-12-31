@@ -208,7 +208,7 @@ class OnboardingHomeAndLibraryTest {
             assertEquals(VideoOpenMode.SHARE, prefs.readVideoOpening()?.mode)
             composeRule.onNodeWithText("在应用内开始").performClick()
             composeRule.waitUntil(5_000) {
-                composeRule.onAllNodesWithTag("home_screen").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithTag("unified_chat_screen").fetchSemanticsNodes().isNotEmpty()
             }
             val saved = runBlocking { store.refreshSettings().getOrThrow() }
             assertTrue(saved.onboarded)
@@ -227,7 +227,7 @@ class OnboardingHomeAndLibraryTest {
             showOnboarding(store)
             composeRule.onNodeWithText("在应用内开始").performClick()
             composeRule.waitUntil(5_000) {
-                composeRule.onAllNodesWithTag("home_screen").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithTag("unified_chat_screen").fetchSemanticsNodes().isNotEmpty()
             }
             val saved = runBlocking { store.refreshSettings().getOrThrow() }
             assertTrue(saved.onboarded)
@@ -248,9 +248,9 @@ class OnboardingHomeAndLibraryTest {
             composeRule.waitUntil(10_000) {
                 store.settingsLoaded.value &&
                     store.settings.value.onboarded &&
-                    composeRule.onAllNodesWithTag("home_screen").fetchSemanticsNodes().isNotEmpty()
+                    composeRule.onAllNodesWithTag("unified_chat_screen").fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
             assertTrue(prefs.read().onboarded)
             runBlocking {
                 assertTrue(store.refreshSettings().getOrThrow().onboarded)
@@ -273,8 +273,8 @@ class OnboardingHomeAndLibraryTest {
                     AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
                 }
             }
-            composeRule.onNodeWithTag("home_video_input").performTextInput("https://www.bilibili.com/video/BV1mAam6tEL8?p=2")
-            composeRule.onNodeWithTag("home_open_button").performClick()
+            composeRule.onNodeWithTag("reader_chat_input").performTextInput("https://www.bilibili.com/video/BV1mAam6tEL8?p=2")
+            composeRule.onNodeWithTag("chat_open_reading").performClick()
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithTag("reader_subtitle_login_button").fetchSemanticsNodes().isNotEmpty()
             }
@@ -633,7 +633,7 @@ class OnboardingHomeAndLibraryTest {
                 }
             }
 
-            composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
             composeRule.onNodeWithTag("main_bottom_nav").assertIsDisplayed()
 
             // Switch to Me tab -> Settings -> Storage subpage (must NOT show duplicate AccountStatusCard)

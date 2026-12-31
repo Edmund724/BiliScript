@@ -5,11 +5,28 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.padding
+import androidx.lifecycle.viewmodel.compose.viewModel
+import android.widget.Toast
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.sharedReadingTarget
 import com.biliscript.android.store.ReaderStore
+import com.biliscript.android.ui.navigation.ReaderRoute
+import com.biliscript.android.ui.reader.ArticleWorkspace
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
+import com.biliscript.mobile.core.ReadingInput
+import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
+import com.biliscript.mobile.theme.BiliScriptTheme
+import com.biliscript.mobile.theme.BiliSecondaryButton
+import kotlinx.coroutines.launch
 import com.biliscript.mobile.chat.ChatWorkspaceTopBar
 import com.biliscript.mobile.chat.ConversationDeleteButton
 import com.biliscript.mobile.chat.GeneralChatWorkspace
@@ -41,6 +58,16 @@ internal fun UnifiedChatTab(
     )
     val history = remember(results.items, keyword) { results.drawerEntries(keyword) }
     val autoRead = remember(session != null) { AutoReadControl() }
+    val articleDrafts = viewModel<ChatDrafts>(key = "chat-link")
+    if (session == null) articleDrafts.article?.let { article ->
+        ArticleWorkspace(
+            article = article, drafts = articleDrafts, store = store,
+            onOpenSettings = onOpenSettings, onExit = { articleDrafts.selectArticle(null) },
+            modifier = modifier
+        )
+        return
+    }
+    BackHandler(enabled = session != null, onBack = controller::startNewGeneralConversation)
 
     GeneralChatWorkspace(
         title = uiState.activeConversationTitle,
@@ -78,7 +105,18 @@ internal fun UnifiedChatTab(
                 imeVisibleOverride = imeVisibleOverride
             )
         } else {
-            GeneralChatPanel(controller, store, uiState, onOpenSettings, imeVisibleOverride = imeVisibleOverride)
+            GeneralChatPanel(
+                controller, store, uiState, onOpenSettings,
+                imeVisibleOverride = imeVisibleOverride,
+                onOpenReading = { target ->
+                    when (target) {
+                        is ReadingInput.Article -> articleDrafts.selectArticle(target.article)
+                        is ReadingInput.Video -> controller.openVideoForChat(
+                            ReaderRoute(input = target.input, initialTab = READER_TAB_SUBTITLES, skipAutoOverview = true)
+                        )
+                    }
+                }
+            )
         }
     }
 }
@@ -91,12 +129,21 @@ internal fun GeneralChatPanel(
     onOpenSettings: (String) -> Unit,
     modifier: Modifier = Modifier,
     onNewConversation: () -> Unit = controller::startNewGeneralConversation,
+    onOpenReading: ((ReadingInput) -> Unit)? = null,
     imeVisibleOverride: Boolean? = null
 ) {
     val modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.settings)
     val conversationId = uiState.activeConversationId
     ChatPanel(
         modifier = modifier,
+        beforeComposer = {
+            if (onOpenReading != null && !uiState.isReadOnlyArchive) {
+                val text = uiState.currentDraft.text
+                remember(text) { sharedReadingTarget(text) }?.let { input ->
+                    key(input) { OpenReadingAction(store, input, onOpenReading) }
+                }
+            }
+        },
         compactionTarget = ChatCompactionTarget(store.host, GENERAL_CHAT_CONTEXT_KEY, conversationId),
         dictationTarget = DictationTarget(store.host, conversationId) {
             controller.state.value.takeIf {
@@ -136,6 +183,30 @@ internal fun GeneralChatPanel(
             autoFocusInput = false,
             imeVisibleOverride = imeVisibleOverride
         )
+    )
+}
+
+@Composable
+private fun OpenReadingAction(store: ReaderStore, input: String, open: (ReadingInput) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    BiliSecondaryButton(
+        text = "打开伴读",
+        onClick = {
+            busy = true
+            scope.launch {
+                try {
+                    store.resolveReadingInput(input).onSuccess(open).onFailure { error ->
+                        Toast.makeText(context, error.message ?: "无法读取链接，请检查地址后重试。", Toast.LENGTH_LONG).show()
+                    }
+                } finally {
+                    busy = false
+                }
+            }
+        },
+        busy = busy,
+        modifier = Modifier.padding(horizontal = BiliScriptTheme.pageGutter).testTag("chat_open_reading")
     )
 }
 
