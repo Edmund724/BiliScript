@@ -88,6 +88,96 @@ describe("远程视频目标", () => {
     });
   }
 
+  describe("远程绑定", () => {
+    const account = { code: 0, data: { isLogin: true, mid: 12345, uname: "  测试账号 " } };
+    const guest = { code: -101, data: { isLogin: false } };
+    const denied = { error_code: "AUTH_REQUIRED", retryable: false };
+
+    async function clearProfile() {
+      await chrome.storage.local.remove(Object.keys(await chrome.storage.local.get(null)));
+    }
+
+    it("并发探测、重连复用本地 ID，同账号不同 Profile 独立生成", async () => {
+      const probe = () => createAgentBridgeCommandRouter({ transport: async () => account }).execute("remote-identity");
+      const [first, concurrent] = await Promise.all([probe(), probe()]);
+      expect(first).toEqual({
+        instanceId: expect.stringMatching(/^[a-f0-9]{32}$/), mid: 12345, uname: "测试账号", browser: expect.any(String)
+      });
+      expect(concurrent).toEqual(first);
+      expect(await probe()).toEqual(first);
+      expect(await chrome.storage.sync.get(null)).toEqual({});
+      expect(Object.values(await chrome.storage.local.get(null))).toEqual([expect.stringMatching(/^[a-f0-9]{32}$/)]);
+      await clearProfile();
+      expect(await probe()).not.toEqual(first);
+    });
+
+    it.each([
+      [guest, 0],
+      [{ code: 0, data: { isLogin: false } }, 0],
+      [{ code: -352, data: { isLogin: false } }, null],
+      [{ code: -101, data: { isLogin: false, mid: 12345 } }, null],
+      [{ code: 0, data: { isLogin: true, mid: 0 } }, null],
+      [{ code: 0, data: { isLogin: true, mid: 2 ** 53 } }, null],
+      [{ code: 0, data: {} }, null]
+    ])("区分明确未登录与不可确认的响应 %j", async (response, mid) => {
+      const router = createAgentBridgeCommandRouter({ transport: async () => response });
+      await expect(router.execute("remote-identity")).resolves.toMatchObject({ mid, uname: "" });
+    });
+
+    it("未登录绑定遇到探测失败或登录后拒绝，不访问标签页", async () => {
+      const transport = vi.fn().mockResolvedValue(guest);
+      const host = createHostStub();
+      const router = createAgentBridgeCommandRouter({ host, transport });
+      const request = { binding: await router.execute("remote-identity"), command: "tabs" };
+      await expect(router.execute("bound-request", request)).resolves.toEqual({ tabs: [] });
+      transport.mockRejectedValueOnce(new Error("网络异常")).mockResolvedValue(account);
+      vi.mocked(host.queryTabs).mockClear();
+      await expect(router.execute("bound-request", request)).rejects.toMatchObject(denied);
+      await expect(router.execute("bound-request", request)).rejects.toMatchObject(denied);
+      expect(host.queryTabs).not.toHaveBeenCalled();
+    });
+
+    it("读取期间切换账号则丢弃结果，错误中不带账号信息", async () => {
+      let nav = account;
+      const host = createHostStub({ queryTabs: async () => {
+        nav = { code: 0, data: { isLogin: true, mid: 67890, uname: "新账号" } };
+        return [];
+      } });
+      const router = createAgentBridgeCommandRouter({ host, transport: async () => nav });
+      const binding = await router.execute("remote-identity");
+      await expect(router.execute("bound-request", { binding, command: "tabs" })).rejects.toMatchObject({
+        ...denied, message: expect.not.stringMatching(/12345|67890|测试账号|新账号/)
+      });
+    });
+
+    it.each(["bound-request", "remote-identity", "status", "open", "fetch", "transcribe"])(
+      "拒绝嵌套命令 %s", async command => {
+        const router = createAgentBridgeCommandRouter({ transport: async () => account });
+        const binding = await router.execute("remote-identity");
+        await expect(router.execute("bound-request", { binding, command })).rejects.toThrow("不支持");
+      }
+    );
+
+    it("YouTube 仅显式链接跳过 UID 校验，仍受实例、转写权限限制", async () => {
+      const host = tabHost(ytUrl, { ...youtube, remoteVideo: true }, {
+        "agent-bridge-transcribe": { ok: true, result: { ...youtube, chapters: [], subtitle } }
+      });
+      const transport = vi.fn().mockResolvedValueOnce(account).mockRejectedValue(new Error("网络异常"));
+      const router = createAgentBridgeCommandRouter({ host, transport });
+      const binding = await router.execute("remote-identity");
+      const request = { binding, command: "remote-video" };
+      const allowed = { allowPrivate: true, allowTranscribe: true };
+      const run = (options: object) => router.execute("bound-request", { ...request, options });
+      await expect(run({ command: "fetch", tabId: 7, remote: allowed })).rejects.toMatchObject(denied);
+      await expect(run({ command: "fetch", bvid: biliUrl, remote })).rejects.toMatchObject(denied);
+      await expect(run({ command: "transcribe", bvid: ytUrl, remote })).rejects.toThrow("转写");
+      const options = { command: "transcribe", bvid: ytUrl, remote: allowed };
+      await expect(run(options)).resolves.toMatchObject({ subtitle });
+      await clearProfile();
+      await expect(run(options)).rejects.toMatchObject(denied);
+    });
+  });
+
   it.each([
     [{ command: "subtitles" }, "指定"],
     [{ command: "subtitles", tabId: 7 }, "标签页"],
