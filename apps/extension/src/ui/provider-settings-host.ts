@@ -7,6 +7,7 @@ import {
   type AiCredentialStatus
 } from "@biliscript/core/settings/ai-credential-reference";
 import type { Settings } from "@biliscript/core/settings/defaults";
+import { resolveCreationDocument } from "@biliscript/reader/shared/cross-doc";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
 import {
   ASR_PROVIDER_PRESETS,
@@ -541,7 +542,7 @@ export function createProviderSettingsHost(options: ProviderSettingsHostOptions)
     if (!options.some((option) => option.value === current)) {
       options.push({ value: current, label: "原选平台（当前不可用）" });
     }
-    const doc = liveCaptionPlatformSelect.ownerDocument;
+    const doc = resolveCreationDocument(liveCaptionPlatformSelect);
     liveCaptionPlatformSelect.innerHTML = "";
     for (const option of options) {
       const node = doc.createElement("option");

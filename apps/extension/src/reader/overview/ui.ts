@@ -8,7 +8,9 @@ import {
   isHtmlButton,
   isTextNode,
   requireActiveById,
-  resolveNodeDocument
+  resolveCreationDocument,
+  resolveNodeDocument,
+  setInnerHtmlPreservingOpenerRealm
 } from "@biliscript/reader/shared/cross-doc";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 
@@ -38,6 +40,7 @@ import { dispatchNoteExport } from "../../notes/export-actions.js";
 import { getNoteExportActionVisual, syncNoteExportIconButton } from "@biliscript/reader/ui/note-export-visual";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { toggleReadingSpeech } from "../speech.js";
+import { pinOpenerRealmWrappers } from "../window/detached.js";
 import { flashCopyFailure, flashCopySuccess } from "@biliscript/reader/ui/copy-feedback";
 import { collapseBanner } from "@biliscript/reader/ui/banner-motion";
 import { bindScrollTopRecede, syncScrollTopRecedeState } from "@biliscript/reader/ui/spring-motion";
@@ -207,6 +210,7 @@ function updateOverviewBlocks(parent: Element, next: ParentNode): void {
   let current = parent.firstElementChild;
   for (const block of incoming) {
     if (!current || overviewKey(current) !== overviewKey(block)) {
+      if (block.ownerDocument !== parent.ownerDocument) pinOpenerRealmWrappers(block);
       parent.insertBefore(block, current);
       continue;
     }
@@ -226,6 +230,7 @@ function updateOverviewBlocks(parent: Element, next: ParentNode): void {
       }
       updateOverviewBlocks(previous, block);
     } else {
+      if (block.ownerDocument !== parent.ownerDocument) pinOpenerRealmWrappers(block);
       previous.replaceWith(block);
     }
   }
@@ -260,11 +265,11 @@ export function renderReadingOverview(snapshot: ReaderOverviewSnapshot): void {
   lastOverview.set(body, snapshot);
   if (previous && snapshot.generatedFor && snapshot.generatedFor === previous.generatedFor) {
     if (appendPreviewText(body, previous, snapshot)) return;
-    const next = resolveNodeDocument(body).createElement("template");
+    const next = resolveCreationDocument(body).createElement("div");
     next.innerHTML = buildOverviewBodyHtml(snapshot);
-    updateOverviewBlocks(body, next.content);
+    updateOverviewBlocks(body, next);
   } else {
-    body.innerHTML = buildOverviewBodyHtml(snapshot);
+    pinOpenerRealmWrappers(setInnerHtmlPreservingOpenerRealm(body, buildOverviewBodyHtml(snapshot)));
   }
   bindScrollTopRecede(body);
   syncScrollTopRecedeState(body);

@@ -228,7 +228,7 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       const ambientLoops = new Set([
         "reader.css .biliscript-reading-explain-card-dot animation: biliscript-explain-spin 0.8s linear infinite",
         "reader.css .biliscript-quote-card-blobs animation: biliscript-quote-drift 24s var(--biliscript-ease-in-out) infinite alternate",
-        "reader-chat.css .chat-thinking-energy animation: biliscript-thinking-energy-drift 0.98s linear infinite",
+        "reader-chat.css .chat-thinking-track.is-sparkle .chat-thinking-fill::after animation: biliscript-thinking-energy-drift 0.98s linear infinite",
         "reader-chat.css .chat-context-notice .chat-notice-spinner animation: biliscript-notice-spin 0.8s linear infinite",
         "reader-chat.css .chat-subtitle-wait .chat-notice-spinner animation: biliscript-notice-spin 0.8s linear infinite"
       ]);

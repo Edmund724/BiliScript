@@ -1,7 +1,7 @@
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { TTS_PRESETS, ttsVoiceLabel, type TtsProvider, type TtsSettings } from "@biliscript/core/shared/tts";
 import { state } from "@biliscript/reader/state/page-state";
-import { resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { resolveCreationDocument } from "@biliscript/reader/shared/cross-doc";
 import {
   initCustomSelect, rebuildCustomSelectOptions, setCustomSelectState
 } from "@biliscript/reader/ui/custom-select";
@@ -15,7 +15,7 @@ import { TTS_SAMPLE, ttsOrigins, type TtsState } from "./protocol.js";
 export function mountTtsPanel(host: HTMLElement) {
   const engine = createDefaultSpeechEngine();
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") => {
-    const node = resolveNodeDocument(host).createElement(tag);
+    const node = resolveCreationDocument(host).createElement(tag);
     if (className) node.className = className;
     if (text) node.textContent = text;
     return node;
@@ -101,7 +101,7 @@ export function mountTtsPanel(host: HTMLElement) {
     options: ReadonlyArray<readonly [string, string, string?]>,
     value: string
   ): void {
-    const doc = resolveNodeDocument(select);
+    const doc = resolveCreationDocument(select);
     select.replaceChildren(...options.map(([key, label, logo]) => {
       const option = doc.createElement("option");
       option.value = key;

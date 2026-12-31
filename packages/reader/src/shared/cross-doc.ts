@@ -124,11 +124,21 @@ export function resolveCreationDocument(node?: Node | null): Document {
   return doc;
 }
 
+// 划词会读取 Range 的文本端点。搬移前需在主文档创建这些节点的 JS 包装，否则端点会持有子窗口。
+export function collectOpenerRealmNodes(root: ParentNode): Node[] {
+  const walker = resolveNodeDocument(root).createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  const nodes: Node[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    nodes.push(node);
+  }
+  return nodes;
+}
+
 export function setInnerHtmlPreservingOpenerRealm(
   container: HTMLElement,
   html: string,
   onBeforeMount?: (staging: HTMLElement) => void
-): Element[] {
+): Node[] {
   const creationDoc = resolveCreationDocument(container);
   if (creationDoc === container.ownerDocument) {
     container.innerHTML = html;
@@ -137,7 +147,7 @@ export function setInnerHtmlPreservingOpenerRealm(
   }
   const staging = creationDoc.createElement("div");
   staging.innerHTML = html;
-  const wrapped = Array.from(staging.querySelectorAll("*"));
+  const wrapped = collectOpenerRealmNodes(staging);
   onBeforeMount?.(staging);
   container.replaceChildren(...Array.from(staging.childNodes));
   return wrapped;

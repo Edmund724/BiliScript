@@ -930,7 +930,8 @@
     opacity: 1;
   }
 
-  .chat-thinking-energy {
+  .chat-thinking-fill::after {
+    content: "";
     position: absolute;
     inset: 0;
     border-radius: inherit;
@@ -947,11 +948,11 @@
     radial-gradient(circle at 88px 15px, rgba(255, 255, 255, 0.92) 0 1.2px, transparent 1.8px);
     background-size: 62px 24px, 78px 24px, 94px 24px, 70px 24px, 86px 24px, 108px 24px;
     background-repeat: repeat-x;
-    animation: biliscript-thinking-energy-drift 0.98s linear infinite;
   }
 
-  .chat-thinking-track.is-sparkle .chat-thinking-energy {
+  .chat-thinking-track.is-sparkle .chat-thinking-fill::after {
     opacity: 0.96;
+    animation: biliscript-thinking-energy-drift 0.98s linear infinite;
   }
 
   .chat-thinking-tick {
@@ -6505,7 +6506,7 @@
 
     .chat-thinking-fill,
     .chat-thinking-ultra-gradient,
-    .chat-thinking-energy,
+    .chat-thinking-fill::after,
     .chat-thinking,
     .chat-thought-chain,
     .chat-thought-chain-body,
@@ -6573,7 +6574,7 @@
       transform: none;
     }
 
-    .chat-thinking-energy,
+    .chat-thinking-track.is-sparkle .chat-thinking-fill::after,
     .chat-thought-chain[data-status="searching"] .chat-thinking-icon,
     .chat-thought-step.is-running .chat-thought-step-dot,
     .chat-thought-step.is-running .chat-thought-step-icon,

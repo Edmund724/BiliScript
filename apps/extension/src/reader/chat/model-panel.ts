@@ -823,7 +823,6 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
               `<div class="chat-thinking-rail"></div>` +
               `<div class="chat-thinking-fill">` +
               `<div class="chat-thinking-ultra-gradient"></div>` +
-              `<div class="chat-thinking-energy"></div>` +
               `</div>` +
               ticksHtml +
               `<div class="chat-thinking-thumb"></div>` +

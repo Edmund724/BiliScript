@@ -259,26 +259,32 @@ async function dispatchPointerDrag(cdp, sessionId, startX, startY, endX, endY) {
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: ex, y: ey, button: "left", buttons: 0, clickCount: 1 }, sessionId);
 }
 
-async function clickOpenerSelector(pageCdp, label, locateExpr) {
-  const info = await pageCdp.evaluate(
-    `(async () => {
-      const el = ${locateExpr};
-      if (!el) return { ok: false, label: ${JSON.stringify(label)}, reason: "not-found" };
-      el.scrollIntoView({ block: "center", inline: "nearest" });
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const r = el.getBoundingClientRect();
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      return {
-        ok: r.width > 0 && r.height > 0,
-        label: ${JSON.stringify(label)},
-        rect: { w: +r.width.toFixed(2), h: +r.height.toFixed(2) },
-        center: { x: +cx.toFixed(1), y: +cy.toFixed(1) }
-      };
-    })()`
-  );
-  if (!info?.ok) return { ok: false, ...info };
-  await dispatchPointerClick(pageCdp, null, info.center.x, info.center.y);
+async function clickInTarget(cdp, label, selector, sessionId, contextId) {
+  const expression = `(async () => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el || el.disabled) return null;
+    el.scrollIntoView({ block: "center", inline: "nearest" });
+    await new Promise(requestAnimationFrame);
+    for (let node = el; node; node = node.parentElement) {
+      if (node.getAnimations().some(a => a.playState === "running" && Number.isFinite(a.effect?.getComputedTiming().endTime))) return null;
+    }
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    if (!r.width || !r.height || !el.contains(document.elementFromPoint(cx, cy))) return null;
+    return {
+      rect: { w: +r.width.toFixed(2), h: +r.height.toFixed(2) },
+      center: { x: +cx.toFixed(1), y: +cy.toFixed(1) }
+    };
+  })()`;
+  const info = await waitFor(label, async () => {
+    const { result, exceptionDetails } = await cdp.send("Runtime.evaluate", {
+      expression, contextId, awaitPromise: true, returnByValue: true
+    }, sessionId);
+    if (exceptionDetails) throw new Error(exceptionDetails.text);
+    return result.value;
+  });
+  await dispatchPointerClick(cdp, sessionId, info.center.x, info.center.y);
   return { ok: true, label, rect: info.rect, center: info.center };
 }
 
@@ -342,34 +348,6 @@ async function waitForDomAbsent(cdp, sessionId, label, selector, timeoutMs = 500
     },
     { timeoutMs, intervalMs: 100 }
   );
-}
-
-async function clickDomSelector(cdp, sessionId, label, selector) {
-  let prev = null;
-  for (let i = 0; i < 20; i += 1) {
-    const box = await getDomBox(cdp, sessionId, selector);
-    if (!box) {
-      await sleep(50);
-      continue;
-    }
-    if (
-      prev &&
-      Math.abs(box.left - prev.left) <= 0.5 &&
-      Math.abs(box.top - prev.top) <= 0.5 &&
-      Math.abs(box.width - prev.width) <= 0.5 &&
-      Math.abs(box.height - prev.height) <= 0.5
-    ) {
-      await dispatchPointerClick(cdp, sessionId, box.cx, box.cy);
-      return { ok: true, label, rect: { w: box.width, h: box.height }, center: { x: box.cx, y: box.cy } };
-    }
-    prev = box;
-    await sleep(40);
-  }
-  if (prev) {
-    await dispatchPointerClick(cdp, sessionId, prev.cx, prev.cy);
-    return { ok: true, label, rect: { w: prev.width, h: prev.height }, center: { x: prev.cx, y: prev.cy } };
-  }
-  return { ok: false, label, reason: "not-visible" };
 }
 
 function createChildTargetTracker(browserCdp, openerTargetId) {
@@ -655,10 +633,10 @@ async function main() {
     })()`).catch(() => {});
 
     await page.cdp.send("Page.bringToFront").catch(() => {});
-    const openClick = await clickOpenerSelector(
+    const openClick = await clickInTarget(
       page.cdp,
       "script-button",
-      "document.getElementById('biliscript-script-button')"
+      "#biliscript-script-button"
     );
     await waitFor("reader open & subtitles ready", async () =>
       page.cdp.evaluate(`(() => {
@@ -671,10 +649,10 @@ async function main() {
 
     const beforeDetach = tracker.snapshotActiveIds();
     await page.cdp.send("Page.bringToFront").catch(() => {});
-    const detachClick = await clickOpenerSelector(
+    const detachClick = await clickInTarget(
       page.cdp,
       "detach-btn-pip",
-      "document.getElementById('biliscript-reading-detach-btn')"
+      "#biliscript-reading-detach-btn"
     );
     const pipChild = await tracker.waitForNewDetachedTarget(beforeDetach, "Document PiP child target");
 
@@ -699,10 +677,17 @@ async function main() {
       { openClick: openClick.ok, detachClick: detachClick.ok, targetId: pipChild?.targetId, weakRefInit }
     );
 
-    await clickDomSelector(browserCdp, pipChild.sessionId, "settings-open", "#biliscript-reading-settings-btn");
+    // 在画中画主世界查询搬回原页的按钮会创建持有子窗口的 JS 包装，干扰弱引用检查。
+    const { frameTree } = await browserCdp.send("Page.getFrameTree", {}, pipChild.sessionId);
+    const { executionContextId } = await browserCdp.send("Page.createIsolatedWorld", {
+      frameId: frameTree.frame.id, worldName: "pip-hit-test"
+    }, pipChild.sessionId);
+    const clickInPip = (label, selector) => clickInTarget(browserCdp, label, selector, pipChild.sessionId, executionContextId);
+
+    await clickInPip("settings-open", "#biliscript-reading-settings-btn");
     await waitForDomVisibleBox(browserCdp, pipChild.sessionId, "appearance entry visible", "#openAppearanceBtn", 6000);
     await waitForDomAbsent(browserCdp, pipChild.sessionId, "settings open motion settled", "[data-biliscript-settings-motion]", 4000).catch(() => {});
-    await clickDomSelector(browserCdp, pipChild.sessionId, "open-appearance-subpage", "#openAppearanceBtn");
+    await clickInPip("open-appearance-subpage", "#openAppearanceBtn");
     await waitForDomVisibleBox(
       browserCdp,
       pipChild.sessionId,
@@ -710,12 +695,7 @@ async function main() {
       "#biliscriptSettingsSubpageAppearance:not([hidden]) .custom-select-trigger",
       5000
     );
-    const customSelectOpen = await clickDomSelector(
-      browserCdp,
-      pipChild.sessionId,
-      "custom-select-trigger",
-      "#biliscriptSettingsSubpageAppearance .custom-select-trigger"
-    );
+    const customSelectOpen = await clickInPip("custom-select-trigger", "#biliscriptSettingsSubpageAppearance .custom-select-trigger");
     const customSelectOptionBox = await waitForDomVisibleBox(
       browserCdp,
       pipChild.sessionId,
@@ -723,13 +703,8 @@ async function main() {
       "#biliscriptSettingsSubpageAppearance .custom-select-dropdown:not([hidden]) .custom-select-option",
       4000
     ).catch(() => null);
-    await clickDomSelector(
-      browserCdp,
-      pipChild.sessionId,
-      "custom-select-close",
-      "#biliscriptSettingsSubpageAppearance .custom-select-trigger"
-    ).catch(() => {});
-    await clickDomSelector(browserCdp, pipChild.sessionId, "settings-close", "#biliscript-reading-settings-btn");
+    await clickInPip("custom-select-close", "#biliscriptSettingsSubpageAppearance .custom-select-trigger").catch(() => {});
+    await clickInPip("settings-close", "#biliscript-reading-settings-btn");
     await waitForDomAbsent(
       browserCdp,
       pipChild.sessionId,
@@ -743,7 +718,7 @@ async function main() {
       { customSelectOpen, customSelectOptionBox }
     );
 
-    const chatTabClick = await clickDomSelector(browserCdp, pipChild.sessionId, "chat-tab", "#biliscript-reading-tab-chat");
+    const chatTabClick = await clickInPip("chat-tab", "#biliscript-reading-tab-chat");
     await waitForDomVisibleBox(
       browserCdp,
       pipChild.sessionId,
@@ -751,12 +726,7 @@ async function main() {
       "#biliscript-reading-tabbody-chat:not([hidden]) #biliscript-reading-chat-model-chip",
       6000
     );
-    const modelChipClick = await clickDomSelector(
-      browserCdp,
-      pipChild.sessionId,
-      "chat-model-chip",
-      "#biliscript-reading-chat-model-chip"
-    );
+    const modelChipClick = await clickInPip("chat-model-chip", "#biliscript-reading-chat-model-chip");
     const modelPanelBox = await waitForDomVisibleBox(
       browserCdp,
       pipChild.sessionId,
@@ -767,24 +737,16 @@ async function main() {
     const modelItemCount = modelPanelBox
       ? await queryDomNodeCount(browserCdp, pipChild.sessionId, "#biliscript-reading-chat-model-list .chat-model-option")
       : 0;
-    await clickDomSelector(
-      browserCdp,
-      pipChild.sessionId,
-      "chat-model-chip-close",
-      "#biliscript-reading-chat-model-chip"
-    ).catch(() => {});
+    const thinkingClick = await clickInPip("thinking-level", '.chat-thinking-tick[data-index="1"]');
+    await waitForDomVisibleBox(browserCdp, pipChild.sessionId, "思考强度动效开启", ".chat-thinking-track.is-sparkle");
+    await clickInPip("chat-model-chip-close", "#biliscript-reading-chat-model-chip").catch(() => {});
     check(
       "L3-exercise-model-picker-width-in-pip",
-      Boolean(chatTabClick.ok && modelChipClick.ok && modelPanelBox && modelItemCount >= 2),
-      { chatTabClick: chatTabClick.ok, modelChipClick: modelChipClick.ok, modelPanelBox, modelItemCount }
+      Boolean(chatTabClick.ok && modelChipClick.ok && modelPanelBox && modelItemCount >= 2 && thinkingClick.ok),
+      { chatTabClick: chatTabClick.ok, modelChipClick: modelChipClick.ok, modelPanelBox, modelItemCount, thinkingClick }
     );
 
-    const overviewTabClick = await clickDomSelector(
-      browserCdp,
-      pipChild.sessionId,
-      "overview-tab",
-      "#biliscript-reading-tab-overview"
-    );
+    const overviewTabClick = await clickInPip("overview-tab", "#biliscript-reading-tab-overview");
     const chapterTitle = await waitForDomVisibleBox(
       browserCdp,
       pipChild.sessionId,
@@ -807,12 +769,7 @@ async function main() {
       '#biliscript-reading-explain-pop:not([hidden]) [data-selection-action="quote-card"]',
       4000
     );
-    const quotePillClick = await clickDomSelector(
-      browserCdp,
-      pipChild.sessionId,
-      "quote-card-pill",
-      '#biliscript-reading-explain-pop [data-selection-action="quote-card"]'
-    );
+    const quotePillClick = await clickInPip("quote-card-pill", '#biliscript-reading-explain-pop [data-selection-action="quote-card"]');
     const quoteDialogBox = await waitForDomVisibleBox(
       browserCdp,
       pipChild.sessionId,
@@ -820,13 +777,7 @@ async function main() {
       ".biliscript-quote-share-dialog",
       5000
     ).catch(() => null);
-    await sleep(240);
-    const quoteCloseClick = await clickDomSelector(
-      browserCdp,
-      pipChild.sessionId,
-      "quote-close",
-      ".biliscript-quote-share-close"
-    );
+    const quoteCloseClick = await clickInPip("quote-close", ".biliscript-quote-share-close");
     const quoteClosed = await waitForDomAbsent(
       browserCdp,
       pipChild.sessionId,

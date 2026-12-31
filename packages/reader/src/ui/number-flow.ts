@@ -1,6 +1,7 @@
 import {
   isElementNode,
   prefersActiveReducedMotion,
+  resolveCreationDocument,
   resolveNodeDocument,
   resolveNodeWindow
 } from "../shared/cross-doc.js";
@@ -360,15 +361,13 @@ export function createNumberFlow(
   }
 
   function ensureShell(): { doc: Document; rebuilt: boolean } {
-    const doc = resolveNodeDocument(host);
+    const doc = resolveCreationDocument(host);
     host.classList.add("biliscript-nf");
     if (
       srEl &&
       visualEl &&
       srEl.parentNode === host &&
-      visualEl.parentNode === host &&
-      srEl.ownerDocument === doc &&
-      visualEl.ownerDocument === doc
+      visualEl.parentNode === host
     ) {
       return { doc, rebuilt: false };
     }

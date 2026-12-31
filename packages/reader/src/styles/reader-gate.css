@@ -1628,7 +1628,7 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
     corner-shape: var(--biliscript-corner-shape);
   }
 
-  :scope#biliscript-reading-view .chat-thinking-track.is-sparkle .chat-thinking-energy {
+  :scope#biliscript-reading-view .chat-thinking-track.is-sparkle .chat-thinking-fill::after {
     opacity: 0;
     animation: none;
   }

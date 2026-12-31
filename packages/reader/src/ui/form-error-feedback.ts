@@ -1,6 +1,7 @@
 import { onActiveHostChange } from "../shared/active-host.js";
 import {
   isHtmlElement,
+  resolveCreationDocument,
   resolveNodeDocument,
   safeRemoveListener
 } from "../shared/cross-doc.js";
@@ -213,7 +214,7 @@ export function upgradeFormErrorSlot(
   const existing = slotControllers.get(textEl);
   if (existing) return existing;
 
-  const doc = resolveNodeDocument(textEl);
+  const doc = resolveCreationDocument(textEl);
   const manageHidden = options?.manageHidden !== false;
   const toneMode = options?.toneMode ?? (options?.role === "status" ? "status" : "error");
   const defaultRole = options?.role ?? "alert";
@@ -247,7 +248,7 @@ export function upgradeFormErrorSlot(
   function ensureInner(): HTMLSpanElement {
     const currentDoc = resolveNodeDocument(textEl);
     if (inner.ownerDocument !== currentDoc) {
-      const adopted = currentDoc.createElement("span");
+      const adopted = resolveCreationDocument(textEl).createElement("span");
       adopted.className = "biliscript-form-error-inner";
       while (inner.firstChild) {
         adopted.appendChild(inner.firstChild);
@@ -462,7 +463,7 @@ export function createFormErrorSlot(
   doc: Document,
   options?: CreateFormErrorSlotOptions
 ): FormErrorSlotController {
-  const textEl = doc.createElement(options?.tagName ?? "p");
+  const textEl = resolveCreationDocument(doc).createElement(options?.tagName ?? "p");
   if (options?.id) textEl.id = options.id;
   textEl.className = options?.className
     ? `biliscript-form-error-text ${options.className}`

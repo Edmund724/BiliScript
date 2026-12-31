@@ -9,7 +9,7 @@ import {
   resetActiveReaderHost,
   setActiveReaderHost
 } from "@biliscript/reader/shared/active-host";
-import { isElementNode, isHtmlElement } from "@biliscript/reader/shared/cross-doc";
+import { collectOpenerRealmNodes, isElementNode, isHtmlElement } from "@biliscript/reader/shared/cross-doc";
 import { clearMirroredStyles } from "../../shared/style-injector.js";
 
 export type { DetachedWindowMode, DetachedWindowBounds };
@@ -80,9 +80,9 @@ let activeInstance: DetachedWindowInstance | null = null;
 let mountedDetachedDoc: Document | null = null;
 let nextInstanceId = 0;
 let latestOpenToken = 0;
-const openerRealmWrapperGuard = new Set<Element>();
+const openerRealmWrapperGuard = new Set<Node>();
 
-export function pinOpenerRealmWrappers(root: ParentNode | Iterable<Element> | null | undefined): void {
+export function pinOpenerRealmWrappers(root: ParentNode | Iterable<Node> | null | undefined): void {
   if (!root) {
     return;
   }
@@ -95,10 +95,8 @@ export function pinOpenerRealmWrappers(root: ParentNode | Iterable<Element> | nu
   if (isElementNode(root)) {
     openerRealmWrapperGuard.add(root);
   }
-  if (typeof root.querySelectorAll === "function") {
-    root.querySelectorAll("*").forEach((el) => {
-      openerRealmWrapperGuard.add(el);
-    });
+  for (const node of collectOpenerRealmNodes(root)) {
+    openerRealmWrapperGuard.add(node);
   }
 }
 

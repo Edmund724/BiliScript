@@ -1,4 +1,4 @@
-import { isElementNode, resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
+import { isElementNode, resolveCreationDocument, resolveNodeDocument, resolveNodeWindow } from "../shared/cross-doc.js";
 import {
   createSegmentedGlassRenderer,
   type SegmentedGlassRenderer,
@@ -168,7 +168,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
   let indicator = tablist.querySelector<HTMLElement>(":scope > .biliscript-seg-indicator");
   if (!indicator) {
-    indicator = initialDoc.createElement("span");
+    indicator = resolveCreationDocument(tablist).createElement("span");
     indicator.className = "biliscript-seg-indicator";
     indicator.setAttribute("aria-hidden", "true");
     tablist.prepend(indicator);
