@@ -1,9 +1,11 @@
 import { isRecord } from "../shared/record.js";
 import type { ChatSessionMessage } from "./conversation-types.js";
 import {
-  buildIndexedMessages, cleanMessageBody, queryGeneralIndex, resolveMsgId,
-  type GeneralHistoryScope, type GeneralIndexedMessage, type GeneralIndexStore
+  buildIndexedMessages, cleanMessageBody, extractGeneralEntities, resolveMsgId,
+  type GeneralHistoryScope, type GeneralIndexedMessage
 } from "./general-index.js";
+import { bestMatches, lookupHistory, recentHistory, scanHistory, type HistoryMatch } from "./general-lookup.js";
+import type { GeneralHistorySource } from "./general-history-port.js";
 export type { GeneralIndexedMessage } from "./general-index.js";
 import {
   CHAR_BIGRAM_WEIGHT,
@@ -32,13 +34,6 @@ const MAX_GENERAL_HISTORY_SEARCH_CALLS = 3;
 
 const RECALL_CUES_RE =
   /之前|上次|刚才|那天|说过|提过|聊过|还记得|对比一下|\b(?:before|earlier|previously|last time|remember|we discussed|you said)\b/iu;
-const ENTITY_PATTERNS: readonly RegExp[] = [
-  /\bBV[0-9A-Za-z]{10}\b/gu,
-  /\b(?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+){1,3}\b/giu,
-  /\bv?\d+(?:\.\d+){1,3}(?:-[\w.]+)?\b/giu,
-  /\b\d{4,}\b/gu,
-  /\b[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b/gu
-];
 
 export interface GeneralRecallPointer {
   msgId: string;
@@ -88,20 +83,6 @@ function formatShortTime(ts: number): string {
   const hh = String(d.getHours()).padStart(2, "0");
   const min = String(d.getMinutes()).padStart(2, "0");
   return `${mm}-${dd} ${hh}:${min}`;
-}
-
-function extractEntities(query: string): string[] {
-  const seen = new Set<string>();
-  for (const pattern of ENTITY_PATTERNS) {
-    pattern.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(query)) !== null) {
-      const value = match[0].trim().toLowerCase();
-      if (value.length >= 3) seen.add(value);
-      if (seen.size >= 8) break;
-    }
-  }
-  return [...seen];
 }
 
 function snippetAround(text: string, terms: readonly string[], limit: number): string {
@@ -180,23 +161,31 @@ export function precheckGeneralHistory(
 ): GeneralPrecheckResult {
   const query = input.userText.trim();
   if (!query) return { pointers: [], promptBlock: "" };
-  return precheck(buildIndexedMessages(messages, input), query);
+  return formatPointers(precheck(buildIndexedMessages(messages, input), query));
 }
 
 export async function precheckIndexedGeneralHistory(
-  messages: readonly ChatSessionMessage[], input: GeneralPrecheckInput, store?: Pick<GeneralIndexStore, "read">
+  source: GeneralHistorySource, input: GeneralPrecheckInput
 ): Promise<GeneralPrecheckResult> {
   const query = input.userText.trim();
   if (!query) return { pointers: [], promptBlock: "" };
-  return precheck(await queryGeneralIndex(store, messages, input, query), query);
+  const filter = { limit: MAX_PRECHECK_POINTERS, domain: "", minTs: 0 };
+  try {
+    const result = await lookupHistory(source, input, query, filter, candidate => trusted(candidate, query));
+    return formatPointers([...result.matches, ...precheck(result.fallback, query)]);
+  } catch {
+    return { pointers: [], promptBlock: "" };
+  }
 }
 
-function precheck(docs: GeneralIndexedMessage[], query: string): GeneralPrecheckResult {
-  if (!docs.length) return { pointers: [], promptBlock: "" };
+function trusted(candidate: { hasVeryRareEntity: boolean; rareCount: number }, query: string) {
+  return candidate.hasVeryRareEntity || candidate.rareCount >= (RECALL_CUES_RE.test(query) ? 1 : 2);
+}
 
-  const entities = extractEntities(query);
+function precheck(docs: GeneralIndexedMessage[], query: string): HistoryMatch[] {
+  if (!docs.length) return [];
+  const entities = extractGeneralEntities(query);
   const words = [...new Set(tokenizeLexicalText(query).filter((w) => w.length >= 2))].slice(0, 10);
-  const recallCue = RECALL_CUES_RE.test(query);
   const bm25 = computeBm25Scores(docs, query);
 
   const entityHits = new Map<string, GeneralIndexedMessage[]>();
@@ -260,18 +249,17 @@ function precheck(docs: GeneralIndexedMessage[], query: string): GeneralPrecheck
     }
   }
 
-  const trusted = [...candidates.values()]
-    .filter((c) => c.hasVeryRareEntity || c.rareCount >= (recallCue ? 1 : 2))
-    .sort((a, b) => b.score - a.score || b.doc.createdAt - a.doc.createdAt || b.doc.index - a.doc.index)
-    .slice(0, MAX_PRECHECK_POINTERS);
+  return [...candidates.values()].filter(c => trusted(c, query));
+}
 
-  if (!trusted.length) return { pointers: [], promptBlock: "" };
-
+function formatPointers(matches: HistoryMatch[]): GeneralPrecheckResult {
+  const selected = bestMatches(matches, MAX_PRECHECK_POINTERS);
+  if (!selected.length) return { pointers: [], promptBlock: "" };
   let limit = PRECHECK_SNIPPET_CHARS;
   let pointers: GeneralRecallPointer[] = [];
   let promptBlock = "";
   while (limit >= 30) {
-    pointers = trusted.map((c) => ({
+    pointers = selected.map((c) => ({
       msgId: c.doc.msgId,
       time: formatShortTime(c.doc.createdAt),
       segmentId: c.doc.segmentId,
@@ -284,6 +272,10 @@ function precheck(docs: GeneralIndexedMessage[], query: string): GeneralPrecheck
     limit -= 15;
   }
 
+  while (pointers.length && estimateCompactPromptTokens(promptBlock) > PRECHECK_TOKEN_BUDGET) {
+    pointers.pop();
+    promptBlock = formatRecallPointersBlock(pointers);
+  }
   return { pointers, promptBlock };
 }
 
@@ -291,19 +283,29 @@ export function searchGeneralHistory(
   messages: readonly ChatSessionMessage[],
   args: GeneralSearchArgs
 ): GeneralSearchHit[] {
-  return searchDocuments(buildIndexedMessages(messages, {}), args);
+  return searchDocuments(buildIndexedMessages(messages, {}), args).map(toSearchHit);
 }
 
-function searchDocuments(docs: GeneralIndexedMessage[], args: GeneralSearchArgs): GeneralSearchHit[] {
-  const query = String(args.query || "").trim();
+function searchFilter(args: GeneralSearchArgs) {
   const domain = String(args.domain || "").trim().toLowerCase();
-  const sinceDays = typeof args.sinceDays === "number" && Number.isFinite(args.sinceDays) && args.sinceDays > 0
-    ? args.sinceDays
-    : 0;
-  const nowMs = typeof args.nowMs === "number" && Number.isFinite(args.nowMs) ? args.nowMs : Date.now();
-  const minTs = sinceDays > 0 ? nowMs - sinceDays * 24 * 60 * 60_000 : 0;
+  const days = args.sinceDays;
+  const now = args.nowMs ?? Date.now();
+  const minTs = days && days > 0 && Number.isFinite(days) ? now - days * 86400000 : 0;
   const limit = Math.min(MAX_SEARCH_HITS, Math.max(1, Math.floor(Number(args.limit) || 5)));
+  return { domain, minTs, limit };
+}
 
+function toSearchHit({ doc, score, matchedTerms }: HistoryMatch): GeneralSearchHit {
+  return {
+    msgId: doc.msgId, role: doc.role, time: formatShortTime(doc.createdAt), segmentId: doc.segmentId,
+    pageTitle: doc.pageTitle, pageOrigin: doc.pageOrigin, excerpt: snippetAround(doc.text, matchedTerms, 140),
+    totalChars: doc.text.length, score: Math.round(score * 100) / 100
+  };
+}
+
+function searchDocuments(docs: GeneralIndexedMessage[], args: GeneralSearchArgs): HistoryMatch[] {
+  const query = args.query.trim();
+  const { domain, minTs, limit } = searchFilter(args);
   if (domain) {
     docs = docs.filter(
       (doc) => doc.pageOrigin.toLowerCase().includes(domain) || doc.pageTitle.toLowerCase().includes(domain)
@@ -315,47 +317,39 @@ function searchDocuments(docs: GeneralIndexedMessage[], args: GeneralSearchArgs)
   if (!docs.length) return [];
 
   if (!query) {
-    return docs
-      .slice(-limit)
-      .reverse()
-      .map((doc) => ({
-        msgId: doc.msgId,
-        role: doc.role,
-        time: formatShortTime(doc.createdAt),
-        segmentId: doc.segmentId,
-        pageTitle: doc.pageTitle,
-        pageOrigin: doc.pageOrigin,
-        excerpt: snippetAround(doc.text, [], 140),
-        totalChars: doc.text.length,
-        score: 1
-      }));
+    return docs.slice(-limit).reverse().map(doc => ({ doc, score: 1, matchedTerms: [] }));
   }
 
   const bm25 = computeBm25Scores(docs, query);
   const lowerQuery = query.toLowerCase();
-  const queryTerms = [...new Set([...extractEntities(query), ...tokenizeLexicalText(query), query])];
+  const queryTerms = [...new Set([...extractGeneralEntities(query), ...tokenizeLexicalText(query), query])];
 
-  const scored: Array<{ doc: GeneralIndexedMessage; score: number }> = [];
+  const scored: HistoryMatch[] = [];
   for (const doc of docs) {
     let score = bm25.get(doc.index) ?? 0;
     if (doc.lowerText.includes(lowerQuery)) score += 3;
-    if (score > 0) scored.push({ doc, score });
+    if (score > 0) scored.push({ doc, score, matchedTerms: queryTerms });
   }
+  return bestMatches(scored, limit);
+}
 
-  return scored
-    .sort((a, b) => b.score - a.score || b.doc.createdAt - a.doc.createdAt || b.doc.index - a.doc.index)
-    .slice(0, limit)
-    .map(({ doc, score }) => ({
-      msgId: doc.msgId,
-      role: doc.role,
-      time: formatShortTime(doc.createdAt),
-      segmentId: doc.segmentId,
-      pageTitle: doc.pageTitle,
-      pageOrigin: doc.pageOrigin,
-      excerpt: snippetAround(doc.text, queryTerms, 140),
-      totalChars: doc.text.length,
-      score: Math.round(score * 100) / 100
-    }));
+async function searchSource(
+  source: GeneralHistorySource, args: GeneralSearchArgs, fullHistory: boolean,
+  signal: AbortSignal | null | undefined, notify: (text: string) => void
+) {
+  const filter = searchFilter(args);
+  if (fullHistory) {
+    const matches = await scanHistory(source, args.query, filter, signal, count =>
+      notify("正在检索对话原文，已检查 " + count + " 条消息"));
+    return { hits: matches.map(toSearchHit), partial: false };
+  }
+  if (!args.query && !filter.domain) {
+    const { matches, partial } = await recentHistory(source, filter);
+    return { hits: matches.map(toSearchHit), partial };
+  }
+  const result = await lookupHistory(source, {}, args.query, filter, () => true);
+  const matches = bestMatches([...result.matches, ...searchDocuments(result.fallback, args)], filter.limit);
+  return { hits: matches.map(toSearchHit), partial: result.partial };
 }
 
 export function readGeneralHistoryContext(
@@ -408,11 +402,10 @@ export function readGeneralHistoryContext(
   return { ok: true, text: lines.join("\n\n") };
 }
 
-export interface GeneralHistoryToolsDeps {
-  getMessages: () => Promise<readonly ChatSessionMessage[]> | readonly ChatSessionMessage[];
-  nowMs?: () => number;
-  indexStore?: Pick<GeneralIndexStore, "read">;
-}
+export type GeneralHistoryToolsDeps = { nowMs?: () => number } & (
+  | { source: GeneralHistorySource }
+  | { getMessages: () => Promise<readonly ChatSessionMessage[]> | readonly ChatSessionMessage[] }
+);
 
 export function createGeneralHistoryTools<TStatus = unknown>(
   deps: GeneralHistoryToolsDeps
@@ -433,6 +426,7 @@ export function createGeneralHistoryTools<TStatus = unknown>(
             query: { type: "string", description: "检索关键词或短语（可换用同义词或实体名）" },
             domain: { type: "string", description: "可选，按来源网页域名或标题过滤，如 x.com" },
             sinceDays: { type: "number", description: "可选，仅查最近 N 天内的消息" },
+            fullHistory: { type: "boolean", description: "仅在用户明确要求查遍历史原文时开启，按连续原文匹配，优先返回最近记录。" },
             limit: { type: "number", description: "可选，返回条数上限（1-8，默认 5）" }
           },
           required: ["query"]
@@ -447,24 +441,25 @@ export function createGeneralHistoryTools<TStatus = unknown>(
       }
       searchCalls += 1;
       const args = isRecord(ctx.parsedArgs) ? ctx.parsedArgs : {};
-      const messages = await deps.getMessages();
-      const query = String(args.query ?? "").trim();
-      const docs = await queryGeneralIndex(deps.indexStore, messages, {}, query);
-      const hits = searchDocuments(docs, {
-        query,
+      const search = {
+        query: String(args.query ?? "").trim(),
         ...(typeof args.domain === "string" ? { domain: args.domain } : {}),
         ...(typeof args.sinceDays === "number" ? { sinceDays: args.sinceDays } : {}),
         ...(typeof args.limit === "number" ? { limit: args.limit } : {}),
         ...(deps.nowMs ? { nowMs: deps.nowMs() } : {})
-      });
+      };
+      const { hits, partial } = "source" in deps
+        ? await searchSource(deps.source, search, args.fullHistory === true, ctx.signal, ctx.emitNotice)
+        : { hits: searchGeneralHistory(await deps.getMessages(), search), partial: false };
+      const warning = partial ? "本次仅检索了部分记录，未命中时请勿断言历史中没有相关内容。\n" : "";
       if (!hits.length) {
-        return { content: "未在早期归档对话中找到相关记录。" };
+        return { content: warning + "未在本次检索范围内找到相关记录。" };
       }
       const formatted = hits
         .map((h) => `- [${h.msgId} | ${h.time || "未知时间"}${h.pageTitle ? ` | ${h.pageTitle}` : ""}] ${h.role === "user" ? "用户" : "助手"}: ${h.excerpt}（原文 ${h.totalChars} 字）`)
         .join("\n");
       return {
-        content: `共找到 ${hits.length} 条相关历史记录（如需引用细节或结论，请调用 conversation_read 读取原文）：\n${formatted}`
+        content: warning + `共找到 ${hits.length} 条相关历史记录（如需引用细节或结论，请调用 conversation_read 读取原文）：\n${formatted}`
       };
     }
   };
@@ -490,12 +485,14 @@ export function createGeneralHistoryTools<TStatus = unknown>(
     },
     async execute(ctx) {
       const args = isRecord(ctx.parsedArgs) ? ctx.parsedArgs : {};
-      const messages = await deps.getMessages();
-      const res = readGeneralHistoryContext(messages, {
-        msgId: String(args.msgId ?? ""),
-        ...(typeof args.around === "number" ? { around: args.around } : {}),
-        ...(typeof args.offset === "number" ? { offset: args.offset } : {})
-      });
+      const msgId = String(args.msgId ?? "").trim();
+      const offset = typeof args.offset === "number" ? args.offset : 0;
+      const around = offset ? 0 : Math.min(5, Math.max(0, Math.floor(Number(args.around ?? 2) || 0)));
+      const messages = "source" in deps
+        ? (await deps.source.messages({ around: msgId, radius: around }))
+            .flatMap(row => row.message ? [{ ...row.message, id: row.id }] : [])
+        : await deps.getMessages();
+      const res = readGeneralHistoryContext(messages, { msgId, around, offset });
       return { content: res.text };
     }
   };
