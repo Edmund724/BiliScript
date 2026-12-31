@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { agentTokenPath } from "./auth.mjs";
 
@@ -31,8 +31,36 @@ export function readHttpConfig(file) {
   return data;
 }
 
-export function prepareHttpConfig({ publicUrl, rotateSecret }) {
+function acquireConfigLock(lock) {
+  const deadline = performance.now() + 2000;
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      mkdirSync(lock, { mode: 0o700 });
+      return;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      if (performance.now() >= deadline) {
+        throw Object.assign(new Error("MCP HTTP 凭据配置正被占用，请稍后重试。"), { code: "MCP_HTTP_CONFIG_BUSY" });
+      }
+      Atomics.wait(wait, 0, 0, 20);
+    }
+  }
+}
+
+export function prepareHttpConfig(options) {
   const file = path.join(path.dirname(agentTokenPath()), "mcp-http.json");
+  const lock = file + ".lock";
+  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  acquireConfigLock(lock);
+  try {
+    return updateHttpConfig(file, path.join(lock, "pending"), options);
+  } finally {
+    rmdirSync(lock);
+  }
+}
+
+function updateHttpConfig(file, temp, { publicUrl, rotateSecret }) {
   let previous;
   try {
     previous = readHttpConfig(file);
@@ -51,16 +79,12 @@ export function prepareHttpConfig({ publicUrl, rotateSecret }) {
   const update = changed || origin !== previous?.public_url;
   if (origin) data.public_url = origin;
   if (update) {
-    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const temp = previous ? file + "." + randomKey() : file;
-    writeFileSync(temp, JSON.stringify(data, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-    if (previous) {
-      try {
-        renameSync(temp, file);
-      } catch (error) {
-        unlinkSync(temp);
-        throw error;
-      }
+    try {
+      writeFileSync(temp, JSON.stringify(data, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+      renameSync(temp, file);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      throw error;
     }
   }
   return { file, data, changed };
