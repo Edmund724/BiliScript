@@ -70,13 +70,10 @@ export function defaultRepairHintForCode(errorCode, message = "") {
       if (/按量计费|静默扣费/.test(text)) {
         return "请在浏览器扩展内手动触发一次转写以确认按量计费，或在「设置 → 语音识别」切换为免费平台后重试，勿重复读取字幕。";
       }
-      if (/无字幕自动语音转写/.test(text)) {
-        return "该视频无原生字幕且未开启自动转写，请直接调用 biliscript_transcribe（CLI: transcribe）按需转写，或在扩展「设置 → 语音识别」开启自动转写，勿重复调用字幕读取。";
-      }
       if (/语音识别平台|API Key|域名访问权限|请配置 ASR|no-asr-config/.test(text)) {
-        return "请在浏览器扩展「设置 → 语音识别」配置并选中可用平台、填写 API Key 并点击「测试」完成域名授权后，再调用 biliscript_transcribe 重试。";
+        return "请在浏览器扩展「设置 → 语音识别」配置可用平台并点击「测试」完成域名授权。经用户同意消耗配额后再调用 biliscript_transcribe。";
       }
-      return "该视频无可用原生字幕，请调用 biliscript_transcribe（CLI: transcribe）按需语音转写，或在扩展「设置 → 语音识别」配置转写平台，勿盲目重复调用字幕读取。";
+      return "没有可用字幕。请勿重复读取。需要转写时，先征得用户同意消耗配额，再调用 biliscript_transcribe（CLI 命令 transcribe）。";
     case BRIDGE_ERROR_CODES.INVALID_URL:
       if (/未在(?:浏览器)?标签页/.test(text)) {
         return "请先在已连接的浏览器中打开该视频标签页后重试，或先调用 biliscript_tabs（CLI: tabs）查看在线标签页。";
@@ -167,7 +164,7 @@ const OFFLINE_COMMAND_HINTS = Object.freeze({
   "bili-article": "读取 B 站动态/Opus/专栏需要在线扩展，请在扩展「设置 → 本地 Agent」开启连接或点击「去连接」。",
   "bili-auth-video": "番剧与课堂内容依赖登录/购买权限，请在已登录 B 站的浏览器扩展「设置 → 本地 Agent」开启连接或点击「去连接」。",
   "active-tab": "读取当前活动标签页需要在线扩展。请在扩展「设置 → 本地 Agent」开启连接或点击「去连接」，或显式传入公开视频链接/BV 号或公开网页 URL。",
-  "no-public-subtitles": "请在浏览器扩展「设置 → 本地 Agent」开启连接或点击「去连接」，随后调用 biliscript_transcribe（CLI: transcribe）进行语音转写或读取登录态字幕。",
+  "no-public-subtitles": "请在扩展「设置 → 本地 Agent」开启连接，先读取登录态字幕。仍无可用字幕且用户同意消耗配额时，再调用 biliscript_transcribe。",
   "auth-required": "请在已登录对应账号的浏览器扩展「设置 → 本地 Agent」开启连接或点击「去连接」后重试。"
 });
 

@@ -142,7 +142,7 @@ button:first-of-type{background:#0759ad;color:white;border-color:transparent;mar
 <ul><li>读取指定视频的元信息、已有字幕、转写缓存、评论和分 P，搜索分 P 字幕。</li>
 <li>按指定时间截取视频画面，或自动选取画面生成拼图。</li>
 ${scopes.includes("mcp:private") ? "<li>读取已打开的视频标签页和登录账号的片单，截取当前画面。</li>" : ""}
-${scopes.includes("mcp:transcribe") ? "<li>允许主动转写、查询本次授权的后台转写任务，也允许按扩展设置自动转写无字幕视频。两种转写方式都可能消耗额度。</li>" : ""}
+${scopes.includes("mcp:transcribe") ? "<li>允许主动转写和查询本次授权的后台转写任务。仅主动转写可能消耗额度，读取字幕不会启动转写。</li>" : ""}
 ${scopes.includes("offline_access") ? "<li>允许后台刷新授权，最长 30 天。</li>" : ""}</ul>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="ticket" value="${ticket}">

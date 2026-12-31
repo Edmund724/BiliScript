@@ -11,7 +11,7 @@ import {
   HOST
 } from "./constants.mjs";
 import { createDaemon } from "./daemon.mjs";
-import { mayStartTranscription, unknownTranscriptionError, usesTranscriptionTask } from "./asr-dispatch.mjs";
+import { mayStartTranscription, needsReadOnlySubtitles, unknownTranscriptionError, usesTranscriptionTask } from "./asr-dispatch.mjs";
 import { attachBridgeErrorMeta, BRIDGE_ERROR_CODES } from "./error-envelope.mjs";
 import { selectClosestFrame, validateFrameData } from "./formatting.mjs";
 import { connectWebSocket } from "./ws.mjs";
@@ -425,6 +425,13 @@ export async function requestDaemon(
       repairHint: "请等待现有任务结束，再更新并重启本机 Daemon 和扩展。"
     });
   }
+  if (!peer.readOnlySubtitles && needsReadOnlySubtitles(command, options)) {
+    peer.close();
+    throw createVersionMismatchError("本机 Daemon 未声明只读字幕能力，为避免自动转写，未发送读取请求。", {
+      reason: "missing-read-only-subtitles", port,
+      repairHint: "请等待现有任务结束，再更新并重启本机 Daemon 和扩展。"
+    });
+  }
   if (usesTranscriptionTask(command, options) && !peer.asrTasks) {
     peer.close();
     throw createVersionMismatchError("本机 Daemon 不支持异步转写，请求未发送。", {
@@ -480,7 +487,10 @@ export async function requestDaemon(
       peer.close();
       if (message.ok) {
         resolve(includeAsrGuard && command === "status"
-          ? { ...message.result, asrGuard: peer.asrGuard, asrTasks: peer.asrTasks, remoteBinding: peer.remoteBinding }
+          ? {
+              ...message.result, asrGuard: peer.asrGuard, asrTasks: peer.asrTasks,
+              remoteBinding: peer.remoteBinding, readOnlySubtitles: peer.readOnlySubtitles
+            }
           : message.result);
       } else {
         reject(attachBridgeErrorMeta(new Error(String(message.error || "桥接命令执行失败")), {

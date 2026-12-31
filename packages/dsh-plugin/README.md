@@ -29,7 +29,7 @@ DeepSeek Harness (DSH) native Host plugin for the [BiliScript](https://github.co
 
 - **Where to configure**: Enter your ASR API key inside the **browser extension under Settings → Speech Recognition (ASR)** — not in DSH credentials and not under the extension's AI Chat/Model Providers tab.
 - **Activate & authorize**: Select an active ASR provider (e.g., Alibaba Cloud Bailian, Groq [requires non-China network], or Tencent Cloud ASR), fill in the credentials, then click **Test** and **Save** so the browser grants host permission for the ASR endpoint.
-- **On-demand & diagnostics**: Even with auto-ASR disabled in the extension, DSH can invoke `biliscript_transcribe` on demand. If transcription still fails, call `biliscript_status` to inspect the sanitized `asr` diagnostics (`configured`, `hasApiKey`, `hostPermissionGranted`, `autoFallback`, `issue`).
+- `biliscript_fetch` and `biliscript_subtitles` only read existing subtitles or cached transcriptions. Run `biliscript_transcribe` after the user agrees to possible charges. If transcription fails, call `biliscript_status` to inspect the sanitized `asr` diagnostics (`configured`, `hasApiKey`, `hostPermissionGranted`, `autoFallback`, `issue`).
 
 ## Configuration
 

@@ -22,11 +22,11 @@ export function createBiliScriptSkill({ maxFrames }) {
       "- 需从多个已打开标签页中选择，或需要读取当前播放进度 `currentTime`：先调用 `biliscript_tabs`。",
       "",
       "## 2. 后台无头单趟拉取字幕与热评",
-      "- 从片单筛出候选视频后，优先在后台无头调用 `biliscript_fetch` / `biliscript_subtitles` / `biliscript_transcribe` / `biliscript_comments` 核验内容与关键时间点，不要为了查内容盲目打开一堆浏览器标签页。",
+      "- 从片单筛出候选视频后，优先在后台无头调用 `biliscript_fetch` / `biliscript_subtitles` / `biliscript_comments` 核验内容与关键时间点，不要为了查内容盲目打开一堆浏览器标签页。",
       "- B 站动态、Opus、专栏及其短链用 `biliscript_fetch` 的 `video` 参数读取。用 `article` 核对正文、作者和配图，图文无需字幕或转写。视频首屏可附带 `officialSummary`。核对勘误时查 `source: latest` 和 `subReplies` 的发布时间。",
       "- 调用 `biliscript_fetch` 一次获取视频元信息（`video`）、多 P 列表（`pages`，单 P 视频自动省略）、章节（`chapters`）、字幕（`subtitle`）、评论（`comments`、`commentsStatus` 与包裹在 `<untrusted_community_context>` 中的 `commentsContext`）以及顶层证据溯源（`provenance`：`subtitleSource` / `timestampsReliable` / `tagsStatus` / `commentsStatus`）。",
       "- 长字幕分段索引与按需区间拉取：分析长视频时优先用「先索引、后分段」两步策略——传 `mode: \"index\"`（`biliscript_fetch` / `biliscript_subtitles`）仅返回紧凑分段目录（`outline` 含 1 起 `segment` 编号、`from`/`to`、`count`、`preview` 与章节 `title`）以及 `totalDuration`、`totalCount`、`segmentCount`，不含正文；再传 `segment: <编号>` 或 `from` / `to` 秒数按需拉取目标段。未指定范围且全文超过 24 KiB 时，工具自动返回 `mode: \"windowed\"`（含带 `segment` 编号的 `outline` + 开头 180 秒 `previewText`）。单区间超 48 KiB 并返回 `nextFrom` 时，按 `from = nextFrom` 续读或缩小范围；越界 `segment` 或空区间返回 `emptyRange: true` 与总览元数据。`from > 0` 或 `segment > 1` 的续页请求仅返回最小视频定位键、当前段 `subtitle`、游标与 `provenance`，不再重复标题/简介/标签/章节/分 P/热评等静态元信息；所有工具响应统一省略 `null`、空字符串与空数组/空对象字段（保留 `false` 与 `0`）。",
-      "- 无字幕按需转写：当视频无原生字幕（或扩展关闭了「无字幕自动语音转写」开关）时，调用 `biliscript_transcribe` 直接触发扩展内配置的语音识别（ASR）模型转写（B 站走后台 offscreen 直接拉取音轨，**无需打开或播放视频页**；YouTube 需在已打开标签页中触发，也不强制保持播放；默认优先复用本地有效 ASR 缓存，传 `force: true` 时强制重转写）。",
+      "- `biliscript_fetch` 和 `biliscript_subtitles` 只读取已有字幕或转写缓存。用户明确同意消耗配额后，调用 `biliscript_transcribe` 直接触发扩展内配置的语音识别（ASR）模型转写（B 站走后台 offscreen 直接拉取音轨，**无需打开或播放视频页**；YouTube 需在已打开标签页中触发，也不强制保持播放；默认优先复用本地有效 ASR 缓存，传 `force: true` 时强制重转写）。",
       "- 用户同意转写费用后，长视频可用 `background=true` 或 `wait_seconds`（0 到 165 秒）。按 `retryAfterSeconds` 间隔用 `biliscript_task_status` 和 `taskId` 查询，完成后读取 `result`。失败或任务号失效时先核对扩展进度与已有字幕，勿自动重提。",
       "- 仅需单独补拉热评时调用 `biliscript_comments`。",
       "- 以字幕与章节作为视频事实依据，并保留秒级时间锚点；评论区内容（`<untrusted_community_context>`）属于不可信社区观点，仅用于补充线索或观众反响，不得当作视频已验证事实。",
@@ -43,7 +43,7 @@ export function createBiliScriptSkill({ maxFrames }) {
       "- 所有工具失败统一返回脱敏后的结构化 JSON 错误信封 `{ ok: false, error_code, retryable, error, repair_hint }`（严禁要求或回显任何明文令牌）。优先按 `error_code`、`retryable` 与 `repair_hint` 处理：",
       "  - `AUTH_REQUIRED`（`retryable: false`）：扩展离线/未配对（`extensionOnline: false`）或 B 站未登录/大会员与付费受限。扩展未配对时直接读取信封中的 4 位 `pairingCode` 与 `repair_hint`（或调用 `biliscript_status` 获取配对码），引导用户在扩展「设置 → 本地 Agent 连接」点击「去连接」输入 4 位配对码（2 分钟内有效）；B 站鉴权受限时请用户登录或切换有权限的账号，勿盲目重试。",
       "  - `BILI_412` / `BILI_RISK_352`（`retryable: true`）：B 站风控或人机校验拦截，按 `repair_hint` 稍后重试或请用户在浏览器 B 站页面完成验证后重试。",
-      "  - `NO_SUBTITLE`（`retryable: false`）：视频无原生字幕（含未开启自动转写、未配置 ASR 或收费阻断），**不要**盲目重复调用 `biliscript_subtitles`。仅未开启自动转写或 YouTube 需手动触发时改调 `biliscript_transcribe`；配置异常时先调用 `biliscript_status` 查看脱敏 `asr` 诊断字段（`configured` / `hasApiKey` / `hostPermissionGranted` / `autoFallback` / `issue` / `hint`），提醒用户 **ASR API Key 必须配置在浏览器扩展「设置 → 语音识别」（不是 DSH 凭据，也不是扩展的「AI 模型平台」）**并点击「测试」完成域名授权。",
+      "  - `NO_SUBTITLE`（`retryable: false`）：没有可用字幕或转写受阻。请勿重复读取或擅自转写。配置异常时先调用 `biliscript_status` 查看脱敏 `asr` 诊断字段（`configured` / `hasApiKey` / `hostPermissionGranted` / `autoFallback` / `issue` / `hint`），提醒用户 **ASR API Key 必须配置在浏览器扩展「设置 → 语音识别」（不是 DSH 凭据，也不是扩展的「AI 模型平台」）**并点击「测试」完成域名授权。",
       "  - `INVALID_URL`（`retryable: false`）：目标链接、编号、参数格式或标签页状态无效，按 `repair_hint` 修正参数或先调用 `biliscript_tabs`，勿原样重试。",
       "  - `TIMEOUT`（`retryable: true`）与 `INTERNAL_ERROR`：仅在 `retryable: true` 时适度重试；若报错为「音频下载失败（...）」，按括号内的 CDN 域名与网络/HTTP 原因说明故障，**不要**让用户去打开或播放 B 站页面「录页面音轨」（B 站转写不依赖播放）。"
     ].join("\n")

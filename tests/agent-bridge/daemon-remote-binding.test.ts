@@ -31,7 +31,7 @@ async function fixture() {
     const nonce = "3".repeat(64);
     await new Promise<void>(resolve => {
       peer.onMessage = message => { if (message.type === "hello-ack") resolve(); };
-      peer.sendJSON({ type: "hello", role: "extension", version: 1, nonce, clientProof: computeAgentClientProof(agentToken, nonce) });
+      peer.sendJSON({ type: "hello", role: "extension", version: 1, capabilities: ["read-only-subtitles"], nonce, clientProof: computeAgentClientProof(agentToken, nonce) });
     });
     const identity = { ...binding, uname: title, browser: "Firefox", extra: "private" };
     const requests: Record<string, unknown>[] = [];
@@ -274,11 +274,12 @@ describe("外部 Daemon 的远程绑定与转写握手", () => {
     expect(bridge.requests).toEqual([]);
   });
 
-  it("识别绑定内的后台转写和可能触发转写的读取，断线时禁止重派", async ({ onTestFinished }) => {
+  it("绑定请求区分只读能力和后台转写能力，显式转写断线禁止重派", async ({ onTestFinished }) => {
     const bridge = await interrupted(["X-BiliScript-Remote-Binding: 1", "X-BiliScript-Asr-Guard: 1"]);
     onTestFinished(bridge.close);
     await expect(bridge.send({ ...video, command: "transcribe", background: true })).rejects.toMatchObject({ reason: "missing-asr-tasks" });
-    await expect(bridge.send(video)).rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+    await expect(bridge.send(video)).rejects.toMatchObject({ reason: "missing-read-only-subtitles" });
+    await expect(bridge.send({ ...video, command: "transcribe" })).rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
     expect(bridge.requests).toEqual(["remote-bound"]);
   });
 });

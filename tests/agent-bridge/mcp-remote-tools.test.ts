@@ -29,7 +29,7 @@ describe("远程 MCP 单视频权限", () => {
     expect(new TextEncoder().encode(schema).byteLength).toBeLessThanOrEqual(budget);
     expect(schema).not.toMatch(/"(oneOf|anyOf|allOf|\$ref)":|"type":\[/);
     const subtitleReader = {
-      annotations: { readOnlyHint: !allowTranscribe },
+      annotations: { readOnlyHint: true },
       inputSchema: { properties: { segment: { type: "integer", minimum: 1 } } }
     };
     expect(byName.biliscript_fetch).toMatchObject(subtitleReader);
@@ -40,13 +40,14 @@ describe("远程 MCP 单视频权限", () => {
     });
   });
 
-  it("授权转写后标明自动转写成本、任务续读参数与外部内容边界", async () => {
+  it("授权后只有显式转写提示配额，读取仍只用已有字幕", async () => {
     const remote = createRemoteMcpHandler({ executeDaemon: vi.fn(), allowPrivate: true, allowTranscribe: true });
     const init = await remote(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }));
     expect(init?.result).toMatchObject({ instructions: expect.stringMatching(/明确同意.*配额.*untrusted_content: true/) });
     const { byName } = await listTools(remote);
-    expect(byName.biliscript_fetch.description).toContain("自动转写");
-    expect(byName.biliscript_subtitles.description).toContain("自动转写");
+    expect(byName.biliscript_fetch.description).toContain("已有字幕");
+    expect(byName.biliscript_subtitles.description).toContain("已有字幕");
+    expect(byName.biliscript_transcribe.description).toContain("消耗配额");
     expect(byName.biliscript_fetch.inputSchema.properties?.tabId).toMatchObject({
       type: "integer", minimum: 1, description: expect.stringContaining("video 与 tabId 必选其一")
     });

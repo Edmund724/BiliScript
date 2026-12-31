@@ -85,7 +85,7 @@ async function openAndAuthenticate(ws: FakeWebSocket, token = TEST_TOKEN): Promi
   ws.open();
   await vi.waitFor(() => expect(ws.sent.length).toBeGreaterThanOrEqual(1));
   const hello = JSON.parse(ws.sent[0]) as { type: string; role: string; nonce: string; clientProof: string };
-  expect(hello).toMatchObject({ type: "hello", role: "extension", version: 1 });
+  expect(hello).toMatchObject({ type: "hello", role: "extension", version: 1, capabilities: ["read-only-subtitles"] });
   expect(hello.nonce).toMatch(/^[a-f0-9]{64}$/);
   expect(hello.clientProof).toBe(await computeAgentBridgeClientProof(token, hello.nonce));
   const hmac = await computeAgentBridgeServerAck(token, hello.nonce);

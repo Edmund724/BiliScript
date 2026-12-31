@@ -29,7 +29,7 @@ DeepSeek Harness (DSH) native plugin for the local [BiliScript](https://github.c
 ## ASR Transcription
 
 - Add and enable an ASR provider inside the extension under **Settings → Subtitle Recognition** (not DSH credentials or AI Model Providers), then click **Test** (grants host permission) and **Save**.
-- `biliscript_transcribe` works even when auto-ASR is off; inspect `asr` in `biliscript_status` when troubleshooting.
+- `biliscript_fetch` and `biliscript_subtitles` only read existing subtitles or cached transcriptions. Call `biliscript_transcribe` only after the user agrees to possible charges. Check `asr` in `biliscript_status` for diagnostics.
 
 ## Configuration
 

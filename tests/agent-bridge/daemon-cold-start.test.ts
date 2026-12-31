@@ -18,7 +18,7 @@ function sendAuthenticatedHello(
 ): { nonce: string; expectedAck: string } {
   const nonce = "1".repeat(64);
   const clientProof = computeAgentClientProof(agentToken, nonce);
-  extension.sendJSON({ type: "hello", role: "extension", version: 1, nonce, clientProof });
+  extension.sendJSON({ type: "hello", role: "extension", version: 1, capabilities: ["read-only-subtitles"], nonce, clientProof });
   return { nonce, expectedAck: computeAgentServerAck(agentToken, nonce) };
 }
 

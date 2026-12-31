@@ -538,10 +538,7 @@ const BRIDGE_TOOL_CATALOG = [
     paramKeys: ["video", "tabId", "from", "to", "mode", "segment"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "获取视频内容失败",
-    description: {
-      mcp: "video 可传动态/Opus/专栏/短链或公开网页 URL（离线自动直读公开视频字幕与网页）。视频单趟取元信息、多 P、章节、AI 总结、字幕、评论与 provenance。≤24 KiB 直出全文；超长返导览目录与 180s 预览；mode=\"index\" 仅返目录，再传 segment 或 from/to 精读。",
-      dsh: "video 可传动态/Opus/专栏/短链或公开网页 URL（离线自动直读公开视频字幕与网页）。视频单趟取元信息、多 P、章节、AI 总结、字幕、评论与 provenance。≤24 KiB 直出全文；超长返导览目录与 180s 预览；mode=\"index\" 仅返目录，再传 segment 或 from/to 精读。"
-    },
+    description: "video 支持动态/Opus/专栏/短链或公开网页。视频返回元信息、分 P、章节、AI 总结、已有字幕、评论与 provenance，不启动转写。>24 KiB 返回目录与 180s 预览。mode=\"index\" 仅取目录，再传 segment 或 from/to 精读。",
     parseArgs: (args) => {
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
       parseSubtitleModeAndSegment(args, options);
@@ -563,7 +560,7 @@ const BRIDGE_TOOL_CATALOG = [
     paramKeys: ["video", "tabId", "from", "to", "mode", "segment"],
     annotations: READ_ONLY_MCP_ANNOTATIONS,
     errorFallback: "获取视频内容失败",
-    description: "拉取字幕与 provenance。支持 mode=\"index\" 先取分段目录（无正文），再按 segment 或 from/to 精读。未指定范围 >24 KiB 自动返回目录；区间单次最多 48 KiB，超限返回 nextFrom。from>0 或 segment>1 续页省略静态元信息。",
+    description: "读取已有字幕与 provenance，不启动转写。mode=\"index\" 取目录，按 segment 或 from/to 精读。全文 >24 KiB 返回目录。区间上限 48 KiB，按 nextFrom 续读，续页省略静态元信息。",
     parseArgs: (args) => {
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
       parseSubtitleModeAndSegment(args, options);
@@ -584,7 +581,7 @@ const BRIDGE_TOOL_CATALOG = [
     paramKeys: ["video", "tabId", "from", "to", "force", "background", "wait_seconds"],
     annotations: TRANSCRIBE_MCP_ANNOTATIONS,
     errorFallback: "语音转写失败",
-    description: "用扩展 ASR 转写 B 站视频或已打开的 YouTube 视频，返回字幕和 provenance；关闭自动转写仍可用。优先复用缓存，force=true 重转并消耗配额。默认同步（建议超时 ≥180s）。background=true 立即返回，或传 wait_seconds 限时等待。用 taskId 调 biliscript_task_status 续查。",
+    description: "用户同意消耗配额后，用扩展 ASR 转写 B 站或已打开的 YouTube 视频，返回字幕和 provenance。优先复用缓存，force=true 重转。默认同步（建议超时 ≥180s）。background=true 立即返回，或传 wait_seconds 限时等待。用 taskId 调 biliscript_task_status 续查。",
     parseArgs: (args) => {
       const options = parseTargetAndRangeArgs(args, { allowRange: true });
       if (args.force !== undefined) {

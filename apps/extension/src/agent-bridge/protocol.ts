@@ -38,6 +38,7 @@ export interface AgentBridgeWireHello {
   type: "hello";
   role: "extension";
   version: 1;
+  capabilities: string[];
   nonce: string;
   clientProof: string;
 }
@@ -144,8 +145,7 @@ export interface AgentBridgeTabsResult {
 export type AgentBridgeAsrDiagnosticIssue =
   | "no-provider"
   | "missing-key"
-  | "permission-denied"
-  | "auto-fallback-disabled";
+  | "permission-denied";
 
 export interface AgentBridgeAsrDiagnostics {
   configured: boolean;
@@ -425,31 +425,22 @@ export function buildAgentBridgeDiagnostics(
               summary: `「${asrLabel}」域名访问权限未授予`,
               repairHint: asr.hint || "请在「设置 → 语音识别」点击「测试」或「保存」触发授权弹窗。"
             }
-          : asr.issue === "auto-fallback-disabled"
+          : asr.ready
             ? {
                 id: "asr",
                 group: "能力与外部服务",
                 label: "语音识别 (ASR)",
                 status: "ok",
-                summary: `已就绪（${asrLabel}，仅按需转写）`,
-                repairHint: asr.hint || "未开启「无字幕自动语音转写」，可按需调用 transcribe。"
+                summary: `已就绪（${asrLabel}，仅按需转写）`
               }
-            : asr.ready
-              ? {
-                  id: "asr",
-                  group: "能力与外部服务",
-                  label: "语音识别 (ASR)",
-                  status: "ok",
-                  summary: `已就绪（${asrLabel}${asr.autoFallback ? "，已开启自动转写" : ""}）`
-                }
-              : {
-                  id: "asr",
-                  group: "能力与外部服务",
-                  label: "语音识别 (ASR)",
-                  status: "warn",
-                  summary: `语音识别平台「${asrLabel}」尚未就绪`,
-                  repairHint: asr.hint || "请在「设置 → 语音识别」检查配置并点击「测试」。"
-                };
+            : {
+                id: "asr",
+                group: "能力与外部服务",
+                label: "语音识别 (ASR)",
+                status: "warn",
+                summary: `语音识别平台「${asrLabel}」尚未就绪`,
+                repairHint: asr.hint || "请在「设置 → 语音识别」检查配置并点击「测试」。"
+              };
 
   return [portCheck, daemonCheck, pairingCheck, extensionCheck, asrCheck].map((item) => ({
     ...item,

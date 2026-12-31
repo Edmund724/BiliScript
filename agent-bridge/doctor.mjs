@@ -300,24 +300,13 @@ function buildAsrCheck(statusPayload, secrets) {
       details
     }, secrets);
   }
-  if (issue === "auto-fallback-disabled") {
+  if (ready || issue === "auto-fallback-disabled") {
     return makeCheck({
       id: "asr",
       group: "能力与外部服务",
       label: "语音识别 (ASR)",
       status: "ok",
       summary: `已就绪（${providerLabel}，仅按需转写）`,
-      repairHint: hint || "未开启「无字幕自动语音转写」，可按需调用 transcribe。",
-      details
-    }, secrets);
-  }
-  if (ready) {
-    return makeCheck({
-      id: "asr",
-      group: "能力与外部服务",
-      label: "语音识别 (ASR)",
-      status: "ok",
-      summary: `已就绪（${providerLabel}${autoFallback ? "，已开启自动转写" : ""}）`,
       details
     }, secrets);
   }
@@ -840,7 +829,7 @@ export async function runDoctor({
   if (mcpHttp) {
     const remoteChecks = await checkMcpHttp({
       port: mcpHttpPort, daemonPort: port, asrGuard: statusPayload?.asrGuard, asrTasks: statusPayload?.asrTasks,
-      remoteBinding: statusPayload?.remoteBinding, customAgentTokenPath,
+      remoteBinding: statusPayload?.remoteBinding, readOnlySubtitles: statusPayload?.readOnlySubtitles, customAgentTokenPath,
       timeoutMs: mcpTimeoutMs, network: mcpHttpNetwork, signal
     });
     checks.push(...remoteChecks.map(check => makeCheck({ ...check, group: HTTP_GROUP }, secrets)));
