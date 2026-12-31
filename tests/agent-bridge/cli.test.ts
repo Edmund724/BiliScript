@@ -129,6 +129,19 @@ afterAll(() => {
 });
 
 describe("桌面 Agent CLI 端到端", () => {
+  it("区分后台转写与后台打开，支持限时等待和任务字幕续读", () => {
+    const taskId = "asr_" + "a".repeat(32);
+    expect(parseCliArgs(["transcribe", "--background"])).toEqual({
+      command: "transcribe", options: { background: true }
+    });
+    expect(parseCliArgs(["transcribe", "--wait-seconds", "0.25"])).toEqual({
+      command: "transcribe", options: { wait_seconds: 0.25 }
+    });
+    expect(parseCliArgs(["task-status", "--task-id", taskId, "--segment", "2"])).toEqual({
+      command: "task-status", options: { taskId, segment: 2 }
+    });
+  });
+
   it("首次 status 自动拉起单实例 Daemon", async () => {
     const status = await runCli("status");
     expect(status).toMatchObject({

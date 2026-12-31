@@ -469,6 +469,9 @@ export function formatMcpSubtitlePayload(
       result?.video?.duration,
       bucketSeconds
     );
+    const readTool = requestOptions.taskId
+      ? "biliscript_task_status(taskId, segment=<编号>) 或 biliscript_task_status(taskId, from, to)"
+      : "biliscript_subtitles(segment=<编号>) 或 biliscript_subtitles(from, to)";
     return {
       ...result,
       subtitle: {
@@ -484,7 +487,7 @@ export function formatMcpSubtitlePayload(
         outlineSource,
         outline: segments.map((item) => item.entry),
         hint: segments.length > 0
-          ? `字幕索引已生成（共 ${segments.length} 段 / ${validItems.length} 条，约 ${fullBytes} B）。请按 outline 调用 biliscript_subtitles(segment=<编号>) 或 biliscript_subtitles(from, to) 拉取正文。`
+          ? `字幕索引已生成（共 ${segments.length} 段 / ${validItems.length} 条，约 ${fullBytes} B）。请按 outline 调用 ${readTool} 拉取正文。`
           : (subtitleMeta.hint || "当前视频无可用字幕条目。")
       }
     };
@@ -846,6 +849,7 @@ export const UNTRUSTED_CONTENT_COMMANDS = Object.freeze([
   "fetch",
   "subtitles",
   "transcribe",
+  "task-status",
   "comments",
   "collections",
   "parts",
@@ -1061,6 +1065,19 @@ export function isCollectionsContinuationRequest(result, requestOptions = {}) {
   if (rawPage === undefined || rawPage === null || rawPage === "") return false;
   const numeric = Number(rawPage);
   return Number.isFinite(numeric) && numeric > 1;
+}
+
+export function projectTranscriptionTask(task) {
+  const projected = pickDefinedKeys(task, ["ok", "taskId", "status", "retryAfterSeconds"]);
+  if (isPlainRecord(task.progress)) {
+    projected.progress = pickDefinedKeys(task.progress, ["stage", "completed", "total"]);
+  }
+  if (task.status === "done") {
+    projected.result = pickDefinedKeys(task.result, ["video", "pages", "chapters", "subtitle", "provenance"]);
+  } else if (task.status === "failed") {
+    Object.assign(projected, pickDefinedKeys(task, ["error_code", "error", "repair_hint", "retryable"]));
+  }
+  return projected;
 }
 
 export function projectBridgeSubtitleEnvelope(result, requestOptions = {}) {

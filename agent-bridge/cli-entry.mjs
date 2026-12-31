@@ -301,7 +301,7 @@ export async function startMcpServer({
 }
 
 const DOCTOR_USAGE = "用法：node biliscript.mjs doctor [--json] [--port <n>] [--mcp-http [--mcp-http-port <n>]]";
-const CLI_USAGE = "用法：node biliscript.mjs <version|--version|setup [--tool <id>] [--port <n>] [--json]|doctor [--json] [--port <n>] [--mcp-http [--mcp-http-port <n>]]|pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]|mcp-http [--port <n>] [--public-url <https://host>]>；parts | search-parts --keyword <text> [--title-keyword <text>] [--video <BV/URL>|--mid <uid> --list-id <id>] [--scope <video|season|series>] [--page <n>] [--port <n>]；collections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
+const CLI_USAGE = "用法：node biliscript.mjs <version|--version|setup [--tool <id>] [--port <n>] [--json]|doctor [--json] [--port <n>] [--mcp-http [--mcp-http-port <n>]]|pair [--force] [--port <n>]|status [--wait] [--port <n>]|tabs [--port <n>]|mcp [--port <n>]|mcp-http [--port <n>] [--public-url <https://host>]>；parts | search-parts --keyword <text> [--title-keyword <text>] [--video <BV/URL>|--mid <uid> --list-id <id>] [--scope <video|season|series>] [--page <n>] [--port <n>]；collections [--source <watchlater|folders|folder|all>] [--folder <id|title|url>] [--keyword <text>] [--order <mtime|pubtime|view>] [--page <n>] [--page-size <n>] [--include-invalid] [--port <n>]；open [--video <ID/URL>|--bvid <ID/URL>|<ID/URL>] [--page <n>] [--time <sec|mm:ss>] [--background|--active <true|false>] [--port <n>]；fetch [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；subtitles [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；transcribe [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--from <sec> --to <sec>] [--force] [--background|--wait-seconds <sec>] [--out <dir>] [--port <n>]；task-status --task-id <id> [--index|--segment <n>|--from <sec> --to <sec>] [--out <dir>] [--port <n>]；comments [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--port <n>]；frame [--tab <id>|--bvid <ID/URL>|--video <ID/URL>] [--times <t1,t2,...>|--time <t>] [--span <sec>] [--detail <low|high>] [--out <dir>] [--port <n>]";
 
 const CLI_PARAM_FLAG_LABELS = {
   video: "--video/--bvid",
@@ -310,6 +310,9 @@ const CLI_PARAM_FLAG_LABELS = {
   to: "--to",
   segment: "--segment",
   force: "--force",
+  background: "--background",
+  wait_seconds: "--wait-seconds",
+  taskId: "--task-id",
   times: "--times",
   time: "--time",
   spanSeconds: "--span",
@@ -348,7 +351,7 @@ function parsePortValue(value) {
 const targetFlags = ["tab", "bvid", "video"];
 const partFlags = ["bvid", "video", "scope", "mid", "list-id", "page"];
 const subtitleFlags = [...targetFlags, "from", "to", "index", "segment", "out"];
-const transcribeFlags = [...targetFlags, "from", "to", "out", "force"];
+const transcribeFlags = [...targetFlags, "from", "to", "out", "force", "background", "wait-seconds"];
 const commandFlags = {
   doctor: ["json", "mcp-http", "mcp-http-port"],
   setup: ["tool", "json"],
@@ -366,14 +369,16 @@ const commandFlags = {
   fetch: subtitleFlags,
   subtitles: subtitleFlags,
   transcribe: transcribeFlags,
+  "task-status": ["task-id", "from", "to", "index", "segment", "out"],
   frame: [...targetFlags, "time", "times", "span", "detail", "out"]
 };
 const booleanFlags = new Set([
   "force", "wait", "include-invalid", "background", "index", "json", "mcp-http",
   "trust-proxy", "rotate-secret", "allow-static-bearer", "allow-transcribe", "allow-private"
 ]);
-const numericFlags = new Set(["tab", "page", "pageSize", "page-size", "from", "to", "span", "segment"]);
+const numericFlags = new Set(["tab", "page", "pageSize", "page-size", "from", "to", "span", "segment", "wait-seconds"]);
 const argKeys = {
+  "task-id": "taskId", "wait-seconds": "wait_seconds",
   tab: "tabId", bvid: "video", "page-size": "pageSize", span: "spanSeconds",
   "title-keyword": "titleKeyword", "list-id": "listId",
   "mcp-http": "mcpHttp", "mcp-http-port": "mcpHttpPort",
@@ -417,7 +422,7 @@ function tokenizeCliCommand(command, args) {
         if (rawArgs[key] !== undefined) return { error: "--" + name + " 不能重复指定" };
         rawArgs[key] = value ?? true;
       }
-    } else if (name === "force" || name === "wait" || name === "json") {
+    } else if (name === "force" || name === "wait" || name === "json" || (command === "transcribe" && name === "background")) {
       if (rawArgs[name]) return null;
       rawArgs[name] = true;
     } else if (name === "index") {
@@ -766,6 +771,7 @@ async function main() {
           out: parsed.out
         });
     console.log(JSON.stringify(output));
+    if (output?.taskId && output.status === "failed") process.exitCode = 1;
   } catch (error) {
     const extensionOnline = error?.remote === true && error?.extensionOnline !== false;
     console.log(JSON.stringify(buildBridgeErrorEnvelope(error, {
