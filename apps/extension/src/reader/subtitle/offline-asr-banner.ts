@@ -32,7 +32,15 @@ import { activeById } from "@biliscript/reader/shared/active-host";
 import { contentEventBus } from "../../shared/content-event-bus.js";
 import { isElementNode, resolveCreationDocument } from "@biliscript/reader/shared/cross-doc";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
-import { consumeRuntimeLastError, sendRuntimeMessage } from "../../shared/messaging.js";
+import { sendRuntimeMessage } from "../../shared/messaging.js";
+import {
+  OffscreenPortAckError,
+  OffscreenPortClientError,
+  openOffscreenPort,
+  waitForOffscreenPortAck,
+  type OffscreenPortConnection
+} from "../../core/offscreen-port-client.js";
+import { isOffscreenPortAckFrame } from "../../core/offscreen-port-protocol.js";
 import { getSiteCapabilities } from "@biliscript/reader/shared/site";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { ensureOfflineAsrStyles } from "../../shared/style-injector.js";
@@ -76,7 +84,7 @@ interface ResolvedBannerDeps {
     message: OfflineAsrModelMessage
   ) => Promise<OfflineAsrModelResponse | null | undefined>;
   requestOrigins: (origins: string[]) => Promise<{ ok: boolean; error?: string }>;
-  connectProgressPort: () => chrome.runtime.Port | null;
+  connectProgressPort?: () => chrome.runtime.Port | null;
   startTranscribe: (args: { runId: number }) => Promise<void> | void;
   getVideoKey: () => string;
   getFetchRunId: () => number;
@@ -89,13 +97,17 @@ interface ResolvedBannerDeps {
   supportsAsr: () => boolean;
 }
 
+type ProgressPortConnection = Pick<OffscreenPortConnection, "onMessage" | "onDisconnect" | "close">;
+
 interface OfflineBannerControllerState {
   spec: OfflineModelSpec;
   snapshot: OfflineModelStatusSnapshot;
   selectedSource: OfflineModelSourceId;
   localError: string;
   busy: boolean;
-  port: chrome.runtime.Port | null;
+  port: ProgressPortConnection | null;
+  portAbort: AbortController | null;
+  portOpening: boolean;
   autoStartOnReady: boolean;
   cancelledByUser: boolean;
   targetVideoKey: string;
@@ -104,14 +116,112 @@ interface OfflineBannerControllerState {
   syncSeq: number;
 }
 
-function defaultConnectProgressPort(): chrome.runtime.Port | null {
-  try {
-    return typeof chrome !== "undefined" && typeof chrome.runtime?.connect === "function"
-      ? chrome.runtime.connect({ name: OFFLINE_ASR_MODEL_PORT_NAME })
-      : null;
-  } catch {
-    return null;
+function wrapRawProgressPort(port: chrome.runtime.Port): ProgressPortConnection {
+  const messageCleanups = new Set<() => void>();
+  const disconnectCleanups = new Set<() => void>();
+  let closed = false;
+  return {
+    onMessage(listener) {
+      if (closed) return () => {};
+      const wrapped = (raw: unknown) => {
+        if (!isOffscreenPortAckFrame(raw)) listener(raw);
+      };
+      port.onMessage.addListener(wrapped);
+      const off = () => {
+        try {
+          port.onMessage.removeListener(wrapped);
+        } catch {
+        }
+      };
+      messageCleanups.add(off);
+      return () => {
+        messageCleanups.delete(off);
+        off();
+      };
+    },
+    onDisconnect(listener) {
+      if (closed) return () => {};
+      const wrapped = () => listener("port-disconnect");
+      port.onDisconnect.addListener(wrapped);
+      const off = () => {
+        try {
+          port.onDisconnect.removeListener(wrapped);
+        } catch {
+        }
+      };
+      disconnectCleanups.add(off);
+      return () => {
+        disconnectCleanups.delete(off);
+        off();
+      };
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      for (const off of [...messageCleanups]) off();
+      messageCleanups.clear();
+      for (const off of [...disconnectCleanups]) off();
+      disconnectCleanups.clear();
+      try {
+        port.disconnect();
+      } catch {
+      }
+    }
+  };
+}
+
+function makeProgressClientError(error: OffscreenPortAckError, attempt: number): OffscreenPortClientError {
+  const reason = error.kind === "timeout" ? "ack-timeout" : "disconnected-before-ack";
+  return new OffscreenPortClientError({
+    message:
+      reason === "ack-timeout"
+        ? `离屏端口 ${OFFLINE_ASR_MODEL_PORT_NAME} 活性确认超时，已重试 1 次仍失败，请稍后重试`
+        : `离屏端口 ${OFFLINE_ASR_MODEL_PORT_NAME} 在活性确认前断开，已重试 1 次仍失败，请稍后重试`,
+    portName: OFFLINE_ASR_MODEL_PORT_NAME,
+    policy: "idempotent",
+    reason,
+    attempts: attempt,
+    retried: attempt > 1,
+    cause: error
+  });
+}
+
+async function openProgressConnection(
+  connectProgressPort: (() => chrome.runtime.Port | null) | undefined,
+  signal: AbortSignal
+): Promise<ProgressPortConnection | null> {
+  if (!connectProgressPort) {
+    return openOffscreenPort({
+      name: OFFLINE_ASR_MODEL_PORT_NAME,
+      policy: "idempotent",
+      signal
+    });
   }
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    if (signal.aborted) {
+      throw new DOMException("操作已中止", "AbortError");
+    }
+    const port = connectProgressPort();
+    if (!port) return null;
+    try {
+      await waitForOffscreenPortAck(port, { signal });
+      return wrapRawProgressPort(port);
+    } catch (error) {
+      try {
+        port.disconnect();
+      } catch {
+      }
+      if (signal.aborted) throw error;
+      if (error instanceof OffscreenPortAckError) {
+        lastError = makeProgressClientError(error, attempt);
+        if (attempt < 2) continue;
+        throw lastError;
+      }
+      throw error;
+    }
+  }
+  throw lastError;
 }
 
 function defaultStartTranscribe({ runId }: { runId: number }): Promise<void> {
@@ -149,6 +259,8 @@ function createInitialState(): OfflineBannerControllerState {
     localError: "",
     busy: false,
     port: null,
+    portAbort: null,
+    portOpening: false,
     autoStartOnReady: false,
     cancelledByUser: false,
     targetVideoKey: "",
@@ -182,7 +294,9 @@ function resolveDeps(overrides: SyncOfflineAsrBannerDeps = {}): ResolvedBannerDe
     readSettings: overrides.readSettings ?? (() => getSettings().catch(() => state.settings)),
     sendModelOp: overrides.sendModelOp ?? ((message) => sendRuntimeMessage(message)),
     requestOrigins: overrides.requestOrigins ?? requestProviderOriginsViaBackground,
-    connectProgressPort: overrides.connectProgressPort ?? defaultConnectProgressPort,
+    ...(overrides.connectProgressPort !== undefined
+      ? { connectProgressPort: overrides.connectProgressPort }
+      : {}),
     startTranscribe: overrides.startTranscribe ?? defaultStartTranscribe,
     getVideoKey: overrides.getVideoKey ?? defaultVideoKey,
     getFetchRunId: overrides.getFetchRunId ?? (() => state.clip.fetchRunId),
@@ -293,14 +407,13 @@ function ensureReadingOfflineAsrBanner(): HTMLElement | null {
 
 function disconnectProgressPort(): void {
   if (!bannerState) return;
+  const abort = bannerState.portAbort;
+  bannerState.portAbort = null;
+  bannerState.portOpening = false;
+  abort?.abort();
   const port = bannerState.port;
   bannerState.port = null;
-  if (port) {
-    try {
-      port.disconnect();
-    } catch {
-    }
-  }
+  port?.close();
 }
 
 export function isOfflineAsrBannerVisible(): boolean {
@@ -415,42 +528,76 @@ async function recoverBannerAfterPortDisconnect(
   renderBanner(activeById(READING_OFFLINE_ASR_BANNER_ID));
 }
 
+function showBannerProgressError(stateRef: OfflineBannerControllerState): void {
+  stateRef.busy = false;
+  stateRef.autoStartOnReady = false;
+  stateRef.snapshot = {
+    ...defaultSnapshot(stateRef.spec),
+    sourceId: stateRef.selectedSource,
+    phase: "error",
+    error: "下载连接已中断，请重试"
+  };
+  stateRef.localError = "下载连接已中断，请重试";
+  renderBanner(activeById(READING_OFFLINE_ASR_BANNER_ID));
+}
+
 function ensureProgressPort(): void {
   const stateRef = getBannerState();
-  if (stateRef.port) return;
+  if (stateRef.port || stateRef.portOpening) return;
   const deps = stateRef.deps;
   if (!deps) return;
-  const port = deps.connectProgressPort();
-  if (!port) return;
-  stateRef.port = port;
-  port.onMessage.addListener((rawMessage: unknown) => {
-    const current = getBannerState();
-    if (current.port !== port || !isOfflineAsrModelPortEvent(rawMessage)) return;
-    if (rawMessage.status.modelId !== current.spec.id) return;
-    current.localError = "";
-    current.snapshot = rawMessage.status;
-    current.selectedSource = rawMessage.status.sourceId;
-    if (rawMessage.status.phase === "ready") {
-      handleDownloadReady();
-      return;
+  stateRef.portOpening = true;
+  const abort = new AbortController();
+  stateRef.portAbort = abort;
+  void openProgressConnection(deps.connectProgressPort, abort.signal).then(
+    (connection) => {
+      if (stateRef.portAbort !== abort) {
+        connection?.close();
+        return;
+      }
+      stateRef.portAbort = null;
+      stateRef.portOpening = false;
+      if (!connection) return;
+      if (bannerState !== stateRef) {
+        connection.close();
+        return;
+      }
+      stateRef.port = connection;
+      const isCurrent = (): boolean => bannerState === stateRef && stateRef.port === connection;
+      connection.onMessage((rawMessage: unknown) => {
+        if (!isCurrent() || !isOfflineAsrModelPortEvent(rawMessage)) return;
+        if (rawMessage.status.modelId !== stateRef.spec.id) return;
+        stateRef.localError = "";
+        stateRef.snapshot = rawMessage.status;
+        stateRef.selectedSource = rawMessage.status.sourceId;
+        if (rawMessage.status.phase === "ready") {
+          handleDownloadReady();
+          return;
+        }
+        if (rawMessage.status.phase === "error" || rawMessage.status.phase === "not-installed") {
+          stateRef.autoStartOnReady = false;
+          stateRef.busy = false;
+          disconnectProgressPort();
+        }
+        renderBanner(activeById(READING_OFFLINE_ASR_BANNER_ID));
+      });
+      connection.onDisconnect(() => {
+        if (!isCurrent()) return;
+        stateRef.port = null;
+        if (stateRef.snapshot.phase !== "downloading" && stateRef.snapshot.phase !== "verifying") {
+          return;
+        }
+        void recoverBannerAfterPortDisconnect(stateRef);
+      });
+    },
+    () => {
+      if (stateRef.portAbort !== abort) return;
+      stateRef.portAbort = null;
+      stateRef.portOpening = false;
+      if (bannerState !== stateRef || abort.signal.aborted) return;
+      showBannerProgressError(stateRef);
     }
-    if (rawMessage.status.phase === "error" || rawMessage.status.phase === "not-installed") {
-      current.autoStartOnReady = false;
-      current.busy = false;
-      disconnectProgressPort();
-    }
-    renderBanner(activeById(READING_OFFLINE_ASR_BANNER_ID));
-  });
-  port.onDisconnect.addListener(() => {
-    consumeRuntimeLastError();
-    const current = getBannerState();
-    if (current.port !== port) return;
-    current.port = null;
-    if (current.snapshot.phase !== "downloading" && current.snapshot.phase !== "verifying") {
-      return;
-    }
-    void recoverBannerAfterPortDisconnect(current);
-  });
+  );
 }
 
 function renderBanner(banner: HTMLElement | null): void {

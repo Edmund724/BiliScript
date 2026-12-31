@@ -3,8 +3,18 @@ import { isRecord } from "@biliscript/core/shared/record";
 import { LIVE_CAPTION_PORT, MAX_PENDING_CAPTION_PACKETS } from "../asr/live-caption-protocol.js";
 import { OFFLINE_ASR_MODEL_PORT_NAME, isOfflineAsrModelPortEvent } from "../asr/offline-model-protocol.js";
 import { SENSEVOICE_SMALL_INT8_SPEC, getOfflineModelSourcePermissionOrigins } from "../asr/offline-model-registry.js";
-import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
-import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
+import {
+  getHostPermissionGateStatus,
+  requestProviderOriginsViaBackground
+} from "../core/host-permissions.js";
+import { sendRuntimeMessage } from "../shared/messaging.js";
+import {
+  OffscreenPortClientError,
+  openOffscreenPort,
+  type OffscreenPortConnection,
+  type OpenOffscreenPortOptions,
+  type OffscreenPortCloseReason
+} from "../core/offscreen-port-client.js";
 import { LIVE_ROOM_ORIGIN_PATTERN } from "./live-room-script-registration.js";
 import { capturePlayerStream } from "./player-audio-stream.js";
 import {
@@ -43,6 +53,61 @@ function readCaptionSource(value: unknown): CaptionSource {
   return { kind: "local", label: "本地 SenseVoice" };
 }
 
+interface BufferedOffscreenConnection {
+  readonly connection: OffscreenPortConnection;
+  subscribe(
+    onMessage: (message: unknown) => void,
+    onDisconnect: (reason: OffscreenPortCloseReason) => void
+  ): () => void;
+  close(): void;
+}
+
+async function openBufferedConnection(
+  options: Omit<OpenOffscreenPortOptions, "onMessage" | "onDisconnect">
+): Promise<BufferedOffscreenConnection> {
+  const pendingMessages: unknown[] = [];
+  let pendingDisconnect: OffscreenPortCloseReason | null = null;
+  let messageListener: ((message: unknown) => void) | null = null;
+  let disconnectListener: ((reason: OffscreenPortCloseReason) => void) | null = null;
+  const connection = await openOffscreenPort({
+    ...options,
+    onMessage: (message) => {
+      if (messageListener) messageListener(message);
+      else pendingMessages.push(message);
+    },
+    onDisconnect: (reason) => {
+      if (reason === "closed") return;
+      if (disconnectListener) disconnectListener(reason);
+      else pendingDisconnect = reason;
+    }
+  });
+  let subscribed = false;
+  return {
+    connection,
+    subscribe(onMessage, onDisconnect) {
+      if (subscribed) return () => {};
+      subscribed = true;
+      messageListener = onMessage;
+      disconnectListener = onDisconnect;
+      const reason = pendingDisconnect;
+      pendingDisconnect = null;
+      if (reason) {
+        onDisconnect(reason);
+      }
+      for (const message of pendingMessages.splice(0)) {
+        onMessage(message);
+      }
+      return () => {
+        messageListener = null;
+        disconnectListener = null;
+      };
+    },
+    close() {
+      connection.close();
+    }
+  };
+}
+
 export async function downloadCaptionModel(signal: AbortSignal, onStatus: (message: string) => void): Promise<void> {
   signal.throwIfAborted();
   const model = SENSEVOICE_SMALL_INT8_SPEC;
@@ -55,33 +120,59 @@ export async function downloadCaptionModel(signal: AbortSignal, onStatus: (messa
   });
   signal.throwIfAborted();
   if (!response.ok) throw new Error(response.error || "语音模型下载失败，请检查网络后重试。");
-  const port = chrome.runtime.connect({ name: OFFLINE_ASR_MODEL_PORT_NAME });
+  let buffered: BufferedOffscreenConnection;
+  try {
+    buffered = await openBufferedConnection({
+      name: OFFLINE_ASR_MODEL_PORT_NAME,
+      policy: "idempotent",
+      signal
+    });
+  } catch (error) {
+    if (signal.aborted) throw signal.reason;
+    throw error;
+  }
   try {
     await new Promise<void>((resolve, reject) => {
-      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-      port.onDisconnect.addListener(() => {
-        consumeRuntimeLastError();
-        reject(new Error("下载进度连接中断，请在语音转写设置中检查模型状态。"));
-      });
-      port.onMessage.addListener((event: unknown) => {
-        if (!isOfflineAsrModelPortEvent(event) || event.status.modelId !== model.id) return;
-        const status = event.status;
-        const phase = status.phase;
-        switch (phase) {
-          case "ready": resolve(); break;
-          case "downloading": onStatus("下载模型 " + Math.floor(status.progress * 100) + "%"); break;
-          case "verifying": onStatus("正在校验语音模型"); break;
-          case "error":
-          case "not-installed": reject(new Error(status.error || "语音模型下载已中止，请重试。")); break;
-          default: {
-            const unexpected: never = phase;
-            throw new Error("无法识别语音模型下载状态：" + unexpected);
+      let settled = false;
+      let unsubscribe = (): void => {};
+      const finish = (action: () => void): void => {
+        if (settled) return;
+        settled = true;
+        unsubscribe();
+        action();
+      };
+      unsubscribe = buffered.subscribe(
+        (event: unknown) => {
+          if (!isOfflineAsrModelPortEvent(event) || event.status.modelId !== model.id) return;
+          const status = event.status;
+          const phase = status.phase;
+          switch (phase) {
+            case "ready": finish(resolve); break;
+            case "downloading": onStatus("下载模型 " + Math.floor(status.progress * 100) + "%"); break;
+            case "verifying": onStatus("正在校验语音模型"); break;
+            case "error":
+            case "not-installed":
+              finish(() => reject(new Error(status.error || "语音模型下载已中止，请重试。")));
+              break;
+            default: {
+              const unexpected: never = phase;
+              finish(() => reject(new Error("无法识别语音模型下载状态：" + unexpected)));
+            }
           }
+        },
+        (reason) => {
+          if (reason === "aborted") {
+            finish(() => reject(signal.reason));
+            return;
+          }
+          finish(() =>
+            reject(new Error("下载进度连接中断，请在语音转写设置中检查模型状态。"))
+          );
         }
-      });
+      );
     });
   } finally {
-    port.disconnect();
+    buffered.close();
   }
 }
 
@@ -134,7 +225,7 @@ export async function startLiveCaptionSession(
   const session = new AbortController();
   let context: AudioContext | undefined;
   let stream: MediaStream | null = null;
-  let port: chrome.runtime.Port | undefined;
+  let port: BufferedOffscreenConnection | undefined;
   let pending = 0;
   let active = false;
   let timer = 0;
@@ -146,7 +237,9 @@ export async function startLiveCaptionSession(
     window.clearTimeout(timer);
     stream?.getTracks().forEach((track) => track.stop());
     void context?.close().catch(() => {});
-    port?.disconnect();
+    const current = port;
+    port = undefined;
+    current?.close();
   };
   function fail(message: string, options: CaptionErrorOptions = { retryable: true, canSwitch: true }): void {
     if (session.signal.aborted) return;
@@ -161,7 +254,9 @@ export async function startLiveCaptionSession(
     }
     try {
       pending++;
-      port.postMessage({ kind: "audio", data: bytesToBase64(bytes), sentAt: Date.now() });
+      if (!port.connection.postMessage({ kind: "audio", data: bytesToBase64(bytes), sentAt: Date.now() })) {
+        throw new Error("port closed");
+      }
     } catch {
       fail("字幕识别连接已中断，请重新开启字幕。");
     }
@@ -183,66 +278,84 @@ export async function startLiveCaptionSession(
   timer = window.setTimeout(() => fail("直播字幕启动超时，请刷新直播间后重试。"), 30000);
   try {
     context = new AudioContext();
-    const [ready] = await Promise.all([
-      sendRuntimeMessage({ type: "ensure-offscreen", origin: LIVE_ROOM_ORIGIN_PATTERN }),
+    const [opened] = await Promise.all([
+      openBufferedConnection({
+        name: LIVE_CAPTION_PORT,
+        policy: "stateful",
+        ensure: { origin: LIVE_ROOM_ORIGIN_PATTERN },
+        signal: session.signal
+      }),
       context.resume()
     ]);
-    if (session.signal.aborted) return;
-    if (!ready.ok || !ready.ensured) {
-      fail(!ready.ok && ready.granted === false
-        ? "直播间权限不可用，请在扩展设置中授权后刷新直播间。"
-        : "无法启动本地识别，请刷新直播间后重试。");
+    if (session.signal.aborted) {
+      opened.close();
       return;
     }
-    port = chrome.runtime.connect({ name: LIVE_CAPTION_PORT });
-    port.onDisconnect.addListener(() => {
-      consumeRuntimeLastError();
-      fail("字幕识别连接已中断，请重新开启字幕。");
-    });
-    port.onMessage.addListener((message: unknown) => {
-      if (session.signal.aborted || !isRecord(message)) return;
-      switch (message.kind) {
-        case "ready":
-          source = readCaptionSource(message.source);
-          void begin().catch(() => fail("无法读取直播音轨，请确认直播正在播放后重试。"));
-          break;
-        case "status":
-          if (typeof message.text === "string" && message.text) {
-            handlers.onStatus?.(message.text);
-          }
-          break;
-        case "revoked":
-          handlers.onRevoked();
-          break;
-        case "missing":
-          stop();
-          handlers.onMissing();
-          break;
-        case "ack":
-          pending = Math.max(0, pending - 1);
-          break;
-        case "caption":
-          if (typeof message.text === "string" && typeof message.final === "boolean") {
-            const id =
-              typeof message.id === "string" || typeof message.id === "number"
-                ? String(message.id)
-                : undefined;
-            handlers.onCaption(message.text, message.final, id);
-          }
-          break;
-        case "failed":
-          fail(
-            typeof message.message === "string" && message.message
-              ? message.message
-              : "字幕识别失败，请重新开启字幕。",
-            {
-              retryable: message.retryable === true,
-              canSwitch: message.canSwitch === true
+    port = opened;
+    opened.subscribe(
+      (message: unknown) => {
+        if (session.signal.aborted || !isRecord(message)) return;
+        switch (message.kind) {
+          case "ready":
+            source = readCaptionSource(message.source);
+            void begin().catch(() => fail("无法读取直播音轨，请确认直播正在播放后重试。"));
+            break;
+          case "status":
+            if (typeof message.text === "string" && message.text) {
+              handlers.onStatus?.(message.text);
             }
-          );
+            break;
+          case "revoked":
+            handlers.onRevoked();
+            break;
+          case "missing":
+            stop();
+            handlers.onMissing();
+            break;
+          case "ack":
+            pending = Math.max(0, pending - 1);
+            break;
+          case "caption":
+            if (typeof message.text === "string" && typeof message.final === "boolean") {
+              const id =
+                typeof message.id === "string" || typeof message.id === "number"
+                  ? String(message.id)
+                  : undefined;
+              handlers.onCaption(message.text, message.final, id);
+            }
+            break;
+          case "failed":
+            fail(
+              typeof message.message === "string" && message.message
+                ? message.message
+                : "字幕识别失败，请重新开启字幕。",
+              {
+                retryable: message.retryable === true,
+                canSwitch: message.canSwitch === true
+              }
+            );
+        }
+      },
+      (reason) => {
+        if (reason === "aborted" || session.signal.aborted) return;
+        fail("字幕识别连接已中断，请重新开启字幕。");
       }
-    });
-  } catch {
+    );
+  } catch (error) {
+    if (session.signal.aborted) return;
+    if (error instanceof OffscreenPortClientError) {
+      fail(error.message);
+      return;
+    }
+    const gateStatus = getHostPermissionGateStatus(error);
+    if (gateStatus) {
+      fail(
+        gateStatus === "denied" || gateStatus === "invalid-origin"
+          ? "直播间权限不可用，请在扩展设置中授权后刷新直播间。"
+          : "无法启动本地识别，请刷新直播间后重试。"
+      );
+      return;
+    }
     fail("无法启动直播字幕，请刷新直播间后重试。");
   }
 }

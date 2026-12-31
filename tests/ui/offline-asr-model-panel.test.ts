@@ -31,9 +31,9 @@ function makeSnapshot(overrides: Partial<OfflineModelStatusSnapshot> = {}): Offl
   };
 }
 
-function createFakePort() {
-  const messageListeners: Array<(msg: unknown) => void> = [];
-  const disconnectListeners: Array<() => void> = [];
+function createFakePort(options: { autoAck?: boolean } = {}) {
+  const messageListeners = new Set<(msg: unknown) => void>();
+  const disconnectListeners = new Set<() => void>();
   const disconnect = vi.fn(() => {
     disconnectListeners.forEach((fn) => fn());
   });
@@ -42,10 +42,25 @@ function createFakePort() {
     postMessage: vi.fn(),
     disconnect,
     onMessage: {
-      addListener: (fn: (msg: unknown) => void) => messageListeners.push(fn)
+      addListener: (fn: (msg: unknown) => void) => {
+        messageListeners.add(fn);
+        if (options.autoAck !== false) {
+          queueMicrotask(() => {
+            if (messageListeners.has(fn)) fn({ __offscreenAck: true });
+          });
+        }
+      },
+      removeListener: (fn: (msg: unknown) => void) => {
+        messageListeners.delete(fn);
+      }
     },
     onDisconnect: {
-      addListener: (fn: () => void) => disconnectListeners.push(fn)
+      addListener: (fn: () => void) => {
+        disconnectListeners.add(fn);
+      },
+      removeListener: (fn: () => void) => {
+        disconnectListeners.delete(fn);
+      }
     }
   } as unknown as chrome.runtime.Port;
 
@@ -53,10 +68,10 @@ function createFakePort() {
     port,
     disconnect,
     emit(status: OfflineModelStatusSnapshot) {
-      messageListeners.forEach((fn) => fn({ type: "status", status }));
+      [...messageListeners].forEach((fn) => fn({ type: "status", status }));
     },
     emitDisconnect() {
-      disconnectListeners.forEach((fn) => fn());
+      [...disconnectListeners].forEach((fn) => fn());
     }
   };
 }
@@ -494,6 +509,52 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     });
     await Promise.resolve();
     expect(sendModelOp).toHaveBeenCalledTimes(callsBeforeDispose);
+  });
+
+  it("进度端口活性确认前断连时重连一次，成功后继续接收进度", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const firstPort = createFakePort({ autoAck: false });
+    const secondPort = createFakePort();
+    const connectProgressPort = vi
+      .fn<() => chrome.runtime.Port>()
+      .mockReturnValueOnce(firstPort.port)
+      .mockReturnValueOnce(secondPort.port);
+    const requestOrigins = vi.fn(async () => ({ ok: true }));
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      if (msg.op === "download") {
+        return { ok: true, status: makeSnapshot({ phase: "downloading", progress: 0.1 }) };
+      }
+      return { ok: true, status: makeSnapshot() };
+    });
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      requestOrigins,
+      sendModelOp,
+      connectProgressPort
+    });
+
+    const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
+    const statusBadge = controller.element.querySelector<HTMLElement>(".offline-asr-status")!;
+    primaryBtn.click();
+    await vi.waitFor(() => expect(connectProgressPort).toHaveBeenCalledTimes(1));
+    firstPort.emitDisconnect();
+
+    await vi.waitFor(() => expect(connectProgressPort).toHaveBeenCalledTimes(2));
+    expect(firstPort.disconnect).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      secondPort.emit(
+        makeSnapshot({
+          phase: "verifying",
+          downloadedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+          progress: 1
+        })
+      );
+      expect(statusBadge.textContent).toBe("校验中");
+    });
+
+    controller.dispose();
   });
 
   it("verifying 阶段进度端口意外断开后重查状态并恢复可重试，绝不永久禁用按钮", async () => {

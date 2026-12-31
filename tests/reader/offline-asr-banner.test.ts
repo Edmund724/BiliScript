@@ -53,9 +53,9 @@ interface FakePort {
   disconnected: boolean;
 }
 
-function createFakePort(): FakePort {
-  const messageListeners: Array<(msg: unknown) => void> = [];
-  const disconnectListeners: Array<() => void> = [];
+function createFakePort(options: { autoAck?: boolean } = {}): FakePort {
+  const messageListeners = new Set<(msg: unknown) => void>();
+  const disconnectListeners = new Set<() => void>();
   const stateObj: FakePort = {
     disconnected: false,
     emitMessage(event) {
@@ -77,19 +77,28 @@ function createFakePort(): FakePort {
       postMessage: vi.fn(),
       onMessage: {
         addListener: (fn: (msg: unknown) => void) => {
-          messageListeners.push(fn);
+          messageListeners.add(fn);
+          if (options.autoAck !== false) {
+            queueMicrotask(() => {
+              if (messageListeners.has(fn)) fn({ __offscreenAck: true });
+            });
+          }
         },
-        removeListener: vi.fn(),
-        hasListener: vi.fn(() => false),
-        hasListeners: vi.fn(() => messageListeners.length > 0)
+        removeListener: (fn: (msg: unknown) => void) => {
+          messageListeners.delete(fn);
+        },
+        hasListener: (fn: (msg: unknown) => void) => messageListeners.has(fn),
+        hasListeners: () => messageListeners.size > 0
       },
       onDisconnect: {
         addListener: (fn: () => void) => {
-          disconnectListeners.push(fn);
+          disconnectListeners.add(fn);
         },
-        removeListener: vi.fn(),
-        hasListener: vi.fn(() => false),
-        hasListeners: vi.fn(() => disconnectListeners.length > 0)
+        removeListener: (fn: () => void) => {
+          disconnectListeners.delete(fn);
+        },
+        hasListener: (fn: () => void) => disconnectListeners.has(fn),
+        hasListeners: () => disconnectListeners.size > 0
       }
     } as unknown as chrome.runtime.Port
   };
@@ -542,6 +551,7 @@ describe("视频页一键下载转写横幅全交互流程", () => {
         startTranscribe
       })
     );
+    await flushMicrotasks();
     retryPort.emitMessage({
       type: "status",
       status: makeSnapshot({
@@ -570,6 +580,51 @@ describe("视频页一键下载转写横幅全交互流程", () => {
       sourceId: "hf-mirror",
       allowFallback: true
     });
+  });
+
+  it("进度端口活性确认前断连时重连一次，成功后继续接收进度", async () => {
+    mountBannerHost();
+    const firstPort = createFakePort({ autoAck: false });
+    const secondPort = createFakePort();
+    const connectProgressPort = vi
+      .fn<() => chrome.runtime.Port>()
+      .mockReturnValueOnce(firstPort.port)
+      .mockReturnValueOnce(secondPort.port);
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => ({
+      ok: true,
+      status: makeSnapshot({
+        phase: "downloading",
+        downloadedBytes: 50 * 1024 * 1024,
+        progress: 0.22
+      })
+    }));
+    const startTranscribe = vi.fn(async () => {});
+
+    await syncOfflineAsrBanner(
+      makeBannerDeps({
+        sendModelOp,
+        connectProgressPort,
+        startTranscribe
+      })
+    );
+    expect(connectProgressPort).toHaveBeenCalledTimes(1);
+    firstPort.emitDisconnect();
+
+    await vi.waitFor(() => expect(connectProgressPort).toHaveBeenCalledTimes(2));
+    expect(firstPort.disconnected).toBe(true);
+    const banner = document.getElementById(READING_OFFLINE_ASR_BANNER_ID);
+    await vi.waitFor(() => {
+      secondPort.emitMessage({
+        type: "status",
+        status: makeSnapshot({
+          phase: "error",
+          sourceId: "modelscope",
+          error: "网络连接超时"
+        })
+      });
+      expect(banner?.dataset.phase).toBe("error");
+    });
+    expect(banner?.querySelector('[role="alert"]')?.textContent).toContain("网络连接超时");
   });
 
   it("下载完成前若用户已切走视频，不自动启动旧视频转写", async () => {
