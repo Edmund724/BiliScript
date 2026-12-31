@@ -1,4 +1,5 @@
 import type { QuizPatch, QuizProgress } from "@biliscript/core/ai/quiz-progress";
+import type { GeneralIndexChange, GeneralMessageQuery } from "@biliscript/core/ai/general-history-port";
 import type { AsrRecoveryReply, AsrRecoveryRequest } from "../asr/recovery-protocol.js";
 import type { AsrAutoFallbackMode, NoteExportTarget, PlayerAiActionMode, Settings } from "@biliscript/core/settings/defaults";
 import type {
@@ -813,6 +814,8 @@ export type SubtitleCacheRequestPayloadMap = {
   "set-video-cache-limit": { maxBytes: number };
   "get-general-segment-anchor": { segmentId: string };
   "read-general-index": { keys: string[] };
+  "read-general-messages": { query: GeneralMessageQuery };
+  "repair-general-index": { sequences: number[] };
   "get-conversation": { id: string };
   "list-conversation-metas": Record<never, never>;
   "search-conversation-messages": { ids: string[]; query: string };
@@ -830,7 +833,7 @@ export type SubtitleCacheRequestPayloadMap = {
     chatImages?: PutChatImageInput[];
     maxCount?: number;
     appendTurn?: {
-      messages: PersistedConversationRecord["messages"];
+      messages: NonNullable<PersistedConversationRecord["messages"]>;
       replaceMessageId?: string;
     };
   };
@@ -917,6 +920,8 @@ export type SubtitleCacheResponsePayloadMap = {
   "set-video-cache-limit": { evictedPageIds: string[]; evictedKeys: string[]; usage: VideoCacheUsage };
   "get-general-segment-anchor": { summaryAnchor: ConversationSummaryAnchor | null };
   "read-general-index": { entries: Record<string, string> };
+  "read-general-messages": { rows: GeneralIndexChange[] };
+  "repair-general-index": Record<never, never>;
   "get-conversation": { conversation: PersistedConversationRecord | null };
   "list-conversation-metas": { conversationMetas: ConversationMetaRecord[] };
   "search-conversation-messages": { hits: ConversationSearchHit[] };

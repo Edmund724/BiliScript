@@ -1,7 +1,8 @@
 import { canCompactHistory, isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
 import { isGeneralMainStreamId } from "@biliscript/core/ai/conversation-types";
-import { extractSegmentMessages, findLatestSegmentId, generalSegmentAnchor } from "@biliscript/core/ai/general-stream";
+import { findLatestSegmentId, generalSegmentAnchor } from "@biliscript/core/ai/general-stream";
 import { generalPanel } from "../general/panel-link.js";
+import { snapshotGeneralSegment } from "../general/segment-history.js";
 import { applyConversationIdentity, chatSessionState } from "@biliscript/reader/chat/chat-state";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
@@ -35,7 +36,7 @@ export function createHistoryCompaction(deps: CreateChatRuntimeDeps, isTurnActiv
     const general = isGeneralMainStreamId(id);
     const segmentId = general ? generalPanel()?.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory) : undefined;
     if (manual.has(pendingKey(id, segmentId))) return;
-    const history = general ? extractSegmentMessages(chatSessionState.chatHistory, segmentId) : chatSessionState.chatHistory;
+    const history = general ? snapshotGeneralSegment(segmentId) : chatSessionState.chatHistory;
     const summaryAnchor = general ? undefined : chatSessionState.currentConversationMeta?.summaryAnchor;
     if (!canCompactHistory(history, summaryAnchor)) return;
     return {

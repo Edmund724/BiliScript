@@ -53,11 +53,11 @@ function installChromeStub(options: { autoAck?: boolean } = {}) {
   return { connect, connections, sendMessage };
 }
 
-async function createClient() {
+async function createClient(sessionId = "conv-general-test") {
   const { createGeneralSession } = await import("../../apps/extension/src/general/session.js");
   const inputNotice = { show: vi.fn(), clear: vi.fn() };
   const client = createGeneralSession({
-    sessionId: mustConversationId("conv-general-test"),
+    sessionId: mustConversationId(sessionId),
     windowId: 1,
     messages: document.createElement("div"),
     messageArea: {
@@ -96,6 +96,60 @@ afterEach(() => {
 });
 
 describe("GENERAL_SESSION 离屏客户端接线", () => {
+  it("分段快照隔离交错追加，编辑替换后按新历史读取", async () => {
+    const { appendChatHistory, applyConversationIdentity } = await import("@biliscript/reader/chat/chat-state");
+    const { snapshotGeneralSegment } = await import("../../apps/extension/src/general/segment-history.js");
+    const first = { role: "user" as const, segmentId: "A", content: "初始问题" };
+    const parallel = { role: "user" as const, segmentId: "B", content: "并行问题" };
+    const reply = { role: "assistant" as const, segmentId: "A", content: "答复" };
+    const edited = { ...first, content: "重写问题" };
+    applyConversationIdentity({ history: [first, parallel] });
+    const snapshot = snapshotGeneralSegment("A");
+    appendChatHistory(reply);
+    expect(snapshotGeneralSegment("A")).toEqual([first, reply]);
+    expect(snapshot).toEqual([first]);
+    applyConversationIdentity({ history: [parallel, edited] });
+    expect(snapshotGeneralSegment("A")).toEqual([edited]);
+    expect(snapshotGeneralSegment("B")).toEqual([parallel]);
+  });
+
+  it("主流仅向离屏提交当轮问题和附件引用，保留编辑定位", async () => {
+    const { connections } = installChromeStub({ autoAck: true });
+    const { initGeneralComposer } = await import("../../apps/extension/src/general/composer.js");
+    initGeneralComposer({ pagesChanged: vi.fn() } as never, {
+      input: document.createElement("textarea"),
+      images: { getImages: () => [] },
+      files: { getAttachments: () => [] },
+      getQuote: () => null,
+      notice: vi.fn()
+    } as never);
+    const { client } = await createClient("general-main-stream");
+    const binding = client.bind();
+    await flushAsync();
+    connections[0].emitMessage({ type: "bound", browser: false, draft: null, latest: null });
+    await binding;
+    const question = {
+      role: "user" as const, id: "q", segmentId: "current", createdAt: 100, content: "查看图片",
+      images: [{ mime: "image/png", data: "aGVsbG8=" }]
+    };
+    const turn = await client.turnPort("turn", {
+      questions: [question], initialRaw: "", initialThinking: "", replaceMessageId: "old"
+    }, () => { throw new Error("主流提交不应读取完整历史"); }, false);
+    turn.postMessage({ action: "chat" });
+    expect(connections[0].posted.at(-1)).toMatchObject({
+      action: "start", view: { questions: [question], replaceMessageId: "old" },
+      record: {
+        conversation: { messages: [{
+          id: "q", segmentId: "current", createdAt: 100,
+          images: [{ mime: "image/png", idbRef: expect.any(String) }]
+        }] },
+        chatImages: [{ id: expect.any(String) }]
+      }
+    });
+    client.dispose();
+    window.dispatchEvent(new Event("pagehide"));
+  });
+
   it("有状态端口 ACK 超时只报可读错误，不自动重连", async () => {
     const { connect, connections } = installChromeStub();
     const { client, inputNotice } = await createClient();
