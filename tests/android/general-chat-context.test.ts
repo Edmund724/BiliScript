@@ -865,7 +865,7 @@ describe("Android 通用主流分段压缩与召回", () => {
     expect(loaded?.messages.map(item => item.id)).toEqual(["a1", "a2", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"]);
   });
 
-  it("编辑旧段只替换该段后缀，取消保留原文，未完成时不能并发提交", async () => {
+  it("编辑旧段只替换该段后缀，失败保留原文，未完成时不能并发提交", async () => {
     const { history, save } = session();
     await save([...old, ...recent]);
     const edit = {
@@ -881,6 +881,25 @@ describe("Android 通用主流分段压缩与召回", () => {
     await history.beginGeneration(edit, clip);
     await history.finish(task.clipKey, "chat", { id: "a3", role: "assistant", content: "新回答" });
     expect((await read())?.map(item => item.id)).toEqual(["b1", "b2", "b3", "b4", "b5", "b6", "a1", "a3"]);
+  });
+
+  it("首轮停止后保留部分回复，下一轮自动接续同一段", async () => {
+    const { history, worker } = session();
+    const first = await history.beginGeneration({
+      ...task, incremental: true, messages: [{ id: "u1", role: "user", content: "解释原理" }]
+    }, clip);
+    expect(first.activeSegmentId).toBeTruthy();
+    await history.finish(task.clipKey, "chat", { id: "r1", role: "assistant", content: "只完成了一部分", stopped: true });
+    const input = { ...task, incremental: true, messages: [{ id: "u2", role: "user", content: "继续" } as const] };
+    const second = await history.beginGeneration(input, clip);
+    expect(second.activeSegmentId).toBe(first.activeSegmentId);
+    await generate.call(worker, { ...input, activeSegmentId: second.activeSegmentId! }, clip, config);
+    expect(worker.requestBodies[0]).toContain("只完成了一部分");
+    await history.finish(task.clipKey, "chat", { id: "r2", role: "assistant", content: "完成" });
+    expect(worker.fullReads).toHaveLength(0);
+    const loaded = await history.loadConversation(task.clipKey, task.conversationId);
+    expect(loaded?.messages[1]).toMatchObject({ stopped: true, id: "r1" });
+    expect(loaded?.messages.map(item => item.id)).toEqual(["u1", "r1", "u2", "r2"]);
   });
 
   it("连续两批补建期间可续传，索引损坏后仍能从旧段召回原文", async () => {

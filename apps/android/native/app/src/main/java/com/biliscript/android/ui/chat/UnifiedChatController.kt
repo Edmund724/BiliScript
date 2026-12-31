@@ -358,14 +358,12 @@ internal class UnifiedChatController(
                     }
                     return
                 }
-                val firstUserId = chat.complete()
                 activeConversationId = event.frame.conversationId.ifBlank { activeConversationId }
                 if (activeConversationId.isNotBlank()) isNewConversation = false
-                finishChat(eventContextKey, event.requestId, activeConversationId, cancelled = false, firstUserId = firstUserId)
+                finishChat(eventContextKey, event.requestId, activeConversationId, cancelled = false)
             }
             is ReaderUiEvent.Cancelled -> {
                 if (!chat.matchesTerminal(event.requestId)) return
-                chat.complete()
                 finishChat(eventContextKey, event.requestId, chatStream.value?.conversationId ?: activeConversationId, cancelled = true)
             }
             is ReaderUiEvent.Failed -> {
@@ -386,9 +384,8 @@ internal class UnifiedChatController(
         return true
     }
 
-    private suspend fun finishChat(
-        key: String, requestId: String, id: String, cancelled: Boolean, firstUserId: String? = null
-    ) {
+    private suspend fun finishChat(key: String, requestId: String, id: String, cancelled: Boolean) {
+        val firstUserId = chat.complete()
         if (id.isNotBlank() && id == activeConversationId) {
             publishState()
             if (firstUserId == null || !refreshGeneralTurn(firstUserId)) {
