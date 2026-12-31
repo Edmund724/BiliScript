@@ -1,6 +1,6 @@
 ---
 name: release
-description: 执行 BiliScript 版本升级、文档同步、桌面三端归档与按需 Android 签名 APK / HarmonyOS 未签名 HAP 构建校验、发行说明审批门禁、GitHub 与 CNB Release 发布及 Chrome / Edge / Firefox AMO 商店提交。
+description: 执行 BiliScript 版本升级、文档同步、桌面三端归档与按需 Android APK / HarmonyOS HAP 构建校验、发行说明审批、GitHub 与 CNB 发布及 Chrome / Edge / Firefox 商店提交。
 disable-model-invocation: true
 ---
 

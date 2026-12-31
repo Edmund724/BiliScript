@@ -1199,6 +1199,15 @@
       }
     },
     {
+      "id": "agent.diagnosticsRefresh",
+      "title": "重新诊断",
+      "aliases": ["诊断状态", "诊断", "自检", "排障", "doctor"],
+      "path": ["外部连接", "本地 Agent 连接"],
+      "platforms": {
+        "extension": { "view": "agent", "capability": "agent" }
+      }
+    },
+    {
       "id": "agent.mcpRefresh",
       "title": "刷新外部 MCP 服务",
       "aliases": ["MCP", "刷新", "外部 MCP"],
