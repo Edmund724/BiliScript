@@ -170,9 +170,11 @@ internal fun BiliAuthLoginScreen(
     LaunchedEffect(activeQrKey, webLoginBusy, manualSubmitting) {
         val key = activeQrKey ?: return@LaunchedEffect
         if (webLoginBusy || manualSubmitting) return@LaunchedEffect
+        // pollQrCode 先发布账号状态，轮询器在回调前还会检查是否需要继续。
+        var approvedByThisPoll = false
         runQrLoginPolling(
             wakeSignal = resumePoll,
-            shouldContinue = { accountState !is AuthAccountState.Authenticated },
+            shouldContinue = { approvedByThisPoll || accountState !is AuthAccountState.Authenticated },
             pollOnce = {
                 when (val poll = authManager.pollQrCode(key)) {
                     QrPollResult.WaitingScan -> QrPollStep.Waiting
@@ -180,7 +182,10 @@ internal fun BiliAuthLoginScreen(
                     QrPollResult.Expired -> QrPollStep.Expired
                     is QrPollResult.RiskVerificationRequired ->
                         QrPollStep.RiskVerification(poll.verifyUrl, poll.message)
-                    is QrPollResult.Authenticated -> QrPollStep.Approved(Unit)
+                    is QrPollResult.Authenticated -> {
+                        approvedByThisPoll = true
+                        QrPollStep.Approved(Unit)
+                    }
                     is QrPollResult.Failed -> QrPollStep.TransientFailure(poll.message)
                 }
             },
