@@ -49,6 +49,90 @@ function mountBatchUi(overrides: Partial<Parameters<typeof createChatBatchUi>[0]
 }
 
 describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () => {
+  const video = { bvid: "BV1one000001", pageIndex: 2, cid: "102", mid: "41", url: "https://www.bilibili.com/video/BV1one000001?p=2" };
+  const parts = ["原理", "示例", "原理进阶", "练习", "受限"].map((title, index) => ({
+    bvid: video.bvid, aid: "10", cid: String(index + 101), duration: 90, title,
+    index: index + 1, pageIndex: index + 1, blocked: index === 4,
+    ...(index === 2 ? { existingSummaryId: "saved" } : {})
+  }));
+
+  it("前台回复中可按标题筛选并批选，保留未命中的当前分 P，按目录顺序提交后台", async () => {
+    const onStartBackground = vi.fn(async () => {});
+    const { triggerBtn, popoverEl, callbacks, ui } = mountBatchUi({
+      isBusy: () => true,
+      background: { getBatchVideo: () => video, loadDirectory: async () => parts, onStartBackground }
+    });
+    triggerBtn.click();
+    const query = <T extends HTMLElement>(selector: string) => popoverEl.querySelector<T>(selector)!;
+    await vi.waitFor(() => expect(query<HTMLInputElement>('[data-batch-part="1"]').checked).toBe(true));
+    expect(query<HTMLInputElement>('[data-batch-part="4"]').disabled).toBe(true);
+    const search = query<HTMLInputElement>("[data-batch-search]");
+    search.value = "原理";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    query("[data-batch-all]").click();
+    expect(query("[data-batch-count]").textContent).toContain("已选 3/5 集 · 4:30");
+    const start = query<HTMLButtonElement>('[data-batch-form-action="start"]');
+    expect(start.textContent).toBe("后台总结 2 集");
+    start.click();
+    await vi.waitFor(() => expect(popoverEl.hidden).toBe(true));
+    expect(onStartBackground).toHaveBeenCalledWith(
+      expect.objectContaining({ maxCount: null, stopBvid: null, existingSummaryPolicy: "skip" }),
+      parts.slice(0, 3)
+    );
+    expect(callbacks.onStart).not.toHaveBeenCalled();
+    ui.dispose();
+  });
+
+  it("切换合集和系列后中止旧目录，拒绝迟到结果和错误的系列链接，换链接时清空旧选择", async () => {
+    const stale = Promise.resolve(parts);
+    const loadDirectory = vi.fn().mockResolvedValueOnce(parts).mockReturnValueOnce(stale).mockResolvedValueOnce(parts);
+    const { triggerBtn, popoverEl, ui } = mountBatchUi({
+      background: { getBatchVideo: () => video, loadDirectory, onStartBackground: vi.fn() }
+    });
+    triggerBtn.click();
+    popoverEl.querySelector<HTMLButtonElement>('[data-batch-source="season"]')!.click();
+    popoverEl.querySelector<HTMLButtonElement>('[data-batch-source="series"]')!.click();
+    expect(loadDirectory.mock.calls[1]?.[1].aborted).toBe(true);
+    await stale;
+    expect(popoverEl.querySelector("[data-batch-part]")).toBeNull();
+    const series = popoverEl.querySelector<HTMLInputElement>("[data-batch-series]")!;
+    const read = popoverEl.querySelector<HTMLButtonElement>("[data-batch-read]")!;
+    series.value = "https://space.bilibili.com/42/lists/54?type=season";
+    read.click();
+    expect(loadDirectory).toHaveBeenCalledTimes(2);
+    series.value = "https://space.bilibili.com/42/lists/54?type=series";
+    read.click();
+    expect(loadDirectory).toHaveBeenLastCalledWith({ kind: "series", mid: "42", seriesId: "54" }, expect.any(AbortSignal));
+    await vi.waitFor(() => expect(popoverEl.querySelectorAll("[data-batch-part]")).toHaveLength(5));
+    series.value = "55";
+    series.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(popoverEl.querySelector<HTMLButtonElement>('[data-batch-form-action="start"]')!.disabled).toBe(true);
+    ui.dispose();
+  });
+
+  it("后台进度可展开并确认继续，等待项与无对话项不触发跳转", () => {
+    const { ui, callbacks, barEl } = mountBatchUi();
+    const machine = createBatchSummaryStateMachine({
+      prompt: "总结", maxCount: null, stopBvid: null, existingSummaryPolicy: "skip", skipNoSubtitle: true
+    });
+    machine.beginVideo({ ...video, title: "示例" });
+    machine.recordOutcome({ outcome: "skipped", reason: "没有字幕" });
+    machine.pause();
+    ui.render({
+      ...machine.getSnapshot(),
+      background: { id: "queue", total: 2, confirmation: "继续可能计费", waiting: ["原理进阶"] }
+    });
+    expect(barEl.textContent).toContain("继续可能计费");
+    expect(barEl.textContent).not.toContain("原理进阶");
+    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="details"]')!.click();
+    expect(barEl.textContent).toContain("原理进阶");
+    barEl.querySelector<HTMLButtonElement>("[data-batch-item-index]")!.click();
+    expect(callbacks.onSelectItem).not.toHaveBeenCalled();
+    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="resume"]')!.click();
+    expect(callbacks.onResume).toHaveBeenCalledOnce();
+    ui.dispose();
+  });
+
   it("打开浮层预填默认提示词，校验非法截止 BV 与次数上限，提交回传配置且不改写默认提示词源", () => {
     const defaultPrompt = "全局一键总结提示词";
     const { triggerBtn, popoverEl, callbacks, ui } = mountBatchUi({
