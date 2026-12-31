@@ -13,8 +13,9 @@ import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 
 const part = { bvid: "BV1tQCjz9EE8", aid: "999", index: 2, cid: "200", title: "第二讲", pageIndex: 2, duration: 5 };
+const lesson = { ...part, bvid: "cheese~852", aid: "802" };
 
-function setup({ manual = false, noSubtitles = false, rejectModel = false } = {}) {
+function setup({ manual = false, noSubtitles = false, rejectModel = false, preview = false } = {}) {
   const store = createSubtitleIdbStore({ indexedDB: createFakeIdbEnvironment().factory });
   const route = createSubtitleCacheHandler(store);
   const host = installMinimalChromeHost({
@@ -39,7 +40,7 @@ function setup({ manual = false, noSubtitles = false, rejectModel = false } = {}
   const controller = new AbortController();
   const input: Parameters<typeof runBackgroundItem>[0] = {
     part, providerId: "p1", model: "m1", conversationId: "conv_test", signal: controller.signal,
-    config: { prompt: "请总结", maxCount: null, stopBvid: null, existingSummaryPolicy: "skip", skipNoSubtitle: false },
+    config: { prompt: "请总结", existingSummaryPolicy: "skip", skipNoSubtitle: false },
     stage: async stage => { stages.push(stage); },
     approve: async () => true,
     transcribe: async () => { throw new Error("转写平台原始错误"); },
@@ -47,17 +48,29 @@ function setup({ manual = false, noSubtitles = false, rejectModel = false } = {}
   };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith("/pugv/view/web/season?ep_id=852")) return Response.json({ code: 0, data: {
+      season_id: 85, title: "进阶课", episodes: [
+        { id: 851, cid: 100, aid: 801, title: "第一讲", duration: 30 },
+        { id: 852, cid: 200, aid: 802, title: "第二讲", duration: 5, is_preview: preview }
+      ]
+    } });
     if (url.includes("/x/tag/")) return Response.json({ code: 0, data: [] });
     if (url.includes("/x/web-interface/view")) return Response.json({ code: 0, data: {
       bvid: part.bvid, title: "课程", cid: 100, aid: 999,
       pages: [{ cid: 100, page: 1, duration: 30 }, { cid: 200, page: 2, duration: 5, part: part.title }]
     } });
-    if (url.includes("/player/")) return Response.json({ code: 0, data: { login_mid: 1, subtitle: { subtitles:
-      noSubtitles ? [] : [{ id: 1, lan: "zh-CN", subtitle_url: "https://aisubtitle.hdslb.com/bfs/test.json" }]
-    } } });
+    if (url.includes("/player/")) {
+      const params = new URL(url).searchParams;
+      const course = params.get("ep_id") === "852" && params.get("cid") === "200" && params.get("aid") === "802";
+      const subtitle_url = "https://aisubtitle.hdslb.com/bfs/" + (course ? "course.json" : "test.json");
+      return Response.json({ code: 0, data: { login_mid: 1, subtitle: { subtitles:
+        noSubtitles ? [] : [{ id: 1, lan: "zh-CN", subtitle_url }]
+      } } });
+    }
     if (url.includes("/dm/view")) return Response.json({ code: 0, data: { subtitle: { subtitles: [] } } });
     if (url.startsWith("https://aisubtitle.hdslb.com")) {
-      return Response.json({ body: [{ from: 0, to: 4, content: "第二讲正文" }] });
+      const content = url.endsWith("/course.json") ? "课程专属字幕" : "第二讲正文";
+      return Response.json({ body: [{ from: 0, to: 4, content }] });
     }
     if (url.startsWith("https://api.example.com")) {
       requests.push(String(init?.body));
@@ -106,6 +119,36 @@ describe("后台批量总结单项", () => {
     const resumed = { contextKey: "active", context: {} };
     expect(input.chat.subtitleSlot.settle(resumed).ok).toBe(true);
     expect(resumed).toEqual(active);
+  });
+
+  it("按课时编号加载课程，同 cid 的普通投稿和课程总结各自保存、覆盖和去重", async () => {
+    const { input, store, requests } = setup();
+    await runBackgroundItem(input);
+    const course = { ...input, part: lesson, conversationId: "conv_course" };
+    await expect(runBackgroundItem(course)).resolves.toEqual({ outcome: "success", conversationId: "conv_course" });
+    expect(await store.getConversation("conv_course")).toMatchObject({
+      contextKey: "video:cheese~852|200", contextUrl: "https://www.bilibili.com/cheese/play/ep852",
+      contextTitle: "进阶课 · 第二讲"
+    });
+    expect(requests[1]).toContain("课程专属字幕");
+    await overwrite(course, async () => {});
+    expect(await store.getConversation("conv_course")).toBeNull();
+    expect(await findBatchSummaries([part, lesson], input.signal)).toEqual(new Map([
+      [part.bvid + ":200", input.conversationId], ["cheese~852:200", "conv_replacement"]
+    ]));
+  });
+
+  it("课时顺序变更后拒绝用同一序号的其他课时", async () => {
+    const { input, requests } = setup();
+    await expect(runBackgroundItem({ ...input, part: { ...lesson, pageIndex: 1 } }))
+      .rejects.toThrow("目录已变更");
+    expect(requests).toHaveLength(0);
+  });
+
+  it("提交后课时变成试看时跳过，避免转写或总结片段", async () => {
+    const { input, stages } = setup({ preview: true, noSubtitles: true });
+    await expect(runBackgroundItem({ ...input, part: lesson })).resolves.toEqual({ outcome: "skipped", reason: "视频受限" });
+    expect(stages).toEqual([]);
   });
 
   it("分 P 重排后拒绝使用同序号的新视频", async () => {
