@@ -28,13 +28,13 @@ export function walkCursor(
 export function walkKeyCursor(
   source: IDBObjectStore | IDBIndex,
   query: IDBValidKey | IDBKeyRange | null | undefined,
-  onKey: (primaryKey: IDBValidKey, key: IDBValidKey) => boolean | void
+  onKey: (primaryKey: IDBValidKey, key: IDBValidKey) => boolean | void,
+  direction: IDBCursorDirection = "next"
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    const req =
-      typeof source.openKeyCursor === "function"
-        ? query === undefined ? source.openKeyCursor() : source.openKeyCursor(query)
-        : query === undefined ? source.openCursor() : source.openCursor(query);
+    const req = typeof source.openKeyCursor === "function"
+      ? source.openKeyCursor(query, direction)
+      : source.openCursor(query, direction);
     req.onsuccess = () => {
       const cursor = req.result;
       if (!cursor) { resolve(); return; }
