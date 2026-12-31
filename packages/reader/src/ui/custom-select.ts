@@ -11,7 +11,7 @@ import {
   scheduleMigratingFrame,
   type MigratingFrameHandle
 } from "../shared/cross-doc.js";
-import { READING_CHEVRON_DOWN_ICON } from "./reading-icons.js";
+import { renderControlIcon } from "./icon-registry.js";
 import { renderProviderLogoSvg } from "./provider-logo.js";
 import { setSplitLabel } from "./split-label.js";
 import {
@@ -961,7 +961,7 @@ function resolveFieldLabel(select: HTMLSelectElement): HTMLLabelElement | null {
   return isTagElement(prev, "label") ? prev : null;
 }
 
-function buildOptionNode(option: HTMLOptionElement): HTMLLIElement {
+function buildOptionNode(option: HTMLOptionElement, renderLogo: typeof renderProviderLogoSvg | undefined): HTMLLIElement {
   const doc = resolveCreationDocument(option);
   const li = doc.createElement("li");
   li.className = "custom-select-option";
@@ -979,10 +979,10 @@ function buildOptionNode(option: HTMLOptionElement): HTMLLIElement {
     li.dataset.labelSuffix = option.dataset.labelSuffix;
   }
   const providerLogo = option.dataset.providerLogo;
-  if (providerLogo) {
+  if (providerLogo && renderLogo) {
     const icon = doc.createElement("span");
     icon.className = "custom-select-option-icon";
-    icon.innerHTML = renderProviderLogoSvg(providerLogo);
+    icon.innerHTML = renderLogo(providerLogo);
     const label = doc.createElement("span");
     label.className = "custom-select-option-label";
     setSplitLabel(label, option.textContent || option.value, option.dataset.labelSuffix);
@@ -1006,11 +1006,25 @@ export interface CustomSelectOptions {
 }
 
 export const CUSTOM_SELECT_SEARCH_THRESHOLD = 8;
+const DEFAULT_WRAPPER_CLASS = "custom-select-wrapper";
+
+export function initTextSelect(select: HTMLSelectElement): void {
+  initSelect(select, DEFAULT_WRAPPER_CLASS, {}, undefined);
+}
 
 export function initCustomSelect(
   select: HTMLSelectElement,
-  wrapperClass = "custom-select-wrapper",
+  wrapperClass = DEFAULT_WRAPPER_CLASS,
   options: CustomSelectOptions = {}
+): void {
+  initSelect(select, wrapperClass, options, renderProviderLogoSvg);
+}
+
+function initSelect(
+  select: HTMLSelectElement,
+  wrapperClass: string,
+  options: CustomSelectOptions,
+  renderLogo: typeof renderProviderLogoSvg | undefined
 ): void {
   const parent = select.parentElement;
   if (!parent) return;
@@ -1057,7 +1071,7 @@ export function initCustomSelect(
 
   const arrow = doc.createElement("span");
   arrow.className = "custom-select-arrow";
-  arrow.innerHTML = READING_CHEVRON_DOWN_ICON;
+  arrow.innerHTML = renderControlIcon("chevronDown");
 
   trigger.appendChild(valueSpan);
   trigger.appendChild(arrow);
@@ -1278,7 +1292,7 @@ export function initCustomSelect(
     groupHeaders.forEach(({ el }) => el.remove());
     groupHeaders = [];
     optionNodes.forEach((node) => node.remove());
-    optionNodes = Array.from(select.options).map((option) => buildOptionNode(option));
+    optionNodes = Array.from(select.options).map((option) => buildOptionNode(option, renderLogo));
     const seenGroups = new Set<string>();
     for (const node of optionNodes) {
       const group = node.dataset.group || "";

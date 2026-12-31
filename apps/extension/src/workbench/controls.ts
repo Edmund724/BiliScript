@@ -1,4 +1,4 @@
-import { renderUiIcon, UI_ICON_PATHS, type UiIconName } from "@biliscript/reader/ui/icon-registry";
+import { CONTROL_ICON_PATHS, renderControlIcon } from "@biliscript/reader/ui/icon-registry";
 
 export function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const result = document.querySelector<T>("#" + id);
@@ -6,14 +6,14 @@ export function element<T extends HTMLElement = HTMLElement>(id: string): T {
   return result;
 }
 
-function isIcon(name: string | undefined): name is UiIconName {
-  return !!name && Object.hasOwn(UI_ICON_PATHS, name);
+function isIcon(name: string | undefined): name is keyof typeof CONTROL_ICON_PATHS {
+  return !!name && Object.hasOwn(CONTROL_ICON_PATHS, name);
 }
 
 export function initializeControls() {
   for (const node of document.querySelectorAll<HTMLElement>("[data-icon]")) {
     const icon = node.dataset.icon;
-    if (isIcon(icon)) node.insertAdjacentHTML("afterbegin", renderUiIcon(icon, { size: 18 }));
+    if (isIcon(icon)) node.insertAdjacentHTML("afterbegin", renderControlIcon(icon, { size: 18 }));
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-close]")) {
     btn.onclick = () => btn.closest("dialog")?.close();
