@@ -419,7 +419,8 @@
     opacity: 0.5;
   }
 
-  .biliscript-toggle-row.is-disabled .biliscript-toggle-switch {
+  .biliscript-toggle-row.is-disabled .biliscript-toggle-switch,
+  .biliscript-set-row.is-disabled .biliscript-settings-segmented button {
     cursor: not-allowed;
   }
 

@@ -996,11 +996,24 @@ export function syncBrowserSidePanelAvailability(
   elements.autoOpenReaderSidePanelHint.hidden = !active;
 }
 
+function syncChatTimelineAvailability(elements: SettingsElements): void {
+  const disabled = !elements.showChatTimeline.checked;
+  for (const control of [elements.chatTimelineCompact, elements.chatTimelineRight]) {
+    setChoiceControlDisabled(control, disabled);
+    const row = control.closest<HTMLElement>(".biliscript-set-row");
+    row?.classList.toggle("is-disabled", disabled);
+    if (row) {
+      row.title = disabled ? "开启「显示时间线」后可用" : "";
+    }
+  }
+}
+
 type ScalarEffect = (elements: SettingsElements) => void;
 const scalarEffects: Partial<Record<KnownSettingKey, ScalarEffect>> = {
   overviewAiSummary: syncOverviewAutoGenerateAvailability,
   overviewAiChapters: syncOverviewAutoGenerateAvailability,
   autoGenerateOverview: syncOverviewAutoGenerateAvailability,
+  showChatTimeline: syncChatTimelineAvailability,
   enablePlayerAiQuickAction: syncPlayerQuickPromptVisibility,
   playerAiActionMode: syncPlayerQuickPromptVisibility,
   notePromptPreset: syncNoteCustomPromptVisibility,

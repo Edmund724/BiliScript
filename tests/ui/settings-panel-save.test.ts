@@ -1346,4 +1346,44 @@ describe("实时伴看播放器开关未就绪防呆提示", () => {
       expect(saved).toContainEqual({ enableWatchLaterRemoveButton: true });
     });
   });
+
+  it("关闭显示时间线时禁用时间线样式与位置控件，重新开启后恢复可点击", async () => {
+    installMessageBus();
+    const host = await mountPanel();
+    const toggle = host.querySelector<HTMLInputElement>("#showChatTimeline")!;
+    const compact = host.querySelector<HTMLElement>("#chatTimelineCompact")!;
+    const right = host.querySelector<HTMLElement>("#chatTimelineRight")!;
+    const compactRow = compact.closest<HTMLElement>(".biliscript-set-row")!;
+    const rightRow = right.closest<HTMLElement>(".biliscript-set-row")!;
+
+    expect(toggle.checked).toBe(true);
+    expect(compactRow.classList.contains("is-disabled")).toBe(false);
+    expect(rightRow.classList.contains("is-disabled")).toBe(false);
+
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await waitForFast(() => {
+      expect(compact.getAttribute("data-disabled")).toBe("1");
+      expect(right.getAttribute("data-disabled")).toBe("1");
+    });
+    expect(compact.getAttribute("aria-disabled")).toBe("true");
+    expect(right.getAttribute("aria-disabled")).toBe("true");
+    expect(compactRow.classList.contains("is-disabled")).toBe(true);
+    expect(rightRow.classList.contains("is-disabled")).toBe(true);
+    expect(compact.querySelectorAll("button")[0]?.disabled).toBe(true);
+    expect(right.querySelectorAll("button")[0]?.disabled).toBe(true);
+
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await waitForFast(() => {
+      expect(compact.hasAttribute("data-disabled")).toBe(false);
+      expect(right.hasAttribute("data-disabled")).toBe(false);
+    });
+    expect(compactRow.classList.contains("is-disabled")).toBe(false);
+    expect(rightRow.classList.contains("is-disabled")).toBe(false);
+    expect(compact.querySelectorAll("button")[0]?.disabled).toBe(false);
+    expect(right.querySelectorAll("button")[0]?.disabled).toBe(false);
+  });
 });
