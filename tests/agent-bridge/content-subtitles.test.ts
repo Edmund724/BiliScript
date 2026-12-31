@@ -72,7 +72,7 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
     });
   });
 
-  it("已获转写权限，在等候元数据时离开视频页也不能启动新页面的抓取", async () => {
+  it.each([{}, { remote }, { remote: { ...remote, allowTranscribe: true } }])("页内无现成字幕时直接报告缺失，不启动全页刷新 %j", async options => {
     const { clipState } = await import("@biliscript/reader/state/page-state");
     const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
     clipState.setBvid(remote.bvid);
@@ -81,24 +81,41 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
     clipState.setSubtitleFetchState("empty");
     clipState.setSubtitleBody([]);
     const before = clipState.fetchRunId;
-    const result = getAgentBridgeSubtitles({ remote: { ...remote, allowTranscribe: true } }).catch((error: unknown) => error);
-    setLocationUrl("https://www.bilibili.com/");
-    await vi.advanceTimersByTimeAsync(5250);
-    const error = await result;
+    await expect(getAgentBridgeSubtitles(options)).rejects.toMatchObject({ error_code: "NO_SUBTITLE" });
     expect(clipState.fetchRunId).toBe(before);
-    expect(error).toMatchObject({ error_code: "INVALID_URL" });
   });
 
-  it("未获转写权限且无现成字幕时直接报告缺失，不启动全页刷新", async () => {
+  it("YouTube 读取空字幕时不启动页面抓取", async () => {
+    const ytId = "abc_def-123";
+    (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({
+      url: "https://www.youtube.com/watch?v=" + ytId
+    });
     const { clipState } = await import("@biliscript/reader/state/page-state");
     const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
-    clipState.setBvid(remote.bvid);
-    clipState.setCid(remote.cid);
-    clipState.setPageIndex(1);
+    clipState.setSite("youtube");
+    clipState.setBvid(ytId);
+    clipState.setCid("yt");
     clipState.setSubtitleFetchState("empty");
-    clipState.setSubtitleBody([]);
+    await expect(getAgentBridgeSubtitles()).rejects.toMatchObject({ error_code: "NO_SUBTITLE" });
+  });
+
+  it("YouTube 临时页可等候已安排的字幕预抓取，不触发刷新", async () => {
+    const ytId = "abc_def-123";
+    (globalThis as unknown as { jsdom: { reconfigure: (opts: { url: string }) => void } }).jsdom.reconfigure({
+      url: "https://www.youtube.com/watch?v=" + ytId
+    });
+    const { clipState } = await import("@biliscript/reader/state/page-state");
+    const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
+    clipState.setSubtitleFetchState("idle");
     const before = clipState.fetchRunId;
-    await expect(getAgentBridgeSubtitles({ remote })).rejects.toMatchObject({ error_code: "NO_SUBTITLE" });
+    const pending = getAgentBridgeSubtitles();
+    clipState.setSite("youtube");
+    clipState.setBvid(ytId);
+    clipState.setCid("yt");
+    clipState.setSubtitleBody([{ from: 1, to: 4, content: "已有字幕" }]);
+    clipState.setSubtitleFetchState("ready");
+    await vi.advanceTimersByTimeAsync(250);
+    await expect(pending).resolves.toMatchObject({ bvid: ytId, subtitle: { items: [{ content: "已有字幕" }] } });
     expect(clipState.fetchRunId).toBe(before);
   });
 

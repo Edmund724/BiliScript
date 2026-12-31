@@ -61,13 +61,10 @@ export function defaultRepairHintForCode(code: AgentBridgeErrorCode, message = "
       if (/按量计费|静默扣费/.test(message)) {
         return "请在浏览器扩展内手动触发一次转写以确认按量计费，或在「设置 → 语音识别」切换为免费平台后重试，勿重复读取字幕。";
       }
-      if (/无字幕自动语音转写/.test(message)) {
-        return "该视频无原生字幕且未开启自动转写，请直接调用 biliscript_transcribe（CLI: transcribe）按需转写，或在扩展「设置 → 语音识别」开启自动转写，勿重复调用字幕读取。";
-      }
       if (/语音识别平台|API Key|域名访问权限/.test(message)) {
         return "请在浏览器扩展「设置 → 语音识别」配置并选中可用平台、填写 API Key 并点击「测试」完成域名授权后，再调用 biliscript_transcribe 重试。";
       }
-      return "该视频无可用原生字幕，请调用 biliscript_transcribe（CLI: transcribe）按需语音转写，或在扩展「设置 → 语音识别」配置转写平台，勿盲目重复调用字幕读取。";
+      return "请先确认字幕和播放权限。如需语音转写，征得用户同意后调用 biliscript_transcribe（CLI transcribe），可能消耗配额。";
     case "INVALID_URL":
       if (/未在(?:浏览器)?标签页/.test(message)) {
         return "请先在已连接的浏览器中打开该视频标签页后重试，或先调用 biliscript_tabs（CLI: tabs）查看在线标签页。";

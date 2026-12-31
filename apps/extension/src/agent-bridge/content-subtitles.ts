@@ -342,16 +342,24 @@ function noSubtitleError(): Error {
 
 export const WAIT_FOR_SUBTITLES_TIMEOUT_MS = 30_000;
 
-async function waitForSubtitles(
+async function readBridgeSubtitles(
   timeoutMs = WAIT_FOR_SUBTITLES_TIMEOUT_MS, remote?: AgentBridgeRemoteTarget
 ): Promise<AgentBridgeContentSubtitlesResult> {
   const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
+  const youtubeId = resolveActiveSite() === "youtube" ? extractYoutubeVideoId(location.href) : "";
   while (true) {
     if (remote) assertBridgeTarget(remote);
+    if (youtubeId && extractYoutubeVideoId(location.href) !== youtubeId) {
+      throw createBridgeError("标签页视频已变化，请重新指定视频。", "INVALID_URL");
+    }
+    if (youtubeId && isCurrentClip() && isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)) {
+      throw new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
+    }
     const ready = readReadySubtitles();
     if (ready) return ready;
-    if (!isCurrentClip() || state.clip.subtitleFetchState === "error" || state.clip.subtitleFetchState === "empty") {
-      throw noSubtitleError();
+    const pending = state.clip.subtitleFetchState === "loading" || (youtubeId && state.clip.subtitleFetchState === "idle");
+    if (!pending || (!youtubeId && !isCurrentClip())) {
+      throw createBridgeError("当前页面没有已就绪的字幕，读取操作未启动转写。", "NO_SUBTITLE");
     }
     if (Date.now() >= deadline) {
       throw createBridgeError("等待字幕抓取超时，请稍后重试。", "TIMEOUT");
@@ -364,35 +372,6 @@ export function getAgentBridgeSubtitles(
   options: { timeoutMs?: number; remote?: AgentBridgeRemoteTarget } = {}
 ): Promise<AgentBridgeContentSubtitlesResult> {
   return withBridgeTarget(options.remote, () => readBridgeSubtitles(options.timeoutMs, options.remote));
-}
-
-async function readBridgeSubtitles(
-  timeoutMs: number | undefined, remote?: AgentBridgeRemoteTarget
-): Promise<AgentBridgeContentSubtitlesResult> {
-  if (
-    resolveActiveSite() === "youtube" &&
-    isCurrentClip() &&
-    isYoutubeBroadcastRestricted(state.clip.youtubeBroadcastPhase)
-  ) {
-    throw new Error(YOUTUBE_BROADCAST_RESTRICTED_MESSAGE);
-  }
-  const ready = readReadySubtitles();
-  if (ready) return ready;
-
-  if (!isCurrentClip() || state.clip.subtitleFetchState !== "loading") {
-    if (remote && !remote.allowTranscribe) {
-      throw createBridgeError("当前页面没有已就绪的字幕，远程只读请求不会启动自动转写。", "NO_SUBTITLE");
-    }
-    const started = await kickSubtitleFetch((chain) => {
-      if (remote) assertBridgeTarget(remote);
-      return chain.refreshClip();
-    }, { awaitVideoMetadata: true });
-    if (!started) throw new Error("字幕抓取模块加载失败，请刷新视频标签页后重试");
-    const completed = readReadySubtitles();
-    if (completed) return completed;
-    throw noSubtitleError();
-  }
-  return waitForSubtitles(timeoutMs, remote);
 }
 
 export async function transcribeAgentBridgeSubtitles(

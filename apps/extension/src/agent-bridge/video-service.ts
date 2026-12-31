@@ -139,9 +139,6 @@ const ACCESS_BLOCKER_CLI_ERRORS: Record<BridgeAccessBlocker, string> = {
   "bili-region-limited": "该剧集受版权地区限制，当前账号无法获取音轨，无法进行 ASR 转写。"
 };
 
-const ASR_DISABLED_CLI_ERROR =
-  "该视频没有可用字幕，且扩展「无字幕自动语音转写」未开启。如需自动转写请在扩展设置中开启「语音识别 → 无字幕自动转写」，或直接调用 biliscript_transcribe（CLI: transcribe）按需转写。";
-
 function isLocalhostBaseUrl(baseUrl: unknown): boolean {
   const raw = String(baseUrl || "").trim();
   if (!raw) return false;
@@ -489,15 +486,10 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     return { track: loaded.track, chapters: bundle.chapters, items };
   }
 
-  function requireTranscriptionProvider(runtime: AsrRuntime, manual: boolean): AsrProvider {
-    if (!manual && !runtime.enabled) {
-      throw createBridgeError(ASR_DISABLED_CLI_ERROR, "NO_SUBTITLE", { reason: "asr-disabled" });
-    }
+  function requireTranscriptionProvider(runtime: AsrRuntime): AsrProvider {
     if (!runtime.provider) {
       throw createBridgeError(
-        manual
-          ? `未配置可用的语音识别平台。${ASR_SETTINGS_UI}中添加并选中平台（如阿里云百炼、Groq［需国外网络］或腾讯云 ASR），填写凭据并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内${ASR_KEY_SCOPE_SUFFIX}`
-          : `该视频没有可用字幕，且未配置可用的语音识别平台。${ASR_SETTINGS_UI}中配置并选中平台后重试。`,
+        `未配置可用的语音识别平台。${ASR_SETTINGS_UI}中添加并选中平台（如阿里云百炼、Groq［需国外网络］或腾讯云 ASR），填写凭据并点击「测试」保存后重试（ASR Key 配置在浏览器扩展内${ASR_KEY_SCOPE_SUFFIX}`,
         "NO_SUBTITLE",
         { reason: "no-asr-config" }
       );
@@ -540,21 +532,25 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     return runtime.provider;
   }
 
+  function missingAsrCacheError(query: AgentBridgeSubtitleQuery) {
+    if (!canTranscribe(query)) return remoteTranscribeDisabledError();
+    return createBridgeError("未取得原生字幕或匹配的转写缓存，读取操作未启动转写。", "NO_SUBTITLE");
+  }
+
   async function loadAsrSubtitle(
     resolved: ResolvedVideo,
     query: AgentBridgeSubtitleQuery,
-    trigger: "auto" | "manual"
+    mode: "cache-only" | "transcribe"
   ): Promise<{
     items: AgentBridgeSubtitleItem[];
     language: string;
     supportsTimestamps: boolean;
   }> {
-    const manual = trigger === "manual";
-    const force = manual && query.force === true;
-    const cacheOnly = !canTranscribe(query);
+    const cacheOnly = mode === "cache-only";
+    const force = !cacheOnly && query.force === true;
     const runtime = await getAsrRuntime();
-    const provider = cacheOnly ? runtime.provider : requireTranscriptionProvider(runtime, manual);
-    if (!provider) throw remoteTranscribeDisabledError();
+    const provider = cacheOnly ? runtime.provider : requireTranscriptionProvider(runtime);
+    if (!provider) throw missingAsrCacheError(query);
 
     const supportsTimestamps = provider.supportsTimestamps !== false;
     const { bvid, cid, site } = resolved.ref;
@@ -576,7 +572,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         if (!cacheOnly) await clearSubtitleCacheByKey(cacheKey);
       }
     }
-    if (cacheOnly) throw remoteTranscribeDisabledError();
+    if (cacheOnly) throw missingAsrCacheError(query);
 
     const configKey = bridgeAsrConfigKey(provider, runtime.language);
     const taskKey = JSON.stringify([site, bvid, cid, resolved.contentKind, resolved.epId, resolved.isPreview, configKey]);
@@ -604,7 +600,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
             await transcribe(bvid, cid, {
               ...(recovery ? { recoveryId: recovery.id, onProgress: publish } : {}),
               asrConfigHash: await bridgeAsrConfigHash(configKey),
-              trigger,
+              trigger: "manual",
               ...(resolved.realBvid ? { realBvid: resolved.realBvid } : {}),
               contentKind: resolved.contentKind,
               ...(resolved.video.aid ? { aid: resolved.video.aid } : {}),
@@ -650,9 +646,6 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       }
       const reason =
         typeof error === "object" && error !== null && "reason" in error ? error.reason : undefined;
-      if (!manual && reason === "asr-disabled") {
-        throw createBridgeError(ASR_DISABLED_CLI_ERROR, "NO_SUBTITLE", { reason: "asr-disabled" });
-      }
       if (reason === "asr-siliconflow-paid-blocked") {
         throw createBridgeError(ASR_SILICONFLOW_PAID_BLOCKED_CLI_ERROR, "NO_SUBTITLE", {
           reason: "asr-siliconflow-paid-blocked"
@@ -697,7 +690,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       };
     }
 
-    const asr = await loadAsrSubtitle(resolved, query, "auto");
+    const asr = await loadAsrSubtitle(resolved, query, "cache-only");
     return {
       chapters: [],
       subtitle: {
@@ -806,14 +799,6 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           hint: `语音识别平台「${providerName || "当前平台"}」尚未授予浏览器域名访问权限。${ASR_SETTINGS_UI}点击「测试」或「保存」触发授权弹窗并允许。`
         };
       }
-      if (!autoFallback) {
-        return {
-          ...baseFields,
-          ready: true,
-          issue: "auto-fallback-disabled",
-          hint: "语音识别平台已就绪，但扩展未开启「无字幕自动语音转写」：可直接调用 biliscript_transcribe（CLI: transcribe）按需转写，或在扩展「设置 → 语音识别」开启自动转写。"
-        };
-      }
       return {
         ...baseFields,
         ready: true
@@ -857,7 +842,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       if (!canTranscribe(query)) throw remoteTranscribeDisabledError();
       validateSubtitleRange(query.from, query.to);
       const resolved = await resolve(query);
-      const asr = await loadAsrSubtitle(resolved, query, "manual");
+      const asr = await loadAsrSubtitle(resolved, query, "transcribe");
       const subtitle: AgentBridgeSubtitle = {
         source: "asr",
         trackId: "asr",

@@ -149,12 +149,14 @@ describe("Agent Bridge 视频服务", () => {
     await expect(service.getSubtitles({ bvid })).rejects.toThrow("未登录 B 站");
   });
 
-  it("无字幕且 ASR 未开启时返回可操作错误", async () => {
+  it("未配置转写时读取缺失返回显式转写指引", async () => {
     const service = createAgentBridgeVideoService({
       transport: vi.fn(async (url: string) => url.includes("view") ? metaPayload() : playerPayload(false)),
       getAsrRuntime: async () => ({ enabled: false, provider: null, language: "auto" })
     });
-    await expect(service.getSubtitles({ bvid })).rejects.toThrow("请在扩展设置中开启");
+    await expect(service.getSubtitles({ bvid })).rejects.toMatchObject({
+      error_code: "NO_SUBTITLE", retryable: false, repair_hint: expect.stringContaining("biliscript_transcribe")
+    });
   });
 
   it("远程视频信息和整包读取共用路由已校验的元数据，保持分 P 一致", async () => {
@@ -237,11 +239,17 @@ describe("Agent Bridge 视频服务", () => {
       expect(transcribe).not.toHaveBeenCalled();
     });
 
-    it("允许转写时保留自动转写", async () => {
+    it.each([
+      { method: "getSubtitles", query: { bvid } },
+      { method: "getVideoBundle", query: { bvid } },
+      { method: "getSubtitles", query: { bvid, remote: { ...remote, allowTranscribe: true } } },
+      { method: "getVideoBundle", query: { bvid, remote: { ...remote, allowTranscribe: true } } }
+    ] as const)("$method 即使有转写授权也只读已有字幕", async ({ method, query }) => {
       const { service, transcribe } = setup();
-      const result = await service.getSubtitles({ bvid, remote: { ...remote, allowTranscribe: true } });
-      expect(result.subtitle.source).toBe("asr");
-      expect(transcribe).toHaveBeenCalledTimes(1);
+      await expect(service[method](query)).rejects.toMatchObject({
+        error_code: "NO_SUBTITLE", retryable: false, repair_hint: expect.stringContaining("biliscript_transcribe")
+      });
+      expect(transcribe).not.toHaveBeenCalled();
     });
   });
 
@@ -320,7 +328,7 @@ describe("Agent Bridge 视频服务", () => {
       expect(transcribe).toHaveBeenCalledTimes(2);
     });
 
-    it("自动转写进行中手动请求只加入一次，远程只读请求仍拒绝加入", async () => {
+    it("显式转写进行中读取不加入，第二个显式请求复用进度", async () => {
       let finish!: () => void;
       const release = new Promise<void>(resolve => { finish = resolve; });
       const transcribe = vi.fn(async () => {
@@ -331,14 +339,14 @@ describe("Agent Bridge 视频服务", () => {
       const deps = { transport, getAsrRuntime: runtimeRequest, transcribe };
       const previous = createAgentBridgeVideoService(deps);
       const current = createAgentBridgeVideoService(deps);
-      const automatic = previous.getSubtitles({ bvid, to: 10 });
+      const active = previous.transcribeVideo({ bvid, to: 10 });
       await vi.waitFor(() => expect(transcribe).toHaveBeenCalledTimes(1));
       await expect(current.getSubtitles({ bvid, remote: { ...allowed, allowTranscribe: false } }))
         .rejects.toMatchObject({ reason: "remote-transcribe-disabled" });
       const forced = current.transcribeVideo({ bvid, force: true, remote: allowed, from: 25 });
       await vi.waitFor(() => expect(runtimeRequest).toHaveBeenCalledTimes(3));
       finish();
-      await expect(automatic).resolves.toMatchObject({ subtitle: { items: [first] } });
+      await expect(active).resolves.toMatchObject({ subtitle: { items: [first] } });
       await expect(forced).resolves.toMatchObject({ subtitle: { items: [second] } });
       expect(transcribe).toHaveBeenCalledTimes(1);
     });
@@ -377,8 +385,8 @@ describe("Agent Bridge 视频服务", () => {
     });
 
     const [left, right] = await Promise.all([
-      service.getSubtitles({ bvid }),
-      service.getSubtitles({ bvid })
+      service.transcribeVideo({ bvid }),
+      service.transcribeVideo({ bvid })
     ]);
     expect(left.subtitle).toMatchObject({ source: "asr", language: "语音转写（中文）" });
     expect(right.subtitle.items).toEqual([{ from: 0, to: 4, content: "转写结果" }]);
@@ -406,7 +414,7 @@ describe("Agent Bridge 视频服务", () => {
       transcribe: async () => [{ from: 0, to: 4, content: "新版转写结果" }]
     });
 
-    const result = await service.getSubtitles({ bvid });
+    const result = await service.transcribeVideo({ bvid });
 
     expect(result.subtitle.items).toEqual([{ from: 0, to: 4, content: "新版转写结果" }]);
     await expect(loadSubtitleFromCache(staleAsrKey)).resolves.toBeNull();
@@ -739,6 +747,7 @@ describe("Agent Bridge 视频服务", () => {
       })),
       transcribe: vi.fn(async () => [{ from: 0, to: 5, content: "离屏转写" }])
     });
+    await asrService.transcribeVideo({ bvid });
     const asrSub = await asrService.getSubtitles({ bvid });
     expect(asrSub.provenance).toEqual({
       subtitleSource: "offscreen_asr",
@@ -773,6 +782,7 @@ describe("Agent Bridge 视频服务", () => {
       })),
       transcribe: vi.fn(async () => [{ from: 0, to: 5, content: "插值时间戳转写" }])
     });
+    await asrNoTsService.transcribeVideo({ bvid });
     const asrNoTsSub = await asrNoTsService.getSubtitles({ bvid });
     expect(asrNoTsSub.provenance).toEqual({
       subtitleSource: "offscreen_asr",
@@ -1167,7 +1177,7 @@ describe("Agent Bridge 视频服务", () => {
     await expect(loadSubtitleFromCache(cacheKey)).resolves.toBeNull();
   });
 
-  it("12/14 后硅基流动 XingChenAGI 未确认时，transcribeVideo 与 getSubtitles 均阻止静默扣费并给出清晰指引；确认后放行", async () => {
+  it("硅基流动 XingChenAGI 的按量计费确认仅在请求转写时校验", async () => {
     const sfProvider = {
       id: "asr-sf",
       presetId: "siliconflow",
@@ -1195,7 +1205,7 @@ describe("Agent Bridge 视频服务", () => {
       });
 
       await expect(blockedService.transcribeVideo({ bvid })).rejects.toThrow(/按量计费.*阿里云百炼.*Groq.*腾讯云/);
-      await expect(blockedService.getSubtitles({ bvid })).rejects.toThrow(/按量计费.*阿里云百炼.*Groq.*腾讯云/);
+      await expect(blockedService.getSubtitles({ bvid })).rejects.toMatchObject({ error_code: "NO_SUBTITLE" });
       expect(transcribeSpy).not.toHaveBeenCalled();
 
       const confirmedService = createAgentBridgeVideoService({
