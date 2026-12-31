@@ -738,6 +738,9 @@ export type WireChatImageRecord = Omit<ChatImageRecord, "blob" | "data"> & {
   data?: string;
 };
 
+export const CONVERSATIONS_SYNC_SIGNAL_KEY = "biliscript_ai_conversations_sync_v2";
+export const BACKGROUND_BATCH_ORIGIN = "background-batch";
+
 export type SubtitleCacheRequestPayloadMap = {
   "get-page": { bvid: string; cid: string };
   "remember-track": { bvid: string; cid: string; trackId: string };
@@ -819,6 +822,7 @@ export type SubtitleCacheRequestPayloadMap = {
   "clear-conversations": Record<never, never>;
   "prune-conversations": { maxCount: number };
   "upsert-conversation-atomic": {
+    backgroundBatch?: true;
     conversation: PersistedConversationRecord;
     replaceSummaries?: readonly SummaryReplacementCandidate[];
     chatImages?: PutChatImageInput[];

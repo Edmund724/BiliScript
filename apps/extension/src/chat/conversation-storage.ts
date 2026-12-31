@@ -1,4 +1,5 @@
 import { normalizeConversations } from "@biliscript/core/ai/conversation";
+import { CONVERSATIONS_SYNC_SIGNAL_KEY } from "../shared/messaging-protocol.js";
 import type { SummaryReplacementCandidate } from "@biliscript/core/ai/conversation-types";
 export { isReplaceableSummary } from "@biliscript/core/ai/conversation-types";
 import {
@@ -65,7 +66,7 @@ import type { StorageArea } from "@biliscript/core/shared/storage-area";
 
 export type StoredConversation = ReturnType<typeof normalizeConversations>[number];
 export const HISTORY_STORAGE_KEY = "biliscript_ai_conversations_v1";
-export const CONVERSATIONS_SYNC_SIGNAL_KEY = "biliscript_ai_conversations_sync_v2";
+export { CONVERSATIONS_SYNC_SIGNAL_KEY };
 
 interface ConversationSyncSignalBase {
   originClientId: string;

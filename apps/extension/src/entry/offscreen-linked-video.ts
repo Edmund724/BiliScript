@@ -22,7 +22,7 @@ import { normalizeSubtitleTracks } from "@biliscript/core/subtitle/track-selecti
 import { hasHostPermissionFromOffscreen } from "../core/host-permissions.js";
 import { articleKey } from "../general/page-source.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
-import { defaultSubtitleIdbStore } from "../subtitle/idb-store.js";
+import { defaultSubtitleIdbStore, type SubtitleIdbStore } from "../subtitle/idb-store.js";
 
 export type LinkedVideoTranscriber = (input: {
   unit: ResolvedBiliTargetUnit;
@@ -38,7 +38,7 @@ interface LinkedVideo {
 
 class LinkedVideoError extends Error {}
 
-function transcriptionFailure(error: unknown): string {
+export function transcriptionFailure(error: unknown): string {
   const reason = error instanceof Error && "reason" in error ? error.reason : "";
   switch (reason) {
     case "asr-disabled":
@@ -72,8 +72,10 @@ async function resolveLink(input: string, signal: AbortSignal): Promise<string> 
   return response.url;
 }
 
-async function cachedBody(unit: ResolvedBiliTargetUnit): Promise<SubtitleBodyItem[] | undefined> {
-  const page = await defaultSubtitleIdbStore.getPageRecord(unit.storageBvid, unit.cid, "bilibili");
+type LinkedSubtitleCache = Pick<SubtitleIdbStore, "getPageRecord" | "putRawTrack">;
+
+async function cachedBody(unit: ResolvedBiliTargetUnit, cache: LinkedSubtitleCache): Promise<SubtitleBodyItem[] | undefined> {
+  const page = await cache.getPageRecord(unit.storageBvid, unit.cid, "bilibili");
   const tracks = Object.values(page?.rawTracks ?? {});
   const priority = (track: typeof tracks[number]) => Number(track.kind === "asr" || isAsrVariantSourceKey(track.trackKey));
   tracks.sort((a, b) => priority(b) - priority(a) || b.updatedAt - a.updatedAt);
@@ -84,12 +86,14 @@ async function cachedBody(unit: ResolvedBiliTargetUnit): Promise<SubtitleBodyIte
   return undefined;
 }
 
-async function readLinkedSubtitles(
+export async function readLinkedSubtitles(
   unit: ResolvedBiliTargetUnit,
   transport: JsonTransport,
-  signal: AbortSignal
+  signal: AbortSignal,
+  cache: LinkedSubtitleCache
 ) {
-  const cached = await cachedBody(unit);
+  const cached = await cachedBody(unit, cache);
+  signal.throwIfAborted();
   if (cached) return { items: cached, source: "本地缓存" };
   const { bundle, blocker, asrEligible } = await inspectBiliSubtitles(unit, transport);
   signal.throwIfAborted();
@@ -99,7 +103,7 @@ async function readLinkedSubtitles(
       signal.throwIfAborted();
       const items = normalizeSubtitleItems(raw);
       if (!validateSubtitleByDuration(items, unit.duration).ok) continue;
-      await defaultSubtitleIdbStore.putRawTrack({
+      await cache.putRawTrack({
         bvid: unit.storageBvid, cid: unit.cid, items,
         trackKey: buildSubtitleSourceKey(track.id, track.subtitleUrl, track.lan)
       }).catch(() => {});
@@ -173,7 +177,7 @@ export async function prepareLinkedBiliVideos(args: {
       failure = "读取视频字幕失败，未启动语音转写。请稍后重试。";
       const existing = current?.length
         ? { items: current, source: "当前视频" }
-        : await readLinkedSubtitles(unit, transport, signal);
+        : await readLinkedSubtitles(unit, transport, signal, defaultSubtitleIdbStore);
       const { items, source } = existing ?? {
         source: "语音转写",
         items: await args.transcribe({ unit, signal, transport, onNotice }).catch(error => {
