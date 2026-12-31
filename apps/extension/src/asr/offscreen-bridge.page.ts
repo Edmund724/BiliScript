@@ -43,6 +43,7 @@ export type AudioStreamSource = (ctx: {
 }) => AsyncIterable<PushedAudioSegment>;
 
 interface OffscreenChunkHostBaseArgs {
+  recoveryId?: string;
   retryChunks?: AsrRetryChunk[];
   trigger?: AsrTriggerMode;
   videoMeta?: AsrVideoMetadata;
@@ -272,6 +273,7 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
                     backupUrls: Array.isArray(args.backupUrls) ? args.backupUrls : []
                   }),
               ...(args.retryChunks !== undefined ? { retryChunks: args.retryChunks } : {}),
+              ...(args.recoveryId ? { recoveryId: args.recoveryId } : {}),
               ...(trigger ? { trigger } : {}),
               ...(videoMeta ? { videoMeta } : {})
             }

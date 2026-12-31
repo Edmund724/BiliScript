@@ -43,9 +43,9 @@ function fixture() {
   return {
     host, execute, calls, saved, view: () => view, id: () => view?.background?.id ?? "",
     rejectNextWrite() { failNextWrite = true; },
-    interrupted(stage: "transcribing" | "saving") {
+    interrupted(stage: "transcribing" | "saving", updatedAt = Date.now()) {
       disk = {
-        ...selection, id: "previous", parts, remaining: [0, 1], items: [], retry: false, status: "running",
+        ...selection, id: "previous", parts, remaining: [0, 1], items: [], retry: false, status: "running", updatedAt,
         active: { stage, conversationId: "first-answer" }
       };
     }
@@ -53,6 +53,14 @@ function fixture() {
 }
 
 describe("离屏批量任务", () => {
+  it("重启清理超过三十天的未完成批次，不重新发起转写", async () => {
+    const env = fixture();
+    env.interrupted("transcribing", Date.now() - 30 * 86400000);
+    expect(await env.host().read()).toBeNull();
+    expect(await env.host().read()).toBeNull();
+    expect(env.calls).toEqual([]);
+  });
+
   it("多个窗口同时提交只运行一批，前台对话期间暂停派发，恢复后按顺序完成", async () => {
     const env = fixture();
     const queue = env.host();

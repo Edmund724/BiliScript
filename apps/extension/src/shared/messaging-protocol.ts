@@ -1,4 +1,5 @@
 import type { QuizPatch, QuizProgress } from "@biliscript/core/ai/quiz-progress";
+import type { AsrRecoveryReply, AsrRecoveryRequest } from "../asr/recovery-protocol.js";
 import type { AsrAutoFallbackMode, NoteExportTarget, PlayerAiActionMode, Settings } from "@biliscript/core/settings/defaults";
 import type {
   AiProviderPreset,
@@ -257,6 +258,7 @@ export type SidePanelBridgeGetContextResponse =
 export type SidePanelBridgeFetchSubtitlesMessage = {
   type: "side-panel-bridge-fetch-subtitles";
   retryAsrId?: string;
+  resumeAsrId?: string;
   forceRefresh?: boolean;
   manualAsr?: boolean;
   onDemandAsr?: boolean;
@@ -745,6 +747,7 @@ export const CONVERSATIONS_SYNC_SIGNAL_KEY = "biliscript_ai_conversations_sync_v
 export const BACKGROUND_BATCH_ORIGIN = "background-batch";
 
 export type SubtitleCacheRequestPayloadMap = {
+  "asr-recovery": { request: AsrRecoveryRequest };
   "get-page": { bvid: string; cid: string };
   "remember-track": { bvid: string; cid: string; trackId: string };
   "list-page-headers": Record<never, never>;
@@ -883,6 +886,7 @@ export type SubtitleCacheMessage = {
 }[SubtitleCacheOp];
 
 export type SubtitleCacheResponsePayloadMap = {
+  "asr-recovery": { recovery: AsrRecoveryReply };
   "get-page": { page: SubtitlePageRecord | null };
   "remember-track": Record<never, never>;
   "list-page-headers": { headers: SubtitlePageHeaderRecord[] };

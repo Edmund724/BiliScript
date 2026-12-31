@@ -53,6 +53,7 @@ export function createLoopbackChunkHost(
               audioUrl: String(args.audioUrl || "").trim(),
               backupUrls: Array.isArray(args.backupUrls) ? args.backupUrls : [],
               ...(args.trigger ? { trigger: args.trigger } : {}),
+              ...(args.recoveryId ? { recoveryId: args.recoveryId } : {}),
               ...(videoMeta ? { videoMeta } : {})
             },
             port

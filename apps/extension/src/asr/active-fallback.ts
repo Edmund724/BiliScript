@@ -4,6 +4,7 @@ import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { acceptSubtitle, commitNoSubtitle } from "../subtitle/commit.js";
 import { loadAsrProviderList } from "./asr-setup.js";
+import { beginAsrRecovery } from "./recovery.js";
 import type { AsrFallback } from "./fallback.js";
 
 function broadcastSubtitleStatus(phase: string): void {
@@ -29,6 +30,7 @@ const asrFallbackLoader = createLazyLoader(async () => {
     acceptSubtitle,
     commitNoSubtitle,
     runAsrPipeline,
+    beginAsrRecovery,
     broadcastSubtitleStatus
   });
 });

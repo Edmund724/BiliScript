@@ -6,9 +6,11 @@ import { generateConversationId } from "@biliscript/core/ai/conversation";
 import { buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { BatchControl, BatchSelection } from "../chat/background-batch-protocol.js";
+import { RECOVERY_RETENTION_MS } from "../asr/recovery-protocol.js";
 
 type Outcome = Pick<BatchSummaryItem, "outcome" | "reason" | "conversationId">;
 interface BatchWork extends BatchSelection {
+  retry: boolean;
   part: BackgroundBatchPart;
   conversationId: string;
   signal: AbortSignal;
@@ -17,6 +19,7 @@ interface BatchWork extends BatchSelection {
 }
 
 export interface BatchCheckpoint extends BatchSelection {
+  updatedAt?: number;
   id: string;
   parts: BackgroundBatchPart[];
   items: readonly BatchSummaryItem[];
@@ -88,9 +91,10 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
     };
   }
 
-  async function persist(): Promise<void> {
+  async function persist(restoring = false): Promise<void> {
     const view = snapshot();
     if (current && view) {
+      if (!restoring || !current.job.updatedAt) current.job.updatedAt = Date.now();
       current.job.items = view.items;
       current.job.status = view.status;
     }
@@ -104,6 +108,12 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
     notice = "";
     current = job ? createRun(job) : null;
     if (job && current && (job.status === "running" || job.status === "paused")) {
+      if (job.updatedAt && Date.now() - job.updatedAt >= RECOVERY_RETENTION_MS) {
+        current = null;
+        await persist();
+        loaded = true;
+        return;
+      }
       const active = job.active;
       if (active && active.stage !== "loading-context") {
         const saved = active.stage === "saving" && await effects.saved(active.conversationId);
@@ -116,7 +126,7 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
         current.machine.pause();
         notice = "上次任务已暂停，继续将处理剩余视频。";
       }
-      await persist();
+      await persist(true);
     }
     loaded = true;
   }
@@ -176,7 +186,7 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
     };
     const outcome = await effects.execute({
       part, config: job.config, providerId: job.providerId, model: job.model,
-      conversationId, stage, approve, signal
+      conversationId, stage, approve, signal, retry: job.retry
     }).catch((error: unknown): Outcome => ({
       outcome: "failed", reason: signal.aborted ? "已停止" : getErrorMessage(error, "总结失败")
     }));

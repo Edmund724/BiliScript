@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { MockedFunction } from "vitest";
 import { READER_MODE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { mountPlayerChain, mountReaderSkeleton } from "../helpers/reader-skeleton.js";
+import { createSubtitleCacheReply } from "../helpers/subtitle-cache-rpc.js";
+import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 
 vi.mock("../../apps/extension/src/bilibili/gateway.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../apps/extension/src/bilibili/gateway.js")>();
@@ -46,20 +48,14 @@ describe("ASR 转写进行中：meta 行显示 UP主", () => {
     typeof import("../../apps/extension/src/reader/event-bus.js").notifyReaderPresenter
   >;
 
-  function stubRuntimeMessages() {
-    const chromeStub = globalThis.chrome as unknown as {
-      runtime: { sendMessage: (message: unknown, callback?: (resp: unknown) => void) => unknown };
-    };
-    chromeStub.runtime.sendMessage = vi.fn((message: unknown, callback?: (resp: unknown) => void) => {
-      const type = (message as { type?: string })?.type;
-      if (type === "get-settings") {
-        callback?.({ ok: true, settings: { asrAutoFallback: true, activeAsrProviderId: "p1", asrLanguage: "zh" } });
-      } else if (type === "asr-providers-list") {
-        callback?.({ ok: true, providers: [{ id: "p1", name: "平台甲", model: "model-a" }] });
-      } else {
-        callback?.({ ok: true });
+  async function stubRuntimeMessages() {
+    installMinimalChromeHost({
+      preserveExisting: true, replyStyle: "both", fallback: { ok: true },
+      replies: {
+        "subtitle-cache": await createSubtitleCacheReply(),
+        "get-settings": { ok: true, settings: { asrAutoFallback: true, activeAsrProviderId: "p1", asrLanguage: "zh" } },
+        "asr-providers-list": { ok: true, providers: [{ id: "p1", name: "平台甲", model: "model-a" }] }
       }
-      return undefined;
     });
   }
 
@@ -67,7 +63,7 @@ describe("ASR 转写进行中：meta 行显示 UP主", () => {
     resetModuleState();
     setLocationUrl(READER_MODE_URL);
     document.body.innerHTML = "";
-    stubRuntimeMessages();
+    await stubRuntimeMessages();
 
     const gateway = await import("../../apps/extension/src/bilibili/gateway.js");
     vi.mocked(gateway.fetchVideoMeta).mockResolvedValue({

@@ -126,6 +126,31 @@ async function verifyPlayback(cdp) {
   assert.deepEqual(playback, { path: "/video/" + bvid + "/", part: "1", playing: true, pauses: 0 });
 }
 
+async function seedInterruptedAsr(worker) {
+  const source = { site: "bilibili", bvid, cid: String(cid), title: "当前视频", pageIndex: 1, durationSec: 45, audioTrackId: "" };
+  const count = await worker.evaluate(`(async () => {
+    const [tab] = await chrome.tabs.query({ url: "https://www.bilibili.com/video/*" });
+    const [response] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id }, args: [${JSON.stringify(source)}],
+      func: async source => {
+        const send = async request => {
+          const reply = await chrome.runtime.sendMessage({ type: "subtitle-cache", op: "asr-recovery", request });
+          if (!reply.ok) throw new Error(reply.error);
+          return reply.recovery;
+        };
+        const { id } = await send({ action: "begin", source, retry: false });
+        const chunk = { id, configHash: "a".repeat(64), index: 0, chunkHash: "b".repeat(64) };
+        await send({ action: "lookup", ...chunk });
+        await send({ action: "save", ...chunk, result: { text: "第一片" } });
+        await send({ action: "finish", id, completed: false });
+        return (await send({ action: "list" })).tasks[0].completedChunks;
+      }
+    });
+    return response.result;
+  })()`);
+  assert.equal(count, 1);
+}
+
 async function verifyHistory(worker) {
   const rows = await worker.evaluate(`(async () => {
     const [tab] = await chrome.tabs.query({ url: "https://www.bilibili.com/video/*" });
@@ -209,6 +234,7 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     await click(cdp, '[data-batch-retry="1"]');
     await click(cdp, ".confirm-dialog-confirm");
     await waitFor("仅重试第三讲", async () => api.requests.length === 3 && await hasState(cdp, "running"));
+    await seedInterruptedAsr(worker);
     await verifyPlayback(cdp);
     await cdp.evaluate("disposeVideo()");
     await browser.send("Target.createTarget", { url: "about:blank" });
@@ -219,6 +245,16 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     visible = reopened.cdp;
     ctx.cdps.push(visible);
     await visible.send("Page.navigate", { url });
+    await click(visible, "#biliscript-reading-tab-subtitle");
+    const resumeRow = "#biliscript-reading-asr-recovery [data-current=true]";
+    await waitFor("重开后提示未完成的转写", () =>
+      visible.evaluate(`document.querySelector("${resumeRow}")?.innerText.includes("已保存 1 片")`));
+    await screenshot(visible, path.join(out, "resume.png"));
+    await click(visible, resumeRow + " button.is-primary");
+    await click(visible, ".confirm-dialog-cancel");
+    await click(visible, resumeRow + " button:not(.is-primary)");
+    await click(visible, ".confirm-dialog-confirm");
+    await waitFor("删除后转写入口消失", () => visible.evaluate('document.querySelector("#biliscript-reading-asr-recovery").hidden'));
     await click(visible, "#biliscript-reading-tab-chat");
     await waitFor("重新打开视频页后可见已完成批次", () => hasState(visible, "completed"));
     assert.deepEqual(api.requests, [
@@ -241,7 +277,8 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     await click(visible, "[data-batch-all]");
     assert.equal(await visible.evaluate(`document.querySelector('[data-batch-form-action="start"]').innerText`), "后台总结 1 集");
     await verifyPlayback(visible);
-    return { requests: api.requests, history, playbackUnaffected: true, restoredAfterClose: true, existingSummaries: 2 };
+    return { requests: api.requests, history, playbackUnaffected: true, restoredAfterClose: true,
+      existingSummaries: 2, asrRestoredAndDiscarded: true };
   } catch (error) {
     await screenshot(visible, path.join(out, "failure.png")).catch(() => {});
     const state = await visible.evaluate(`({

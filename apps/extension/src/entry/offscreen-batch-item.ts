@@ -26,6 +26,7 @@ import { resolveAuthorizedAiProvider, TurnSession, type AttachOffscreenChatPortD
 import { readLinkedSubtitles, transcriptionFailure, type LinkedVideoTranscriber } from "./offscreen-linked-video.js";
 
 interface BackgroundItemInput {
+  retry?: boolean;
   part: BackgroundBatchPart;
   config: BatchSummaryConfig;
   providerId: string;
@@ -232,7 +233,7 @@ export async function runBackgroundItem(
   if (!body) {
     await input.stage("transcribing");
     signal.throwIfAborted();
-    body = await input.transcribe({ unit, signal, transport, onNotice() {} }).catch(error => {
+    body = await input.transcribe({ unit, signal, transport, onNotice() {}, batchRetry: input.retry === true }).catch(error => {
       signal.throwIfAborted();
       throw new Error(transcriptionFailure(error));
     });

@@ -1172,6 +1172,7 @@ attachLiveRoomPermissionListeners(() => {
   });
 });
 chrome.runtime.onStartup.addListener(() => {
+  handleSubtitleCache({ type: "subtitle-cache", op: "asr-recovery", request: { action: "list" } }, {}, () => {});
   void maintainDiagnosticLog().catch(() => {});
   void ytTempTab.reapZombieTabs();
   void agentBridge.sync();

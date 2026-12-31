@@ -347,6 +347,7 @@ export async function handleSidePanelBridgeFetchSubtitles(
   if (
     !forceRefresh &&
     message.retryAsrId === undefined &&
+    message.resumeAsrId === undefined &&
     !manualAsr &&
     !onDemandAsr &&
     clipState.subtitleFetchState === "ready" &&
@@ -370,7 +371,7 @@ export async function handleSidePanelBridgeFetchSubtitles(
     clipSignal.addEventListener("abort", onClipAbort, { once: true });
   }
 
-  const tracksAsrRequest = manualAsr || onDemandAsr || message.retryAsrId !== undefined;
+  const tracksAsrRequest = manualAsr || onDemandAsr || message.retryAsrId !== undefined || message.resumeAsrId !== undefined;
   const trackingKey =
     tracksAsrRequest || requestId ? requestId || `__anon_asr_${++anonBridgeAsrSeq}` : "";
   if (trackingKey) {
@@ -381,9 +382,13 @@ export async function handleSidePanelBridgeFetchSubtitles(
     if (requestAbortController.signal.aborted) {
       return { ok: true, result: buildSubtitlesSnapshot() };
     }
-    if (message.retryAsrId !== undefined) {
+    if (message.retryAsrId !== undefined || message.resumeAsrId !== undefined) {
       try {
-        await loadAsrSubtitle({ retryId: message.retryAsrId, signal: requestAbortController.signal });
+        await loadAsrSubtitle({
+          ...(message.resumeAsrId !== undefined ? { resumeId: message.resumeAsrId } : {}),
+          ...(message.retryAsrId !== undefined ? { retryId: message.retryAsrId } : {}),
+          signal: requestAbortController.signal
+        });
         return { ok: true, result: buildSubtitlesSnapshot() };
       } catch (error) {
         return { ok: true, result: { ...buildSubtitlesSnapshot(), retryAsrError: getErrorMessage(error) } };

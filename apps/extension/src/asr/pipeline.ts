@@ -84,6 +84,7 @@ export interface AsrPipelineOutcome extends AsrAttemptOutcome {
 }
 
 export interface RunAsrPipelineArgs {
+  recoveryId?: string;
   bvid: string;
   cid: string;
   contentKind?: BiliContentKind;
@@ -107,6 +108,7 @@ export interface RunAsrPipelineArgs {
 }
 
 export async function runAsrPipeline({
+  recoveryId,
   bvid,
   cid,
   contentKind,
@@ -186,6 +188,7 @@ export async function runAsrPipeline({
     onProgress?.("无字幕轨，正在采集音频流…");
     hostResult = await host({
       sourceMode: "stream",
+      ...(recoveryId ? { recoveryId } : {}),
       streamSource: effectiveStreamSource,
       ...(retry ? { retryChunks: retry.chunks } : {}),
       ...(trigger !== undefined ? { trigger } : {}),
@@ -209,6 +212,7 @@ export async function runAsrPipeline({
     onProgress?.("音频下载与解码中…");
     hostResult = await host({
       sourceMode: "url",
+      ...(recoveryId ? { recoveryId } : {}),
       audioUrl: source.url ?? "",
       ...(retry ? { retryChunks: retry.chunks } : {}),
       backupUrls: source.backupUrls || [],

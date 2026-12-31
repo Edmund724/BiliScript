@@ -11,6 +11,7 @@ import {
 } from "../../apps/extension/src/core/host-permissions.js";
 import { attachOffscreenChatPort, type AttachOffscreenChatPortDeps } from "../../apps/extension/src/entry/offscreen-chat-port.js";
 import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
+import { clearSharedMemoryDbsForTests } from "../../apps/extension/src/subtitle/idb-leaf.js";
 import {
   SEARCH_COOLDOWN_NOTICE,
   SEARCH_NOT_CONFIGURED_NOTICE
@@ -21,6 +22,7 @@ import {
   type RuntimeReplies
 } from "../helpers/chrome-runtime-host.js";
 import { setupEnvironment } from "../setup.js";
+import { createSubtitleCacheReply } from "../helpers/subtitle-cache-rpc.js";
 
 const runLadderChatMock = vi.fn();
 
@@ -166,7 +168,10 @@ async function importRealOffscreen(
 ) {
   vi.resetModules();
   vi.doUnmock("../../apps/extension/src/ai/ladder.js");
-  const host = installChatHost(replies, { offscreen: options.offscreen ?? true });
+  clearSharedMemoryDbsForTests();
+  const host = installChatHost({
+    "subtitle-cache": await createSubtitleCacheReply(), ...replies
+  }, { offscreen: options.offscreen ?? true });
   const fetchMock = vi.fn(
     options.fetchImpl ??
       (async () => sseResponse([sseData({ content: "你好" }), "data: [DONE]\n\n"]))

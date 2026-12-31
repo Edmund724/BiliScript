@@ -15,6 +15,7 @@ import {
 } from "./preview-session.js";
 import type { AsrPipelineOutcome, RunAsrPipelineArgs } from "./pipeline.js";
 import { incompleteAsrNotice } from "./partial.js";
+import type { beginAsrRecovery } from "./recovery.js";
 import { normalizeAsrVideoMetadata, readAsrFailureSummary } from "./protocol.js";
 import type { AsrAttemptOutcome, AsrTriggerMode, AsrVideoMetadata } from "./protocol.js";
 import { prepareSiteAsrTarget, type YoutubeAudioTrackProber } from "./site-session.js";
@@ -157,6 +158,7 @@ export interface AsrSharedTranscribeResult {
 }
 
 export interface CreateAsrFallbackDeps {
+  beginAsrRecovery?: typeof beginAsrRecovery;
   getSettings: () => Promise<AsrSettings>;
   loadProviders: () => Promise<AsrProviderMeta[]>;
   setStatus: (message: string) => void;
@@ -191,6 +193,7 @@ export interface AsrTrackFailureInfo {
 
 export interface LoadAsrTrackOptions {
   runId: number;
+  resumeId?: string;
   retryId?: string;
   allowTranscribe?: boolean;
   force?: boolean;
@@ -305,6 +308,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     videoKey,
     cacheKey,
     retry,
+    resumeId,
     identity,
     sourceLabel,
     configuredLanguage,
@@ -329,6 +333,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     videoKey: string;
     cacheKey: string;
     retry?: AsrRetryData;
+    resumeId?: string;
     identity: TrackIdentity;
     sourceLabel: string;
     configuredLanguage?: string;
@@ -433,6 +438,8 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     diagnostic.useProvider(provider);
     const initialPlan = provider.type ? buildChunkPlan(provider.type) : undefined;
     const transcribeAbortController = new AbortController();
+    let recovery: Awaited<ReturnType<typeof beginAsrRecovery>> | undefined;
+    let completed = false;
     const isRunCurrent = (): boolean =>
       !transcribeAbortController.signal.aborted && !isStale() && state.clip.fetchRunId === runId;
 
@@ -484,6 +491,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         const rawBody = await runAsrPipeline({
           bvid,
           cid,
+          ...(recovery ? { recoveryId: recovery.id } : {}),
           ...(contentKind !== undefined ? { contentKind } : {}),
           ...(aid ? { aid } : {}),
           ...(epId ? { epId } : {}),
@@ -513,6 +521,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           clearPreviewImmediately();
         } else if (!outcome.failedChunks && !outcome.skippedSegments && !isPreviewHint && !transcribeAbortController.signal.aborted) {
           const saveResult = await persistAsrSubtitleToCache({ bvid, cid, site, identity, body });
+          completed = saveResult.ok;
           if (saveResult && saveResult.ok === false) {
             logWarn("[BILISCRIPT] 语音识别结果已生成，但本地缓存写入失败（已自动清理旧缓存仍失败），仅本次会话有效。");
           }
@@ -549,6 +558,13 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
     let settledWithError = false;
     const transcribePromise = (async () => {
       try {
+        if (deps.beginAsrRecovery && !isPreviewHint) {
+          recovery = await deps.beginAsrRecovery({
+            site, bvid, cid, title: state.clip.title, pageIndex: state.clip.pageIndex,
+            durationSec: expectedDurationSec ?? 0,
+            audioTrackId: identity.kind === "asr" ? String(identity.audioTrackId ?? "") : ""
+          }, Boolean(retry), resumeId);
+        }
         let outcome: AsrPipelineOutcome = { totalChunks: 0, failedChunks: 0, elapsedMs: 0 };
         let body: SubtitleItem[] = [];
         for (let attemptNo = 0; attemptNo <= ASR_RUN_RETRIES; attemptNo += 1) {
@@ -597,6 +613,9 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
         throw error;
       } finally {
+        await recovery?.finish(completed).catch(() => {
+          logWarn("[BILISCRIPT] 无法更新本机转写进度，请重新打开字幕页核对。");
+        });
         if (activeAsrTranscribes.get(cacheKey) === activeEntry) {
           activeAsrTranscribes.delete(cacheKey);
         }
@@ -1049,6 +1068,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
   async function loadAsrTrack({
     runId,
     retryId,
+    resumeId,
     allowTranscribe = true,
     force = false,
     sourceLabel: requestedLabel,
@@ -1105,7 +1125,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
           (!hasAsr && state.clip.subtitleFetchState !== "empty"))) {
         throw new Error("原转写任务已变更，请切回原视频、音轨和转写配置后重试。");
       }
-      const cachedRecord = force || retry
+      const cachedRecord = force || retry || resumeId
         ? null
         : await findCachedAsrSubtitleTrack({
             bvid,
@@ -1133,7 +1153,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         }
       }
 
-      if (!force && !retry && Array.isArray(fallbackBody) && fallbackBody.length > 0) {
+      if (!force && !retry && !resumeId && Array.isArray(fallbackBody) && fallbackBody.length > 0) {
         const fallbackCheck = validateSubtitleByDuration(fallbackBody, state.clip.videoDuration);
         if (fallbackCheck.ok) {
           const trackLan = resolveAsrTrackLan({ configuredLanguage: language, items: fallbackBody });
@@ -1164,7 +1184,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         bvid,
         cid,
         activeProvider,
-        preserveSubtitle: Boolean(retry),
+        preserveSubtitle: Boolean(retry || resumeId),
         ...(signal ? { signal } : {})
       });
       ensureStillActive();
@@ -1200,6 +1220,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
         ...(videoMeta !== undefined ? { videoMeta } : {}),
         videoKey,
         cacheKey: preferredCacheKey,
+        ...(resumeId ? { resumeId } : {}),
         ...(retry ? { retry } : {}),
         identity: preferredIdentity,
         sourceLabel: defaultLabel,
@@ -1216,7 +1237,7 @@ export function createAsrFallback(deps: CreateAsrFallbackDeps): AsrFallback {
       }
       return outcome;
     } catch (error) {
-      if (retryId !== undefined) {
+      if (retryId !== undefined || resumeId !== undefined) {
         if (!isStale() && !isStaleRunError(error)) broadcastSubtitleStatus("asr-failed");
         throw error;
       }

@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 import { installChromeHost, type ChromeHost } from "../helpers/chrome-host.js";
-import { installSendMessageHost } from "../helpers/chrome-runtime-host.js";
+import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
+import { createSubtitleCacheReply } from "../helpers/subtitle-cache-rpc.js";
 import { installConnectPortHost } from "../helpers/fake-chrome-port.js";
 import {
   ASR_DECODE_ACTION,
@@ -157,9 +158,9 @@ beforeEach(async () => {
   bundleFetchCount = 0;
   asrDecodeCount = 0;
 
-  installSendMessageHost({
+  installMinimalChromeHost({ preserveExisting: true, replyStyle: "both", replies: {
     "get-settings": () => ({ ok: true, settings: Object.fromEntries(storageHost.syncMap.entries()) }),
-    "subtitle-cache": () => ({ handled: false }),
+    "subtitle-cache": await createSubtitleCacheReply(),
     "asr-providers-list": () => ({ ok: true, providers: configuredProviders }),
     "offload-task": () => ({ ok: true, ruleId: 1 }),
     "ensure-offscreen": () => ({ ok: true, ensured: true }),
@@ -198,7 +199,7 @@ beforeEach(async () => {
       }
       return { ok: false, error: `Unexpected URL: ${url}` };
     }
-  });
+  } });
 
   installConnectPortHost((port, info) => {
     if (info.name !== ASR_DECODE_PORT_NAME) {

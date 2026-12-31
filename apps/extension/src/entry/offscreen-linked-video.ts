@@ -25,6 +25,7 @@ import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { defaultSubtitleIdbStore, type SubtitleIdbStore } from "../subtitle/idb-store.js";
 
 export type LinkedVideoTranscriber = (input: {
+  batchRetry?: boolean;
   unit: ResolvedBiliTargetUnit;
   signal: AbortSignal;
   transport: JsonTransport;

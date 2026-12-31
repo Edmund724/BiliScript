@@ -10,6 +10,7 @@ import {
   ASR_STREAM_END_ACTION,
   ASR_STREAM_ERROR_ACTION
 } from "../asr/protocol.js";
+import { chunkRecovery } from "../asr/recovery.js";
 import type { AsrDecodePort } from "../asr/protocol.js";
 import type { SileroVadRunner } from "../asr/silero-vad.js";
 import { dictationArgs, dictationFailure, dictationText } from "@biliscript/core/asr/dictation";
@@ -229,6 +230,7 @@ export function createAsrProbeHandler(deps: CreateAsrDecodeHandlerDeps) {
 export function createAsrDecodeHandler(deps: CreateAsrDecodeHandlerDeps, config?: AsrRuntimeConfig) {
   return createAsrDecodeSession({
     ...deps,
+    recovery: chunkRecovery,
     loadRuntimeConfig: config ? async () => config : requestAsrRuntimeConfig,
     checkPermissions: checkAsrProviderPermissions,
     resolveAdapter: getAsrAdapter,

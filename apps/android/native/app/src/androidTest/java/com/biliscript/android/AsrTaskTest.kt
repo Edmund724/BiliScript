@@ -680,7 +680,11 @@ class AsrTaskTest {
         assertFalse(result.json.contains("test-only"))
         assertTrue(server.uploads.isNotEmpty())
         val key = "androidHistory:$CLIP"
-        assertEquals(listOf(key, "publicReading:https://www.bilibili.com/video/$VIDEO/"), storage.keys("cache"))
+        val pending = "asr-pending:$CLIP"
+        assertEquals(listOf(key, pending, "publicReading:https://www.bilibili.com/video/$VIDEO/"), storage.keys("cache"))
+        val marker = JSONObject(checkNotNull(storage.readCacheEntry(pending)))
+        assertEquals(setOf("config"), marker.keys().asSequence().toSet())
+        assertTrue(marker.getString("config").isNotBlank())
         val history = JSONObject(checkNotNull(storage.readCacheEntry(key)))
         assertEquals(3, history.length())
         assertEquals("https://www.bilibili.com/video/$VIDEO/", history.getString("input"))

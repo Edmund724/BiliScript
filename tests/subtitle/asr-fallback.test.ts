@@ -62,7 +62,7 @@ function asrCacheKey({ providerId = "p1", model = "whisper-large-v3", lang = "au
   });
 }
 
-type DepsFns = Required<CreateAsrFallbackDeps>;
+type DepsFns = Required<Omit<CreateAsrFallbackDeps, "beginAsrRecovery">>;
 
 type Deps = { [K in keyof DepsFns]: Mock<DepsFns[K]> };
 

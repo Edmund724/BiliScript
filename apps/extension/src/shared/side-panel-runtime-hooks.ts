@@ -27,6 +27,7 @@ export interface SidePanelBridgeRuntime {
   setAutoAsrSuppressed(suppressed: boolean): Promise<void>;
   fetchSubtitles(options?: {
     retryAsrId?: string;
+    resumeAsrId?: string;
     forceRefresh?: boolean;
     manualAsr?: boolean;
     onDemandAsr?: boolean;

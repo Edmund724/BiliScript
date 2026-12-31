@@ -1,6 +1,8 @@
 import { forgetGeneralSessions } from "../general/registry.js";
 import { isRecord } from "@biliscript/core/shared/record";
 import { BACKGROUND_BATCH_KEY } from "../chat/background-batch-protocol.js";
+import { ASR_RECOVERY_KEY } from "../asr/recovery-protocol.js";
+import { createAsrRecoveryStore } from "../asr/recovery-store.js";
 import { toConversationSummaryItem } from "@biliscript/core/ai/conversation-types";
 import { BACKGROUND_BATCH_ORIGIN, CONVERSATIONS_SYNC_SIGNAL_KEY } from "../shared/messaging-protocol.js";
 import { defineStorageMessageFamily } from "@biliscript/core/settings/storage-message-family";
@@ -60,6 +62,9 @@ export function createSubtitleCacheHandler(
 ) => void {
   let maxBytesSynced = false;
   let announcedBatch = "";
+  const recover = createAsrRecoveryStore(store, async () => {
+    await chrome.storage.local.set({ [ASR_RECOVERY_KEY]: crypto.randomUUID() });
+  });
   let syncMaxBytesPromise: Promise<void> | null = null;
 
   async function ensureVideoCacheMaxBytesSynced(): Promise<void> {
@@ -84,6 +89,7 @@ export function createSubtitleCacheHandler(
     type: "subtitle-cache",
     unknownOpText: "不支持的字幕缓存操作：",
     ops: {
+      "asr-recovery": async m => ok({ recovery: await recover(m.request) }),
       "get-page": async (m) => ok({ page: await store.getPageRecord(str(m.bvid), str(m.cid)) }),
       "remember-track": async (m) => {
         await store.rememberTrack(str(m.bvid), str(m.cid), str(m.trackId));
