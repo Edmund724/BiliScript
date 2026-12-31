@@ -1,6 +1,10 @@
 import { isRecord } from "../shared/record.js";
 import type { ChatSessionMessage } from "./conversation-types.js";
-import { getMessageSegmentId } from "./general-stream.js";
+import {
+  buildIndexedMessages, cleanMessageBody, queryGeneralIndex, resolveMsgId,
+  type GeneralHistoryScope, type GeneralIndexedMessage, type GeneralIndexStore
+} from "./general-index.js";
+export type { GeneralIndexedMessage } from "./general-index.js";
 import {
   CHAR_BIGRAM_WEIGHT,
   estimateCompactPromptTokens,
@@ -35,20 +39,6 @@ const ENTITY_PATTERNS: readonly RegExp[] = [
   /\b\d{4,}\b/gu,
   /\b[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b/gu
 ];
-
-export interface GeneralIndexedMessage {
-  index: number;
-  msgId: string;
-  role: "user" | "assistant";
-  segmentId: string;
-  createdAt: number;
-  pageTitle: string;
-  pageOrigin: string;
-  text: string;
-  lowerText: string;
-  tokens: Map<string, number>;
-  docLen: number;
-}
 
 export interface GeneralRecallPointer {
   msgId: string;
@@ -87,21 +77,7 @@ export interface GeneralSearchArgs {
 export interface GeneralReadArgs {
   msgId: string;
   around?: number;
-}
-
-function cleanMessageBody(msg: ChatSessionMessage): string {
-  if (msg.role === "assistant") {
-    return msg.content.replace(/<think\b[^>]*>[^]*?(?:<\/think>|$)|<\/think>/gi, "").trim();
-  }
-  if (msg.role === "user") {
-    const raw = typeof msg.userInput === "string" && msg.userInput.trim() ? msg.userInput.trim() : msg.content;
-    return raw.replace(/^<quoted_message\b[^]*?<\/quoted_message>\s*/u, "").trim();
-  }
-  return "";
-}
-
-function resolveMsgId(msg: ChatSessionMessage, index: number): string {
-  return typeof msg.id === "string" && msg.id.trim() ? msg.id.trim() : `m_${index}`;
+  offset?: number;
 }
 
 function formatShortTime(ts: number): string {
@@ -112,59 +88,6 @@ function formatShortTime(ts: number): string {
   const hh = String(d.getHours()).padStart(2, "0");
   const min = String(d.getMinutes()).padStart(2, "0");
   return `${mm}-${dd} ${hh}:${min}`;
-}
-
-function buildIndexedMessages(
-  messages: readonly ChatSessionMessage[],
-  excludeSegmentId?: string
-): GeneralIndexedMessage[] {
-  const docs: GeneralIndexedMessage[] = [];
-  let currentAnchorTitle = "";
-  let currentAnchorOrigin = "";
-  let currentSeg = "";
-
-  for (let i = 0; i < messages.length; i += 1) {
-    const msg = messages[i];
-    if (!msg || (msg.role !== "user" && msg.role !== "assistant")) continue;
-    const segmentId = getMessageSegmentId(msg);
-    if (segmentId !== currentSeg) {
-      currentSeg = segmentId;
-      currentAnchorTitle = "";
-      currentAnchorOrigin = "";
-    }
-    if (msg.role === "user" && msg.pageAnchor) {
-      currentAnchorTitle = msg.pageAnchor.title || "";
-      currentAnchorOrigin = msg.pageAnchor.origin || msg.pageAnchor.url || "";
-    }
-    if (excludeSegmentId && segmentId === excludeSegmentId) continue;
-
-    const text = cleanMessageBody(msg);
-    if (!text) continue;
-
-    const combinedForTokens = currentAnchorTitle ? `${currentAnchorTitle}\n${text}` : text;
-    const dual = tokenizeDualGranularity(combinedForTokens);
-    const tf = new Map<string, number>();
-    let docLen = 0;
-    for (const token of dual) {
-      tf.set(token.key, (tf.get(token.key) ?? 0) + token.weight);
-      docLen += token.weight;
-    }
-
-    docs.push({
-      index: i,
-      msgId: resolveMsgId(msg, i),
-      role: msg.role,
-      segmentId,
-      createdAt: msg.createdAt ?? 0,
-      pageTitle: currentAnchorTitle,
-      pageOrigin: currentAnchorOrigin,
-      text,
-      lowerText: `${currentAnchorTitle}\n${text}`.toLowerCase(),
-      tokens: tf,
-      docLen: Math.max(1, docLen)
-    });
-  }
-  return docs;
 }
 
 function extractEntities(query: string): string[] {
@@ -248,14 +171,27 @@ export function formatRecallPointersBlock(pointers: readonly GeneralRecallPointe
   return lines.join("\n");
 }
 
+interface GeneralPrecheckInput extends GeneralHistoryScope {
+  userText: string;
+}
+
 export function precheckGeneralHistory(
-  messages: readonly ChatSessionMessage[],
-  input: { activeSegmentId?: string; userText: string }
+  messages: readonly ChatSessionMessage[], input: GeneralPrecheckInput
 ): GeneralPrecheckResult {
   const query = input.userText.trim();
   if (!query) return { pointers: [], promptBlock: "" };
+  return precheck(buildIndexedMessages(messages, input), query);
+}
 
-  const docs = buildIndexedMessages(messages, input.activeSegmentId);
+export async function precheckIndexedGeneralHistory(
+  messages: readonly ChatSessionMessage[], input: GeneralPrecheckInput, store?: Pick<GeneralIndexStore, "read">
+): Promise<GeneralPrecheckResult> {
+  const query = input.userText.trim();
+  if (!query) return { pointers: [], promptBlock: "" };
+  return precheck(await queryGeneralIndex(store, messages, input, query), query);
+}
+
+function precheck(docs: GeneralIndexedMessage[], query: string): GeneralPrecheckResult {
   if (!docs.length) return { pointers: [], promptBlock: "" };
 
   const entities = extractEntities(query);
@@ -355,6 +291,10 @@ export function searchGeneralHistory(
   messages: readonly ChatSessionMessage[],
   args: GeneralSearchArgs
 ): GeneralSearchHit[] {
+  return searchDocuments(buildIndexedMessages(messages, {}), args);
+}
+
+function searchDocuments(docs: GeneralIndexedMessage[], args: GeneralSearchArgs): GeneralSearchHit[] {
   const query = String(args.query || "").trim();
   const domain = String(args.domain || "").trim().toLowerCase();
   const sinceDays = typeof args.sinceDays === "number" && Number.isFinite(args.sinceDays) && args.sinceDays > 0
@@ -364,7 +304,6 @@ export function searchGeneralHistory(
   const minTs = sinceDays > 0 ? nowMs - sinceDays * 24 * 60 * 60_000 : 0;
   const limit = Math.min(MAX_SEARCH_HITS, Math.max(1, Math.floor(Number(args.limit) || 5)));
 
-  let docs = buildIndexedMessages(messages);
   if (domain) {
     docs = docs.filter(
       (doc) => doc.pageOrigin.toLowerCase().includes(domain) || doc.pageTitle.toLowerCase().includes(domain)
@@ -431,40 +370,48 @@ export function readGeneralHistoryContext(
     .filter((entry) => entry.msg.role === "user" || entry.msg.role === "assistant");
 
   const pos = visible.findIndex((entry) => entry.msgId === targetId);
-  if (pos < 0) {
-    return { ok: false, text: `未找到消息 ${targetId}，请先使用 conversation_search 核对消息编号。` };
-  }
-
-  const around = Math.min(5, Math.max(0, Math.floor(Number(args.around ?? 2))));
-  const start = Math.max(0, pos - around);
-  const end = Math.min(visible.length - 1, pos + around);
-
-  const lines: string[] = [];
-  let usedChars = 0;
-  for (let i = start; i <= end; i += 1) {
-    const entry = visible[i];
-    if (!entry) continue;
+  const target = visible[pos];
+  if (!target) return { ok: false, text: `未找到消息 ${targetId}，请先使用 conversation_search 核对消息编号。` };
+  const header = (entry: typeof target) => {
     const roleLabel = entry.msg.role === "user" ? "用户" : "助手";
     const time = formatShortTime(entry.msg.createdAt ?? 0);
-    const anchor = entry.msg.role === "user" && entry.msg.pageAnchor?.title ? ` | ${entry.msg.pageAnchor.title}` : "";
-    const body = cleanMessageBody(entry.msg);
-    const header = `[${entry.msgId}${time ? ` | ${time}` : ""}${anchor}] ${roleLabel}：`;
-    const budget = MAX_READ_CHARS - usedChars - header.length - 2;
-    if (budget <= 40) {
-      lines.push("（超出单次读取字符上限，已截断后续消息）");
-      break;
-    }
-    const piece = body.length > budget ? `${body.slice(0, budget)}…（原文 ${body.length} 字）` : body;
-    lines.push(`${header}\n${piece}`);
-    usedChars += header.length + piece.length + 2;
+    const anchor = entry.msg.role === "user" && entry.msg.pageAnchor?.title ? " | " + entry.msg.pageAnchor.title : "";
+    return `[${entry.msgId}${time ? " | " + time : ""}${anchor}] ${roleLabel}：\n`;
+  };
+  const offset = args.offset ?? 0;
+  const body = cleanMessageBody(target.msg);
+  if (!Number.isSafeInteger(offset) || offset < 0 || (offset > 0 && offset >= body.length)) {
+    return { ok: false, text: "读取位置超出消息范围，请使用上次返回的 offset。" };
   }
-
+  const prefix = header(target);
+  const remaining = MAX_READ_CHARS - prefix.length;
+  if (body.length - offset > remaining) {
+    let end = offset + remaining - 64;
+    if (end <= offset) return { ok: false, text: "消息标题过长，无法在本次读取范围内展示正文。" };
+    if (/[\uD800-\uDBFF]/u.test(body.charAt(end - 1))) end--;
+    return { ok: true, text: prefix + body.slice(offset, end) + `\n（原文 ${body.length} 字，续读本条消息请传 offset=${end}）` };
+  }
+  const lines = [prefix + body.slice(offset)];
+  const around = offset ? 0 : Math.min(5, Math.max(0, Math.floor(Number(args.around ?? 2))));
+  let available = remaining - (body.length - offset);
+  for (let distance = 1; distance <= around; distance++) {
+    for (const index of [pos - distance, pos + distance]) {
+      const entry = visible[index];
+      if (!entry) continue;
+      const line = header(entry) + cleanMessageBody(entry.msg);
+      if (line.length + 2 > available) continue;
+      if (index < pos) lines.unshift(line);
+      else lines.push(line);
+      available -= line.length + 2;
+    }
+  }
   return { ok: true, text: lines.join("\n\n") };
 }
 
 export interface GeneralHistoryToolsDeps {
   getMessages: () => Promise<readonly ChatSessionMessage[]> | readonly ChatSessionMessage[];
   nowMs?: () => number;
+  indexStore?: Pick<GeneralIndexStore, "read">;
 }
 
 export function createGeneralHistoryTools<TStatus = unknown>(
@@ -501,8 +448,10 @@ export function createGeneralHistoryTools<TStatus = unknown>(
       searchCalls += 1;
       const args = isRecord(ctx.parsedArgs) ? ctx.parsedArgs : {};
       const messages = await deps.getMessages();
-      const hits = searchGeneralHistory(messages, {
-        query: String(args.query ?? ""),
+      const query = String(args.query ?? "").trim();
+      const docs = await queryGeneralIndex(deps.indexStore, messages, {}, query);
+      const hits = searchDocuments(docs, {
+        query,
         ...(typeof args.domain === "string" ? { domain: args.domain } : {}),
         ...(typeof args.sinceDays === "number" ? { sinceDays: args.sinceDays } : {}),
         ...(typeof args.limit === "number" ? { limit: args.limit } : {}),
@@ -532,7 +481,8 @@ export function createGeneralHistoryTools<TStatus = unknown>(
           type: "object",
           properties: {
             msgId: { type: "string", description: "来自预检指针或 conversation_search 的消息编号" },
-            around: { type: "number", description: "前后附带的邻近消息条数（0-5，默认 2）" }
+            around: { type: "integer", description: "前后附带的邻近消息条数（0-5，默认 2）" },
+            offset: { type: "integer", description: "续读长消息时使用上次返回的 offset，只读取指定消息。" }
           },
           required: ["msgId"]
         }
@@ -543,7 +493,8 @@ export function createGeneralHistoryTools<TStatus = unknown>(
       const messages = await deps.getMessages();
       const res = readGeneralHistoryContext(messages, {
         msgId: String(args.msgId ?? ""),
-        ...(typeof args.around === "number" ? { around: args.around } : {})
+        ...(typeof args.around === "number" ? { around: args.around } : {}),
+        ...(typeof args.offset === "number" ? { offset: args.offset } : {})
       });
       return { content: res.text };
     }
