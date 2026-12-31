@@ -39,6 +39,7 @@ import com.biliscript.android.ui.auth.BiliAuthLoginScreen
 import com.biliscript.android.ui.chat.ChatDrafts
 import com.biliscript.android.ui.chat.UnifiedChatController
 import com.biliscript.android.ui.home.LibraryScreen
+import com.biliscript.android.ui.home.TasksScreen
 import com.biliscript.android.ui.me.FavoritesScreen
 import com.biliscript.android.ui.me.WatchHistoryScreen
 import com.biliscript.android.ui.me.WatchLaterScreen
@@ -250,6 +251,7 @@ internal fun AppNavHost(
                 chatController = unifiedChatController,
                 onOpenVideoInChat = ::openVideo,
                 onOpenLibrary = { navigator.navigateSingleTop(LibraryRoute) },
+                onOpenTasks = { navigator.navigateSingleTop(TasksRoute) },
                 onOpenAuthLogin = { navigator.navigateSingleTop(BiliAuthLoginRoute) },
                 onOpenWatchHistory = { navigator.navigateSingleTop(WatchHistoryRoute) },
                 onOpenFavorites = navigator::openFavorites,
@@ -267,6 +269,24 @@ internal fun AppNavHost(
                     navigator.returnToHome(saveFavorites = false)
                 }
             )
+            TasksRoute -> TasksScreen(store, navigator::back) { item ->
+                if (item.clipKey == GENERAL_CHAT_CONTEXT_KEY) {
+                    unifiedChatController.returnToGeneralChat()
+                    selectedTab = MainTab.CHAT
+                    navigator.returnToHome(saveFavorites = false)
+                } else {
+                    navigateBackToHomeAndChat(
+                        ReaderRoute(
+                            input = item.input,
+                            clipKey = item.clipKey,
+                            initialTab = taskKindToInitialTab(item.kind),
+                            conversationId = item.conversationId.orEmpty(),
+                            skipAutoOverview = true
+                        ),
+                        saveFavorites = false
+                    )
+                }
+            }
             WatchHistoryRoute -> WatchHistoryScreen(
                 store = store,
                 onBack = navigator::back,

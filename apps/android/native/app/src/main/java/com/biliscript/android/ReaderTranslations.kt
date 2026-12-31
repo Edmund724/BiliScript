@@ -70,7 +70,8 @@ internal class ReaderTranslations(
     private val runtimeAccess: Mutex,
     private val current: MutableStateFlow<ReaderEvent?>,
     private val evaluate: suspend (String, String, String) -> String,
-    private val publish: suspend (ReaderEvent) -> Unit
+    private val publish: suspend (ReaderEvent) -> Unit,
+    private val taskList: ReaderTaskList
 ) {
     private inner class Task(
         val clipKey: String,
@@ -117,7 +118,8 @@ internal class ReaderTranslations(
         }
         val key = request.clipKey
         val id = request.requestId
-        require(current.value?.clipKey == key) { "当前视频已切换，请重新打开视频。" }
+        val opened = current.value
+        require(opened != null && opened.clipKey == key) { "当前视频已切换，请重新打开视频。" }
         check(!active.containsKey(key)) { "视频正在翻译，请等待完成或先停止翻译。" }
         val args = buildJsonArray {
             add(JsonPrimitive(key))
@@ -146,6 +148,8 @@ internal class ReaderTranslations(
         val sourceView = decodeWorker<TranslationSourceView>(source)
         val task = Task(key, id, source, sourceView, http.fork())
         active[key] = task
+        val clip = opened.payload.getJSONObject("snapshot").getJSONObject("clip")
+        taskList.start(ReaderTaskEntry(key, id, "translation", clip.optString("title"), clip.optString("url")))
         task.job = scope.launch(start = CoroutineStart.UNDISPATCHED) { run(task) }
         "null"
     }
@@ -226,6 +230,7 @@ internal class ReaderTranslations(
                 }
             }
             val event = ReaderEvent(workerJson.encodeToJsonElement(terminal).toOrgJsonObject())
+            taskList.finish(event)
             task.diagnostic.complete(event)
             publish(event)
         }
@@ -235,6 +240,7 @@ internal class ReaderTranslations(
     private suspend fun translate(task: Task): TranslationResult = coroutineScope {
         val stream = launch {
             task.cues.emitTranslationBatches(task.preview) { start, batch ->
+                taskList.progress(task.clipKey, task.id, "已翻译 ${start + batch.size} 条字幕")
                 val delta = TranslationEvent(
                     "translation-delta", task.clipKey, task.id,
                     startIndex = start,

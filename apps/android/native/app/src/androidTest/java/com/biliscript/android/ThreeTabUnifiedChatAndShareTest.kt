@@ -474,6 +474,23 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
+    fun taskListCancelsChatAndItsLinkedTranscription() = withTranscriptionChat { server, requests, host ->
+        server.pauseHost = "upos-b.bilivideo.com"
+        ask("请总结 BV1mAam6tEL8")
+        val download = runBlocking { withTimeout(15_000) { server.paused.await() } }
+        composeRule.onNodeWithTag("main_tab_companion").performClick()
+        composeRule.onNodeWithTag("open_tasks").performClick()
+        composeRule.onNodeWithText("语音转写", substring = true).assertIsDisplayed()
+        val chat = host.tasks.value.single { it.kind == "chat" }
+        composeRule.onNodeWithTag("task_cancel_${chat.requestId}").performClick()
+        composeRule.waitUntil(15_000) {
+            download.isCanceled() && composeRule.onAllNodesWithText("已取消").fetchSemanticsNodes().size == 2
+        }
+        assertTrue(requests.isEmpty())
+        assertTrue(server.uploads.isEmpty())
+    }
+
+    @Test
     fun stoppingChatCancelsItsAudioDownload() = withTranscriptionChat { server, requests, host ->
         server.pauseHost = "upos-b.bilivideo.com"
         ask("请总结 BV1mAam6tEL8")

@@ -153,14 +153,17 @@ internal class ReaderHost(
         bindDiagnostics { subtitleDiagnostic }
     }
     private val updates = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 1)
+    private val taskList = ReaderTaskList()
+    val tasks = taskList.entries
 
     private val translations = ReaderTranslations(
-        application, storage.feedback, http, runtimeAccess, current, ::evaluate, ::publish
+        application, storage.feedback, http, runtimeAccess, current, ::evaluate, ::publish, taskList
     )
 
     private val steerSources = mutableMapOf<String, () -> JSONArray>()
     private val generations = ReaderGenerations(
         application, storage, http, keepAlive, runtimeAccess, current, ::evaluate, ::publish,
+        taskList = taskList,
         transcribe = ::transcribeForChat,
         takeSteers = { id -> steerSources[id]?.invoke() }
     )
@@ -566,6 +569,7 @@ internal class ReaderHost(
                 }
                 subtitleTasks[clipKey] = running
                 refresh(clipKey)
+                taskList.start(ReaderTaskEntry(clipKey, start.requestId, kind, clip.optString("title"), clip.optString("url")))
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     publish(lease.finish { runSubtitleTask(running, lease) })
                 }
@@ -592,6 +596,10 @@ internal class ReaderHost(
             SubtitleTask(application, storage, http.fork(), subtitleRuntimes, scope, request, input.clip).also {
                 subtitleTasks[clipKey] = it
                 refresh(clipKey)
+                taskList.start(ReaderTaskEntry(
+                    clipKey, request.requestId, request.kind,
+                    input.clip.stringOrNull("title").orEmpty(), input.clip.stringOrNull("url").orEmpty()
+                ))
             } to true
         }
         val terminal = if (owned) {
@@ -630,7 +638,9 @@ internal class ReaderHost(
         try {
             fields = running.run(lease) { event ->
                 refresh(clipKey)
-                onProgress(event.payload.getString("message"))
+                val message = event.payload.getString("message")
+                taskList.progress(clipKey, running.requestId, message)
+                onProgress(message)
                 publish(event)
             }
         } finally {
@@ -646,6 +656,7 @@ internal class ReaderHost(
             }
         }
         return running.terminal(fields).also {
+            taskList.finish(it)
             running.diagnostic.complete(it)
             running.completion.complete(it)
         }
