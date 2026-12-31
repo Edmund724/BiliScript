@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
+import { createFakeChromePort, type FakeChromePort } from "../helpers/fake-chrome-port.js";
 import type { SubtitleBodyItem } from "@biliscript/core/ai/types";
 import { loadAiArtifactsBatch } from "../../apps/extension/src/subtitle/ai-artifact-cache.js";
 import {
@@ -17,9 +18,10 @@ import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-st
 import {
   resolveActiveSubtitleStore,
   resolveDirectSubtitleStore,
+  resolveOffscreenLibraryStore,
   shouldRouteViaBackground
 } from "../../apps/extension/src/subtitle/store-client.js";
-import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
+import { attachSubtitleLibraryPort, createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import type {
   SubtitleCacheMessage,
   SubtitleCacheResponse
@@ -60,6 +62,28 @@ function installFailingRuntimeSendMessage(errorMessage: string) {
   return sendMessage;
 }
 
+function installLibraryPort(
+  store: SubtitleIdbStore,
+  sender: chrome.runtime.MessageSender,
+  onChunk?: (client: FakeChromePort, server: FakeChromePort) => void
+) {
+  const replies: unknown[] = [];
+  Object.assign(chrome.runtime, {
+    connect({ name }: { name: string }) {
+      const client = createFakeChromePort({ name, onPostMessage: msg => queueMicrotask(() => server.emitMessage(msg)) });
+      const server = createFakeChromePort({ name, sender, onPostMessage: msg => {
+        replies.push(msg);
+        queueMicrotask(() => { client.emitMessage(msg); onChunk?.(client, server); });
+      } });
+      client.disconnect.mockImplementation(() => server.emitDisconnect());
+      server.disconnect.mockImplementation(() => client.emitDisconnect());
+      queueMicrotask(() => attachSubtitleLibraryPort(server, store));
+      return client;
+    }
+  });
+  return replies;
+}
+
 describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
   beforeEach(() => {
     resetModuleState();
@@ -68,6 +92,46 @@ describe("subtitle store-client SW RPC 错误语义与类型对齐", () => {
 
   afterEach(() => {
     resetModuleState();
+  });
+
+  it("离屏跨视频检索分块读取字幕和 AI 产物，保留原有 LRU 与容量", async () => {
+    let now = 1000;
+    const store = createSubtitleIdbStore({ indexedDB: null, now: () => now });
+    const replies = installLibraryPort(store, { url: chrome.runtime.getURL("entry/offscreen.html") });
+    const text = "字幕\n😀".repeat(300_000);
+    await store.putRawTrack({ bvid: BVID, cid: CID, trackKey: TRACK_KEY, items: [{ from: 0, to: 5, content: text }] });
+    await store.putAiArtifact({ key: AI_KEY, family: AI_FAMILY, bvid: BVID, cid: CID, payload: { text: "summary" } });
+    const pages = await store.listPageRecords();
+    const artifacts = await store.listAllAiArtifacts();
+    expect(pages).toHaveLength(1);
+    expect(artifacts).toHaveLength(1);
+    const usage = await store.getVideoCacheUsage();
+    now++;
+    const reader = resolveOffscreenLibraryStore();
+    await expect(reader.listPageRecords()).resolves.toEqual(pages);
+    expect(replies.length).toBeGreaterThan(2);
+    await expect(reader.listAllAiArtifacts()).resolves.toEqual(artifacts);
+    await expect(store.listPageRecords()).resolves.toEqual(pages);
+    await expect(store.listAllAiArtifacts()).resolves.toEqual(artifacts);
+    await expect(store.getVideoCacheUsage()).resolves.toEqual(usage);
+  });
+
+  it("页面不能通过离屏端口枚举 AI 产物", async () => {
+    const store = createSubtitleIdbStore({ indexedDB: null });
+    const replies = installLibraryPort(store, { tab: { id: 1 }, url: chrome.runtime.getURL("entry/offscreen.html") });
+    await expect(resolveOffscreenLibraryStore().listAllAiArtifacts()).rejects.toThrow("断开");
+    expect(replies).toEqual([]);
+  });
+
+  it("离屏端口中断时拒绝返回部分检索结果", async () => {
+    const store = createSubtitleIdbStore({ indexedDB: null });
+    await store.putRawTrack({ bvid: BVID, cid: CID, trackKey: TRACK_KEY, items: READONLY_RAW_ITEMS });
+    const replies = installLibraryPort(store, { url: chrome.runtime.getURL("entry/offscreen.html") }, (client, server) => {
+      client.emitDisconnect();
+      server.emitDisconnect();
+    });
+    await expect(resolveOffscreenLibraryStore().listPageRecords()).rejects.toThrow("断开");
+    expect(replies).toHaveLength(1);
   });
 
   it("RPC 通信错误时字幕读写删方法显式暴露失败，不再静默回落 fallbackStore", async () => {

@@ -4,7 +4,8 @@ import { BACKGROUND_BATCH_KEY } from "../chat/background-batch-protocol.js";
 import { ASR_RECOVERY_KEY } from "../asr/recovery-protocol.js";
 import { createAsrRecoveryStore } from "../asr/recovery-store.js";
 import { toConversationSummaryItem } from "@biliscript/core/ai/conversation-types";
-import { BACKGROUND_BATCH_ORIGIN, CONVERSATIONS_SYNC_SIGNAL_KEY } from "../shared/messaging-protocol.js";
+import { isOffscreenDocumentSender } from "../core/offscreen-host.js";
+import { BACKGROUND_BATCH_ORIGIN, CONVERSATIONS_SYNC_SIGNAL_KEY, SUBTITLE_LIBRARY_PORTS } from "../shared/messaging-protocol.js";
 import { defineStorageMessageFamily } from "@biliscript/core/settings/storage-message-family";
 import { normalizeLiveTextToolRecord } from "@biliscript/core/settings/live-text-tool-history";
 import {
@@ -19,6 +20,7 @@ import type {
   SubtitleCacheMessage,
   SubtitleCacheResponse,
   SubtitleCacheResponseMap,
+  SubtitleLibraryPort,
   WireChatImageRecord
 } from "../shared/messaging-protocol.js";
 
@@ -57,6 +59,57 @@ async function notifyAsrRecovery() {
 }
 
 export const defaultAsrRecovery = createAsrRecoveryStore(defaultSubtitleIdbStore, notifyAsrRecovery);
+
+// 一次只读事务取快照。逐行编码、按块确认，单条长字幕也可跨消息传输。
+function* libraryChunks(rows: readonly unknown[]) {
+  const limit = 512 * 1024;
+  let pending = "";
+  for (const row of rows) {
+    pending += JSON.stringify(row) + "\n";
+    while (pending.length >= limit) {
+      yield pending.slice(0, limit);
+      pending = pending.slice(limit);
+    }
+  }
+  if (pending) yield pending;
+}
+
+function isSubtitleLibraryPort(name: string): name is SubtitleLibraryPort {
+  return Object.hasOwn(SUBTITLE_LIBRARY_PORTS, name);
+}
+
+export function attachSubtitleLibraryPort(port: chrome.runtime.Port, store: SubtitleIdbStore): boolean {
+  if (!isSubtitleLibraryPort(port.name)) return false;
+  if (!isOffscreenDocumentSender(port.sender ?? {})) {
+    port.disconnect();
+    return true;
+  }
+  const op = SUBTITLE_LIBRARY_PORTS[port.name];
+  let closed = false;
+  let chunks: Generator<string> | undefined;
+  const sendNext = () => {
+    if (!chunks) return;
+    try {
+      const part = chunks.next();
+      if (part.done) chunks = undefined;
+      port.postMessage(part.done ? null : part.value);
+    } catch {
+      chunks = undefined;
+      port.disconnect();
+    }
+  };
+  port.onDisconnect.addListener(() => {
+    closed = true;
+    chunks = undefined;
+  });
+  port.onMessage.addListener(sendNext);
+  void store[op]().then(rows => {
+    if (closed) return;
+    chunks = libraryChunks(rows);
+    sendNext();
+  }, () => port.disconnect());
+  return true;
+}
 
 export function createSubtitleCacheHandler(
   store: SubtitleIdbStore = defaultSubtitleIdbStore,

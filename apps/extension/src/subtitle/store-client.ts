@@ -1,4 +1,5 @@
 import { sendRuntimeMessage } from "../shared/messaging.js";
+import type { SUBTITLE_LIBRARY_PORTS, SubtitleLibraryPort } from "../shared/messaging-protocol.js";
 import {
   base64ToChatImageBlob,
   chatImageBlobToBase64,
@@ -938,6 +939,48 @@ export function resolveActiveSubtitleStore(): SubtitleIdbStore {
     return rpcSubtitleIdbStore;
   }
   return resolveDirectSubtitleStore();
+}
+
+type LibraryRow<K extends SubtitleLibraryPort> =
+  Awaited<ReturnType<SubtitleIdbStore[typeof SUBTITLE_LIBRARY_PORTS[K]]>>[number];
+
+function readLibraryRows<K extends SubtitleLibraryPort>(name: K): Promise<LibraryRow<K>[]> {
+  return new Promise((resolve, reject) => {
+    const port = chrome.runtime.connect({ name });
+    const rows: LibraryRow<K>[] = [];
+    let pending = "";
+    port.onDisconnect.addListener(() => reject(new Error(chrome.runtime.lastError?.message || "视频库读取连接已断开")));
+    port.onMessage.addListener((chunk) => {
+      try {
+        if (chunk === null) {
+          if (pending) throw new Error("视频库记录不完整");
+          resolve(rows);
+          port.disconnect();
+          return;
+        }
+        if (typeof chunk !== "string") throw new Error("视频库数据格式错误");
+        const lines = (pending + chunk).split("\n");
+        pending = lines.pop() ?? "";
+        for (const line of lines) rows.push(JSON.parse(line));
+        port.postMessage(null);
+      } catch (error) {
+        reject(error);
+        port.disconnect();
+      }
+    });
+  });
+}
+
+export function resolveOffscreenLibraryStore() {
+  const store = resolveActiveSubtitleStore();
+  if (!store.viaBackground) return store;
+  return {
+    getPageRecord: store.getPageRecord,
+    listPageRecords: () => readLibraryRows("subtitle-library-pages"),
+    listAllAiArtifacts: () => readLibraryRows("subtitle-library-artifacts"),
+    listConversationMetas: () => readLibraryRows("subtitle-library-conversations"),
+    listNoteHighlights: () => readLibraryRows("subtitle-library-highlights")
+  };
 }
 
 export type VideoCacheClearHook = (bvid?: string, cid?: string) => void;
