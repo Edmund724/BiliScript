@@ -1,4 +1,5 @@
 import http from "node:http";
+import { deflateRawSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   extractReadableHtml,
@@ -420,6 +421,32 @@ describe("B 站公开读取的网络策略", () => {
       expect(requests[1]).not.toMatch(/proxy-authorization/i);
     } finally {
       await new Promise<void>(resolve => server.close(resolve));
+    }
+  });
+
+  it("弹幕 XML 的 deflate 响应没有 zlib 头，仍可通过受控请求解压", async () => {
+    const xml = '<i><d p="0,1">原始压缩流</d></i>';
+    const body = deflateRawSync(new TextEncoder().encode(xml));
+    const proxy = http.createServer();
+    proxy.on("connect", (_request: http.IncomingMessage, socket: {
+      once(event: string, listener: () => void): void;
+      write(text: string): void;
+      end(data: Uint8Array): void;
+    }) => {
+      socket.once("data", () => {
+        socket.write("HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Encoding: deflate\r\nConnection: close\r\n\r\n");
+        socket.end(body);
+      });
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    });
+    await new Promise<void>(resolve => proxy.listen(0, "127.0.0.1", resolve));
+    const { port } = proxy.address() as { port: number };
+    vi.stubEnv("BILISCRIPT_BILI_PROXY", "http://127.0.0.1:" + port);
+    try {
+      const page = await fetchExternalWebPage({ url: "http://comment.bilibili.com/9001.xml" }, { dnsLookup: PUBLIC_DNS });
+      expect(page.text).toBe(xml);
+    } finally {
+      await new Promise<void>(resolve => proxy.close(resolve));
     }
   });
 

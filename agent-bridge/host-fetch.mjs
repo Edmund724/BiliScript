@@ -1,6 +1,7 @@
 import { isBridgePublicBiliUrl, publicDmUrl } from "@biliscript/core/bilibili/bridge-public";
 import { proxyAgent, requestBili } from "./bili-network.mjs";
 import { BRIDGE_ERROR_CODES } from "./error-envelope.mjs";
+import { formatSubtitleClock } from "./formatting.mjs";
 import { createAbortError } from "./shared.mjs";
 import { isBiliArticleUrl, isBiliShortLink, parseBiliBridgeTarget } from "./target-input.mjs";
 import { lookup as dnsLookupCallback } from "node:dns";
@@ -8,7 +9,7 @@ import { lookup as dnsLookupAsync } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
-import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
+import { createBrotliDecompress, createGunzip, createInflate, createInflateRaw } from "node:zlib";
 
 export const DEFAULT_WEB_FETCH_TIMEOUT_MS = 15000;
 export const MAX_WEB_FETCH_TIMEOUT_MS = 30000;
@@ -17,6 +18,8 @@ export const MAX_WEB_FETCH_CHARS = 32000;
 const MAX_WEB_FETCH_RAW_BYTES = 2 * 1024 * 1024;
 const MAX_WEB_FETCH_DECOMPRESSED_BYTES = 4 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
+const DANMAKU_TIMEOUT_MS = 1500;
+const DANMAKU_HOST = "comment.bilibili.com";
 const DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 const BLOCKED_HOSTNAMES = new Set([
@@ -342,7 +345,9 @@ function defaultRawHttpRequest(resolved, { direct, proxy, proxyAuth, headers, ti
       if (encoding === "gzip" || encoding === "x-gzip") {
         decoder = createGunzip();
       } else if (encoding === "deflate") {
-        decoder = createInflate();
+        decoder = resolved.hostname === DANMAKU_HOST && /^\/\d+\.xml$/.test(resolved.parsed.pathname)
+          ? createInflateRaw()
+          : createInflate();
       } else if (encoding === "br") {
         decoder = createBrotliDecompress();
       }
@@ -1058,8 +1063,60 @@ export async function resolveBiliShareLink(input, { dnsLookup, rawRequest = defa
   return target.href;
 }
 
+function sampleBiliDanmaku(xml, limit) {
+  const entries = [];
+  for (const [, attrs, body] of xml.matchAll(/<d\b([^<>]*)>([^<]*)<\/d>/g)) {
+    const time = /\sp\s*=\s*["'](\d+(?:\.\d+)?)(?:,|["'])/.exec(attrs);
+    if (!time) continue;
+    const seconds = Number(time[1]);
+    const content = decodeHtmlEntities(body).replace(/\s+/g, " ").trim();
+    if (Number.isFinite(seconds) && content) entries.push({ seconds, content });
+  }
+  entries.sort((a, b) => a.seconds - b.seconds);
+  const total = entries.length;
+  const returned = Math.min(limit, total);
+  if (!returned) return { total, returned };
+  const withHours = entries[total - 1].seconds >= 3600;
+  const lines = Array.from({ length: returned }, (_, i) => {
+    const index = returned === 1 ? Math.floor(total / 2) : Math.round(i * (total - 1) / (returned - 1));
+    const { seconds, content } = entries[index];
+    return formatSubtitleClock(seconds, withHours) + " " + content;
+  });
+  return { total, returned, text: lines.join("\n") };
+}
+
+async function fetchPublicBiliDanmaku(cid, { signal, dnsLookup, rawRequest, danmakuLimit }, referer) {
+  if (!Number.isSafeInteger(danmakuLimit) || danmakuLimit < 1 || !/^[1-9]\d*$/.test(cid)) return;
+  const url = "https://" + DANMAKU_HOST + "/" + cid + ".xml";
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise(resolve => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(null);
+    }, DANMAKU_TIMEOUT_MS);
+    timer.unref();
+  });
+  try {
+    const request = fetchPublicTextWithRedirects(url, {
+      headers: { accept: "application/xml, text/xml", referer },
+      timeoutMs: DANMAKU_TIMEOUT_MS,
+      signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+      dnsLookup,
+      rawRequest,
+      allowUrl: location => location === url
+    });
+    const response = await Promise.race([request, deadline]);
+    if (!response || response.status < 200 || response.status >= 300) return;
+    return sampleBiliDanmaku(response.body, danmakuLimit);
+  } catch {
+    return;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchBilibiliPublicSubtitles(target, options) {
-  const { language = "" } = options;
   const pageIndex = target.pageIndex || 1;
   const viewQuery = target.bvid
     ? "bvid=" + encodeURIComponent(target.bvid)
@@ -1159,6 +1216,14 @@ async function fetchBilibiliPublicSubtitles(target, options) {
     });
   }
 
+  const [track, danmaku] = await Promise.all([
+    readBiliSubtitleTrack(rawSubtitles, options, referer),
+    fetchPublicBiliDanmaku(video.cid, options, referer)
+  ]);
+  return { site: "bilibili", video, pages, chapters: [], ...track, ...(danmaku ? { danmaku } : {}) };
+}
+
+async function readBiliSubtitleTrack(rawSubtitles, options, referer) {
   const availableTracks = rawSubtitles.map((track, idx) => ({
     trackId: String(track?.id_str || track?.id || `bili-${idx}`),
     language: String(track?.lan || ""),
@@ -1167,17 +1232,13 @@ async function fetchBilibiliPublicSubtitles(target, options) {
     subtitleUrl: String(track?.subtitle_url || "").trim()
   }));
 
-  const preferred = String(language || "").trim().toLowerCase();
+  const preferred = options.language.toLowerCase();
   const chosen = availableTracks.find((t) => preferred && t.language.toLowerCase() === preferred && t.subtitleUrl)
     || availableTracks.find((t) => t.subtitleUrl)
     || null;
 
   if (!chosen) {
     return {
-      site: "bilibili",
-      video,
-      pages,
-      chapters: [],
       subtitle: {
         source: "none",
         trackId: "",
@@ -1203,10 +1264,6 @@ async function fetchBilibiliPublicSubtitles(target, options) {
         }))
     : [];
   return {
-    site: "bilibili",
-    video,
-    pages,
-    chapters: [],
     subtitle: {
       source: items.length > 0 ? "bilibili-cc" : "none",
       trackId: chosen.trackId,
@@ -1220,7 +1277,7 @@ async function fetchBilibiliPublicSubtitles(target, options) {
 
 export async function fetchPublicVideoSubtitles(
   options = {},
-  { signal, dnsLookup = dnsLookupAsync, rawRequest = defaultRawHttpRequest } = {}
+  { signal, dnsLookup = dnsLookupAsync, rawRequest = defaultRawHttpRequest, danmakuLimit } = {}
 ) {
   let input = String(options.url || options.videoId || options.bvid || "").trim();
   if (!input) {
@@ -1240,7 +1297,7 @@ export async function fetchPublicVideoSubtitles(
 
   const bili = extractBiliTarget(input);
   if (bili) {
-    return fetchBilibiliPublicSubtitles(bili, { language, timeoutMs, signal, dnsLookup, rawRequest });
+    return fetchBilibiliPublicSubtitles(bili, { language, timeoutMs, signal, dnsLookup, rawRequest, danmakuLimit });
   }
   const ytId = extractYoutubeVideoId(input);
   if (ytId) {

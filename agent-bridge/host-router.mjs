@@ -45,7 +45,9 @@ export function createHostCommandRouter({
 
   const requestKey = (ownerKey, requestId) => `${ownerKey}:${requestId}`;
 
-  const execute = async (command, options = {}, { ownerKey = "local", requestId = "", signal: externalSignal } = {}) => {
+  const execute = async (command, options = {}, {
+    ownerKey = "local", requestId = "", signal: externalSignal, danmakuLimit
+  } = {}) => {
     const cmd = String(command || "").trim();
     if (!ALLOWED_HOST_COMMANDS.includes(cmd)) {
       const error = new Error(`不支持的宿主机桥接命令: ${cmd}`);
@@ -107,7 +109,7 @@ export function createHostCommandRouter({
         case "bili.publicJson":
           return await fetchBridgeBiliJson(options || {}, fetchDeps);
         case "video.publicSubtitles":
-          return await fetchPublicVideoSubtitles(options || {}, fetchDeps);
+          return await fetchPublicVideoSubtitles(options || {}, { ...fetchDeps, danmakuLimit });
         default:
           throw new Error(`不支持的宿主机桥接命令: ${cmd}`);
       }

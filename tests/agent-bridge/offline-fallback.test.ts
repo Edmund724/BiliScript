@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  MCP_SUBTITLE_INLINE_MAX_BYTES,
   computeAgentClientProof,
   createDaemon
 } from "../../agent-bridge/cli-entry.mjs";
@@ -168,6 +169,138 @@ let cleanup = async () => {};
 afterEach(async () => {
   await cleanup();
   cleanup = async () => {};
+});
+
+describe("离线 B 站公开弹幕", () => {
+  const bvid = "BV1offTest01";
+  const xmlUrl = "https://comment.bilibili.com/9001.xml";
+  const fallback = { ok: true, fallback: "local-public", untrusted_content: true };
+
+  async function start(routes: Record<string, StubRoute>, options: Parameters<typeof createDaemon>[0] = {}) {
+    const daemon = await createDaemon({
+      port: 0,
+      token: TEST_AGENT_TOKEN,
+      agentToken: TEST_AGENT_TOKEN,
+      extensionGraceMs: 0,
+      exitOnIdle: false,
+      hostDnsLookup: PUBLIC_DNS,
+      hostRawRequest: createStubRawRequest(routes),
+      ...options
+    });
+    cleanup = () => daemon.close();
+    return (command: string, args?: Record<string, unknown>) => daemon.executeLocal(command, args);
+  }
+
+  it("按分 P 的 cid 取样，解码实体并按原始秒数排序，MCP 和 CLI 保留同一份弹幕", async () => {
+    const xml = [
+      '<i><d p="3601.2,1,25">末尾</d>',
+      '<d p="2.8,1">略过</d><d p="2.1,1">A &amp; &#x42;</d>',
+      '<d p="-1,1">负数</d><d p="x,1">无效</d><d p="3,1">  </d>',
+      '<d p="30,1">中间&#10;一行</d><d p="65.9,1">略过</d></i>'
+    ].join("");
+    const execute = await start({
+      ...buildBiliRoutes({ cid: 9002, pages: [
+        { cid: 9001, page: 1, part: "上", duration: 300 },
+        { cid: 9002, page: 2, part: "下", duration: 4000 }
+      ] }),
+      "https://comment.bilibili.com/9002.xml": { status: 200, body: xml }
+    }, { danmakuLimit: 3 });
+    const args = { video: "https://www.bilibili.com/video/" + bvid + "?p=2" };
+    const expected = {
+      ...fallback, cid: "9002", video: { page: 2 },
+      danmaku: { total: 5, returned: 3, text: "0:00:02 A & B\n0:00:30 中间 一行\n1:00:01 末尾" }
+    };
+    const mcp = await executeMcpToolCall("biliscript_fetch", args, execute);
+    expect(JSON.parse(mcp.content[0].text)).toMatchObject({
+      ...expected, subtitle: { mode: "inline", text: "0:00 你好，这是公开字幕" }
+    });
+    const cli = await executeBridgeTool("biliscript_fetch", args, execute, {
+      surfaceLabel: "CLI", subtitleDelivery: "spillover"
+    });
+    expect(cli).toMatchObject({ ...expected, subtitle: { items: [{ content: "你好，这是公开字幕" }] } });
+  });
+
+  it("默认从 159 条中等距取 80 条，弹幕不占字幕内联预算，续页不重复", async () => {
+    const xml = Array.from({ length: 159 }, (_, i) => '<d p="' + i + ',1">第' + i + '条</d>').join("");
+    const content = "a".repeat(MCP_SUBTITLE_INLINE_MAX_BYTES - "0:00 ".length);
+    const execute = await start({
+      ...buildBiliRoutes({ subtitleItems: [{ from: 0, to: 5, content }] }),
+      [xmlUrl]: { status: 200, body: "<i>" + xml + "</i>" }
+    });
+    const result = await executeBridgeTool("biliscript_fetch", { video: bvid }, execute);
+    expect(result).toMatchObject({
+      ...fallback, subtitle: { mode: "inline" },
+      danmaku: { total: 159, returned: 80, text: expect.stringMatching(/^0:00 第0条\n0:02 第2条\n.*\n2:38 第158条$/s) }
+    });
+    const next = await executeBridgeTool("biliscript_fetch", { video: bvid, from: 1, to: 4 }, execute);
+    expect(next).toMatchObject(fallback);
+    expect(next).not.toHaveProperty("danmaku");
+  });
+
+  it("无字幕时仍附带弹幕，单独读取字幕不访问弹幕接口", async () => {
+    const rawRequest = vi.fn(createStubRawRequest({
+      ...buildBiliRoutes({ subtitleItems: [] }),
+      [xmlUrl]: { status: 200, body: '<i><d p="62.1,1">片段</d></i>' }
+    }));
+    const execute = await start({}, { hostRawRequest: rawRequest });
+    await expect(execute("subtitles", { bvid })).rejects.toMatchObject({ error_code: "NO_SUBTITLE" });
+    expect(rawRequest.mock.calls.map(([url]) => url.hostname)).not.toContain("comment.bilibili.com");
+    await expect(execute("fetch", { bvid })).resolves.toMatchObject({
+      ...fallback, subtitleStatus: "missing", commentsStatus: "disabled",
+      danmaku: { total: 1, returned: 1, text: "1:02 片段" }
+    });
+  });
+
+  it("空弹幕保留零计数", async () => {
+    const execute = await start({ ...buildBiliRoutes(), [xmlUrl]: { status: 200, body: "<i></i>" } });
+    await expect(executeBridgeTool("biliscript_fetch", { video: bvid }, execute)).resolves.toMatchObject({
+      ...fallback, danmaku: { total: 0, returned: 0 }
+    });
+  });
+
+  it.each([
+    { status: 503 },
+    { status: 302, redirectLocation: "https://example.org/other.xml" }
+  ])("弹幕 HTTP $status 时省略采样，保留字幕和安全标记", async route => {
+    const rawRequest = vi.fn(createStubRawRequest({ ...buildBiliRoutes(), [xmlUrl]: route }));
+    const execute = await start({}, { hostRawRequest: rawRequest });
+    const result = await execute("fetch", { bvid });
+    expect(result).toMatchObject({
+      ...fallback, commentsStatus: "disabled", subtitle: { items: [{ content: "你好，这是公开字幕" }] }
+    });
+    expect(result).not.toHaveProperty("danmaku");
+    const hosts = rawRequest.mock.calls.map(([url]) => url.hostname);
+    expect(hosts).toContain("comment.bilibili.com");
+    expect(hosts).not.toContain("example.org");
+  });
+
+  it("弹幕域名解析到私网时不发请求", async () => {
+    const rawRequest = vi.fn(createStubRawRequest(buildBiliRoutes()));
+    const execute = await start({}, {
+      hostDnsLookup: async host => host === "comment.bilibili.com" ? [{ address: "10.0.0.1", family: 4 }] : PUBLIC_DNS(),
+      hostRawRequest: rawRequest
+    });
+    await expect(execute("fetch", { bvid })).resolves.toMatchObject(fallback);
+    expect(rawRequest.mock.calls.map(([url]) => url.hostname)).not.toContain("comment.bilibili.com");
+  });
+
+  it("弹幕 DNS 未返回时按独立时限交付字幕", async () => {
+    const pending = new Promise<never>(() => {});
+    const execute = await start(buildBiliRoutes(), {
+      hostDnsLookup: host => host === "comment.bilibili.com" ? pending : PUBLIC_DNS()
+    });
+    vi.useFakeTimers();
+    try {
+      const result = execute("fetch", { bvid });
+      await vi.advanceTimersByTimeAsync(1500);
+      await expect(result).resolves.toMatchObject({
+        ...fallback, subtitle: { items: [{ content: "你好，这是公开字幕" }] }
+      });
+      await expect(result).resolves.not.toHaveProperty("danmaku");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("扩展离线本地自动降级直出 (#323)", () => {

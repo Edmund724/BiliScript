@@ -131,6 +131,7 @@ declare module "*/agent-bridge/cli-entry.mjs" {
 
   export function createDaemon(options?: {
     port?: number;
+    danmakuLimit?: number;
     token?: string;
     agentToken?: string;
     frameTimeoutMs?: number;

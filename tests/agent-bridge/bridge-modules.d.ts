@@ -134,6 +134,19 @@ declare module "*/agent-bridge/mcp-hub.mjs" {
   export { createMcpHub } from "*/agent-bridge/cli-entry.mjs";
 }
 
+declare module "*/agent-bridge/mcp-rpc.mjs" {
+  import type { executeMcpToolCall } from "*/agent-bridge/tool-schema.mjs";
+  export function handleMcpJsonRpc(
+    message: unknown,
+    executeDaemon: Parameters<typeof executeMcpToolCall>[2]
+  ): Promise<{
+    jsonrpc: "2.0";
+    id: unknown;
+    result?: unknown;
+    error?: { code: number; message: string; data?: unknown };
+  } | null>;
+}
+
 declare module "*/agent-bridge/formatting.mjs" {
   export {
     applySubtitleSpillover, formatMcpSubtitlePayload, isSubtitleContinuationRequest, prepareCliSubtitlePayload

@@ -2,7 +2,11 @@ import * as childProcess from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { handleMcpJsonRpc } from "../../agent-bridge/mcp-rpc.mjs";
 import {
+  BRIDGE_VERSION,
+  MCP_SERVER_INSTRUCTIONS,
+  MCP_TOOLS,
   MCP_SUBTITLE_INLINE_MAX_BYTES,
   MCP_SUBTITLE_PREVIEW_MAX_BYTES,
   MCP_SUBTITLE_RANGE_MAX_BYTES,
@@ -326,6 +330,69 @@ describe("MCP 辅助纯函数与默认超时", () => {
   });
 });
 
+describe("MCP JSON-RPC 分发", () => {
+  const transport = async (command: string, options: Record<string, unknown> | undefined) => ({ command, options });
+  const request = (method: string, params?: unknown) =>
+    handleMcpJsonRpc({ jsonrpc: "2.0", id: 0, method, params }, transport);
+
+  it("协商版本，返回与分发脚本一致的服务说明和工具注解", async () => {
+    await expect(request("initialize", { protocolVersion: "2024-11-05" })).resolves.toEqual({
+      jsonrpc: "2.0", id: 0,
+      result: {
+        protocolVersion: "2024-11-05",
+        capabilities: { tools: {} },
+        serverInfo: { name: "biliscript", version: BRIDGE_VERSION },
+        instructions: MCP_SERVER_INSTRUCTIONS
+      }
+    });
+    await expect(request("initialize", { protocolVersion: "unknown" })).resolves.toMatchObject({
+      result: { protocolVersion: "2025-06-18" }
+    });
+    await expect(request("tools/list")).resolves.toEqual({ jsonrpc: "2.0", id: 0, result: { tools: MCP_TOOLS } });
+  });
+
+  it("通知不执行工具也不回包，ping 保留显式 null id", async () => {
+    const execute = vi.fn(transport);
+    await expect(handleMcpJsonRpc({ jsonrpc: "2.0", method: "notifications/initialized" }, execute)).resolves.toBeNull();
+    await expect(handleMcpJsonRpc({
+      jsonrpc: "2.0", method: "tools/call", params: { name: "biliscript_tabs" }
+    }, execute)).resolves.toBeNull();
+    expect(execute).not.toHaveBeenCalled();
+    await expect(handleMcpJsonRpc({ jsonrpc: "2.0", method: "ping", id: null }, execute))
+      .resolves.toEqual({ jsonrpc: "2.0", id: null, result: {} });
+  });
+
+  it("tools/call 传递解析后的参数，守护进程异常仍走工具错误信封", async () => {
+    const params = { name: "biliscript_status", arguments: { wait: true } };
+    await expect(request("tools/call", params)).resolves.toEqual({
+      jsonrpc: "2.0", id: 0,
+      result: { content: [{ type: "text", text: JSON.stringify({ command: "status", options: { wait: true } }) }] }
+    });
+    const failure = await handleMcpJsonRpc({ jsonrpc: "2.0", id: "s", method: "tools/call", params },
+      async () => { throw new Error("状态读取失败"); });
+    expect(failure).toMatchObject({
+      id: "s", result: { isError: true, content: [{ type: "text", text: expect.stringContaining('"error":"状态读取失败"') }] }
+    });
+  });
+
+  it("区分非法请求、未知方法、参数错误与分发异常", async () => {
+    await expect(handleMcpJsonRpc([], transport)).resolves.toEqual({
+      jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" }
+    });
+    await expect(request("unknown")).resolves.toEqual({
+      jsonrpc: "2.0", id: 0, error: { code: -32601, message: "Method not found: unknown" }
+    });
+    await expect(request("tools/call", { name: 1 })).resolves.toMatchObject({
+      id: 0, error: { code: -32602, data: { ok: false, error_code: "INVALID_URL", retryable: false } }
+    });
+    await expect(request("initialize", {
+      get protocolVersion() { throw new Error("读取版本失败"); }
+    })).resolves.toMatchObject({
+      id: 0, error: { code: -32603, message: "读取版本失败", data: { ok: false, error_code: "INTERNAL_ERROR" } }
+    });
+  });
+});
+
 describe("MCP stdio 协议栈端到端", () => {
   const port = 25000 + Math.floor(Math.random() * 1000);
   const env = makeEnv(port, "mcp-main.token");
@@ -333,7 +400,19 @@ describe("MCP stdio 协议栈端到端", () => {
   let extension: Awaited<ReturnType<typeof connectWebSocket>>;
   const receivedRequests: Array<{ command?: string; options?: Record<string, unknown> }> = [];
 
-  it("initialize 多版本协商、通知零回包、ping、tools/list 7 工具与 JSON-RPC 错误码", async () => {
+  it("空行、跨块帧与无效 JSON 不影响后续 stdio 请求", async () => {
+    const stream = new McpStdioClient([], env);
+    stream.child.stdin.write('\r\n{\n[]\n{"jsonrpc":"2.0","met');
+    stream.child.stdin.write('hod":"notifications/initialized"}\r\n');
+    await expect(stream.request("ping")).resolves.toEqual({ jsonrpc: "2.0", id: 1, result: {} });
+    await expect(stream.close()).resolves.toBe(0);
+    expect(stream.unsolicited).toEqual([
+      { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } },
+      { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } }
+    ]);
+  });
+
+  it("initialize 多版本协商、通知零回包、ping、tools/list 与 JSON-RPC 错误码", async () => {
     client = new McpStdioClient(["--port", String(port)], env);
 
     const initLatest = await client.request("initialize", { protocolVersion: "2025-06-18" });

@@ -125,6 +125,7 @@ export async function createDaemon({
   hostFetchImpl,
   hostDnsLookup,
   hostRawRequest,
+  danmakuLimit = 80,
   mcpKillGraceMs,
   mcpServerIdleMs
 } = {}) {
@@ -388,7 +389,9 @@ export async function createDaemon({
     }
 
     activeRequests += 1;
-    void hostRouter.execute("video.publicSubtitles", { url: targetInfo.target })
+    void hostRouter.execute("video.publicSubtitles", { url: targetInfo.target }, {
+      danmakuLimit: command === "fetch" ? danmakuLimit : undefined
+    })
       .then((raw) => {
         lastActivity = Date.now();
         const items = Array.isArray(raw?.subtitle?.items) ? raw.subtitle.items : [];
@@ -447,7 +450,8 @@ export async function createDaemon({
                 items: []
               },
               ...(raw.availableTracks?.length ? { availableTracks: raw.availableTracks } : {}),
-              commentsStatus: "disabled"
+              commentsStatus: "disabled",
+              ...(raw.danmaku ? { danmaku: raw.danmaku } : {})
             }
           });
           return;
@@ -467,7 +471,8 @@ export async function createDaemon({
             ...(raw.chapters?.length ? { chapters: raw.chapters } : {}),
             subtitle: raw.subtitle,
             ...(raw.availableTracks?.length ? { availableTracks: raw.availableTracks } : {}),
-            ...(command === "fetch" ? { commentsStatus: "disabled" } : {})
+            ...(command === "fetch" ? { commentsStatus: "disabled" } : {}),
+            ...(raw.danmaku ? { danmaku: raw.danmaku } : {})
           }
         });
       })
