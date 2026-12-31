@@ -283,15 +283,20 @@ const subtitleSlot = createSubtitleBodySlot({
   }
 });
 
-const isFirefoxTarget =
-  typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox";
+const platform = typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox"
+  ? { keepalive: true, moss: null, gemini: null }
+  : {
+      keepalive: false,
+      moss: createLazyLoader(async () => (await import("../live/offscreen-moss-client.js")).OffscreenMossLiveClient),
+      gemini: createLazyLoader(async () => (await import("../live/offscreen-gemini-live-client.js")).OffscreenGeminiLiveClient)
+    };
 
 const lifetime = createOffscreenLifetime({
   closeSelf: (request) => {
     void requestSelfClose(request);
   },
   keepalive: {
-    enabled: isFirefoxTarget,
+    enabled: platform.keepalive,
     notify: () => sendRuntimeMessage({ type: "offscreen-keepalive" })
   }
 });
@@ -320,20 +325,6 @@ const asrHandlerLoader = createLazyLoader(async () => {
     probe: createAsrProbeHandler(deps)
   };
 });
-
-const mossLiveLoader = isFirefoxTarget
-  ? null
-  : createLazyLoader(async () => {
-      const { OffscreenMossLiveClient } = await import("../live/offscreen-moss-client.js");
-      return OffscreenMossLiveClient;
-    });
-
-const geminiLiveLoader = isFirefoxTarget
-  ? null
-  : createLazyLoader(async () => {
-      const { OffscreenGeminiLiveClient } = await import("../live/offscreen-gemini-live-client.js");
-      return OffscreenGeminiLiveClient;
-    });
 
 const onnxRuntimeManagerLoader = createLazyLoader(async () => {
   const { createOnnxRuntimeManager } = await import("../asr/onnx-runtime-manager.js");
@@ -440,8 +431,8 @@ const offscreenPorts = createOffscreenPortRegistry({
     loadOfflineRuntime: () => offlineAsrRuntimeLoader.load(),
     loadSileroVad: () => sileroVadRunnerLoader.load(),
     loadOnnxRuntimeManager: () => onnxRuntimeManagerLoader.load(),
-    loadMossLiveClient: mossLiveLoader ? () => mossLiveLoader.load() : null,
-    loadGeminiLiveClient: geminiLiveLoader ? () => geminiLiveLoader.load() : null,
+    loadMossLiveClient: platform.moss?.load ?? null,
+    loadGeminiLiveClient: platform.gemini?.load ?? null,
     attachBatch,
     getChatPortDeps: () => ({
       ...chatPortDeps(),

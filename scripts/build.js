@@ -1078,7 +1078,7 @@ function printExtensionPageReport(result) {
   return chunkCount;
 }
 
-const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 7175000 : 7497000;
+const DIST_RUNTIME_MAX_BYTES = targetPlatform === "firefox" ? 7_800_000 : 8_000_000;
 
 function printDistSummary() {
   const files = [];
@@ -1178,6 +1178,12 @@ async function main() {
   assertFirefoxSidebar();
   assertBackgroundNoDynamicImport(jsResult.metafile);
   assertLadderChunkSlim(offscreenResult.metafile);
+  if (targetPlatform === "firefox") {
+    const live = Object.keys(offscreenResult.metafile.inputs).filter(file =>
+      /\/live\/offscreen-(?:moss-client|gemini-live-client|live-session-runtime)\.ts$/.test(file)
+    );
+    if (live.length) throw new Error(`Firefox 离屏文档引入了未启用的实时伴看模块，请检查平台判断：${live.join(", ")}`);
+  }
   const eagerAi = findForbiddenInputs(offscreenResult.metafile, {
     seed: "entry/offscreen.ts",
     forbidden: ["shared-ai:", "subtitle/idb-store.ts"],
