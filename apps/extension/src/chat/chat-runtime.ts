@@ -263,6 +263,53 @@ export interface CreateChatRuntimeDeps {
   onSettingsClosed?: (listener: () => void) => () => void;
 }
 
+class PendingToolRequests {
+  private readonly controllers = new Map<string, AbortController>();
+
+  cancel(requestId: string): void {
+    const controller = this.controllers.get(requestId);
+    this.controllers.delete(requestId);
+    controller?.abort();
+  }
+
+  abortAll(): void {
+    for (const controller of this.controllers.values()) controller.abort();
+    this.controllers.clear();
+  }
+
+  async run<T extends object>(
+    requestId: string,
+    execute: (signal: AbortSignal) => Promise<T> | T,
+    onResult: (result: T) => void,
+    onError: (message: string) => void
+  ): Promise<void> {
+    const controller = new AbortController();
+    this.controllers.get(requestId)?.abort();
+    this.controllers.set(requestId, controller);
+    try {
+      const task = execute(controller.signal);
+      const result = "then" in task ? await task : task;
+      if (!controller.signal.aborted && this.controllers.get(requestId) === controller) onResult(result);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      try {
+        onError(readErrorMessage(error, String(error)));
+      } catch {}
+    } finally {
+      if (this.controllers.get(requestId) === controller) this.controllers.delete(requestId);
+    }
+  }
+}
+
+function createTurnToolRequests() {
+  return {
+    videoFrames: new PendingToolRequests(),
+    playerControls: new PendingToolRequests(),
+    noteTools: new PendingToolRequests(),
+    communityFetches: new PendingToolRequests()
+  };
+}
+
 export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   type BranchKind = "regenerate" | "continue-empty" | "continue-append";
   interface ActiveBranch {
@@ -323,10 +370,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     slowNoticeTimer: number;
     firstTokenReceived: boolean;
     toolGeneration: number;
-    pendingVideoFrames: Map<string, AbortController>;
-    pendingPlayerControls: Map<string, AbortController>;
-    pendingNoteTools: Map<string, AbortController>;
-    pendingHotComments: Map<string, AbortController>;
+    pendingTools: ReturnType<typeof createTurnToolRequests>;
     pendingApprovalIds: Set<string>;
     toolCalls: Set<string>;
   }
@@ -658,15 +702,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     activeBranch = null;
     if (!current) return;
     clearStreamRuntimeState(current);
-    for (const pending of [
-      current.pendingVideoFrames,
-      current.pendingPlayerControls,
-      current.pendingNoteTools,
-      current.pendingHotComments
-    ]) {
-      for (const controller of pending.values()) controller.abort();
-      pending.clear();
-    }
+    for (const requests of Object.values(current.pendingTools)) requests.abortAll();
     try { current.port?.disconnect(); } catch {}
   }
 
@@ -839,35 +875,24 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         }
         return;
       }
-      case "video-frame-cancel": {
-        const controller = current.pendingVideoFrames.get(msg.requestId);
-        current.pendingVideoFrames.delete(msg.requestId);
-        controller?.abort();
+      case "video-frame-cancel":
+        current.pendingTools.videoFrames.cancel(msg.requestId);
         return;
-      }
-      case "note-tool-cancel": {
-        const controller = current.pendingNoteTools.get(msg.requestId);
-        current.pendingNoteTools.delete(msg.requestId);
-        controller?.abort();
+      case "note-tool-cancel":
+        current.pendingTools.noteTools.cancel(msg.requestId);
         return;
-      }
-      case "community-fetch-cancel": {
-        const controller = current.pendingHotComments.get(msg.requestId);
-        current.pendingHotComments.delete(msg.requestId);
-        controller?.abort();
+      case "community-fetch-cancel":
+        current.pendingTools.communityFetches.cancel(msg.requestId);
         return;
-      }
       case "community-fetch-request": {
-        const controller = new AbortController();
-        current.pendingHotComments.get(msg.requestId)?.abort();
-        current.pendingHotComments.set(msg.requestId, controller);
-        void (async () => {
-          try {
+        const isDanmaku = msg.kind === "danmaku";
+        void current.pendingTools.communityFetches.run(
+          msg.requestId,
+          () => {
             if (!deps.ensureCommunitySignals) {
               throw new Error("当前页面不支持按需拉取社区内容");
             }
-            const isDanmaku = msg.kind === "danmaku";
-            const signals = await deps.ensureCommunitySignals({
+            return deps.ensureCommunitySignals({
               site: isDanmaku ? "bilibili" : "youtube",
               ...(msg.videoId ? { videoId: msg.videoId } : {}),
               ...(msg.cid ? { cid: msg.cid } : {}),
@@ -877,13 +902,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
               includeComments: !isDanmaku,
               includeDanmaku: isDanmaku
             });
-            if (
-              controller.signal.aborted ||
-              current.pendingHotComments.get(msg.requestId) !== controller ||
-              activeTurnState !== current
-            ) {
-              return;
-            }
+          },
+          signals => {
+            if (activeTurnState !== current) return;
             if (isDanmaku) {
               const dm = signals.danmaku ?? { digest: null, status: "empty" as const };
               const compacted = compactDanmakuDigest(dm.digest);
@@ -910,51 +931,42 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
                 ...(cm.disabled === true ? { disabled: true } : {})
               });
             }
-          } catch (error) {
-            if (controller.signal.aborted || activeTurnState !== current) return;
-            try {
-              const errMsg = readErrorMessage(error, String(error));
-              port.postMessage(
-                msg.kind === "danmaku"
-                  ? {
-                      action: "community-fetch-result",
-                      requestId: msg.requestId,
-                      kind: "danmaku",
-                      digest: null,
-                      status: "fetch_failed",
-                      error: errMsg
-                    }
-                  : {
-                      action: "community-fetch-result",
-                      requestId: msg.requestId,
-                      kind: "hot-comments",
-                      comments: [],
-                      status: "fetch_failed",
-                      error: errMsg
-                    }
-              );
-            } catch {}
-          } finally {
-            if (current.pendingHotComments.get(msg.requestId) === controller) {
-              current.pendingHotComments.delete(msg.requestId);
-            }
+          },
+          errMsg => {
+            if (activeTurnState !== current) return;
+            port.postMessage(
+              msg.kind === "danmaku"
+                ? {
+                    action: "community-fetch-result",
+                    requestId: msg.requestId,
+                    kind: "danmaku",
+                    digest: null,
+                    status: "fetch_failed",
+                    error: errMsg
+                  }
+                : {
+                    action: "community-fetch-result",
+                    requestId: msg.requestId,
+                    kind: "hot-comments",
+                    comments: [],
+                    status: "fetch_failed",
+                    error: errMsg
+                  }
+            );
           }
-        })();
+        );
         return;
       }
       case "note-tool-request": {
-        const controller = new AbortController();
-        current.pendingNoteTools.get(msg.requestId)?.abort();
-        current.pendingNoteTools.set(msg.requestId, controller);
-        void (async () => {
-          try {
+        void current.pendingTools.noteTools.run(
+          msg.requestId,
+          signal => {
             if (!deps.executeNoteTool) {
               throw new Error("当前环境不支持视频笔记工具执行");
             }
-            const result = await deps.executeNoteTool(msg, controller.signal);
-            if (controller.signal.aborted || current.pendingNoteTools.get(msg.requestId) !== controller) {
-              return;
-            }
+            return deps.executeNoteTool(msg, signal);
+          },
+          result => {
             port.postMessage({
               action: "note-tool-result",
               requestId: msg.requestId,
@@ -964,33 +976,23 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
               ...(result.resultCount !== undefined ? { resultCount: result.resultCount } : {}),
               ...(result.error !== undefined ? { error: result.error } : {})
             });
-          } catch (error) {
-            if (controller.signal.aborted) return;
-            try {
-              const errMsg = readErrorMessage(error, String(error));
-              port.postMessage({
-                action: "note-tool-result",
-                requestId: msg.requestId,
-                ok: false,
-                content: `视频笔记操作失败：${errMsg}`,
-                error: errMsg
-              });
-            } catch {
-            }
-          } finally {
-            if (current.pendingNoteTools.get(msg.requestId) === controller) {
-              current.pendingNoteTools.delete(msg.requestId);
-            }
+          },
+          errMsg => {
+            port.postMessage({
+              action: "note-tool-result",
+              requestId: msg.requestId,
+              ok: false,
+              content: `视频笔记操作失败：${errMsg}`,
+              error: errMsg
+            });
           }
-        })();
+        );
         return;
       }
       case "video-frame-request": {
-        const controller = new AbortController();
-        current.pendingVideoFrames.get(msg.requestId)?.abort();
-        current.pendingVideoFrames.set(msg.requestId, controller);
-        void (async () => {
-          try {
+        void current.pendingTools.videoFrames.run(
+          msg.requestId,
+          signal => {
             if (!deps.captureCurrentVideoFrame) {
               throw new Error("当前页面不支持视频截图");
             }
@@ -1011,8 +1013,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
                 : msg.detail !== undefined
                   ? { detail: msg.detail }
                   : undefined;
-            const captureResult = await deps.captureCurrentVideoFrame(captureRequest, controller.signal);
-            if (controller.signal.aborted || current.pendingVideoFrames.get(msg.requestId) !== controller) return;
+            return deps.captureCurrentVideoFrame(captureRequest, signal);
+          },
+          captureResult => {
             const capturedCandidates = capturedVideoFramesToCandidates(captureResult);
             if (capturedCandidates.length > 0) {
               current.capturedFrames.push(...capturedCandidates);
@@ -1037,69 +1040,48 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
                       : {})
                   })
             });
-          } catch (error) {
-            if (controller.signal.aborted) return;
-            try {
-              port.postMessage({
-                action: "video-frame-result",
-                requestId: msg.requestId,
-                error: readErrorMessage(error, String(error))
-              });
-            } catch {}
-          } finally {
-            if (current.pendingVideoFrames.get(msg.requestId) === controller) {
-              current.pendingVideoFrames.delete(msg.requestId);
-            }
+          },
+          errMsg => {
+            port.postMessage({
+              action: "video-frame-result",
+              requestId: msg.requestId,
+              error: errMsg
+            });
           }
-        })();
+        );
         return;
       }
-      case "player-control-cancel": {
-        const controller = current.pendingPlayerControls.get(msg.requestId);
-        current.pendingPlayerControls.delete(msg.requestId);
-        controller?.abort();
+      case "player-control-cancel":
+        current.pendingTools.playerControls.cancel(msg.requestId);
         return;
-      }
       case "player-control-request": {
-        const controller = new AbortController();
-        current.pendingPlayerControls.get(msg.requestId)?.abort();
-        current.pendingPlayerControls.set(msg.requestId, controller);
-        void (async () => {
-          try {
-            const result: VideoPlayerControlResult = deps.executePlayerControl
-              ? await deps.executePlayerControl(msg.command, controller.signal)
-              : { ok: false, action: msg.command.action, error: "当前页面不支持播放器控制" };
-            if (
-              controller.signal.aborted ||
-              current.pendingPlayerControls.get(msg.requestId) !== controller ||
-              activeTurnState !== current
-            ) {
-              return;
-            }
+        void current.pendingTools.playerControls.run<VideoPlayerControlResult>(
+          msg.requestId,
+          signal =>
+            deps.executePlayerControl
+              ? deps.executePlayerControl(msg.command, signal)
+              : { ok: false, action: msg.command.action, error: "当前页面不支持播放器控制" },
+          result => {
+            if (activeTurnState !== current) return;
             port.postMessage({
               action: "player-control-result",
               requestId: msg.requestId,
               result
             });
-          } catch (error) {
-            if (controller.signal.aborted || activeTurnState !== current) return;
-            try {
-              port.postMessage({
-                action: "player-control-result",
-                requestId: msg.requestId,
-                result: {
-                  ok: false,
-                  action: msg.command.action,
-                  error: readErrorMessage(error, String(error))
-                }
-              });
-            } catch {}
-          } finally {
-            if (current.pendingPlayerControls.get(msg.requestId) === controller) {
-              current.pendingPlayerControls.delete(msg.requestId);
-            }
+          },
+          errMsg => {
+            if (activeTurnState !== current) return;
+            port.postMessage({
+              action: "player-control-result",
+              requestId: msg.requestId,
+              result: {
+                ok: false,
+                action: msg.command.action,
+                error: errMsg
+              }
+            });
           }
-        })();
+        );
         return;
       }
       case "reasoning":
@@ -1864,10 +1846,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         slowNoticeTimer: 0,
         firstTokenReceived: false,
         toolGeneration: 0,
-        pendingVideoFrames: new Map(),
-        pendingPlayerControls: new Map(),
-        pendingNoteTools: new Map(),
-        pendingHotComments: new Map(),
+        pendingTools: createTurnToolRequests(),
         pendingApprovalIds: new Set(),
         toolCalls: new Set()
       };

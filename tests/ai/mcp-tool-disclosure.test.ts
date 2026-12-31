@@ -323,7 +323,7 @@ describe("runToolLoop 渐进式披露与审批门控", () => {
       sentTools16.push(body.tools ?? []);
       return makeFinalResponse("直出 16");
     });
-    await runToolLoop({
+    const result = await runToolLoop({
       requestProfile: {
         provider: PROVIDER,
         stream: false,
@@ -335,16 +335,30 @@ describe("runToolLoop 渐进式披露与审批门控", () => {
       executeSearch: async () => ({ results: [], platform: "none" }),
       extraTools: makeDescriptorBatch(MCP_DISCLOSURE_THRESHOLD, "obsidian")
     });
+    expect(result).toBe("直出 16");
     expect(sentTools16[0]).toHaveLength(MCP_DISCLOSURE_THRESHOLD);
     expect(sentTools16[0]?.map((item) => item.function.name)).not.toContain(MCP_TOOL_SEARCH_NAME);
   });
-  it("外部 mcp__* 工具总数 <= 16 时保持直出且不暴露 mcp_tool_search", async () => {
-    const sentTools: ChatToolDefinition[][] = [];
-    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? "{}")) as { tools?: ChatToolDefinition[] };
-      sentTools.push(body.tools ?? []);
-      return makeFinalResponse("直出完成");
-    });
+
+  it("同一跳重复检索只登记一次，下一跳按原顺序保留普通工具并追加披露项", async () => {
+    const selected = makeDescriptor("notes", "read");
+    const restored = makeDescriptor("notes", "list");
+    const local: ToolDescriptor<ToolStatusPayload> = {
+      name: "local",
+      definition: { type: "function", function: { name: "local", description: "本地", parameters: {} } },
+      execute: () => ({ content: "ok" })
+    };
+    const disclosedMcpTools = new Set([restored.name]);
+    const search = { name: MCP_TOOL_SEARCH_NAME, arguments: JSON.stringify({ select: [selected.name] }) };
+    const sent: Array<{ tools: ChatToolDefinition[]; messages: ChatMessage[] }> = [];
+    const rounds = [
+      makeToolCallResponse([{ id: "s1", ...search }, { id: "s2", ...search }]),
+      makeFinalResponse("完成")
+    ];
+    const fetchImpl = async (_url: RequestInfo | URL, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return rounds[sent.length - 1];
+    };
 
     const result = await runToolLoop({
       requestProfile: {
@@ -356,12 +370,18 @@ describe("runToolLoop 渐进式披露与审批门控", () => {
       messages: [{ role: "system", content: "固定前缀" }, { role: "user", content: "hi" }],
       maxToolCalls: 0,
       executeSearch: async () => ({ results: [], platform: "none" }),
-      extraTools: makeDescriptorBatch(MCP_DISCLOSURE_THRESHOLD, "obsidian")
+      extraTools: [selected, local, ...makeDescriptorBatch(15, "notes"), restored],
+      disclosedMcpTools
     });
 
-    expect(result).toBe("直出完成");
-    expect(sentTools[0]).toHaveLength(MCP_DISCLOSURE_THRESHOLD);
-    expect(sentTools[0]?.map((item) => item.function.name)).not.toContain(MCP_TOOL_SEARCH_NAME);
+    expect(result).toBe("完成");
+    const initial = [local.name, MCP_TOOL_SEARCH_NAME, restored.name];
+    expect(sent[0]?.tools.map(tool => tool.function.name)).toEqual(initial);
+    expect(sent[1]?.tools.map(tool => tool.function.name)).toEqual([...initial, selected.name]);
+    const replies = sent[1]?.messages.filter(message => message.role === "tool");
+    expect(JSON.parse(String(replies?.[0]?.content))).not.toHaveProperty("alreadyDisclosed");
+    expect(JSON.parse(String(replies?.[1]?.content))).toMatchObject({ alreadyDisclosed: [selected.name] });
+    expect([...disclosedMcpTools]).toEqual([restored.name, selected.name]);
   });
 
   it("外部 mcp__* 工具 > 16 时先仅暴露 mcp_tool_search，披露后下一 hop 可调用且保持 KV 前缀与审批门控", async () => {

@@ -260,6 +260,52 @@ describe("closeOffscreenDocument 与 sender 校验", () => {
 });
 
 describe("SW 侧串行生命周期队列与关闭代际号", () => {
+  it("每次重建都串行关闭再创建，普通 ensure 复用最近的重建，过期的 close 跳过", async () => {
+    const events: string[] = [];
+    const { createDocument, closeDocument } = stubHostEnv();
+    closeDocument.mockImplementation(async () => {
+      events.push("close");
+    });
+    createDocument.mockImplementation(async () => {
+      events.push("create");
+      return {};
+    });
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
+
+    const first = host.recreateOffscreenDocument();
+    const active = host.ensureOffscreenDocument();
+    const stale = host.tryCloseOffscreenDocument();
+    const second = host.recreateOffscreenDocument();
+    const queued = host.ensureOffscreenDocument();
+    const third = host.recreateOffscreenDocument();
+
+    await expect(Promise.all([first, active, stale, second, queued, third])).resolves.toEqual([
+      true, true, false, true, true, true
+    ]);
+    expect(events).toEqual(["close", "create", "close", "create", "close", "create"]);
+  });
+
+  it("排队重建失败时，紧随的 ensure 透传同一关闭错误，下次重建仍可执行", async () => {
+    const error = new Error("close failed");
+    const { createDocument, closeDocument, getContexts } = stubHostEnv();
+    closeDocument.mockRejectedValueOnce(error);
+    getContexts.mockResolvedValueOnce([{}]).mockResolvedValueOnce([{}]);
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
+
+    const initial = host.ensureOffscreenDocument();
+    const recreate = host.recreateOffscreenDocument();
+    const ensure = host.ensureOffscreenDocument();
+    const retry = host.recreateOffscreenDocument();
+
+    await expect(Promise.allSettled([initial, recreate, ensure, retry])).resolves.toEqual([
+      { status: "fulfilled", value: true },
+      { status: "rejected", reason: error },
+      { status: "rejected", reason: error },
+      { status: "fulfilled", value: true }
+    ]);
+    expect(createDocument).toHaveBeenCalledTimes(1);
+  });
+
   it("close 执行中并发 ensure：严格等 closeDocument 完成后才检测并重建文档（无撞车）", async () => {
     let hasDocument = true;
     const events: string[] = [];
