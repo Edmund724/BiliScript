@@ -4,7 +4,8 @@ import type { ChatMessageQuote } from "@biliscript/reader/chat/message-quote";
 import type { ChatInputImages } from "@biliscript/reader/chat/chat-input-images";
 import type { ChatInputTextAttachments } from "@biliscript/reader/chat/chat-input-attachments";
 import { createGeneralPages } from "./pages.js";
-import type { GeneralPanelLink } from "./panel-link.js";
+import type { GeneralChatView, GeneralPanelLink } from "./panel-link.js";
+import type { GeneralPageOptions } from "./pages.js";
 
 interface GeneralDraft {
   text: string;
@@ -14,6 +15,8 @@ interface GeneralDraft {
 }
 
 interface GeneralEditor {
+  openCollection: GeneralChatView["openCollection"];
+  pickCollection: NonNullable<GeneralPageOptions["pickCollection"]>;
   input: HTMLTextAreaElement;
   images: ChatInputImages;
   files: ChatInputTextAttachments;
@@ -34,6 +37,7 @@ export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor) {
   ui.input.closest(".chat-input-card")?.prepend(root);
   pages = createGeneralPages({
     root, input: ui.input, notice: ui.notice,
+    pickCollection: ui.pickCollection,
     onChange: link.pagesChanged,
     addImage: file => ui.images.addFiles([file])
   });
@@ -43,6 +47,7 @@ export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor) {
 
 export function connectGeneralComposer(link: GeneralPanelLink): void {
   link.connect({
+    openCollection: editor.openCollection,
     setPages: next => pages.setPages(next),
     onActiveTabChanged: tabId => void pages.followTab(tabId, false),
     quote(text) {
@@ -52,7 +57,7 @@ export function connectGeneralComposer(link: GeneralPanelLink): void {
   });
   const share = Number(new URLSearchParams(location.search).get("share"));
   const tabId = link.currentTab();
-  if (!link.isReadOnlyArchive) {
+  if (!link.isReadOnlyArchive && !link.collection) {
     void pages.followTab(tabId, tabId === share).catch(() => editor.notice("当前页无法共享，请用 @ 重新选择网页。"));
   }
 }

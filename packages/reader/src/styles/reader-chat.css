@@ -1,4 +1,6 @@
 @import "./components/chat-turns.css";
+@import "./components/collection-picker.css";
+@import "./components/collection-review.css";
 
 #biliscript-reading-view[data-biliscript-reading-font="misans"]
   :is(.chat-msg-assistant-body, .chat-stream-stable, .chat-stream-tail, .chat-note-draft-preview, .chat-live-tool-record-markdown)
@@ -291,8 +293,13 @@
     min-width: 0;
   }
 
+  .chat-batch-sources {
+    flex-wrap: wrap;
+  }
+
   .chat-batch-sources button {
-    flex: 1 1 0;
+    flex: 1 0 auto;
+    white-space: nowrap;
     min-height: 32px;
     padding: var(--biliscript-space-xs);
     border: 0;

@@ -19,6 +19,7 @@ describe("manifest：ASR 音频 CDN 的最窄 host 权限（工单 04）", () =>
   it("站内域、搜索、官方 AI / ASR 预设与离线模型下载源均声明为常驻权限（本机与自定义域按需申请）", () => {
     expect(manifest.host_permissions).toEqual([
       "https://www.bilibili.com/*",
+      "https://space.bilibili.com/*",
       "https://www.youtube.com/*",
       "https://api.bilibili.com/*",
       "https://index-translate.bilibili.com/*",

@@ -89,6 +89,7 @@ export interface CreateChatBatchUiDeps {
   surfaceStack?: ChatSurfaceStack;
   getDefaultPrompt: () => string;
   background?: BatchDirectoryHost;
+  onPickCollection?: (source: "folders" | "watchlater") => void;
   isBusy?: () => boolean;
   onStart: (config: BatchSummaryConfig) => void;
   onRetry: (indices: readonly number[]) => void;
@@ -319,10 +320,14 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
         boundsObserver.observe(anchor);
         popover.scrollTop = 0;
       }
+      const pick = deps.onPickCollection;
       directory = createBatchDirectory(root, host, video, () => {
         setError(null);
         syncStartButtonState();
-      });
+      }, pick && (source => {
+        closePopover({ restoreFocus: false });
+        pick(source);
+      }));
       directory.reset();
     }
     root.hidden = !directory;

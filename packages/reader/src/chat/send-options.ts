@@ -45,6 +45,7 @@ export interface TurnContextOverride {
 }
 
 export interface SendTurnOptions {
+  collectionLinks?: readonly string[];
   followUpEdit?: {
     text: string;
     prepare: (text: string) => { text: string; options?: SendTurnOptions };

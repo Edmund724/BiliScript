@@ -158,6 +158,7 @@ export interface ReaderChatModelPanel {
   setThinkingLevel: (level: ThinkingLevelInput) => Promise<string | undefined>;
   setWebSearchEnabled: (enabled: boolean) => Promise<void>;
   getSelectedValue: () => string;
+  getProviderGroups: () => ProviderGroup[];
   isFollowingDefault: () => boolean;
   selectValue: (value: string) => void;
   hasSelectableModels: () => boolean;
@@ -1165,6 +1166,7 @@ export function createReaderChatModelPanel(deps: CreateReaderChatModelPanelDeps)
     setThinkingLevel,
     setWebSearchEnabled,
     getSelectedValue,
+    getProviderGroups,
     isFollowingDefault,
     selectValue: applySelectedValue,
     hasSelectableModels,

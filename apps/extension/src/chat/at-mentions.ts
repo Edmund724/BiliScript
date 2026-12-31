@@ -18,7 +18,7 @@ import {
 } from "../subtitle/idb-leaf.js";
 import { detectLeadingSlashQuery } from "./slash-skills.js";
 
-export type AtMentionCategory = "cached-video" | "highlights" | "open-tab" | "bili-part";
+export type AtMentionCategory = "cached-video" | "highlights" | "open-tab" | "bili-part" | "collection-video";
 
 export interface AtMentionItem {
   id: string;
@@ -66,14 +66,16 @@ const CATEGORY_ORDER: Record<AtMentionCategory, number> = {
   "open-tab": 0,
   "bili-part": 1,
   highlights: 2,
-  "cached-video": 3
+  "cached-video": 3,
+  "collection-video": 4
 };
 
 const CATEGORY_LABELS: Record<AtMentionCategory, string> = {
   "cached-video": "历史视频",
   highlights: "高亮批注",
   "open-tab": "已开标签页",
-  "bili-part": "同稿件分P"
+  "bili-part": "同稿件分P",
+  "collection-video": "片单"
 };
 
 const VALID_TRIGGER_PREFIX_RE = /[\s,，。、!！?？;；:：(\[【（'"“‘\-]/;

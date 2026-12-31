@@ -76,6 +76,7 @@ export function automaticSharingOption(checked: boolean) {
 }
 
 interface Options {
+  collections?: boolean;
   root: HTMLElement;
   signal: AbortSignal;
   chosen: GeneralPage[];
@@ -84,7 +85,7 @@ interface Options {
   setAutomatic: (active: boolean) => Promise<boolean>;
 }
 
-export async function pickPages({ root, signal, chosen, query, automatic, setAutomatic }: Options) {
+export async function pickPages({ root, signal, chosen, query, automatic, setAutomatic, collections }: Options) {
   const [tabs, current, filesAllowed] = await Promise.all([
     chrome.tabs.query({ windowType: "normal" }),
     chrome.windows.getCurrent(),
@@ -98,7 +99,13 @@ export async function pickPages({ root, signal, chosen, query, automatic, setAut
     if (page.origin === "file:" && tab.url) files.set(page.tabId, tab.url);
     return [{ page, active: tab.windowId === current.id && tab.active }];
   }).sort((a, b) => Number(!!b.active) - Number(!!a.active));
-  return pageDialog<{ pages: GeneralPage[]; files: Map<number, string> }>(root, signal, "共享标签页", (dialog, done) => {
+  return pageDialog<{ pages: GeneralPage[]; files: Map<number, string> } | "folders" | "watchlater">(root, signal, "共享标签页", (dialog, done) => {
+    if (collections) {
+      const sources = document.createElement("div");
+      sources.className = "chat-batch-sources";
+      sources.append(button("B 站收藏夹", "", () => done("folders")), button("稍后再看", "", () => done("watchlater")));
+      dialog.append(sources);
+    }
     const search = document.createElement("input");
     search.type = "search";
     search.placeholder = "搜索标题或网站";
