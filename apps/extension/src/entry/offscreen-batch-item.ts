@@ -22,7 +22,6 @@ import { classifyFailure, failureLabel } from "@biliscript/core/shared/fallback-
 import { parseDescriptionChapters } from "@biliscript/core/subtitle/chapters";
 import { bgFetchJson, fetchDanmakuSegmentBytes } from "../bilibili/bg-transport.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
-import { rpcSubtitleIdbStore } from "../subtitle/store-client.js";
 import { resolveAuthorizedAiProvider, TurnSession, type AttachOffscreenChatPortDeps } from "./offscreen-chat-port.js";
 import { readLinkedSubtitles, transcriptionFailure, type LinkedVideoTranscriber } from "./offscreen-linked-video.js";
 
@@ -43,20 +42,19 @@ async function summaryHistory(
   parts: readonly BackgroundBatchPart[], signal: AbortSignal, collectReplacements: boolean
 ) {
   signal.throwIfAborted();
-  const metas = await rpcSubtitleIdbStore.listConversationMetas().catch(() => {
-    throw new Error("读取总结历史失败，请重试。");
-  });
+  const response = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "list-conversation-metas" });
+  if (!response?.ok || !("conversationMetas" in response)) throw new Error("读取总结历史失败，请重试。");
   const keys = new Map(parts.map(part => [buildContextKey(part), part.bvid + ":" + part.cid]));
   const completed = new Map<string, string>();
   const replacements: SummaryReplacementCandidate[] = [];
-  for (const meta of metas) {
+  for (const meta of response.conversationMetas) {
     const key = keys.get(meta.contextKey);
     if (!key || meta.kind !== "chat" || !meta.isVideoContext || meta.messageCount < 2 ||
         (!collectReplacements && completed.has(key))) continue;
     signal.throwIfAborted();
-    const raw = await rpcSubtitleIdbStore.getConversation(meta.id).catch(() => {
-      throw new Error("读取已有总结失败，请重试。");
-    });
+    const result = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "get-conversation", id: meta.id });
+    if (!result?.ok || !("conversation" in result)) throw new Error("读取已有总结失败，请重试。");
+    const raw = result.conversation;
     if (!raw || raw.contextKey !== meta.contextKey || raw.updatedAt !== meta.updatedAt) continue;
     const item = normalizeConversations([raw])[0];
     if (!item || item.kind !== "chat") continue;
@@ -144,6 +142,13 @@ async function generateAnswer(
           done = true;
           if (event.questions?.length) answer.questions = event.questions;
           break;
+        case "community-fetch-cancel": case "community-fetch-request": case "compact-history-result":
+        case "cost-guard": case "note-tool-cancel": case "note-tool-request":
+        case "player-control-cancel": case "player-control-request": case "steer-request":
+        case "tool-approval-cancel": case "tool-approval-request": case "tool-status":
+        case "video-frame-cancel": case "video-frame-request":
+          break;
+        default: event satisfies never;
       }
     }
   };
@@ -200,7 +205,18 @@ export async function runBackgroundItem(
   const response = await sendRuntimeMessagePromise({ type: "get-settings" });
   if (!response.ok) throw new Error("无法读取总结设置，请重新打开扩展。");
   const settings = response.settings;
-  const track = await readLinkedSubtitles(unit, transport, signal, rpcSubtitleIdbStore).catch(() => {
+  const track = await readLinkedSubtitles(unit, transport, signal, {
+    async getPageRecord(bvid, cid) {
+      const page = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "get-page", bvid, cid });
+      if (!page?.ok || !("page" in page)) throw new Error("读取字幕缓存失败。");
+      return page.page;
+    },
+    async putRawTrack(input) {
+      const saved = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "put-raw", ...input });
+      if (!saved?.ok || !("evictedIds" in saved)) throw new Error("保存字幕缓存失败。");
+      return { ok: true, evictedIds: saved.evictedIds };
+    }
+  }).catch(() => {
     signal.throwIfAborted();
     throw new Error("读取字幕失败，请检查网络和视频访问权限后重试。");
   });
@@ -232,7 +248,7 @@ export async function runBackgroundItem(
   signal.throwIfAborted();
   const now = Date.now();
   const saved = await sendRuntimeMessagePromise({
-    type: "subtitle-cache", op: "upsert-conversation-atomic", backgroundBatch: true,
+    type: "subtitle-cache", op: "upsert-conversation-atomic", backgroundBatch: true, maxCount: settings.chatHistoryMaxCount,
     conversation: {
       id: conversationId, kind: "chat", title: buildConversationTitle(context),
       contextKey: buildContextKey(context), contextTitle: context.title, contextUrl: context.url,

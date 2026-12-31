@@ -1,4 +1,6 @@
 import { forgetGeneralSessions } from "../general/registry.js";
+import { isRecord } from "@biliscript/core/shared/record";
+import { BACKGROUND_BATCH_KEY } from "../chat/background-batch-protocol.js";
 import { toConversationSummaryItem } from "@biliscript/core/ai/conversation-types";
 import { BACKGROUND_BATCH_ORIGIN, CONVERSATIONS_SYNC_SIGNAL_KEY } from "../shared/messaging-protocol.js";
 import { defineStorageMessageFamily } from "@biliscript/core/settings/storage-message-family";
@@ -57,6 +59,7 @@ export function createSubtitleCacheHandler(
   sendResponse: (response: SubtitleCacheResponse) => void
 ) => void {
   let maxBytesSynced = false;
+  let announcedBatch = "";
   let syncMaxBytesPromise: Promise<void> | null = null;
 
   async function ensureVideoCacheMaxBytesSynced(): Promise<void> {
@@ -390,10 +393,19 @@ export function createSubtitleCacheHandler(
       "get-store-meta": async (m) => ok({ metaValue: await store.getStoreMeta(str(m.key)) }),
       "put-store-meta": async (m) => {
         await store.putStoreMeta(str(m.key), m.metaValue);
+        if (m.key === BACKGROUND_BATCH_KEY && isRecord(m.metaValue) &&
+            typeof m.metaValue.id === "string" && announcedBatch !== m.metaValue.id) {
+          const id = m.metaValue.id;
+          await chrome.storage.local.set({ [BACKGROUND_BATCH_KEY]: id }).then(() => { announcedBatch = id; }, () => {});
+        }
         return ok();
       },
       "delete-store-meta": async (m) => {
         await store.deleteStoreMeta(str(m.key));
+        if (m.key === BACKGROUND_BATCH_KEY) {
+          announcedBatch = "";
+          await chrome.storage.local.remove(BACKGROUND_BATCH_KEY).catch(() => {});
+        }
         return ok();
       }
     }

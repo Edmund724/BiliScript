@@ -33,12 +33,14 @@ import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME } from "../../apps/extension/src/core
 import { MOSS_LIVE_PORT_NAME } from "../../apps/extension/src/live/moss-live-protocol.js";
 import { GENERAL_SESSION_PORT } from "../../apps/extension/src/general/session-protocol.js";
 import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+import { BACKGROUND_BATCH_PORT } from "../../apps/extension/src/chat/background-batch-protocol.js";
 
 const RUNTIME_ID = "offscreen-port-test-extension";
 const LIVE_TAB_URL = "https://live.bilibili.com/12345";
 const VIDEO_TAB_URL = "https://www.bilibili.com/video/BV1test000000/";
 
 const ALL_PORT_NAMES = [
+  BACKGROUND_BATCH_PORT,
   SAMBERT_PORT,
   LIVE_CAPTION_PORT,
   OCR_PORT,
@@ -60,6 +62,7 @@ function tabSender(url: string): chrome.runtime.MessageSender {
 }
 
 function validSenderFor(name: string): chrome.runtime.MessageSender {
+  if (name === BACKGROUND_BATCH_PORT) return { ...tabSender(VIDEO_TAB_URL), frameId: 0 };
   if (name === SAMBERT_PORT) {
     return makeSender();
   }
@@ -123,6 +126,7 @@ function makeDeps(overrides: Partial<OffscreenPortRuntimeDeps> = {}) {
     loadMossLiveClient: spies.loadMossLiveClient,
     loadGeminiLiveClient: spies.loadGeminiLiveClient,
     getChatPortDeps: spies.getChatPortDeps,
+    attachBatch: vi.fn(),
     ...overrides
   } as unknown as OffscreenPortRuntimeDeps;
   return { deps, spies };
@@ -178,13 +182,13 @@ afterEach(() => {
 });
 
 describe("离屏声明式端口描述符", () => {
-  it("注册全部 10 个端口并声明策略、生命周期、保活与标签页门禁", () => {
+  it("注册全部端口并声明策略、生命周期、保活与标签页门禁", () => {
     const { deps } = makeDeps();
     const descriptors = createOffscreenPortDescriptors(deps);
     const byName = new Map(descriptors.map((descriptor) => [descriptor.name, descriptor]));
 
     expect([...byName.keys()].sort()).toEqual([...ALL_PORT_NAMES].sort());
-    expect(byName.size).toBe(10);
+    expect(byName.size).toBe(ALL_PORT_NAMES.length);
 
     const meta = (name: string) => {
       const descriptor = byName.get(name);
@@ -243,6 +247,12 @@ describe("离屏声明式端口描述符", () => {
       policy: "idempotent",
       lifecycle: "offline-model-progress",
       keepalive: true,
+      acceptsTabs: true
+    });
+    expect(meta(BACKGROUND_BATCH_PORT)).toEqual({
+      policy: "stateful",
+      lifecycle: "light",
+      keepalive: false,
       acceptsTabs: true
     });
     expect(meta(GENERAL_SESSION_PORT)).toEqual({

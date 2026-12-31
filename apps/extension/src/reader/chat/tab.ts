@@ -15,6 +15,8 @@ import { activeById, getActiveReaderWindow, getOpenerDocument, getOpenerWindow, 
 import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 import {
   computeCurrentClipSignature,
+  extractBvid,
+  extractPageIndex,
   extractVideoId
 } from "../../bilibili/video-id-shared.js";
 import { isNativeSidePanelHost, supportsLiveCompanion } from "../../shared/runtime-capabilities.js";
@@ -71,6 +73,7 @@ import { createChatBatchUi } from "@biliscript/reader/views/chat-batch-ui";
 import type { BatchRetryPlan, BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
 import { isReplaceableSummary } from "../../chat/conversation-storage.js";
 import { createBatchSummaryController } from "./batch-summary-controller.js";
+import { createBackgroundBatchClient } from "./background-batch-client.js";
 import { desktopPlayer } from "../sync.js";
 import {
   doesConversationMatchCurrentContext,
@@ -1193,7 +1196,7 @@ const batchController = createBatchSummaryController({
       releaseBatchPlayback = null;
     }
     latestBatchSnapshot = next;
-    batchUi.render(next);
+    batchUi.render(visibleBackgroundBatch() ?? next);
     chatDomain.refreshAsrNotice();
   }
 });
@@ -1203,7 +1206,35 @@ export function resumeBatchRetry(plan: BatchRetryPlan): void {
   batchController.resumeRetry(plan);
 }
 
+function getBatchVideo() {
+  const clip = state.clip;
+  if (general || clip.site !== "bilibili" || clip.contentKind !== "ugc") return null;
+  const url = resolveActiveVideoUrl();
+  const bvid = extractBvid(url) || clip.bvid;
+  if (!bvid) return null;
+  const pageIndex = extractPageIndex(url);
+  const current = bvid === clip.bvid && pageIndex === clip.pageIndex;
+  return {
+    bvid, cid: current ? clip.cid : "", pageIndex,
+    mid: current ? clip.authorMid : "", url
+  };
+}
+
+const backgroundBatch = createBackgroundBatchClient({
+  getBatchVideo,
+  model: () => parseModelOptionValue(modelPanel.getSelectedValue()),
+  render: snapshot => {
+    if (!sessionClosed && getBatchVideo() && !batchController.isActive()) batchUi.render(snapshot);
+  },
+  notice: text => messagesNotice.show(text, 5000)
+});
+
+function visibleBackgroundBatch() {
+  return getBatchVideo() && !batchController.isActive() ? backgroundBatch.snapshot() : null;
+}
+
 const batchUi = createChatBatchUi({
+  background: backgroundBatch.directory,
   triggerBtn: els.batchBtn,
   exitFocusTarget: els.moreBtn ?? els.batchBtn,
   popoverEl: els.batchPopover,
@@ -1213,9 +1244,25 @@ const batchUi = createChatBatchUi({
     String(state.settings?.playerAiQuickPrompt || "").trim() || DEFAULT_PLAYER_AI_QUICK_PROMPT,
   isBusy: () => chatDomain.isTurnActive(),
   onStart: (config) => {
+    if (state.clip.site === "bilibili" && state.clip.contentKind === "ugc") {
+      messagesNotice.show("当前视频信息已变更，请重新打开批量总结选择视频。", 5000);
+      return;
+    }
     batchController.start(config);
   },
   onRetry: async (indices) => {
+    const remote = visibleBackgroundBatch();
+    if (remote?.background) {
+      const approved = await confirmDialog({
+        title: indices.length === 1 ? "重试这项总结？" : `重试 ${indices.length} 项失败的总结？`,
+        message: "后台将沿用原模型、提示词和覆盖策略。转写或总结可能再次计费。",
+        confirmText: "开始重试"
+      });
+      if (approved && !sessionClosed && visibleBackgroundBatch()?.background?.id === remote.background.id) {
+        backgroundBatch.control("retry", [...indices]);
+      }
+      return;
+    }
     const results = batchController.getSnapshot();
     if (!results || sessionClosed || batchController.isActive()) return;
     if (chatDomain.isTurnActive()) {
@@ -1231,17 +1278,31 @@ const batchUi = createChatBatchUi({
       batchController.retry(indices);
     }
   },
-  onPause: () => batchController.pause(),
-  onResume: () => batchController.resume(),
+  onPause: () => visibleBackgroundBatch() ? backgroundBatch.control("pause") : batchController.pause(),
+  onResume: () => visibleBackgroundBatch() ? backgroundBatch.control("resume") : batchController.resume(),
   onStop: () => {
+    if (visibleBackgroundBatch()) return backgroundBatch.control("stop");
     cancelRetryNavigation();
     void batchController.stop();
   },
   onDismissSummary: () => {
+    if (visibleBackgroundBatch()) return backgroundBatch.control("dismiss");
     cancelRetryNavigation();
     batchController.dismiss();
   },
   onSelectItem: (item) => {
+    if (visibleBackgroundBatch()) {
+      if (!item.conversationId) return;
+      if (chatDomain.isTurnActive()) {
+        messagesNotice.show("前台对话正在生成，请等回复完成后再查看总结。", 4000);
+        return;
+      }
+      void openBatchSummaryConversation(item.conversationId, () => !sessionClosed && !chatDomain.isTurnActive())
+        .then(opened => {
+          if (!opened && !sessionClosed) messagesNotice.show("未能打开总结，请在对话历史中查看。", 4000);
+        });
+      return;
+    }
     batchController.selectItem(item);
   }
 });
@@ -1513,6 +1574,12 @@ function activateSessionTriggers(): void {
   }));
 
   scope.track(batchController.bindHostEvents());
+  if (!general && state.clip.site === "bilibili") {
+    scope.track(backgroundBatch.subscribe());
+    scope.track(contentEventBus.on("clip:switch-settled", () => {
+      batchUi.render(visibleBackgroundBatch() ?? latestBatchSnapshot);
+    }));
+  }
   scope.track(contentEventBus.on("side-panel:state-changed", ({ open }) => {
     if (!open && isNativeSidePanelHost()) {
       closeChatSession();

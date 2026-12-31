@@ -262,7 +262,7 @@
 
   .biliscript-reading-chat-batch-popover:has(.chat-batch-directory:not([hidden])) {
     width: min(372px, calc(100cqi - 24px));
-    max-height: min(78vh, 640px);
+    max-height: min(var(--batch-available-height, 78vh), 640px);
   }
 
   .chat-batch-form :is(.chat-batch-directory, .chat-batch-prompt, .chat-batch-grid, .chat-batch-series, .chat-batch-picker, .chat-batch-part, button)[hidden],
@@ -341,6 +341,7 @@
     min-height: 34px;
     padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
     border-radius: var(--biliscript-radius-batch-field);
+    corner-shape: var(--biliscript-corner-shape);
     color: var(--biliscript-reader-muted);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

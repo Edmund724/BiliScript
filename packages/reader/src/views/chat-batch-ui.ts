@@ -133,8 +133,10 @@ function buildRunningBarHtml(snapshot: BatchSummarySnapshot, expanded: boolean):
   const isPaused = snapshot.status === "paused";
   const { background, currentItem } = snapshot;
   if (background) {
-    const stage = background.confirmation ? "等待确认" : isPaused ? "已暂停"
+    const stage = background.confirmation ? "等待确认" : isPaused && !currentItem ? "已暂停"
       : currentItem ? BATCH_STAGE_LABELS[currentItem.stage] : "准备中";
+    const progress = snapshot.retryRemaining
+      ? `重试剩余 ${snapshot.retryRemaining} 项` : `后台 ${snapshot.processedCount}/${background.total}`;
     const title = escapeHtml(currentItem?.title ?? "");
     const pending = expanded ? background.waiting.map(name =>
       `<div class="chat-batch-summary-item" role="listitem"><span class="chat-batch-dot"></span><span class="chat-batch-summary-badge">等待</span><span class="chat-batch-summary-title">${escapeHtml(name)}</span></div>`
@@ -143,7 +145,7 @@ function buildRunningBarHtml(snapshot: BatchSummarySnapshot, expanded: boolean):
       <div class="chat-batch-bar-row">
         <span class="chat-batch-dot ${isPaused ? "is-paused" : "is-running"}" aria-hidden="true"></span>
         <button type="button" class="chat-batch-bar-info" data-batch-bar-action="details" aria-expanded="${expanded}" title="${title}">
-          <span class="chat-batch-bar-count" role="status">后台 ${snapshot.processedCount}/${background.total} · ${stage}</span>
+          <span class="chat-batch-bar-count" role="status">${progress} · ${stage}</span>
           ${title ? `<span class="chat-batch-bar-detail">${title}</span>` : ""}
         </button>
         <div class="chat-batch-bar-actions">
@@ -216,7 +218,7 @@ function buildItemList(snapshot: BatchSummarySnapshot, allowRetry: boolean, pend
       : `<div class="chat-batch-summary-empty">本次未处理任何视频</div>`;
 }
 
-function buildSummaryBarHtml(snapshot: BatchSummarySnapshot): string {
+function buildSummaryBarHtml(snapshot: BatchSummarySnapshot, expanded: boolean): string {
   const stopLabel = snapshot.stopReason
     ? BATCH_STOP_REASON_LABELS[snapshot.stopReason]
     : snapshot.status === "stopped"
@@ -226,13 +228,16 @@ function buildSummaryBarHtml(snapshot: BatchSummarySnapshot): string {
 
   return `
     <div class="chat-batch-bar-row">
-      ${buildBarInfoHtml(stopLabel, stats)}
+      ${snapshot.background ? `<button type="button" class="chat-batch-bar-info" data-batch-bar-action="details" aria-expanded="${expanded}">
+        <span class="chat-batch-bar-count" role="status">${escapeHtml(stopLabel)}</span>
+        <span class="chat-batch-bar-detail">${stats}</span>
+      </button>` : buildBarInfoHtml(stopLabel, stats)}
       <div class="chat-batch-bar-actions">
         ${snapshot.failedCount > 1 ? `<button type="button" class="chat-batch-bar-btn is-retry" data-batch-retry="all">重试失败项 (${snapshot.failedCount})</button>` : ""}
         <button type="button" class="chat-batch-bar-btn" data-batch-bar-action="dismiss">关闭</button>
       </div>
     </div>
-    ${buildItemList(snapshot, true, "")}
+    ${!snapshot.background || expanded ? buildItemList(snapshot, true, "") : ""}
   `;
 }
 
@@ -242,6 +247,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
   let currentSnapshot: BatchSummarySnapshot | null = null;
   let expanded = false;
   let directory: ReturnType<typeof createBatchDirectory> | null = null;
+  let boundsObserver: ResizeObserver | undefined;
   let submitting = false;
   let popoverFocusScope: FocusScope | null = null;
   const abortController = new AbortController();
@@ -286,6 +292,9 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
   }
 
   function disposeDirectory(): void {
+    boundsObserver?.disconnect();
+    boundsObserver = undefined;
+    deps.popoverEl?.style.removeProperty("--batch-available-height");
     directory?.dispose();
     directory = null;
   }
@@ -297,6 +306,19 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     const root = deps.popoverEl?.querySelector<HTMLElement>(".chat-batch-directory");
     if (!root) return;
     if (host && video) {
+      const popover = deps.popoverEl;
+      const reader = popover?.closest("#" + ids.readingView);
+      const anchor = popover?.parentElement;
+      const Observer = popover?.ownerDocument.defaultView?.ResizeObserver;
+      if (popover && reader && anchor && Observer) {
+        boundsObserver = new Observer(() => {
+          const height = reader.getBoundingClientRect().bottom - anchor.getBoundingClientRect().bottom - 16;
+          popover.style.setProperty("--batch-available-height", Math.max(120, height) + "px");
+        });
+        boundsObserver.observe(reader);
+        boundsObserver.observe(anchor);
+        popover.scrollTop = 0;
+      }
       directory = createBatchDirectory(root, host, video, () => {
         setError(null);
         syncStartButtonState();
@@ -617,7 +639,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
       .filter(Boolean).map(text => `<div class="chat-batch-label" role="status">${escapeHtml(text)}</div>`).join("");
     deps.barEl.innerHTML = (isActive
       ? buildRunningBarHtml(snapshot, expanded)
-      : buildSummaryBarHtml(snapshot)) + notices;
+      : buildSummaryBarHtml(snapshot, expanded)) + notices;
     const list = deps.barEl.querySelector(".chat-batch-summary-list");
     if (list) list.scrollTop = top;
   }

@@ -248,6 +248,7 @@ beforeEach(async () => {
   state.settings.playerAiQuickPrompt = "全局默认一键总结词";
   state.settings.summaryIncludeDanmaku = true;
   state.settings.summaryIncludeComments = false;
+  state.clip.contentKind = "bangumi";
   uiRenderer.ensureUiReady({ forceRecreate: true });
   installFakeStreamingChromeHost();
 });
@@ -257,7 +258,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("桌面端 AI 对话批量总结端到端接线验证（#230/#232/#233）", () => {
+describe("非普通投稿的播放器顺序批量总结（#230/#232/#233）", () => {
   it("页内覆盖模式：配置浮层临时提示词不污染全局设置、保留未发送草稿不弹确认框、异步切集并持久化会话与弹幕快照", async () => {
     const { videoEl, nextBtn } = createPlayerHostDom();
     let playing = true;

@@ -1,4 +1,5 @@
-import { parseLiveRoomId } from "@biliscript/core/bilibili/video-id-shared";
+import { isSupportedBilibiliPage, parseLiveRoomId } from "@biliscript/core/bilibili/video-id-shared";
+import { BACKGROUND_BATCH_PORT } from "../chat/background-batch-protocol.js";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { parseConversationId } from "@biliscript/core/shared/brand";
@@ -61,6 +62,7 @@ export interface OffscreenPortRuntimeDeps {
   readonly loadMossLiveClient: LiveClientLoader | null;
   readonly loadGeminiLiveClient: LiveClientLoader | null;
   readonly getChatPortDeps: () => AttachOffscreenChatPortDeps;
+  readonly attachBatch: (ctx: OffscreenPortContext<unknown>) => void;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -340,6 +342,19 @@ export function createOffscreenPortDescriptors(
           }
         })();
       }
+    },
+    {
+      name: BACKGROUND_BATCH_PORT,
+      policy: "stateful",
+      lifecycle: "light",
+      keepalive: false,
+      acceptsTabs: true,
+      gate: sender => {
+        const url = sender.url ?? "";
+        if (url.split(/[?#]/, 1)[0] === chrome.runtime.getURL("side-panel.html")) return true;
+        return sender.tab && sender.frameId === 0 && isSupportedBilibiliPage(url) ? true : null;
+      },
+      handle: ctx => deps.attachBatch(ctx)
     },
     {
       name: GENERAL_SESSION_PORT,

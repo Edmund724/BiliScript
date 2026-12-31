@@ -7,8 +7,7 @@ import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen
 import {
   BACKGROUND_BATCH_ORIGIN, CONVERSATIONS_SYNC_SIGNAL_KEY, type SubtitleCacheMessage, type SubtitleCacheResponse
 } from "../../apps/extension/src/shared/messaging-protocol.js";
-import { registerDefaultDirectSubtitleStore } from "../../apps/extension/src/subtitle/idb-leaf.js";
-import { createSubtitleIdbStore, defaultSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
@@ -17,7 +16,6 @@ const part = { bvid: "BV1tQCjz9EE8", aid: "999", index: 2, cid: "200", title: "ç
 
 function setup({ manual = false, noSubtitles = false, rejectModel = false } = {}) {
   const store = createSubtitleIdbStore({ indexedDB: createFakeIdbEnvironment().factory });
-  registerDefaultDirectSubtitleStore(store);
   const route = createSubtitleCacheHandler(store);
   const host = installMinimalChromeHost({
     storage: true,
@@ -81,7 +79,6 @@ function overwrite(input: Parameters<typeof runBackgroundItem>[0], beforeSave: (
 }
 
 afterEach(() => {
-  registerDefaultDirectSubtitleStore(defaultSubtitleIdbStore);
   vi.unstubAllGlobals();
 });
 

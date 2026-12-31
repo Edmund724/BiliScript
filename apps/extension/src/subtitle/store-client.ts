@@ -926,7 +926,7 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
   };
 }
 
-export const rpcSubtitleIdbStore = createSubtitleCacheRpcAdapter();
+const rpcSubtitleIdbStore = createSubtitleCacheRpcAdapter();
 
 export function resolveActiveSubtitleStore(): SubtitleIdbStore {
   const override = getSubtitleStoreOverrideForTests();

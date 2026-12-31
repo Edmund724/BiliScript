@@ -4,6 +4,8 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 import { createOffscreenLifetime, type OffscreenCloseRequest } from "./offscreen-lifecycle.js";
 import { createSubtitleBodySlot } from "./offscreen-subtitle-slot.js";
 import type { AttachOffscreenChatPortDeps } from "./offscreen-chat-port.js";
+import type { LinkedVideoTranscriber } from "./offscreen-linked-video.js";
+import { isBatchRequest } from "../chat/background-batch-protocol.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import { isPlayurlRestrictedError } from "../asr/audio-source.js";
 import { isOffscreenOfflineAsrModelMessage } from "../asr/offline-model-protocol.js";
@@ -373,6 +375,32 @@ const mcpGatewayLoader = createLazyLoader(async () => {
   });
 });
 
+const transcribeLinked: LinkedVideoTranscriber = async video => {
+  const { transcribeLinkedBiliVideo } = await import("./offscreen-linked-asr.js");
+  return lifetime.withTask(() => transcribeLinkedBiliVideo(video, asrHandlerDeps), { keepalive: true });
+};
+
+let foregroundTurns = 0;
+let batchHost: ReturnType<typeof import("./offscreen-batch.js").createBatchHost> | undefined;
+const batchLoader = createLazyLoader(async () => {
+  const { createBatchHost } = await import("./offscreen-batch.js");
+  batchHost = createBatchHost(lifetime, chatPortDeps(), transcribeLinked);
+  batchHost.setForeground(foregroundTurns > 0);
+  return batchHost;
+});
+
+function attachBatch(ctx: OffscreenPortContext<unknown>): void {
+  const connected = batchLoader.load().then(host => ctx.isConnected() ? host.connect(ctx) : null);
+  const receive = (request: unknown) => {
+    if (!isBatchRequest(request)) return;
+    void connected.then(handle => {
+      if (ctx.isConnected()) handle?.(request);
+    }).catch(ctx.onError);
+  };
+  ctx.port.onMessage.addListener(receive);
+  ctx.onCleanup(() => ctx.port.onMessage.removeListener(receive));
+}
+
 const offscreenPorts = createOffscreenPortRegistry({
   descriptors: createOffscreenPortDescriptors({
     lifetime,
@@ -382,7 +410,21 @@ const offscreenPorts = createOffscreenPortRegistry({
     loadOnnxRuntimeManager: () => onnxRuntimeManagerLoader.load(),
     loadMossLiveClient: mossLiveLoader ? () => mossLiveLoader.load() : null,
     loadGeminiLiveClient: geminiLiveLoader ? () => geminiLiveLoader.load() : null,
-    getChatPortDeps: chatPortDeps
+    attachBatch,
+    getChatPortDeps: () => ({
+      ...chatPortDeps(),
+      loadLadder: async () => {
+        const { runLadderChat } = await ladderLoader.load();
+        return async (args, deps) => {
+          if (++foregroundTurns === 1) batchHost?.setForeground(true);
+          try {
+            return await runLadderChat(args, deps);
+          } finally {
+            if (--foregroundTurns === 0) batchHost?.setForeground(false);
+          }
+        };
+      }
+    })
   }),
   lifecycle: (registration) =>
     lifetime.trackPort(registration.port, {
@@ -474,16 +516,7 @@ function chatPortDeps(): AttachOffscreenChatPortDeps {
     },
     resolveCrossVideoTools: async (input) => {
       const build = await crossVideoLoader.load();
-      return build({
-        ...input,
-        async transcribe(video) {
-          const { transcribeLinkedBiliVideo } = await import("./offscreen-linked-asr.js");
-          return lifetime.withTask(
-            () => transcribeLinkedBiliVideo(video, asrHandlerDeps),
-            { keepalive: true }
-          );
-        }
-      });
+      return build({ ...input, transcribe: transcribeLinked });
     }
   };
 }
