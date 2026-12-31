@@ -234,7 +234,7 @@ export async function applyGeneralIndexChanges(
   const unique = new Map(changes.map(change => [change.id, change]));
   const initial = await store.read(["meta", ...Array.from(unique.keys(), id => "d:" + id)]);
   const meta: Header = initial.meta === undefined
-    ? { version: GENERAL_INDEX_VERSION, count: 0, length: 0, shards: [], latest: {} }
+    ? { version: GENERAL_INDEX_VERSION, count: 0, length: 0, shards: [], blocks: {} }
     : header(initial.meta);
   const blocks = new Map<number, BlockDelta>();
   const writes: Record<string, string | null> = {};
@@ -289,8 +289,9 @@ export async function applyGeneralIndexChanges(
     const next = retained.concat(delta.additions);
     writes["i:" + block] = next.length ? JSON.stringify(next.map(row => row.msgId)) : null;
     writes[key] = next.length ? encodeLocations(next) : null;
-    if (next.length) meta.latest[block] = Math.max(...next.map(doc => doc.createdAt));
-    else delete meta.latest[block];
+    if (next.length) {
+      meta.blocks[block] = [Math.max(...next.map(doc => doc.createdAt)), next.some(doc => doc.pageOrigin || doc.pageTitle)];
+    } else delete meta.blocks[block];
     const bounds = blockBounds(next, delta.pages);
     for (const [shard, rows] of delta.pages) {
       writes[pageKey(block, shard)] = rows.length ? encodePostings(rows, block) : null;

@@ -95,9 +95,10 @@ function selectBlocks(
   for (const { term, entry } of terms.slice(0, TERM_LIMIT)) {
     if (filter.trust && !filter.exhaustive && !term.rare && !term.entity && !plans.size) break;
     visitBlocks(entry, (block, maxTf, minLength) => {
-      const createdAt = meta.latest[block];
-      if (createdAt === undefined) throw new DamagedIndex();
-      if (createdAt < (filter.minTs ?? 0)) return;
+      const info = meta.blocks[block];
+      if (!info) throw new DamagedIndex();
+      const [createdAt, hasSource] = info;
+      if (!filter.exhaustive && (createdAt < (filter.minTs ?? 0) || (filter.domain && !hasSource))) return;
       let plan = plans.get(block);
       if (!plan) {
         if (filter.trust && !filter.exhaustive && !term.rare && !term.entity) return;

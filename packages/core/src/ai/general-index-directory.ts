@@ -13,7 +13,7 @@ export interface Header {
   count: number;
   length: number;
   shards: number[];
-  latest: Record<number, number>;
+  blocks: Record<number, [latest: number, hasSource: boolean]>;
 }
 
 export function header(raw: string): Header {
@@ -22,11 +22,12 @@ export function header(raw: string): Header {
       !Number.isSafeInteger(value.count) || value.count <= 0 || typeof value.length !== "number" ||
       !Number.isFinite(value.length) || value.length <= 0 || !Array.isArray(value.shards) ||
       !value.shards.every(shard => Number.isInteger(shard) && shard >= 0 && shard < SHARDS) ||
-      !isRecord(value.latest) || !Object.values(value.latest).every(Number.isFinite)) {
+      !isRecord(value.blocks) || !Object.values(value.blocks).every(row =>
+        Array.isArray(row) && Number.isFinite(row[0]) && typeof row[1] === "boolean")) {
     throw new DamagedIndex("历史索引版本或统计信息无效。");
   }
   return { version: GENERAL_INDEX_VERSION, count: value.count, length: value.length,
-    shards: value.shards, latest: value.latest as Record<number, number> };
+    shards: value.shards, blocks: value.blocks as Header["blocks"] };
 }
 
 export function shardOf(term: string) {

@@ -70,7 +70,7 @@ export async function lookupHistory(
     const changes = await source.messages({ dirty: DIRTY_LIMIT + 1 });
     dirty = changes.slice(-DIRTY_LIMIT);
     const result = await queryGeneralIndex(source, scope, query, {
-      domain: filter.domain, minTs: filter.minTs, ...(trust && { trust }),
+      ...filter, ...(trust && { trust }),
       excludeIds: new Set(dirty.map(row => row.id))
     });
     missingIndex = !!result.unavailable;
