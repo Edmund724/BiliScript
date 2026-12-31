@@ -46,6 +46,212 @@ function createHostStub(overrides: Partial<AgentBridgeHostAdapter> = {}): AgentB
   };
 }
 
+describe("远程视频目标", () => {
+  const remote = { allowPrivate: false, allowTranscribe: false };
+  const youtube = { site: "youtube", bvid: "abc_def-123", cid: "yt", pageIndex: 1 };
+  const ytUrl = "https://www.youtube.com/watch?v=abc_def-123";
+  const bili = { site: "bilibili", bvid: "BV1one000001", cid: "102", pageIndex: 2 };
+  const biliUrl = "https://www.bilibili.com/video/BV1one000001/?p=2";
+  const subtitle = { source: "native", trackId: "t", language: "中文", items: [{ from: 1, to: 2, content: "字幕" }] };
+
+  function tabHost(url: string, snapshot: object, replies: Record<string, unknown> = {}) {
+    const tab = { id: 7, url } as chrome.tabs.Tab;
+    return createHostStub({
+      queryTabs: async () => [tab],
+      getTab: async () => tab,
+      sendTabMessage: vi.fn(async (_tabId: number, msg: AgentBridgeTabMessage) =>
+        msg.type === "agent-bridge-snapshot" ? { ok: true, snapshot } : replies[msg.type]
+      ) as AgentBridgeHostAdapter["sendTabMessage"]
+    });
+  }
+
+  function biliRouter(host: AgentBridgeHostAdapter) {
+    return createAgentBridgeCommandRouter({
+      host,
+      transport: async (input) => {
+        switch (new URL(input).pathname) {
+          case "/x/web-interface/view":
+            return { code: 0, data: {
+              bvid: bili.bvid, aid: 170001, cid: 101,
+              pages: [{ cid: 101, page: 1 }, { cid: 102, page: 2 }]
+            } };
+          case "/x/player/wbi/v2":
+            return { code: 0, data: { subtitle: { subtitles: [
+              { id_str: "t", lan: "zh-CN", lan_doc: "中文", subtitle_url: "//i0.hdslb.com/remote.json" }
+            ] } } };
+          case "/remote.json":
+            return { body: subtitle.items };
+          default:
+            return { code: 0, data: [] };
+        }
+      }
+    });
+  }
+
+  it.each([
+    [{ command: "subtitles" }, "指定"],
+    [{ command: "subtitles", tabId: 7 }, "标签页"],
+    [{ command: "transcribe", bvid: ytUrl }, "转写"],
+    [{ command: "frame", bvid: ytUrl, mode: "single" }, "当前帧"],
+    [{ command: "fetch", bvid: "https://www.bilibili.com/read/cv123" }, "视频"]
+  ] as const)("在读取标签页前拒绝无权限或无视频目标的请求 %j", async (options, message) => {
+    const host = createHostStub();
+    const router = createAgentBridgeCommandRouter({ host });
+    await expect(router.execute("remote-video", { ...options, remote })).rejects.toThrow(message);
+    expect(host.queryTabs).not.toHaveBeenCalled();
+    expect(host.getTab).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ ...youtube }, "刷新"],
+    [{ ...youtube, remoteVideo: true, bvid: "otherID-123" }, "目标"],
+    [{ ...youtube, remoteVideo: true, cid: "other" }, "目标"],
+    [{ ...youtube, remoteVideo: true, site: "bilibili" }, "目标"]
+  ] as const)("拒绝旧脚本或已切换的 YouTube 快照 %j", async (snapshot, message) => {
+    const host = tabHost(ytUrl, snapshot);
+    const router = createAgentBridgeCommandRouter({ host });
+    await expect(router.execute("remote-video", { command: "subtitles", bvid: ytUrl, remote })).rejects.toThrow(message);
+    expect(host.sendTabMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("YouTube fetch 在字幕和评论都返回后拒绝串视频的评论", async () => {
+    const host = tabHost(ytUrl, { ...youtube, remoteVideo: true }, {
+      "agent-bridge-subtitles": { ok: true, result: { ...youtube, chapters: [], subtitle } },
+      "agent-bridge-comments": { ok: true, result: {
+        site: "youtube", video: { ...youtube, page: 1, bvid: "otherID-123" }, comments: []
+      } }
+    });
+    const router = createAgentBridgeCommandRouter({ host });
+    await expect(router.execute("remote-video", { command: "fetch", bvid: ytUrl, remote })).rejects.toThrow("目标");
+    expect(host.sendTabMessage).toHaveBeenCalledWith(7, { type: "agent-bridge-subtitles", remote: { ...remote, ...youtube } });
+    expect(host.sendTabMessage).toHaveBeenCalledWith(7, { type: "agent-bridge-comments", remote: { ...remote, ...youtube } });
+  });
+
+  it("转写和截帧分别传递权限及完整目标，拒绝返回其他视频的帧", async () => {
+    const allowed = { ...remote, allowTranscribe: true };
+    const host = tabHost(ytUrl, { ...youtube, remoteVideo: true }, {
+      "agent-bridge-transcribe": { ok: true, result: { ...youtube, chapters: [], subtitle } },
+      "agent-bridge-frame": { ok: true, result: { ...youtube, bvid: "otherID-123", frames: [] } }
+    });
+    const router = createAgentBridgeCommandRouter({ host });
+    await expect(router.execute("remote-video", { command: "transcribe", bvid: ytUrl, remote: allowed }))
+      .resolves.toMatchObject({ subtitle });
+    expect(host.sendTabMessage).toHaveBeenCalledWith(7, { type: "agent-bridge-transcribe", remote: { ...allowed, ...youtube } });
+    await expect(router.execute("remote-video", { command: "frame", bvid: ytUrl, targetTime: 0, remote }))
+      .rejects.toThrow("目标");
+    expect(host.sendTabMessage).toHaveBeenCalledWith(7, expect.objectContaining({
+      type: "agent-bridge-frame", remote: { ...remote, ...youtube }
+    }));
+  });
+
+  it.each([{ bvid: "BV1two000002" }, { cid: "101" }, { pageIndex: 1 }])(
+    "按原始 BV 和分 P 校验快照 %j", async (override) => {
+      const host = tabHost(biliUrl, { ...bili, remoteVideo: true, ...override });
+      await expect(biliRouter(host).execute("remote-video", { command: "subtitles", bvid: biliUrl, remote }))
+        .rejects.toThrow("目标");
+      expect(host.sendTabMessage).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("保留 av 指定的分 P，拒绝内容页返回其他 cid", async () => {
+    const url = "https://www.bilibili.com/video/av170001/?p=2";
+    const host = tabHost(url, { ...bili, remoteVideo: true }, {
+      "agent-bridge-subtitles": { ok: true, result: { ...bili, cid: "101", chapters: [], subtitle } }
+    });
+    await expect(biliRouter(host).execute("remote-video", { command: "subtitles", bvid: url, remote }))
+      .rejects.toThrow("目标");
+    expect(host.sendTabMessage).toHaveBeenCalledWith(7, { type: "agent-bridge-subtitles", remote: { ...remote, ...bili } });
+  });
+
+  it("不把不存在的分 P 解析为首个 cid", async () => {
+    const router = biliRouter(createHostStub());
+    await expect(router.execute("remote-video", { command: "subtitles", bvid: biliUrl.replace("p=2", "p=3"), remote }))
+      .rejects.toThrow("目标");
+  });
+
+  it.each([biliUrl, "https://www.bilibili.com/video/av170001/?p=2"])("av 目标取当前帧时匹配 %s 并传入 BV 和 cid", async (tabUrl) => {
+    const url = "https://www.bilibili.com/video/av170001/?p=2";
+    const host = tabHost(tabUrl, { ...bili, remoteVideo: true }, {
+      "agent-bridge-frame": { ok: true, result: { ...bili, frames: [] } }
+    });
+    const allowed = { ...remote, allowPrivate: true };
+    await biliRouter(host).execute("remote-video", { command: "frame", bvid: url, remote: allowed });
+    expect(host.sendTabMessage).toHaveBeenLastCalledWith(7, {
+      type: "agent-bridge-frame", bvid: bili.bvid, cid: bili.cid, remote: { ...allowed, ...bili }
+    });
+  });
+
+  it("远程历史截帧不借用其他 B 站页面", async () => {
+    const host = tabHost("https://www.bilibili.com/video/BV1two000002/", { ...bili, remoteVideo: true });
+    host.captureOffscreenFrames = async () => ({ site: "bilibili", bvid: bili.bvid, cid: bili.cid, frames: [] });
+    await expect(biliRouter(host).execute("remote-video", { command: "frame", bvid: biliUrl, targetTime: 1, remote }))
+      .resolves.toMatchObject({ bvid: bili.bvid, cid: bili.cid });
+    expect(host.sendTabMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(["fetch", "subtitles"])("未授权转写且页内字幕未就绪时 %s 读取目标原生轨", async (command) => {
+    const host = tabHost(biliUrl, { ...bili, remoteVideo: true }, {
+      "agent-bridge-subtitles": { ok: false, error_code: "NO_SUBTITLE", error: "页内字幕尚未就绪" }
+    });
+    await expect(biliRouter(host).execute("remote-video", {
+      command, bvid: biliUrl, remote, remoteMeta: { bvid: "BV1two000002", defaultCid: "101" }
+    })).resolves.toMatchObject({
+      video: { bvid: bili.bvid, cid: "102", page: 2 },
+      subtitle: { source: "player-wbi-v2", items: subtitle.items }
+    });
+  });
+
+  it("B 站页面尚未加载 cid 时跳过页内采集，按明确目标读取原生字幕", async () => {
+    const host = tabHost(biliUrl, { ...bili, cid: "", subtitlesReady: false, remoteVideo: true });
+    await expect(biliRouter(host).execute("remote-video", { command: "subtitles", bvid: biliUrl, remote }))
+      .resolves.toMatchObject({ video: { cid: "102", page: 2 }, subtitle: { items: subtitle.items } });
+    expect(host.sendTabMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("旧 B 站脚本不接收远程内容请求，授权标签页必须先刷新", async () => {
+    const host = tabHost(biliUrl, bili);
+    const router = biliRouter(host);
+    await expect(router.execute("remote-video", { command: "subtitles", bvid: biliUrl, remote }))
+      .resolves.toMatchObject({ subtitle: { items: subtitle.items } });
+    await expect(router.execute("remote-video", {
+      command: "subtitles", tabId: 7, remote: { ...remote, allowPrivate: true }
+    })).rejects.toThrow("刷新");
+    expect(host.sendTabMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("允许显式拼图采样，按标签页取当前帧须有私有权限", async () => {
+    const host = tabHost(ytUrl, { ...youtube, duration: 100, remoteVideo: true }, {
+      "agent-bridge-frame": { ok: true, result: { ...youtube, frames: [] } }
+    });
+    const router = createAgentBridgeCommandRouter({ host });
+    await router.execute("remote-video", { command: "frame", bvid: ytUrl, mode: "storyboard", remote });
+    expect(host.sendTabMessage).toHaveBeenLastCalledWith(7, expect.objectContaining({
+      mode: "storyboard", durationSec: 100, remote: { ...remote, ...youtube }
+    }));
+    const allowed = { ...remote, allowPrivate: true };
+    await router.execute("remote-video", { command: "frame", tabId: 7, remote: allowed });
+    expect(host.sendTabMessage).toHaveBeenLastCalledWith(7, {
+      type: "agent-bridge-frame", bvid: youtube.bvid, cid: "yt", remote: { ...allowed, ...youtube }
+    });
+  });
+
+  it("番剧按 ep 而非默认第一页读取页内字幕", async () => {
+    const url = "https://www.bilibili.com/bangumi/play/ep5002";
+    const episode = { ...bili, bvid: "pgc~5002", epId: "5002", contentKind: "bangumi" };
+    const host = tabHost(url, { ...episode, remoteVideo: true }, {
+      "agent-bridge-subtitles": { ok: true, result: { ...episode, chapters: [], subtitle } }
+    });
+    const router = createAgentBridgeCommandRouter({
+      host,
+      transport: async () => ({ code: 0, result: {
+        season_id: 4, episodes: [{ id: 5001, cid: 101, aid: 1 }, { id: 5002, cid: 102, aid: 2 }]
+      } })
+    });
+    await expect(router.execute("remote-video", { command: "subtitles", bvid: url, remote }))
+      .resolves.toMatchObject({ video: { bvid: episode.bvid, page: 2, cid: "102" }, subtitle });
+  });
+});
+
 describe("Agent Bridge 命令路由", () => {
   it("tabs 标记当前窗口活动视频标签页为 active，并过滤无视频 ID 的 YouTube 标签页", async () => {
     const allTabs = [
