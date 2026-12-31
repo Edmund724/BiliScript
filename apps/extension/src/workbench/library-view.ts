@@ -1,5 +1,5 @@
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
-import { initCustomSelect, rebuildCustomSelectOptions, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
+import { initTextSelect, rebuildCustomSelectOptions, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
 import { button, element } from "./controls.js";
 import {
   createTopic, deleteTopic, loadLibrary, readLibraryItem, searchLibrary, toggleFavorite, updateTopicItems,
@@ -29,9 +29,9 @@ export function mountLibrary(actions: LibraryActions) {
   const dialog = element<HTMLDialogElement>("topic-dialog");
   const destination = element<HTMLSelectElement>("destination");
   const destinationField = element("destination-field");
-  initCustomSelect(scope);
-  initCustomSelect(kind);
-  initCustomSelect(destination);
+  initTextSelect(scope);
+  initTextSelect(kind);
+  initTextSelect(destination);
   const name = element<HTMLInputElement>("topic-name");
   const form = element<HTMLFormElement>("topic-form");
   const submit = element<HTMLButtonElement>("submit-topic");

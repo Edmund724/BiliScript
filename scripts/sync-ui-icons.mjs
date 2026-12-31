@@ -207,10 +207,6 @@ function iconSource(name, player) {
   return parts.join(" + ");
 }
 
-function entries(sources) {
-  return Object.entries(sources).map(([key, name]) => `  ${key}: ${iconSource(name, sources === PLAYER_ICON_SOURCES)}`).join(",\n");
-}
-
 const checkOnly = process.argv.includes("--check");
 
 function providerColor(value) {
@@ -364,17 +360,41 @@ function syncFile(file, expected) {
   throw new Error(`${path.relative(rootDir, file)} is out of sync. Run pnpm icons:sync.`);
 }
 
-syncFile(path.join(uiDir, "player-icons.generated.ts"), `export const PLAYER_ICON_PATHS = {
-${entries(PLAYER_ICON_SOURCES)}
+const playerIcons = Object.entries(PLAYER_ICON_SOURCES).map(([key, name]) => `export const ${key} = ${iconSource(name, true)};`);
+syncFile(path.join(uiDir, "player-icons.generated.ts"), `${playerIcons.join("\n")}
+
+export const PLAYER_ICON_PATHS = { ${Object.keys(PLAYER_ICON_SOURCES).join(", ")} } as const;
+`);
+
+const workbench = JSDOM.fragment(fs.readFileSync(path.join(rootDir, "apps/extension/public/workbench.html"), "utf8"));
+const controlKeys = new Set(["chevronDown", ...Array.from(workbench.querySelectorAll("[data-icon]"), node => node.dataset.icon)]);
+const playerControls = Object.keys(PLAYER_ICON_SOURCES).filter(key => controlKeys.has(key));
+const controls = Array.from(controlKeys, key => {
+  if (playerControls.includes(key)) return `  ${key}`;
+  if (!Object.hasOwn(ICON_SOURCE_MAP, key)) throw new Error(`工作台引用了未注册的图标 ${key}。`);
+  return `  ${key}: ${iconSource(ICON_SOURCE_MAP[key], false)}`;
+}).join(",\n");
+
+const controlHelpers = ["line", "masked", "solid"].filter(helper => controls.includes(`${helper}(`));
+syncFile(path.join(uiDir, "control-icons.generated.ts"), `import { ${playerControls.join(", ")} } from "./player-icons.generated.js";
+import { ${controlHelpers.join(", ")} } from "./icon-svg.js";
+
+export const CONTROL_ICON_PATHS = {
+${controls}
 } as const;
 `);
 
+const uiIcons = Object.entries(ICON_SOURCE_MAP).map(([key, name]) => {
+  const value = controlKeys.has(key) ? `CONTROL_ICON_PATHS.${key}` : iconSource(name, false);
+  return `  ${key}: ${value}`;
+});
 syncFile(path.join(uiDir, "ui-icons.generated.ts"), `import { PLAYER_ICON_PATHS } from "./player-icons.generated.js";
+import { CONTROL_ICON_PATHS } from "./control-icons.generated.js";
 import { line, masked, solid } from "./icon-svg.js";
 
 export const UI_ICON_PATHS = {
   ...PLAYER_ICON_PATHS,
-${entries(ICON_SOURCE_MAP)}
+${uiIcons.join(",\n")}
 } as const;
 
 export type UiIconName = keyof typeof UI_ICON_PATHS;
