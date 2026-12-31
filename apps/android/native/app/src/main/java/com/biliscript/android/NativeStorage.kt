@@ -2,11 +2,10 @@ package com.biliscript.android
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteDoneException
 import android.database.sqlite.SQLiteOpenHelper
-import android.os.ParcelFileDescriptor
 import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.reader.CacheMetadata
+import com.biliscript.mobile.reader.GENERAL_MAIN_KEY
 import com.biliscript.mobile.reader.LocalRecord
 import com.biliscript.mobile.reader.MobileStorage
 import java.io.Closeable
@@ -15,6 +14,7 @@ import kotlin.concurrent.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.jsonObject
 
 internal class NativeStorage(
     context: Context,
@@ -23,9 +23,9 @@ internal class NativeStorage(
     private val cacheLock = ReentrantLock()
     override fun <T> serialized(action: () -> T): T = cacheLock.withLock(action)
     private val keystore = StorageKeystore(databaseName)
-    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 2) {
+    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
-            createGeneralIndex(db)
+            GeneralStreamSql.create(db)
             for (table in listOf("preferences", "local_values", "credentials", "user_assets")) {
                 db.execSQL("CREATE TABLE $table (name TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL)")
             }
@@ -39,16 +39,13 @@ internal class NativeStorage(
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            check(oldVersion == 1 && newVersion == 2) { "存储版本不兼容，请更新应用。" }
-            createGeneralIndex(db)
-        }
-
-        private fun createGeneralIndex(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE general_index (name TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL)")
+            check(oldVersion in 1..2 && newVersion == 3) { "存储版本不兼容，请更新应用。" }
+            GeneralStreamSql.upgrade(db)
         }
     }
 
     private val db get() = helper.writableDatabase
+    override val generalStream = GeneralStreamSql { db }
     val feedback = FeedbackLog(context.applicationContext.assets) { db }
 
     private fun table(scope: String) = when (scope) {
@@ -65,7 +62,7 @@ internal class NativeStorage(
     }
 
     fun readCredential(key: String): String? =
-        readBlob("credentials", key)?.let { keystore.decrypt("credentials:$key", it) }
+        db.readBlob("credentials", key)?.let { keystore.decrypt("credentials:$key", it) }
 
     fun deleteCredential(key: String) {
         db.delete("credentials", "name = ?", arrayOf(key))
@@ -74,7 +71,7 @@ internal class NativeStorage(
     override fun getCacheTotalBytes(): Long =
         db.compileStatement("SELECT COALESCE(SUM(bytes), 0) FROM cache").use { it.simpleQueryForLong() }
 
-    fun readCacheEntry(key: String): String? = readBlob("cache", key)?.decodeToString()
+    fun readCacheEntry(key: String): String? = db.readBlob("cache", key)?.decodeToString()
 
     fun removeCacheEntry(key: String) {
         cacheLock.withLock { db.delete("cache", "name = ?", arrayOf(key)) }
@@ -84,32 +81,10 @@ internal class NativeStorage(
         cacheLock.withLock { db.delete("cache", null, null) }
     }
 
-    private fun readBlob(table: String, key: String): ByteArray? {
-        // 单条字幕或会话可能超过 CursorWindow 的容量。
-        db.compileStatement("SELECT value FROM $table WHERE name = ?").use { statement ->
-            statement.bindString(1, key)
-            val descriptor = try {
-                statement.simpleQueryForBlobFileDescriptor()
-            } catch (_: SQLiteDoneException) {
-                return null
-            }
-            return ParcelFileDescriptor.AutoCloseInputStream(checkNotNull(descriptor)).use { it.readBytes() }
-        }
-    }
-
-    private inline fun transaction(block: SQLiteDatabase.() -> Unit) {
-        val database = db
-        database.beginTransaction()
-        try {
-            database.block()
-            database.setTransactionSuccessful()
-        } finally {
-            database.endTransaction()
-        }
-    }
-
-    override fun read(scope: String, key: String) = readBlob(table(scope), key)?.let { bytes ->
-        if (scope == "local") keystore.decrypt("local:$key", bytes) else bytes.decodeToString()
+    override fun read(scope: String, key: String): String? {
+        if (scope == "user-asset" && key == GENERAL_MAIN_KEY) return serialized { generalStream.load()?.toString() }
+        val bytes = db.readBlob(table(scope), key) ?: return null
+        return if (scope == "local") keystore.decrypt("local:$key", bytes) else bytes.decodeToString()
     }
 
     override fun contains(scope: String, key: String) =
@@ -121,9 +96,13 @@ internal class NativeStorage(
         }
     }
 
-    override fun commit(scope: String, rows: List<LocalRecord>, evicted: List<String>) = transaction {
+    override fun commit(scope: String, rows: List<LocalRecord>, evicted: List<String>) = db.inWrite {
         val target = table(scope)
         for ((name, json, cache) in rows) {
+            if (scope == "user-asset" && name == GENERAL_MAIN_KEY) {
+                GeneralStreamSql.write(this, Json.parseToJsonElement(json).jsonObject, false, null, null)
+                continue
+            }
             val value = when (scope) {
                 "local" -> keystore.encrypt("local:$name", cleanLocalValue(name, json))
                 else -> json.toByteArray()
@@ -140,7 +119,10 @@ internal class NativeStorage(
         deleteKeys("cache", evicted)
     }
 
-    override fun remove(scope: String, keys: List<String>) = transaction { deleteKeys(table(scope), keys) }
+    override fun remove(scope: String, keys: List<String>) = db.inWrite {
+        if (scope == "user-asset" && GENERAL_MAIN_KEY in keys) GeneralStreamSql.clear(this)
+        deleteKeys(table(scope), keys)
+    }
 
     private fun SQLiteDatabase.deleteKeys(table: String, keys: List<String>) {
         for (key in keys) delete(table, "name = ?", arrayOf(key))
@@ -171,9 +153,7 @@ internal class NativeStorage(
         )
     }
 
-    override fun clearGeneralIndex() {
-        db.delete("general_index", null, null)
-    }
+    fun latestGeneralTurn(firstUserId: String): String? = serialized { generalStream.latestTurn(firstUserId) }
 
     private fun readGeneralIndex(keys: List<String>) = buildJsonObject {
         // 词条分片可能超过 CursorWindow，超大行复用单条 BLOB 读取。
@@ -183,14 +163,14 @@ internal class NativeStorage(
             db.rawQuery(sql, batch.toTypedArray()).use { cursor ->
                 while (cursor.moveToNext()) {
                     val key = cursor.getString(0)
-                    val bytes = if (cursor.isNull(1)) readBlob("general_index", key) else cursor.getBlob(1)
+                    val bytes = if (cursor.isNull(1)) db.readBlob("general_index", key) else cursor.getBlob(1)
                     if (bytes != null) put(key, bytes.decodeToString())
                 }
             }
         }
     }
 
-    private fun writeGeneralIndex(changes: Map<String, String?>) = transaction {
+    private fun SQLiteDatabase.writeGeneralIndex(changes: Map<String, String?>) {
         compileStatement("INSERT OR REPLACE INTO general_index VALUES (?, ?)").use { statement ->
             for ((key, value) in changes) {
                 if (value == null) {
@@ -211,9 +191,24 @@ internal class NativeStorage(
                 runCatching { serialized { readGeneralIndex(Json.decodeFromString(args.single() as String)).toString() } }
                     .getOrNull()
             }
-            function("writeGeneralIndex") { args ->
-                runCatching { serialized { writeGeneralIndex(Json.decodeFromString(args.single() as String)) } }
+            function("readGeneralMessages") { args ->
+                runCatching { serialized { generalStream.query(Json.parseToJsonElement(args.single() as String).jsonObject) } }
+                    .getOrNull()
+            }
+            function("repairGeneralIndex") { args ->
+                runCatching { serialized { generalStream.repair(Json.decodeFromString(args.single() as String)) } }
                     .isSuccess.toString()
+            }
+            function("prepareGeneralIndex") { args ->
+                runCatching { serialized { generalStream.prepare(args.single() as String) } }.getOrNull()
+            }
+            function("writeGeneralIndex") { args ->
+                runCatching {
+                    val changes = Json.decodeFromString<Map<String, String?>>(args[0] as String)
+                    serialized {
+                        generalStream.commitIndex((args[1] as Number).toLong()) { writeGeneralIndex(changes) }
+                    }
+                }.getOrDefault("false")
             }
         }
     }
