@@ -677,7 +677,6 @@ async function main() {
       { openClick: openClick.ok, detachClick: detachClick.ok, targetId: pipChild?.targetId, weakRefInit }
     );
 
-    // 在画中画主世界查询搬回原页的按钮会创建持有子窗口的 JS 包装，干扰弱引用检查。
     const { frameTree } = await browserCdp.send("Page.getFrameTree", {}, pipChild.sessionId);
     const { executionContextId } = await browserCdp.send("Page.createIsolatedWorld", {
       frameId: frameTree.frame.id, worldName: "pip-hit-test"

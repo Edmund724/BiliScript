@@ -124,7 +124,6 @@ export function resolveCreationDocument(node?: Node | null): Document {
   return doc;
 }
 
-// 划词会读取 Range 的文本端点。搬移前需在主文档创建这些节点的 JS 包装，否则端点会持有子窗口。
 export function collectOpenerRealmNodes(root: ParentNode): Node[] {
   const walker = resolveNodeDocument(root).createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
   const nodes: Node[] = [];
