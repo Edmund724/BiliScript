@@ -71,6 +71,9 @@ import type { OfflineAsrEngine } from "../asr/offline-asr-engine.js";
 import type { OffscreenOfflineAsrRuntime } from "../asr/offscreen-offline-asr-runtime.js";
 import { resolveStreamingProbeTarget } from "../asr/streaming-target.js";
 import { testStreamingTargetConnection } from "../asr/streaming-probe.js";
+import { createChunkRecovery, type AsrChunkRecovery } from "./asr-chunk-recovery.js";
+
+export type { AsrChunkRecovery } from "./asr-chunk-recovery.js";
 
 const ASR_ABORT_SENTINEL = Object.freeze({ asrAborted: true });
 const ASR_PROBE_PROVIDER_ID = "__asr-probe__";
@@ -108,6 +111,7 @@ export interface AsrProbeSessionPorts {
 }
 
 export interface AsrSessionPorts extends AsrProbeSessionPorts {
+  readonly recovery?: AsrChunkRecovery;
   readonly loadRuntimeConfig: () => Promise<AsrRuntimeConfig>;
   readonly openAudioSource: (
     request: AsrAudioSourceRequest,
@@ -118,6 +122,7 @@ export interface AsrSessionPorts extends AsrProbeSessionPorts {
 }
 
 export interface AsrTask {
+  recoveryId?: string;
   retryChunks?: AsrRetryChunk[];
   sourceMode?: AsrDecodeSourceMode;
   trigger?: AsrTriggerMode;
@@ -392,12 +397,15 @@ export function createAsrProbeSession(ports: AsrProbeSessionPorts) {
 
 function parseAsrTask(raw: unknown): AsrTask {
   if (!isRecord(raw)) return {};
+  const recoveryId = typeof raw.recoveryId === "string" ? raw.recoveryId.trim() : "";
+  if ("recoveryId" in raw && !recoveryId) throw new Error("转写任务编号无效，请重新打开文摘。");
   const videoMeta = normalizeAsrVideoMetadata(raw.videoMeta);
   const retryChunks = parseAsrRetryChunks(raw.retryChunks);
   if ("retryChunks" in raw && !retryChunks) {
     throw new Error("转写重试片段无效，请重新抓取字幕。");
   }
   return {
+    ...(recoveryId ? { recoveryId } : {}),
     ...(retryChunks ? { retryChunks } : {}),
     ...(raw.sourceMode === "stream" || raw.sourceMode === "url" ? { sourceMode: raw.sourceMode } : {}),
     ...(raw.trigger === "auto" || raw.trigger === "on-demand" || raw.trigger === "manual"
@@ -564,6 +572,9 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
       const isBcut = provider.type === "bcut-asr";
       const senseVoice = isSiliconFlowSenseVoice(provider);
       const vadScheduling = resolveVadCloudScheduling(provider);
+      const recovery = task.recoveryId
+        ? await createChunkRecovery(task.recoveryId, ports.recovery, provider, task.videoMeta)
+        : null;
 
       const engine = createTranscriptionEngine({
         onRetry: error => {
@@ -573,6 +584,13 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
         },
         transcribe: async (chunk, { onProgress }) => {
           try {
+            if (recovery) abortController.signal.throwIfAborted();
+            const cached = recovery?.read(chunk);
+            if (cached) {
+              if (chunk.index === 0) chunk0Probe.settle(cached);
+              return cached;
+            }
+            let result: TranscriptionResult;
             if (offlineEngine) {
               onProgress();
               if (!chunk.pcm16k) {
@@ -583,7 +601,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
                 chunkOffsetSec: 0,
                 signal: abortController.signal
               });
-              return {
+              result = {
                 text: offlineResult.text,
                 segments: offlineResult.segments.map((seg) => ({
                   start: seg.from,
@@ -591,24 +609,27 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
                   text: seg.content
                 }))
               };
+            } else {
+              if (!adapter) throw new Error("暂不支持的平台类型：" + provider.type);
+              result = await adapter({
+                wavBlob: chunk.wavBlob,
+                startSec: chunk.startSec,
+                durationSec: chunk.durationSec,
+                provider,
+                ...(task.videoMeta ? { videoMeta: task.videoMeta } : {}),
+                signal: abortController.signal,
+                onProgress
+              });
+              if (chunk.index === 0) chunk0Probe.settle(result);
             }
-            if (!adapter) {
-              throw new Error("暂不支持的平台类型：" + provider.type);
+            if (recovery) {
+              await recovery.save(chunk, result).catch(() => {
+                safePostMessage(port, { type: ASR_MSG_PROGRESS, text: "转写进度保存失败，中断后可能需要重新转写。请检查本机存储空间。" });
+              });
             }
-            const adapterResult = await adapter({
-              wavBlob: chunk.wavBlob,
-              startSec: chunk.startSec,
-              durationSec: chunk.durationSec,
-              provider,
-              ...(task.videoMeta ? { videoMeta: task.videoMeta } : {}),
-              signal: abortController.signal,
-              onProgress
-            });
-            if (chunk.index === 0) {
-              chunk0Probe.settle(adapterResult);
-            }
-            return adapterResult;
+            return result;
           } catch (error) {
+            if (recovery && abortController.signal.aborted) throw error;
             if (chunk.index === 0 && (!isRetryableNetworkError(error) || aborted || abortState.fatal)) {
               chunk0Probe.settle(null);
             }
@@ -620,7 +641,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
             throw error;
           }
         },
-        isAborted: () => aborted || abortState.fatal,
+        isAborted: () => abortController.signal.aborted,
         ...(directVadMode ? vadScheduling : { concurrency: baseConcurrency }),
         ...(isBcut ? { retries: 0, maxPendingChunks: 1 } : {}),
         ...(offlineEngine ? { retries: 0 } : {}),
@@ -636,6 +657,7 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
           }
         },
         onChunkResult: (chunk, result) => {
+          if (recovery && abortController.signal.aborted) return;
           const { durationSec, ...rawAdapterResult } = result;
           port.postMessage({
             type: ASR_MSG_CHUNK_RESULT,
@@ -719,6 +741,8 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
           return enqueueChunk(chunk);
         };
 
+        const enqueue = (chunk: WavChunk) =>
+          vadModeActive || isBcut || task.retryChunks ? enqueueWithBackpressure(chunk) : enqueueChunk(chunk);
         if (directVadMode && !task.retryChunks) {
           safePostMessage(port, {
             type: ASR_MSG_PROGRESS,
@@ -760,8 +784,16 @@ export function createAsrDecodeSession(ports: AsrSessionPorts) {
             yieldToEventLoop: () => yieldForVad(vadChannel ??= new MessageChannel(), abortController.signal)
           },
           decodeSegment: decodeSeg,
-          onChunk: (chunk) =>
-            vadModeActive || isBcut || task.retryChunks ? enqueueWithBackpressure(chunk) : enqueueChunk(chunk),
+          onChunk: recovery ? async chunk => {
+            stop();
+            try {
+              await recovery.prepare(chunk);
+            } catch (error) {
+              abortController.abort(error);
+              throw error;
+            }
+            return enqueue(chunk);
+          } : enqueue,
           decodeRetries: 1,
           skipFailedSegments: true,
           isAbortError: (error) => error === ASR_ABORT_SENTINEL

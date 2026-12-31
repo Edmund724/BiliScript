@@ -5,6 +5,7 @@ import {
   createAsrProbeSession,
   resolveAsrProvider,
   type AsrAdapterFn,
+  type AsrChunkRecovery,
   type AsrProbeSessionPorts,
   type AsrRuntimeConfig,
   type AsrSessionPorts
@@ -254,6 +255,94 @@ describe("resolveAsrProvider 配置解析与结构化 skip 原因", () => {
       providers: [{ ...sfConfig.providers![0], model: SILICONFLOW_SENSEVOICE_MODEL_ID }]
     };
     expect(resolveAsrProvider(senseVoiceConfig).model).toBe(SILICONFLOW_SENSEVOICE_MODEL_ID);
+  });
+});
+
+function memoryRecovery() {
+  const records = new Map<number, { config: string; hash: string; result: TranscriptionResult }>();
+  const storage: AsrChunkRecovery = {
+    async lookup(_id, config, index, hash) {
+      const entry = records.get(index);
+      if (!entry) return null;
+      if (entry.config !== config) throw new Error("转写配置已变更");
+      if (entry.hash !== hash) throw new Error("音频片段已变更");
+      return entry.result;
+    },
+    async save(_id, config, index, hash, result) {
+      records.set(index, { config, hash, result });
+    }
+  };
+  return { storage, records };
+}
+
+const resumeTask = { sourceMode: "stream", trigger: "manual", recoveryId: "progress" };
+
+describe("重新打开离屏转写任务", () => {
+  it("重启后只上传缺失片段，保留时间戳，不保留适配器诊断", async () => {
+    const { storage: recovery, records } = memoryRecovery();
+    const adapter = async () => ({
+      text: "原片",
+      segments: [{ start: 0, end: 2, text: "原片" }],
+      words: [{ start: 0, end: 1, word: "原" }],
+      _asrDiag: { request: "临时诊断" }
+    });
+    const first = createDecodeFixture({ recovery, resolveAdapter: () => adapter });
+    await first.handler(resumeTask, createMemoryPort().port);
+    expect(records.size).toBe(3);
+    expect(records.get(0)?.result).toEqual({
+      text: "原片",
+      segments: [{ start: 0, end: 2, text: "原片" }],
+      words: [{ start: 0, end: 1, word: "原" }]
+    });
+    records.delete(1);
+    const resumed = createDecodeFixture({
+      recovery, loadRuntimeConfig: async () => ({ ...RUNTIME_CONFIG_BASE, activeKey: "rotated" })
+    });
+    const { port, posted } = createMemoryPort();
+    await resumed.handler({ audioUrl: "https://cdn.example/new", recoveryId: "progress" }, port);
+    expect(resumed.defaultAdapter).toHaveBeenCalledTimes(1);
+    expect(resumed.defaultAdapter).toHaveBeenCalledWith(expect.objectContaining({ startSec: 13.5 }));
+    expect(posted.filter(m => m.type === "chunk-result").map(m => m.index).sort()).toEqual([0, 1, 2]);
+    expect(posted.at(-1)).toMatchObject({ type: "done", totalChunks: 3, failedChunks: 0 });
+    const retry = createDecodeFixture({ recovery });
+    const replaced = createMemoryPort();
+    await retry.handler({
+      ...resumeTask, retryChunks: [{ index: 1, startSec: 13.5, durationSec: 60, overlapLeadSec: 1.5 }]
+    }, replaced.port);
+    expect(retry.defaultAdapter).not.toHaveBeenCalled();
+    expect(replaced.posted.find(m => m.type === "chunk-result")).toMatchObject({ index: 1, startSec: 13.5 });
+  });
+
+  it("语言或音频内容改变时先阻止上传，再通知前台", async () => {
+    const { storage: recovery } = memoryRecovery();
+    const first = createDecodeFixture({ recovery, pcmSegments: [makeSpeechPcm(4)] });
+    await first.handler(resumeTask, createMemoryPort().port);
+    const changedConfig = createDecodeFixture({
+      recovery, pcmSegments: [makeSpeechPcm(4)],
+      loadRuntimeConfig: async () => ({ ...RUNTIME_CONFIG_BASE, asrLanguage: "en" })
+    });
+    const configPort = createMemoryPort();
+    await changedConfig.handler(resumeTask, configPort.port);
+    expect(configPort.posted.at(-1)).toMatchObject({ type: "error", error: "转写配置已变更" });
+    expect(changedConfig.defaultAdapter).not.toHaveBeenCalled();
+    const changedAudio = createDecodeFixture({ recovery, pcmSegments: [makeSpeechPcm(4, 0.5)] });
+    const audioPort = createMemoryPort();
+    await changedAudio.handler(resumeTask, audioPort.port);
+    expect(audioPort.posted.at(-1)).toMatchObject({ type: "error", error: "音频片段已变更" });
+    expect(changedAudio.defaultAdapter).not.toHaveBeenCalled();
+  });
+
+  it("进度保存失败仍返回本片且不重复计费", async () => {
+    const { storage } = memoryRecovery();
+    const first = createDecodeFixture({
+      recovery: { ...storage, async save() { throw new Error("HTTP 500"); } },
+      pcmSegments: [makeSpeechPcm(4)]
+    });
+    const { port, posted } = createMemoryPort();
+    await first.handler(resumeTask, port);
+    expect(first.defaultAdapter).toHaveBeenCalledTimes(1);
+    expect(posted.find(m => m.type === "chunk-result")).toMatchObject({ index: 0 });
+    expect(posted.at(-1)).toMatchObject({ type: "done", totalChunks: 1, failedChunks: 0 });
   });
 });
 
@@ -685,6 +774,22 @@ describe("createAsrDecodeSession：前置校验、权限预检、配置跳过与
     expect(seenPcmLens.length).toBeGreaterThanOrEqual(2);
     expect(seenPcmLens.every((n) => n > 0)).toBe(true);
     expect(pOff.posted.find((m) => m.type === "done")).toMatchObject({ failedChunks: 0 });
+    const { storage: recovery } = memoryRecovery();
+    const taskPorts = { ...offline.ports, recovery };
+    await createAsrDecodeSession(taskPorts)(resumeTask, createMemoryPort().port);
+    const count = seenPcmLens.length;
+    const replay = createMemoryPort();
+    await createAsrDecodeSession(taskPorts)(resumeTask, replay.port);
+    expect(replay.posted.at(-1)).toMatchObject({ type: "done", failedChunks: 0 });
+    expect(seenPcmLens).toHaveLength(count);
+    const changed = createDecodeFixture({
+      recovery, pcmSegments: [makeSpeechPcm(12, 0.5)],
+      loadRuntimeConfig: offline.ports.loadRuntimeConfig, loadOfflineRuntime: async () => fakeOfflineRuntime
+    });
+    const mismatch = createMemoryPort();
+    await changed.handler(resumeTask, mismatch.port);
+    expect(mismatch.posted.at(-1)).toMatchObject({ type: "error", error: "音频片段已变更" });
+    expect(seenPcmLens).toHaveLength(count);
   });
 });
 
@@ -742,7 +847,9 @@ describe("createAsrDecodeSession：直走 VAD、自适应切换、纯静音完�
 
   it("自定义云端端点首片探测无时间戳时，第 2 片起切入 VAD 并合成伪轨", async () => {
     let calls = 0;
-    const { handler } = createDecodeFixture({
+    const { storage: recovery } = memoryRecovery();
+    const { handler, ports } = createDecodeFixture({
+      recovery,
       pcmSegments: [makeSpeechPcm(45)],
       loadRuntimeConfig: async () => ({
         asrAutoFallback: true,
@@ -768,7 +875,7 @@ describe("createAsrDecodeSession：直走 VAD、自适应切换、纯静音完�
     });
 
     const { port, posted } = createMemoryPort();
-    await handler({ audioUrl: "https://cdn.example/long.m4s", trigger: "manual" }, port);
+    await handler({ ...resumeTask, sourceMode: "url", audioUrl: "https://cdn.example/long.m4s" }, port);
 
     expect(calls).toBeGreaterThanOrEqual(2);
     expect(
@@ -784,6 +891,11 @@ describe("createAsrDecodeSession：直走 VAD、自适应切换、纯静音完�
     expect(results[1].durationSec).toBeLessThanOrEqual(12.5);
     expect(results[1].result.segments).toBeUndefined();
     expect(results[1].result.text).toContain("纯文本片-");
+    const replay = createMemoryPort();
+    const count = calls;
+    await createAsrDecodeSession(ports)(resumeTask, replay.port);
+    expect(calls).toBe(count);
+    expect(replay.posted.filter(m => m.type === "chunk-result")).toEqual(results);
   });
 
   it("后台计时器暂停时，VAD 仍让出事件循环并在端口断开后停止切片", async ({ onTestFinished }) => {
