@@ -296,6 +296,41 @@ describe("字幕分段索引与按需区间拉取 (#324)", () => {
     });
   });
 
+  it("CLI 和 MCP 对空章节保留该章标题与时间范围", () => {
+    const video = createChapterVideoPayload();
+    video.subtitle.items = video.subtitle.items.slice(0, 2);
+    const cli = prepareCliSubtitlePayload(video, { segment: "2" });
+    const mcp = formatMcpSubtitlePayload(video, { segment: 2 });
+    expect(cli.subtitle).toMatchObject({
+      emptyRange: true,
+      segment: 2,
+      segmentTitle: "核心方案",
+      segmentCount: 3,
+      totalCount: 2,
+      from: 100,
+      to: 200
+    });
+    expect(mcp.subtitle).toEqual(cli.subtitle);
+  });
+
+  it("长视频的空区间提示按视频时长显示小时，命中正文按字幕跨度显示时间", () => {
+    const video = createChapterVideoPayload();
+    video.video.duration = 4100;
+    const empty = prepareCliSubtitlePayload(video, { from: 4000 });
+    expect(empty.subtitle).toMatchObject({ hint: expect.stringContaining("0:00:00–0:03:40") });
+    expect(formatMcpSubtitlePayload(video, { from: 4000 }).subtitle).toEqual(empty.subtitle);
+    expect(formatMcpSubtitlePayload(video, { from: 220 }).subtitle).toMatchObject({ text: "3:30 总结第一句" });
+  });
+
+  it("同一字节预算下分段截断保留全片计数，时间范围截断保留区间计数", () => {
+    const video = createChapterVideoPayload();
+    const budget = { maxRangeBytes: new TextEncoder().encode("1:40 核心第一句").length };
+    const segment = formatMcpSubtitlePayload(video, { segment: 2 }, budget);
+    const range = formatMcpSubtitlePayload(video, { from: 100, to: 190 }, budget);
+    expect(segment.subtitle).toMatchObject({ text: "1:40 核心第一句", totalCount: 6, nextFrom: 150 });
+    expect(range.subtitle).toMatchObject({ text: "1:40 核心第一句", totalCount: 3, nextFrom: 150 });
+  });
+
   it("from/to 对未预过滤列表按重叠边界准确裁剪，且超 48 KiB 截断提示推荐索引或缩小范围", () => {
     const clipped = formatMcpSubtitlePayload(
       {
