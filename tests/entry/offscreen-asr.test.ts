@@ -734,6 +734,7 @@ describe("推流解码握手、腾讯云适配器接线与 AgentBridge 透传", 
         const keepOpen = listener(
           {
             type: "agent-bridge-offscreen-asr",
+            asrConfigHash: "0".repeat(64),
             bvid: "cheese~88002",
             cid: "99002",
             contentKind: "cheese",

@@ -25,8 +25,9 @@ import { resolveAsrRuntimeSnapshot } from "../core/provider-handlers.js";
 import { hasHostPermission } from "../core/host-permissions.js";
 import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import type { PlayurlRestrictedNoSubtitleReason } from "../asr/audio-source.js";
-import { normalizeAsrVideoMetadata, type AsrVideoMetadata } from "../asr/protocol.js";
+import { normalizeAsrVideoMetadata } from "../asr/protocol.js";
 import type { AsrProvider } from "../asr/asr-provider-store.js";
+import { bridgeAsrConfigHash } from "./asr-config.js";
 import { isKeylessAsrProvider } from "@biliscript/core/asr/asr-provider-normalize";
 import { shouldBlockSiliconFlowAutoFallback } from "@biliscript/core/asr/siliconflow-billing-guard";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
@@ -68,6 +69,7 @@ import type {
   AgentBridgeCommentsResult,
   AgentBridgeContentSubtitlesResult,
   AgentBridgeFetchResult,
+  AgentBridgeOffscreenAsrMessage,
   AgentBridgeOffscreenAsrResponse,
   AgentBridgeRemotePermissions,
   AgentBridgeSubtitle,
@@ -101,16 +103,7 @@ interface ResolvedVideo {
   video: AgentBridgeVideo;
 }
 
-export interface AgentBridgeTranscribeOptions {
-  trigger?: "auto" | "manual";
-  realBvid?: string;
-  contentKind?: BiliContentKind;
-  aid?: string;
-  epId?: string;
-  expectedDurationSec?: number;
-  isPreviewHint?: boolean;
-  videoMeta?: AsrVideoMetadata;
-}
+export type AgentBridgeTranscribeOptions = Omit<AgentBridgeOffscreenAsrMessage, "type" | "bvid" | "cid">;
 
 interface AsrRuntime {
   enabled: boolean;
@@ -158,7 +151,7 @@ export interface AgentBridgeVideoServiceDeps {
   transcribe?: (
     bvid: string,
     cid: string,
-    options?: AgentBridgeTranscribeOptions
+    options: AgentBridgeTranscribeOptions
   ) => Promise<AgentBridgeSubtitleItem[]>;
 }
 
@@ -211,25 +204,21 @@ function parseOffscreenAsrResponse(raw: unknown): AgentBridgeOffscreenAsrRespons
 async function defaultTranscribe(
   bvid: string,
   cid: string,
-  options?: AgentBridgeTranscribeOptions
+  options: AgentBridgeTranscribeOptions
 ): Promise<AgentBridgeSubtitleItem[]> {
   return withBiliMediaSessionRule("audio-xhr", async () => {
     const response = parseOffscreenAsrResponse(
       await chrome.runtime.sendMessage({
         type: "agent-bridge-offscreen-asr",
         bvid,
-        ...(options?.realBvid !== undefined ? { realBvid: options.realBvid } : {}),
         cid,
-        ...(options?.contentKind !== undefined ? { contentKind: options.contentKind } : {}),
-        ...(options?.aid !== undefined ? { aid: options.aid } : {}),
-        ...(options?.epId !== undefined ? { epId: options.epId } : {}),
-        ...(options?.expectedDurationSec !== undefined ? { expectedDurationSec: options.expectedDurationSec } : {}),
-        ...(options?.isPreviewHint !== undefined ? { isPreviewHint: options.isPreviewHint } : {}),
-        ...(options?.videoMeta !== undefined ? { videoMeta: options.videoMeta } : {}),
-        ...(options?.trigger ? { trigger: options.trigger } : {})
+        ...options
       })
     );
-    if (!response?.ok) {
+    if (!response || (!response.ok && !response.error && !response.error_code && !response.reason)) {
+      throw createBridgeError("未收到后台转写结果，已停止重派。", "EXECUTION_UNKNOWN");
+    }
+    if (!response.ok) {
       throw createErrorFromBridgeResponse(response, "Offscreen 文档未完成语音转写");
     }
     return response.items;
@@ -564,10 +553,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     }
     if (cacheOnly) throw remoteTranscribeDisabledError();
 
-    const taskKey = JSON.stringify([
-      site, bvid, cid, resolved.contentKind, resolved.epId, resolved.isPreview,
-      provider.id, provider.type, provider.presetId, provider.baseUrl, model, runtime.language, supportsTimestamps
-    ]);
+    const asrConfigHash = bridgeAsrConfigHash(provider, runtime.language);
+    const taskKey = JSON.stringify([site, bvid, cid, resolved.contentKind, resolved.epId, resolved.isPreview, asrConfigHash]);
     let task = activeAsr.get(taskKey);
     if (!task) {
       const videoMeta = normalizeAsrVideoMetadata({
@@ -577,6 +564,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       task = (async () => {
         const raw = normalizeItems(
           await transcribe(bvid, cid, {
+            asrConfigHash,
             trigger,
             ...(resolved.realBvid ? { realBvid: resolved.realBvid } : {}),
             contentKind: resolved.contentKind,
@@ -626,7 +614,10 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
           { reason: "no-asr-config" }
         );
       }
-      const meta = extractBridgeErrorMeta(error) ?? classifyExtensionBridgeError(error);
+      const meta = classifyExtensionBridgeError(error);
+      if (meta.error_code === "TIMEOUT" || /message (?:port|channel) closed/i.test(getErrorMessage(error))) {
+        throw createBridgeError("未收到后台转写结果，已停止重派。", "EXECUTION_UNKNOWN");
+      }
       throw attachBridgeErrorMeta(new Error(`ASR 转写失败：${getErrorMessage(error)}`), meta);
     }
   }
@@ -869,7 +860,6 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       validateSubtitleRange(query.from, query.to);
       const parsed = parseQueryTarget(query);
       const metaTask = loadTargetMeta(query, parsed.target, query.cid);
-      const contentTask = loadContentSubtitles ? loadContentSubtitles() : Promise.resolve(null);
       type CommentsOutcome = {
         comments: AgentBridgeComment[];
         commentsStatus: HotCommentsStatus;
@@ -906,7 +896,8 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         })
       );
 
-      const [meta, content] = await Promise.all([metaTask, contentTask]);
+      const meta = await metaTask;
+      const content = await loadContentSubtitles?.();
       const resolved = content
         ? resolveVideo(parsed.target, meta, content.pageIndex, content.cid)
         : resolveVideo(parsed.target, meta, parsed.pageIndex, query.cid);
