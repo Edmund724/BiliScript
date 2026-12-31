@@ -1,4 +1,4 @@
-import katex from "katex";
+import { renderToString } from "katex";
 import { resolveNodeDocument } from "../shared/cross-doc.js";
 import { MATH_BLOCK_ATTR, MATH_BLOCK_SELECTOR } from "./markdown-block-constants.js";
 
@@ -83,7 +83,7 @@ export function hydrateMathPlaceholders(root: ParentNode, cache: MathRenderLruCa
       const cacheKey = buildMathCacheKey(tex, isBlock);
       let rendered = cache.get(cacheKey);
       if (rendered === undefined) {
-        rendered = katex.renderToString(tex, {
+        rendered = renderToString(tex, {
           displayMode: isBlock,
           output: "mathml",
           throwOnError: false
