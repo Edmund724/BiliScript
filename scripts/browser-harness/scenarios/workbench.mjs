@@ -5,6 +5,24 @@ import { CDP, artifactDir, attachPage, createWorkerSession, log, screenshot, wai
 const dir = artifactDir("scenarios/workbench");
 const checks = [];
 const errors = [];
+const appearance = {};
+
+async function captureLibrary(cdp, name) {
+  appearance[name] = await cdp.evaluate(`(async () => {
+    await document.fonts.ready;
+    await Promise.allSettled(document.getAnimations().filter(a =>
+      Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished));
+    const selectors = ["body", "#sidebar", "#library", "#query", "#kind + button", "#entries .item",
+      "#entries [aria-pressed=true]", "#create", "#summary", "#ask"];
+    return Object.fromEntries(selectors.map(selector => {
+      const node = document.querySelector(selector);
+      const style = getComputedStyle(node);
+      return [selector, [node.getBoundingClientRect().toJSON(), style.color, style.backgroundColor,
+        style.borderColor, style.borderRadius, style.font, style.padding, style.gap, style.boxShadow]];
+    }));
+  })()`);
+  await screenshot(cdp, path.join(dir, name + ".png"));
+}
 
 async function click(cdp, selector, inChat = false) {
   const p = await waitFor(selector, () => cdp.evaluate(`(() => {
@@ -107,7 +125,12 @@ async function run(ctx) {
     await cdp.send("Input.insertText", { text: "操作系统" });
     await click(cdp, "#topic-dialog [type=submit]");
     await expect("专题包含两份资料", 'document.querySelector("#scope").selectedOptions[0]?.textContent==="操作系统" && document.querySelectorAll("#entries li").length===2');
-    await screenshot(cdp, path.join(dir, "topic.png"));
+    await captureLibrary(cdp, "topic");
+    await cdp.evaluate('chrome.storage.sync.set({readerTheme:"dark",readerThemeUserSet:true})');
+    await expect("工作台深色主题", 'document.documentElement.dataset.theme==="dark"');
+    await captureLibrary(cdp, "dark");
+    await cdp.evaluate('chrome.storage.sync.set({readerTheme:"light",readerThemeUserSet:true})');
+    await expect("恢复浅色主题", 'document.documentElement.dataset.theme==="light"');
     await expect("归入专题保留选择", 'document.querySelectorAll("#entries input:checked").length===2');
     await click(cdp, "#ask");
     const attached = 'document.querySelector("iframe")?.contentDocument?.querySelector(".chat-file-chip")?.textContent.includes("2 份资料")';
@@ -121,7 +144,7 @@ async function run(ctx) {
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 680, deviceScaleFactor: 1, mobile: false });
     await click(cdp, "#library");
     await expect("窄屏资料无横向溢出", '["body","#sidebar","#materials","#results"].every(s=>{const n=document.querySelector(s);return n.scrollWidth<=n.clientWidth+1})');
-    await screenshot(cdp, path.join(dir, "compact.png"));
+    await captureLibrary(cdp, "compact");
     await click(cdp, "#remove-topic");
     await click(cdp, "#topic-dialog [type=submit]");
     await expect("删除专题保留原资料和收藏", 'document.querySelector("#scope").options.length===2 && document.querySelectorAll("#entries li").length===2 && document.querySelector("#entries [aria-pressed=true]")');
@@ -146,5 +169,5 @@ async function run(ctx) {
 try {
   await withBrowser({ muted: true }, run);
 } finally {
-  await writeEvidence(dir, { checks, errors });
+  await writeEvidence(dir, { checks, errors, appearance });
 }

@@ -1,7 +1,8 @@
 const fs = require("fs");
 const path = require("path");
 const { Script } = require("node:vm");
-const { build, context } = require("esbuild");
+const { createHash } = require("node:crypto");
+const { build, context, transform } = require("esbuild");
 const {
   assertMermaidInputs,
   RESIDENT_BYTE_LIMIT,
@@ -292,6 +293,15 @@ function toCanonicalAbsPath(rawPath) {
   }
 }
 
+const registryPaths = new Map();
+function registryKey(moduleId) {
+  const key = createHash("sha256").update(moduleId).digest("base64url").slice(0, 7);
+  const previous = registryPaths.get(key);
+  if (previous && previous !== moduleId) throw new Error(`模块注册表键冲突 ${previous} / ${moduleId}`);
+  registryPaths.set(key, moduleId);
+  return JSON.stringify(key);
+}
+
 const residentRtMap = new Map(
   RESIDENT_RT_EXPORTS.map((item) => [
     toCanonicalAbsPath(moduleIdToAbsPath(item.id, extensionRoot)),
@@ -471,15 +481,15 @@ function createDynamicGroupBridgePlugin(currentGroupName, options = {}) {
         loader: "js",
       }));
       buildApi.onLoad({ filter: /.*/, namespace: "b2-core-sync" }, (args) => ({
-        contents: `module.exports = globalThis.__BILISCRIPT_CORE__[${JSON.stringify(args.path)}];`,
+        contents: `module.exports = globalThis.__BILISCRIPT_CORE__[${registryKey(args.path)}];`,
         loader: "js",
       }));
       buildApi.onLoad({ filter: /.*/, namespace: "b2-shared-sync" }, (args) => ({
-        contents: `module.exports = globalThis.__BILISCRIPT_SHARED__[${JSON.stringify(args.path)}];`,
+        contents: `module.exports = globalThis.__BILISCRIPT_SHARED__[${registryKey(args.path)}];`,
         loader: "js",
       }));
       buildApi.onLoad({ filter: /.*/, namespace: "b2-subtitle-sync" }, (args) => ({
-        contents: `module.exports = globalThis.__BILISCRIPT_SUBTITLE__[${JSON.stringify(args.path)}];`,
+        contents: `module.exports = globalThis.__BILISCRIPT_SUBTITLE__[${registryKey(args.path)}];`,
         loader: "js",
       }));
     },
@@ -490,15 +500,15 @@ function rewriteDynamicImportsInJs(code) {
   return code.replace(/import\("(__B2_[^"]+)"\)/g, (_, token) => {
     if (token.startsWith("__B2_SUBTITLE__/")) {
       const id = token.slice("__B2_SUBTITLE__/".length);
-      return `Promise.resolve(globalThis.__BILISCRIPT_SUBTITLE__[${JSON.stringify(id)}])`;
+      return `Promise.resolve(globalThis.__BILISCRIPT_SUBTITLE__[${registryKey(id)}])`;
     }
     if (token.startsWith("__B2_CORE__/")) {
       const id = token.slice("__B2_CORE__/".length);
-      return `Promise.resolve(globalThis.__BILISCRIPT_CORE__[${JSON.stringify(id)}])`;
+      return `Promise.resolve(globalThis.__BILISCRIPT_CORE__[${registryKey(id)}])`;
     }
     if (token.startsWith("__B2_SHARED__/")) {
       const id = token.slice("__B2_SHARED__/".length);
-      return `Promise.resolve(globalThis.__BILISCRIPT_SHARED__[${JSON.stringify(id)}])`;
+      return `Promise.resolve(globalThis.__BILISCRIPT_SHARED__[${registryKey(id)}])`;
     }
     if (token.startsWith("__B2_SAME__/")) {
       const id = token.slice("__B2_SAME__/".length);
@@ -618,7 +628,6 @@ const DUAL_INSTANCE_ALLOWLIST = [
   { source: "@biliscript/core/settings/defaults.ts", mutable: false },
   { source: "@biliscript/core/settings/version.ts", mutable: false },
   { source: "core/runtime.ts", mutable: false },
-  { source: "reader/presentation-fields.ts", mutable: false },
   { source: "@biliscript/core/shared/brand.ts", mutable: false },
   { source: "@biliscript/core/shared/error-helpers.ts", mutable: false },
   { source: "@biliscript/reader/shared/site.ts", mutable: false },
@@ -1166,6 +1175,25 @@ ${buildLoadChunkRuntimeSnippet()}
         resolveDir: extensionRoot,
         loader: "ts",
       }));
+      buildApi.onResolve({ filter: /^\.\/presentation-fields\.js$/ }, ({ importer }) => {
+        if (!/[\\/]reader[\\/](?:page-guard|init-essentials)\.ts$/.test(importer)) return;
+        return { path: path.join(extensionRoot, "reader/presentation-fields.ts"), namespace: "b2-page-guard" };
+      });
+      buildApi.onLoad({ filter: /.*/, namespace: "b2-page-guard" }, async ({ path: filename }) => {
+        const source = await fs.promises.readFile(filename, "utf8");
+        const { code } = await transform(source, { loader: "ts", format: "cjs" });
+        const mod = { exports: {} };
+        new Script(code, { filename }).runInNewContext({ module: mod });
+        const keys = ["READER_GUARD_CLEAR_ATTRS", "READER_GUARD_FILTER", "READER_SETTINGS_WATCH_KEYS"];
+        return {
+          contents: keys.map(key => {
+            if (!(key in mod.exports)) throw new Error(`阅读器启动字段缺失 ${key}`);
+            return `export const ${key} = ${JSON.stringify(mod.exports[key])};`;
+          }).join("\n"),
+          watchFiles: [filename],
+          loader: "js"
+        };
+      });
     },
   };
   const mergedCode = `
@@ -1207,13 +1235,13 @@ function buildRegistryExportsSnippet(exportsMap, readyFlag, slotName, varPrefix)
     const importSpec = workspaceOwner(rel) ? `__b2_module__/${rel}` : `./${rel}`;
     if (syms.has("*")) {
       importLines.push(`import * as _${varPrefix}Mod${idx} from ${JSON.stringify(importSpec)};`);
-      assignLines.push(`reg[${JSON.stringify(rel)}] = _${varPrefix}Mod${idx};`);
+      assignLines.push(`reg[${registryKey(rel)}] = _${varPrefix}Mod${idx};`);
     } else {
       const list = [...syms].sort();
       const aliases = list.map((s, j) => `${s} as _${varPrefix}Sym${idx}_${j}`).join(", ");
       const props = list.map((s, j) => `${JSON.stringify(s)}: _${varPrefix}Sym${idx}_${j}`).join(", ");
       importLines.push(`import { ${aliases} } from ${JSON.stringify(importSpec)};`);
-      assignLines.push(`reg[${JSON.stringify(rel)}] = { ${props} };`);
+      assignLines.push(`reg[${registryKey(rel)}] = { ${props} };`);
     }
     idx += 1;
   }
@@ -1274,7 +1302,7 @@ if (!globalThis.__BILISCRIPT_SHARED_READY__) {
   const sh = (globalThis.__BILISCRIPT_SHARED__ = globalThis.__BILISCRIPT_SHARED__ || {});
   ${sharedModules.map((rel) => {
     const importSpec = workspaceOwner(rel) ? `__b2_module__/${rel}` : `./${rel}`;
-    return `sh[${JSON.stringify(rel)}] = require(${JSON.stringify(importSpec)});`;
+    return `sh[${registryKey(rel)}] = require(${JSON.stringify(importSpec)});`;
   }).join("\n  ")}
 }
 `;
@@ -1611,5 +1639,6 @@ module.exports = {
   RESIDENT_RT_EXPORTS,
   SHARED_PAGE_ENTRIES,
   ALL_GROUPS,
+  registryKey,
   rewriteDynamicImportsInJs,
 };

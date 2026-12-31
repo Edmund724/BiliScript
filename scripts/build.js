@@ -21,6 +21,7 @@ const {
   RESIDENT_RT_EXPORTS,
   SHARED_PAGE_ENTRIES,
   ALL_GROUPS,
+  registryKey,
   rewriteDynamicImportsInJs,
 } = require("./build-content.js");
 const { deriveFirefoxManifest, loadExtensionPresets } = require("./firefox-manifest.js");
@@ -331,11 +332,11 @@ function createSharedPagePlugin(coreModuleMap, sharedModuleMap) {
         return matchSharedCandidates([toCanonicalAbsPath(resolved.path)], args.kind);
       });
       buildApi.onLoad({ filter: /.*/, namespace: "b2-core-sync" }, (args) => ({
-        contents: `module.exports = globalThis.__BILISCRIPT_CORE__[${JSON.stringify(args.path)}];`,
+        contents: `module.exports = globalThis.__BILISCRIPT_CORE__[${registryKey(args.path)}];`,
         loader: "js",
       }));
       buildApi.onLoad({ filter: /.*/, namespace: "b2-shared-sync" }, (args) => ({
-        contents: `module.exports = globalThis.__BILISCRIPT_SHARED__[${JSON.stringify(args.path)}];`,
+        contents: `module.exports = globalThis.__BILISCRIPT_SHARED__[${registryKey(args.path)}];`,
         loader: "js",
       }));
       buildApi.onEnd((result) => {
@@ -347,13 +348,13 @@ function createSharedPagePlugin(coreModuleMap, sharedModuleMap) {
           let changed = false;
           if (text.includes("__B2_CORE__/")) {
             text = text.replace(/import\("__B2_CORE__\/([^"]+)"\)/g, (_, id) =>
-              `Promise.resolve(globalThis.__BILISCRIPT_CORE__[${JSON.stringify(id)}])`
+              `Promise.resolve(globalThis.__BILISCRIPT_CORE__[${registryKey(id)}])`
             );
             changed = true;
           }
           if (text.includes("__B2_SHARED__/")) {
             text = text.replace(/import\("__B2_SHARED__\/([^"]+)"\)/g, (_, id) =>
-              `Promise.resolve(globalThis.__BILISCRIPT_SHARED__[${JSON.stringify(id)}])`
+              `Promise.resolve(globalThis.__BILISCRIPT_SHARED__[${registryKey(id)}])`
             );
             changed = true;
           }
@@ -472,11 +473,11 @@ function createSidePanelSharedPlugin({
         return matchSidePanelCandidates([toCanonicalAbsPath(resolved.path)], args.kind);
       });
       buildApi.onLoad({ filter: /.*/, namespace: "b2-core-sync" }, (args) => ({
-        contents: `module.exports = globalThis.__BILISCRIPT_CORE__[${JSON.stringify(args.path)}];`,
+        contents: `module.exports = globalThis.__BILISCRIPT_CORE__[${registryKey(args.path)}];`,
         loader: "js",
       }));
       buildApi.onLoad({ filter: /.*/, namespace: "b2-shared-sync" }, (args) => ({
-        contents: `module.exports = globalThis.__BILISCRIPT_SHARED__[${JSON.stringify(args.path)}];`,
+        contents: `module.exports = globalThis.__BILISCRIPT_SHARED__[${registryKey(args.path)}];`,
         loader: "js",
       }));
       buildApi.onEnd((result) => {
