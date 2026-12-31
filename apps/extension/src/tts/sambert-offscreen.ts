@@ -1,8 +1,13 @@
 import { bytesToBase64, concatByteArrays } from "@biliscript/core/shared/bytes";
 import { isRecord } from "@biliscript/core/shared/record";
-import { consumeRuntimeLastError, safePostMessage } from "../shared/messaging.js";
+import {
+  resolveOffscreenPortContext,
+  type OffscreenPortContextInput
+} from "../core/offscreen-port-context.js";
 
-export function runSambertPort(port: chrome.runtime.Port): Promise<void> {
+export function runSambertPort(input: OffscreenPortContextInput): Promise<void> {
+  const ctx = resolveOffscreenPortContext(input);
+  const { port } = ctx;
   return new Promise(resolve => {
     let socket: WebSocket | undefined;
     let finished = false;
@@ -12,10 +17,13 @@ export function runSambertPort(port: chrome.runtime.Port): Promise<void> {
       if (finished) return;
       finished = true;
       socket?.close();
-      safePostMessage(port, success && size ? { audio: bytesToBase64(concatByteArrays(parts)) } : { error: true });
+      if (!ctx.signal.aborted) {
+        ctx.post(success && size ? { audio: bytesToBase64(concatByteArrays(parts)) } : { error: true });
+      }
       resolve();
     }
     function receive(event: MessageEvent) {
+      if (finished) return;
       if (event.data instanceof ArrayBuffer) {
         size += event.data.byteLength;
         if (size > 8 * 1024 * 1024) return finish(false);
@@ -31,17 +39,15 @@ export function runSambertPort(port: chrome.runtime.Port): Promise<void> {
         finish(false);
       }
     }
-    port.onDisconnect.addListener(() => {
-      consumeRuntimeLastError();
-      finish(false);
-    });
-    port.onMessage.addListener(message => {
-      if (finished || !isRecord(message)) return;
+    const onMessage = (message: unknown) => {
+      if (finished || ctx.signal.aborted || !isRecord(message)) return;
       try {
         if (!socket && typeof message.url === "string") {
           socket = new WebSocket(message.url);
           socket.binaryType = "arraybuffer";
-          socket.onopen = () => safePostMessage(port, { open: true });
+          socket.onopen = () => {
+            if (!finished && !ctx.signal.aborted) ctx.post({ open: true });
+          };
           socket.onmessage = receive;
           socket.onerror = socket.onclose = () => finish(false);
         } else if (socket && typeof message.body === "string") {
@@ -52,6 +58,14 @@ export function runSambertPort(port: chrome.runtime.Port): Promise<void> {
       } catch {
         finish(false);
       }
+    };
+    ctx.onCleanup(() => {
+      try {
+        port.onMessage.removeListener(onMessage);
+      } catch {
+      }
+      finish(false);
     });
+    port.onMessage.addListener(onMessage);
   });
 }

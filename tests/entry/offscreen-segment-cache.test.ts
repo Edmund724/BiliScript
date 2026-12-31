@@ -76,6 +76,7 @@ function connectChat() {
   let onMessageListener: ((message: unknown) => void) | undefined;
   const port: chrome.runtime.Port & { postMessage: ReturnType<typeof vi.fn> } = {
     name: "offscreen-chat",
+    sender: { id: chrome.runtime.id },
     onMessage: {
       addListener: (fn: (message: unknown) => void) => {
         onMessageListener = fn;

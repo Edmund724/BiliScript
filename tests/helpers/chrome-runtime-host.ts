@@ -90,7 +90,11 @@ export function installMinimalChromeHost(options: MinimalChromeHostOptions = {})
     : undefined;
   const previousRuntime = (previous?.runtime ?? {}) as Record<string, unknown>;
 
-  const runtime: Record<string, unknown> = { ...previousRuntime, sendMessage };
+  const runtime: Record<string, unknown> = {
+    ...previousRuntime,
+    sendMessage,
+    ...(typeof previousRuntime.id === "string" ? {} : { id: "test-extension-id" })
+  };
   if (options.onConnect) {
     runtime.onConnect = {
       addListener: (fn: (port: chrome.runtime.Port) => void) => onConnectListeners.push(fn)

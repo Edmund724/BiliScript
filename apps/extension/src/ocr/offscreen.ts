@@ -1,7 +1,10 @@
 import { Input, MP4, UrlSource, VideoSampleSink } from "mediabunny";
 import type { OnnxRuntimeManager } from "../asr/onnx-runtime-manager.js";
-import { safePostMessage } from "../shared/messaging.js";
 import { isRecord } from "@biliscript/core/shared/record";
+import {
+  resolveOffscreenPortContext,
+  type OffscreenPortContextInput
+} from "../core/offscreen-port-context.js";
 import { isRegion, isStart, isSpeechStart, type OcrRegion, type OcrEvent, type OcrStart, type SpeechStart } from "./protocol.js";
 import type { OffscreenOfflineAsrRuntime } from "../asr/offscreen-offline-asr-runtime.js";
 import { loadOcrModel } from "./model.js";
@@ -79,17 +82,18 @@ function previewFrame(frame: VideoFrame): string {
 }
 
 export function attachOcr(
-  port: chrome.runtime.Port,
+  input: OffscreenPortContextInput,
   runtime: OnnxRuntimeManager,
-  signal: AbortSignal,
   withActivity: (run: () => Promise<void>) => Promise<void>,
   loadAsr: () => Promise<OffscreenOfflineAsrRuntime>
 ) {
+  const ctx = resolveOffscreenPortContext(input);
+  const { port, signal } = ctx;
   let started = false;
   let answer: ((region: OcrRegion | null) => void) | undefined;
   const send = (message: OcrEvent) => {
     signal.throwIfAborted();
-    safePostMessage(port, message);
+    ctx.post(message);
   };
 
   async function run(job: OcrStart | SpeechStart) {
@@ -137,16 +141,26 @@ export function attachOcr(
     }
   }
 
-  port.onMessage.addListener(message => {
+  const onMessage = (message: unknown) => {
     if (isRecord(message) && message.kind === "region" && answer && (message.region === null || isRegion(message.region))) {
       answer(message.region);
       answer = undefined;
     } else if (!started && (isStart(message) || isSpeechStart(message))) {
       started = true;
-      void withActivity(() => run(message)).catch(() => {
-        if (!signal.aborted) send({ kind: "failed" });
+      void withActivity(() => run(message)).catch((error) => {
+        if (!signal.aborted) {
+          ctx.post({ kind: "failed" });
+          ctx.onError(error);
+        }
       });
     } else if (!started) send({ kind: "failed" });
+  };
+  port.onMessage.addListener(onMessage);
+  ctx.onCleanup(() => {
+    try {
+      port.onMessage.removeListener(onMessage);
+    } catch {
+    }
   });
   send({ kind: "ready" });
 }

@@ -26,6 +26,8 @@ vi.mock("../../apps/extension/src/core/host-permissions.js", () => ({
 }));
 
 import { runLiveCaption } from "../../apps/extension/src/asr/live-caption.js";
+import type { LiveCaptionGate } from "../../apps/extension/src/asr/live-caption-protocol.js";
+import type { OffscreenPortContext } from "../../apps/extension/src/core/offscreen-port-protocol.js";
 
 class FakeWebSocket {
   static readonly CONNECTING = 0;
@@ -138,11 +140,33 @@ function asPort(port: FakePort): chrome.runtime.Port {
   return port as unknown as chrome.runtime.Port;
 }
 
+function asLiveCaptionContext(
+  port: FakePort,
+  signal: AbortSignal
+): OffscreenPortContext<unknown> {
+  const gate: LiveCaptionGate = { url: port.sender.url, roomId: "12345" };
+  return {
+    port: asPort(port),
+    sender: port.sender,
+    gate,
+    signal,
+    isConnected: () => !signal.aborted,
+    post: (message: unknown) => {
+      if (signal.aborted) return false;
+      port.postMessage(message);
+      return true;
+    },
+    lazyLoad: async <T>(load: () => Promise<T>): Promise<T | undefined> => load(),
+    onCleanup: () => () => {},
+    close: () => port.disconnect(),
+    onError: () => {}
+  };
+}
+
 async function startSession(port: FakePort) {
   const abort = new AbortController();
   const task = runLiveCaption(
-    asPort(port),
-    abort.signal,
+    asLiveCaptionContext(port, abort.signal),
     async () => {
       throw new Error("local runtime should not load");
     },
@@ -477,8 +501,7 @@ describe("直播字幕离屏流式会话", () => {
       mockState.keys = item.keys ?? {};
       const port = new FakePort();
       await runLiveCaption(
-        asPort(port),
-        new AbortController().signal,
+        asLiveCaptionContext(port, new AbortController().signal),
         async () => {
           throw new Error("no local");
         },
@@ -518,8 +541,7 @@ describe("直播字幕离屏流式会话", () => {
     ];
     const port = new FakePort();
     await runLiveCaption(
-      asPort(port),
-      new AbortController().signal,
+      asLiveCaptionContext(port, new AbortController().signal),
       async () => {
         throw new Error("no local");
       },

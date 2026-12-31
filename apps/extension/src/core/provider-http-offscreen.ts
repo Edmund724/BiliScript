@@ -1,5 +1,10 @@
-import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessage } from "../shared/messaging.js";
+import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
 import { logInfo } from "@biliscript/core/shared/logging";
+import {
+  resolveOffscreenPortContext,
+  type OffscreenPortContextInput
+} from "./offscreen-port-context.js";
+import type { OffscreenPortContext } from "./offscreen-port-protocol.js";
 import {
   checkHostPermissionFromOffscreen,
   extractOriginFromBaseUrl,
@@ -335,13 +340,14 @@ interface InflightProviderStreamEntry {
 }
 
 export function attachProviderHttpPort(
-  port: chrome.runtime.Port,
+  input: OffscreenPortContextInput,
   options: AttachProviderHttpPortOptions = {}
 ): void {
+  const ctx = resolveOffscreenPortContext(input);
+  const { port } = ctx;
   const streamIdleTimeoutMs = options.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
   const inflight = new Set<InflightProviderStreamEntry>();
-  port.onDisconnect.addListener(() => {
-    consumeRuntimeLastError();
+  ctx.onCleanup(() => {
     const requestedAt = Date.now();
     for (const entry of inflight) {
       if (entry.cancelRequestedAt === null) {
@@ -355,11 +361,15 @@ export function attachProviderHttpPort(
     inflight.clear();
   });
 
-  port.onMessage.addListener(async (rawMsg) => {
-    if (!isProviderHttpPortMessage(rawMsg)) {
+  const onMessage = (rawMsg: unknown): void => {
+    if (!isProviderHttpPortMessage(rawMsg) || !ctx.isConnected()) {
       return;
     }
-    safePostMessage(port, { ok: true, accepted: true } satisfies OffscreenProviderHttpPortReply);
+    void handleProviderRequest(rawMsg);
+  };
+
+  async function handleProviderRequest(message: OffscreenProviderHttpPortMessage): Promise<void> {
+    ctx.post({ ok: true, accepted: true } satisfies OffscreenProviderHttpPortReply);
     const entry: InflightProviderStreamEntry = {
       controller: new AbortController(),
       abortReason: null,
@@ -367,7 +377,12 @@ export function attachProviderHttpPort(
     };
     inflight.add(entry);
     try {
-      await forwardProviderRequest(port, rawMsg, entry, streamIdleTimeoutMs);
+      await forwardProviderRequest(ctx, message, entry, streamIdleTimeoutMs);
+    } catch (error) {
+      if (ctx.isConnected()) {
+        ctx.post({ ok: false, error: errorText(error) } satisfies OffscreenProviderHttpPortReply);
+      }
+      ctx.onError(error);
     } finally {
       inflight.delete(entry);
       if (entry.cancelRequestedAt !== null) {
@@ -380,6 +395,14 @@ export function attachProviderHttpPort(
           stopLatencyMs: Math.max(0, upstreamEndedAt - entry.cancelRequestedAt)
         });
       }
+    }
+  }
+
+  port.onMessage.addListener(onMessage);
+  ctx.onCleanup(() => {
+    try {
+      port.onMessage.removeListener(onMessage);
+    } catch {
     }
   });
 }
@@ -446,7 +469,7 @@ function readChunkWithIdleTimeout(
 }
 
 async function forwardProviderRequest(
-  port: chrome.runtime.Port,
+  ctx: OffscreenPortContext<unknown>,
   message: OffscreenProviderHttpPortMessage,
   entry: InflightProviderStreamEntry,
   streamIdleTimeoutMs: number
@@ -454,19 +477,18 @@ async function forwardProviderRequest(
   const { controller } = entry;
   const target = resolveRequestTarget(message.url, extractOriginFromBaseUrl);
   if (!target) {
-    safePostMessage(port, {
+    ctx.post({
       ok: false,
       error: hostPermissionErrorMessage("invalid-origin")
     } satisfies OffscreenProviderHttpPortReply);
     return;
   }
   const permission = await checkHostPermissionFromOffscreen(target);
-  if (controller.signal.aborted) {
+  if (controller.signal.aborted || ctx.signal.aborted) {
     return;
   }
   if (!permission.granted) {
-    safePostMessage(
-      port,
+    ctx.post(
       {
         ok: false,
         error: hostPermissionErrorMessage(permission.status)
@@ -481,14 +503,14 @@ async function forwardProviderRequest(
       buildProviderFetchInit({ method: message.method, headers: message.headers, body: message.body }, controller.signal)
     );
   } catch (error) {
-    safePostMessage(port, { ok: false, error: errorText(error) } satisfies OffscreenProviderHttpPortReply);
+    ctx.post({ ok: false, error: errorText(error) } satisfies OffscreenProviderHttpPortReply);
     return;
   }
   const retryAfter = resp.headers?.get("retry-after");
-  safePostMessage(port, { ok: true, status: resp.status, ...(retryAfter ? { retryAfter } : {}) } satisfies OffscreenProviderHttpPortReply);
+  ctx.post({ ok: true, status: resp.status, ...(retryAfter ? { retryAfter } : {}) } satisfies OffscreenProviderHttpPortReply);
   const body = resp.body;
   if (!body) {
-    safePostMessage(port, { ok: true, status: resp.status, done: true } satisfies OffscreenProviderHttpPortReply);
+    ctx.post({ ok: true, status: resp.status, done: true } satisfies OffscreenProviderHttpPortReply);
     return;
   }
   const reader = body.getReader();
@@ -528,20 +550,20 @@ async function forwardProviderRequest(
       }
       const chunk = decoder.decode(value, { stream: true });
       if (chunk) {
-        safePostMessage(port, { ok: true, status: resp.status, chunk } satisfies OffscreenProviderHttpPortReply);
+        ctx.post({ ok: true, status: resp.status, chunk } satisfies OffscreenProviderHttpPortReply);
       }
     }
     const tail = decoder.decode();
     if (tail) {
-      safePostMessage(port, { ok: true, status: resp.status, chunk: tail } satisfies OffscreenProviderHttpPortReply);
+      ctx.post({ ok: true, status: resp.status, chunk: tail } satisfies OffscreenProviderHttpPortReply);
     }
   } catch (error) {
-    safePostMessage(port, { ok: false, error: errorText(error) } satisfies OffscreenProviderHttpPortReply);
+    ctx.post({ ok: false, error: errorText(error) } satisfies OffscreenProviderHttpPortReply);
     return;
   } finally {
     if (!streamCompleted) {
       cancelReaderQuietly();
     }
   }
-  safePostMessage(port, { ok: true, status: resp.status, done: true } satisfies OffscreenProviderHttpPortReply);
+  ctx.post({ ok: true, status: resp.status, done: true } satisfies OffscreenProviderHttpPortReply);
 }

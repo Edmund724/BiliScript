@@ -1,5 +1,8 @@
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
-import { consumeRuntimeLastError } from "../shared/messaging.js";
+import {
+  resolveOffscreenPortContext,
+  type OffscreenPortContextInput
+} from "../core/offscreen-port-context.js";
 import {
   isMossLiveClientAction,
   type LiveProviderType,
@@ -33,7 +36,7 @@ export interface AttachMossLivePortOptions<
 interface ActiveLivePortSession {
   port: chrome.runtime.Port;
   client: { close(): void };
-  postMessage: (port: chrome.runtime.Port, message: unknown) => void;
+  post: (message: unknown) => void;
 }
 
 let activeLiveSession: ActiveLivePortSession | null = null;
@@ -45,18 +48,19 @@ export function resetActiveLiveSessionForTests(): void {
 export function attachMossLivePort<
   TEvent = MossLiveServerEvent
 >(
-  port: chrome.runtime.Port,
+  input: OffscreenPortContextInput,
   options: AttachMossLivePortOptions<MossLiveClientAction, TEvent>
 ): { dispose: () => void } {
-  const {
-    loadClient,
-    postMessage = (p, m) => {
-      try {
-        p.postMessage(m);
-      } catch {
-      }
+  const ctx = resolveOffscreenPortContext(input);
+  const { port } = ctx;
+  const { loadClient, postMessage } = options;
+  const post = (message: unknown): void => {
+    if (postMessage) {
+      postMessage(port, message);
+      return;
     }
-  } = options;
+    ctx.post(message);
+  };
 
   let disposed = false;
   let currentGeneration = 0;
@@ -78,7 +82,7 @@ export function attachMossLivePort<
     }
   }
 
-  port.onMessage.addListener(async (rawMsg: unknown) => {
+  async function handleMessage(rawMsg: unknown): Promise<void> {
     if (disposed || !isMossLiveClientAction(rawMsg)) return;
     const msg = rawMsg;
 
@@ -87,7 +91,7 @@ export function attachMossLivePort<
         const prev = activeLiveSession;
         activeLiveSession = null;
         try {
-          prev.postMessage(prev.port, { type: "closed", reason: "takeover" });
+          prev.post({ type: "closed", reason: "takeover" });
         } catch {}
         try {
           prev.client.close();
@@ -113,7 +117,7 @@ export function attachMossLivePort<
         const client = createClient({
           onEvent: (event) => {
             if (!disposed && generation === currentGeneration) {
-              postMessage(port, event);
+              post(event);
             }
           }
         });
@@ -124,14 +128,14 @@ export function attachMossLivePort<
         }
 
         liveClient = client;
-        activeLiveSession = { port, client, postMessage };
+        activeLiveSession = { port, client, post };
         client.handleAction({
           ...msg,
           videoContext: latestVideoContext
         });
       } catch (error) {
         if (!disposed && generation === currentGeneration) {
-          postMessage(port, {
+          post({
             type: "error",
             error: getErrorMessage(error)
           });
@@ -155,16 +159,27 @@ export function attachMossLivePort<
         currentGeneration += 1;
       } else {
         currentGeneration += 1;
-        postMessage(port, { type: "closed" });
+        post({ type: "closed" });
       }
       return;
     }
 
     liveClient?.handleAction(msg);
-  });
+  }
 
-  port.onDisconnect.addListener(() => {
-    consumeRuntimeLastError();
+  const onMessage = (rawMsg: unknown): void => {
+    void handleMessage(rawMsg).catch((error) => {
+      if (!disposed) {
+        ctx.onError(error);
+      }
+    });
+  };
+  port.onMessage.addListener(onMessage);
+  ctx.onCleanup(() => {
+    try {
+      port.onMessage.removeListener(onMessage);
+    } catch {
+    }
     cleanup();
   });
 

@@ -1,5 +1,9 @@
 import { hasHostPermissionFromOffscreen } from "../core/host-permissions.js";
-import { consumeRuntimeLastError, safePostMessage } from "../shared/messaging.js";
+import {
+  resolveOffscreenPortContext,
+  type OffscreenPortContextInput
+} from "../core/offscreen-port-context.js";
+import type { OffscreenPortContext } from "../core/offscreen-port-protocol.js";
 import {
   createOfflineModelDownloader,
   type OfflineModelDownloader
@@ -31,7 +35,7 @@ export interface OffscreenOfflineModelRuntimeDeps {
 
 export interface OffscreenOfflineModelRuntime {
   handleMessage(message: OffscreenOfflineAsrModelMessage): Promise<OfflineAsrModelResponse>;
-  attachProgressPort(port: chrome.runtime.Port): void;
+  attachProgressPort(input: OffscreenPortContextInput): void;
   notifyStatusUpdated(modelId?: string): Promise<void>;
 }
 
@@ -59,7 +63,7 @@ export function createOffscreenOfflineModelRuntime(
       hasSourcePermission: checkAllSourceOriginsGranted
     });
 
-  const progressPorts = new Set<chrome.runtime.Port>();
+  const progressPorts = new Map<chrome.runtime.Port, OffscreenPortContext<unknown>>();
 
   function decorateSnapshot(snapshot: OfflineModelStatusSnapshot): OfflineModelStatusSnapshot {
     const activeBackend = deps.getActiveBackend ? deps.getActiveBackend(snapshot.modelId) : null;
@@ -81,8 +85,8 @@ export function createOffscreenOfflineModelRuntime(
       type: "status",
       status: decorateSnapshot(snapshot)
     };
-    for (const port of progressPorts) {
-      safePostMessage(port, payload);
+    for (const ctx of [...progressPorts.values()]) {
+      ctx.post(payload);
     }
   }
 
@@ -127,16 +131,19 @@ export function createOffscreenOfflineModelRuntime(
       }
     },
 
-    attachProgressPort(port: chrome.runtime.Port): void {
-      progressPorts.add(port);
-      port.onDisconnect.addListener(() => {
-        consumeRuntimeLastError();
-        progressPorts.delete(port);
+    attachProgressPort(input: OffscreenPortContextInput): void {
+      const ctx = resolveOffscreenPortContext(input);
+      const { port } = ctx;
+      progressPorts.set(port, ctx);
+      ctx.onCleanup(() => {
+        if (progressPorts.get(port) === ctx) {
+          progressPorts.delete(port);
+        }
       });
       for (const { id } of listOfflineModelSpecs()) {
         void downloader.getStatus(id).then((status) => {
-          if (progressPorts.has(port)) {
-            safePostMessage(port, { type: "status", status: decorateSnapshot(status) });
+          if (progressPorts.get(port) === ctx && ctx.isConnected()) {
+            ctx.post({ type: "status", status: decorateSnapshot(status) });
           }
         }).catch(() => {});
       }

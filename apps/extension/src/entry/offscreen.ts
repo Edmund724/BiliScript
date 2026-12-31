@@ -1,28 +1,15 @@
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn, registerDebugGate } from "@biliscript/core/shared/logging";
-import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessage } from "../shared/messaging.js";
+import { sendRuntimeMessage } from "../shared/messaging.js";
 import { createOffscreenLifetime, type OffscreenCloseRequest } from "./offscreen-lifecycle.js";
-import {
-  ASR_DECODE_PORT_NAME, ASR_DECODE_ACTION, ASR_PROBE_ACTION, ASR_MSG_ERROR, ASR_MSG_PROBE_RESULT, DICTATION_PORT
-} from "../asr/protocol.js";
 import { createSubtitleBodySlot } from "./offscreen-subtitle-slot.js";
-import { attachOffscreenChatPort, type AttachOffscreenChatPortDeps } from "./offscreen-chat-port.js";
-import { createGeneralSessionHost } from "./offscreen-general-session.js";
-import { GENERAL_SESSION_PORT } from "../general/session-protocol.js";
+import type { AttachOffscreenChatPortDeps } from "./offscreen-chat-port.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
-import { OFFSCREEN_CHAT_PORT_NAME } from "../chat/protocol.js";
-import { MOSS_LIVE_PORT_NAME } from "../live/moss-live-protocol.js";
-import { attachMossLivePort } from "../live/offscreen-moss-port.js";
-import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME, attachProviderHttpPort } from "../core/provider-http-offscreen.js";
 import { isPlayurlRestrictedError } from "../asr/audio-source.js";
-import { LIVE_CAPTION_PORT } from "../asr/live-caption-protocol.js";
-import { OCR_PORT } from "../ocr/protocol.js";
-import { SAMBERT_PORT } from "../tts/sambert-protocol.js";
-import { runSambertPort } from "../tts/sambert-offscreen.js";
-import {
-  OFFLINE_ASR_MODEL_PORT_NAME,
-  isOffscreenOfflineAsrModelMessage
-} from "../asr/offline-model-protocol.js";
+import { isOffscreenOfflineAsrModelMessage } from "../asr/offline-model-protocol.js";
+import { createOffscreenPortRegistry } from "../core/offscreen-port-registry.js";
+import type { OffscreenPortContext } from "../core/offscreen-port-protocol.js";
+import { createOffscreenPortDescriptors } from "./offscreen-ports.js";
 import type { BiliContentKind } from "@biliscript/reader/shared/site";
 import { serializeBridgeErrorFields } from "../agent-bridge/error-meta.js";
 import type {
@@ -292,13 +279,13 @@ const asrHandlerLoader = createLazyLoader(async () => {
   const deps = asrHandlerDeps;
   return {
     decode: createAsrDecodeHandler(deps),
-    async dictate(task: unknown, port: chrome.runtime.Port) {
+    async dictate(task: unknown, ctx: OffscreenPortContext<unknown>) {
       try {
         if (!isRecord(task) || !(task.signal instanceof AbortSignal)) return;
         const result = await handleDictation(task.recording, task.signal, deps.loadOfflineRuntime);
-        if (!task.signal.aborted) safePostMessage(port, result);
+        if (!ctx.signal.aborted) ctx.post(result);
       } finally {
-        lifetime.noteAsrTerminal(port);
+        lifetime.noteAsrTerminal(ctx.port);
       }
     },
     probe: createAsrProbeHandler(deps)
@@ -392,144 +379,41 @@ const mcpGatewayLoader = createLazyLoader(async () => {
   });
 });
 
-let generalSessions: ReturnType<typeof createGeneralSessionHost> | undefined;
+const offscreenPorts = createOffscreenPortRegistry({
+  descriptors: createOffscreenPortDescriptors({
+    lifetime,
+    withRecognitionActivity,
+    loadAsrHandlers: () => asrHandlerLoader.load(),
+    loadOfflineRuntime: () => offlineAsrRuntimeLoader.load(),
+    loadSileroVad: () => sileroVadRunnerLoader.load(),
+    loadOnnxRuntimeManager: () => onnxRuntimeManagerLoader.load(),
+    loadMossLiveClient: mossLiveLoader ? () => mossLiveLoader.load() : null,
+    loadGeminiLiveClient: geminiLiveLoader ? () => geminiLiveLoader.load() : null,
+    getChatPortDeps: chatPortDeps
+  }),
+  lifecycle: (registration) => {
+    const { port, lifecycle } = registration;
+    switch (lifecycle) {
+      case "asr":
+        lifetime.trackAsrPort(port);
+        break;
+      case "heavy-media":
+        lifetime.trackMediaPort(port);
+        break;
+      case "offline-model-progress":
+      case "light":
+        lifetime.trackPort(port);
+        break;
+      default: {
+        const _exhaustive: never = lifecycle;
+        void _exhaustive;
+      }
+    }
+  }
+});
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name === SAMBERT_PORT) {
-    if (port.sender?.id !== chrome.runtime.id || port.sender.tab) {
-      port.disconnect();
-      return;
-    }
-    lifetime.trackPort(port);
-    void withRecognitionActivity(() => runSambertPort(port));
-    return;
-  }
-  if (port.name === LIVE_CAPTION_PORT) {
-    lifetime.trackAsrPort(port);
-    const task = new AbortController();
-    port.onDisconnect.addListener(() => task.abort());
-    void withRecognitionActivity(async () => {
-      try {
-        const { runLiveCaption } = await import("../asr/live-caption.js");
-        if (!task.signal.aborted) {
-          await runLiveCaption(port, task.signal, () => offlineAsrRuntimeLoader.load(), () => sileroVadRunnerLoader.load());
-        }
-      } catch {
-        if (!task.signal.aborted) {
-          safePostMessage(port, { kind: "failed", message: "直播语音识别中断，请重新开启字幕。" });
-        }
-      } finally {
-        lifetime.noteAsrTerminal(port);
-      }
-    });
-    return;
-  }
-  if (port.name === OCR_PORT) {
-    lifetime.trackPort(port);
-    const task = new AbortController();
-    port.onDisconnect.addListener(() => {
-      consumeRuntimeLastError();
-      task.abort();
-    });
-    void (async () => {
-      try {
-        const [ocr, runtime] = await Promise.all([import("../ocr/offscreen.js"), onnxRuntimeManagerLoader.load()]);
-        if (!task.signal.aborted) {
-          ocr.attachOcr(port, runtime, task.signal, withRecognitionActivity, () => offlineAsrRuntimeLoader.load());
-        }
-      } catch {
-        safePostMessage(port, { kind: "failed" });
-      }
-    })();
-    return;
-  }
-  if (port.name === DICTATION_PORT) {
-    lifetime.trackAsrPort(port);
-    const task = new AbortController();
-    port.onDisconnect.addListener(() => task.abort());
-    const onRecording = (recording: unknown) => {
-      port.onMessage.removeListener(onRecording);
-      void dispatchAsrTask("dictate", { recording, signal: task.signal }, port);
-    };
-    port.onMessage.addListener(onRecording);
-    return;
-  }
-  if (port.name === ASR_DECODE_PORT_NAME) {
-    lifetime.trackAsrPort(port);
-    port.onMessage.addListener((rawMsg) => {
-      if (!isRecord(rawMsg)) return;
-      if (rawMsg.action === ASR_PROBE_ACTION) {
-        dispatchAsrTask("probe", rawMsg.task || {}, port);
-        return;
-      }
-      if (rawMsg.action !== ASR_DECODE_ACTION) return;
-      dispatchAsrTask("decode", rawMsg.task || {}, port);
-    });
-    return;
-  }
-  if (port && port.name === PROVIDER_HTTP_OFFSCREEN_PORT_NAME) {
-    lifetime.trackPort(port);
-    attachProviderHttpPort(port);
-    return;
-  }
-  if (
-    !(typeof __BILISCRIPT_TARGET__ === "string" && __BILISCRIPT_TARGET__ === "firefox") &&
-    port &&
-    port.name === MOSS_LIVE_PORT_NAME &&
-    mossLiveLoader &&
-    geminiLiveLoader
-  ) {
-    const loadGemini = geminiLiveLoader;
-    const loadMoss = mossLiveLoader;
-    lifetime.trackMediaPort(port);
-    attachMossLivePort(port, {
-      loadClient: async (providerType) => {
-        if (providerType === "gemini-live") {
-          const GeminiClientClass = await loadGemini.load();
-          return (opts) => new GeminiClientClass(opts);
-        }
-        const MossClientClass = await loadMoss.load();
-        return (opts) => new MossClientClass(opts);
-      },
-      postMessage: safePostMessage
-    });
-    return;
-  }
-
-  if (port.name === OFFLINE_ASR_MODEL_PORT_NAME) {
-    let disconnected = false;
-    port.onDisconnect.addListener(() => {
-      consumeRuntimeLastError();
-      disconnected = true;
-    });
-    void offlineAsrRuntimeLoader
-      .load()
-      .then((runtime) => {
-        if (disconnected) return;
-        runtime.modelRuntime.attachProgressPort(port);
-      })
-      .catch((error) => {
-        logWarn("[BILISCRIPT] offscreen offline ASR progress port attach failed", {
-          error: getErrorMessage(error)
-        });
-        try {
-          port.disconnect();
-        } catch {
-        }
-      });
-    return;
-  }
-
-  if (port?.name === GENERAL_SESSION_PORT) {
-    generalSessions ??= createGeneralSessionHost(lifetime, chatPortDeps());
-    generalSessions.attach(port);
-    return;
-  }
-  if (!port || port.name !== OFFSCREEN_CHAT_PORT_NAME) {
-    return;
-  }
-  lifetime.trackPort(port);
-  attachOffscreenChatPort(port, chatPortDeps());
+  offscreenPorts.handleConnect(port);
 });
 
 function chatPortDeps(): AttachOffscreenChatPortDeps {
@@ -619,41 +503,6 @@ function chatPortDeps(): AttachOffscreenChatPortDeps {
       });
     }
   };
-}
-
-async function dispatchAsrTask(
-  kind: "decode" | "probe" | "dictate",
-  task: unknown,
-  port: chrome.runtime.Port
-) {
-  let handlers;
-  try {
-    handlers = await asrHandlerLoader.load();
-  } catch (error) {
-    const errorMessage = getErrorMessage(error);
-    logWarn(
-      kind === "probe"
-        ? "[BILISCRIPT] offscreen-asr.js load failed (probe)"
-        : "[BILISCRIPT] offscreen-asr.js load failed",
-      { error: errorMessage }
-    );
-    safePostMessage(
-      port,
-      kind === "probe"
-        ? {
-            type: ASR_MSG_PROBE_RESULT,
-            ok: false,
-            error: "ASR 模块加载失败：" + errorMessage
-          }
-        : {
-            type: ASR_MSG_ERROR,
-            error: "ASR 模块加载失败：" + errorMessage
-          }
-    );
-    lifetime.noteAsrTerminal(port);
-    return;
-  }
-  await withRecognitionActivity(() => handlers[kind](task, port));
 }
 
 async function requestSelfClose(request: OffscreenCloseRequest): Promise<void> {

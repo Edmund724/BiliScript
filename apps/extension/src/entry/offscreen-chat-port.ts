@@ -14,7 +14,11 @@ import {
   precheckGeneralHistory
 } from "@biliscript/core/ai/general-recall";
 import { normalizePersonalMemories } from "@biliscript/core/settings/personal-memory";
-import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
+import { safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
+import {
+  resolveOffscreenPortContext,
+  type OffscreenPortContextInput
+} from "../core/offscreen-port-context.js";
 import { detectSiteFromUrl, getSiteCapabilities, normalizeSiteId } from "@biliscript/reader/shared/site";
 import { hasDanmakuContent, normalizeHotCommentsStatus, type DanmakuResult, type HotComment } from "@biliscript/core/shared/video-dto";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
@@ -1078,13 +1082,20 @@ class TurnSession {
 }
 
 export function attachOffscreenChatPort(
-  port: chrome.runtime.Port,
+  input: OffscreenPortContextInput,
   deps: AttachOffscreenChatPortDeps
 ): void {
-  const handler = createOffscreenChatHandler(port, deps);
-  port.onMessage.addListener(handler.receive);
-  port.onDisconnect.addListener(() => {
-    consumeRuntimeLastError();
+  const ctx = resolveOffscreenPortContext(input);
+  const handler = createOffscreenChatHandler(
+    { postMessage: (message) => { ctx.post(message); } },
+    deps
+  );
+  ctx.port.onMessage.addListener(handler.receive);
+  ctx.onCleanup(() => {
+    try {
+      ctx.port.onMessage.removeListener(handler.receive);
+    } catch {
+    }
     handler.disconnect();
   });
 }

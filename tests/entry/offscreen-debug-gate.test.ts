@@ -21,11 +21,15 @@ vi.mock("../../apps/extension/src/entry/offscreen-asr.js", () => ({
 
 const OFFSCREEN_SOURCES = [
   "../../apps/extension/src/entry/offscreen.ts",
+  "../../apps/extension/src/entry/offscreen-ports.ts",
   "../../apps/extension/src/entry/offscreen-chat-port.ts",
   "../../apps/extension/src/entry/offscreen-asr.ts",
   "../../apps/extension/src/entry/offscreen-lifecycle.ts",
   "../../apps/extension/src/entry/offscreen-subtitle-slot.ts",
   "../../apps/extension/public/entry/offscreen.html",
+  "../../apps/extension/src/core/offscreen-port-protocol.ts",
+  "../../apps/extension/src/core/offscreen-port-registry.ts",
+  "../../apps/extension/src/core/offscreen-port-context.ts",
   "../../apps/extension/src/core/provider-http-offscreen.ts",
   "../../packages/core/src/settings/provider-http-shared.ts",
   "../../apps/extension/src/asr/offscreen-bridge.page.ts"
@@ -91,6 +95,7 @@ function makeAsrPort() {
   return {
     port: {
       name: "asr-decode",
+      sender: { id: chrome.runtime.id },
       onMessage: {
         addListener: (fn: (msg: unknown) => void) => {
           listeners.message.push(fn);

@@ -8,8 +8,9 @@ import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { isRecord } from "@biliscript/core/shared/record";
 import { isChatPortMessage, type ChatPortMessage } from "../chat/protocol.js";
 import { createOffscreenChatHandler, type AttachOffscreenChatPortDeps } from "./offscreen-chat-port.js";
-import { consumeRuntimeLastError, safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
+import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type { OffscreenLifetime } from "./offscreen-lifecycle.js";
+import type { OffscreenPortContext } from "../core/offscreen-port-protocol.js";
 import type {
   GeneralClientMessage, GeneralCommit, GeneralDraft, GeneralServerMessage, GeneralTurnView
 } from "../general/session-protocol.js";
@@ -17,6 +18,22 @@ import type {
 type Port = chrome.runtime.Port;
 type Start = Extract<GeneralClientMessage, { action: "start" }>;
 type Terminal = Extract<ChatPortMessage, { type: "done" | "stopped" | "error" }>;
+
+export interface GeneralSessionGate {
+  readonly conversationId: NonNullable<ReturnType<typeof parseConversationId>>;
+  readonly history: boolean;
+  readonly url: string;
+}
+
+function isGeneralSessionGate(value: unknown): value is GeneralSessionGate {
+  return (
+    isRecord(value) &&
+    typeof value.conversationId === "string" &&
+    Boolean(parseConversationId(value.conversationId)) &&
+    typeof value.history === "boolean" &&
+    typeof value.url === "string"
+  );
+}
 
 interface Turn {
   id: string;
@@ -36,16 +53,6 @@ interface Session {
   browser: boolean;
   deleted?: boolean;
   latest?: GeneralCommit;
-}
-
-function post(port: Port, event: GeneralServerMessage): void {
-  safePostMessage(port, event);
-}
-
-function broadcast(session: Session, event: GeneralServerMessage, except?: Port): void {
-  for (const port of session.ports.keys()) {
-    if (port !== except) post(port, event);
-  }
 }
 
 function isSessionMessage(raw: unknown): raw is GeneralClientMessage {
@@ -178,6 +185,18 @@ async function commitTurn(
 
 export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: AttachOffscreenChatPortDeps) {
   const sessions = new Map<string, Session>();
+  const portPosts = new Map<Port, (event: GeneralServerMessage) => boolean>();
+
+  function post(port: Port, event: GeneralServerMessage): void {
+    portPosts.get(port)?.(event);
+  }
+
+  function broadcast(session: Session, event: GeneralServerMessage, except?: Port): void {
+    for (const port of session.ports.keys()) {
+      if (port !== except) post(port, event);
+    }
+  }
+
   const channel = new BroadcastChannel("biliscript-general-close");
   channel.onmessage = ({ data }) => {
     if (!isRecord(data)) return;
@@ -252,26 +271,21 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
     }
   }
 
-  function attach(port: Port): void {
-    const url = port.sender?.url;
-    if (port.sender?.id !== chrome.runtime.id || !url || url.split(/[?#]/, 1)[0] !== chrome.runtime.getURL("side-panel.html")) {
-      port.disconnect();
+  function attach(ctx: OffscreenPortContext<unknown>): void {
+    if (!isGeneralSessionGate(ctx.gate)) {
+      ctx.close();
       return;
     }
-    const params = new URL(url).searchParams;
-    const id = parseConversationId(params.get("sid"));
-    if (params.get("general") !== "chat" || !id) {
-      port.disconnect();
-      return;
-    }
-    lifetime.trackPort(port);
+    const { port, gate } = ctx;
+    const id = gate.conversationId;
+    portPosts.set(port, (event) => ctx.post(event));
     let session: Session | undefined;
-    port.onDisconnect.addListener(() => {
-      consumeRuntimeLastError();
+    ctx.onCleanup(() => {
+      portPosts.delete(port);
       session?.ports.delete(port);
       if (session?.reserved?.port === port) delete session.reserved;
     });
-    port.onMessage.addListener(raw => {
+    const onMessage = (raw: unknown) => {
       if (!isSessionMessage(raw)) return;
       if (raw.action === "bind") {
         if (session || raw.sessionId !== id) return;
@@ -279,7 +293,7 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
         session = sessions.get(sessionKey) ?? {
           ports: new Map(), windows: new Set(), draft: null, approved: new Set(), browser: false
         };
-        if (params.get("history") === "1" && !session.ports.size && !session.turn) session.browser = false;
+        if (gate.history && !session.ports.size && !session.turn) session.browser = false;
         sessions.set(sessionKey, session);
         session.windows.add(raw.windowId);
         session.ports.set(port, raw.windowId);
@@ -328,6 +342,13 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
       if (!session.browser) delete raw.request.browserScope;
       const target = session;
       void lifetime.withTask(() => generate(target, port, raw));
+    };
+    port.onMessage.addListener(onMessage);
+    ctx.onCleanup(() => {
+      try {
+        port.onMessage.removeListener(onMessage);
+      } catch {
+      }
     });
   }
 

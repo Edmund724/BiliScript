@@ -62,6 +62,7 @@ function makeChatPort(onPost?: (data: unknown) => void) {
   let disconnected = false;
   const port = {
     name: "offscreen-chat",
+    sender: { id: chrome.runtime.id },
     onMessage: {
       addListener: (fn: (message: unknown) => unknown) => listeners.message.push(fn),
       removeListener: (_fn: (message: unknown) => unknown) => {}

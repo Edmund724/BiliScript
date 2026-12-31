@@ -11,6 +11,7 @@ import {
   type MinimalChromeHostOptions
 } from "../helpers/chrome-runtime-host.js";
 import { clearSharedSlots, setupEnvironment } from "../setup.js";
+import { isOffscreenPortAckFrame } from "../../apps/extension/src/core/offscreen-port-protocol.js";
 
 const ASR_BASE_URL = "https://api.siliconflow.cn/v1";
 
@@ -56,6 +57,7 @@ function connectAsrPort(host: MinimalChromeHost) {
   const disconnectListeners = new Set<() => void>();
   const port = {
     name: "asr-decode",
+    sender: { id: chrome.runtime.id },
     postMessage: vi.fn(),
     onMessage: {
       addListener: (fn: (message: unknown) => void) => listeners.add(fn),
@@ -78,6 +80,21 @@ function connectAsrPort(host: MinimalChromeHost) {
     }
   };
   return { port, taskListener: [...listeners][0], emitPortMessage };
+}
+
+function businessMessages(port: { postMessage: ReturnType<typeof vi.fn> }): Array<Record<string, unknown>> {
+  return port.postMessage.mock.calls
+    .map(([message]) => message)
+    .filter((message) => !isOffscreenPortAckFrame(message)) as Array<Record<string, unknown>>;
+}
+
+async function waitForFirstBusinessMessage(
+  port: { postMessage: ReturnType<typeof vi.fn> }
+): Promise<Record<string, unknown>> {
+  await vi.waitFor(() => expect(businessMessages(port).length).toBeGreaterThan(0));
+  const [first] = businessMessages(port);
+  if (!first) throw new Error("missing business message");
+  return first;
 }
 
 function installFakeAudioContext(durationSec: number) {
@@ -206,8 +223,8 @@ describe("ASR 转写链真实 Chrome IPC 权限预检与下载放行", () => {
   async function runDecodeTask() {
     const { port, taskListener } = connectAsrPort(host);
     taskListener({ action: "asr-decode", task: { audioUrl: "https://x/a.m4s" } });
-    await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalled());
-    return { port, payload: port.postMessage.mock.calls[0][0] as Record<string, unknown> };
+    const payload = await waitForFirstBusinessMessage(port);
+    return { port, payload };
   }
 
   it("未授权（SW 回 { granted: false }）阻断下载；已授权放行下载；baseUrl 非法不发 IPC", async () => {
@@ -311,17 +328,14 @@ function createProbeContext() {
   async function runProbe(task: Record<string, unknown> = PROBE_TASK) {
     const { port, taskListener } = connectAsrPort(host);
     taskListener({ action: "asr-probe", task });
-    await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalled());
-    return {
-      port,
-      payload: port.postMessage.mock.calls[0][0] as {
-        type?: string;
-        ok?: boolean;
-        error?: string;
-        kind?: string;
-        status?: number;
-      }
+    const payload = (await waitForFirstBusinessMessage(port)) as {
+      type?: string;
+      ok?: boolean;
+      error?: string;
+      kind?: string;
+      status?: number;
     };
+    return { port, payload };
   }
 
   return {
@@ -494,8 +508,7 @@ describe("探针走真适配器、生命周期簿记与多域权限预检", () =
 
     const blocked = connectAsrPort(host);
     blocked.taskListener({ action: "asr-probe", task: bailianTask });
-    await vi.waitFor(() => expect(blocked.port.postMessage).toHaveBeenCalled());
-    expect(blocked.port.postMessage.mock.calls[0][0]).toMatchObject({
+    expect(await waitForFirstBusinessMessage(blocked.port)).toMatchObject({
       type: "probe-result",
       ok: false,
       kind: "no-asr-config"
@@ -506,8 +519,7 @@ describe("探针走真适配器、生命周期簿记与多域权限预检", () =
     grantOss = true;
     const bailianOk = connectAsrPort(host);
     bailianOk.taskListener({ action: "asr-probe", task: bailianTask });
-    await vi.waitFor(() => expect(bailianOk.port.postMessage).toHaveBeenCalled());
-    expect(bailianOk.port.postMessage.mock.calls[0][0]).toEqual({ type: "probe-result", ok: true });
+    expect(await waitForFirstBusinessMessage(bailianOk.port)).toEqual({ type: "probe-result", ok: true });
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("dashscope.aliyuncs.com"))).toBe(true);
 
     const tencentOk = connectAsrPort(host);
@@ -522,8 +534,7 @@ describe("探针走真适配器、生命周期簿记与多域权限预检", () =
         language: "zh"
       }
     });
-    await vi.waitFor(() => expect(tencentOk.port.postMessage).toHaveBeenCalled());
-    expect(tencentOk.port.postMessage.mock.calls[0][0]).toEqual({ type: "probe-result", ok: true });
+    expect(await waitForFirstBusinessMessage(tencentOk.port)).toEqual({ type: "probe-result", ok: true });
     const tencentProbeCall = fetchMock.mock.calls.find(([u]) => String(u).includes("asr.tencentcloudapi.com"));
     const tencentProbeInit = tencentProbeCall?.[1];
     const tencentProbeBody: unknown =
@@ -896,10 +907,9 @@ describe("推流解码握手、腾讯云适配器接线与 AgentBridge 透传", 
         language: "auto"
       }
     });
-    await vi.waitFor(() => expect(badAppIdProbe.port.postMessage).toHaveBeenCalled());
-    const badProbeResult = badAppIdProbe.port.postMessage.mock.calls[0]?.[0];
+    const badProbeResult = await waitForFirstBusinessMessage(badAppIdProbe.port);
     expect(badProbeResult).toMatchObject({ type: "probe-result", ok: false, kind: "asr-auth" });
-    expect(String(badProbeResult?.error ?? "")).toContain("APPID");
+    expect(String(badProbeResult.error ?? "")).toContain("APPID");
     expect(persistedExhaustedMonth).toBe(currentMonth);
     expect(quotaMessages).toHaveLength(quotaCountBeforeProbes);
     expect(requestUrls.some((u) => u.includes("asr.cloud.tencent.com"))).toBe(true);
@@ -938,8 +948,7 @@ describe("推流解码握手、腾讯云适配器接线与 AgentBridge 透传", 
         language: "auto"
       }
     });
-    await vi.waitFor(() => expect(fallbackProbe.port.postMessage).toHaveBeenCalled());
-    expect(fallbackProbe.port.postMessage.mock.calls[0]?.[0]).toEqual({ type: "probe-result", ok: true });
+    expect(await waitForFirstBusinessMessage(fallbackProbe.port)).toEqual({ type: "probe-result", ok: true });
     expect(persistedExhaustedMonth).toBe("");
     expect(quotaMessages).toHaveLength(quotaCountBeforeProbes);
     expect(requestUrls.some((u) => u.includes("asr.cloud.tencent.com"))).toBe(true);
@@ -1023,8 +1032,7 @@ describe("推流解码握手、腾讯云适配器接线与 AgentBridge 透传", 
         language: "zh"
       }
     });
-    await vi.waitFor(() => expect(probeNoAppId.port.postMessage).toHaveBeenCalled());
-    expect(probeNoAppId.port.postMessage.mock.calls[0]?.[0]).toEqual({ type: "probe-result", ok: true });
+    expect(await waitForFirstBusinessMessage(probeNoAppId.port)).toEqual({ type: "probe-result", ok: true });
     expect(checkedOrigins.some((o) => o.includes("asr.cloud.tencent.com"))).toBe(false);
 
     const { init, seg } = buildStreamFixtures();
@@ -1055,8 +1063,7 @@ describe("推流解码握手、腾讯云适配器接线与 AgentBridge 透传", 
         language: "zh"
       }
     });
-    await vi.waitFor(() => expect(probeWithAppId.port.postMessage).toHaveBeenCalled());
-    expect(probeWithAppId.port.postMessage.mock.calls[0]?.[0]).toMatchObject({
+    expect(await waitForFirstBusinessMessage(probeWithAppId.port)).toMatchObject({
       type: "probe-result",
       ok: false,
       kind: "no-asr-config"

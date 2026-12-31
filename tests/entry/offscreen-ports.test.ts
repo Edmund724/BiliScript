@@ -1,0 +1,614 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  OFFSCREEN_PORT_ACK_FRAME,
+  isOffscreenPortAckFrame,
+  type OffscreenPortContext,
+  type OffscreenPortDescriptor
+} from "../../apps/extension/src/core/offscreen-port-protocol.js";
+import { createOffscreenPortRegistry } from "../../apps/extension/src/core/offscreen-port-registry.js";
+import { resolveOffscreenPortContext } from "../../apps/extension/src/core/offscreen-port-context.js";
+import {
+  createOffscreenPortDescriptors,
+  type OffscreenPortRuntimeDeps
+} from "../../apps/extension/src/entry/offscreen-ports.js";
+import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen-subtitle-slot.js";
+import { createFakeChromePort, type FakeChromePort } from "../helpers/fake-chrome-port.js";
+import { setupEnvironment } from "../setup.js";
+import { SAMBERT_PORT } from "../../apps/extension/src/tts/sambert-protocol.js";
+import { LIVE_CAPTION_PORT } from "../../apps/extension/src/asr/live-caption-protocol.js";
+import { OCR_PORT } from "../../apps/extension/src/ocr/protocol.js";
+import {
+  ASR_DECODE_ACTION,
+  ASR_DECODE_PORT_NAME,
+  ASR_PROBE_ACTION,
+  DICTATION_PORT
+} from "../../apps/extension/src/asr/protocol.js";
+import { OFFLINE_ASR_MODEL_PORT_NAME } from "../../apps/extension/src/asr/offline-model-protocol.js";
+import { PROVIDER_HTTP_OFFSCREEN_PORT_NAME } from "../../apps/extension/src/core/provider-http-offscreen.js";
+import { MOSS_LIVE_PORT_NAME } from "../../apps/extension/src/live/moss-live-protocol.js";
+import { GENERAL_SESSION_PORT } from "../../apps/extension/src/general/session-protocol.js";
+import { OFFSCREEN_CHAT_PORT_NAME } from "../../apps/extension/src/chat/protocol.js";
+
+const RUNTIME_ID = "offscreen-port-test-extension";
+const LIVE_TAB_URL = "https://live.bilibili.com/12345";
+const VIDEO_TAB_URL = "https://www.bilibili.com/video/BV1test000000/";
+
+const ALL_PORT_NAMES = [
+  SAMBERT_PORT,
+  LIVE_CAPTION_PORT,
+  OCR_PORT,
+  DICTATION_PORT,
+  ASR_DECODE_PORT_NAME,
+  PROVIDER_HTTP_OFFSCREEN_PORT_NAME,
+  MOSS_LIVE_PORT_NAME,
+  OFFLINE_ASR_MODEL_PORT_NAME,
+  GENERAL_SESSION_PORT,
+  OFFSCREEN_CHAT_PORT_NAME
+] as const;
+
+function makeSender(overrides: Partial<chrome.runtime.MessageSender> = {}): chrome.runtime.MessageSender {
+  return { id: RUNTIME_ID, ...overrides };
+}
+
+function tabSender(url: string): chrome.runtime.MessageSender {
+  return makeSender({ tab: { id: 7 } as chrome.tabs.Tab, url });
+}
+
+function validSenderFor(name: string): chrome.runtime.MessageSender {
+  if (name === SAMBERT_PORT) {
+    return makeSender();
+  }
+  if (name === LIVE_CAPTION_PORT) {
+    return tabSender(LIVE_TAB_URL);
+  }
+  if (name === GENERAL_SESSION_PORT) {
+    return makeSender({
+      url: `${chrome.runtime.getURL("side-panel.html")}?general=chat&sid=conv-1`
+    });
+  }
+  return tabSender(VIDEO_TAB_URL);
+}
+
+function readSource(relativePath: string): string {
+  return readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
+}
+
+function makeDeps(overrides: Partial<OffscreenPortRuntimeDeps> = {}) {
+  const spies = {
+    trackPort: vi.fn(),
+    trackMediaPort: vi.fn(),
+    trackAsrPort: vi.fn(),
+    noteAsrTerminal: vi.fn(),
+    withTask: vi.fn(async <T>(run: () => Promise<T>) => run()),
+    withRecognitionActivity: vi.fn(async <T>(run: () => Promise<T>) => run()),
+    loadAsrHandlers: vi.fn(async () => ({
+      decode: vi.fn(async () => {}),
+      probe: vi.fn(async () => {}),
+      dictate: vi.fn(async () => {})
+    })),
+    attachProgressPort: vi.fn(),
+    loadOfflineRuntime: vi.fn(async () => ({ modelRuntime: { attachProgressPort: spies.attachProgressPort } })),
+    loadSileroVad: vi.fn(async () => {
+      throw new Error("vad should not load");
+    }),
+    loadOnnxRuntimeManager: vi.fn(async () => ({})),
+    loadMossLiveClient: vi.fn(),
+    loadGeminiLiveClient: vi.fn(),
+    getChatPortDeps: vi.fn(() => ({
+      subtitleSlot: createSubtitleBodySlot(),
+      loadLadder: async () => {
+        throw new Error("ladder should not load");
+      }
+    }))
+  };
+  const lifetime = {
+    trackPort: spies.trackPort,
+    trackMediaPort: spies.trackMediaPort,
+    trackAsrPort: spies.trackAsrPort,
+    noteAsrTerminal: spies.noteAsrTerminal,
+    setIdleHold: vi.fn(),
+    withTask: spies.withTask,
+    notifyAllBilibiliTabsClosed: vi.fn(),
+    dispose: vi.fn()
+  };
+  const deps = {
+    lifetime,
+    withRecognitionActivity: spies.withRecognitionActivity,
+    loadAsrHandlers: spies.loadAsrHandlers,
+    loadOfflineRuntime: spies.loadOfflineRuntime,
+    loadSileroVad: spies.loadSileroVad,
+    loadOnnxRuntimeManager: spies.loadOnnxRuntimeManager,
+    loadMossLiveClient: spies.loadMossLiveClient,
+    loadGeminiLiveClient: spies.loadGeminiLiveClient,
+    getChatPortDeps: spies.getChatPortDeps,
+    ...overrides
+  } as unknown as OffscreenPortRuntimeDeps;
+  return { deps, spies };
+}
+
+function descriptorByName(name: string, deps: OffscreenPortRuntimeDeps): OffscreenPortDescriptor<unknown> {
+  const descriptor = createOffscreenPortDescriptors(deps).find((item) => item.name === name);
+  if (!descriptor) {
+    throw new Error(`missing descriptor: ${name}`);
+  }
+  return descriptor;
+}
+
+async function flushMicrotasks(times = 4): Promise<void> {
+  for (let index = 0; index < times; index += 1) {
+    await Promise.resolve();
+  }
+}
+
+interface FakeMossClient {
+  readonly options: { onEvent: (event: unknown) => void };
+  readonly handleAction: ReturnType<typeof vi.fn>;
+  readonly close: ReturnType<typeof vi.fn>;
+}
+
+const fakeMossClients: FakeMossClient[] = [];
+
+class FakeMossClientClass implements FakeMossClient {
+  readonly handleAction = vi.fn();
+  readonly close = vi.fn();
+
+  constructor(readonly options: { onEvent: (event: unknown) => void }) {
+    fakeMossClients.push(this);
+  }
+}
+
+beforeEach(() => {
+  setupEnvironment();
+  Object.assign(globalThis.chrome.runtime, { id: RUNTIME_ID });
+  vi.stubGlobal(
+    "BroadcastChannel",
+    class {
+      onmessage: ((event: { data: unknown }) => void) | null = null;
+      postMessage() {}
+      close() {}
+    }
+  );
+  fakeMossClients.length = 0;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("离屏声明式端口描述符", () => {
+  it("注册全部 10 个端口并声明策略、生命周期、保活与标签页门禁", () => {
+    const { deps } = makeDeps();
+    const descriptors = createOffscreenPortDescriptors(deps);
+    const byName = new Map(descriptors.map((descriptor) => [descriptor.name, descriptor]));
+
+    expect([...byName.keys()].sort()).toEqual([...ALL_PORT_NAMES].sort());
+    expect(byName.size).toBe(10);
+
+    const meta = (name: string) => {
+      const descriptor = byName.get(name);
+      if (!descriptor) throw new Error(`missing descriptor: ${name}`);
+      return {
+        policy: descriptor.policy,
+        lifecycle: descriptor.lifecycle,
+        keepalive: descriptor.keepalive,
+        acceptsTabs: descriptor.acceptsTabs
+      };
+    };
+
+    expect(meta(SAMBERT_PORT)).toEqual({
+      policy: "idempotent",
+      lifecycle: "light",
+      keepalive: true,
+      acceptsTabs: false
+    });
+    expect(meta(LIVE_CAPTION_PORT)).toEqual({
+      policy: "stateful",
+      lifecycle: "asr",
+      keepalive: true,
+      acceptsTabs: true
+    });
+    expect(meta(OCR_PORT)).toEqual({
+      policy: "idempotent",
+      lifecycle: "heavy-media",
+      keepalive: true,
+      acceptsTabs: true
+    });
+    expect(meta(DICTATION_PORT)).toEqual({
+      policy: "idempotent",
+      lifecycle: "asr",
+      keepalive: true,
+      acceptsTabs: true
+    });
+    expect(meta(ASR_DECODE_PORT_NAME)).toEqual({
+      policy: "idempotent",
+      lifecycle: "asr",
+      keepalive: true,
+      acceptsTabs: true
+    });
+    expect(meta(PROVIDER_HTTP_OFFSCREEN_PORT_NAME)).toEqual({
+      policy: "idempotent",
+      lifecycle: "light",
+      keepalive: true,
+      acceptsTabs: true
+    });
+    expect(meta(MOSS_LIVE_PORT_NAME)).toEqual({
+      policy: "stateful",
+      lifecycle: "heavy-media",
+      keepalive: false,
+      acceptsTabs: true
+    });
+    expect(meta(OFFLINE_ASR_MODEL_PORT_NAME)).toEqual({
+      policy: "idempotent",
+      lifecycle: "offline-model-progress",
+      keepalive: true,
+      acceptsTabs: true
+    });
+    expect(meta(GENERAL_SESSION_PORT)).toEqual({
+      policy: "stateful",
+      lifecycle: "light",
+      keepalive: true,
+      acceptsTabs: true
+    });
+    expect(meta(OFFSCREEN_CHAT_PORT_NAME)).toEqual({
+      policy: "stateful",
+      lifecycle: "light",
+      keepalive: true,
+      acceptsTabs: true
+    });
+  });
+
+  it("general-session 门禁精确校验扩展页 URL、general=chat、sid 与 history 参数", () => {
+    const { deps } = makeDeps();
+    const descriptor = descriptorByName(GENERAL_SESSION_PORT, deps);
+    const gate = descriptor.gate;
+    if (!gate) throw new Error("missing general-session gate");
+    const base = chrome.runtime.getURL("side-panel.html");
+    const passPort = createFakeChromePort({ name: GENERAL_SESSION_PORT });
+
+    const urlWithHistory = `${base}?general=chat&sid=conv-1&history=1`;
+    expect(gate(makeSender({ url: urlWithHistory }), passPort)).toEqual({
+      conversationId: "conv-1",
+      history: true,
+      url: urlWithHistory
+    });
+    const urlWithHash = `${base}?general=chat&sid=conv-2#section`;
+    expect(gate(makeSender({ url: urlWithHash }), passPort)).toEqual({
+      conversationId: "conv-2",
+      history: false,
+      url: urlWithHash
+    });
+
+    const invalidUrls = [
+      undefined,
+      `chrome-extension://other/side-panel.html?general=chat&sid=conv-1`,
+      `https://www.bilibili.com/side-panel.html?general=chat&sid=conv-1`,
+      `${base}/extra?general=chat&sid=conv-1`,
+      `${base}?general=video&sid=conv-1`,
+      `${base}?general=chat`,
+      `${base}?general=chat&sid=%20`
+    ];
+    for (const url of invalidUrls) {
+      expect(gate(makeSender(url ? { url } : {}), passPort), String(url)).toBeNull();
+    }
+  });
+
+  it("live-caption 门禁校验直播域名并解析房间号", () => {
+    const { deps } = makeDeps();
+    const descriptor = descriptorByName(LIVE_CAPTION_PORT, deps);
+    const gate = descriptor.gate;
+    if (!gate) throw new Error("missing live-caption gate");
+    const passPort = createFakeChromePort({ name: LIVE_CAPTION_PORT });
+
+    expect(gate(makeSender({ url: "https://live.bilibili.com/12345?visit=1" }), passPort)).toEqual({
+      url: "https://live.bilibili.com/12345?visit=1",
+      roomId: "12345"
+    });
+    expect(gate(makeSender({ url: "https://live.bilibili.com/blanc/678/" }), passPort)).toEqual({
+      url: "https://live.bilibili.com/blanc/678/",
+      roomId: "678"
+    });
+
+    for (const url of [
+      undefined,
+      "https://www.bilibili.com/12345",
+      "http://live.bilibili.com/12345",
+      "https://live.bilibili.com/room",
+      "https://live.bilibili.com/"
+    ]) {
+      expect(gate(makeSender(url ? { url } : {}), passPort), String(url)).toBeNull();
+    }
+  });
+
+  it("错误身份、缺少 sender、非法标签页与无效来源均拒绝且无 ACK、无懒加载、无 handler 进入", () => {
+    const { deps, spies } = makeDeps();
+    const descriptors = createOffscreenPortDescriptors(deps);
+    const registry = createOffscreenPortRegistry({ descriptors });
+
+    for (const descriptor of descriptors) {
+      const wrongIdentity = createFakeChromePort({
+        name: descriptor.name,
+        sender: makeSender({ id: "other-extension" })
+      });
+      registry.handleConnect(wrongIdentity);
+      expect(wrongIdentity.posted, `${descriptor.name} wrong id`).toEqual([]);
+      expect(wrongIdentity.disconnect, `${descriptor.name} wrong id`).toHaveBeenCalledTimes(1);
+
+      const missingSender = createFakeChromePort({ name: descriptor.name });
+      registry.handleConnect(missingSender);
+      expect(missingSender.posted, `${descriptor.name} missing sender`).toEqual([]);
+      expect(missingSender.disconnect, `${descriptor.name} missing sender`).toHaveBeenCalledTimes(1);
+    }
+
+    const sambertWithTab = createFakeChromePort({
+      name: SAMBERT_PORT,
+      sender: tabSender(LIVE_TAB_URL)
+    });
+    registry.handleConnect(sambertWithTab);
+    expect(sambertWithTab.posted).toEqual([]);
+    expect(sambertWithTab.disconnect).toHaveBeenCalledTimes(1);
+
+    const invalidLive = createFakeChromePort({
+      name: LIVE_CAPTION_PORT,
+      sender: tabSender("https://www.bilibili.com/12345")
+    });
+    registry.handleConnect(invalidLive);
+    expect(invalidLive.posted).toEqual([]);
+    expect(invalidLive.disconnect).toHaveBeenCalledTimes(1);
+
+    const invalidGeneral = createFakeChromePort({
+      name: GENERAL_SESSION_PORT,
+      sender: makeSender({ url: `${chrome.runtime.getURL("side-panel.html")}?general=video&sid=conv-1` })
+    });
+    registry.handleConnect(invalidGeneral);
+    expect(invalidGeneral.posted).toEqual([]);
+    expect(invalidGeneral.disconnect).toHaveBeenCalledTimes(1);
+
+    for (const spy of [
+      spies.loadAsrHandlers,
+      spies.loadOfflineRuntime,
+      spies.loadOnnxRuntimeManager,
+      spies.loadMossLiveClient,
+      spies.loadGeminiLiveClient,
+      spies.getChatPortDeps,
+      spies.withRecognitionActivity
+    ]) {
+      expect(spy).not.toHaveBeenCalled();
+    }
+  });
+
+  it("合法连接先收到 ACK，不预先触发懒加载", async () => {
+    const { deps, spies } = makeDeps();
+    spies.loadMossLiveClient.mockResolvedValue(FakeMossClientClass as never);
+    spies.loadGeminiLiveClient.mockResolvedValue(FakeMossClientClass as never);
+    const descriptors = createOffscreenPortDescriptors(deps);
+    const registry = createOffscreenPortRegistry({ descriptors });
+
+    for (const name of ALL_PORT_NAMES) {
+      const events: string[] = [];
+      const port = createFakeChromePort({
+        name,
+        sender: validSenderFor(name),
+        onPostMessage: (message) => {
+          events.push(isOffscreenPortAckFrame(message) ? "ack" : "business");
+        }
+      });
+      registry.handleConnect(port);
+      expect(port.posted[0], `${name} ACK`).toEqual(OFFSCREEN_PORT_ACK_FRAME);
+      expect(events[0], `${name} first frame`).toBe("ack");
+      expect(port.disconnect, `${name} accepted`).not.toHaveBeenCalled();
+      port.emitDisconnect();
+    }
+
+    expect(spies.withRecognitionActivity).toHaveBeenCalled();
+    await flushMicrotasks();
+  });
+
+  it("ASR dictation、decode、probe 消息在 ACK 之后才懒加载并进入 handler", async () => {
+    const { deps, spies } = makeDeps();
+    const handlers = {
+      decode: vi.fn(async () => {}),
+      probe: vi.fn(async () => {}),
+      dictate: vi.fn(async () => {})
+    };
+    spies.loadAsrHandlers.mockResolvedValue(handlers as never);
+    const descriptors = createOffscreenPortDescriptors(deps);
+    const registry = createOffscreenPortRegistry({ descriptors });
+
+    const dictationPort = createFakeChromePort({
+      name: DICTATION_PORT,
+      sender: validSenderFor(DICTATION_PORT)
+    });
+    registry.handleConnect(dictationPort);
+    expect(dictationPort.posted).toEqual([OFFSCREEN_PORT_ACK_FRAME]);
+    expect(spies.loadAsrHandlers).not.toHaveBeenCalled();
+
+    const recording = { key: "rec-1", pcmBase64: "AAAA" };
+    dictationPort.emitMessage(recording);
+    await vi.waitFor(() => expect(spies.withRecognitionActivity).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(handlers.dictate).toHaveBeenCalledTimes(1));
+    const [dictationTask, dictationCtx] = handlers.dictate.mock.calls[0] as [
+      { recording: unknown; signal: AbortSignal },
+      OffscreenPortContext<unknown>
+    ];
+    expect(dictationTask.recording).toEqual(recording);
+    expect(dictationTask.signal).toBeInstanceOf(AbortSignal);
+    expect(dictationCtx.port).toBe(dictationPort);
+    dictationPort.emitDisconnect();
+    expect(dictationTask.signal.aborted).toBe(true);
+
+    const decodePort = createFakeChromePort({
+      name: ASR_DECODE_PORT_NAME,
+      sender: validSenderFor(ASR_DECODE_PORT_NAME)
+    });
+    registry.handleConnect(decodePort);
+    expect(decodePort.posted).toEqual([OFFSCREEN_PORT_ACK_FRAME]);
+    decodePort.emitMessage({ action: ASR_DECODE_ACTION, task: { audioUrl: "https://x/a.m4s" } });
+    await vi.waitFor(() => expect(handlers.decode).toHaveBeenCalledWith(
+      { audioUrl: "https://x/a.m4s" },
+      decodePort
+    ));
+    decodePort.emitMessage({ action: ASR_PROBE_ACTION, task: { type: "openai-transcriptions" } });
+    await vi.waitFor(() => expect(handlers.probe).toHaveBeenCalledWith(
+      { type: "openai-transcriptions" },
+      decodePort
+    ));
+    decodePort.emitDisconnect();
+  });
+
+  it("离线模型进度端口在 ACK 之后懒加载运行时并把统一 ctx 交给 attachProgressPort", async () => {
+    const { deps, spies } = makeDeps();
+    const events: string[] = [];
+    spies.loadOfflineRuntime.mockImplementation(async () => {
+      events.push("load");
+      return { modelRuntime: { attachProgressPort: spies.attachProgressPort } } as never;
+    });
+    const descriptors = createOffscreenPortDescriptors(deps);
+    const registry = createOffscreenPortRegistry({ descriptors });
+    const port = createFakeChromePort({
+      name: OFFLINE_ASR_MODEL_PORT_NAME,
+      sender: validSenderFor(OFFLINE_ASR_MODEL_PORT_NAME),
+      onPostMessage: (message) => {
+        events.push(isOffscreenPortAckFrame(message) ? "ack" : "business");
+      }
+    });
+
+    registry.handleConnect(port);
+    expect(port.posted).toEqual([OFFSCREEN_PORT_ACK_FRAME]);
+    expect(events).toEqual(["ack", "load"]);
+    expect(spies.attachProgressPort).not.toHaveBeenCalled();
+
+    await vi.waitFor(() => expect(spies.attachProgressPort).toHaveBeenCalledTimes(1));
+    const attached = spies.attachProgressPort.mock.calls[0]![0] as OffscreenPortContext<unknown>;
+    expect(attached.port).toBe(port);
+    expect(attached.signal).toBeInstanceOf(AbortSignal);
+    expect(attached.isConnected()).toBe(true);
+
+    port.emitDisconnect();
+    expect(attached.signal.aborted).toBe(true);
+    expect(attached.isConnected()).toBe(false);
+  });
+
+  it("MOSS 实时端口在 ACK 后接管 start，断连关闭客户端且不泄漏异常", async () => {
+    const { deps, spies } = makeDeps();
+    spies.loadMossLiveClient.mockResolvedValue(FakeMossClientClass as never);
+    spies.loadGeminiLiveClient.mockResolvedValue(FakeMossClientClass as never);
+    const descriptors = createOffscreenPortDescriptors(deps);
+    const registry = createOffscreenPortRegistry({ descriptors });
+    const port = createFakeChromePort({
+      name: MOSS_LIVE_PORT_NAME,
+      sender: validSenderFor(MOSS_LIVE_PORT_NAME)
+    });
+
+    registry.handleConnect(port);
+    expect(port.posted).toEqual([OFFSCREEN_PORT_ACK_FRAME]);
+    expect(spies.loadMossLiveClient).not.toHaveBeenCalled();
+
+    port.emitMessage({ action: "start", providerType: "moss-live" });
+    await vi.waitFor(() => expect(spies.loadMossLiveClient).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(fakeMossClients).toHaveLength(1));
+    const client = fakeMossClients[0]!;
+    expect(client.handleAction).toHaveBeenCalledWith(expect.objectContaining({ action: "start" }));
+
+    port.emitDisconnect();
+    expect(client.close).toHaveBeenCalledTimes(1);
+    port.emitDisconnect();
+    expect(client.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("general-session 绑定消息消费门禁解析的会话 id，断连后不再发送", () => {
+    const { deps } = makeDeps();
+    const descriptors = createOffscreenPortDescriptors(deps);
+    const registry = createOffscreenPortRegistry({ descriptors });
+    const port = createFakeChromePort({
+      name: GENERAL_SESSION_PORT,
+      sender: makeSender({
+        url: `${chrome.runtime.getURL("side-panel.html")}?general=chat&sid=conv-9&history=1`
+      })
+    });
+
+    registry.handleConnect(port);
+    expect(port.posted).toEqual([OFFSCREEN_PORT_ACK_FRAME]);
+    port.emitMessage({ action: "bind", windowId: 1, sessionId: "conv-9" });
+    expect(port.posted[1]).toMatchObject({ type: "bound", browser: false, latest: null });
+    port.emitMessage({ action: "bind", windowId: 2, sessionId: "conv-other" });
+    expect(port.posted).toHaveLength(2);
+
+    port.emitDisconnect();
+    port.emitMessage({ action: "browser", enabled: true });
+    expect(port.posted).toHaveLength(2);
+  });
+
+  it("handler 异步异常被统一兜底记录并断开端口，不留下未处理拒绝", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const failure = new Error("decode boom");
+      const decode = vi.fn(async () => {
+        throw failure;
+      });
+      const { deps } = makeDeps({
+        loadAsrHandlers: vi.fn(async () => ({
+          decode,
+          probe: vi.fn(async () => {}),
+          dictate: vi.fn(async () => {})
+        }))
+      } as Partial<OffscreenPortRuntimeDeps>);
+      const descriptors = createOffscreenPortDescriptors(deps);
+      const registry = createOffscreenPortRegistry({ descriptors });
+      const port = createFakeChromePort({
+        name: ASR_DECODE_PORT_NAME,
+        sender: validSenderFor(ASR_DECODE_PORT_NAME)
+      });
+
+      registry.handleConnect(port);
+      port.emitMessage({ action: ASR_DECODE_ACTION, task: { audioUrl: "https://x/a.m4s" } });
+      await vi.waitFor(() => expect(port.disconnect).toHaveBeenCalledTimes(1));
+      await flushMicrotasks();
+      expect(unhandled).toEqual([]);
+      expect(port.posted).toEqual([OFFSCREEN_PORT_ACK_FRAME]);
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("兼容助手允许旧 handler 直接接收 raw port 并统一断连清理", () => {
+    const port = createFakeChromePort({
+      name: OFFSCREEN_CHAT_PORT_NAME,
+      sender: validSenderFor(OFFSCREEN_CHAT_PORT_NAME)
+    });
+    const ctx = resolveOffscreenPortContext(port);
+    const cleanup = vi.fn();
+    ctx.onCleanup(cleanup);
+
+    expect(ctx.port).toBe(port);
+    expect(ctx.post({ ok: true })).toBe(true);
+    expect(port.posted).toEqual([{ ok: true }]);
+
+    port.emitDisconnect();
+    expect(ctx.signal.aborted).toBe(true);
+    expect(ctx.isConnected()).toBe(false);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(ctx.post({ ok: false })).toBe(false);
+    port.emitDisconnect();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it("旧手写 onConnect 分支与分散来源校验已移除", () => {
+    const offscreen = readSource("../../apps/extension/src/entry/offscreen.ts");
+    expect(offscreen).toContain("offscreenPorts.handleConnect(port)");
+    expect(offscreen).not.toMatch(/port\.name\s*===\s*[A-Z_]+_PORT/);
+    expect(offscreen).not.toContain("dispatchAsrTask");
+
+    const generalSession = readSource("../../apps/extension/src/entry/offscreen-general-session.ts");
+    expect(generalSession).not.toContain("port.sender");
+    expect(generalSession).not.toContain("chrome.runtime.getURL");
+    expect(generalSession).not.toContain("params.get(\"history\")");
+
+    const liveCaption = readSource("../../apps/extension/src/asr/live-caption.ts");
+    expect(liveCaption).not.toContain("parseLiveRoomId");
+    expect(liveCaption).not.toContain("port.sender");
+  });
+});

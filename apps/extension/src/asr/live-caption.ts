@@ -1,4 +1,3 @@
-import { parseLiveRoomId } from "@biliscript/core/bilibili/video-id-shared";
 import { base64ToBytes } from "@biliscript/core/shared/bytes";
 import { computeCenteredFrameRms, createEnergyVadScorer, type VadFrameScorer } from "@biliscript/core/asr/energy-vad";
 import {
@@ -11,7 +10,8 @@ import { trackDiagnostic } from "../shared/diagnostics.js";
 import { resolveAsrPermissionOrigins } from "./asr-origins.js";
 import { checkHostPermissionFromOffscreen } from "../core/host-permissions.js";
 import { getProviderStore, getSettingsSnapshot } from "../core/settings-snapshot.js";
-import { MAX_PENDING_CAPTION_PACKETS } from "./live-caption-protocol.js";
+import { MAX_PENDING_CAPTION_PACKETS, type LiveCaptionGate } from "./live-caption-protocol.js";
+import type { OffscreenPortContext } from "../core/offscreen-port-protocol.js";
 import type { OfflineAsrEngine } from "./offline-asr-engine.js";
 import type { OffscreenOfflineAsrRuntime } from "./offscreen-offline-asr-runtime.js";
 import type { SileroVadRunner } from "./silero-vad.js";
@@ -59,11 +59,21 @@ function decodePacket(message: unknown): AudioPacket {
   return { pcm, sentAt: message.sentAt };
 }
 
+function isLiveCaptionGate(value: unknown): value is LiveCaptionGate {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof Reflect.get(value, "url") === "string" &&
+    typeof Reflect.get(value, "roomId") === "string" &&
+    Boolean(Reflect.get(value, "roomId"))
+  );
+}
+
 function createStream(
   engine: OfflineAsrEngine,
   scorer: VadFrameScorer,
   signal: AbortSignal,
-  port: chrome.runtime.Port
+  ctx: OffscreenPortContext<unknown>
 ) {
   const window = new Float32Array(MAX_WINDOW + VAD_FRAME_SAMPLES);
   const frame = new Float32Array(VAD_FRAME_SAMPLES);
@@ -79,7 +89,7 @@ function createStream(
     signal.throwIfAborted();
     const text = result.text.trim();
     if (!final && (!text || text === draft)) return;
-    if (text || draft) port.postMessage({ kind: "caption", text, final });
+    if (text || draft) ctx.post({ kind: "caption", text, final });
     draft = final ? "" : text;
   }
 
@@ -133,8 +143,9 @@ function createStream(
 }
 
 async function listen(
-  port: chrome.runtime.Port, signal: AbortSignal, accept: ReturnType<typeof createStream>
+  ctx: OffscreenPortContext<unknown>, accept: ReturnType<typeof createStream>
 ): Promise<void> {
+  const { port, signal } = ctx;
   const queue: AudioPacket[] = [];
   let wake: (() => void) | undefined;
   let failed = false;
@@ -151,7 +162,7 @@ async function listen(
   signal.addEventListener("abort", stop);
   port.onMessage.addListener(receive);
   try {
-    port.postMessage({ kind: "ready", source: { kind: "local", label: "本地 SenseVoice" } });
+    ctx.post({ kind: "ready", source: { kind: "local", label: "本地 SenseVoice" } });
     while (!signal.aborted) {
       if (failed) throw new Error("直播音频流中断");
       const packet = queue.shift();
@@ -162,7 +173,7 @@ async function listen(
       }
       await accept(packet);
       signal.throwIfAborted();
-      port.postMessage({ kind: "ack" });
+      ctx.post({ kind: "ack" });
     }
   } finally {
     port.onMessage.removeListener(receive);
@@ -244,11 +255,11 @@ function normalizeStreamingFailure(error: unknown): StreamingFailure {
 }
 
 async function runStreamingLiveCaption(
-  port: chrome.runtime.Port,
-  signal: AbortSignal,
+  ctx: OffscreenPortContext<unknown>,
   target: StreamingTarget,
   sourceLabel: string
 ): Promise<void> {
+  const { port, signal } = ctx;
   const queue: AudioPacket[] = [];
   let wake: (() => void) | undefined;
   let audioFailed = false;
@@ -297,13 +308,13 @@ async function runStreamingLiveCaption(
           const bytes = new Uint8Array(packet.pcm.buffer, packet.pcm.byteOffset, packet.pcm.byteLength);
           connectionRef.current.sendAudio(bytes);
         }
-        port.postMessage({ kind: "ack" });
+        ctx.post({ kind: "ack" });
       }
     } catch {
       if (!lifetime.signal.aborted) {
         lifetime.abort();
         diagnostic.finish("failed", "media");
-        port.postMessage({ kind: "failed", message: "直播音频流中断", retryable: true, canSwitch: true });
+        ctx.post({ kind: "failed", message: "直播音频流中断", retryable: true, canSwitch: true });
       }
     }
   })();
@@ -312,14 +323,14 @@ async function runStreamingLiveCaption(
   lifetime.signal.addEventListener("abort", stopWake);
   try {
     if (!signal.aborted) {
-      port.postMessage({ kind: "status", text: `正在连接 ${sourceLabel}…` });
+      ctx.post({ kind: "status", text: `正在连接 ${sourceLabel}…` });
     }
     let retries = 0;
     let sentReady = false;
     while (!lifetime.signal.aborted) {
       let attempt: StreamingAttempt | null = null;
       if (retries > 0) {
-        port.postMessage({
+        ctx.post({
           kind: "status",
           text: `连接已断开，正在重连（${retries}/${MAX_STREAMING_RECONNECTS}）…`
         });
@@ -337,7 +348,7 @@ async function runStreamingLiveCaption(
         attempt = createStreamingAttempt(driver, {
           onCaption: (text, final, id) => {
             if (!lifetime.signal.aborted) {
-              port.postMessage({
+              ctx.post({
                 kind: "caption",
                 text,
                 final,
@@ -346,7 +357,7 @@ async function runStreamingLiveCaption(
             }
           },
           onStatus: (text) => {
-            if (!lifetime.signal.aborted) port.postMessage({ kind: "status", text });
+            if (!lifetime.signal.aborted) ctx.post({ kind: "status", text });
           }
         });
         connectionRef.current = attempt.connection;
@@ -358,12 +369,12 @@ async function runStreamingLiveCaption(
         }
         if (!sentReady) {
           sentReady = true;
-          port.postMessage({
+          ctx.post({
             kind: "ready",
             source: { kind: "streaming", label: sourceLabel, providerId: target.providerId }
           });
         } else {
-          port.postMessage({ kind: "status", text: "已重新连接" });
+          ctx.post({ kind: "status", text: "已重新连接" });
         }
         const failure = await waitFailureOrAbort(attempt.failed, lifetime.signal);
         if (lifetime.signal.aborted || !failure) break;
@@ -373,11 +384,11 @@ async function runStreamingLiveCaption(
         await clearRule();
         if (!failure.retryable || retries >= MAX_STREAMING_RECONNECTS) diagnostic.finish("failed", failure.message);
         if (!failure.retryable) {
-          port.postMessage({ kind: "failed", message: failure.message, retryable: false, canSwitch: true });
+          ctx.post({ kind: "failed", message: failure.message, retryable: false, canSwitch: true });
           return;
         }
         if (retries >= MAX_STREAMING_RECONNECTS) {
-          port.postMessage({
+          ctx.post({
             kind: "failed",
             message: `${failure.message}（已自动重试 ${MAX_STREAMING_RECONNECTS} 次）`,
             retryable: true,
@@ -397,11 +408,11 @@ async function runStreamingLiveCaption(
         await clearRule();
         if (!failure.retryable || retries >= MAX_STREAMING_RECONNECTS) diagnostic.finish("failed", error);
         if (!failure.retryable) {
-          port.postMessage({ kind: "failed", message: failure.message, retryable: false, canSwitch: true });
+          ctx.post({ kind: "failed", message: failure.message, retryable: false, canSwitch: true });
           return;
         }
         if (retries >= MAX_STREAMING_RECONNECTS) {
-          port.postMessage({
+          ctx.post({
             kind: "failed",
             message: `${failure.message}（已自动重试 ${MAX_STREAMING_RECONNECTS} 次）`,
             retryable: true,
@@ -424,15 +435,15 @@ async function runStreamingLiveCaption(
 }
 
 async function runLocalLiveCaption(
-  port: chrome.runtime.Port,
-  signal: AbortSignal,
+  ctx: OffscreenPortContext<unknown>,
   loadRuntime: () => Promise<OffscreenOfflineAsrRuntime>,
   loadVad: () => Promise<SileroVadRunner>
 ): Promise<void> {
+  const { signal } = ctx;
   const runtime = await loadRuntime();
   const engine = runtime.resolveEngine();
   if (!engine || !await engine.isModelInstalled()) {
-    if (!signal.aborted) port.postMessage({ kind: "missing" });
+    if (!signal.aborted) ctx.post({ kind: "missing" });
     return;
   }
   signal.throwIfAborted();
@@ -444,27 +455,26 @@ async function runLocalLiveCaption(
   });
   try {
     signal.throwIfAborted();
-    await listen(port, signal, createStream(engine, scorer, signal, port));
+    await listen(ctx, createStream(engine, scorer, signal, ctx));
   } finally {
     await scorer.dispose();
   }
 }
 
 export async function runLiveCaption(
-  port: chrome.runtime.Port,
-  signal: AbortSignal,
+  ctx: OffscreenPortContext<unknown>,
   loadRuntime: () => Promise<OffscreenOfflineAsrRuntime>,
   loadVad: () => Promise<SileroVadRunner>
 ): Promise<void> {
-  const url = port.sender?.url;
-  if (!url?.startsWith("https://live.bilibili.com/") || !parseLiveRoomId(url)) {
+  const { signal } = ctx;
+  if (!isLiveCaptionGate(ctx.gate)) {
     throw new Error("直播间来源无效");
   }
   const settings = await getSettingsSnapshot();
   const platformId = normalizeLiveCaptionPlatformId(settings.liveCaptionPlatformId);
   const runLocal = async () => {
     try {
-      await runLocalLiveCaption(port, signal, loadRuntime, loadVad);
+      await runLocalLiveCaption(ctx, loadRuntime, loadVad);
     } catch (error) {
       if (!signal.aborted) {
         const diagnostic = trackDiagnostic("live");
@@ -490,7 +500,7 @@ export async function runLiveCaption(
   if (resolved.kind === "failed") {
     if (!signal.aborted) {
       trackDiagnostic("live").finish("failed", "config");
-      port.postMessage({
+      ctx.post({
         kind: "failed",
         message: resolved.message,
         retryable: resolved.retryable === true,
@@ -508,7 +518,7 @@ export async function runLiveCaption(
     if (signal.aborted) return;
     if (!permission.granted) {
       trackDiagnostic("live").finish("failed", "config");
-      port.postMessage({
+      ctx.post({
         kind: "failed",
         message: "缺少访问实时识别服务的域名权限，请在语音识别设置中重新选择该平台以授权。",
         retryable: false,
@@ -517,5 +527,5 @@ export async function runLiveCaption(
       return;
     }
   }
-  await runStreamingLiveCaption(port, signal, resolved.target, resolved.sourceLabel);
+  await runStreamingLiveCaption(ctx, resolved.target, resolved.sourceLabel);
 }

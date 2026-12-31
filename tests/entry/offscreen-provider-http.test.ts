@@ -4,6 +4,7 @@ import { installMinimalChromeHost, type MinimalChromeHost } from "../helpers/chr
 import type { createAsrDecodeHandler } from "../../apps/extension/src/entry/offscreen-asr.js";
 import type { captureAgentBridgeFrames } from "../../apps/extension/src/agent-bridge/offscreen-frame-runtime.js";
 import { DEFAULT_ASR_IDLE_GRACE_MS } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
+import { OFFSCREEN_PORT_ACK_FRAME } from "../../apps/extension/src/core/offscreen-port-protocol.js";
 
 const { createAsrDecodeHandlerMock, captureAgentBridgeFramesMock } = vi.hoisted(() => ({
   createAsrDecodeHandlerMock: vi.fn<typeof createAsrDecodeHandler>(),
@@ -67,6 +68,7 @@ function makePort(name: string) {
   return {
     port: {
       name,
+      sender: { id: chrome.runtime.id },
       onMessage: {
         addListener: (fn: (msg: unknown) => void) => listeners.message.push(fn),
         removeListener: () => {}
@@ -129,8 +131,9 @@ describe("offscreen 概览代发端口", () => {
       body: '{"model":"m"}'
     });
 
-    await vi.waitFor(() => expect(session.port.postMessage).toHaveBeenCalledTimes(4));
+    await vi.waitFor(() => expect(session.port.postMessage).toHaveBeenCalledTimes(5));
     expect(session.port.postMessage.mock.calls.map(([message]) => message)).toEqual([
+      OFFSCREEN_PORT_ACK_FRAME,
       { ok: true, accepted: true },
       { ok: true, status: 200 },
       { ok: true, status: 200, chunk: "ok" },
@@ -208,6 +211,7 @@ describe("offscreen 概览代发端口", () => {
 
     expect(seenSignal!.aborted).toBe(true);
     expect(relay.port.postMessage.mock.calls.map(([message]) => message)).toEqual([
+      OFFSCREEN_PORT_ACK_FRAME,
       { ok: true, accepted: true }
     ]);
   });
