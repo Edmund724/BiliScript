@@ -561,4 +561,31 @@ describe("MCP 自适应工具网关、会话快照锁与审批联动", () => {
     expect(manager.getSnapshot("conv-a")).toBeUndefined();
     expect(manager.getSnapshot("conv-b")).toBeUndefined();
   });
+
+  it("直铺描述符优先透传显式 namespace，缺失时回退为 serverName", async () => {
+    const explicitNsTool: AggregatedMcpTool = {
+      ...makeTool("alpha", "read_item", { readOnlyHint: true }),
+      namespace: "custom-alpha"
+    };
+    const fallbackNsTool = makeTool("beta", "list_items", { readOnlyHint: true });
+    const manager = createMcpToolsGatewayManager({
+      hostClient: makeMockHostClient({
+        listMcpTools: vi.fn(async () => ({
+          tools: [explicitNsTool, fallbackNsTool],
+          servers: []
+        }))
+      })
+    });
+
+    const resolved = await manager.resolveTools({
+      conversationId: "conv-ns",
+      selection: { enabled: true, serverNames: ["alpha", "beta"] }
+    });
+
+    expect(resolved.mode).toBe("direct");
+    expect(resolved.descriptors.map((item) => ({ name: item.name, namespace: item.namespace }))).toEqual([
+      { name: "mcp__alpha__read_item", namespace: "custom-alpha" },
+      { name: "mcp__beta__list_items", namespace: "beta" }
+    ]);
+  });
 });

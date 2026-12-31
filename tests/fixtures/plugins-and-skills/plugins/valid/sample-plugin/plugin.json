@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "sample-plugin",
+  "version": "1.2.3",
+  "description": "用于测试的有效插件目录。",
+  "author": {
+    "name": "BiliScript"
+  },
+  "repository": "https://github.com/Edmund724/BiliScript",
+  "license": "LicenseRef-MITNC-1.0",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Sample Plugin",
+        "shortDescription": "示例插件短描述",
+        "longDescription": "示例插件长描述",
+        "developerName": "BiliScript",
+        "category": "Education & Research",
+        "logo": "./assets/logo.svg",
+        "composerIcon": "./assets/logo.svg",
+        "defaultPrompt": [
+          "运行示例插件"
+        ]
+      }
+    }
+  }
+}

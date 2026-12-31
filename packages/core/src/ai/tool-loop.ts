@@ -60,6 +60,20 @@ import { browserHistoryContent, isBrowserToolName, type BrowserSource } from "./
 import type { NormalizedSearchResult } from "../search/adapters/types.js";
 import { formatPaidFallbackNotice, type PaidSearchFallback } from "../search/search-chain-resolve.js";
 import {
+  buildMcpToolSearchDefinition,
+  executeMcpToolSearch,
+  formatUndisclosedMcpToolMessage,
+  isMcpToolName,
+  isMcpToolOversized,
+  MCP_DISCLOSURE_THRESHOLD,
+  MCP_TOOL_SEARCH_MAX_BYTES,
+  MCP_TOOL_SEARCH_NAME,
+  resolveMcpToolNamespace,
+  shouldUseMcpProgressiveDisclosure,
+  summarizeMcpNamespaces,
+  type McpToolMetadata
+} from "./mcp-tool-disclosure.js";
+import {
   createToolRegistry,
   formatHopLimitInterceptContent,
   formatToolDeniedContent,
@@ -501,6 +515,7 @@ export interface RunToolLoopInput {
   fetchDanmakuSummary?: FetchDanmakuSummaryFn;
   readTranscriptRange?: ReadTranscriptRangeFn;
   extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
+  disclosedMcpTools?: Set<string>;
   requestApproval?: RequestToolApprovalFn;
   sessionApprovedKeys?: Set<string>;
   onApprovalPause?: () => void;
@@ -710,6 +725,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     fetchDanmakuSummary,
     readTranscriptRange,
     extraTools = [],
+    disclosedMcpTools,
     requestApproval,
     sessionApprovedKeys,
     onApprovalPause,
@@ -1131,8 +1147,86 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   if (readTranscriptRange) {
     otherDescriptors.push(createReadTranscriptRangeToolDescriptor<ToolStatusPayload>(readTranscriptRange));
   }
+  const nonMcpExtraDescriptors: ToolDescriptor<ToolStatusPayload>[] = [];
+  const mcpDescriptors: ToolDescriptor<ToolStatusPayload>[] = [];
   for (const descriptor of extraTools) {
+    if (isMcpToolName(descriptor.name)) {
+      mcpDescriptors.push(descriptor);
+    } else {
+      nonMcpExtraDescriptors.push(descriptor);
+    }
+  }
+  for (const descriptor of nonMcpExtraDescriptors) {
     otherDescriptors.push(descriptor);
+  }
+
+  const mcpProgressiveDisclosureActive = shouldUseMcpProgressiveDisclosure(
+    mcpDescriptors.length,
+    MCP_DISCLOSURE_THRESHOLD
+  );
+  const mcpDescriptorsByName = new Map<string, ToolDescriptor<ToolStatusPayload>>();
+  const mcpMetadataByName = new Map<string, McpToolMetadata>();
+  const mcpCatalogMetadata: McpToolMetadata[] = [];
+  const activeDisclosedMcpTools = disclosedMcpTools ?? new Set<string>();
+  const pendingDisclosedMcpTools = new Set<string>();
+
+  if (mcpProgressiveDisclosureActive) {
+    for (const descriptor of mcpDescriptors) {
+      const namespace = resolveMcpToolNamespace(descriptor.name, descriptor.namespace);
+      const metadata: McpToolMetadata = {
+        name: descriptor.name,
+        namespace,
+        description: descriptor.definition.function.description || "",
+        definition: descriptor.definition
+      };
+      mcpDescriptorsByName.set(descriptor.name, descriptor);
+      mcpMetadataByName.set(descriptor.name, metadata);
+      mcpCatalogMetadata.push(metadata);
+    }
+    const namespaces = summarizeMcpNamespaces(mcpCatalogMetadata);
+    const mcpSearchDefinition = buildMcpToolSearchDefinition(namespaces, mcpCatalogMetadata.length);
+    otherDescriptors.push({
+      name: MCP_TOOL_SEARCH_NAME,
+      definition: mcpSearchDefinition,
+      unavailableActionLabel: "检索外部 MCP 工具",
+      parallelRead: true,
+      execute(ctx) {
+        if (ctx.rawArguments.trim() && !ctx.parsedArgs) {
+          return { content: `${MCP_TOOL_SEARCH_NAME} 参数必须是合法 JSON 对象。` };
+        }
+        const effectiveDisclosed = new Set<string>(activeDisclosedMcpTools);
+        for (const name of pendingDisclosedMcpTools) {
+          effectiveDisclosed.add(name);
+        }
+        const outcome = executeMcpToolSearch({
+          tools: mcpCatalogMetadata,
+          args: ctx.parsedArgs,
+          disclosedNames: effectiveDisclosed
+        });
+        for (const name of outcome.newlyDisclosed) {
+          pendingDisclosedMcpTools.add(name);
+        }
+        ctx.emitStatus({
+          tool: "custom_tool",
+          toolName: MCP_TOOL_SEARCH_NAME,
+          label: "MCP 工具检索",
+          query: typeof ctx.parsedArgs?.query === "string"
+            ? ctx.parsedArgs.query
+            : typeof ctx.parsedArgs?.namespace === "string"
+              ? ctx.parsedArgs.namespace
+              : "汇总",
+          callId: ctx.call.id,
+          status: "done",
+          resultCount: outcome.response.matchedCount,
+          meta: `披露 ${outcome.response.disclosed.length} 个`
+        });
+        return { content: outcome.content };
+      }
+    });
+  } else {
+    for (const descriptor of mcpDescriptors) {
+      otherDescriptors.push(descriptor);
+    }
   }
 
   const registry = createToolRegistry<ToolStatusPayload>([
@@ -1141,6 +1235,27 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   ]);
 
   const otherClientTools: ChatToolDefinition[] = otherDescriptors.map((item) => item.definition);
+
+  const registerDisclosedMcpTool = (name: string): boolean => {
+    const descriptor = mcpDescriptorsByName.get(name);
+    const meta = mcpMetadataByName.get(name);
+    if (!descriptor || !meta || registry.has(name)) {
+      return false;
+    }
+    if (isMcpToolOversized(meta, MCP_TOOL_SEARCH_MAX_BYTES)) {
+      return false;
+    }
+    registry.register(descriptor);
+    otherDescriptors.push(descriptor);
+    otherClientTools.push(descriptor.definition);
+    return true;
+  };
+
+  if (mcpProgressiveDisclosureActive && activeDisclosedMcpTools.size > 0) {
+    for (const name of activeDisclosedMcpTools) {
+      registerDisclosedMcpTool(name);
+    }
+  }
   const messages = provider.protocol === "openai-responses" ? input.messages.slice() : input.messages;
   const planSearch = () => allowNativeSearch
     ? resolveNativeWebSearchPlan({
@@ -1250,6 +1365,9 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     }
     if (toolName === "web_search" || toolName === toolDefinition.function.name) {
       return "本轮未启用联网搜索，请基于已有内容作答。";
+    }
+    if (mcpProgressiveDisclosureActive && mcpDescriptorsByName.has(toolName)) {
+      return formatUndisclosedMcpToolMessage(toolName);
     }
     return `当前未启用工具「${toolName}」，请仅使用已声明的工具或直接基于已有信息作答。`;
   };
@@ -1518,6 +1636,19 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
           if (outcome.extraMessages?.length) {
             extraMessages.push(...outcome.extraMessages);
           }
+        }
+      }
+      if (pendingDisclosedMcpTools.size > 0) {
+        let added = false;
+        for (const name of pendingDisclosedMcpTools) {
+          if (registerDisclosedMcpTool(name)) {
+            activeDisclosedMcpTools.add(name);
+            added = true;
+          }
+        }
+        pendingDisclosedMcpTools.clear();
+        if (added) {
+          frozenRoundConfig = resolveStaticToolsForCurrentMode();
         }
       }
     }

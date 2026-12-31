@@ -62,6 +62,7 @@ export interface StreamChatInput extends ConversationSession {
   fetchDanmakuSummary?: FetchDanmakuSummaryFn;
   readTranscriptRange?: ReadTranscriptRangeFn;
   extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
+  disclosedMcpTools?: Set<string>;
   requestApproval?: RequestToolApprovalFn;
   steering?: {
     delivered: readonly UserChatMessage[];
@@ -76,7 +77,7 @@ export interface StreamChatInput extends ConversationSession {
   runToolLoopFn?: typeof runToolLoop;
 }
 
-export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, requestApproval, steering, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port: output, signal, onRetry, onActivity, thinkingLevel, webSearch, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop, ...session }: StreamChatInput): Promise<{ done: true } | undefined> {
+export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, disclosedMcpTools, requestApproval, steering, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port: output, signal, onRetry, onActivity, thinkingLevel, webSearch, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop, ...session }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!output) return;
   const port = context?.suggestQuestions ? filterVideoAnswer(output) : output;
 
@@ -279,6 +280,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
             ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
             ...(effectiveReadTranscriptRange !== undefined ? { readTranscriptRange: effectiveReadTranscriptRange } : {}),
             ...(effectiveExtraTools !== undefined ? { extraTools: effectiveExtraTools } : {}),
+            ...(disclosedMcpTools !== undefined ? { disclosedMcpTools } : {}),
             ...(requestApproval !== undefined
               ? {
                   requestApproval: (request, reqSignal) => {
