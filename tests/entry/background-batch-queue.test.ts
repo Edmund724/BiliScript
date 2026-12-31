@@ -6,7 +6,7 @@ import type { BackgroundBatchPart, BatchSummarySnapshot } from "@biliscript/core
 
 const selection = {
   providerId: "provider", model: "test",
-  config: { prompt: "提取要点", maxCount: null, stopBvid: null, existingSummaryPolicy: "skip", skipNoSubtitle: true }
+  config: { prompt: "提取要点", existingSummaryPolicy: "skip", skipNoSubtitle: true }
 } as const;
 const parts: BackgroundBatchPart[] = [
   { bvid: "BV1abc123456", aid: "1", cid: "101", pageIndex: 1, index: 1, title: "上", duration: 15 },
@@ -41,7 +41,7 @@ function fixture() {
     hold: run => run()
   });
   return {
-    host, execute, calls, saved, view: () => view, id: () => view?.background?.id ?? "",
+    host, execute, calls, saved, view: () => view, id: () => view?.background.id ?? "",
     rejectNextWrite() { failNextWrite = true; },
     interrupted(stage: "transcribing" | "saving", updatedAt = Date.now()) {
       disk = {
@@ -93,7 +93,23 @@ describe("离屏批量任务", () => {
     await expect(queue.control({ action: "stop", id: previous })).rejects.toThrow("已变更");
     await vi.waitFor(() => expect(env.view()?.successCount).toBe(2));
     expect(env.calls).toEqual(["102", "101"]);
-    expect(env.view()?.items.map(item => item.pageIndex)).toEqual([1, 2]);
+    expect(env.view()?.items.map(item => item.url)).toEqual([
+      "https://www.bilibili.com/video/BV1abc123456/", "https://www.bilibili.com/video/BV1abc123456/?p=2"
+    ]);
+    expect(env.view()).toMatchObject({ failedCount: 0, processedCount: 2, stopReason: "retry-complete" });
+  });
+
+  it("课程结果和待办标题使用可读标识，恢复批次后仍指向所选课时", async () => {
+    const env = fixture();
+    const queue = env.host();
+    queue.setForeground(true);
+    await queue.submit(selection, [{ ...parts[1]!, bvid: "cheese~321", title: "" }]);
+    expect(env.view()?.background.waiting).toEqual(["cheese:ep321"]);
+    queue.setForeground(false);
+    await vi.waitFor(() => expect(env.view()?.status).toBe("completed"));
+    expect(await env.host().read()).toMatchObject({
+      items: [{ title: "cheese:ep321", url: "https://www.bilibili.com/cheese/play/ep321", outcome: "success" }]
+    });
   });
 
   it("总结已写入而队列未更新时复用保存结果", async () => {
@@ -116,7 +132,7 @@ describe("离屏批量任务", () => {
       return env.execute(input);
     });
     await queue.submit(selection, parts);
-    await vi.waitFor(() => expect(env.view()?.background?.confirmation).toBe("先确认费用"));
+    await vi.waitFor(() => expect(env.view()?.background.confirmation).toBe("先确认费用"));
     await expect(queue.control({ action: "resume", id: env.id() })).rejects.toThrow("费用提示已变更");
     await queue.control({ action: "stop", id: env.id() });
     await vi.waitFor(() => expect(env.view()?.status).toBe("stopped"));
@@ -137,7 +153,7 @@ describe("离屏批量任务", () => {
       return env.execute(input);
     });
     await queue.submit(selection, parts);
-    await vi.waitFor(() => expect(env.view()?.background?.confirmation).toBe("确认本次费用"));
+    await vi.waitFor(() => expect(env.view()?.background.confirmation).toBe("确认本次费用"));
     env.rejectNextWrite();
     await expect(queue.control({ id: env.id(), action: "resume", confirmation: "确认本次费用" })).rejects.toThrow("写入任务失败");
     expect(decisions).toEqual([]);

@@ -1,9 +1,9 @@
-import {
-  createBatchSummaryStateMachine, type BackgroundBatchPart, type BatchItemStage,
-  type BatchSummaryItem, type BatchSummarySnapshot
+import type {
+  BackgroundBatchPart, BatchItemStage, BatchSummaryItem, BatchSummarySnapshot
 } from "@biliscript/core/ai/batch-summary";
 import { generateConversationId } from "@biliscript/core/ai/conversation";
 import { buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
+import { formatBiliStorageDisplayId } from "@biliscript/core/shared/site";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import type { BatchControl, BatchSelection } from "../chat/background-batch-protocol.js";
 import { RECOVERY_RETENTION_MS } from "../asr/recovery-protocol.js";
@@ -38,30 +38,28 @@ export interface QueueEffects {
   publish(snapshot: BatchSummarySnapshot | null): void;
 }
 
+function partTitle(part: BackgroundBatchPart) {
+  return part.title.trim() || formatBiliStorageDisplayId(part.bvid);
+}
+
 function describePart(part: BackgroundBatchPart) {
-  return { ...part, url: buildCanonicalVideoUrl(part.bvid, part.pageIndex, "bilibili") };
+  return { title: partTitle(part), url: buildCanonicalVideoUrl(part.bvid, part.pageIndex, "bilibili") };
 }
 
 function createRun(job: BatchCheckpoint) {
-  const machine = createBatchSummaryStateMachine(job.config, job.items.length ? {
-    items: job.items, indices: job.retry ? [...job.remaining] : []
-  } : undefined);
-  if (job.status === "paused") machine.pause();
-  if (job.status === "completed") machine.finish(job.retry ? "retry-complete" : "queue-complete");
-  if (job.status === "stopped") machine.finish("user-stopped");
-  return { job, machine, abort: new AbortController() };
+  return { job, abort: new AbortController() };
 }
 
 type Run = ReturnType<typeof createRun>;
 
-function record(run: Run, result: Outcome): void {
-  const { job, machine } = run;
+function record(job: BatchCheckpoint, result: Outcome): void {
   const index = job.remaining.shift();
-  const part = index === undefined ? undefined : job.parts[index];
-  if (!part) throw new Error("批量任务缺少对应的分 P。");
-  machine.recordOutcome({ ...result, video: describePart(part) });
+  if (index === undefined || !job.parts[index]) throw new Error("批量任务缺少对应的视频。");
+  const items = [...job.items];
+  items[index] = { ...describePart(job.parts[index]), ...result };
+  job.items = items;
   delete job.active;
-  if (!job.remaining.length) machine.finish(job.retry ? "retry-complete" : "queue-complete");
+  if (!job.remaining.length) job.status = "completed";
 }
 
 export function createBackgroundBatchQueue(effects: QueueEffects) {
@@ -75,31 +73,32 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
 
   function snapshot(): BatchSummarySnapshot | null {
     if (!current) return null;
-    const { machine, job } = current;
-    const state = machine.getSnapshot();
-    const waiting = job.remaining.slice(job.active ? 1 : 0).map(i => job.parts[i]?.title ?? "");
+    const { job } = current;
+    const { items, status, active, remaining } = job;
+    const part = active ? job.parts[remaining[0] ?? -1] : undefined;
+    const waiting = remaining.slice(active ? 1 : 0).map(i => job.parts[i] ? partTitle(job.parts[i]) : "");
+    const counts = { success: 0, skipped: 0, failed: 0 };
+    for (const item of items) counts[item.outcome]++;
     return {
-      ...state,
-      config: { ...state.config, prompt: "" },
-      currentItem: job.active ? state.currentItem : null,
+      status, items, processedCount: items.length,
+      successCount: counts.success, skippedCount: counts.skipped, failedCount: counts.failed,
+      currentItem: part && active ? { ...describePart(part), stage: active.stage } : null,
+      stopReason: status === "stopped" ? "user-stopped" : status === "completed"
+        ? job.retry ? "retry-complete" : "queue-complete" : null,
+      ...(job.retry ? { retryRemaining: remaining.length } : {}),
       background: {
         id: job.id, total: job.parts.length, waiting,
         ...(approval ? { confirmation: approval.message } : {}),
-        ...(notice ? { notice } : foreground && !job.active && state.status === "running"
+        ...(notice ? { notice } : foreground && !job.active && status === "running"
           ? { notice: "前台对话结束后继续" } : {})
       }
     };
   }
 
   async function persist(restoring = false): Promise<void> {
-    const view = snapshot();
-    if (current && view) {
-      if (!restoring || !current.job.updatedAt) current.job.updatedAt = Date.now();
-      current.job.items = view.items;
-      current.job.status = view.status;
-    }
+    if (current && (!restoring || !current.job.updatedAt)) current.job.updatedAt = Date.now();
     await effects.save(current?.job ?? null);
-    effects.publish(view);
+    effects.publish(snapshot());
   }
 
   async function restore(): Promise<void> {
@@ -117,13 +116,13 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
       const active = job.active;
       if (active && active.stage !== "loading-context") {
         const saved = active.stage === "saving" && await effects.saved(active.conversationId);
-        record(current, saved ? { outcome: "success", conversationId: active.conversationId } : {
+        record(job, saved ? { outcome: "success", conversationId: active.conversationId } : {
           outcome: "failed", reason: "处理时中断，可能已经计费。请核对后手动重试。"
         });
       }
       delete job.active;
       if (job.remaining.length) {
-        current.machine.pause();
+        job.status = "paused";
         notice = "上次任务已暂停，继续将处理剩余视频。";
       }
       await persist(true);
@@ -144,7 +143,7 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
     void effects.hold(() => processNext(run)).catch(() => {
       run.abort.abort();
       if (run !== current) return;
-      run.machine.finish("user-stopped");
+      delete run.job.active;
       run.job.status = "stopped";
       notice = "保存任务进度失败，已停止。请检查本机存储空间后再试。";
       effects.publish(snapshot());
@@ -155,7 +154,7 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
   }
 
   async function processNext(run: Run): Promise<void> {
-    const { job, machine } = run;
+    const { job } = run;
     const signal = run.abort.signal;
     const part = job.parts[job.remaining[0] ?? -1];
     if (!part) throw new Error("批量任务目录不完整。");
@@ -163,7 +162,6 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
     const started = await transaction(async () => {
       if (foreground || signal.aborted || run !== current || job.status !== "running") return false;
       job.active = { conversationId, stage: "loading-context" };
-      machine.beginVideo(describePart(part));
       await persist();
       return true;
     });
@@ -171,14 +169,13 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
     const stage = (value: BatchItemStage) => transaction(async () => {
       signal.throwIfAborted();
       job.active = { conversationId, stage: value };
-      machine.setStage(value);
       await persist();
     });
     const approve = async (message: string) => {
       return new Promise<boolean>((settle, reject) => {
         void transaction(async () => {
           signal.throwIfAborted();
-          machine.pause();
+          job.status = "paused";
           approval = { message, settle };
           await persist();
         }).catch(reject);
@@ -193,8 +190,8 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
     await transaction(async () => {
       if (run !== current) return;
       approval = undefined;
-      record(run, outcome);
-      if (signal.aborted) machine.finish("user-stopped");
+      record(job, outcome);
+      if (signal.aborted) job.status = "stopped";
       notice = "";
       await persist();
     });
@@ -225,7 +222,7 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
   function control(command: BatchControl): Promise<void> {
     return transaction(async () => {
       if (!current || current.job.id !== command.id) throw new Error("批量任务已变更，请查看最新进度。");
-      const { job, machine, abort } = current;
+      const { job, abort } = current;
       const pending = approval;
       const active = job.status === "running" || job.status === "paused";
       switch (command.action) {
@@ -235,21 +232,22 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
           approval?.settle(false);
           approval = undefined;
           if (job.active) {
-            machine.pause();
+            job.status = "paused";
             notice = "正在停止…";
           } else {
-            machine.finish("user-stopped");
+            job.status = "stopped";
             notice = "";
           }
           break;
         case "pause":
-          if (!machine.pause()) return;
+          if (job.status !== "running") return;
+          job.status = "paused";
           notice = job.active ? "当前项处理完成后暂停" : "";
           break;
         case "resume":
           if (abort.signal.aborted || job.status !== "paused") return;
           if (command.confirmation !== approval?.message) throw new Error("费用提示已变更，请重新确认。");
-          machine.resume();
+          job.status = "running";
           notice = "";
           approval = undefined;
           break;
@@ -273,7 +271,6 @@ export function createBackgroundBatchQueue(effects: QueueEffects) {
         await persist();
       } catch (error) {
         if (command.action === "resume") {
-          machine.pause();
           job.status = "paused";
           approval = pending;
         } else if (!worker) {
