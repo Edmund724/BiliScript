@@ -1,3 +1,4 @@
+import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { isRecord } from "@biliscript/core/shared/record";
 import { prioritizeBiliMediaUrls } from "@biliscript/core/bilibili/media-cdn";
 import { canTriggerOnDemandAsrReason } from "@biliscript/core/settings/asr-failure-notice";
@@ -20,9 +21,10 @@ import { OCR_PORT, isOcrEvent, isOcrUrl, supportsLocalSubtitleStorage, supportsL
 type OcrOutcome = "done" | "skip" | "pass";
 type Phase =
   | { kind: "idle" | "cancelled" | "miss" | "starting" | "saving" }
-  | { kind: "failed" | "missing"; target: OcrTarget }
+  | { kind: "failed"; target: OcrTarget; error?: string }
+  | { kind: "missing"; target: OcrTarget }
   | { kind: "progress"; seconds: number; duration: number }
-  | { kind: "speech"; status: "missing" | "failed" | "cancelled" | "unchanged" | "saved"; mode: ReviewMode }
+  | { kind: "speech"; status: "missing" | "failed" | "cancelled" | "unchanged" | "saved"; mode: ReviewMode; error?: string }
   | OcrChoice;
 
 interface Job {
@@ -137,7 +139,7 @@ async function scan(job: Job, start: OcrStart | SpeechStart): Promise<ScanResult
       });
     } catch (error) {
       if (signal.aborted) throw error;
-      return { kind: "failed" };
+      return { kind: "failed", error: getErrorMessage(error) };
     }
     if (signal.aborted) throw signal.reason;
     const port = connection;
@@ -158,11 +160,11 @@ async function scan(job: Job, start: OcrStart | SpeechStart): Promise<ScanResult
       signal.addEventListener("abort", onAbort, { once: true });
       port.onDisconnect((reason) => {
         if (signal.aborted || reason === "aborted") return fail(signal.reason);
-        finish({ kind: "failed" });
+        finish({ kind: "failed", error: "离屏识别连接已断开，请重试" });
       });
       port.onMessage(message => {
         if (active !== job || job.connection !== port) return;
-        if (!isOcrEvent(message)) return finish({ kind: "failed" });
+        if (!isOcrEvent(message)) return finish({ kind: "failed", error: "离屏识别返回异常数据" });
         switch (message.kind) {
           case "ready": port.postMessage(start); break;
           case "progress":
@@ -216,8 +218,19 @@ async function run(job: Job, manual: boolean, target: OcrTarget): Promise<OcrOut
       : await scanPicture(job, target);
     if (!current()) return "skip";
     if (result.kind !== "done") {
-      end = mode ? { kind: "speech", mode, status: result.kind === "miss" ? "unchanged" : result.kind }
-        : result.kind === "miss" ? { kind: "miss" } : { kind: result.kind, target };
+      const error = result.kind === "failed" ? result.error : undefined;
+      end = mode
+        ? {
+            kind: "speech",
+            mode,
+            status: result.kind === "miss" ? "unchanged" : result.kind,
+            ...(error ? { error } : {})
+          }
+        : result.kind === "miss"
+          ? { kind: "miss" }
+          : result.kind === "failed"
+            ? { kind: "failed", target, ...(error ? { error } : {}) }
+            : { kind: "missing", target };
       return result.kind === "miss" && !manual ? "pass" : "skip";
     }
     const body = reviewIndex >= 0 ? [...raw.slice(0, reviewIndex), ...result.lines, ...raw.slice(reviewIndex + 1)] : result.lines;
