@@ -34,7 +34,9 @@ function makeSnapshot(overrides: Partial<OfflineModelStatusSnapshot> = {}): Offl
 function createFakePort(options: { autoAck?: boolean } = {}) {
   const messageListeners = new Set<(msg: unknown) => void>();
   const disconnectListeners = new Set<() => void>();
+  let disconnected = false;
   const disconnect = vi.fn(() => {
+    disconnected = true;
     disconnectListeners.forEach((fn) => fn());
   });
   const port = {
@@ -67,19 +69,48 @@ function createFakePort(options: { autoAck?: boolean } = {}) {
   return {
     port,
     disconnect,
+    get disconnected() {
+      return disconnected;
+    },
+    emitRaw(message: unknown) {
+      [...messageListeners].forEach((fn) => fn(message));
+    },
     emit(status: OfflineModelStatusSnapshot) {
       [...messageListeners].forEach((fn) => fn({ type: "status", status }));
     },
     emitDisconnect() {
+      disconnected = true;
       [...disconnectListeners].forEach((fn) => fn());
     }
   };
+}
+
+function installProgressRuntime(
+  connectImpl: (connectInfo: { name: string }) => chrome.runtime.Port
+) {
+  const runtime = chrome.runtime as unknown as {
+    connect?: (connectInfo: { name: string }) => chrome.runtime.Port;
+    sendMessage: (message: unknown, callback?: (response: unknown) => void) => unknown;
+  };
+  const originalSendMessage = runtime.sendMessage;
+  vi.spyOn(runtime, "sendMessage").mockImplementation((message, callback) => {
+    const payload = message as { type?: string } | null;
+    if (payload?.type === "ensure-offscreen") {
+      callback?.({ ok: true, ensured: true });
+      return undefined;
+    }
+    return originalSendMessage(message, callback);
+  });
+  const connect = vi.fn(connectImpl);
+  runtime.connect = connect;
+  return { connect };
 }
 
 describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", () => {
   afterEach(() => {
     document.body.innerHTML = "";
     document.head.innerHTML = "";
+    delete (chrome.runtime as unknown as { connect?: unknown }).connect;
     vi.restoreAllMocks();
   });
 
@@ -97,8 +128,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       container,
       onStatus,
       requestOrigins,
-      sendModelOp,
-      connectProgressPort: () => null
+      sendModelOp
     });
 
     const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
@@ -139,8 +169,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       container,
       modelId: OCR_MODEL_ID,
       requestOrigins,
-      sendModelOp,
-      connectProgressPort: () => null
+      sendModelOp
     });
 
     expect(controller.element.classList.contains("offline-ocr-model")).toBe(true);
@@ -210,11 +239,11 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       return { ok: true, status: makeSnapshot({ phase: "not-installed" }) };
     });
 
+    installProgressRuntime(() => fakePort.port);
     const controller = mountOfflineAsrModelPanel({
       container,
       requestOrigins,
-      sendModelOp,
-      connectProgressPort: () => fakePort.port
+      sendModelOp
     });
 
     const buttons = controller.element.querySelectorAll<HTMLButtonElement>("button.add-property-btn");
@@ -368,11 +397,12 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       return { ok: true, status: makeSnapshot() };
     });
 
+    const progressPort = createFakePort();
+    installProgressRuntime(() => progressPort.port);
     const controller = mountOfflineAsrModelPanel({
       container,
       requestOrigins,
-      sendModelOp,
-      connectProgressPort: () => null
+      sendModelOp
     });
 
     const select = controller.element.querySelector<HTMLSelectElement>("select")!;
@@ -445,8 +475,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     const controller = mountOfflineAsrModelPanel({
       container,
       onStatus,
-      sendModelOp,
-      connectProgressPort: () => null
+      sendModelOp
     });
 
     const backendBadge = controller.element.querySelector<HTMLElement>(".offline-asr-backend")!;
@@ -483,8 +512,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
 
     const controller = mountOfflineAsrModelPanel({
       container,
-      sendModelOp,
-      connectProgressPort: () => null
+      sendModelOp
     });
 
     const backendBadge = controller.element.querySelector<HTMLElement>(".offline-asr-backend")!;
@@ -516,10 +544,10 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     document.body.appendChild(container);
     const firstPort = createFakePort({ autoAck: false });
     const secondPort = createFakePort();
-    const connectProgressPort = vi
-      .fn<() => chrome.runtime.Port>()
-      .mockReturnValueOnce(firstPort.port)
-      .mockReturnValueOnce(secondPort.port);
+    const { connect } = installProgressRuntime(() => {
+      throw new Error("unexpected connect");
+    });
+    connect.mockReturnValueOnce(firstPort.port).mockReturnValueOnce(secondPort.port);
     const requestOrigins = vi.fn(async () => ({ ok: true }));
     const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
       if (msg.op === "download") {
@@ -531,18 +559,19 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     const controller = mountOfflineAsrModelPanel({
       container,
       requestOrigins,
-      sendModelOp,
-      connectProgressPort
+      sendModelOp
     });
 
     const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
     const statusBadge = controller.element.querySelector<HTMLElement>(".offline-asr-status")!;
     primaryBtn.click();
-    await vi.waitFor(() => expect(connectProgressPort).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
     firstPort.emitDisconnect();
 
-    await vi.waitFor(() => expect(connectProgressPort).toHaveBeenCalledTimes(2));
-    expect(firstPort.disconnect).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
+    expect(firstPort.disconnected).toBe(true);
+    secondPort.emitRaw({ __offscreenAck: true });
+    expect(statusBadge.textContent).toBe("下载中");
     await vi.waitFor(() => {
       secondPort.emit(
         makeSnapshot({
@@ -555,6 +584,88 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     });
 
     controller.dispose();
+  });
+
+  it("进度端口两次活性确认均失败时展示可读错误；dispose 后关闭端口且不再回调", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const firstPort = createFakePort({ autoAck: false });
+    const secondPort = createFakePort({ autoAck: false });
+    const { connect } = installProgressRuntime(() => {
+      throw new Error("unexpected connect");
+    });
+    connect.mockReturnValueOnce(firstPort.port).mockReturnValueOnce(secondPort.port);
+    const requestOrigins = vi.fn(async () => ({ ok: true }));
+    const onStatus = vi.fn();
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      if (msg.op === "download") {
+        return { ok: true, status: makeSnapshot({ phase: "downloading", progress: 0.1 }) };
+      }
+      return { ok: true, status: makeSnapshot() };
+    });
+
+    const controller = mountOfflineAsrModelPanel({
+      container,
+      onStatus,
+      requestOrigins,
+      sendModelOp
+    });
+
+    const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
+    const errorNode = controller.element.querySelector<HTMLElement>(".offline-asr-err")!;
+    primaryBtn.click();
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+    firstPort.emitDisconnect();
+
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
+    secondPort.emitDisconnect();
+
+    await vi.waitFor(() => {
+      expect(errorNode.textContent).toContain("下载连接已中断，请重试");
+    });
+    expect(onStatus).toHaveBeenCalledWith("下载连接已中断，请重试", true);
+    expect(firstPort.disconnected).toBe(true);
+    expect(secondPort.disconnected).toBe(true);
+    controller.dispose();
+  });
+
+  it("dispose 关闭已建立的进度端口，之后端口消息不再回调", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const fakePort = createFakePort();
+    const { connect } = installProgressRuntime(() => fakePort.port);
+    const onStatus = vi.fn();
+    const requestOrigins = vi.fn(async () => ({ ok: true }));
+    const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
+      if (msg.op === "download") {
+        return { ok: true, status: makeSnapshot({ phase: "downloading", progress: 0.1 }) };
+      }
+      return { ok: true, status: makeSnapshot() };
+    });
+
+    const controller = mountOfflineAsrModelPanel({ container, onStatus, requestOrigins, sendModelOp });
+    const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
+    const meta = controller.element.querySelector<HTMLElement>(".offline-asr-meta")!;
+    primaryBtn.click();
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => {
+      fakePort.emit(makeSnapshot({ phase: "downloading", progress: 0.5 }));
+      expect(meta.textContent).toContain("50%");
+    });
+    controller.dispose();
+    expect(fakePort.disconnected).toBe(true);
+    const callsAfterDispose = onStatus.mock.calls.length;
+    fakePort.emit(
+      makeSnapshot({
+        phase: "ready",
+        installedBytes: SENSEVOICE_SMALL_INT8_SPEC.totalBytes,
+        progress: 1
+      })
+    );
+    fakePort.emitDisconnect();
+    await Promise.resolve();
+    expect(onStatus).toHaveBeenCalledTimes(callsAfterDispose);
+    expect(meta.textContent).toContain("50%");
   });
 
   it("verifying 阶段进度端口意外断开后重查状态并恢复可重试，绝不永久禁用按钮", async () => {
@@ -584,12 +695,12 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       return { ok: true, status: makeSnapshot() };
     });
 
+    installProgressRuntime(() => fakePort.port);
     const controller = mountOfflineAsrModelPanel({
       container,
       onStatus,
       requestOrigins,
-      sendModelOp,
-      connectProgressPort: () => fakePort.port
+      sendModelOp
     });
 
     const primaryBtn = controller.element.querySelector<HTMLButtonElement>("button.add-property-btn")!;
@@ -676,8 +787,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       container,
       onStatus,
       sendModelOp,
-      probeModel,
-      connectProgressPort: () => null
+      probeModel
     });
 
     await controller.refresh();
@@ -736,8 +846,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     const controller = mountOfflineAsrModelPanel({
       container,
       requestOrigins,
-      sendModelOp,
-      connectProgressPort: () => null
+      sendModelOp
     });
 
     await controller.refresh();
@@ -788,8 +897,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
     const controller = mountOfflineAsrModelPanel({
       container,
       modelId: OCR_MODEL_ID,
-      sendModelOp,
-      connectProgressPort: () => null
+      sendModelOp
     });
     await controller.refresh();
 
@@ -854,6 +962,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       };
     });
 
+    installProgressRuntime(() => fakePort.port);
     const controller = mountOfflineAsrModelPanel({
       container,
       modelId: OCR_MODEL_ID,
@@ -863,8 +972,7 @@ describe("设置页离线模型管理面板（ui/offline-asr-model-panel）", ()
       onReadyAction,
       onDownloadReady,
       requestOrigins,
-      sendModelOp,
-      connectProgressPort: () => fakePort.port
+      sendModelOp
     });
 
     expect(controller.element.dataset.layout).toBe("compact");

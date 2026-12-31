@@ -22,14 +22,7 @@ import { testAsrConnection, type AsrProbeResult } from "../asr/provider-test.js"
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { readErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { sendRuntimeMessage } from "../shared/messaging.js";
-import {
-  OffscreenPortAckError,
-  OffscreenPortClientError,
-  openOffscreenPort,
-  waitForOffscreenPortAck,
-  type OffscreenPortConnection
-} from "../core/offscreen-port-client.js";
-import { isOffscreenPortAckFrame } from "../core/offscreen-port-protocol.js";
+import { openOffscreenPort, type OffscreenPortConnection } from "../core/offscreen-port-client.js";
 import { ensureCustomSelectStyles, ensureOfflineAsrStyles } from "../shared/style-injector.js";
 import {
   initCustomSelect,
@@ -55,7 +48,6 @@ export interface OfflineAsrModelPanelOptions {
     message: OfflineAsrModelMessage
   ) => Promise<OfflineAsrModelResponse | null | undefined>;
   readonly probeModel?: (modelId: string) => Promise<AsrProbeResult>;
-  readonly connectProgressPort?: () => chrome.runtime.Port | null;
 }
 
 export interface OfflineAsrModelPanelController {
@@ -81,116 +73,6 @@ function formatBackend(snapshot: OfflineModelStatusSnapshot): string {
     return "WASM 单线程 (CPU)";
   }
   return snapshot.activeBackend === "wasm" ? "WASM (CPU)" : "待运行检测";
-}
-
-type ProgressPortConnection = Pick<OffscreenPortConnection, "onMessage" | "onDisconnect" | "close">;
-
-function wrapRawProgressPort(port: chrome.runtime.Port): ProgressPortConnection {
-  const messageCleanups = new Set<() => void>();
-  const disconnectCleanups = new Set<() => void>();
-  let closed = false;
-  return {
-    onMessage(listener) {
-      if (closed) return () => {};
-      const wrapped = (raw: unknown) => {
-        if (!isOffscreenPortAckFrame(raw)) listener(raw);
-      };
-      port.onMessage.addListener(wrapped);
-      const off = () => {
-        try {
-          port.onMessage.removeListener(wrapped);
-        } catch {
-        }
-      };
-      messageCleanups.add(off);
-      return () => {
-        messageCleanups.delete(off);
-        off();
-      };
-    },
-    onDisconnect(listener) {
-      if (closed) return () => {};
-      const wrapped = () => listener("port-disconnect");
-      port.onDisconnect.addListener(wrapped);
-      const off = () => {
-        try {
-          port.onDisconnect.removeListener(wrapped);
-        } catch {
-        }
-      };
-      disconnectCleanups.add(off);
-      return () => {
-        disconnectCleanups.delete(off);
-        off();
-      };
-    },
-    close() {
-      if (closed) return;
-      closed = true;
-      for (const off of [...messageCleanups]) off();
-      messageCleanups.clear();
-      for (const off of [...disconnectCleanups]) off();
-      disconnectCleanups.clear();
-      try {
-        port.disconnect();
-      } catch {
-      }
-    }
-  };
-}
-
-function makeProgressClientError(error: OffscreenPortAckError, attempt: number): OffscreenPortClientError {
-  const reason = error.kind === "timeout" ? "ack-timeout" : "disconnected-before-ack";
-  return new OffscreenPortClientError({
-    message:
-      reason === "ack-timeout"
-        ? `离屏端口 ${OFFLINE_ASR_MODEL_PORT_NAME} 活性确认超时，已重试 1 次仍失败，请稍后重试`
-        : `离屏端口 ${OFFLINE_ASR_MODEL_PORT_NAME} 在活性确认前断开，已重试 1 次仍失败，请稍后重试`,
-    portName: OFFLINE_ASR_MODEL_PORT_NAME,
-    policy: "idempotent",
-    reason,
-    attempts: attempt,
-    retried: attempt > 1,
-    cause: error
-  });
-}
-
-async function openProgressConnection(
-  connectProgressPort: (() => chrome.runtime.Port | null) | undefined,
-  signal: AbortSignal
-): Promise<ProgressPortConnection | null> {
-  if (!connectProgressPort) {
-    return openOffscreenPort({
-      name: OFFLINE_ASR_MODEL_PORT_NAME,
-      policy: "idempotent",
-      signal
-    });
-  }
-  let lastError: unknown;
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    if (signal.aborted) {
-      throw new DOMException("操作已中止", "AbortError");
-    }
-    const port = connectProgressPort();
-    if (!port) return null;
-    try {
-      await waitForOffscreenPortAck(port, { signal });
-      return wrapRawProgressPort(port);
-    } catch (error) {
-      try {
-        port.disconnect();
-      } catch {
-      }
-      if (signal.aborted) throw error;
-      if (error instanceof OffscreenPortAckError) {
-        lastError = makeProgressClientError(error, attempt);
-        if (attempt < 2) continue;
-        throw lastError;
-      }
-      throw error;
-    }
-  }
-  throw lastError;
 }
 
 function defaultSnapshot(spec: OfflineModelSpec): OfflineModelStatusSnapshot {
@@ -352,7 +234,7 @@ export function mountOfflineAsrModelPanel(
   let snapshot: OfflineModelStatusSnapshot = defaultSnapshot(spec);
   let localNotice = "";
   let localError = "";
-  let progressPort: ProgressPortConnection | null = null;
+  let progressPort: OffscreenPortConnection | null = null;
   let progressAbort: AbortController | null = null;
   let progressOpening = false;
   let refreshSeq = 0;
@@ -451,15 +333,18 @@ export function mountOfflineAsrModelPanel(
     progressOpening = true;
     const abort = new AbortController();
     progressAbort = abort;
-    void openProgressConnection(options.connectProgressPort, abort.signal).then(
+    void openOffscreenPort({
+      name: OFFLINE_ASR_MODEL_PORT_NAME,
+      policy: "idempotent",
+      signal: abort.signal
+    }).then(
       (connection) => {
         if (progressAbort !== abort) {
-          connection?.close();
+          connection.close();
           return;
         }
         progressAbort = null;
         progressOpening = false;
-        if (!connection) return;
         if (disposed) {
           connection.close();
           return;

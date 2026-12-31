@@ -578,7 +578,6 @@ describe("Phase 4.5 (#177): 动态通知与功能横幅 Grid 0fr <-> 1fr 与就�
           }
         }),
         requestOrigins: async () => ({ ok: true }),
-        connectProgressPort: () => null,
         startTranscribe: vi.fn(),
         getVideoKey: () => "bilibili|BV1|1",
         getFetchRunId: () => 1,
