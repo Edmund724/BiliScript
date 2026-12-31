@@ -28,7 +28,10 @@ export function resolveExtensionVersion(): string {
     : BILISCRIPT_VERSION;
 }
 
-function detectBrowserLabel(isFirefox: boolean, userAgent: string): string {
+export function detectBrowserLabel(
+  isFirefox = isFirefoxRuntime(),
+  userAgent = typeof navigator !== "undefined" ? navigator.userAgent : ""
+): string {
   if (isFirefox) {
     const ff = /\bFirefox\/([\d.]+)/i.exec(userAgent)?.[1];
     return ff ? `Firefox ${ff}` : "Firefox";
