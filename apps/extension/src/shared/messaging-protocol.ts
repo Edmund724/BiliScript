@@ -550,8 +550,8 @@ export type DownloadNoteArtifactMessage = {
 export type DownloadNoteArtifactResponse =
   | { ok: true; downloadId: number }
   | { ok: false; fallbackRequired?: boolean; error?: string };
-export type EnsureOffscreenChatMessage = { type: "ensure-offscreen-chat"; origin?: string };
-export type EnsureOffscreenChatResponse =
+export type EnsureOffscreenMessage = { type: "ensure-offscreen"; origin?: string };
+export type EnsureOffscreenResponse =
   | { ok: true; ensured: boolean; granted?: true }
   | { ok: false; error?: string; granted?: false; status?: Exclude<CheckProviderOriginStatus, "granted"> };
 export type PlayerAiQuickActionMessage = {
@@ -1411,7 +1411,7 @@ export type BackgroundMessage =
   | CheckOptionalPermissionMessage
   | RequestOptionalPermissionMessage
   | DownloadNoteArtifactMessage
-  | EnsureOffscreenChatMessage
+  | EnsureOffscreenMessage
   | PlayerAiQuickActionMessage
   | FetchJsonMessage
   | FetchDanmakuSegmentMessage
@@ -1889,9 +1889,9 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     shape: (message) =>
       typeof message.markdown === "string" && typeof message.fileName === "string" && isOptStr(message.subdir)
   }),
-  "ensure-offscreen-chat": registerBackgroundMessage<
-    EnsureOffscreenChatMessage,
-    EnsureOffscreenChatResponse
+  "ensure-offscreen": registerBackgroundMessage<
+    EnsureOffscreenMessage,
+    EnsureOffscreenResponse
   >({
     reply: "async",
     shape: hasOptOrigin

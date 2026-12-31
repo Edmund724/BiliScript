@@ -935,7 +935,7 @@ const chatDomain = createChatTabDomain({
     if (sessionClosed) {
       throw new Error("阅读模式已关闭，对话已中止。");
     }
-    await sendRuntimeMessage({ type: "ensure-offscreen-chat" }).catch(() => null);
+    await sendRuntimeMessage({ type: "ensure-offscreen" }).catch(() => null);
     return chrome.runtime.connect({ name: OFFSCREEN_CHAT_PORT_NAME });
   },
   isLiveActive: () => isLiveCompanionAllowed() && liveBridge.isActive(),
@@ -1673,7 +1673,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   const isStale = () => sessionClosed || generation !== sessionGeneration;
   bindEvents();
   activateSessionTriggers();
-  void sendRuntimeMessage({ type: "ensure-offscreen-chat" }).catch(() => null);
+  void sendRuntimeMessage({ type: "ensure-offscreen" }).catch(() => null);
   await Promise.all([
     modelPanel.reload(),
     chatDomain.loadConversations(),

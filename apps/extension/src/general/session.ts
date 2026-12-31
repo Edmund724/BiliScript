@@ -248,7 +248,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
 
   async function open(): Promise<void> {
     if (disposed) return;
-    const response = await sendRuntimeMessage({ type: "ensure-offscreen-chat" });
+    const response = await sendRuntimeMessage({ type: "ensure-offscreen" });
     if (disposed) return;
     if (!response?.ok) throw new Error("无法启动通用对话，请重新打开侧栏");
     const channel = chrome.runtime.connect({ name: GENERAL_SESSION_PORT });

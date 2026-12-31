@@ -107,7 +107,7 @@ async function requestViaOffscreen(request: HttpStreamRequest): Promise<HttpStre
   let attempt = 0;
   for (;;) {
     attempt += 1;
-    const response = await sendRuntimeMessage({ type: "ensure-offscreen-chat", origin }).catch(() => null);
+    const response = await sendRuntimeMessage({ type: "ensure-offscreen", origin }).catch(() => null);
     if (isRequestAborted(signal)) {
       throw makeAbortError();
     }

@@ -502,9 +502,9 @@ const handleCaptureVisibleTab = createScreenshotCaptureHandler({
     })
 });
 
-function handleEnsureOffscreenChat(message: Msg<"ensure-offscreen-chat">, _sender: MessageSender, sendResponse: Reply<"ensure-offscreen-chat">): void {
+function handleEnsureOffscreen(message: Msg<"ensure-offscreen">, _sender: MessageSender, sendResponse: Reply<"ensure-offscreen">): void {
   withOkResponse(
-    (async (): Promise<BackgroundResponseOf<"ensure-offscreen-chat">> => {
+    (async (): Promise<BackgroundResponseOf<"ensure-offscreen">> => {
       const permission = message.origin === undefined ? undefined : await hostPermissionHandlers.checkOrigin(message.origin);
       if (permission && !permission.granted) {
         return { ok: false, granted: false, status: permission.status };
@@ -845,7 +845,7 @@ const messageHandlerTable = {
   "check-optional-permission": hostPermissionHandlers.checkOptionalPermission,
   "request-optional-permission": hostPermissionHandlers.requestOptionalPermission,
   "download-note-artifact": handleDownloadNoteArtifact,
-  "ensure-offscreen-chat": handleEnsureOffscreenChat,
+  "ensure-offscreen": handleEnsureOffscreen,
   "player-ai-quick-action": handlePlayerAiQuickAction,
   "fetch-json": handleFetchJson,
   "fetch-danmaku-segment": ({ cid, segmentIndex }, _sender, reply) => withOkResponse(

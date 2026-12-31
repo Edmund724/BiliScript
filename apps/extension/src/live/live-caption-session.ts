@@ -184,7 +184,7 @@ export async function startLiveCaptionSession(
   try {
     context = new AudioContext();
     const [ready] = await Promise.all([
-      sendRuntimeMessage({ type: "ensure-offscreen-chat", origin: LIVE_ROOM_ORIGIN_PATTERN }),
+      sendRuntimeMessage({ type: "ensure-offscreen", origin: LIVE_ROOM_ORIGIN_PATTERN }),
       context.resume()
     ]);
     if (session.signal.aborted) return;

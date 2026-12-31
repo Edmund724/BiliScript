@@ -192,7 +192,7 @@ export function createOffscreenChunkHost(deps: OffscreenChunkHostDeps = {}): Off
   const prepareStream =
     deps.prepareStream ||
     (async (): Promise<OffloadTaskResponse> => {
-      const resp = await sendRuntimeMessage({ type: "ensure-offscreen-chat" });
+      const resp = await sendRuntimeMessage({ type: "ensure-offscreen" });
       if (resp?.ok === false) {
         return { ok: false, error: resp.error || "音频解码服务启动失败" };
       }
@@ -301,7 +301,7 @@ export async function probeAsrProviderViaOffscreen(
   input: AsrProbeInput
 ): Promise<AsrProbeResult> {
   try {
-    const ensured = await sendRuntimeMessage({ type: "ensure-offscreen-chat" });
+    const ensured = await sendRuntimeMessage({ type: "ensure-offscreen" });
     if (ensured?.ok === false) {
       return { ok: false, error: ensured.error || "转写服务启动失败" };
     }

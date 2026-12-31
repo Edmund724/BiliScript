@@ -39,7 +39,7 @@ export async function confirmDictation(key: string, signal: AbortSignal): Promis
 
 export async function transcribeDictation(key: string, pcm: Float32Array, signal: AbortSignal): Promise<string> {
   signal.throwIfAborted();
-  const ready = await waitForReply(sendRuntimeMessage({ type: "ensure-offscreen-chat" }), signal);
+  const ready = await waitForReply(sendRuntimeMessage({ type: "ensure-offscreen" }), signal);
   signal.throwIfAborted();
   if (!ready.ok || !ready.ensured) throw new Error("无法启动语音识别服务，请刷新页面后重试。");
   const port = chrome.runtime.connect({ name: DICTATION_PORT });
