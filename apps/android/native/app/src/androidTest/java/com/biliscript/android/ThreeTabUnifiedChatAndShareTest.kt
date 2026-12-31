@@ -31,6 +31,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -64,8 +65,14 @@ import com.biliscript.android.auth.BiliCredentials
 import com.biliscript.android.export.pinVideoTarget
 import com.biliscript.android.export.videoTargets
 import com.biliscript.mobile.me.AuthAccountState
+import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.model.GENERAL_MAIN_STREAM_ID
+import com.biliscript.mobile.widgets.TAG_WIDGET_QUIZ_RESET
+import com.biliscript.mobile.widgets.TAG_WIDGET_QUIZ_SCORE
+import com.biliscript.mobile.widgets.TAG_WIDGET_QUIZ_SUBMIT_PREFIX
+import com.biliscript.mobile.widgets.quizOptionTag
 import com.biliscript.android.model.ProviderFamily
 import com.biliscript.android.model.ProviderInput
 import com.biliscript.android.model.ReaderPalette
@@ -137,6 +144,70 @@ class ThreeTabUnifiedChatAndShareTest {
         val sizes = chatCases.getJSONObject("attachmentSizes")
         val bytes = sizes.keys().asSequence().toList()
         assertEquals(bytes.map(sizes::getString), bytes.map { formatAttachmentByteSize(it.toLong()) })
+    }
+
+    @Test
+    fun quizProgressSurvivesReopeningUntilResetOrConversationDeletion() {
+        withIsolatedStore { store, _ ->
+            val clip = GENERAL_CHAT_CONTEXT_KEY
+            val id = GENERAL_MAIN_STREAM_ID
+            val source = """```biliscript-quiz
+                |{"questions":[
+                |{"type":"single","question":"一加一","options":["一","二"],"answer":[1]},
+                |{"type":"multi","question":"选偶数","options":["二","三","四"],"answer":[0,2]}]}
+                |```""".trimMargin()
+            val record = ChatConversationRecord(
+                id, "自测", clip, "", "", 1L, 2L, listOf(
+                    ChatMessageRecord("q1", "user", "算术自测"),
+                    ChatMessageRecord("a1", "assistant", source)
+                )
+            ).toJson()
+            runBlocking { store.saveConversation(record).getOrThrow() }
+            val mount = mutableStateOf(0)
+            composeRule.setContent {
+                key(mount.value) {
+                    BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                        AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                    }
+                }
+            }
+            fun openChat() {
+                composeRule.onNodeWithTag("main_tab_chat").performClick()
+                composeRule.waitUntil(10_000) {
+                    composeRule.onAllNodesWithTag(quizOptionTag(1, 2)).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            openChat()
+            composeRule.onNodeWithTag(quizOptionTag(0, 1)).performScrollTo().performClick()
+            composeRule.onNodeWithTag("${TAG_WIDGET_QUIZ_SUBMIT_PREFIX}0").performScrollTo().performClick()
+            composeRule.onNodeWithTag(quizOptionTag(1, 2)).performScrollTo().performClick()
+
+            composeRule.runOnIdle { mount.value++ }
+            openChat()
+            composeRule.onNodeWithTag(TAG_WIDGET_QUIZ_SCORE).assertTextContains("得分 1 / 2", substring = true)
+            composeRule.onNodeWithTag(quizOptionTag(1, 2)).assertIsSelected()
+            composeRule.onNodeWithTag("${TAG_WIDGET_QUIZ_SUBMIT_PREFIX}1").assertIsEnabled()
+            val saved = runBlocking { store.loadConversation(id, clip).getOrThrow()!! }
+            assertEquals(record.getLong("updatedAt"), saved.getLong("updatedAt"))
+            assertEquals(record.getJSONArray("messages").toString(), saved.getJSONArray("messages").toString())
+
+            composeRule.onNodeWithTag(TAG_WIDGET_QUIZ_RESET).performScrollTo().performClick()
+            composeRule.runOnIdle { mount.value++ }
+            openChat()
+            composeRule.onNodeWithTag(TAG_WIDGET_QUIZ_RESET).assertDoesNotExist()
+            composeRule.onNodeWithTag(quizOptionTag(0, 1)).assertIsNotSelected()
+            composeRule.onNodeWithTag(quizOptionTag(1, 2)).performScrollTo().performClick()
+            composeRule.runOnIdle { mount.value++ }
+            openChat()
+            composeRule.onNodeWithTag(quizOptionTag(1, 2)).assertIsSelected()
+            runBlocking {
+                store.deleteConversation(id, clip).getOrThrow()
+                store.saveConversation(record).getOrThrow()
+            }
+            composeRule.runOnIdle { mount.value++ }
+            openChat()
+            composeRule.onNodeWithTag(TAG_WIDGET_QUIZ_RESET).assertDoesNotExist()
+        }
     }
 
     @Test

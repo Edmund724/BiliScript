@@ -82,6 +82,7 @@ internal class ReaderStore(
     val authManager: BiliAuthManager = BiliAuthManager(context, BiliCredentialStore(host.storage))
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val quizzes = QuizProgressStore(context.applicationContext, host.storage.history, scope)
     private val settingsMutex = Mutex()
     private val transfer = AtomicReference<TransferPreview?>()
     private val backgroundEdits = Mutex()

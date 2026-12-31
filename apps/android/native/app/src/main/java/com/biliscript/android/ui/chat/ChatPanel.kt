@@ -4,6 +4,7 @@ import com.biliscript.mobile.chat.ChatConversation
 import com.biliscript.mobile.chat.ChatMessageActions
 import com.biliscript.mobile.chat.ChatRow
 import com.biliscript.mobile.chat.ChatRows
+import com.biliscript.mobile.widgets.QuizHistory
 import com.biliscript.mobile.chat.ChatTranscription
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.ChatCostGuardDialog
@@ -86,7 +87,8 @@ internal data class ChatPanelInput(
     val diagramSeekLimit: Double? = null,
     val autoFocusInput: Boolean = false,
     val imeVisibleOverride: Boolean? = null,
-    val contactSheetActions: ContactSheetActions? = null
+    val contactSheetActions: ContactSheetActions? = null,
+    val quizHistory: ((String) -> QuizHistory)? = null
 )
 
 
@@ -242,6 +244,7 @@ internal fun ChatPanel(
         } else {
             ChatRow.Answer(
                 id = message.id, reply = message, streaming = preview != null,
+                quizHistory = input.quizHistory?.invoke(message.id),
                 notice = preview?.chatNotice, startedAt = preview?.processStartedAtMs,
                 regenerate = {
                     speech.stop()

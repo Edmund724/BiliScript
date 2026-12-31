@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,20 @@ import com.biliscript.mobile.theme.biliSurfaceShadow
 import com.biliscript.mobile.theme.cardRadius
 import com.biliscript.mobile.theme.performToggleFeedback
 import com.biliscript.mobile.theme.tabularNumberStyle
+import kotlinx.serialization.Serializable
+
+@Serializable
+internal data class QuizProgress(
+    val selections: Map<Int, Set<Int>> = emptyMap(),
+    val submitted: Set<Int> = emptySet()
+)
+
+internal interface QuizHistory {
+    suspend fun load(block: Int, data: NativeQuizData): QuizProgress
+    fun save(block: Int, data: NativeQuizData, progress: QuizProgress)
+}
+
+internal val LocalQuizHistory = compositionLocalOf<QuizHistory?> { null }
 
 internal const val TAG_WIDGET_QUIZ_CARD = "widget_quiz_card"
 internal const val TAG_WIDGET_QUIZ_SCORE = "widget_quiz_score"
@@ -71,12 +86,14 @@ internal fun quizOptionTag(questionIndex: Int, optionIndex: Int): String =
 internal fun QuizWidgetCard(
     data: NativeQuizData,
     modifier: Modifier = Modifier,
+    initial: QuizProgress = QuizProgress(),
+    onChange: (QuizProgress) -> Unit = {},
     onJumpToTime: (Double) -> Unit = {}
 ) {
     val colors = BiliScriptTheme.colors
     val haptic = LocalHapticFeedback.current
-    var selections by rememberSaveable(data) { mutableStateOf(emptyMap<Int, Set<Int>>()) }
-    var submitted by rememberSaveable(data) { mutableStateOf(emptySet<Int>()) }
+    var selections by rememberSaveable(data) { mutableStateOf(initial.selections) }
+    var submitted by rememberSaveable(data) { mutableStateOf(initial.submitted) }
     var collapsed by rememberSaveable(data) { mutableStateOf(emptySet<Int>()) }
 
     val submittedCount = submitted.size
@@ -139,6 +156,7 @@ internal fun QuizWidgetCard(
                                     selections = emptyMap()
                                     submitted = emptySet()
                                     collapsed = emptySet()
+                                    onChange(QuizProgress())
                                 }
                             )
                             .padding(horizontal = BiliScriptSpacing.related)
@@ -276,7 +294,8 @@ internal fun QuizWidgetCard(
                                             } else {
                                                 setOf(optIndex)
                                             }
-                                            selections = selections + (qIndex to next)
+                                            selections = if (next.isEmpty()) selections - qIndex else selections + (qIndex to next)
+                                            onChange(QuizProgress(selections, submitted))
                                         }
                                     )
                                     .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.related)
@@ -325,6 +344,7 @@ internal fun QuizWidgetCard(
                                     if (isCorrect) HapticFeedbackType.Confirm else HapticFeedbackType.Reject
                                 )
                                 submitted = submitted + qIndex
+                                onChange(QuizProgress(selections, submitted))
                             }
                             if (qIndex == primaryUnsubmitted) {
                                 BiliPrimaryButton(

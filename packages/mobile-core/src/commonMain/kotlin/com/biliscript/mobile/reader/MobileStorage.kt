@@ -33,6 +33,7 @@ internal abstract class MobileStorage {
 
     internal abstract fun read(scope: String, key: String): String?
     internal abstract fun keys(scope: String): List<String>
+    internal open fun contains(scope: String, key: String) = read(scope, key) != null
     internal abstract fun remove(scope: String, keys: List<String>)
     internal abstract fun commit(scope: String, rows: List<LocalRecord>, evicted: List<String>)
     internal open fun invalidateReading(key: String, wholeVideo: Boolean) {

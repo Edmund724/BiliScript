@@ -104,6 +104,7 @@ internal fun GeneralChatPanel(
             }?.currentDraft
         },
         input = ChatPanelInput(
+            quizHistory = store.quizzes.forConversation(GENERAL_CHAT_CONTEXT_KEY, conversationId),
             attachmentLoader = rememberTextAttachmentLoader(store, uiState.settings.options.textAttachments),
             sendOnEnter = uiState.settings.chatSendOnEnter,
             followUps = controller.followUpActions(),

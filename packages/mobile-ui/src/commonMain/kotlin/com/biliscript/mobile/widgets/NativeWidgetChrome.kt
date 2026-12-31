@@ -53,6 +53,7 @@ internal const val TAG_WIDGET_FALLBACK_CARD = "native_widget_fallback_card"
 
 @Composable
 internal fun NativeWidgetCard(
+    blockIndex: Int,
     kind: NativeWidgetKind,
     rawSource: String,
     closed: Boolean,
@@ -91,7 +92,22 @@ internal fun NativeWidgetCard(
                 "${kind.label}数据不完整，已显示可读内容", result.lines, rawSource
             )
             is NativeWidgetResult.Clips -> ClipsWidgetCard(result.data, onJumpToTime = onJumpToTime)
-            is NativeWidgetResult.Quiz -> QuizWidgetCard(result.data, onJumpToTime = onJumpToTime)
+            is NativeWidgetResult.Quiz -> {
+                val history = LocalQuizHistory.current
+                key(history, blockIndex) {
+                    val progress by produceState<QuizProgress?>(null) {
+                        value = history?.load(blockIndex, result.data) ?: QuizProgress()
+                    }
+                    val saved = progress
+                    if (saved == null) NativeWidgetStreamingSkeleton(kind)
+                    else QuizWidgetCard(
+                        data = result.data,
+                        initial = saved,
+                        onChange = { history?.save(blockIndex, result.data, it) },
+                        onJumpToTime = onJumpToTime
+                    )
+                }
+            }
             is NativeWidgetResult.Cards -> CardsWidgetCard(
                 data = result.data,
                 onJumpToTime = onJumpToTime,
