@@ -5,6 +5,7 @@ import { createSerialQueue } from "../shared/serial-queue.js";
 import { getReaderActiveScriptTab, setReaderActiveScriptTab, type ReaderScriptTab } from "@biliscript/reader/state/tab-state";
 import { closeReaderSettingsMode } from "./settings-mode.js";
 import { ensureReaderChatTab, isReaderChatTabLoaded } from "./chat/lazy-tab.js";
+import { ensureReaderChatStyles } from "../shared/style-injector.js";
 import { ensureReaderDomain } from "./lazy-reader.js";
 import { onSubtitlePanelOpen } from "../ocr/task.js";
 import { stopReadingSpeech } from "./speech.js";
@@ -65,17 +66,21 @@ async function runActivation(
   if (persist) {
     saveReaderScriptTab(tab);
   }
-  requestUiCommand("project-tab", { tab });
-  if (tab === "subtitle") onSubtitlePanelOpen();
   if (tab === "chat") {
+    const chatLoad = ensureReaderChatTab();
+    void chatLoad.catch(() => {});
+    await ensureReaderChatStyles();
+    requestUiCommand("project-tab", { tab });
     try {
-      const chat = await ensureReaderChatTab();
+      const chat = await chatLoad;
       await chat.ensureChatTabActivated({ consumeIntent });
     } catch (error) {
       logWarn("[BILISCRIPT] chat tab activate failed", error);
     }
     return;
   }
+  requestUiCommand("project-tab", { tab });
+  if (tab === "subtitle") onSubtitlePanelOpen();
   if (isReaderChatTabLoaded()) {
     try {
       const chat = await ensureReaderChatTab();

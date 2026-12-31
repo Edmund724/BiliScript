@@ -8,6 +8,13 @@ vi.mock("../../apps/extension/src/reader/chat/lazy-tab.js", () => ({
 vi.mock("../../apps/extension/src/reader/lazy-reader.js", () => ({
   ensureReaderDomain: vi.fn()
 }));
+vi.mock("../../apps/extension/src/shared/style-injector.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/extension/src/shared/style-injector.js")>();
+  return {
+    ...actual,
+    ensureReaderChatStyles: vi.fn(async () => {})
+  };
+});
 
 type Modules = {
   activateScriptTab: typeof import("../../apps/extension/src/reader/script-tab-activation.js").activateScriptTab;
@@ -126,6 +133,27 @@ describe("单次激活顺序（状态位 → 持久化 → 投影 → 二级激�
     await m.activateScriptTab("chat", { consumeIntent: false });
     expect(chatActivated).toHaveBeenNthCalledWith(2, { consumeIntent: false });
     expect(commandSpy).toHaveBeenLastCalledWith("project-tab", { tab: "chat" });
+  });
+
+  it("chat：先等对话样式挂载完成再投影标签，不暴露无样式对话壳", async () => {
+    const styleInjector = await import("../../apps/extension/src/shared/style-injector.js");
+    let releaseStyles: () => void = () => {};
+    vi.mocked(styleInjector.ensureReaderChatStyles).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseStyles = resolve;
+        })
+    );
+
+    const activation = m.activateScriptTab("chat", { persist: false });
+    await vi.waitFor(() => expect(styleInjector.ensureReaderChatStyles).toHaveBeenCalled());
+    expect(commandSpy).not.toHaveBeenCalledWith("project-tab", expect.anything());
+    expect(chatActivated).not.toHaveBeenCalled();
+
+    releaseStyles();
+    await activation;
+    expect(commandSpy).toHaveBeenCalledWith("project-tab", { tab: "chat" });
+    expect(chatActivated).toHaveBeenCalledWith({ consumeIntent: true });
   });
 
   it("overview：走 reader 域的概览激活（ensureReaderOverviewTab），不触达对话 seam", async () => {
