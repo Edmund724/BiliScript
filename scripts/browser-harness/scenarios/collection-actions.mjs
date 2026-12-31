@@ -159,7 +159,7 @@ function surface(cdp, mode) {
     const frame = ${mode === "popup" ? "document.querySelector('iframe.general-chat-frame')" : "null"};
     const d = ${mode === "popup" ? "frame?.contentDocument" : "document"};
     if (!d || (${mode !== "space"} && d.body?.dataset.biliscriptReaderMode !== "1")) return null;
-    return ${expression};
+    return (${expression});
   })()`);
   const click = async selector => {
     let last;
@@ -242,6 +242,11 @@ async function chooseFolder(ui) {
   await ui.click("#biliscript-reading-chat-more-btn");
   await ui.click("#biliscript-reading-chat-batch-btn");
   await ui.click('[data-batch-source="folders"]');
+  await waitFor("按来源分组展示收藏夹", () => ui.read(
+    `d.querySelector('${picker} .custom-select-group-label')?.textContent === "我创建的收藏夹"`));
+  await ui.click(picker + " .collection-order .custom-select-trigger");
+  await ui.click(picker + ' .collection-order [data-value="pubtime"]');
+  assert.equal(await ui.read(`d.querySelector('${picker} [data-collection-order]').value`), "pubtime");
   await ui.click(`${picker} input[data-collection-video="${course.bvid}"]`);
   await ui.click(picker + " [data-collection-next]");
   await ui.click(`${picker} input[data-collection-video="${example.bvid}"]`);
@@ -262,6 +267,42 @@ async function verifyExport(ui, action, downloads) {
   const file = await readFile(path.join(out, "downloads", guid), "utf8");
   assert.doesNotMatch(file, /课程字幕标识11|课程字幕标识51|已总结课程11|已总结课程51/);
   return file;
+}
+
+async function verifyArchive(ui, downloads) {
+  await ui.click(`${review} input[data-collection-part="${single}"]`);
+  await ui.click(review + ' [data-collection-action="subtitles"]');
+  await ui.click(review + " [data-subtitles] .custom-select-trigger");
+  await ui.click(review + ' [data-subtitles] [data-value="srt"]');
+  await ui.click(submit);
+  const guid = await waitFor("多份字幕下载完成", () => downloads[2]);
+  const zip = await readFile(path.join(out, "downloads", guid));
+  assert.equal(zip.readUInt32LE(0), 0x04034b50);
+  assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50);
+  assert.equal(zip.readUInt16LE(zip.length - 12), 2);
+  assert.equal(zip.readUInt32LE(zip.readUInt32LE(zip.length - 6)), 0x02014b50);
+  assert.match(zip.toString(), /课程字幕标识12/);
+  assert.match(zip.toString(), /课程字幕标识51/);
+  assert.match(zip.toString(), /\.srt/);
+  assert.doesNotMatch(zip.toString(), /课程字幕标识11/);
+}
+
+async function askWatchLater(ui, cdp) {
+  await ui.click(review + " [data-close]");
+  await ui.click("#biliscript-reading-chat-input");
+  await cdp.send("Input.insertText", { text: "比较课程 @" });
+  await ui.click('[data-mention-id="watchlater"]');
+  await ui.click(`${picker} input[data-collection-video="${example.bvid}"]`);
+  await ui.click(picker + " [data-collection-continue]");
+  await ui.click(submit);
+  await waitFor("引用稍后再看选中的视频", () => ui.read(
+    `!!d.querySelector('.chat-mention-pill[data-mention-id="collection:${example.bvid}?p=1"]')`));
+  assert.equal(await ui.read('d.querySelector("#biliscript-reading-chat-input").value.trim()'), "比较课程");
+  assert.deepEqual(models, [[12]]);
+  await ui.screenshot("mention");
+  await ui.click("#biliscript-reading-chat-send-btn");
+  await waitFor("发送后读取所选引用的字幕", () => models[1]?.includes(51));
+  assert.equal(models[1].includes(11), false);
 }
 
 const evidence = await withBrowser({ muted: true }, async ctx => {
@@ -312,6 +353,7 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     await ui.click("#biliscript-reading-tab-chat");
     assert.deepEqual(await chooseFolder(ui), selected);
     await ui.click(review + ' [data-collection-action="summary"]');
+    assert.equal(await ui.read(`d.querySelector('${review} [data-subtitles]').getClientRects().length`), 0);
     await ui.screenshot("summary");
     await ui.click(submit);
     await waitFor("只总结勾选的第二讲", () => ui.read('d.querySelector(".chat-batch-bar")?.dataset.state === "completed"'));
@@ -321,9 +363,11 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     assert.match(await verifyExport(ui, "subtitles", downloads), /课程字幕标识12/);
     assert.match(await verifyExport(ui, "notes", downloads), /已总结课程12/);
     await ui.screenshot("exports");
+    await verifyArchive(ui, downloads);
     assert.deepEqual(models, [[12]]);
+    await askWatchLater(ui, cdp);
     assert.deepEqual(writes, []);
-    assert.equal(downloads.length, 2);
+    assert.equal(downloads.length, 3);
     return { selected, draft, models, downloads: downloads.length, writes };
   } catch (error) {
     await ui.screenshot("failure").catch(() => {});

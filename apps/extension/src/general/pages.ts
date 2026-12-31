@@ -17,7 +17,8 @@ import {
 
 export type { GeneralPage };
 
-interface GeneralPageOptions {
+export interface GeneralPageOptions {
+  pickCollection?: (source: "folders" | "watchlater", token: ReturnType<typeof detectActiveAtMentionQuery>) => void;
   root: HTMLElement;
   input: HTMLTextAreaElement;
   notice: (message: string) => void;
@@ -53,7 +54,7 @@ function articleBody(article: BiliArticle): PageText {
   return { text, length: text.length };
 }
 
-export function createGeneralPages({ root, input, notice, onChange, addImage }: GeneralPageOptions) {
+export function createGeneralPages({ root, input, notice, onChange, addImage, pickCollection }: GeneralPageOptions) {
   let pages: GeneralPage[] = [];
   const paused = new Map<number, string>();
   let localPaths = new Map<number, string>();
@@ -277,6 +278,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
     try {
       const picked = await pickPages({
         root, signal,
+        collections: !!pickCollection,
         chosen: pages.filter(p => !paused.has(p.tabId)),
         query: token?.query ?? "",
         automatic: await sharingMode() !== "manual",
@@ -287,6 +289,10 @@ export function createGeneralPages({ root, input, notice, onChange, addImage }: 
         }
       });
       if (!picked || signal.aborted) return;
+      if (typeof picked === "string") {
+        pickCollection?.(picked, input.value === original ? token : null);
+        return;
+      }
       const next = picked.pages;
       if (next.length && await sharingMode() === "prompt" && !await askSharing(signal, true)) return;
       const available = await Promise.all(next.map(page => chrome.tabs.get(page.tabId).catch(() => null)));

@@ -9,7 +9,7 @@
     border-radius: var(--biliscript-radius-panel);
     corner-shape: var(--biliscript-corner-shape);
     color: var(--biliscript-reader-text);
-    background: var(--biliscript-reader-popover-bg);
+    background: var(--biliscript-reader-surface);
     box-shadow: var(--biliscript-reader-shadow);
     font: inherit;
     font-size: var(--biliscript-font-size-base);
@@ -44,13 +44,17 @@
       padding-inline: var(--biliscript-space-lg);
     }
 
-    .collection-tools .chat-batch-input {
+    .collection-tools .chat-batch-input, .collection-tools .custom-select-wrapper {
       flex: 1 1 124px;
       min-width: 0;
     }
 
-    .collection-tools [data-collection-order] {
+    .collection-tools .collection-order {
       flex: 0 1 104px;
+    }
+
+    .collection-order:has([data-collection-order][hidden]) {
+      display: none;
     }
 
     .chat-batch-btn-secondary {

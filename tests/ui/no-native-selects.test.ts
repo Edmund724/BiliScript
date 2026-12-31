@@ -68,6 +68,7 @@ describe("全扩展不出现原生下拉框", () => {
 
     expect(found).toEqual([
       "apps/extension/public/onboarding.html",
+      "apps/extension/src/reader/chat/collection-review.ts",
       "apps/extension/src/reader/subtitle/tab-ui.ts",
       "apps/extension/src/tts/editor.ts",
       "apps/extension/src/ui/agent-bridge-install-dialog.ts",
@@ -78,7 +79,8 @@ describe("全扩展不出现原生下拉框", () => {
       "packages/reader/src/ui/settings/templates/content-pages.ts",
       "packages/reader/src/ui/settings/templates/providers-pages.ts",
       "packages/reader/src/ui/settings/templates/system-pages.ts",
-      "packages/reader/src/views/chat-batch-ui.ts"
+      "packages/reader/src/views/chat-batch-ui.ts",
+      "packages/reader/src/views/collection-picker.ts"
     ]);
   });
 });

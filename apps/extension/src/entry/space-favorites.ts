@@ -1,15 +1,8 @@
 import { isRecord } from "@biliscript/core/shared/record";
 import { createFavoriteSelection } from "../bilibili/favorite-selection.js";
 import {
-  isCollectionPage, OPEN_COLLECTION_ACTIONS, type CollectionAction, type CollectionIntent
+  COLLECTION_ACTIONS, isCollectionPage, OPEN_COLLECTION_ACTIONS, type CollectionAction, type CollectionIntent
 } from "../shared/collection-actions.js";
-
-const actions: [CollectionAction, string][] = [
-  ["summary", "批量总结"],
-  ["ask", "一起提问"],
-  ["subtitles", "导出字幕"],
-  ["notes", "导出笔记"]
-];
 
 function folderKey(): string {
   if (!isCollectionPage(location.href)) return "";
@@ -84,7 +77,7 @@ function mount(root: Element, count: Element, tools: Element, folder: string) {
     }
   }
 
-  const buttons = actions.map(([action, label]) => {
+  const buttons = COLLECTION_ACTIONS.map(([action, label]) => {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.favAction = action;

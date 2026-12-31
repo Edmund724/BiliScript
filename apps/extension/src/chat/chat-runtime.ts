@@ -1278,7 +1278,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       return await sendTurnInternal(text, {
         options: options ?? {},
         ...(manual?.batch ? { batch: manual.batch } : {}),
-        ...(manual && (options?.turnKind ?? "user") === "user" ? { biliVideos: biliChatInputs(manual.text) } : {})
+        ...(manual && (options?.turnKind ?? "user") === "user" ? {
+          biliVideos: biliChatInputs([manual.text, ...options?.collectionLinks ?? []].join("\n"))
+        } : {})
       });
     } finally {
       if (!isTurnActive()) {

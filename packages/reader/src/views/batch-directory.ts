@@ -33,13 +33,16 @@ export function createBatchDirectory(
   root: HTMLElement,
   host: BatchDirectoryHost,
   video: BatchVideo,
-  changed: () => void
+  changed: () => void,
+  pickCollection?: (source: "folders" | "watchlater") => void
 ) {
   root.innerHTML = `
     <div class="chat-batch-sources" role="group" aria-label="视频目录">
       <button type="button" data-batch-source="video">分 P</button>
       <button type="button" data-batch-source="season">合集</button>
       <button type="button" data-batch-source="series">系列</button>
+      ${pickCollection ? `<button type="button" data-batch-source="folders">收藏夹</button>
+      <button type="button" data-batch-source="watchlater">稍后再看</button>` : ""}
     </div>
     <div class="chat-batch-series" hidden>
       <input class="chat-batch-input" data-batch-series aria-label="系列链接或编号" placeholder="${video.mid ? "系列链接或当前 UP 主的系列编号" : "粘贴 B 站空间的系列链接"}" autocomplete="off" />
@@ -177,6 +180,7 @@ export function createBatchDirectory(
     if (isTagElement(target, "button")) {
       const kind = target.dataset.batchSource;
       if (kind === "video" || kind === "season" || kind === "series") void load(kind);
+      else if (kind === "folders" || kind === "watchlater") pickCollection?.(kind);
       else if (target.hasAttribute("data-batch-read")) void load("series");
       else if (target === from) selectRange(current, inputs.length - 1, true);
       else if (target === invert) {

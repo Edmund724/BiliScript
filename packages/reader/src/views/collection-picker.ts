@@ -5,6 +5,7 @@ import { parseBvid } from "@biliscript/core/shared/brand";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { isTagElement } from "../shared/cross-doc.js";
+import { initCustomSelect, rebuildCustomSelectOptions, setCustomSelectValue } from "../ui/custom-select.js";
 
 interface PickerOptions {
   root: HTMLElement;
@@ -31,23 +32,22 @@ function fillFolders(select: HTMLSelectElement, folders: CollectionFolderSummary
   const options = new Map<string, CollectionFolderSummary>();
   select.replaceChildren();
   for (const [kind, label] of groups) {
-    const group = doc.createElement("optgroup");
-    group.label = label;
     for (const folder of folders) {
       const key = kind + ":" + folder.id;
       if (folder.kind !== kind || options.has(key)) continue;
       const option = doc.createElement("option");
       option.value = key;
       option.textContent = folder.title + " · " + folder.mediaCount;
-      group.append(option);
+      option.dataset.group = label;
+      select.append(option);
       options.set(key, folder);
     }
-    if (group.childElementCount) select.append(group);
   }
   const later = doc.createElement("option");
   later.value = "watchlater";
   later.textContent = "稍后再看";
   select.append(later);
+  rebuildCustomSelectOptions(select);
   return options;
 }
 
@@ -72,7 +72,7 @@ function createPicker(root: HTMLElement) {
   dialog.innerHTML = `
     <h2 class="confirm-dialog-title">选择 B 站视频</h2>
     <div class="collection-tools">
-      <select class="chat-batch-input" aria-label="视频来源" data-collection-source autofocus>
+      <select class="chat-batch-input" aria-label="视频来源" data-collection-source>
         <option value="folders">收藏夹</option><option value="watchlater">稍后再看</option>
       </select>
       <select class="chat-batch-input" aria-label="排序" data-collection-order>
@@ -261,6 +261,9 @@ export function pickCollectionVideos(input: PickerOptions): Promise<string[] | n
     }
   }
 
+  source.value = input.source;
+  initCustomSelect(source, "custom-select-wrapper", { searchable: true });
+  initCustomSelect(order, "custom-select-wrapper collection-order");
   return new Promise(resolve => {
     const cancel = () => finish(null);
     function finish(value: string[] | null) {
@@ -275,10 +278,9 @@ export function pickCollectionVideos(input: PickerOptions): Promise<string[] | n
       keyword = search.value.trim();
       void load(1);
     };
-    source.value = input.source;
     source.onchange = () => {
       selected.clear();
-      order.value = "mtime";
+      setCustomSelectValue(order, "mtime");
       search.value = "";
       searchNow();
     };

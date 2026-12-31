@@ -3,6 +3,7 @@ import {
   filterAtMentionItems,
   MAX_ATTACHED_AT_MENTIONS,
   stripAtMentionToken,
+  type ActiveAtMentionQuery,
   type AtMentionItem
 } from "../../chat/at-mentions.js";
 import { isElementNode, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
@@ -21,6 +22,7 @@ import type { ChatSurfaceStack } from "@biliscript/reader/views/chat-popovers";
 const CANDIDATES_TTL_MS = 5000;
 
 export interface CreateChatAtMentionsUiDeps {
+  pickCollection?: (source: "folders" | "watchlater", query: ActiveAtMentionQuery) => void;
   input: HTMLTextAreaElement;
   menu: HTMLElement | null;
   mentionBar: HTMLElement | null;
@@ -60,7 +62,11 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
   let loadGeneration = 0;
 
   let menuOpen = false;
-  let filteredItems: AtMentionItem[] = [];
+  type MenuItem = AtMentionItem | {
+    source: "folders" | "watchlater"; category: "collections"; categoryLabel: string;
+    id: string; label: string; subtitle?: string;
+  };
+  let filteredItems: MenuItem[] = [];
   let activeIndex = 0;
   const buttons: HTMLButtonElement[] = [];
   let activeTriggerStart = 0;
@@ -209,7 +215,7 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
     buttons.length = 0;
     menu.innerHTML = "";
 
-    if (loadingCandidates && !cachedCandidates.length) {
+    if (loadingCandidates && !cachedCandidates.length && !filteredItems.length) {
       const loading = doc.createElement("div");
       loading.className = "chat-slash-empty";
       loading.setAttribute("role", "status");
@@ -314,6 +320,17 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
   function recomputeAndRender(isOpening = false): void {
     const attachedIds = new Set(attached.map((item) => item.id));
     filteredItems = filterAtMentionItems(cachedCandidates, activeQuery, attachedIds);
+    if (deps.pickCollection) {
+      const sources: MenuItem[] = [];
+      for (const source of ["folders", "watchlater"] as const) {
+        const label = source === "folders" ? "B 站收藏夹" : "稍后再看";
+        if (label.includes(activeQuery.trim())) {
+          sources.push({ source, category: "collections", categoryLabel: "片单", label, id: source });
+        }
+      }
+      const next = filteredItems.findIndex(item => item.category !== "open-tab");
+      filteredItems.splice(next < 0 ? filteredItems.length : next, 0, ...sources);
+    }
     activeIndex = filteredItems.length ? Math.min(activeIndex, filteredItems.length - 1) : 0;
     renderMenu(isOpening);
   }
@@ -403,7 +420,13 @@ export function createChatAtMentionsUi(deps: CreateChatAtMentionsUiDeps): ChatAt
     }
   }
 
-  function selectItemFromMenu(item: AtMentionItem): void {
+  function selectItemFromMenu(item: MenuItem): void {
+    if ("source" in item) {
+      const token = { triggerStart: activeTriggerStart, triggerEnd: activeTriggerEnd, query: activeQuery };
+      closeMenu({ immediate: true });
+      deps.pickCollection?.(item.source, token);
+      return;
+    }
     const isDuplicate = attached.some((existing) => existing.id === item.id);
     if (!isDuplicate && attached.length >= MAX_ATTACHED_AT_MENTIONS) {
       dismissedValue = input.value;

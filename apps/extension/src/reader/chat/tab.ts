@@ -118,6 +118,7 @@ import {
   createChatInputTextAttachments
 } from "@biliscript/reader/chat/chat-input-attachments";
 import { createChatAtMentionsUi } from "./at-mentions-ui.js";
+import { createCollectionActions } from "./collection-actions.js";
 import { resolveActiveSubtitleStore } from "../../subtitle/store-client.js";
 import { AGENT_BRIDGE_TOKEN_STORAGE_KEY } from "../../agent-bridge/auth.js";
 import { createChatMcpMenu, ENABLE_AGENT_BRIDGE_STORAGE_KEY } from "./mcp-menu.js";
@@ -449,6 +450,9 @@ async function loadCurrentBiliPartsForMentions(): Promise<BiliVideoPartItem[]> {
 }
 
 const atMentionsUi = createChatAtMentionsUi({
+  ...(state.clip.site === "bilibili" ? {
+    pickCollection: (source, query) => collectionActions.pickForChat(source, query)
+  } : {}),
   input: els.input,
   menu: els.mentionMenu,
   mentionBar: els.mentionBar,
@@ -601,6 +605,7 @@ const composer = createReaderChatComposer({
   prepareManualSend: (rawText) => {
     const attached = slashSkillsUi.getAttachedSkill();
     const attachedMentions = atMentionsUi.getAttachedMentions();
+    const collectionLinks = attachedMentions.flatMap(item => item.category === "collection-video" && item.url ? [item.url] : []);
     const attachedQuote = chatQuoteUi.getQuote();
     pendingMentionIds = attachedMentions.map((item) => item.id);
     pendingQuote = attachedQuote;
@@ -621,6 +626,7 @@ const composer = createReaderChatComposer({
         text: expanded?.historyContent ?? display,
         options: {
           ...(attachedQuote ? { quote: attachedQuote } : {}),
+          ...(collectionLinks.length ? { collectionLinks } : {}),
           outgoingPrompt,
           ...(expanded ? {
             slashSkill: expanded.skillMeta,
@@ -1224,24 +1230,37 @@ const backgroundBatch = createBackgroundBatchClient({
   getBatchVideo,
   model: () => parseModelOptionValue(modelPanel.getSelectedValue()),
   render: snapshot => {
-    if (!sessionClosed && getBatchVideo() && !batchController.isActive()) batchUi.render(snapshot);
+    if (!sessionClosed && (general || getBatchVideo()) && !batchController.isActive()) batchUi.render(snapshot);
   },
   notice: text => messagesNotice.show(text, 5000)
 });
 
 function visibleBackgroundBatch() {
-  return getBatchVideo() && !batchController.isActive() ? backgroundBatch.snapshot() : null;
+  return (general || getBatchVideo()) && !batchController.isActive() ? backgroundBatch.snapshot() : null;
 }
 
+const defaultBatchPrompt = () =>
+  String(state.settings?.playerAiQuickPrompt || "").trim() || DEFAULT_PLAYER_AI_QUICK_PROMPT;
+
+const collectionActions = createCollectionActions({
+  input: els.input,
+  general: Boolean(general),
+  batch: backgroundBatch,
+  models: () => modelPanel,
+  mentions: atMentionsUi,
+  defaultPrompt: defaultBatchPrompt,
+  notice: text => messagesNotice.show(text, 5000)
+});
+
 const batchUi = createChatBatchUi({
+  onPickCollection: collectionActions.pickCollection,
   background: backgroundBatch.directory,
   triggerBtn: els.batchBtn,
   exitFocusTarget: els.moreBtn ?? els.batchBtn,
   popoverEl: els.batchPopover,
   barEl: els.batchBar,
   surfaceStack,
-  getDefaultPrompt: () =>
-    String(state.settings?.playerAiQuickPrompt || "").trim() || DEFAULT_PLAYER_AI_QUICK_PROMPT,
+  getDefaultPrompt: defaultBatchPrompt,
   isBusy: () => chatDomain.isTurnActive(),
   onStart: (config) => {
     if (state.clip.site === "bilibili" && state.clip.contentKind === "ugc") {
@@ -1293,6 +1312,10 @@ const batchUi = createChatBatchUi({
   onSelectItem: (item) => {
     if (visibleBackgroundBatch()) {
       if (!item.conversationId) return;
+      if (general) {
+        general.open(item.conversationId);
+        return;
+      }
       if (chatDomain.isTurnActive()) {
         messagesNotice.show("前台对话正在生成，请等回复完成后再查看总结。", 4000);
         return;
@@ -1574,7 +1597,8 @@ function activateSessionTriggers(): void {
   }));
 
   scope.track(batchController.bindHostEvents());
-  if (!general && state.clip.site === "bilibili") {
+  scope.track(collectionActions.dispose);
+  if (general || state.clip.site === "bilibili") {
     scope.track(backgroundBatch.subscribe());
     scope.track(contentEventBus.on("clip:switch-settled", () => {
       batchUi.render(visibleBackgroundBatch() ?? latestBatchSnapshot);
@@ -1858,6 +1882,8 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
       els.sendBtn.disabled = true;
     }
     const { openPagePicker } = initGeneralComposer(general, {
+      openCollection: collectionActions.openCollection,
+      pickCollection: collectionActions.pickForChat,
       input: els.input,
       images: inputImages,
       files: inputTextFiles,
