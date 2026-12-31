@@ -60,6 +60,7 @@ export interface ToolExecutionContext<TStatus = unknown> {
 
 export interface ToolDescriptor<TStatus = unknown> {
   readonly name: string;
+  readonly namespace?: string;
   readonly definition: ChatToolDefinition;
   readonly unavailableActionLabel?: string;
   readonly requiresApproval?: boolean;

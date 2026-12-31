@@ -194,6 +194,7 @@ export interface McpToolAnnotations {
 
 export interface AggregatedMcpTool {
   serverName: string;
+  namespace?: string;
   toolName: string;
   qualifiedName: string;
   description: string;
