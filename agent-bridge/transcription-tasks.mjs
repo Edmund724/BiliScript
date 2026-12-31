@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { isTranscriptionTaskId, MAX_TRANSCRIPTION_WAIT_SECONDS } from "./asr-dispatch.mjs";
 import { BRIDGE_ERROR_CODES, buildBridgeErrorEnvelope, defaultRepairHintForCode } from "./error-envelope.mjs";
+import { checkBoundAccount } from "./remote-binding.mjs";
 
 const RETENTION_MS = 15 * 60_000;
 const MAX_RUNNING = 16;
@@ -44,7 +45,7 @@ function terminalFields(payload, remote) {
   };
 }
 
-export function createTranscriptionTasks(dispatch) {
+export function createTranscriptionTasks(dispatchLocal) {
   const running = new Map();
   const finished = new Map();
   let resultBytes = 0;
@@ -69,17 +70,19 @@ export function createTranscriptionTasks(dispatch) {
     }
   }
 
-  function status(options) {
+  function status(options, binding, identity) {
     const { taskId, taskOwner, remote } = options ?? {};
     const task = running.get(taskId) ?? finished.get(taskId);
     if (!isTranscriptionTaskId(taskId) || !task || task.expires <= Date.now() ||
-        !validOwner(options) || task.owner !== taskOwner || (task.private && !remote?.allowPrivate)) {
+        !validOwner(options) || task.owner !== taskOwner || (task.private && !remote?.allowPrivate) ||
+        task.binding?.instanceId !== binding?.instanceId || task.binding?.mid !== binding?.mid) {
       return buildBridgeErrorEnvelope("转写任务不存在或不可读取", { defaultCode: BRIDGE_ERROR_CODES.TASK_NOT_FOUND });
     }
+    if (binding && !task.youtube) checkBoundAccount(binding, identity);
     return { ok: true, result: task.snapshot };
   }
 
-  function start(options, respond) {
+  function start(options, respond, { binding, youtube, dispatch = dispatchLocal } = {}) {
     const { background, wait_seconds, taskOwner, remote, ...target } = options;
     if (!validOwner(options) || (remote && (target.tabId !== undefined ? !remote.allowPrivate : !target.bvid)) ||
         (background !== undefined && typeof background !== "boolean") ||
@@ -96,6 +99,7 @@ export function createTranscriptionTasks(dispatch) {
     }
     const taskId = "asr_" + randomBytes(16).toString("hex");
     const task = {
+      binding, youtube,
       owner: taskOwner, private: Boolean(remote && target.tabId !== undefined),
       snapshot: { ok: true, taskId, status: "running", progress: { stage: "preparing" }, retryAfterSeconds: 5 }
     };

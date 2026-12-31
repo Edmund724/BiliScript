@@ -418,6 +418,13 @@ export async function requestDaemon(
     signal
   });
   const mayTranscribe = mayStartTranscription(command, options);
+  if ((command === "remote-bound" || command === "remote-instances") && !peer.remoteBinding) {
+    peer.close();
+    throw createVersionMismatchError("本机 Daemon 不支持远程实例和账号绑定，请求未发送。", {
+      reason: "missing-remote-binding", port,
+      repairHint: "请等待现有任务结束，再更新并重启本机 Daemon 和扩展。"
+    });
+  }
   if (usesTranscriptionTask(command, options) && !peer.asrTasks) {
     peer.close();
     throw createVersionMismatchError("本机 Daemon 不支持异步转写，请求未发送。", {
@@ -473,7 +480,7 @@ export async function requestDaemon(
       peer.close();
       if (message.ok) {
         resolve(includeAsrGuard && command === "status"
-          ? { ...message.result, asrGuard: peer.asrGuard, asrTasks: peer.asrTasks }
+          ? { ...message.result, asrGuard: peer.asrGuard, asrTasks: peer.asrTasks, remoteBinding: peer.remoteBinding }
           : message.result);
       } else {
         reject(attachBridgeErrorMeta(new Error(String(message.error || "桥接命令执行失败")), {

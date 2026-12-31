@@ -8,13 +8,21 @@ export function isAsyncTranscription(options) {
   return options?.background === true || options?.wait_seconds !== undefined;
 }
 
-export function usesTranscriptionTask(command, options) {
-  const action = command === "remote-video" ? options?.command : command;
-  return command === "task-status" || (action === "transcribe" && isAsyncTranscription(options));
+export function resolveBridgeAction(command, options) {
+  if (command === "remote-bound" || command === "bound-request") {
+    command = options?.command;
+    options = options?.options;
+  }
+  return { action: command === "remote-video" ? options?.command : command, options };
 }
 
-export function mayStartTranscription(command, options) {
-  const action = command === "remote-video" ? options?.command : command;
+export function usesTranscriptionTask(command, request) {
+  const { action, options } = resolveBridgeAction(command, request);
+  return action === "task-status" || (action === "transcribe" && isAsyncTranscription(options));
+}
+
+export function mayStartTranscription(command, request) {
+  const { action, options } = resolveBridgeAction(command, request);
   if (action === "transcribe") return true;
   if (action !== "fetch" && action !== "subtitles") return false;
   if (options?.remote?.allowTranscribe === false) return false;
