@@ -34,7 +34,8 @@ import {
   type HostToWidgetInitMessage,
   type HostToWidgetModeMessage,
   type HostToWidgetTimeMessage,
-  type HostToWidgetThemeMessage
+  type HostToWidgetThemeMessage,
+  type HostToWidgetVisibilityMessage
 } from "./widget-protocol.js";
 import { addWidgetRepair, getWidgetParameters, setWidgetParameters, updateWidgetLayoutNotice } from "./widget-actions.js";
 import { buildWidgetSandboxDocument } from "./widget-sandbox-doc.js";
@@ -70,6 +71,7 @@ export interface MountedWidgetRecord {
   overflowX: boolean;
   lastActiveAt: number;
   inViewport: boolean;
+  paused: boolean;
   watching: boolean;
   lastTime: number | null;
   port: MessagePort | null;
@@ -237,8 +239,12 @@ function ensureLifecycleObserver(block: Element): IntersectionObserver | null {
       record.inViewport = entry.isIntersecting;
       if (entry.isIntersecting) {
         touchWidgetRecord(record);
+        sendVisibilityToWidget(record, false);
       } else {
         enforceActiveWidgetLimit(resolveWidgetScope(record.block));
+        if (mountedInstances.get(widgetId) === record) {
+          sendVisibilityToWidget(record, true);
+        }
       }
     }
   });
@@ -556,6 +562,32 @@ function sendModeToWidget(record: MountedWidgetRecord, expanded: boolean): void 
   }
 }
 
+function sendVisibilityToWidget(record: MountedWidgetRecord, paused: boolean): boolean {
+  if (!record.ready || !record.block.isConnected || !record.iframe.isConnected) {
+    return false;
+  }
+  const targetWindow = record.iframe.contentWindow;
+  if (!targetWindow) {
+    return false;
+  }
+  const nextPaused = isWidgetExpanded(record) ? false : paused;
+  if (record.paused === nextPaused) {
+    return false;
+  }
+  const payload: HostToWidgetVisibilityMessage = {
+    type: "biliscript-widget:visibility",
+    widgetId: record.widgetId,
+    paused: nextPaused
+  };
+  try {
+    targetWindow.postMessage(payload, "*");
+    record.paused = nextPaused;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function applyWidgetHeightAndNotice(record: MountedWidgetRecord): void {
   const expanded = isWidgetExpanded(record);
   const clamped = clampWidgetHeight(record.reportedHeight, expanded);
@@ -597,6 +629,7 @@ function openWidgetDialog(record: MountedWidgetRecord, trigger: HTMLButtonElemen
       return;
     }
     sendModeToWidget(record, false);
+    sendVisibilityToWidget(record, !record.inViewport);
     applyWidgetHeightAndNotice(record);
     const doc = resolveNodeDocument(record.block);
     if (!record.block.contains(doc.activeElement)) {
@@ -605,6 +638,7 @@ function openWidgetDialog(record: MountedWidgetRecord, trigger: HTMLButtonElemen
   });
   if (isWidgetExpanded(record)) {
     sendModeToWidget(record, true);
+    sendVisibilityToWidget(record, false);
     applyWidgetHeightAndNotice(record);
   }
 }
@@ -663,11 +697,15 @@ function handleWidgetMessageEvent(event: MessageEvent): void {
     clearHandshakeTimer(record);
     record.watching = false;
     record.lastTime = null;
+    record.paused = false;
     record.ready = true;
     if (!sendInitToWidget(record)) {
       return;
     }
     record.block.setAttribute(WIDGET_BLOCK_ATTR, "done");
+    if (!record.inViewport && !isWidgetExpanded(record)) {
+      sendVisibilityToWidget(record, true);
+    }
     const stage = record.iframe.parentElement;
     if (stage && !record.block.querySelector(".biliscript-md-graphic-expand")) {
       const toolbar = ensureGraphicCardToolbar(record.block, {
@@ -769,6 +807,7 @@ function mountWidgetSandbox(block: Element): void {
     overflowX: false,
     lastActiveAt: ++widgetActivitySeq,
     inViewport: true,
+    paused: false,
     watching: false,
     lastTime: null,
     port: null

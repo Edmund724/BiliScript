@@ -25,6 +25,12 @@ export interface HostToWidgetModeMessage {
   expanded: boolean;
 }
 
+export interface HostToWidgetVisibilityMessage {
+  type: "biliscript-widget:visibility";
+  widgetId: string;
+  paused: boolean;
+}
+
 export type WidgetParameters = Record<string, string | number | boolean>;
 
 export interface HostToWidgetTimeMessage {

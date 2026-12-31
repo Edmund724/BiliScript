@@ -17,9 +17,9 @@ h1,h2,h3{font-size:var(--biliscript-primitive-font-size-16);font-weight:600}
 .between{justify-content:space-between}
 .grid{display:grid}
 button,.btn,input,select,textarea{color:inherit;font:inherit;min-width:0;border-radius:var(--biliscript-radius-sm);padding:var(--detail) var(--related)}
-button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--detail);cursor:pointer}
-@media (pointer:coarse){button,.btn,select,input[type=range],.tab{min-height:44px}}
-@media (hover:hover){button:hover,.btn:hover{border-color:var(--primary)}}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--detail);cursor:pointer;touch-action:manipulation}
+@media(pointer:coarse){button,.btn,select,input[type=range],.tab{min-height:44px}}
+@media(hover:hover){button:hover,.btn:hover{border-color:var(--primary)}}
 .btn-primary,button[data-active=true]{background:var(--primary);color:var(--primary-foreground)}
 input{accent-color:var(--primary)}
 input[type=range]{padding:0;border:0;background:transparent}
@@ -38,7 +38,8 @@ th{color:var(--muted-foreground);font-weight:600;white-space:nowrap}
 .tab{flex:0 0 auto;border-color:transparent;background:transparent;color:var(--muted-foreground)}
 .tab[aria-selected=true],.tab[data-active=true]{background:var(--card);border-color:var(--border);color:var(--foreground)}
 :focus-visible{outline:2px solid var(--primary);outline-offset:2px}
-canvas,svg{display:block;max-width:100%;height:auto}
+canvas,svg{display:block;max-width:100%;height:auto;touch-action:pan-y}
+html.bs-paused *,html.bs-paused ::before,html.bs-paused ::after{animation-play-state:paused!important}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 @media (forced-colors: active){:root{--background:Canvas!important;--card:Canvas!important;--card-border:CanvasText!important;--border:CanvasText!important;--foreground:CanvasText!important;--muted-foreground:GrayText!important;--primary:Highlight!important;--primary-foreground:HighlightText!important}.card,button,.btn,input,select,textarea,.badge,.meter,.tab[aria-selected=true],.tab[data-active=true]{border-color:CanvasText}button,.btn{background:ButtonFace;color:ButtonText}.btn-primary,button[data-active=true],.meter>span{background:Highlight;color:HighlightText}}
 }`;
@@ -48,11 +49,15 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
   const widgetId = new URLSearchParams(location.search).get('widgetId') || doc.dataset.widgetId;
   const root = document.getElementById('root');
   const listeners = new Set();
+  const visibilityListeners = new Set();
+  const canvasCleanups = new Set();
   let state = {};
   let initialized = false;
   let hostPort = null;
   let lastHeight = 0;
   let lastOverflowX = false;
+  let paused = false;
+  let rootResizeObserver = null;
 
   function post(type, payload) {
     window.parent.postMessage({ widgetId, type, ...payload }, '*');
@@ -103,8 +108,157 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
       return () => {
         if (listeners.delete(notify) && !listeners.size) sendPrivate('biliscript-widget:watch', { enabled: false });
       };
-    }
+    },
+    get visibility() {
+      return paused ? 'paused' : 'visible';
+    },
+    get paused() {
+      return paused;
+    },
+    onVisibilityChange(callback) {
+      if (typeof callback !== 'function') return () => {};
+      const notify = detail => callback(detail);
+      visibilityListeners.add(notify);
+      return () => {
+        visibilityListeners.delete(notify);
+      };
+    },
+    observeCanvas
   };
+
+  function cleanupObservers() {
+    if (rootResizeObserver) {
+      try {
+        rootResizeObserver.disconnect();
+      } catch {}
+      rootResizeObserver = null;
+    }
+    for (const dispose of [...canvasCleanups]) dispose();
+  }
+
+  function applyVisibility(nextPaused) {
+    const isPaused = Boolean(nextPaused);
+    if (paused === isPaused) return;
+    paused = isPaused;
+    const visibility = paused ? 'paused' : 'visible';
+    doc.classList.toggle('bs-paused', paused);
+    doc.dataset.visibility = visibility;
+    const detail = { visibility, paused };
+    for (const notify of [...visibilityListeners]) notify(detail);
+    window.dispatchEvent(new CustomEvent('biliscript:visibility', { detail }));
+  }
+
+  function observeCanvas(canvas, draw) {
+    if (!canvas || typeof canvas.getContext !== 'function' || typeof draw !== 'function') return () => {};
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return () => {};
+    const fallbackWidth = Number(canvas.getAttribute('width')) || 0;
+    const fallbackHeight = Number(canvas.getAttribute('height')) || 0;
+    let disposed = false;
+    let observer = null;
+    let mediaQuery = null;
+    let mediaHandler = null;
+    let lastDpr = -1;
+
+    function readDpr() {
+      const raw = Number(window.devicePixelRatio);
+      return Number.isFinite(raw) && raw > 0 ? raw : 1;
+    }
+
+    function readSize(entry) {
+      const box = entry?.contentRect;
+      if (box && box.width > 0 && box.height > 0) return { width: box.width, height: box.height };
+      const rect = typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
+      if (rect && rect.width > 0 && rect.height > 0) return { width: rect.width, height: rect.height };
+      if (canvas.clientWidth > 0 && canvas.clientHeight > 0) return { width: canvas.clientWidth, height: canvas.clientHeight };
+      return { width: fallbackWidth > 0 ? fallbackWidth : 0, height: fallbackHeight > 0 ? fallbackHeight : 0 };
+    }
+
+    function render(entry) {
+      if (disposed) return;
+      const { width, height } = readSize(entry);
+      if (!width || !height) return;
+      const dpr = readDpr();
+      const pixelWidth = Math.max(1, Math.round(width * dpr));
+      const pixelHeight = Math.max(1, Math.round(height * dpr));
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight || dpr !== lastDpr) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+        lastDpr = dpr;
+      }
+      if (typeof ctx.setTransform === 'function') {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      draw(ctx, { width, height, dpr });
+    }
+
+    function clearDprListener() {
+      if (!mediaQuery || !mediaHandler) return;
+      try {
+        if (typeof mediaQuery.removeEventListener === 'function') {
+          mediaQuery.removeEventListener('change', mediaHandler);
+        } else if (typeof mediaQuery.removeListener === 'function') {
+          mediaQuery.removeListener(mediaHandler);
+        }
+      } catch {}
+      mediaQuery = null;
+      mediaHandler = null;
+    }
+
+    function bindDprListener() {
+      clearDprListener();
+      if (disposed || typeof window.matchMedia !== 'function') return;
+      let mq = null;
+      try {
+        mq = window.matchMedia('(resolution: ' + readDpr() + 'dppx)');
+      } catch {
+        return;
+      }
+      if (!mq) return;
+      const onChange = () => {
+        if (disposed) return;
+        bindDprListener();
+        render();
+      };
+      try {
+        if (typeof mq.addEventListener === 'function') {
+          mq.addEventListener('change', onChange);
+        } else if (typeof mq.addListener === 'function') {
+          mq.addListener(onChange);
+        } else {
+          return;
+        }
+        mediaQuery = mq;
+        mediaHandler = onChange;
+      } catch {}
+    }
+
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      clearDprListener();
+      if (observer) {
+        try {
+          observer.disconnect();
+        } catch {}
+        observer = null;
+      }
+      canvasCleanups.delete(dispose);
+    }
+
+    canvasCleanups.add(dispose);
+    if (typeof ResizeObserver === 'function') {
+      observer = new ResizeObserver(entries => {
+        if (disposed) return;
+        const entry = Array.isArray(entries) ? entries[entries.length - 1] : null;
+        render(entry);
+      });
+      observer.observe(canvas);
+    }
+    bindDprListener();
+    render();
+    return dispose;
+  }
 
   window.biliscriptSeek = seconds => {
     if (!Number.isFinite(seconds) || seconds < 0) return false;
@@ -114,6 +268,11 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
 
   window.addEventListener('error', event => fail(event.error || event.message));
   window.addEventListener('unhandledrejection', event => fail(event.reason));
+  window.addEventListener('pagehide', () => {
+    cleanupObservers();
+    visibilityListeners.clear();
+    listeners.clear();
+  });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     document.activeElement?.blur?.();
@@ -145,6 +304,7 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
   }
 
   function mount(html) {
+    cleanupObservers();
     const template = document.createElement('template');
     template.innerHTML = html;
     for (const node of template.content.querySelectorAll('link,iframe,object,embed,base,meta,script[src]')) {
@@ -164,7 +324,10 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
       root.appendChild(script);
     }
     measure();
-    if (typeof ResizeObserver === 'function') new ResizeObserver(measure).observe(root);
+    if (typeof ResizeObserver === 'function') {
+      rootResizeObserver = new ResizeObserver(measure);
+      rootResizeObserver.observe(root);
+    }
     if (typeof requestAnimationFrame !== 'function') return;
     let pending = false;
     function scheduleMeasure() {
@@ -193,6 +356,9 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
       initialized = true;
       hostPort = event.ports?.[0] ?? null;
       state = message.state || {};
+      paused = false;
+      doc.classList.toggle('bs-paused', false);
+      doc.dataset.visibility = 'visible';
       applyTheme(message);
       doc.dataset.mode = message.expanded ? 'expanded' : 'inline';
       mount(message.html);
@@ -206,6 +372,8 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
         doc.dataset.mode = mode;
         measure();
       }
+    } else if (message.type === 'biliscript-widget:visibility' && typeof message.paused === 'boolean') {
+      applyVisibility(message.paused);
     } else if (message.type === 'biliscript-widget:time' && Number.isFinite(message.seconds) && message.seconds >= 0) {
       for (const notify of [...listeners]) notify(message.seconds);
     }
