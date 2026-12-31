@@ -1,5 +1,5 @@
 import { chatCompletion } from "./completion.js";
-import { runToolLoop, webSearchTool, type WebSearchRuntime, type ToolStatusPayload } from "./tool-loop.js";
+import { runWebSearchLoop, webSearchTool, type WebSearchRuntime, type ToolStatusPayload } from "./tool-loop.js";
 import { formatClock, shouldUseHoursForRange } from "../shared/clock-text.js";
 import { normalizeSiteId, type SiteId } from "../shared/site.js";
 import type { AiProvider, ChatMessage } from "./types.js";
@@ -25,7 +25,7 @@ export interface ExplainSelectionInput {
   onNotice?: (text: string) => void;
   http?: HttpStreamPort;
   chatCompletionFn?: typeof chatCompletion;
-  runToolLoopFn?: typeof runToolLoop;
+  runToolLoopFn?: typeof runWebSearchLoop;
 }
 
 export type ExplainWebSearch = WebSearchRuntime;
@@ -132,7 +132,7 @@ export async function explainSelection({
   onNotice,
   http,
   chatCompletionFn = chatCompletion,
-  runToolLoopFn = runToolLoop
+  runToolLoopFn = runWebSearchLoop
 }: ExplainSelectionInput): Promise<string> {
   const messages = buildExplainMessages({
     ...(site !== undefined ? { site } : {}),

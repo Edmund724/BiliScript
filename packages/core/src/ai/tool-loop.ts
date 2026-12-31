@@ -801,50 +801,17 @@ function createToolLoopRegistry(
   };
 }
 
-export async function runToolLoop(input: RunToolLoopInput): Promise<string | ChatCompletionStreamResult> {
+function createChatToolRegistry(input: RunToolLoopInput, webSearch: ToolDescriptor<ToolStatusPayload> | undefined) {
   const {
-    requestProfile,
-    maxToolCalls,
-    maxToolHops,
-    executeSearch,
     captureCurrentVideoFrame,
     initialFramesUsed,
     fetchHotComments,
     fetchDanmakuSummary,
     readTranscriptRange,
     extraTools = [],
-    disclosedMcpTools,
-    requestApproval,
-    sessionApprovedKeys,
-    onApprovalPause,
-    onApprovalResume,
-    onNotice,
-    onToolStatus,
-    onToolTurn,
-    takeSteers,
-    chatCompletionFn = chatCompletion
+    disclosedMcpTools
   } = input;
-  let provider = requestProfile.provider;
-  const {
-    signal,
-    toolDefinition = WEB_SEARCH_TOOL,
-    includeWebSearchTool = true,
-    hasThirdPartyWebSearch = true,
-    mcpOnly = false,
-    thirdPartyFallbackNotice,
-    includeHistoricalFrameTool = true,
-    stream = true
-  } = requestProfile;
-
-  const effectiveMaxHops = Math.max(
-    1,
-    Math.floor(Number(maxToolHops ?? MAX_TOOL_LOOP_HOPS)) || MAX_TOOL_LOOP_HOPS
-  );
-  const approvedKeys = sessionApprovedKeys ?? new Set<string>();
-  let approvalSeq = 0;
-
-  let toolCallCount = 0;
-  let retriedWithoutTools = false;
+  const { signal, includeHistoricalFrameTool = true } = input.requestProfile;
   let framesUsed = Math.max(
     0,
     Math.min(MAX_CAPTURED_FRAMES_PER_TURN, Math.floor(Number(initialFramesUsed) || 0))
@@ -852,36 +819,6 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   let frameCallsUsed = 0;
   let hotCommentsUsed = false;
   let danmakuUsed = false;
-  let hopsUsed = 0;
-  let hopLimitIntercepted = false;
-  let finalText = "";
-
-  const webSearchEnabled = includeWebSearchTool && maxToolCalls > 0;
-  const allowNativeSearch = webSearchEnabled && !mcpOnly;
-  const canUseDeepSeekOfficialSearch = () => allowNativeSearch && canUseDeepSeekOfficialSearchEndpoint(provider);
-  const canUseFunctionSearch = () => hasThirdPartyWebSearch || canUseDeepSeekOfficialSearch();
-
-  const runEffectiveSearch: ExecuteSearchFn = async (query) => {
-    if (canUseDeepSeekOfficialSearch()) {
-      try {
-        if (!requestProfile.http) throw new Error("DeepSeek 搜索缺少 HttpStreamPort");
-        return await executeDeepSeekNativeSearch({
-          apiKey: String(provider.apiKey || ""),
-          query,
-          http: requestProfile.http,
-          ...(signal !== undefined ? { signal } : {})
-        });
-      } catch (error) {
-        if (isAbortedMarkerError(error) || isAbortNamedError(error) || signal?.aborted) {
-          throw error;
-        }
-        if (!hasThirdPartyWebSearch) {
-          throw error;
-        }
-      }
-    }
-    return executeSearch(query);
-  };
 
   const executeFrameTool = async (
     isHistoricalFrame: boolean,
@@ -1085,52 +1022,6 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     }
   };
 
-  const webSearchDescriptor: ToolDescriptor<ToolStatusPayload> = {
-    name: toolDefinition.function.name,
-    definition: toolDefinition,
-    unavailableActionLabel: "联网",
-    parallelRead: true,
-    async execute(ctx) {
-      if (!includeWebSearchTool) {
-        return { content: "本轮未启用联网搜索，请基于已有内容作答。" };
-      }
-      if (toolCallCount >= maxToolCalls) {
-        return { content: `本轮的搜索次数已达上限（${maxToolCalls} 次），请基于已有搜索结果作答。` };
-      }
-      toolCallCount += 1;
-      const query = typeof ctx.parsedArgs?.query === "string" ? ctx.parsedArgs.query : ctx.rawArguments;
-      ctx.emitStatus({ status: "searching", query, callId: ctx.call.id });
-      try {
-        const outcome = await runEffectiveSearch(query);
-        let toolContent = serializeSearchResults(outcome.results);
-        if (outcome.downgradedFrom) {
-          toolContent = `注：首选 ${outcome.downgradedFrom} 未成功，以下结果来自 ${outcome.platform}。\n${toolContent}`;
-        }
-        ctx.emitStatus({
-          status: "done",
-          query,
-          callId: ctx.call.id,
-          resultCount: outcome.results.length,
-          platform: outcome.platform,
-          sources: outcome.results,
-          ...(outcome.paid ? { paid: true } : {}),
-          ...(outcome.paidFallback ? { paidFallbackNotice: formatPaidFallbackNotice(outcome.paidFallback) } : {})
-        });
-        return { content: toolContent };
-      } catch (e) {
-        if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
-          throw e;
-        }
-        const reason = readUnknownErrorMessage(e);
-        ctx.emitStatus({ status: "failed", query, callId: ctx.call.id });
-        const isQuotaFailure =
-          typeof e === "object" && e !== null && "searchFailureClass" in e && e.searchFailureClass === "quota";
-        ctx.emitNotice(isQuotaFailure ? reason : `联网搜索失败：${reason}`);
-        return { content: `搜索失败：${reason}` };
-      }
-    }
-  };
-
   const builtIns: ToolDescriptor<ToolStatusPayload>[] = [];
   if (captureCurrentVideoFrame) {
     builtIns.push({
@@ -1235,12 +1126,149 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
   if (readTranscriptRange) {
     builtIns.push(createReadTranscriptRangeToolDescriptor<ToolStatusPayload>(readTranscriptRange));
   }
-  const registry = createToolLoopRegistry(
-    webSearchEnabled ? webSearchDescriptor : undefined,
-    builtIns,
-    extraTools,
-    disclosedMcpTools ?? new Set<string>()
+  return createToolLoopRegistry(webSearch, builtIns, extraTools, disclosedMcpTools ?? new Set<string>());
+}
+
+interface ToolLoopRegistry {
+  readonly clientTools: readonly ToolDescriptor<ToolStatusPayload>[];
+  get: ToolRegistry<ToolStatusPayload>["get"];
+  isUndisclosedMcpTool?(name: string): boolean;
+  commitDisclosures?(): boolean;
+}
+
+export function runToolLoop(input: RunToolLoopInput): Promise<string | ChatCompletionStreamResult> {
+  return executeToolLoop(input, webSearch => createChatToolRegistry(input, webSearch));
+}
+
+export function runWebSearchLoop(
+  input: Pick<RunToolLoopInput,
+    "requestProfile" | "messages" | "maxToolCalls" | "executeSearch" | "onNotice" | "onToolStatus" | "chatCompletionFn"
+  >
+): Promise<string | ChatCompletionStreamResult> {
+  return executeToolLoop(input, webSearch => ({
+    get: createToolRegistry(webSearch ? [webSearch] : []).get,
+    clientTools: []
+  }));
+}
+
+async function executeToolLoop(
+  input: RunToolLoopInput,
+  createRegistry: (webSearch: ToolDescriptor<ToolStatusPayload> | undefined) => ToolLoopRegistry
+): Promise<string | ChatCompletionStreamResult> {
+  const {
+    requestProfile,
+    maxToolCalls,
+    maxToolHops,
+    executeSearch,
+    requestApproval,
+    sessionApprovedKeys,
+    onApprovalPause,
+    onApprovalResume,
+    onNotice,
+    onToolStatus,
+    onToolTurn,
+    takeSteers,
+    chatCompletionFn = chatCompletion
+  } = input;
+  let provider = requestProfile.provider;
+  const {
+    signal,
+    toolDefinition = WEB_SEARCH_TOOL,
+    includeWebSearchTool = true,
+    hasThirdPartyWebSearch = true,
+    mcpOnly = false,
+    thirdPartyFallbackNotice,
+    includeHistoricalFrameTool = true,
+    stream = true
+  } = requestProfile;
+
+  const effectiveMaxHops = Math.max(
+    1,
+    Math.floor(Number(maxToolHops ?? MAX_TOOL_LOOP_HOPS)) || MAX_TOOL_LOOP_HOPS
   );
+  const approvedKeys = sessionApprovedKeys ?? new Set<string>();
+  let approvalSeq = 0;
+
+  let toolCallCount = 0;
+  let retriedWithoutTools = false;
+  let hopsUsed = 0;
+  let hopLimitIntercepted = false;
+  let finalText = "";
+
+  const webSearchEnabled = includeWebSearchTool && maxToolCalls > 0;
+  const allowNativeSearch = webSearchEnabled && !mcpOnly;
+  const canUseDeepSeekOfficialSearch = () => allowNativeSearch && canUseDeepSeekOfficialSearchEndpoint(provider);
+  const canUseFunctionSearch = () => hasThirdPartyWebSearch || canUseDeepSeekOfficialSearch();
+
+  const runEffectiveSearch: ExecuteSearchFn = async (query) => {
+    if (canUseDeepSeekOfficialSearch()) {
+      try {
+        if (!requestProfile.http) throw new Error("DeepSeek 搜索缺少 HttpStreamPort");
+        return await executeDeepSeekNativeSearch({
+          apiKey: String(provider.apiKey || ""),
+          query,
+          http: requestProfile.http,
+          ...(signal !== undefined ? { signal } : {})
+        });
+      } catch (error) {
+        if (isAbortedMarkerError(error) || isAbortNamedError(error) || signal?.aborted) {
+          throw error;
+        }
+        if (!hasThirdPartyWebSearch) {
+          throw error;
+        }
+      }
+    }
+    return executeSearch(query);
+  };
+
+  const webSearchDescriptor: ToolDescriptor<ToolStatusPayload> = {
+    name: toolDefinition.function.name,
+    definition: toolDefinition,
+    unavailableActionLabel: "联网",
+    parallelRead: true,
+    async execute(ctx) {
+      if (!includeWebSearchTool) {
+        return { content: "本轮未启用联网搜索，请基于已有内容作答。" };
+      }
+      if (toolCallCount >= maxToolCalls) {
+        return { content: `本轮的搜索次数已达上限（${maxToolCalls} 次），请基于已有搜索结果作答。` };
+      }
+      toolCallCount += 1;
+      const query = typeof ctx.parsedArgs?.query === "string" ? ctx.parsedArgs.query : ctx.rawArguments;
+      ctx.emitStatus({ status: "searching", query, callId: ctx.call.id });
+      try {
+        const outcome = await runEffectiveSearch(query);
+        let toolContent = serializeSearchResults(outcome.results);
+        if (outcome.downgradedFrom) {
+          toolContent = `注：首选 ${outcome.downgradedFrom} 未成功，以下结果来自 ${outcome.platform}。\n${toolContent}`;
+        }
+        ctx.emitStatus({
+          status: "done",
+          query,
+          callId: ctx.call.id,
+          resultCount: outcome.results.length,
+          platform: outcome.platform,
+          sources: outcome.results,
+          ...(outcome.paid ? { paid: true } : {}),
+          ...(outcome.paidFallback ? { paidFallbackNotice: formatPaidFallbackNotice(outcome.paidFallback) } : {})
+        });
+        return { content: toolContent };
+      } catch (e) {
+        if (isAbortedMarkerError(e) || isAbortNamedError(e) || signal?.aborted) {
+          throw e;
+        }
+        const reason = readUnknownErrorMessage(e);
+        ctx.emitStatus({ status: "failed", query, callId: ctx.call.id });
+        const isQuotaFailure =
+          typeof e === "object" && e !== null && "searchFailureClass" in e && e.searchFailureClass === "quota";
+        ctx.emitNotice(isQuotaFailure ? reason : `联网搜索失败：${reason}`);
+        return { content: `搜索失败：${reason}` };
+      }
+    }
+  };
+
+  const registry = createRegistry(webSearchEnabled ? webSearchDescriptor : undefined);
   const messages = provider.protocol === "openai-responses" ? input.messages.slice() : input.messages;
   const planSearch = () => allowNativeSearch
     ? resolveNativeWebSearchPlan({
@@ -1351,7 +1379,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
     if (toolName === "web_search" || toolName === toolDefinition.function.name) {
       return "本轮未启用联网搜索，请基于已有内容作答。";
     }
-    if (registry.isUndisclosedMcpTool(toolName)) {
+    if (registry.isUndisclosedMcpTool?.(toolName)) {
       return formatUndisclosedMcpToolMessage(toolName);
     }
     return `当前未启用工具「${toolName}」，请仅使用已声明的工具或直接基于已有信息作答。`;
@@ -1623,7 +1651,7 @@ export async function runToolLoop(input: RunToolLoopInput): Promise<string | Cha
           }
         }
       }
-      if (registry.commitDisclosures()) {
+      if (registry.commitDisclosures?.()) {
         frozenRoundConfig = resolveStaticToolsForCurrentMode();
       }
     }
