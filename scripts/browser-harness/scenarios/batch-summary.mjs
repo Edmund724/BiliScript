@@ -1,18 +1,37 @@
 import assert from "node:assert/strict";
-import { artifactDir, attachPage, createWorkerSession, waitFor, withBrowser, writeEvidence } from "../harness.mjs";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import {
+  CDP, REPO_ROOT, artifactDir, attachPage, createWorkerSession, log, screenshot, waitFor, withBrowser, writeEvidence
+} from "../harness.mjs";
 
-const url = "https://www.bilibili.com/video/BV1mAam6tEL8/?biliscript_reader=1";
+const out = artifactDir("scenarios/batch-summary");
+const fixture = path.join(REPO_ROOT, "tests/fixtures/bilibili/bilingual-walkthrough/bundles.json");
+const bundle = JSON.parse(readFileSync(fixture, "utf8")).BV1mAam6tEL8;
+const { aid, bvid, cid } = bundle.data;
+const url = `https://www.bilibili.com/video/${bvid}/?biliscript_reader=1`;
+const pages = ["当前视频", "第二讲", "第三讲"].map((part, i) => ({ cid: cid + i, page: i + 1, part, duration: 45 }));
+const view = { code: 0, data: { aid, bvid, cid, title: "批量总结播放测试", owner: { mid: 1024, name: "课程" },
+  duration: 135, videos: 3, pages } };
 const html = `<!doctype html><meta charset="utf-8"><title>批量总结播放测试</title>
   <div class="bpx-player-container"><video width="640" height="360" muted></video></div>
   <script>
     const frame = document.createElement("canvas");
     const stream = frame.captureStream(0);
-    function playVideo(video) {
+    const video = document.querySelector("video");
+    let pauses = 0;
+    async function playVideo() {
       video.muted = true;
       video.srcObject = stream;
       frame.getContext("2d").fillRect(0, 0, 30, 30);
       stream.getVideoTracks()[0].requestFrame();
-      return video.play();
+      await video.play();
+      video.addEventListener("pause", () => { pauses++; });
+    }
+    function disposeVideo() {
+      video.pause();
+      stream.getTracks().forEach(track => track.stop());
+      video.srcObject = null;
     }
   </script>`;
 
@@ -20,6 +39,7 @@ async function click(cdp, selector) {
   let previous;
   const point = await waitFor(selector, async () => {
     const next = await cdp.evaluate(`(() => {
+      if (document.body?.dataset.biliscriptReaderMode !== "1") return null;
       const el = document.querySelector(${JSON.stringify(selector)});
       if (!el || el.disabled) return null;
       const rect = el.getBoundingClientRect();
@@ -33,103 +53,168 @@ async function click(cdp, selector) {
   });
   await cdp.send("Input.dispatchMouseEvent", { ...point, type: "mouseMoved" });
   await cdp.send("Input.dispatchMouseEvent", { ...point, type: "mousePressed", button: "left", buttons: 1, clickCount: 1 });
-  await cdp.send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased", button: "left", clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { ...point, type: "mouseReleased", button: "left", buttons: 1, clickCount: 1 });
 }
 
-const evidence = await withBrowser({}, async (ctx) => {
-  const { cdp } = await attachPage(ctx.browser);
-  ctx.cdps = [cdp];
-  const worker = createWorkerSession({
-    browser: ctx.browser,
-    pageCdp: cdp,
-    onReconnect: async (handle) => {
-      ctx.cdps.push(handle.cdp);
-      await handle.cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://api.bilibili.com/*" }] }, handle.sessionId);
+async function fixtures(browser) {
+  const requests = [];
+  const second = Promise.withResolvers();
+  const third = Promise.withResolvers();
+  let unavailable = true;
+  await browser.send("Fetch.enable", { patterns: [{ urlPattern: "https://*/*" }] });
+  browser.on("Fetch.requestPaused", async ({ requestId, request }) => {
+    const respond = (type, data) => browser.send("Fetch.fulfillRequest", {
+      requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: type }],
+      body: Buffer.from(data).toString("base64")
+    }).catch(() => {});
+    const json = data => respond("application/json", JSON.stringify(data));
+    const { hostname, pathname, searchParams } = new URL(request.url);
+    if (hostname === "www.bilibili.com" && pathname.startsWith("/video/")) return respond("text/html; charset=utf-8", html);
+    if (pathname === "/x/web-interface/view") return json(view);
+    if (/^\/x\/player\/(?:wbi\/)?v2$/.test(pathname)) {
+      const target = Number(searchParams.get("cid"));
+      if (target === pages[2].cid && unavailable) return json({ code: -404, message: "第三讲字幕暂不可用" });
+      const trackUrl = "https://aisubtitle.hdslb.com/bfs/ai_subtitle/batch-" + target + ".json";
+      const track = { ...bundle.data.subtitle.subtitles[0], subtitle_url: trackUrl, subtitle_url_v2: trackUrl };
+      return json({ ...bundle, data: { ...bundle.data, cid: target, login_mid: 1234,
+        subtitle: { ...bundle.data.subtitle, subtitles: [track] } } });
     }
+    if (hostname === "aisubtitle.hdslb.com") {
+      const page = pages.find(p => pathname.endsWith("batch-" + p.cid + ".json"));
+      return json({ body: [{ from: 0, to: 45, content: "本讲专属字幕 BATCH_SOURCE_" + page?.page }] });
+    }
+    if (pathname.endsWith("/chat/completions")) {
+      const payload = JSON.parse(request.postData);
+      const text = JSON.stringify(payload.messages);
+      const sources = pages.filter(p => text.includes("BATCH_SOURCE_" + p.page)).map(p => p.page);
+      const front = text.includes("前台问题");
+      requests.push({ sources, front });
+      const part = sources[0];
+      if (part === 2 && !front) await second.promise;
+      if (part === 3 && !front) await third.promise;
+      const content = front ? "前台回答" : "后台结果P" + part;
+      const data = { choices: [{ index: 0, delta: { content }, finish_reason: "stop" }] };
+      return respond("text/event-stream", "data: " + JSON.stringify(data) + "\n\ndata: [DONE]\n\n");
+    }
+    return json({ code: 0, data: {} });
   });
-  assert.ok(await worker.ensureAlive());
-  await cdp.send("Fetch.enable", { patterns: [{ resourceType: "Document" }] });
-  cdp.on("Fetch.requestPaused", ({ requestId }) => cdp.send("Fetch.fulfillRequest", {
-    requestId, responseCode: 200,
-    responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }],
-    body: Buffer.from(html).toString("base64")
-  }));
-  await cdp.send("Page.navigate", { url });
-  await click(cdp, "#biliscript-reading-tab-chat");
-  await click(cdp, "#biliscript-reading-chat-more-btn");
-  await click(cdp, "#biliscript-reading-chat-batch-btn");
-  await cdp.evaluate("playVideo(document.querySelector('video'))");
-  assert.equal(await cdp.evaluate("document.querySelector('video').paused"), false);
-  await click(cdp, '[data-batch-form-action="start"]');
-  const started = await waitFor("批次启动并暂停主视频", () => cdp.evaluate(`
-    document.querySelector(".chat-batch-bar")?.dataset.state === "running" && document.querySelector("video").paused
-  `));
+  return { requests, second, third, restoreSubtitles() { unavailable = false; } };
+}
 
-  await cdp.send("Target.createTarget", { url: "about:blank" });
-  await waitFor("视频页进入后台", () => cdp.evaluate("document.hidden"));
-  const switched = await cdp.evaluate(`(async () => {
-    history.pushState({}, "", "/video/BV1FyHn6JE86/?biliscript_reader=1");
-    const video = document.createElement("video");
-    document.querySelector("video").replaceWith(video);
-    const paused = new Promise(resolve => video.addEventListener("pause", resolve, { once: true }));
-    void playVideo(video).catch(() => {});
-    await paused;
-    return document.hidden && video.paused && document.querySelector(".chat-batch-bar").dataset.state === "running";
-  })()`, { timeoutMs: 5000 });
-  assert.equal(switched, true);
-  await cdp.send("Page.bringToFront");
-  await click(cdp, '[data-batch-bar-action="stop"]');
-  const resumed = await cdp.evaluate(`(async () => {
-    const video = document.querySelector("video");
-    await playVideo(video);
-    const playing = !video.paused;
-    video.pause();
-    stream.getTracks().forEach(track => track.stop());
-    video.srcObject = null;
-    return playing && document.querySelector(".chat-batch-bar").dataset.state === "stopped";
-  })()`);
-  assert.equal(resumed, true);
-  const retryTarget = "https://www.bilibili.com/video/BV1FyHn6JE86/?p=2";
-  const retryPlan = {
-    config: { prompt: "测试总结", maxCount: 2, stopBvid: null, existingSummaryPolicy: "skip", skipNoSubtitle: true },
-    items: [
-      { videoKey: "bilibili:BV1mAam6tEL8:p1", bvid: "BV1mAam6tEL8", pageIndex: 1, url, title: "第一集", outcome: "failed" },
-      { videoKey: "bilibili:BV1FyHn6JE86:p2", bvid: "BV1FyHn6JE86", pageIndex: 2, url: retryTarget, title: "第二集", outcome: "failed" }
-    ],
-    indices: [1]
-  };
-  const staged = await worker.evaluate(`(async () => {
+const hasState = (cdp, state) =>
+  cdp.evaluate(`document.querySelector(".chat-batch-bar")?.dataset.state === "${state}"`);
+
+async function verifyPlayback(cdp) {
+  const playback = await cdp.evaluate(`({
+    path: location.pathname, part: new URL(location.href).searchParams.get("p") || "1",
+    playing: !video.paused && video === document.querySelector("video"), pauses
+  })`);
+  assert.deepEqual(playback, { path: "/video/" + bvid + "/", part: "1", playing: true, pauses: 0 });
+}
+
+async function verifyHistory(worker) {
+  const rows = await worker.evaluate(`(async () => {
     const [tab] = await chrome.tabs.query({ url: "https://www.bilibili.com/video/*" });
-    const [result] = await chrome.scripting.executeScript({
+    const [response] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: plan => chrome.runtime.sendMessage({ type: "batch-retry", action: "stage", plan }),
-      args: [${JSON.stringify(retryPlan)}]
+      func: async () => {
+        const { conversations } = await chrome.runtime.sendMessage({type:"subtitle-cache", op:"list-conversations"});
+        return conversations.map(row => [row.contextKey, row.messages.at(-1)?.content]);
+      }
     });
-    return result.result?.ok;
+    return response.result;
   })()`);
-  assert.equal(staged, true);
-  await cdp.send("Page.navigate", { url: retryTarget });
-  const retryRunning = () => cdp.evaluate(`
-    document.body?.dataset.biliscriptReaderMode === "1" &&
-    document.querySelector(".chat-batch-bar")?.dataset.state === "running" &&
-    document.querySelector(".chat-batch-bar").textContent.includes("重试剩余 1 项")
-  `).catch(() => false);
-  const transferred = await waitFor("换页后恢复指定分 P 的重试", retryRunning);
-  await click(cdp, '[data-batch-bar-action="stop"]');
-  await click(cdp, '[data-batch-retry="0"]');
-  await click(cdp, '.confirm-dialog-cancel');
-  await click(cdp, '[data-batch-retry="0"]');
-  await click(cdp, '.confirm-dialog-confirm');
-  const retried = await waitFor("点击单项重试后只切回目标集", async () =>
-    await retryRunning() && await cdp.evaluate("location.pathname === '/video/BV1mAam6tEL8/'").catch(() => false));
-  await click(cdp, '[data-batch-bar-action="stop"]');
-  await click(cdp, '[data-batch-retry="all"]');
-  await click(cdp, '.confirm-dialog-confirm');
-  await waitFor("批量重试保留两条失败记录", () =>
-    cdp.evaluate('document.querySelector(".chat-batch-bar").textContent.includes("重试剩余 2 项")'));
-  await click(cdp, '[data-batch-bar-action="stop"]');
-  await click(cdp, '[data-batch-bar-action="dismiss"]');
-  assert.equal(await cdp.evaluate('document.querySelector(".chat-batch-bar").hidden'), true);
-  return { started, switched, resumed, transferred, retried };
+  assert.equal(rows.length, 3);
+  assert.deepEqual(Object.fromEntries(rows), {
+    [`video:${bvid}|${cid}`]: "前台回答",
+    [`video:${bvid}|${cid + 1}`]: "后台结果P2",
+    [`video:${bvid}|${cid + 2}`]: "后台结果P3"
+  });
+  return rows;
+}
+
+const evidence = await withBrowser({ muted: true }, async ctx => {
+  const { cdp, target } = await attachPage(ctx.browser);
+  const browser = await CDP.connect(ctx.browser.version.webSocketDebuggerUrl);
+  ctx.cdps = [cdp, browser];
+  const worker = createWorkerSession({
+    browser: ctx.browser, pageCdp: cdp, onReconnect: async handle => { ctx.cdps.push(handle.cdp); }
+  });
+  const api = await fixtures(browser);
+  assert.ok(await worker.ensureAlive());
+  let visible = cdp;
+  try {
+    await worker.evaluate(`chrome.storage.sync.set({
+      autoGenerateOverview: false, autoGenerateQuestions: false, asrAutoFallback: "manual", webSearchEnabled: false,
+      aiProviders: [{id: "batch", presetId: "custom", name: "本地验收", baseUrl: "https://api.openai.com/v1",
+        enabled: true, requiresKey: false, protocol: "openai", models: ["batch-test"]}],
+      defaultAiModel: "batch::batch-test"
+    })`);
+    await cdp.send("Page.navigate", { url });
+    await click(cdp, "#biliscript-reading-tab-chat");
+    await click(cdp, "#biliscript-reading-chat-more-btn");
+    await click(cdp, "#biliscript-reading-chat-batch-btn");
+    await waitFor("当前分 P 默认选中", () => cdp.evaluate('document.querySelector("[data-batch-part]")?.checked'));
+    await click(cdp, '[data-batch-part="1"]');
+    await click(cdp, '[data-batch-part="2"]');
+    await click(cdp, '[data-batch-part="0"]');
+    await screenshot(cdp, path.join(out, "selected.png"));
+    await cdp.evaluate("playVideo()");
+    await click(cdp, '[data-batch-form-action="start"]');
+    await waitFor("第二讲独立请求模型", async () => api.requests.length === 1 && await hasState(cdp, "running"));
+    await verifyPlayback(cdp);
+    await click(cdp, "#biliscript-reading-chat-input");
+    await cdp.send("Input.insertText", { text: "前台问题" });
+    await click(cdp, "#biliscript-reading-chat-send-btn");
+    await waitFor("批量请求未结束时前台收到回答", () =>
+      cdp.evaluate('document.querySelector(".chat-msg-assistant")?.innerText.includes("前台回答")'));
+    await click(cdp, "#biliscript-reading-chat-input");
+    await cdp.send("Input.insertText", { text: "未发送的草稿" });
+    await screenshot(cdp, path.join(out, "parallel.png"));
+    api.second.resolve();
+    await waitFor("第二讲已完成，第三讲字幕读取失败", () => hasState(cdp, "completed"));
+    await verifyPlayback(cdp);
+    assert.equal(await cdp.evaluate('document.querySelector("#biliscript-reading-chat-input").value'), "未发送的草稿");
+    assert.deepEqual(await cdp.evaluate('[...document.querySelectorAll(".chat-msg-assistant")].map(el => el.innerText.includes("前台回答"))'), [true]);
+    api.restoreSubtitles();
+    await click(cdp, '[data-batch-retry="1"]');
+    await click(cdp, ".confirm-dialog-cancel");
+    await click(cdp, '[data-batch-retry="1"]');
+    await click(cdp, ".confirm-dialog-confirm");
+    await waitFor("仅重试第三讲", async () => api.requests.length === 3 && await hasState(cdp, "running"));
+    await verifyPlayback(cdp);
+    await cdp.evaluate("disposeVideo()");
+    await browser.send("Target.createTarget", { url: "about:blank" });
+    await browser.send("Target.closeTarget", { targetId: target.id });
+    await waitFor("原视频页已关闭", () => worker.evaluate('chrome.tabs.query({url:"https://www.bilibili.com/video/*"}).then(t => !t.length)'));
+    api.third.resolve();
+    const reopened = await attachPage(ctx.browser);
+    visible = reopened.cdp;
+    ctx.cdps.push(visible);
+    await visible.send("Page.navigate", { url });
+    await click(visible, "#biliscript-reading-tab-chat");
+    await waitFor("重新打开视频页后可见已完成批次", () => hasState(visible, "completed"));
+    assert.deepEqual(api.requests, [
+      { sources: [2], front: false }, { sources: [1], front: true }, { sources: [3], front: false }
+    ]);
+    const history = await verifyHistory(worker);
+    await screenshot(visible, path.join(out, "completed.png"));
+    await click(visible, '[data-batch-bar-action="dismiss"]');
+    await waitFor("收起已完成批次", () => visible.evaluate('document.querySelector(".chat-batch-bar").hidden'));
+    return { requests: api.requests, history, playbackUnaffected: true, restoredAfterClose: true };
+  } catch (error) {
+    await screenshot(visible, path.join(out, "failure.png")).catch(() => {});
+    const state = await visible.evaluate(`({
+      status: document.querySelector(".chat-batch-bar")?.dataset.state,
+      progress: document.querySelector(".chat-batch-bar")?.innerText,
+      form: document.querySelector(".chat-batch-error")?.innerText
+    })`).catch(() => null);
+    log(JSON.stringify({ requests: api.requests, state }));
+    throw error;
+  } finally {
+    api.second.resolve();
+    api.third.resolve();
+    await visible.evaluate("disposeVideo()").catch(() => {});
+  }
 });
-await writeEvidence(artifactDir("scenarios/batch-summary"), evidence);
+await writeEvidence(out, evidence);
