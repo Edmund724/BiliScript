@@ -668,7 +668,7 @@ describe("当前视频区间逐字稿精读工具 read_transcript_range", () => 
         { from: 120, to: 145 }
       ],
       isBatch: true,
-      keyword: "梯度  ETA",
+      keyword: "梯度 ETA",
       video: "BV1test"
     });
 
@@ -785,6 +785,9 @@ describe("当前视频区间逐字稿精读工具 read_transcript_range", () => 
     expect(batchReceipt).toContain("区间 06:40–10:00");
     expect(batchReceipt).toContain("区间 10:00–10:15");
     expect(batchReceipt).toContain("已按字幕行边界截断");
+    expect(batchReceipt).toMatch(/from=\d+（\d{2}:\d{2}）, to=200（03:20）/);
+    expect(batchReceipt).toMatch(/from=\d+（\d{2}:\d{2}）, to=400（06:40）/);
+    expect(batchReceipt).toMatch(/from=\d+（\d{2}:\d{2}）, to=600（10:00）/);
     expect(batchReceipt).toContain("[本段未截断]");
 
     const invalidReceipt = String(calls[2]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "batch_invalid")?.content ?? "");
@@ -826,5 +829,44 @@ describe("当前视频区间逐字稿精读工具 read_transcript_range", () => 
     const receipt = String(calls[1]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "custom_batch")?.content ?? "");
     expect(receipt.length).toBeLessThanOrEqual(TRANSCRIPT_RANGE_MAX_CHARS);
     expect(receipt).toContain("超出批量预算上限");
+  });
+
+  it("runToolLoop 支持单区间数组 ranges 及 ranges + keyword 组合过滤", async () => {
+    const body = [
+      { from: 0, to: 10, content: "开场说明" },
+      { from: 10, to: 20, content: "Alpha 关键点" },
+      { from: 20, to: 30, content: "后文补充" },
+      { from: 100, to: 110, content: "无关段落" },
+      { from: 110, to: 120, content: "Beta 结论" }
+    ];
+    const { calls, fetchImpl } = createScriptedFetch([
+      makeToolCallRound("combo_1", "read_transcript_range", {
+        ranges: [
+          { from: 0, to: 40 },
+          { from: 100, to: 120 }
+        ],
+        keyword: "  alpha   beta  "
+      }),
+      makeToolCallRound("single_arr", "read_transcript_range", {
+        ranges: [{ from: 100, to: 120 }]
+      }),
+      FINAL_ROUND
+    ]);
+
+    await runToolLoop(
+      makeBaseInput(fetchImpl, {
+        readTranscriptRange: createTranscriptRangeReader(body)
+      })
+    );
+
+    const comboReceipt = String(calls[1]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "combo_1")?.content ?? "");
+    expect(comboReceipt).toContain("关键词「alpha beta」命中 1/3 条");
+    expect(comboReceipt).toContain("Alpha 关键点");
+    expect(comboReceipt).toContain("Beta 结论");
+    expect(comboReceipt).not.toContain("无效");
+
+    const singleArrReceipt = String(calls[2]!.messages.find((m) => m.role === "tool" && m.tool_call_id === "single_arr")?.content ?? "");
+    expect(singleArrReceipt).toContain("区间 01:40–02:00");
+    expect(singleArrReceipt).toContain("[本段未截断]");
   });
 });

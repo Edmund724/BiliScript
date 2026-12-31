@@ -217,7 +217,8 @@ describe("Issue #186 Pillar 2: 常驻按需热评工具（含 YouTube 宿主按�
       ...Array.from({ length: 21 }, (_, idx) => ({
         uname: `路人${idx}`,
         like: 10,
-        message: `无关评论 ${idx}`
+        message: `无关评论 ${idx}`,
+        subMessages: ["hidden_only_token"]
       })),
       {
         uname: "勘误达人",
@@ -228,7 +229,12 @@ describe("Issue #186 Pillar 2: 常驻按需热评工具（含 YouTube 宿主按�
         uname: "提问者",
         like: 5,
         message: "请问 Windows 怎么跑",
-        subReplies: [{ uname: "UP", like: 3, isAuthor: true, message: "加双引号即可" }]
+        subReplies: [
+          { uname: "UP", like: 3, isAuthor: true, message: "加双引号即可" },
+          { uname: "B", like: 1, message: "reply2" },
+          { uname: "C", like: 1, message: "reply3" },
+          { uname: "D", like: 1, message: "fourth_hidden_reply" }
+        ]
       }
     ];
 
@@ -240,6 +246,19 @@ describe("Issue #186 Pillar 2: 常驻按需热评工具（含 YouTube 宿主按�
     expect(filteredComments).toContain("加双引号即可");
     expect(filteredComments).not.toContain("无关评论 0");
     expect(filteredComments).toContain("证据状态：commentsStatus=present（关键词「minify 双引号」命中 2/23 条）");
+
+    const hiddenFieldMiss = serializeHotComments(
+      { comments, status: "present" },
+      { keyword: "hidden_only_token fourth_hidden_reply" }
+    );
+    expect(hiddenFieldMiss).toContain("无匹配评论");
+    expect(hiddenFieldMiss).toContain("命中 0/23 条");
+
+    const cappedComments = serializeHotComments(
+      { comments, status: "present" },
+      { keyword: "无关评论" }
+    );
+    expect(cappedComments).toContain("命中 21/23 条，实际返回 20 条");
 
     const emptyComments = serializeHotComments(
       { comments, status: "present" },
@@ -256,7 +275,7 @@ describe("Issue #186 Pillar 2: 常驻按需热评工具（含 YouTube 宿主按�
       ],
       hotspots: [
         { startSec: 38, endSec: 48, count: 15, repetitive: true, examples: [{ timeSec: 40, content: "前方高能" }] },
-        { startSec: 90, endSec: 100, count: 12, repetitive: false, examples: [{ timeSec: 95, content: "致敬" }] }
+        { startSec: 90, endSec: 100, count: 12, repetitive: false, examples: [{ timeSec: 95, content: "node 致敬" }] }
       ],
       sampledSegments: 1,
       totalSegments: 1,
@@ -269,8 +288,14 @@ describe("Issue #186 Pillar 2: 常驻按需热评工具（含 YouTube 宿主按�
     );
     expect(filteredDanmaku).toContain("实测需要 Node 22");
     expect(filteredDanmaku).toContain("公式推导这里太快了");
+    expect(filteredDanmaku).toContain("node 致敬");
     expect(filteredDanmaku).not.toContain("前方高能名场面");
-    expect(filteredDanmaku).toContain("证据状态：danmakuStatus=present（关键词「node eta」命中 2/5 条）");
+    expect(filteredDanmaku).toContain("证据状态：danmakuStatus=present（关键词「node eta」命中 3/5 条）");
+
+    expect(serializeHotComments({ comments: [], status: "empty" }, { keyword: "node" })).toContain("commentsStatus=empty");
+    expect(serializeHotComments({ comments: [], status: "fetch_failed", error: "err" }, { keyword: "node" })).toContain("commentsStatus=fetch_failed");
+    expect(serializeDanmakuSummary({ digest: null, status: "empty" }, { keyword: "node" })).toContain("danmakuStatus=empty");
+    expect(serializeDanmakuSummary({ digest: null, status: "fetch_failed", error: "err" }, { keyword: "node" })).toContain("danmakuStatus=fetch_failed");
 
     const emptyDanmaku = serializeDanmakuSummary(
       { digest: richDanmaku, status: "present" },

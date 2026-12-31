@@ -84,6 +84,7 @@ import {
   MAX_KEYWORD_FILTER_CHARS,
   MAX_TRANSCRIPT_RANGE_CALLS_PER_TURN,
   MAX_TRANSCRIPT_RANGES_PER_CALL,
+  normalizeKeywordLabel,
   normalizeKeywordTerms,
   parseOptionalKeywordArg,
   parseTranscriptRangeArgs,
@@ -565,20 +566,16 @@ export interface SerializeCommunityOptions {
   keyword?: string;
 }
 
-function formatCommunityFilterNote(keyword: string, matched: number, total: number): string {
-  return `（关键词「${escapeCommunityContextText(keyword)}」命中 ${matched}/${total} 条）`;
+function formatCommunityFilterNote(keyword: string, matched: number, total: number, returned?: number): string {
+  const truncatedSuffix = returned !== undefined && returned < matched ? `，实际返回 ${returned} 条` : "";
+  return `（关键词「${escapeCommunityContextText(keyword)}」命中 ${matched}/${total} 条${truncatedSuffix}）`;
 }
 
 function commentMatchesKeyword(comment: ToolLoopHotComment, terms: readonly string[]): boolean {
   const parts: string[] = [String(comment.uname ?? ""), String(comment.message ?? "")];
   if (Array.isArray(comment.subReplies)) {
-    for (const sub of comment.subReplies) {
+    for (const sub of comment.subReplies.slice(0, 3)) {
       parts.push(String(sub?.uname ?? ""), String(sub?.message ?? ""));
-    }
-  }
-  if (Array.isArray(comment.subMessages)) {
-    for (const subMsg of comment.subMessages) {
-      parts.push(String(subMsg ?? ""));
     }
   }
   return matchesKeywordTerms(parts.join("\n"), terms);
@@ -600,21 +597,18 @@ export function serializeHotComments(
   if (outcome.status === "empty" || outcome.comments.length === 0) {
     return `${wrapUntrustedCommunityContext("empty", "当前视频暂无热门评论。")}\n${provenanceLine}`;
   }
-  const keywordLabel = typeof options.keyword === "string" ? options.keyword.replace(/\s+/g, " ").trim() : "";
+  const keywordLabel = normalizeKeywordLabel(options.keyword);
   const keywordTerms = normalizeKeywordTerms(keywordLabel);
   const totalCount = outcome.comments.length;
   const filteredComments = keywordTerms.length > 0
     ? outcome.comments.filter((comment) => commentMatchesKeyword(comment, keywordTerms))
     : outcome.comments;
-  const filterNote = keywordTerms.length > 0
-    ? formatCommunityFilterNote(keywordLabel, filteredComments.length, totalCount)
-    : "";
-  const finalProvenanceLine = `${provenanceLine}${filterNote}`;
   if (keywordTerms.length > 0 && filteredComments.length === 0) {
+    const filterNote = formatCommunityFilterNote(keywordLabel, 0, totalCount);
     return `${wrapUntrustedCommunityContext(
       "present",
       escapeCommunityContextText(`按关键词「${keywordLabel}」过滤后无匹配评论（共 ${totalCount} 条评论）。`)
-    )}\n${finalProvenanceLine}`;
+    )}\n${provenanceLine}${filterNote}`;
   }
   const capped = selectHotCommentsForTool(filteredComments).map((comment) => ({
     uname: String(comment.uname || "匿名").slice(0, 48),
@@ -636,11 +630,15 @@ export function serializeHotComments(
         }
       : {})
   }));
-  const buildWrapped = () =>
-    `${wrapUntrustedCommunityContext(
+  const buildWrapped = () => {
+    const filterNote = keywordTerms.length > 0
+      ? formatCommunityFilterNote(keywordLabel, filteredComments.length, totalCount, capped.length)
+      : "";
+    return `${wrapUntrustedCommunityContext(
       "present",
       escapeCommunityContextJson(JSON.stringify(capped))
-    )}\n${finalProvenanceLine}`;
+    )}\n${provenanceLine}${filterNote}`;
+  };
   let wrapped = buildWrapped();
   while (wrapped.length > HOT_COMMENTS_CONTENT_MAX_CHARS && capped.length > 1) {
     capped.pop();
@@ -661,7 +659,7 @@ export function serializeDanmakuSummary(
   if (outcome.status !== "present" || !outcome.digest) {
     return `${wrapUntrustedCommunityContext("empty", "当前视频暂无高价值弹幕或 UP 主弹幕。")}\n${provenanceLine}`;
   }
-  const keywordLabel = typeof options.keyword === "string" ? options.keyword.replace(/\s+/g, " ").trim() : "";
+  const keywordLabel = normalizeKeywordLabel(options.keyword);
   const keywordTerms = normalizeKeywordTerms(keywordLabel);
   if (keywordTerms.length === 0) {
     const formatted = formatCommunityDanmakuForPrompt(outcome.digest);

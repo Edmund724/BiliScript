@@ -166,13 +166,18 @@ export function parseTranscriptRangeTime(value: unknown): number | null {
   return null;
 }
 
+export function normalizeKeywordLabel(rawKeyword: unknown): string {
+  return typeof rawKeyword === "string" ? rawKeyword.replace(/\s+/g, " ").trim() : "";
+}
+
 export function normalizeKeywordTerms(rawKeyword: unknown): string[] {
-  if (typeof rawKeyword !== "string") {
+  const cleaned = normalizeKeywordLabel(rawKeyword);
+  if (!cleaned) {
     return [];
   }
   const seen = new Set<string>();
   const terms: string[] = [];
-  for (const part of rawKeyword.trim().split(/\s+/)) {
+  for (const part of cleaned.split(" ")) {
     const normalized = part.toLowerCase();
     if (!normalized || seen.has(normalized)) {
       continue;
@@ -198,7 +203,7 @@ export function parseOptionalKeywordArg(rawKeyword: unknown): string | undefined
   if (typeof rawKeyword !== "string") {
     throw new Error("keyword 必须是字符串");
   }
-  const trimmed = rawKeyword.trim();
+  const trimmed = normalizeKeywordLabel(rawKeyword);
   if (!trimmed) {
     return undefined;
   }
@@ -328,7 +333,7 @@ export function readTranscriptRangeFromBody(
   const rangeLabel = formatTranscriptRangeLabel(from, to);
   const videoLabel = String(options.videoLabel ?? "").trim();
   const subjectLabel = videoLabel ? `视频「${videoLabel}」` : "当前视频";
-  const keywordLabel = typeof range.keyword === "string" ? range.keyword.replace(/\s+/g, " ").trim() : "";
+  const keywordLabel = normalizeKeywordLabel(range.keyword);
   const keywordTerms = normalizeKeywordTerms(keywordLabel);
   const hasKeywordFilter = keywordTerms.length > 0;
   const maxChars = Math.max(120, Math.floor(Number(options.maxChars ?? TRANSCRIPT_RANGE_MAX_CHARS)) || TRANSCRIPT_RANGE_MAX_CHARS);
@@ -523,11 +528,12 @@ export function readTranscriptRangeFromBody(
   };
 }
 
+const BATCH_NOT_TRUNCATED_SUFFIX = "\n[本段未截断]";
+
 function clampBatchSegment(result: ReadTranscriptRangeResult, budget: number): { content: string; truncated: boolean } {
   const safeBudget = Math.max(120, Math.floor(budget));
-  const notTruncatedSuffix = "\n[本段未截断]";
-  if (!result.truncated && result.content.length + notTruncatedSuffix.length <= safeBudget) {
-    return { content: `${result.content}${notTruncatedSuffix}`, truncated: false };
+  if (!result.truncated && result.content.length + BATCH_NOT_TRUNCATED_SUFFIX.length <= safeBudget) {
+    return { content: `${result.content}${BATCH_NOT_TRUNCATED_SUFFIX}`, truncated: false };
   }
   if (result.content.length <= safeBudget) {
     return { content: result.content, truncated: result.truncated };
@@ -582,6 +588,10 @@ export function createReadTranscriptRangeToolDescriptor<TStatus = TranscriptRang
           content: `读取区间逐字稿参数无效：${message}`
         };
       }
+      const singleRange = parsed.isBatch ? undefined : parsed.ranges[0];
+      if (!parsed.isBatch && !singleRange) {
+        return { content: "读取区间逐字稿参数无效：缺少区间信息" };
+      }
       const queryFrom = Math.min(...parsed.ranges.map((item) => item.from));
       const queryTo = Math.max(...parsed.ranges.map((item) => item.to));
       const rangeLabels = parsed.ranges.map((item) => formatTranscriptRangeLabel(item.from, item.to));
@@ -606,14 +616,10 @@ export function createReadTranscriptRangeToolDescriptor<TStatus = TranscriptRang
           truncated: boolean;
         };
         let finalContent: string;
-        if (!parsed.isBatch) {
-          const single = parsed.ranges[0];
-          if (!single) {
-            return { content: "读取区间逐字稿参数无效：缺少区间信息" };
-          }
+        if (singleRange) {
           const result = await readTranscriptRange({
-            from: single.from,
-            to: single.to,
+            from: singleRange.from,
+            to: singleRange.to,
             ...(parsed.video ? { video: parsed.video } : {}),
             ...(parsed.keyword ? { keyword: parsed.keyword } : {})
           });
@@ -630,7 +636,7 @@ export function createReadTranscriptRangeToolDescriptor<TStatus = TranscriptRang
           const separator = "\n\n";
           const separatorOverhead = Math.max(0, parsed.ranges.length - 1) * separator.length;
           const perRangeBudget = Math.floor((TRANSCRIPT_RANGE_MAX_CHARS - separatorOverhead) / parsed.ranges.length);
-          const subMaxChars = Math.max(120, perRangeBudget - "\n[本段未截断]".length);
+          const subMaxChars = Math.max(120, perRangeBudget - BATCH_NOT_TRUNCATED_SUFFIX.length);
           const segments: string[] = [];
           const doneLabels: string[] = [];
           let totalReturned = 0;
