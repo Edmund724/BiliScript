@@ -227,6 +227,8 @@ pnpm dlx skills add Edmund724/BiliScript --skill biliscript -g -y
 
 适合经常在 Gemini 或 ChatGPT 网页端分析视频、愿意维护本机服务的用户。电脑需要开机且联网。公开视频由本机读取，登录态、截帧与语音转写依托配对的浏览器扩展。家用网络直连时，站点看到的是住宅 IP。无需租用服务器，服务器成本为零。平台订阅、网络和转写费用另计。
 
+Gemini 云端向 MCP 服务发起请求，需要它能访问的 HTTPS 地址。浏览器本机的 `127.0.0.1` 和家庭局域网地址不能直接使用。可以用 Tailscale Funnel 转发，无需自行购买公网 IP 或域名。本机 CLI 和 stdio MCP 无需公网入口。
+
 **Funnel 会把服务发布到公网。只转发 MCP HTTP 端口 `18493`，切勿转发本地 Daemon 的 `18492`、自定义 Daemon 端口或整个目录。** 授权后，所选平台能收到工具返回的视频内容、字幕、评论和画面。只连接自己信任的账号和客户端。
 
 ### 启动与验证
@@ -248,6 +250,26 @@ pnpm dlx skills add Edmund724/BiliScript --skill biliscript -g -y
 
 5. 浏览器访问 `https://<your-host>.ts.net/.well-known/oauth-protected-resource`，确认 `resource` 为 `https://<your-host>.ts.net/mcp`。直接打开 `/mcp` 返回 405 属于正常行为。服务只接受带 Bearer 凭据的 JSON POST，不保持 SSE 连接。
 
+### 绑定浏览器和 B 站账号
+
+每份远程授权只使用一个浏览器配置文件（Profile）和一个 B 站登录身份。本机 CLI 与 stdio MCP 仍按原规则选择浏览器。首次接入或升级后请更新扩展，重启 Daemon 和 `mcp-http`，并重新授权。旧访问令牌和刷新令牌缺少绑定信息，无法继续使用。
+
+先在本机列出已连接的扩展。这个命令只输出本机实例清单，不启动 HTTP 服务。请勿把包含 UID 和昵称的清单发给远程客户端。
+
+```sh
+biliscript mcp-http --list-instances
+```
+
+- `instanceId` 是扩展保存在当前 Profile 本机存储中的 32 位标识。浏览器重启后可复用。重装扩展或清除其存储后需重新绑定。复制整个 Profile 可能复制标识，多个同标识的在线实例会被拒绝。
+- `mid` 是 B 站 UID，`0` 表示已确认未登录，`null` 表示无法核实。未核实的实例不能参与授权。清单为空时请检查浏览器、配对状态、扩展版本和 Daemon 端口。自定义 Daemon 端口通过 `BILISCRIPT_BRIDGE_PORT` 指定。
+- 默认在授权页选择。可在启动时用 `--bind-instance` 或 `--bind-mid` 限制可选范围，同时指定时两项必须都匹配。限制只在这次启动生效，每次启动都要带上。收紧限制会拒绝不匹配的已有授权，永久撤销旧授权请轮换密钥。
+
+```sh
+biliscript mcp-http --public-url https://<your-host>.ts.net --bind-instance <完整实例ID> --bind-mid <UID>
+```
+
+远程读取、截帧、片单、标签页、转写和任务查询都受绑定限制。绑定实例离线时不会换用其他浏览器或退回本机公开抓取。扩展执行前后核对身份，退出、换号或无法核实会阻止返回 B 站数据。明确指定 YouTube 单视频时只核对实例，按 `tabId` 指定时仍核对 B 站身份。绑定不验证远程平台的账号身份，也不限制本机信任的浏览器扩展本身。执行期间短暂换号再切回可能无法识别，已发出的转写也可能产生费用。
+
 ### 远程接入体检
 
 保持 HTTP 服务运行，另开终端执行以下命令。第二条同时演示自定义端口和结构化报告。
@@ -263,14 +285,14 @@ biliscript doctor --mcp-http --port 18492 --mcp-http-port 18493 --json
 |---|---|
 | 本机凭据 | 只读检查 `mcp-http.json`，缺失时先启动服务。POSIX 检查属主和权限，Windows 需自行确认目录访问权限。 |
 | OAuth 发现与访问控制 | 核对资源地址、授权端点及 PKCE S256。验证 GET 返回 405，匿名 POST 返回 401 并指向正确的发现地址。 |
-| 握手与权限 | 在回环端口用 15 秒有效的诊断凭据执行 `initialize` 和 `tools/list`，核对 HTTP 服务连接的 Daemon 端口与本次检查一致。开启远程转写后，还会检查已连接的 Daemon 是否支持防重派和异步转写。默认列出 6 个工具。报告提示个人数据、转写、静态凭据开关和额外回调数量。诊断凭据不能调用工具。 |
+| 握手与权限 | 在回环端口用 15 秒有效的诊断凭据执行 `initialize` 和 `tools/list`，核对 HTTP 服务连接的 Daemon 端口和实例绑定能力。开启远程转写后，还会检查已连接的 Daemon 是否支持防重派和异步转写。默认列出 6 个工具。报告提示个人数据、转写、静态凭据开关和额外回调数量。诊断凭据不能调用工具。 |
 | 公网 HTTPS | 配置 `--public-url` 后，从本机向该地址匿名请求公开资源元数据。不携带凭据，不跟随跳转。未配置则跳过。私网解析或网络不可达会给出警告，需从外网复核。 |
 
 发现错误时退出码为 1。仅有警告或跳过时退出码为 0。若前置检查失败，先按报告修复再运行。体检不会创建或轮换 HTTP 凭据，也不会代替网页端完成 OAuth 授权。公网元数据可达后，仍需在目标平台验证回调和实际调用。
 
 ### 在网页端连接
 
-- [Gemini 网页端](https://support.google.com/gemini/answer/17209137?hl=en) 打开 Settings → Connected Apps → Custom apps，填入上述以 `/mcp` 结尾的 HTTPS 地址。展开 Advanced features，填入 Client ID 和 Client Secret。
+- 打开 [Gemini 关联应用总页](https://gemini.google.com/customize/connectors)，选择「创建自定义应用」。在「连接到 MCP 服务器」中填写以 `/mcp` 结尾的 HTTPS 服务器网址、客户端 ID 和客户端密钥。部分界面需展开 Advanced features，参见 [Gemini 自定义应用帮助](https://support.google.com/gemini/answer/17209137?hl=en)。如果打开的是「个性化智能服务套件」，请返回关联应用总页。
 - [ChatGPT 网页端](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) 从账号或工作区的应用管理入口添加自定义 MCP 连接，填入同一 HTTPS 地址，选择 OAuth 和预注册客户端凭据，填写 Client ID 和 Client Secret，再扫描工具。
 
 入口受地区、账号、套餐与工作区策略影响。此服务使用预注册凭据，不提供动态客户端注册。如果界面只支持自动注册，请勿改成匿名访问。
@@ -283,7 +305,9 @@ biliscript mcp-http --public-url https://<your-host>.ts.net --allow-redirect-uri
 
 每次启动都要传入额外回调，多个地址可重复传参。`--allow-redirect-host` 已移除。协议、主机、端口、路径和查询串均须完全匹配，不支持通配符或片段。仅 `localhost` 和 `127.0.0.1` 调试地址可用 HTTP，也需登记完整 URI。
 
-确认授权页位于自己的 HTTPS 域名，核对完整回调地址和权限，输入独立的本机确认码 `approval_code` 并允许访问。确认码只在自己的授权页输入，不能交给客户端。连接后可试问「读取这个 BV 号对应的视频，按时间戳列出三条要点」。
+确认授权页位于自己的 HTTPS 域名，核对完整回调地址和权限，输入独立的本机确认码 `approval_code`，点击「选择浏览器」。确认码只在自己的授权页输入，不能交给客户端。验证通过后选择浏览器实例和 B 站账号，只有一个符合条件的实例时自动勾选。核对后点击「允许访问」。刷新令牌沿用原绑定。账号切换后如需使用新身份，请重新授权。
+
+连接后可试问「读取这个 BV 号对应的视频，按时间戳列出三条要点」。能使用 [Gemini 开发者模式](https://developers.google.com/connected-apps/mcp/dev-mode) 时，可在 Tool Schemas 核对工具和参数，在 Event log 检查实际调用。远程工具清单使用数值秒数、整数段号和扁平参数，服务端仍校验互斥条件。默认应有 6 个工具，只开启个人数据或转写时为 8 个，同时开启为 10 个。更改授权范围后请重新连接并核对清单。
 
 ### 权限与撤销
 
@@ -292,7 +316,7 @@ biliscript mcp-http --public-url https://<your-host>.ts.net --allow-redirect-uri
 - 默认可读原生字幕和已有转写缓存。即使扩展开启「无字幕自动语音转写」，远程读取也不会启动转写。`--allow-transcribe` 允许主动转写和按扩展设置自动转写，可能产生费用。新增权限后请重新授权并扫描工具。
 - 升级后重启本机 Daemon 和 HTTP 服务，更新扩展并刷新已打开的视频页。远程读取会核对站点、视频和分 P。旧组件不支持远程权限校验或读取时视频已切换，可能导致请求被拒绝。此时请刷新目标页并核对链接。本地 CLI 和 stdio MCP 保留原有行为。
 - OAuth 使用授权码和 PKCE S256。确认页 5 分钟内有效，授权码 90 秒内只能兑换一次。访问令牌最多有效 1 小时，申请 `offline_access` 可在首次授权后的 30 天内刷新。凭据轮换会同时撤销所有客户端的旧令牌。
-- 仅当平台不支持 OAuth 时，才考虑 `--allow-static-bearer`。开启后从配置文件读取独立的 `static_bearer`，按平台要求设置 `Authorization: Bearer <凭据>`。它跳过逐次授权确认，能使用当前服务开放的全部工具，泄露后应立即轮换。不要放入 URL。
+- 仅当平台不支持 OAuth 时，才考虑 `--allow-static-bearer --bind-instance <完整实例ID> --bind-mid <UID>`，缺少任一绑定参数均不能启动。首次固定目标或更换实例、UID 时会更新静态凭据。请在启动后从配置文件读取 `static_bearer`，按平台要求设置 `Authorization: Bearer <凭据>`。它跳过逐次授权确认，能使用当前服务开放的全部工具，泄露后应立即轮换。不要放入 URL。
 - 服务仅监听 `127.0.0.1`。端口优先使用 `--port`，其次是 `BILISCRIPT_MCP_HTTP_PORT`。改端口时同步修改 Funnel 目标。`--public-url` 会保存到配置文件，换域名时重新指定。不使用已保存的地址时可在停机后移除 `public_url` 字段。只有在未配置公网地址且显式启用 `--trust-proxy` 时才读取 `X-Forwarded-Proto` 和 `X-Forwarded-Host`，代理必须覆盖外部传入的同名请求头。
 - 停止共享时按 Ctrl+C 结束两个前台进程，并用 `tailscale funnel status` 确认映射已关闭。另开终端执行 `biliscript mcp-http --rotate-secret` 可立即轮换客户端密钥、签名密钥、确认码和静态凭据。该命令执行后退出，已运行的服务在后续请求中使用新凭据。重新填写客户端密钥并授权。
 - 启动、更新公网地址和轮换凭据时会串行读写配置。配置被占用约 2 秒后操作会失败，请稍后重试。若进程被强制结束后持续报占用，先确认没有进程在启动或轮换，再清理配置文件旁遗留的 `mcp-http.json.lock` 目录。保留 `mcp-http.json`，重新执行未完成的操作。
@@ -345,7 +369,7 @@ MCP 和 DSH 传 `{"video":"BV1xx411c7mD","background":true}` 或 `{"video":"BV1x
 
 分片计数表示识别进度。出现 `progress.checkpointFailed: true` 表示部分断点未能保存，请检查本机存储空间。中断后再次提交可能重复计费。桥接转写遇到分片失败或解码跳段时会报错，避免将不完整的结果当成完整字幕缓存。
 
-远程启动和查询都需要 `--allow-transcribe` 和对应授权。访问标签页还需 `--allow-private`。HTTP 服务不保存任务或客户端会话。同一 OAuth 授权刷新令牌后可续查，重新授权、其他授权和本机 CLI 不能读取这份远程任务。升级前的令牌请先刷新或重新授权。静态 Bearer 的使用者共享同一凭据的任务权限。更换资源地址或轮换密钥后原任务不可再用新凭据查询。
+远程启动和查询都需要 `--allow-transcribe` 和对应授权。访问标签页还需 `--allow-private`。HTTP 服务不保存任务或客户端会话。同一 OAuth 授权刷新令牌后可续查，重新授权、其他授权和本机 CLI 不能读取这份远程任务。静态 Bearer 的使用者共享同一凭据的任务权限。更换资源地址、改绑或轮换密钥后原任务不可再用新凭据查询。
 
 B 站完整音频的异步转写复用扩展的分片断点。中断后先确认原任务已停止，再用相同来源、视频和配置显式提交。扩展核对音轨、时长、配置和分片内容后复用已保存的片段，返回新的任务号。原任务号不恢复执行。页面手动转写、本地桥接和远程桥接的断点分开处理。YouTube 使用已打开视频页的转写机制。试看、YouTube 和加入已有同步转写的任务可能只报告阶段。
 
@@ -382,7 +406,7 @@ B 站完整音频的异步转写复用扩展的分片断点。中断后先确认
 
 收到 `EXECUTION_UNKNOWN`、`retryable: false` 表示请求已发出，但未收到确定结果。**不要自动重试或立即加 `--force`**。先在扩展中核对已有字幕、转写进度和服务商用量。确认原任务未执行或确实需要重新转写后，再手动发起。取消等待或客户端超时也可能留下正在执行的任务。
 
-保护覆盖显式 `transcribe` 和可能按扩展设置自动转写的 `fetch`、`subtitles`。发送后失联时，桥接不会将这类请求重新派发给另一个扩展实例。未获转写权限的远程只读请求仍可切换实例。
+保护覆盖显式 `transcribe` 和可能按扩展设置自动转写的 `fetch`、`subtitles`。发送后失联时，桥接不会将这类请求重新派发给另一个扩展实例。远程请求始终限定在绑定的浏览器实例内。
 
 即使版本号相同，若正在运行的 Daemon 没有声明防重派能力，客户端也会在发送可能产生转写费用的请求前停止。请等待原有任务结束，更新并重启 Daemon、扩展和 HTTP 服务。转写期间如果切换了平台或模型，离屏解码会在提交前拒绝配置不匹配的请求。
 

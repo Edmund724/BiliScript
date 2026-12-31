@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { agentTokenPath } from "./auth.mjs";
+import { isRemoteBinding } from "./remote-binding.mjs";
 
 const randomKey = () => randomBytes(32).toString("base64url");
 
@@ -64,7 +65,7 @@ export function prepareHttpConfig(options) {
   }
 }
 
-function updateHttpConfig(file, temp, { publicUrl, rotateSecret }) {
+function updateHttpConfig(file, temp, { publicUrl, rotateSecret, allowStaticBearer, bindInstance, bindMid }) {
   let previous;
   try {
     previous = readHttpConfig(file);
@@ -77,10 +78,18 @@ function updateHttpConfig(file, temp, { publicUrl, rotateSecret }) {
     client_secret: randomKey(),
     signing_secret: randomKey(),
     approval_code: randomKey(),
-    static_bearer: randomKey()
+    static_bearer: randomKey(),
+    ...(previous?.static_binding && { static_binding: previous.static_binding })
   } : previous;
   const origin = publicUrl ?? previous?.public_url;
-  const update = changed || origin !== previous?.public_url;
+  const binding = { instanceId: bindInstance, mid: bindMid };
+  if (allowStaticBearer && !isRemoteBinding(binding)) throw new TypeError("静态凭据必须绑定浏览器实例和账号。");
+  const rebind = allowStaticBearer && (data.static_binding?.instanceId !== bindInstance || data.static_binding?.mid !== bindMid);
+  if (rebind) {
+    data.static_binding = binding;
+    data.static_bearer = randomKey();
+  }
+  const update = changed || rebind || origin !== previous?.public_url;
   if (origin) data.public_url = origin;
   if (update) {
     try {

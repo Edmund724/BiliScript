@@ -276,7 +276,7 @@ describe("Bridge 客户端的转写重派保护", () => {
     expect(bridge.receivedCommands).toEqual(["status", "comments"]);
   });
 
-  it.each([[false, "防重派"], [true, "异步转写"]] as const)("体检识别同版本旧 Daemon (asrGuard=%s) 缺少%s能力", async (asrGuard, feature) => {
+  it.each([[false, "防重派"], [true, "异步转写"], [true, "实例绑定"]] as const)("体检识别同版本旧 Daemon (asrGuard=%s) 缺少%s能力", async (asrGuard, feature) => {
     const scratch = makeTempDir("doctor-old-dispatch-");
     vi.stubEnv("BILISCRIPT_BRIDGE_TOKEN_PATH", join(scratch, "token"));
     vi.stubEnv("BILISCRIPT_AGENT_TOKEN_PATH", join(scratch, "agent-token"));
@@ -288,7 +288,7 @@ describe("Bridge 客户端的转写重派保护", () => {
     const port = (bridge.server.address() as { port: number }).port;
     vi.stubEnv("BILISCRIPT_BRIDGE_PORT", String(port));
     const { file } = prepareHttpConfig({});
-    const server = await startMcpHttpServer({ file, port: 0, allowTranscribe: true, executeDaemon: vi.fn() });
+    const server = await startMcpHttpServer({ file, port: 0, allowTranscribe: feature !== "实例绑定", executeDaemon: vi.fn() });
     cleanup = async () => {
       await new Promise<void>(done => server.close(done));
       await bridge.close();

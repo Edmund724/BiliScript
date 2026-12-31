@@ -121,6 +121,7 @@ import { handleMcpJsonRpcText, MCP_SERVER_INSTRUCTIONS } from "./mcp-rpc.mjs";
 import { startMcpHttpServer } from "./mcp-http.mjs";
 import { prepareHttpConfig, publicOrigin } from "./mcp-http-config.mjs";
 import { validRedirectUri } from "./oauth.mjs";
+import { isInstanceId } from "./remote-binding.mjs";
 import { connectWebSocket } from "./ws.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -359,7 +360,7 @@ const commandFlags = {
   tabs: [],
   mcp: [],
   "mcp-http": ["public-url", "trust-proxy", "rotate-secret", "allow-static-bearer", "allow-redirect-uri",
-    "allow-transcribe", "allow-private"],
+    "allow-transcribe", "allow-private", "bind-instance", "bind-mid", "list-instances"],
   status: ["wait"],
   parts: partFlags,
   "search-parts": [...partFlags, "keyword", "title-keyword"],
@@ -374,10 +375,11 @@ const commandFlags = {
 };
 const booleanFlags = new Set([
   "force", "wait", "include-invalid", "background", "index", "json", "mcp-http",
-  "trust-proxy", "rotate-secret", "allow-static-bearer", "allow-transcribe", "allow-private"
+  "trust-proxy", "rotate-secret", "allow-static-bearer", "allow-transcribe", "allow-private", "list-instances"
 ]);
 const numericFlags = new Set(["tab", "page", "pageSize", "page-size", "from", "to", "span", "segment", "wait-seconds"]);
 const argKeys = {
+  "bind-instance": "bindInstance", "bind-mid": "bindMid", "list-instances": "listInstances",
   "task-id": "taskId", "wait-seconds": "wait_seconds",
   tab: "tabId", bvid: "video", "page-size": "pageSize", span: "spanSeconds",
   "title-keyword": "titleKeyword", "list-id": "listId",
@@ -570,10 +572,28 @@ function parseMcpHttpArgs(args) {
   const command = "mcp-http";
   const parsed = tokenizeCliCommand(command, args);
   if (!parsed || parsed.error) return { command, error: parsed?.error ||
-    "用法：biliscript mcp-http [--port <n>] [--public-url <https://host>] [--trust-proxy] [--allow-redirect-uri <uri>] [--allow-static-bearer] [--allow-transcribe] [--allow-private] [--rotate-secret]" };
+    "用法：biliscript mcp-http [--list-instances] [--bind-instance <id>] [--bind-mid <UID>] [--port <n>] [--public-url <https://host>] [--trust-proxy] [--allow-redirect-uri <uri>] [--allow-static-bearer] [--allow-transcribe] [--allow-private] [--rotate-secret]" };
+  const options = parsed.rawArgs;
+  if (options.listInstances) {
+    if (parsed.port !== undefined || Object.keys(options).length !== 1) {
+      return { command, error: "--list-instances 请单独使用。通过 BILISCRIPT_BRIDGE_PORT 指定 Daemon 端口。" };
+    }
+    return { command, options };
+  }
+  if (options.bindInstance !== undefined && !isInstanceId(options.bindInstance)) {
+    return { command, error: "--bind-instance 需要 --list-instances 返回的完整实例 ID。" };
+  }
+  if (options.bindMid !== undefined) {
+    if (!/^(0|[1-9]\d*)$/.test(options.bindMid) || !Number.isSafeInteger(Number(options.bindMid))) {
+      return { command, error: "--bind-mid 需要 B 站数字 UID，未登录请填 0。" };
+    }
+    options.bindMid = Number(options.bindMid);
+  }
+  if (options.allowStaticBearer && (!options.bindInstance || options.bindMid === undefined)) {
+    return { command, error: "--allow-static-bearer 必须同时指定 --bind-instance 和 --bind-mid。" };
+  }
   const { port, error } = resolveMcpHttpPort(parsed.port, configuredPort());
   if (error) return { command, error };
-  const options = parsed.rawArgs;
   if (options.publicUrl !== undefined) {
     options.publicUrl = publicOrigin(options.publicUrl);
     if (!options.publicUrl) return { command, error: "--public-url 需要 HTTPS 根地址，不能包含凭据、路径、查询或片段" };
@@ -586,6 +606,16 @@ async function runMcpHttp(args) {
   if (error) {
     console.error(error);
     process.exitCode = 1;
+    return;
+  }
+  if (options.listInstances) {
+    try {
+      const { instances } = await runCommand("remote-instances");
+      console.log(JSON.stringify({ instances }));
+    } catch {
+      console.error("无法列出浏览器实例，请核对 Daemon 端口并更新和重启 Daemon 与扩展。");
+      process.exitCode = 1;
+    }
     return;
   }
   const { file, data, changed } = prepareHttpConfig(options);

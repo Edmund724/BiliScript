@@ -5387,6 +5387,52 @@ function createHostCommandRouter({
   };
 }
 
+function isInstanceId(value) {
+  return typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+}
+function isRemoteBinding(value) {
+  return isInstanceId(value?.instanceId) && Number.isSafeInteger(value.mid) && value.mid >= 0;
+}
+function bindingError(message) {
+  return attachBridgeErrorMeta(new Error(message), {
+    error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
+    retryable: false,
+    repair_hint: "\u8BF7\u5728\u672C\u673A\u68C0\u67E5\u5DF2\u7ED1\u5B9A\u7684\u6D4F\u89C8\u5668\u914D\u7F6E\u548C B \u7AD9\u767B\u5F55\u72B6\u6001\uFF0C\u5FC5\u8981\u65F6\u91CD\u65B0\u7ED1\u5B9A\u3002"
+  });
+}
+function isExplicitYouTubeVideo(command, options) {
+  return command === "remote-video" && options?.tabId === void 0 && typeof options?.bvid === "string" && classifyBridgeTarget(options.bvid) === "youtube-video";
+}
+function checkBoundAccount(binding, identity) {
+  if (identity.mid === null) throw bindingError("\u65E0\u6CD5\u786E\u8BA4\u7ED1\u5B9A\u6D4F\u89C8\u5668\u7684 B \u7AD9\u767B\u5F55\u72B6\u6001\u3002");
+  if (identity.mid !== binding.mid) throw bindingError("\u7ED1\u5B9A\u6D4F\u89C8\u5668\u7684 B \u7AD9\u8D26\u53F7\u6216\u767B\u5F55\u72B6\u6001\u5DF2\u6539\u53D8\u3002");
+}
+async function probeRemoteInstances(sessions, sendRequest) {
+  const probes = await Promise.allSettled(Array.from(sessions, async (session) => {
+    const identity = await sendRequest(session, "remote-identity");
+    const { instanceId, uname, browser } = identity;
+    if (!isInstanceId(instanceId)) return null;
+    return {
+      session,
+      identity: {
+        instanceId,
+        mid: isRemoteBinding(identity) ? identity.mid : null,
+        uname: typeof uname === "string" ? uname : "",
+        browser: typeof browser === "string" ? browser : ""
+      }
+    };
+  }));
+  return probes.filter((probe) => probe.status === "fulfilled" && probe.value && sessions.has(probe.value.session)).map((probe) => probe.value);
+}
+async function resolveRemoteInstance(sessions, sendRequest, binding) {
+  if (!isRemoteBinding(binding)) throw bindingError("\u8FDC\u7A0B\u8BF7\u6C42\u7F3A\u5C11\u6709\u6548\u7684\u6D4F\u89C8\u5668\u5B9E\u4F8B\u6216 B \u7AD9\u8D26\u53F7\u7ED1\u5B9A\u3002");
+  const probes = await probeRemoteInstances(sessions, sendRequest);
+  const matches = probes.filter(({ identity }) => identity.instanceId === binding.instanceId);
+  if (!matches.length) throw bindingError("\u7ED1\u5B9A\u6D4F\u89C8\u5668\u672A\u8FDE\u63A5\uFF0C\u6216\u6269\u5C55\u4E0D\u652F\u6301\u8FDC\u7A0B\u7ED1\u5B9A\u3002");
+  if (matches.length > 1) throw bindingError("\u591A\u4E2A\u5728\u7EBF\u6D4F\u89C8\u5668\u4F7F\u7528\u540C\u4E00\u4E2A\u5B9E\u4F8B ID\uFF0C\u8BF7\u5173\u95ED\u91CD\u590D\u5B9E\u4F8B\u3002");
+  return matches[0];
+}
+
 function createOfflineError() {
   return attachBridgeErrorMeta(new Error(EXTENSION_OFFLINE_ERROR), {
     error_code: BRIDGE_ERROR_CODES.AUTH_REQUIRED,
@@ -5527,6 +5573,9 @@ function createExtensionRouter({ sendRequest }) {
       const rejected = settled.find((entry) => entry.status === "rejected");
       throw rejected ? rejected.reason : createOfflineError();
     }
+    return mapSessionTabs(fulfilled);
+  };
+  const mapSessionTabs = (fulfilled) => {
     const entries = [];
     for (const { session, result } of fulfilled) {
       const rawTabs = Array.isArray(result?.tabs) ? result.tabs : [];
@@ -5597,6 +5646,29 @@ function createExtensionRouter({ sendRequest }) {
     }
     return { tabs, bySession };
   };
+  const resolveBoundSession = (binding) => resolveRemoteInstance(sessions, sendRequest, binding);
+  const executeBound = async (session, binding, command, options) => {
+    const listTabs = async () => {
+      const result = await sendRequest(session, "bound-request", { binding, command: "tabs", options: {} });
+      if (!sessions.has(session)) throw createOfflineError();
+      const { tabs } = mapSessionTabs([{ session, result }]);
+      return { tabs };
+    };
+    if (command === "tabs") return listTabs();
+    if (options?.tabId !== void 0) {
+      const { tabId } = options;
+      if (!tabRoutes.has(tabId) && !disconnectedTabIds.has(tabId)) await listTabs();
+      const route = tabRoutes.get(tabId);
+      if (route?.session !== session) {
+        throw attachBridgeErrorMeta(new Error("\u672A\u627E\u5230\u6807\u7B7E\u9875\uFF0C\u8BF7\u91CD\u65B0\u8C03\u7528 biliscript_tabs \u83B7\u53D6\u5F53\u524D\u53EF\u7528\u7684\u6807\u7B7E\u9875\u3002"), {
+          error_code: BRIDGE_ERROR_CODES.INVALID_URL,
+          retryable: false
+        });
+      }
+      options = { ...options, tabId: route.rawTabId };
+    }
+    return sendRequest(session, "bound-request", { binding, command, options });
+  };
   const dispatchWithFailover = async (candidates, command, options, { retryNoActiveVideoTab = false } = {}) => {
     let lastError = null;
     for (const session of candidates) {
@@ -5612,6 +5684,10 @@ function createExtensionRouter({ sendRequest }) {
     throw lastError || createOfflineError();
   };
   const executeCommand = async (command, options) => {
+    if (command === "remote-instances") {
+      const probes = await probeRemoteInstances(sessions, sendRequest);
+      return { instances: probes.map(({ identity }) => identity) };
+    }
     if (command === "tabs") {
       const { tabs } = await aggregateTabsWithSessions();
       return { tabs };
@@ -5766,6 +5842,8 @@ function createExtensionRouter({ sendRequest }) {
     hasSession,
     sessionCount,
     resolveStatus,
+    resolveBoundSession,
+    executeBound,
     executeCommand
   };
 }
@@ -5775,12 +5853,19 @@ var isTranscriptionTaskId = (value) => typeof value === "string" && /^asr_[0-9a-
 function isAsyncTranscription(options) {
   return options?.background === true || options?.wait_seconds !== void 0;
 }
-function usesTranscriptionTask(command, options) {
-  const action = command === "remote-video" ? options?.command : command;
-  return command === "task-status" || action === "transcribe" && isAsyncTranscription(options);
+function resolveBridgeAction(command, options) {
+  if (command === "remote-bound" || command === "bound-request") {
+    command = options?.command;
+    options = options?.options;
+  }
+  return { action: command === "remote-video" ? options?.command : command, options };
 }
-function mayStartTranscription(command, options) {
-  const action = command === "remote-video" ? options?.command : command;
+function usesTranscriptionTask(command, request) {
+  const { action, options } = resolveBridgeAction(command, request);
+  return action === "task-status" || action === "transcribe" && isAsyncTranscription(options);
+}
+function mayStartTranscription(command, request) {
+  const { action, options } = resolveBridgeAction(command, request);
   if (action === "transcribe") return true;
   if (action !== "fetch" && action !== "subtitles") return false;
   if (options?.remote?.allowTranscribe === false) return false;
@@ -5832,7 +5917,7 @@ function terminalFields(payload, remote) {
     repair_hint: !remote ? payload.repair_hint : error_code === BRIDGE_ERROR_CODES.NO_SUBTITLE ? "\u8BF7\u5728\u6269\u5C55\u4E2D\u6838\u5BF9\u8BC6\u522B\u5E73\u53F0\u914D\u7F6E\u3001\u8BA1\u8D39\u786E\u8BA4\u548C\u97F3\u8F68\u662F\u5426\u6709\u8BED\u97F3\u3002\u8BF7\u52FF\u81EA\u52A8\u91CD\u63D0\u3002" : defaultRepairHintForCode(error_code)
   };
 }
-function createTranscriptionTasks(dispatch) {
+function createTranscriptionTasks(dispatchLocal) {
   const running =  new Map();
   const finished =  new Map();
   let resultBytes = 0;
@@ -5854,15 +5939,16 @@ function createTranscriptionTasks(dispatch) {
       forget(finished.keys().next().value);
     }
   }
-  function status(options) {
+  function status(options, binding, identity) {
     const { taskId, taskOwner, remote } = options ?? {};
     const task = running.get(taskId) ?? finished.get(taskId);
-    if (!isTranscriptionTaskId(taskId) || !task || task.expires <= Date.now() || !validOwner(options) || task.owner !== taskOwner || task.private && !remote?.allowPrivate) {
+    if (!isTranscriptionTaskId(taskId) || !task || task.expires <= Date.now() || !validOwner(options) || task.owner !== taskOwner || task.private && !remote?.allowPrivate || task.binding?.instanceId !== binding?.instanceId || task.binding?.mid !== binding?.mid) {
       return buildBridgeErrorEnvelope("\u8F6C\u5199\u4EFB\u52A1\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u8BFB\u53D6", { defaultCode: BRIDGE_ERROR_CODES.TASK_NOT_FOUND });
     }
+    if (binding && !task.youtube) checkBoundAccount(binding, identity);
     return { ok: true, result: task.snapshot };
   }
-  function start(options, respond) {
+  function start(options, respond, { binding, youtube, dispatch = dispatchLocal } = {}) {
     const { background, wait_seconds, taskOwner, remote, ...target } = options;
     if (!validOwner(options) || remote && (target.tabId !== void 0 ? !remote.allowPrivate : !target.bvid) || background !== void 0 && typeof background !== "boolean" || wait_seconds !== void 0 && (background || !Number.isFinite(wait_seconds) || wait_seconds < 0 || wait_seconds > MAX_TRANSCRIPTION_WAIT_SECONDS)) {
       respond(buildBridgeErrorEnvelope("\u8F6C\u5199\u4EFB\u52A1\u53C2\u6570\u6216\u6388\u6743\u65E0\u6548", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));
@@ -5876,6 +5962,8 @@ function createTranscriptionTasks(dispatch) {
     }
     const taskId = "asr_" + randomBytes4(16).toString("hex");
     const task = {
+      binding,
+      youtube,
       owner: taskOwner,
       private: Boolean(remote && target.tabId !== void 0),
       snapshot: { ok: true, taskId, status: "running", progress: { stage: "preparing" }, retryAfterSeconds: 5 }
@@ -6132,6 +6220,7 @@ function connectWebSocket({ port = configuredPort(), protocol, origin, timeoutMs
       });
       peer.asrGuard = lines.some((line) => /^x-biliscript-asr-guard:\s*1\s*$/i.test(line));
       peer.asrTasks = lines.some((line) => /^x-biliscript-asr-tasks:\s*1\s*$/i.test(line));
+      peer.remoteBinding = lines.some((line) => /^x-biliscript-remote-binding:\s*1\s*$/i.test(line));
       finish(null, peer);
       if (peer.buffer.length) queueMicrotask(() => peer.consume(Buffer.alloc(0)));
     };
@@ -6172,6 +6261,10 @@ function selectRole(request, socket, token) {
 }
 
 var WEB_SECURITY_ERROR_RE = /安全策略拦截|URL 格式无效|仅允许抓取公网|内嵌凭据|URL 缺少主机名|不支持抓取非文本|重定向次数/;
+var BOUND_COMMANDS =  new Set(["remote-video", "tabs", "collections", "parts", "search-parts", "task-status"]);
+function isRemoteVideoRequest(options) {
+  return REMOTE_VIDEO_COMMANDS.has(options?.command) && typeof options.remote?.allowPrivate === "boolean" && typeof options.remote.allowTranscribe === "boolean";
+}
 function resolveOfflineTarget(command, options) {
   if (command !== "fetch" && command !== "subtitles") return null;
   if (options?.tabId !== void 0) return null;
@@ -6347,11 +6440,12 @@ async function createDaemon({
     }
     return new Promise((resolve, reject) => {
       const requestId = `${process.pid}-${++sequence}-${randomBytes6(6).toString("hex")}`;
-      const timeoutMs = requestTimeoutMs(command);
+      const resolved = resolveBridgeAction(command, options);
+      const timeoutMs = command === "remote-identity" ? 3e3 : requestTimeoutMs(resolved.action);
       const timer = timeoutMs > 0 ? setTimeout(() => {
         session.pending.delete(requestId);
         reject(attachBridgeErrorMeta(new Error(
-          command === "tabs" ? "\u7B49\u5F85\u6269\u5C55\u6807\u7B7E\u9875\u5FEB\u7167\u8D85\u65F6" : command === "frame" ? `\u89C6\u9891\u622A\u5E27\u8D85\u65F6\uFF08${frameTimeoutMs} \u6BEB\u79D2\uFF09` : "\u7B49\u5F85\u6269\u5C55\u54CD\u5E94\u8D85\u65F6"
+          resolved.action === "tabs" ? "\u7B49\u5F85\u6269\u5C55\u6807\u7B7E\u9875\u5FEB\u7167\u8D85\u65F6" : resolved.action === "frame" ? `\u89C6\u9891\u622A\u5E27\u8D85\u65F6\uFF08${frameTimeoutMs} \u6BEB\u79D2\uFF09` : "\u7B49\u5F85\u6269\u5C55\u54CD\u5E94\u8D85\u65F6"
         ), {
           error_code: BRIDGE_ERROR_CODES.TIMEOUT,
           retryable: true
@@ -6362,7 +6456,7 @@ async function createDaemon({
         reject,
         timer,
         mayTranscribe: mayStartTranscription(command, options),
-        onProgress: options?.[onTaskProgress]
+        onProgress: resolved.options?.[onTaskProgress]
       });
       const request = options?.remote && REMOTE_VIDEO_COMMANDS.has(command) ? { command: "remote-video", options: { ...options, command } } : { command, ...options ? { options } : {} };
       session.peer.sendJSON({ type: "request", id: requestId, ...request });
@@ -6377,6 +6471,22 @@ async function createDaemon({
       ...shuttingDown ? { shuttingDown: true } : {}
     };
   };
+  const trackDispatch = async (respond, execute) => {
+    activeRequests += 1;
+    try {
+      await execute();
+    } catch (error) {
+      const extensionOnline = error?.extensionOnline !== false && router.sessionCount() > 0;
+      respond(buildBridgeErrorEnvelope(error, {
+        fallbackMessage: "\u6269\u5C55\u6267\u884C\u6865\u63A5\u547D\u4EE4\u5931\u8D25",
+        extensionOnline: extensionOnline ? void 0 : false,
+        extra: extensionOnline ? void 0 : { extensionOnline: false }
+      }));
+    } finally {
+      lastActivity = Date.now();
+      activeRequests -= 1;
+    }
+  };
   const dispatchWithResponder = (respond, command, options) => {
     if (command === "status") {
       void resolveStatusPayload().then((result) => {
@@ -6384,23 +6494,12 @@ async function createDaemon({
       });
       return;
     }
-    activeRequests += 1;
-    void router.executeCommand(command, options).then((result) => {
-      lastActivity = Date.now();
+    void trackDispatch(respond, async () => {
+      const result = await router.executeCommand(command, options);
       respond({
         ok: true,
         result: { ...daemonStatus(command, router.sessionCount() > 0), ...result }
       });
-    }).catch((error) => {
-      lastActivity = Date.now();
-      const extensionOnline = error?.extensionOnline !== false && router.sessionCount() > 0;
-      respond(buildBridgeErrorEnvelope(error, {
-        fallbackMessage: "\u6269\u5C55\u6267\u884C\u6865\u63A5\u547D\u4EE4\u5931\u8D25",
-        extensionOnline: extensionOnline ? void 0 : false,
-        extra: extensionOnline ? void 0 : { extensionOnline: false }
-      }));
-    }).finally(() => {
-      activeRequests = Math.max(0, activeRequests - 1);
     });
   };
   const flushWaitingRequests = () => {
@@ -6642,6 +6741,33 @@ async function createDaemon({
   const tasks = createTranscriptionTasks(
     (options, respond) => queueOrDispatch("transcribe", options, respond, () => true)
   );
+  const dispatchBound = async (request, respond, isAlive, onDispatched) => {
+    const { command, options } = request ?? {};
+    const binding = { instanceId: request?.binding?.instanceId, mid: request?.binding?.mid };
+    if (!BOUND_COMMANDS.has(command) || command === "remote-video" && !isRemoteVideoRequest(options)) {
+      respond(buildBridgeErrorEnvelope("\u8FDC\u7A0B\u7ED1\u5B9A\u8BF7\u6C42\u7F3A\u5C11\u6709\u6548\u7684\u547D\u4EE4\u6216\u6743\u9650\u3002", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));
+      return;
+    }
+    const { session, identity } = await router.resolveBoundSession(binding);
+    if (!isAlive()) return;
+    if (command === "task-status") {
+      respond(tasks.status(options, binding, identity));
+      return;
+    }
+    const youtube = isExplicitYouTubeVideo(command, options);
+    if (!youtube) checkBoundAccount(binding, identity);
+    onDispatched?.();
+    const execute = (target) => router.executeBound(session, binding, command, target);
+    if (usesTranscriptionTask(command, options)) {
+      tasks.start(options, respond, {
+        binding,
+        youtube,
+        dispatch: (target, reply) => trackDispatch(reply, async () => reply({ ok: true, result: await execute(target) }))
+      });
+      return;
+    }
+    respond({ ok: true, result: await execute(options) });
+  };
   const submitBridgeRequest = ({
     command,
     options,
@@ -6679,9 +6805,16 @@ async function createDaemon({
       respond({ ok: true, result: startPairing({ force: options?.force === true }) });
       return null;
     }
+    if (command === "remote-instances") {
+      void trackDispatch(respond, async () => respond({ ok: true, result: await router.executeCommand(command) }));
+      return null;
+    }
+    if (command === "remote-bound") {
+      void trackDispatch(respond, () => dispatchBound(options, respond, isAlive, onDispatched));
+      return null;
+    }
     if (command === "remote-video") {
-      const remote = options?.remote;
-      if (!REMOTE_VIDEO_COMMANDS.has(options?.command) || typeof remote?.allowPrivate !== "boolean" || typeof remote.allowTranscribe !== "boolean") {
+      if (!isRemoteVideoRequest(options)) {
         respond(buildBridgeErrorEnvelope("\u8FDC\u7A0B\u89C6\u9891\u8BF7\u6C42\u7F3A\u5C11\u6709\u6548\u7684\u547D\u4EE4\u6216\u6743\u9650\u3002", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));
         return null;
       }
@@ -6801,7 +6934,11 @@ async function createDaemon({
       "Connection: Upgrade",
       `Sec-WebSocket-Accept: ${accept}`,
       `Sec-WebSocket-Protocol: ${role.protocol}`,
-      ...role.role === "cli" ? ["X-BiliScript-Asr-Guard: 1", "X-BiliScript-Asr-Tasks: 1"] : [],
+      ...role.role === "cli" ? [
+        "X-BiliScript-Asr-Guard: 1",
+        "X-BiliScript-Asr-Tasks: 1",
+        "X-BiliScript-Remote-Binding: 1"
+      ] : [],
       "\r\n"
     ].join("\r\n"));
     const peer = new WebSocketPeer(socket, { initialData: head });
@@ -7595,6 +7732,14 @@ async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3
     signal
   });
   const mayTranscribe = mayStartTranscription(command, options);
+  if ((command === "remote-bound" || command === "remote-instances") && !peer.remoteBinding) {
+    peer.close();
+    throw createVersionMismatchError("\u672C\u673A Daemon \u4E0D\u652F\u6301\u8FDC\u7A0B\u5B9E\u4F8B\u548C\u8D26\u53F7\u7ED1\u5B9A\uFF0C\u8BF7\u6C42\u672A\u53D1\u9001\u3002", {
+      reason: "missing-remote-binding",
+      port,
+      repairHint: "\u8BF7\u7B49\u5F85\u73B0\u6709\u4EFB\u52A1\u7ED3\u675F\uFF0C\u518D\u66F4\u65B0\u5E76\u91CD\u542F\u672C\u673A Daemon \u548C\u6269\u5C55\u3002"
+    });
+  }
   if (usesTranscriptionTask(command, options) && !peer.asrTasks) {
     peer.close();
     throw createVersionMismatchError("\u672C\u673A Daemon \u4E0D\u652F\u6301\u5F02\u6B65\u8F6C\u5199\uFF0C\u8BF7\u6C42\u672A\u53D1\u9001\u3002", {
@@ -7651,7 +7796,7 @@ async function requestDaemon(command, { port = configuredPort(), timeoutMs = 8e3
       cleanup();
       peer.close();
       if (message.ok) {
-        resolve(includeAsrGuard && command === "status" ? { ...message.result, asrGuard: peer.asrGuard, asrTasks: peer.asrTasks } : message.result);
+        resolve(includeAsrGuard && command === "status" ? { ...message.result, asrGuard: peer.asrGuard, asrTasks: peer.asrTasks, remoteBinding: peer.remoteBinding } : message.result);
       } else {
         reject(attachBridgeErrorMeta(new Error(String(message.error || "\u6865\u63A5\u547D\u4EE4\u6267\u884C\u5931\u8D25")), {
           ...message,
