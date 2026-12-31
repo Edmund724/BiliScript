@@ -778,7 +778,7 @@ async function runTests(adb, transport, options, signal) {
     const lines = lineBuffer.split("\n");
     lineBuffer = lines.pop() ?? "";
     for (const line of lines) {
-      if (line.startsWith("INSTRUMENTATION_STATUS: playbackProbe=")) process.stdout.write(line + "\n");
+      if (/^INSTRUMENTATION_STATUS: (?:playbackProbe|generalIndexProbe)=/.test(line)) process.stdout.write(line + "\n");
       const capture = /^INSTRUMENTATION_STATUS: readerScreenshot=([a-z0-9-]+)\r?$/.exec(line);
       if (capture) screenshots.add(capture[1]);
       parser.feedLine(line);
