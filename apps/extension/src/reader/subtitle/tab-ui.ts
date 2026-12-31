@@ -99,6 +99,7 @@ import { subscribeSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-s
 import { removeSubtitleItemHighlight } from "./highlights-ui.js";
 import { showSubtitleNotice } from "./notice.js";
 import { bindPartSearch } from "./part-search.js";
+import { ASR_RECOVERY_ID, bindAsrRecoveries } from "./asr-recovery.js";
 
 ensureBilingualSubtitleStyles();
 
@@ -144,8 +145,11 @@ export function buildSubtitleTabBodyHtml(): string {
               <div class="biliscript-reading-asr-partial">
                 <span></span>
                 <button type="button" class="biliscript-reading-mini-btn" data-subtitle-action="retry-asr" hidden></button>
+                <button type="button" class="biliscript-reading-mini-btn" data-discard-asr hidden>删除转写进度</button>
               </div>
             </aside>
+
+            <aside id="${ASR_RECOVERY_ID}" aria-label="未完成转写" hidden></aside>
 
             <aside id="${READING_ASR_BILLING_WARNING_ID}" class="biliscript-asr-billing-warning biliscript-reading-asr-billing-warning" role="note" hidden></aside>
 
@@ -272,7 +276,7 @@ export function renderReadingSubtitleTrackPicker(
     notice.hidden = !partial;
     const message = notice.querySelector("span");
     if (message) message.textContent = partial?.message ?? "";
-    const button = notice.querySelector("button");
+    const button = notice.querySelector<HTMLButtonElement>('[data-subtitle-action="retry-asr"]');
     if (button) {
       const busy = button.getAttribute("aria-busy") === "true";
       button.hidden = !partial?.retryId;
@@ -280,6 +284,7 @@ export function renderReadingSubtitleTrackPicker(
       button.textContent = busy ? "正在重试…" : `重试失败的 ${partial?.failedChunks ?? 0} 片`;
     }
   }
+  asrRecoveries?.render(facts.switchInFlight !== null);
   const tracks = facts.tracks;
   const segmented = tracks.length > 0;
   const transcribing = facts.transcribing;
@@ -1061,6 +1066,7 @@ function handleAiRefineClick(event: Event): void {
 
 let cleanupSubtitleHostBindings: (() => void) | null = null;
 let partSearch: ReturnType<typeof bindPartSearch> = null;
+let asrRecoveries: ReturnType<typeof bindAsrRecoveries> = null;
 
 export function clearPartSearch(): void {
   partSearch?.clear();
@@ -1069,6 +1075,8 @@ export function clearPartSearch(): void {
 export function unbindSubtitleTabEvents(): void {
   clearPartSearch();
   partSearch = null;
+  asrRecoveries?.dispose();
+  asrRecoveries = null;
   cleanupSubtitleHostBindings?.();
   cleanupSubtitleHostBindings = null;
   bilingualCardNodes = null;
@@ -1082,6 +1090,10 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
   toolbar?.bindEvents();
   const readingSearchInput = requireActiveById(ids.readingSearchInput, "input");
   partSearch = bindPartSearch(readingSearchInput);
+  asrRecoveries = bindAsrRecoveries(activeById(ASR_PARTIAL_ID), () => {
+    if (toolbar) toolbar.render();
+    else renderReadingSubtitleTrackPicker();
+  });
   const SEARCH_DEBOUNCE_MS = 180;
   let searchDebounceTimer: number | null = null;
   const searchRefresh = () => {
@@ -1183,7 +1195,7 @@ export function bindSubtitleTabEvents(toolbarOrDeps?: SubtitleToolbar | { toolba
 
   let subtitleCopyInFlight = false;
   let subtitleExportInFlight = false;
-  activeById(ASR_PARTIAL_ID)?.querySelector("button")?.addEventListener("click", async (event) => {
+  activeById(ASR_PARTIAL_ID)?.querySelector('[data-subtitle-action="retry-asr"]')?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
     const retryId = state.clip.asrPartial?.retryId;
     if (!isHtmlButton(button) || button.disabled || !retryId) return;
