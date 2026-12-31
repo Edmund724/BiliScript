@@ -445,6 +445,10 @@ declare module "*/scripts/models-dev-upstream-providers.mjs" {
   export function readPresetCatalogProviders(presetsPath?: string): Map<string, string | undefined>;
 }
 
+declare module "*/scripts/build-mermaid-theme.js" {
+  export const mermaidThemePlugin: import("esbuild").Plugin;
+}
+
 declare module "*/scripts/build-guards.js" {
   export type TargetPlatform = "chromium" | "firefox";
 

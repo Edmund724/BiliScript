@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import katex from "katex";
+import { renderToString } from "katex";
 import { MATH_BLOCK_ATTR, MATH_BLOCK_SELECTOR } from "@biliscript/reader/ui/markdown";
 import {
   MathRenderLruCache,
@@ -10,10 +10,12 @@ import {
   MATH_CACHE_LIMIT
 } from "@biliscript/reader/ui/math-render";
 
+vi.mock("katex", { spy: true });
+
 describe("math-render LRU 缓存与水合测试", () => {
   beforeEach(() => {
     clearMathCache();
-    vi.restoreAllMocks();
+    vi.mocked(renderToString).mockReset();
     document.body.innerHTML = "";
   });
 
@@ -92,7 +94,7 @@ describe("math-render LRU 缓存与水合测试", () => {
 
     it("hydrateMathPlaceholders 在超出缓存上限时淘汰最久条目", () => {
       const smallCache = new MathRenderLruCache(2);
-      const renderSpy = vi.spyOn(katex, "renderToString");
+      const renderSpy = vi.mocked(renderToString);
 
       const createEl = (tex: string) => {
         const div = document.createElement("div");
@@ -165,7 +167,7 @@ describe("math-render LRU 缓存与水合测试", () => {
 
     it("KaTeX 抛出硬异常时标记 error 且不污染缓存", () => {
       const tex = "boom";
-      vi.spyOn(katex, "renderToString").mockImplementationOnce(() => {
+      vi.mocked(renderToString).mockImplementationOnce(() => {
         throw new Error("KaTeX internal failure");
       });
 
@@ -254,7 +256,7 @@ describe("math-render LRU 缓存与水合测试", () => {
 
   describe("Requirement 5: 稳定区重复渲染场景下，KaTeX 计算次数不再随块边界数量增长", () => {
     it("模拟流式追加块重建 stableEl，唯一公式 KaTeX 计算次数为常数 1", () => {
-      const renderSpy = vi.spyOn(katex, "renderToString");
+      const renderSpy = vi.mocked(renderToString);
 
       const formulaA = "A = \\alpha + 1";
       const formulaB = "B = \\beta + 2";
