@@ -1531,6 +1531,39 @@
     }
   }
 
+  #biliscript-reading-asr-recovery:not([hidden]) {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 38%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin-bottom: var(--bs-gap-item);
+    color: var(--biliscript-reader-muted);
+    font-size: var(--biliscript-font-size-md);
+    font-variant-numeric: tabular-nums;
+  }
+
+  #biliscript-reading-asr-recovery summary {
+    display: list-item;
+    padding-block: var(--biliscript-space-sm);
+    cursor: pointer;
+    color: var(--biliscript-reader-text);
+  }
+
+  #biliscript-reading-asr-recovery details .biliscript-reading-asr-partial {
+    padding-block: var(--biliscript-space-xs);
+  }
+
+  #biliscript-reading-asr-recovery a {
+    color: var(--biliscript-reader-accent);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  #biliscript-reading-asr-recovery:has([data-current]) ~ .biliscript-reading-main [data-subtitle-action="manual-asr"] {
+    display: none;
+  }
+
   .biliscript-reading-subtitle-notice[hidden]:not([data-biliscript-closing="1"]) {
     display: none;
   }
@@ -4142,6 +4175,7 @@
 
   .biliscript-reading-sub-toolbar,
   #biliscript-part-search,
+  #biliscript-reading-asr-recovery,
   .biliscript-reading-main,
   .biliscript-reading-subtitle-notice,
   .biliscript-reading-asr-billing-warning,
