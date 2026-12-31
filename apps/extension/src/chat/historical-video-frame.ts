@@ -411,9 +411,218 @@ async function captureExpandedTargets(
   return frames;
 }
 
+function disposeVideo(target: HTMLVideoElement | null, objectUrl?: string): void {
+  if (target) {
+    target.pause();
+    target.removeAttribute("src");
+    target.load();
+    target.remove();
+  }
+  if (objectUrl) {
+    try {
+      URL.revokeObjectURL(objectUrl);
+    } catch {
+    }
+  }
+}
+
+async function captureYoutubeFrames(
+  options: HistoricalVideoFrameOptions,
+  videoId: YoutubeVideoId,
+  spec: HistoricalFrameRequestSpec,
+  initialTargets: readonly ExpandedFrameTarget[],
+  timeoutMs: number,
+  signal: AbortSignal
+): Promise<HistoricalVideoFrameSnapshot[]> {
+  const clusters = clusterYoutubeFrameWindows(initialTargets);
+  if (clusters.length === 0) return [];
+  const fetchWindow = options.fetchYoutubeWindow ?? fetchYoutubeVideoWindow;
+  const openerDoc = getOpenerDocument();
+
+  interface ActiveMediaBuffer {
+    media: HTMLVideoElement;
+    mediaSource: MediaSource;
+    sourceBuffer: SourceBuffer | null;
+    objectUrl: string;
+    mimeType: string;
+    targets: ExpandedFrameTarget[];
+  }
+
+  interface OpenMediaBuffer extends ActiveMediaBuffer {
+    sourceBuffer: SourceBuffer;
+  }
+
+  const activeSlot: { current: ActiveMediaBuffer | null } = { current: null };
+  let knownDuration: number | undefined;
+  const allFrames: HistoricalVideoFrameSnapshot[] = [];
+
+  const openMediaBuffer = async (mimeType: string): Promise<OpenMediaBuffer> => {
+    const mediaSource = options.createMediaSource
+      ? options.createMediaSource()
+      : new MediaSource();
+    const media = prepareHiddenVideo(openerDoc, options.createVideo);
+    const objectUrl = URL.createObjectURL(mediaSource);
+    const buffer: ActiveMediaBuffer = {
+      media,
+      mediaSource,
+      sourceBuffer: null,
+      objectUrl,
+      mimeType,
+      targets: []
+    };
+    activeSlot.current = buffer;
+
+    const sourceOpen = new Promise<void>((resolve, reject) => {
+      if (mediaSource.readyState === "open") {
+        resolve();
+        return;
+      }
+      const onOpen = () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      const onAbort = () => {
+        mediaSource.removeEventListener("sourceopen", onOpen);
+        reject(abortError());
+      };
+      mediaSource.addEventListener("sourceopen", onOpen, { once: true });
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+
+    media.src = objectUrl;
+    openerDoc.body.appendChild(media);
+    await sourceOpen;
+    if (signal.aborted) throw abortError();
+    const sourceBuffer = mediaSource.addSourceBuffer(mimeType);
+    buffer.sourceBuffer = sourceBuffer;
+    const opened: OpenMediaBuffer = {
+      media: buffer.media,
+      mediaSource: buffer.mediaSource,
+      sourceBuffer,
+      objectUrl: buffer.objectUrl,
+      mimeType: buffer.mimeType,
+      targets: buffer.targets
+    };
+    activeSlot.current = opened;
+    return opened;
+  };
+
+  const flushActiveBuffer = async (): Promise<void> => {
+    const current = activeSlot.current;
+    if (!current) return;
+    activeSlot.current = null;
+    try {
+      if (
+        current.mediaSource.readyState === "open" &&
+        current.sourceBuffer &&
+        !current.sourceBuffer.updating
+      ) {
+        try {
+          current.mediaSource.endOfStream();
+        } catch {
+        }
+      }
+      const duration =
+        Number.isFinite(current.media.duration) && current.media.duration > 0
+          ? current.media.duration
+          : knownDuration;
+      const durationClamped = clampClusterTargetsToDuration(current.targets, duration);
+      const rawSeekTargets: FrameTargetCandidate[] = [];
+      for (const target of durationClamped) {
+        const clampedTime = clampTargetToBufferedWithDriftGuard(
+          current.media,
+          target.targetTime,
+          MAX_CLAMP_DRIFT_SECONDS
+        );
+        if (clampedTime === null) {
+          continue;
+        }
+        rawSeekTargets.push({
+          anchorTime: target.anchorTime,
+          targetTime: clampedTime,
+          isCenter: Math.abs(target.targetTime - target.anchorTime) < 1e-9
+        });
+      }
+      const seekTargets = dedupeFrameTargets(rawSeekTargets);
+      const captured = await captureExpandedTargets(
+        current.media,
+        seekTargets,
+        timeoutMs,
+        signal,
+        options.createCanvas,
+        spec.detail,
+        options.createProbeCanvas
+      );
+      allFrames.push(...captured);
+    } finally {
+      disposeVideo(current.media, current.objectUrl);
+    }
+  };
+
+  try {
+    for (const cluster of clusters) {
+      const payload = await fetchWindow({
+        videoId,
+        startMs: cluster.startMs,
+        endMs: cluster.endMs,
+        timeoutMs,
+        signal
+      });
+      if (signal.aborted) throw abortError();
+      if (payload.durationMs > 0 && knownDuration === undefined) {
+        knownDuration = payload.durationMs / 1000;
+        expandAndDedupeFrameTargets(spec, knownDuration);
+      }
+      if (activeSlot.current && activeSlot.current.mimeType !== payload.mimeType) {
+        await flushActiveBuffer();
+      }
+      let targetBuffer = activeSlot.current;
+      let sourceBuffer: SourceBuffer;
+      if (!targetBuffer || !targetBuffer.sourceBuffer) {
+        const opened = await openMediaBuffer(payload.mimeType);
+        targetBuffer = opened;
+        sourceBuffer = opened.sourceBuffer;
+        await appendBufferAsync(sourceBuffer, payload.initSegment, signal);
+      } else {
+        sourceBuffer = targetBuffer.sourceBuffer;
+      }
+      for (const seg of payload.mediaSegments) {
+        await appendBufferAsync(sourceBuffer, seg, signal);
+      }
+      targetBuffer.targets.push(...cluster.targets);
+    }
+    await flushActiveBuffer();
+    if (allFrames.length === 0) {
+      throw new Error("目标时间点附近分片缺失，未截取到可用画面");
+    }
+    return filterDistinctSnapshots(allFrames, options.dedupeOptions);
+  } finally {
+    const leftover = activeSlot.current;
+    if (leftover) {
+      activeSlot.current = null;
+      disposeVideo(leftover.media, leftover.objectUrl);
+    }
+  }
+}
+
 export function createHistoricalVideoFrameSession(
-  { site, bvid, cid, contentKind, aid, epId, videoRef }: HistoricalVideoFrameSessionInput,
+  input: HistoricalVideoFrameSessionInput,
   options: HistoricalVideoFrameOptions = {}
+): HistoricalVideoFrameSession {
+  return createFrameSession(input, options, captureYoutubeFrames);
+}
+
+export function createBiliHistoricalVideoFrameSession(
+  input: HistoricalVideoFrameSessionInput,
+  options: HistoricalVideoFrameOptions = {}
+): HistoricalVideoFrameSession {
+  return createFrameSession(input, options, undefined);
+}
+
+function createFrameSession(
+  { site, bvid, cid, contentKind, aid, epId, videoRef }: HistoricalVideoFrameSessionInput,
+  options: HistoricalVideoFrameOptions,
+  captureYoutube: typeof captureYoutubeFrames | undefined
 ): HistoricalVideoFrameSession {
   const parsedRef: VideoRef | null =
     videoRef ??
@@ -431,21 +640,6 @@ export function createHistoricalVideoFrameSession(
     if (idleDisposeTimer !== null) {
       clearTimeout(idleDisposeTimer);
       idleDisposeTimer = null;
-    }
-  };
-
-  const disposeVideo = (target: HTMLVideoElement | null, objectUrl?: string): void => {
-    if (target) {
-      target.pause();
-      target.removeAttribute("src");
-      target.load();
-      target.remove();
-    }
-    if (objectUrl) {
-      try {
-        URL.revokeObjectURL(objectUrl);
-      } catch {
-      }
     }
   };
 
@@ -475,184 +669,6 @@ export function createHistoricalVideoFrameSession(
     stopClipSwitchWatch();
     activeController?.abort();
     disposeSessionVideo();
-  };
-
-  const captureYoutubeFrames = async (
-    videoId: YoutubeVideoId,
-    spec: HistoricalFrameRequestSpec,
-    initialTargets: readonly ExpandedFrameTarget[],
-    timeoutMs: number,
-    signal: AbortSignal
-  ): Promise<HistoricalVideoFrameSnapshot[]> => {
-    const clusters = clusterYoutubeFrameWindows(initialTargets);
-    if (clusters.length === 0) return [];
-    const fetchWindow = options.fetchYoutubeWindow ?? fetchYoutubeVideoWindow;
-    const openerDoc = getOpenerDocument();
-
-    interface ActiveMediaBuffer {
-      media: HTMLVideoElement;
-      mediaSource: MediaSource;
-      sourceBuffer: SourceBuffer | null;
-      objectUrl: string;
-      mimeType: string;
-      targets: ExpandedFrameTarget[];
-    }
-
-    interface OpenMediaBuffer extends ActiveMediaBuffer {
-      sourceBuffer: SourceBuffer;
-    }
-
-    const activeSlot: { current: ActiveMediaBuffer | null } = { current: null };
-    let knownDuration: number | undefined;
-    const allFrames: HistoricalVideoFrameSnapshot[] = [];
-
-    const openMediaBuffer = async (mimeType: string): Promise<OpenMediaBuffer> => {
-      const mediaSource = options.createMediaSource
-        ? options.createMediaSource()
-        : new MediaSource();
-      const media = prepareHiddenVideo(openerDoc, options.createVideo);
-      const objectUrl = URL.createObjectURL(mediaSource);
-      const buffer: ActiveMediaBuffer = {
-        media,
-        mediaSource,
-        sourceBuffer: null,
-        objectUrl,
-        mimeType,
-        targets: []
-      };
-      activeSlot.current = buffer;
-
-      const sourceOpen = new Promise<void>((resolve, reject) => {
-        if (mediaSource.readyState === "open") {
-          resolve();
-          return;
-        }
-        const onOpen = () => {
-          signal.removeEventListener("abort", onAbort);
-          resolve();
-        };
-        const onAbort = () => {
-          mediaSource.removeEventListener("sourceopen", onOpen);
-          reject(abortError());
-        };
-        mediaSource.addEventListener("sourceopen", onOpen, { once: true });
-        signal.addEventListener("abort", onAbort, { once: true });
-      });
-
-      media.src = objectUrl;
-      openerDoc.body.appendChild(media);
-      await sourceOpen;
-      if (signal.aborted) throw abortError();
-      const sourceBuffer = mediaSource.addSourceBuffer(mimeType);
-      buffer.sourceBuffer = sourceBuffer;
-      const opened: OpenMediaBuffer = {
-        media: buffer.media,
-        mediaSource: buffer.mediaSource,
-        sourceBuffer,
-        objectUrl: buffer.objectUrl,
-        mimeType: buffer.mimeType,
-        targets: buffer.targets
-      };
-      activeSlot.current = opened;
-      return opened;
-    };
-
-    const flushActiveBuffer = async (): Promise<void> => {
-      const current = activeSlot.current;
-      if (!current) return;
-      activeSlot.current = null;
-      try {
-        if (
-          current.mediaSource.readyState === "open" &&
-          current.sourceBuffer &&
-          !current.sourceBuffer.updating
-        ) {
-          try {
-            current.mediaSource.endOfStream();
-          } catch {
-          }
-        }
-        const duration =
-          Number.isFinite(current.media.duration) && current.media.duration > 0
-            ? current.media.duration
-            : knownDuration;
-        const durationClamped = clampClusterTargetsToDuration(current.targets, duration);
-        const rawSeekTargets: FrameTargetCandidate[] = [];
-        for (const target of durationClamped) {
-          const clampedTime = clampTargetToBufferedWithDriftGuard(
-            current.media,
-            target.targetTime,
-            MAX_CLAMP_DRIFT_SECONDS
-          );
-          if (clampedTime === null) {
-            continue;
-          }
-          rawSeekTargets.push({
-            anchorTime: target.anchorTime,
-            targetTime: clampedTime,
-            isCenter: Math.abs(target.targetTime - target.anchorTime) < 1e-9
-          });
-        }
-        const seekTargets = dedupeFrameTargets(rawSeekTargets);
-        const captured = await captureExpandedTargets(
-          current.media,
-          seekTargets,
-          timeoutMs,
-          signal,
-          options.createCanvas,
-          spec.detail,
-          options.createProbeCanvas
-        );
-        allFrames.push(...captured);
-      } finally {
-        disposeVideo(current.media, current.objectUrl);
-      }
-    };
-
-    try {
-      for (const cluster of clusters) {
-        const payload = await fetchWindow({
-          videoId,
-          startMs: cluster.startMs,
-          endMs: cluster.endMs,
-          timeoutMs,
-          signal
-        });
-        if (signal.aborted) throw abortError();
-        if (payload.durationMs > 0 && knownDuration === undefined) {
-          knownDuration = payload.durationMs / 1000;
-          expandAndDedupeFrameTargets(spec, knownDuration);
-        }
-        if (activeSlot.current && activeSlot.current.mimeType !== payload.mimeType) {
-          await flushActiveBuffer();
-        }
-        let targetBuffer = activeSlot.current;
-        let sourceBuffer: SourceBuffer;
-        if (!targetBuffer || !targetBuffer.sourceBuffer) {
-          const opened = await openMediaBuffer(payload.mimeType);
-          targetBuffer = opened;
-          sourceBuffer = opened.sourceBuffer;
-          await appendBufferAsync(sourceBuffer, payload.initSegment, signal);
-        } else {
-          sourceBuffer = targetBuffer.sourceBuffer;
-        }
-        for (const seg of payload.mediaSegments) {
-          await appendBufferAsync(sourceBuffer, seg, signal);
-        }
-        targetBuffer.targets.push(...cluster.targets);
-      }
-      await flushActiveBuffer();
-      if (allFrames.length === 0) {
-        throw new Error("目标时间点附近分片缺失，未截取到可用画面");
-      }
-      return filterDistinctSnapshots(allFrames, options.dedupeOptions);
-    } finally {
-      const leftover = activeSlot.current;
-      if (leftover) {
-        activeSlot.current = null;
-        disposeVideo(leftover.media, leftover.objectUrl);
-      }
-    }
   };
 
   const captureBilibiliFrames = async (
@@ -767,7 +783,8 @@ export function createHistoricalVideoFrameSession(
       if (parsedRef) {
         switch (parsedRef.site) {
           case "youtube":
-            return captureYoutubeFrames(parsedRef.videoId, spec, initial.targets, timeoutMs, controller.signal);
+            if (!captureYoutube) throw new Error("YouTube 历史帧需在视频页截取");
+            return captureYoutube(options, parsedRef.videoId, spec, initial.targets, timeoutMs, controller.signal);
           case "bilibili":
             return captureBilibiliFrames(parsedRef.bvid, parsedRef.cid, spec, timeoutMs, controller.signal);
           default: {

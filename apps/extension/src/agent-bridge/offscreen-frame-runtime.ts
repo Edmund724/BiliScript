@@ -1,4 +1,5 @@
 import type { DanmakuPeakInputItem } from "@biliscript/core/shared/contact-sheet";
+import { createBiliHistoricalVideoFrameSession } from "../chat/historical-video-frame.js";
 import {
   createAgentBridgeFrameCapturer,
   type AgentBridgeFrameInput,
@@ -8,6 +9,7 @@ import type { AgentBridgeFramesResult } from "./protocol.js";
 
 const offscreenCapturer = createAgentBridgeFrameCapturer({
   resolveSite: () => "bilibili",
+  createSession: createBiliHistoricalVideoFrameSession,
   fetchPeakItems: async ({ cid, durationSec }) => {
     const [{ fetchBiliDanmakuResult }, { fetchDanmakuSegmentBytes }] = await Promise.all([
       import("@biliscript/core/bilibili/danmaku"),

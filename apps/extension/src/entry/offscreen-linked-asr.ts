@@ -1,7 +1,8 @@
+import { mergeChunkResults } from "@biliscript/core/asr/pipeline";
 import { prepareAsrTrack } from "@biliscript/core/asr/spacing";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { createLoopbackChunkHost } from "../agent-bridge/offscreen-asr.js";
-import { runAsrPipelineWithHost } from "../asr/pipeline.js";
+import { runBiliAsrChunks } from "../asr/bili-chunks.js";
 import { ASR_TASK_CLEANUP, ASR_TASK_PREPARE, normalizeAsrVideoMetadata } from "../asr/protocol.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
@@ -39,24 +40,21 @@ export async function transcribeLinkedBiliVideo(
       }, batchRetry);
     }
     const videoMeta = normalizeAsrVideoMetadata(meta);
-    let complete = false;
-    const raw = await runAsrPipelineWithHost({
-      bvid, cid, contentKind, aid, epId,
+    const host = createLoopbackChunkHost(createAsrDecodeHandler(deps, config));
+    const { results, failedChunks, skippedSegments } = await runBiliAsrChunks({
+      bvid, cid, contentKind, aid, epId, expectedDurationSec: duration
+    }, host, {
       ...(recovery ? { recoveryId: recovery.id } : {}),
       trigger: "on-demand",
-      expectedDurationSec: duration,
       ...(videoMeta ? { videoMeta } : {}),
       signal,
-      onProgress: onNotice,
-      sourceTransport: transport,
-      chunkHost: createLoopbackChunkHost(createAsrDecodeHandler(deps, config)),
-      onAttemptOutcome: outcome => {
-        complete = !outcome.failedChunks && !outcome.skippedSegments;
-      }
-    });
+      onProgress: onNotice
+    }, transport);
     signal.throwIfAborted();
-    const items = prepareAsrTrack(normalizeSubtitleItems(raw));
-    if (!complete || !items.length) throw new Error("未取得完整转写");
+    const items = failedChunks || skippedSegments
+      ? []
+      : prepareAsrTrack(normalizeSubtitleItems(mergeChunkResults(results)));
+    if (!items.length) throw new Error("未取得完整转写");
     const trackKey = subtitleSourceKey({
       kind: "asr", providerId: provider.id, model: provider.model, lang: provider.language
     });

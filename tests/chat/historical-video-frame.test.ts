@@ -8,6 +8,7 @@ import {
   captureHistoricalVideoFrame,
   clampTargetToBufferedWithDriftGuard,
   clusterYoutubeFrameWindows,
+  createBiliHistoricalVideoFrameSession,
   createHistoricalVideoFrameSession
 } from "../../apps/extension/src/chat/historical-video-frame.js";
 import { contentEventBus } from "../../apps/extension/src/shared/content-event-bus.js";
@@ -279,7 +280,24 @@ describe("隐藏视频历史帧截取（B 站）", () => {
     expect(media.seeks).toEqual([]);
   });
 
-  it("会话内连续取帧复用视频，关闭时才清理媒体", async () => {
+  it("离屏会话遇到 YouTube 视频标识时不尝试取流", async () => {
+    const transport = vi.fn();
+    const session = createBiliHistoricalVideoFrameSession(
+      { bvid: encodeVideoStorageBvid("youtube", "dQw4w9WgXcQ"), cid: "yt" },
+      { transport }
+    );
+    try {
+      await expect(session.capture(30)).rejects.toThrow("YouTube 历史帧需在视频页截取");
+      expect(transport).not.toHaveBeenCalled();
+    } finally {
+      session.close();
+    }
+  });
+
+  it.each([
+    { host: "页面", createSession: createHistoricalVideoFrameSession },
+    { host: "离屏", createSession: createBiliHistoricalVideoFrameSession }
+  ])("$host 会话内连续取帧复用视频，关闭时才清理媒体", async ({ createSession }) => {
     const media = makeVideo();
     const { canvas } = makeCanvas();
     const transport = vi.fn(async () => ({
@@ -287,7 +305,7 @@ describe("隐藏视频历史帧截取（B 站）", () => {
       data: { durl: [{ url: "https://upos.example.com/video.mp4" }] }
     }));
     const createVideo = vi.fn(() => media.video);
-    const session = createHistoricalVideoFrameSession(
+    const session = createSession(
       { bvid: "BV1history", cid: "101" },
       { transport, createVideo, createCanvas: () => canvas }
     );

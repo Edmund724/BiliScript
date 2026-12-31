@@ -474,7 +474,7 @@ describe("createOffscreenChunkHost：chrome.runtime.Port 适配层", () => {
 });
 
 describe("runAgentBridgeOffscreenAsr：Offscreen 内 loopback 全链路", () => {
-  it("取流地址后经 loopback 解码、按序拼接与 overlapLeadSec 去重输出字幕条目", async () => {
+  it("恢复任务按到达顺序报告片数，终态按时间拼接并去重重叠字幕", async () => {
     installConnectMock((message) =>
       message?.type === "fetch-json"
         ? {
@@ -498,9 +498,10 @@ describe("runAgentBridgeOffscreenAsr：Offscreen 内 loopback 全链路", () => 
     );
     const { runAgentBridgeOffscreenAsr } = await import("../../apps/extension/src/agent-bridge/offscreen-asr.js");
     const seenTasks: unknown[] = [];
+    const onProgress = vi.fn();
 
     const items = await runAgentBridgeOffscreenAsr(
-      { bvid: "BV1test", cid: "1001", trigger: "manual" },
+      { bvid: "BV1test", cid: "1001", trigger: "manual", recoveryId: "restore", onProgress },
       async (task, port) => {
         seenTasks.push(task);
         port.postMessage({
@@ -516,6 +517,7 @@ describe("runAgentBridgeOffscreenAsr：Offscreen 内 loopback 全链路", () => 
             ]
           }
         });
+        port.postMessage({ type: "slicing-done", totalChunks: 2 });
         port.postMessage({
           type: "chunk-result",
           index: 0,
@@ -534,8 +536,14 @@ describe("runAgentBridgeOffscreenAsr：Offscreen 内 loopback 全链路", () => 
         sourceMode: "url",
         audioUrl: "https://upos-sz-mirror.bilivideo.com/audio.m4s",
         backupUrls: ["https://upos-hz-mirror.bilivideo.com/audio.m4s"],
+        recoveryId: "restore",
         trigger: "manual"
       }
+    ]);
+    expect(onProgress.mock.calls).toEqual([
+      [{ completed: 1 }],
+      [{ completed: 1, total: 2 }],
+      [{ completed: 2, total: 2 }]
     ]);
     expect(items).toEqual([
       { from: 58.5, to: 60, content: "大家好，欢迎回来。" },
