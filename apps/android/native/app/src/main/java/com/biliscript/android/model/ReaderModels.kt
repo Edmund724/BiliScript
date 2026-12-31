@@ -229,7 +229,7 @@ private fun readHighlight(json: JSONObject): HighlightItem = HighlightItem(
     createdAt = json.optLongFlexible("createdAt", 0L)
 )
 
-private fun readHighlights(array: JSONArray?): List<HighlightItem> {
+internal fun readHighlights(array: JSONArray?): List<HighlightItem> {
     if (array == null) return emptyList()
     return buildList(array.length()) {
         for (index in 0 until array.length()) {
