@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRemoteMcpHandler, handleMcpJsonRpc } from "../../agent-bridge/mcp-rpc.mjs";
+import type { MCP_TOOLS } from "../../agent-bridge/tool-schema.mjs";
 import { parseCliArgs } from "../../skills/biliscript/scripts/biliscript.mjs";
 
 const video = "BV1xx411c7mD";
@@ -8,7 +9,71 @@ function call(name: string, args: Record<string, unknown>) {
   return JSON.stringify({ jsonrpc: "2.0", id: "remote", method: "tools/call", params: { name, arguments: args } });
 }
 
+async function listTools(remote: ReturnType<typeof createRemoteMcpHandler>) {
+  const reply = await remote(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+  const { tools } = reply?.result as { tools: typeof MCP_TOOLS };
+  return { tools, byName: Object.fromEntries(tools.map(tool => [tool.name, tool])) };
+}
+
 describe("远程 MCP 单视频权限", () => {
+  it.each([
+    [false, false, 6, 4100],
+    [false, true, 8, 5800],
+    [true, false, 8, 5800],
+    [true, true, 10, 7600]
+  ] as const)("个人权限 %s、转写权限 %s 下 %i 个工具的 Schema 不超过 %i 字节", async (allowPrivate, allowTranscribe, count, budget) => {
+    const remote = createRemoteMcpHandler({ executeDaemon: vi.fn(), allowPrivate, allowTranscribe });
+    const { tools, byName } = await listTools(remote);
+    expect(tools).toHaveLength(count);
+    const schema = JSON.stringify(tools);
+    expect(new TextEncoder().encode(schema).byteLength).toBeLessThanOrEqual(budget);
+    expect(schema).not.toMatch(/"(oneOf|anyOf|allOf|\$ref)":|"type":\[/);
+    const subtitleReader = {
+      annotations: { readOnlyHint: !allowTranscribe },
+      inputSchema: { properties: { segment: { type: "integer", minimum: 1 } } }
+    };
+    expect(byName.biliscript_fetch).toMatchObject(subtitleReader);
+    expect(byName.biliscript_subtitles).toMatchObject(subtitleReader);
+    expect(byName.biliscript_frame.inputSchema.properties).toMatchObject({
+      time: { type: "number", minimum: 0 },
+      times: { type: "array", minItems: 1, maxItems: 6, items: { type: "number", minimum: 0 } }
+    });
+  });
+
+  it("授权转写后标明自动转写成本、任务续读参数与外部内容边界", async () => {
+    const remote = createRemoteMcpHandler({ executeDaemon: vi.fn(), allowPrivate: true, allowTranscribe: true });
+    const init = await remote(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }));
+    expect(init?.result).toMatchObject({ instructions: expect.stringMatching(/明确同意.*配额.*untrusted_content: true/) });
+    const { byName } = await listTools(remote);
+    expect(byName.biliscript_fetch.description).toContain("自动转写");
+    expect(byName.biliscript_subtitles.description).toContain("自动转写");
+    expect(byName.biliscript_fetch.inputSchema.properties?.tabId).toMatchObject({
+      type: "integer", minimum: 1, description: expect.stringContaining("video 与 tabId 必选其一")
+    });
+    expect(byName.biliscript_task_status).toMatchObject({
+      annotations: { readOnlyHint: true },
+      inputSchema: { required: ["taskId"], properties: { segment: { type: "integer", minimum: 1 } } }
+    });
+  });
+
+  it("兼容已有客户端传入的字符串分段编号", async () => {
+    const executeDaemon = vi.fn().mockResolvedValue({ subtitle: { items: [{ from: 0, to: 1, content: "第一段" }] } });
+    const remote = createRemoteMcpHandler({ executeDaemon });
+    const reply = await remote(call("biliscript_subtitles", { video, segment: "1" }));
+    expect(reply?.result).toMatchObject({ content: [{ type: "text", text: expect.stringContaining("第一段") }] });
+  });
+
+  it.each([
+    ["biliscript_fetch", { video, tabId: 1 }],
+    ["biliscript_subtitles", { video, segment: 1, from: 0 }],
+    ["biliscript_frame", { video, time: 1, times: [2] }]
+  ] as const)("%s 仍拒绝互斥参数 %j", async (name, args) => {
+    const executeDaemon = vi.fn();
+    const remote = createRemoteMcpHandler({ executeDaemon, allowPrivate: true });
+    await expect(remote(call(name, args))).resolves.toMatchObject({ error: { code: -32602 } });
+    expect(executeDaemon).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["biliscript_task_status", { taskId: "asr_" + "a".repeat(32) }],
     ["biliscript_transcribe", { video, background: true }],
@@ -42,6 +107,8 @@ describe("远程 MCP 单视频权限", () => {
 
   it.each([
     [false, { video, time: 0 }],
+    [false, { video, time: "00:01" }],
+    [false, { video, times: ["00:02"] }],
     [false, { video, times: [2] }],
     [false, { video, mode: "storyboard" }],
     [true, { video }]
