@@ -106,6 +106,7 @@ describe("doctor --mcp-http", () => {
 
   it("提示额外权限、回调数量，诊断凭据不能读取真实视频或片单", async () => {
     const { data } = await start({ allowPrivate: true, allowTranscribe: true, allowStaticBearer: true,
+      bindInstance: "a".repeat(32), bindMid: 0,
       redirectUris: ["https://app.example.org/cb?account=private-account"] });
     let authorization = "";
     server.on("request", (req: IncomingMessage) => {

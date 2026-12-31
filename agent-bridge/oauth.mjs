@@ -1,5 +1,6 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { validHostname } from "./mcp-http-config.mjs";
+import { isRemoteBinding } from "./remote-binding.mjs";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1"]);
 const CHATGPT_REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -83,8 +84,47 @@ function checkResource(params, baseUrl) {
   }
 }
 
-function consentPage(redirect, ticket, scopes) {
-  const callback = redirect.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+function bindingKey(config, baseUrl) {
+  return createHmac("sha256", config.signing_secret).update("profile-binding-v1:" + baseUrl).digest();
+}
+
+function sealBinding(config, baseUrl, { instanceId, mid }, consent) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", bindingKey(config, baseUrl), iv);
+  const data = cipher.update(JSON.stringify({ instanceId, mid, consent }));
+  return Buffer.concat([iv, data, cipher.final(), cipher.getAuthTag()]).toString("base64url");
+}
+
+function readBinding(config, baseUrl, sealed, consent) {
+  if (typeof sealed !== "string" || sealed.length > 512) return null;
+  try {
+    const bytes = Buffer.from(sealed, "base64url");
+    if (bytes.toString("base64url") !== sealed) return null;
+    const cipher = createDecipheriv("aes-256-gcm", bindingKey(config, baseUrl), bytes.subarray(0, 12));
+    cipher.setAuthTag(bytes.subarray(-16));
+    const data = Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]);
+    const parsed = JSON.parse(data.toString("utf8"));
+    if (consent !== undefined && parsed.consent !== consent) return null;
+    return { instanceId: parsed.instanceId, mid: parsed.mid };
+  } catch {
+    return null;
+  }
+}
+
+function escapeText(text) {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function consentPage(redirect, ticket, scopes, choices) {
+  const callback = escapeText(redirect);
+  const controls = choices === undefined
+    ? `<label>本机确认码<small>从运行 mcp-http 的终端或凭据文件中复制 approval_code。</small>
+<input name="approval_code" type="password" autocomplete="off" required></label>
+<button name="decision" value="select">选择浏览器</button>`
+    : choices.length
+      ? `<fieldset><legend>仅授权以下浏览器与 B 站账号</legend>${choices.join("")}</fieldset>
+<button name="decision" value="allow">允许访问</button>`
+      : "<p>没有可绑定的浏览器。请确认已配对并更新扩展，核对 B 站登录状态和启动参数，然后重新连接。</p>";
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>授权访问 BiliScript</title>
@@ -93,7 +133,8 @@ function consentPage(redirect, ticket, scopes) {
 body{margin:0 auto;max-width:30rem;padding:clamp(1rem,8vh,6rem) 1.25rem;overflow-wrap:anywhere}
 h1{font-size:1.5rem}ul{padding-left:1.25rem}small{display:block;opacity:.8}
 input,button{font:inherit;border-radius:.5rem;padding:.6rem .9rem;border:1px solid GrayText}
-input{box-sizing:border-box;width:100%;margin:.4rem 0 1rem}button{cursor:pointer;background:transparent}
+input[type=password]{box-sizing:border-box;width:100%;margin:.4rem 0 1rem}button{cursor:pointer;background:transparent}
+fieldset{border:1px solid GrayText;border-radius:.5rem;margin:1rem 0}fieldset label{display:block;padding:.6rem 0;cursor:pointer}
 button:first-of-type{background:#0759ad;color:white;border-color:transparent;margin-right:.5rem}
 </style></head><body><main>
 <h1>允许访问 BiliScript？</h1>
@@ -105,13 +146,17 @@ ${scopes.includes("mcp:transcribe") ? "<li>允许主动转写、查询本次授�
 ${scopes.includes("offline_access") ? "<li>允许后台刷新授权，最长 30 天。</li>" : ""}</ul>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="ticket" value="${ticket}">
-<label>本机确认码<small>从运行 mcp-http 的终端或凭据文件中复制 approval_code。</small>
-<input name="approval_code" type="password" autocomplete="off" required></label>
-<button name="decision" value="allow">允许访问</button><button name="decision" value="deny" formnovalidate>拒绝</button>
+${controls}<button name="decision" value="deny" formnovalidate>拒绝</button>
 </form></main></body></html>`;
 }
 
-export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, redirectUris = [] }) {
+export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, bindInstance, bindMid, redirectUris = [] }) {
+  if (allowStaticBearer && !isRemoteBinding({ instanceId: bindInstance, mid: bindMid })) {
+    throw new TypeError("静态凭据必须绑定浏览器实例和账号。");
+  }
+  const allowed = binding => isRemoteBinding(binding) &&
+    (bindInstance === undefined || binding.instanceId === bindInstance) &&
+    (bindMid === undefined || binding.mid === bindMid);
   if (!redirectUris.every(validRedirectUri)) throw new TypeError("无效的 OAuth redirect_uri");
   const callbacks = new Set([CHATGPT_REDIRECT, ...redirectUris]);
   const supported = ["mcp:read", "offline_access"];
@@ -119,6 +164,14 @@ export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, 
   if (allowTranscribe) supported.push("mcp:transcribe");
   const instance = nonce();
   const consumed = new Map();
+
+  function consume(ticket) {
+    if (ticket.exp <= now() || consumed.has(ticket.jti)) throw new OAuthError("invalid_grant");
+    for (const [id, expiry] of consumed) {
+      if (expiry <= now()) consumed.delete(id);
+    }
+    consumed.set(ticket.jti, ticket.exp);
+  }
 
   function discovery(path, baseUrl) {
     if (path === "/.well-known/oauth-authorization-server") {
@@ -156,22 +209,44 @@ export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, 
     return consentPage(redirect, ticket, scopes);
   }
 
-  function approve(config, baseUrl, params) {
-    const ticket = verify(config, baseUrl, "consent", params.get("ticket"));
-    if (!ticket || ticket.instance !== instance) throw new OAuthError("invalid_request");
+  async function approve(config, baseUrl, params, listInstances) {
+    const raw = params.get("ticket");
+    const ticket = verify(config, baseUrl, "consent", raw);
+    if (!ticket || ticket.instance !== instance || consumed.has(ticket.jti)) throw new OAuthError("invalid_request");
     const { redirect, state, challenge, scopes } = ticket;
     const response = new URLSearchParams();
-    if (params.get("decision") === "deny") {
+    const decision = params.get("decision");
+    if (decision === "deny") {
+      consume(ticket);
       response.set("error", "access_denied");
     } else {
-      if (params.get("decision") !== "allow" || !equal(params.get("approval_code"), config.approval_code)) {
+      const sealed = params.get("selection");
+      const binding = readBinding(config, baseUrl, sealed, ticket.jti);
+      const selecting = decision === "select";
+      if (selecting ? !equal(params.get("approval_code"), config.approval_code) : decision !== "allow" || !allowed(binding)) {
         throw new OAuthError("access_denied", 403);
       }
-      const code = sign(config, baseUrl, "code", { instance, redirect, challenge, scopes }, CODE_SECONDS);
+      const instances = await listInstances();
+      const eligible = instances.filter(item => allowed(item) &&
+        instances.filter(entry => entry.instanceId === item.instanceId).length === 1);
+      if (selecting) {
+        const choices = eligible.map(item => {
+          const value = sealBinding(config, baseUrl, item, ticket.jti);
+          const account = item.mid ? `${escapeText(item.uname)} · UID ${item.mid}` : "B 站未登录";
+          return `<label><input type="radio" name="selection" value="${value}" required${eligible.length === 1 ? " checked" : ""}>
+<bdi>${escapeText(item.browser)}</bdi> · ${item.instanceId.slice(0, 8)}<small><bdi>${account}</bdi></small></label>`;
+        });
+        return { html: consentPage(redirect, raw, scopes, choices) };
+      }
+      if (!eligible.some(item => item.instanceId === binding.instanceId && item.mid === binding.mid)) {
+        throw new OAuthError("access_denied", 403);
+      }
+      consume(ticket);
+      const code = sign(config, baseUrl, "code", { instance, redirect, challenge, scopes, sealed }, CODE_SECONDS);
       response.set("code", code);
     }
     if (state !== null) response.set("state", state);
-    return redirect + (redirect.includes("?") ? "&" : "?") + response;
+    return { location: redirect + (redirect.includes("?") ? "&" : "?") + response };
   }
 
   function exchange(config, baseUrl, params, authorization) {
@@ -180,6 +255,7 @@ export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, 
     const grant = params.get("grant_type");
     let scopes;
     let grantId;
+    let sealed;
     let refreshLife = REFRESH_SECONDS;
     if (grant === "authorization_code") {
       const code = verify(config, baseUrl, "code", params.get("code"));
@@ -187,16 +263,15 @@ export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, 
       if (!code || code.instance !== instance || code.redirect !== params.get("redirect_uri") ||
           !/^[\w.~-]{43,128}$/.test(verifier ?? "") ||
           !equal(createHash("sha256").update(verifier).digest("base64url"), code.challenge) ||
-          consumed.has(code.jti)) throw new OAuthError("invalid_grant");
-      for (const [id, expiry] of consumed) {
-        if (expiry <= now()) consumed.delete(id);
-      }
-      consumed.set(code.jti, code.exp);
+          !allowed(readBinding(config, baseUrl, code.sealed))) throw new OAuthError("invalid_grant");
+      consume(code);
+      sealed = code.sealed;
       scopes = code.scopes;
       grantId = code.jti;
     } else if (grant === "refresh_token") {
       const refresh = verify(config, baseUrl, "refresh", params.get("refresh_token"));
-      if (!refresh) throw new OAuthError("invalid_grant");
+      if (!refresh || !allowed(readBinding(config, baseUrl, refresh.sealed))) throw new OAuthError("invalid_grant");
+      sealed = refresh.sealed;
       grantId = refresh.grantId ?? refresh.jti;
       refreshLife = refresh.exp - now();
       scopes = refresh.scopes.filter(scope => supported.includes(scope));
@@ -210,9 +285,9 @@ export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, 
     }
     const lifetime = Math.min(ACCESS_SECONDS, refreshLife);
     return {
-      access_token: sign(config, baseUrl, "access", { scopes, grantId }, lifetime),
+      access_token: sign(config, baseUrl, "access", { scopes, grantId, sealed }, lifetime),
       token_type: "Bearer", expires_in: lifetime, scope: scopes.join(" "),
-      ...(scopes.includes("offline_access") ? { refresh_token: sign(config, baseUrl, "refresh", { scopes, grantId }, refreshLife) } : {})
+      ...(scopes.includes("offline_access") ? { refresh_token: sign(config, baseUrl, "refresh", { scopes, grantId, sealed }, refreshLife) } : {})
     };
   }
 
@@ -220,16 +295,18 @@ export function createOAuth({ allowPrivate, allowTranscribe, allowStaticBearer, 
     const token = /^Bearer ([\w.-]+)$/i.exec(authorization ?? "")?.[1];
     if (!token) return null;
     const access = allowStaticBearer && equal(token, config.static_bearer)
-      ? { scopes: supported, grantId: "static" }
+      ? { scopes: supported, grantId: "static:" + token, binding: config.static_binding }
       : verify(config, baseUrl, "access", token);
     if (!access) return null;
+    const binding = access.binding ?? readBinding(config, baseUrl, access.sealed);
+    if (!allowed(binding)) return null;
     const scopes = access.scopes.filter(scope => supported.includes(scope));
     const allowTranscribe = scopes.includes("mcp:transcribe");
     const taskOwner = allowTranscribe && access.grantId
       ? createHmac("sha256", config.signing_secret)
         .update(JSON.stringify(["task-owner", config.client_id, baseUrl + "/mcp", access.grantId])).digest("hex")
       : undefined;
-    return { allowPrivate: scopes.includes("mcp:private"), allowTranscribe, taskOwner };
+    return { allowPrivate: scopes.includes("mcp:private"), allowTranscribe, taskOwner, binding };
   }
 
   return { discovery, authorize, approve, exchange, permissions, extraRedirects: callbacks.size - 1 };

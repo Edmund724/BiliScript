@@ -23,6 +23,12 @@ function json(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+function consent(res, html) {
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  res.end(html);
+}
+
 function methodNotAllowed(res, allow) {
   res.writeHead(405, { Allow: allow });
   res.end();
@@ -48,7 +54,7 @@ async function body(req, expected) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, executeDaemon, ...policy }) {
+export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, executeDaemon, initializeConfig, ...policy }) {
   const daemonPort = configuredPort();
   const oauth = createOAuth(policy);
   const route = async (req, res) => {
@@ -99,7 +105,11 @@ export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, ex
       const text = await body(req, "application/json");
       const permissions = oauth.permissions(readHttpConfig(file), baseUrl, authorization);
       if (!permissions) return unauthorized();
-      const reply = await createRemoteMcpHandler({ executeDaemon, ...permissions })(text);
+      const { binding, ...scopes } = permissions;
+      const reply = await createRemoteMcpHandler({
+        ...scopes,
+        executeDaemon: (command, options) => executeDaemon("remote-bound", { binding, command, options })
+      })(text);
       if (reply === null) {
         res.writeHead(202);
         return res.end();
@@ -109,16 +119,23 @@ export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, ex
     if (path === "/oauth/authorize" && req.method === "GET") {
       const params = parameters(req.url.slice(path.length));
       const html = oauth.authorize(readHttpConfig(file), baseUrl, params);
-      res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      return res.end(html);
+      return consent(res, html);
     }
     if (path !== "/oauth/authorize" && path !== "/oauth/token") return json(res, 404, { error: "not_found" });
     if (req.method !== "POST") return methodNotAllowed(res, path === "/oauth/token" ? "POST" : "GET, POST");
     const params = parameters(await body(req, "application/x-www-form-urlencoded"));
     const config = readHttpConfig(file);
     if (path === "/oauth/authorize") {
-      const location = oauth.approve(config, baseUrl, params);
+      const { location, html } = await oauth.approve(config, baseUrl, params, async () => {
+        try {
+          const { instances, incomplete } = await executeDaemon("remote-instances");
+          return incomplete ? [] : instances;
+        } catch {
+          throw new OAuthError("temporarily_unavailable", 503);
+        }
+      });
+      if (config.signing_secret !== readHttpConfig(file).signing_secret) throw new OAuthError("invalid_request");
+      if (html) return consent(res, html);
       res.writeHead(303, { Location: location });
       return res.end();
     }
@@ -143,5 +160,15 @@ export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, ex
     server.once("error", reject);
     server.listen(port, HOST, resolve);
   });
+  if (initializeConfig) {
+    try {
+      const config = initializeConfig();
+      file = config.file;
+      publicUrl = config.data.public_url;
+    } catch (error) {
+      server.close();
+      throw error;
+    }
+  }
   return server;
 }

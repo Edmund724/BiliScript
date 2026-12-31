@@ -95,7 +95,7 @@ async function publicDiscovery(origin, timeoutMs, signal, { dnsLookup, rawReques
   }
 }
 
-export async function checkMcpHttp({ port, daemonPort, asrGuard, asrTasks, customAgentTokenPath, timeoutMs, network, signal }) {
+export async function checkMcpHttp({ port, daemonPort, asrGuard, asrTasks, remoteBinding, customAgentTokenPath, timeoutMs, network, signal }) {
   const checks = [];
   const add = (key, label, status, summary, repairHint, details) =>
     checks.push({ id: "mcp-http-" + key, label, status, summary, repairHint, details });
@@ -152,6 +152,11 @@ export async function checkMcpHttp({ port, daemonPort, asrGuard, asrTasks, custo
         : "当前 Daemon 不支持异步转写，后台任务与进度查询会被拒绝。";
       add("tools", "握手与权限", "error", reason,
         "请等待原有任务结束，再更新并重启 Daemon 和扩展。", details);
+      return checks;
+    }
+    if (remoteBinding === false) {
+      add("tools", "握手与权限", "error", "当前 Daemon 不支持浏览器实例绑定，远程工具无法使用。",
+        "请等待现有任务结束，更新并重启 Daemon、扩展和 mcp-http，再重新授权。", details);
       return checks;
     }
     const status = allowPrivate || allowTranscribe || allowStatic ? "warn" : "ok";

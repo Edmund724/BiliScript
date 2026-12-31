@@ -814,7 +814,8 @@ export function createAgentBridge({
         void (async () => {
           try {
             const { command, options } = request;
-            const result = isRecord(options) && options.trackProgress === true
+            const requestOptions = command === "bound-request" && isRecord(options) ? options.options : options;
+            const result = isRecord(requestOptions) && requestOptions.trackProgress === true
               ? await activeCommands.execute(command, options, progress => {
                   if (session !== created) return;
                   try {

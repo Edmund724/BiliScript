@@ -2,6 +2,7 @@ import { resolveBiliShareLink } from "./host-fetch.mjs";
 import { EXTENSION_OFFLINE_ERROR } from "./constants.mjs";
 import { attachBridgeErrorMeta, BRIDGE_ERROR_CODES } from "./error-envelope.mjs";
 import { detectBridgeTargetSite, extractBridgeTargetId } from "./target-input.mjs";
+import { probeRemoteInstances, resolveRemoteInstance } from "./remote-binding.mjs";
 
 function createOfflineError() {
   return attachBridgeErrorMeta(new Error(EXTENSION_OFFLINE_ERROR), {
@@ -168,6 +169,10 @@ export function createExtensionRouter({ sendRequest }) {
       throw rejected ? rejected.reason : createOfflineError();
     }
 
+    return mapSessionTabs(fulfilled);
+  };
+
+  const mapSessionTabs = (fulfilled) => {
     const entries = [];
     for (const { session, result } of fulfilled) {
       const rawTabs = Array.isArray(result?.tabs) ? result.tabs : [];
@@ -243,6 +248,30 @@ export function createExtensionRouter({ sendRequest }) {
     return { tabs, bySession };
   };
 
+  const resolveBoundSession = (binding, youtube) => resolveRemoteInstance(sessions, sendRequest, binding, youtube);
+
+  const executeBound = async (session, binding, command, options) => {
+    const listTabs = async () => {
+      const result = await sendRequest(session, "bound-request", { binding, command: "tabs", options: {} });
+      if (!sessions.has(session)) throw createOfflineError();
+      const { tabs } = mapSessionTabs([{ session, result }]);
+      return { tabs };
+    };
+    if (command === "tabs") return listTabs();
+    if (options?.tabId !== undefined) {
+      const { tabId } = options;
+      if (!tabRoutes.has(tabId) && !disconnectedTabIds.has(tabId)) await listTabs();
+      const route = tabRoutes.get(tabId);
+      if (route?.session !== session) {
+        throw attachBridgeErrorMeta(new Error("未找到标签页，请重新调用 biliscript_tabs 获取当前可用的标签页。"), {
+          error_code: BRIDGE_ERROR_CODES.INVALID_URL, retryable: false
+        });
+      }
+      options = { ...options, tabId: route.rawTabId };
+    }
+    return sendRequest(session, "bound-request", { binding, command, options });
+  };
+
   const dispatchWithFailover = async (
     candidates,
     command,
@@ -265,6 +294,10 @@ export function createExtensionRouter({ sendRequest }) {
   };
 
   const executeCommand = async (command, options) => {
+    if (command === "remote-instances") {
+      const probes = await probeRemoteInstances(sessions, sendRequest, false);
+      return { instances: probes.map(({ identity }) => identity), ...(probes.length !== sessions.size && { incomplete: true }) };
+    }
     if (command === "tabs") {
       const { tabs } = await aggregateTabsWithSessions();
       return { tabs };
@@ -437,6 +470,8 @@ export function createExtensionRouter({ sendRequest }) {
     hasSession,
     sessionCount,
     resolveStatus,
+    resolveBoundSession,
+    executeBound,
     executeCommand
   };
 }

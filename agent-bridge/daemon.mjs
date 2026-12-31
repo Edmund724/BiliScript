@@ -45,12 +45,19 @@ import {
   HOST_BRIDGE_CAPABILITIES
 } from "./host-router.mjs";
 import { createExtensionRouter } from "./instance-router.mjs";
-import { mayStartTranscription, unknownTranscriptionError, usesTranscriptionTask } from "./asr-dispatch.mjs";
+import { mayStartTranscription, resolveBridgeAction, unknownTranscriptionError, usesTranscriptionTask } from "./asr-dispatch.mjs";
+import { isExplicitYouTubeVideo } from "./remote-binding.mjs";
 import { createTranscriptionTasks, onTaskProgress } from "./transcription-tasks.mjs";
 import { classifyBridgeTarget } from "./target-input.mjs";
 import { isLoopback, selectRole, WebSocketPeer } from "./ws.mjs";
 
 const WEB_SECURITY_ERROR_RE = /安全策略拦截|URL 格式无效|仅允许抓取公网|内嵌凭据|URL 缺少主机名|不支持抓取非文本|重定向次数/;
+const BOUND_COMMANDS = new Set(["remote-video", "tabs", "collections", "parts", "search-parts", "task-status"]);
+
+function isRemoteVideoRequest(options) {
+  return REMOTE_VIDEO_COMMANDS.has(options?.command) &&
+    typeof options.remote?.allowPrivate === "boolean" && typeof options.remote.allowTranscribe === "boolean";
+}
 
 function resolveOfflineTarget(command, options) {
   if (command !== "fetch" && command !== "subtitles") return null;
@@ -267,13 +274,14 @@ export async function createDaemon({
     }
     return new Promise((resolve, reject) => {
       const requestId = `${process.pid}-${++sequence}-${randomBytes(6).toString("hex")}`;
-      const timeoutMs = requestTimeoutMs(command);
+      const resolved = resolveBridgeAction(command, options);
+      const timeoutMs = command === "remote-identity" ? 3000 : requestTimeoutMs(resolved.action);
       const timer = timeoutMs > 0 ? setTimeout(() => {
         session.pending.delete(requestId);
         reject(attachBridgeErrorMeta(new Error(
-          command === "tabs"
+          resolved.action === "tabs"
             ? "等待扩展标签页快照超时"
-            : command === "frame"
+            : resolved.action === "frame"
               ? `视频截帧超时（${frameTimeoutMs} 毫秒）`
               : "等待扩展响应超时"
         ), {
@@ -283,7 +291,7 @@ export async function createDaemon({
       }, timeoutMs) : null;
       session.pending.set(requestId, {
         resolve, reject, timer, mayTranscribe: mayStartTranscription(command, options),
-        onProgress: options?.[onTaskProgress]
+        onProgress: resolved.options?.[onTaskProgress]
       });
       const request = options?.remote && REMOTE_VIDEO_COMMANDS.has(command)
         ? { command: "remote-video", options: { ...options, command } }
@@ -303,6 +311,23 @@ export async function createDaemon({
     };
   };
 
+  const trackDispatch = async (respond, execute) => {
+    activeRequests += 1;
+    try {
+      await execute();
+    } catch (error) {
+      const extensionOnline = error?.extensionOnline !== false && router.sessionCount() > 0;
+      respond(buildBridgeErrorEnvelope(error, {
+        fallbackMessage: "扩展执行桥接命令失败",
+        extensionOnline: extensionOnline ? undefined : false,
+        extra: extensionOnline ? undefined : { extensionOnline: false }
+      }));
+    } finally {
+      lastActivity = Date.now();
+      activeRequests -= 1;
+    }
+  };
+
   const dispatchWithResponder = (respond, command, options) => {
     if (command === "status") {
       void resolveStatusPayload().then((result) => {
@@ -310,27 +335,13 @@ export async function createDaemon({
       });
       return;
     }
-    activeRequests += 1;
-    void router.executeCommand(command, options)
-      .then((result) => {
-        lastActivity = Date.now();
-        respond({
-          ok: true,
-          result: { ...daemonStatus(command, router.sessionCount() > 0), ...result }
-        });
-      })
-      .catch((error) => {
-        lastActivity = Date.now();
-        const extensionOnline = error?.extensionOnline !== false && router.sessionCount() > 0;
-        respond(buildBridgeErrorEnvelope(error, {
-          fallbackMessage: "扩展执行桥接命令失败",
-          extensionOnline: extensionOnline ? undefined : false,
-          extra: extensionOnline ? undefined : { extensionOnline: false }
-        }));
-      })
-      .finally(() => {
-        activeRequests = Math.max(0, activeRequests - 1);
+    void trackDispatch(respond, async () => {
+      const result = await router.executeCommand(command, options);
+      respond({
+        ok: true,
+        result: { ...daemonStatus(command, router.sessionCount() > 0), ...result }
       });
+    });
   };
 
   const flushWaitingRequests = () => {
@@ -590,6 +601,41 @@ export async function createDaemon({
     queueOrDispatch("transcribe", options, respond, () => true)
   );
 
+  const dispatchBound = async (request, respond, isAlive, onDispatched) => {
+    const { command, options } = request ?? {};
+    const binding = { instanceId: request?.binding?.instanceId, mid: request?.binding?.mid };
+    if (!BOUND_COMMANDS.has(command) || (command === "remote-video" && !isRemoteVideoRequest(options))) {
+      respond(buildBridgeErrorEnvelope("远程绑定请求缺少有效的命令或权限。", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));
+      return;
+    }
+    const verify = youtube => router.resolveBoundSession(binding, youtube);
+    if (command === "task-status") {
+      respond(await tasks.status(options, binding, verify));
+      return;
+    }
+    const youtube = isExplicitYouTubeVideo(command, options);
+    const session = await verify(youtube);
+    if (!isAlive()) return;
+    onDispatched?.();
+    const execute = target => router.executeBound(session, binding, command, target);
+    if (usesTranscriptionTask(command, options)) {
+      const reply = payload => {
+        if (!options.wait_seconds || payload.result?.status !== "running") return respond(payload);
+        void trackDispatch(respond, async () => {
+          const current = await verify(youtube).catch(() => null);
+          if (current !== session) throw unknownTranscriptionError();
+          respond(payload);
+        });
+      };
+      tasks.start(options, reply, {
+        binding, youtube,
+        dispatch: (target, reply) => trackDispatch(reply, async () => reply({ ok: true, result: await execute(target) }))
+      });
+      return;
+    }
+    respond({ ok: true, result: await execute(options) });
+  };
+
   const submitBridgeRequest = ({
     command,
     options,
@@ -627,17 +673,23 @@ export async function createDaemon({
       respond({ ok: true, result: startPairing({ force: options?.force === true }) });
       return null;
     }
+    if (command === "remote-instances") {
+      void trackDispatch(respond, async () => respond({ ok: true, result: await router.executeCommand(command) }));
+      return null;
+    }
+    if (command === "remote-bound") {
+      void trackDispatch(respond, () => dispatchBound(options, respond, isAlive, onDispatched));
+      return null;
+    }
     if (command === "remote-video") {
-      const remote = options?.remote;
-      if (!REMOTE_VIDEO_COMMANDS.has(options?.command) ||
-          typeof remote?.allowPrivate !== "boolean" || typeof remote.allowTranscribe !== "boolean") {
+      if (!isRemoteVideoRequest(options)) {
         respond(buildBridgeErrorEnvelope("远程视频请求缺少有效的命令或权限。", { defaultCode: BRIDGE_ERROR_CODES.INVALID_URL }));
         return null;
       }
       command = options.command;
     }
     if (command === "task-status") {
-      respond(tasks.status(options));
+      void trackDispatch(respond, async () => respond(await tasks.status(options)));
       return null;
     }
     if (usesTranscriptionTask(command, options)) {
@@ -753,7 +805,9 @@ export async function createDaemon({
       "Connection: Upgrade",
       `Sec-WebSocket-Accept: ${accept}`,
       `Sec-WebSocket-Protocol: ${role.protocol}`,
-      ...(role.role === "cli" ? ["X-BiliScript-Asr-Guard: 1", "X-BiliScript-Asr-Tasks: 1"] : []),
+      ...(role.role === "cli" ? [
+        "X-BiliScript-Asr-Guard: 1", "X-BiliScript-Asr-Tasks: 1", "X-BiliScript-Remote-Binding: 1"
+      ] : []),
       "\r\n"
     ].join("\r\n"));
     const peer = new WebSocketPeer(socket, { initialData: head });

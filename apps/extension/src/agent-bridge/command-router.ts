@@ -1,5 +1,6 @@
 import { probeBiliAccountIdentity, type BiliAccountIdentity } from "@biliscript/core/bilibili/account-probe";
 import { executePartCommand } from "./parts.js";
+import { executeWithBinding, readRemoteIdentity } from "./remote-binding.js";
 import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
 import { queryBiliCollections } from "@biliscript/core/bilibili/collections-api";
 import { fetchBiliArticle, parseBiliArticleTarget } from "@biliscript/core/bilibili/article";
@@ -1186,7 +1187,7 @@ export function createAgentBridgeCommandRouter(
     }
   };
 
-  const execute = async (command: unknown, options?: unknown, report?: (progress: AgentBridgeAsrProgress) => void) => {
+  const executeDirect = async (command: unknown, options: unknown, report?: (progress: AgentBridgeAsrProgress) => void) => {
     const requestInfo = command === "remote-video" ? parseRemoteVideoRequest(parseBridgeRequestOptions(options)) : undefined;
     const parsedCommand = requestInfo?.command ?? parseBridgeCommand(command);
     if (parsedCommand === "fetch" && !requestInfo) {
@@ -1276,6 +1277,21 @@ export function createAgentBridgeCommandRouter(
         throw new Error(ERR_UNSUPPORTED_CMD);
       }
     }
+  };
+
+  const execute = async (command: unknown, options?: unknown, report?: (progress: AgentBridgeAsrProgress) => void) => {
+    if (command === "remote-identity") return readRemoteIdentity(transport, parseBridgeRequestOptions(options).profileOnly === true);
+    if (command !== "bound-request") return executeDirect(command, options, report);
+
+    const { binding, command: inner, options: raw } = parseBridgeRequestOptions(options);
+    if (inner !== "remote-video" && inner !== "tabs" && inner !== "collections" &&
+        inner !== "parts" && inner !== "search-parts") {
+      throw createBridgeError(ERR_UNSUPPORTED_CMD, "INVALID_URL");
+    }
+    const request = parseBridgeRequestOptions(raw);
+    const explicitYoutube = inner === "remote-video" && request.tabId === undefined &&
+      typeof request.bvid === "string" && parseTargetInput(request.bvid).site === "youtube";
+    return executeWithBinding(binding, transport, explicitYoutube, () => executeDirect(inner, request, report));
   };
 
   return {

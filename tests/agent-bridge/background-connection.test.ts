@@ -406,6 +406,34 @@ describe("Agent Bridge 连接与双向握手鉴权", () => {
     expect(JSON.parse(ws.sent[3])).toMatchObject({ type: "response", id: "sync", ok: false, error_code: "INVALID_URL" });
   });
 
+  it("绑定请求按内层转写选项回传进度，账号探测失败时仍可定位 YouTube", async ({ onTestFinished }) => {
+    const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("网络异常"));
+    onTestFinished(() => network.mockRestore());
+    const bridge = createAgentBridge({
+      getConfig: async () => ({ enabled: true, url: "ws://127.0.0.1:18492" }),
+      hasPermission: async () => true
+    });
+    await bridge.sync();
+    const ws = FakeWebSocket.instances[0];
+    await openAndAuthenticate(ws);
+    await vi.waitFor(() => expect(bridge.getStatus().connected).toBe(true));
+    ws.receive(JSON.stringify({ type: "request", id: "identity", command: "remote-identity" }));
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(2));
+    const identity = JSON.parse(ws.sent[1]);
+    expect(identity).toMatchObject({ ok: true, result: { mid: null, uname: "" } });
+    const binding = { instanceId: identity.result.instanceId, mid: 12345 };
+    const options = {
+      command: "transcribe", bvid: "https://www.youtube.com/watch?v=abc_def-123", trackProgress: true,
+      remote: { allowPrivate: false, allowTranscribe: true }
+    };
+    ws.receive(JSON.stringify({
+      type: "request", id: "bound", command: "bound-request", options: { binding, command: "remote-video", options }
+    }));
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(4));
+    expect(JSON.parse(ws.sent[2])).toEqual({ type: "progress", id: "bound", progress: { stage: "preparing" } });
+    expect(JSON.parse(ws.sent[3])).toMatchObject({ ok: false, id: "bound", error_code: "INVALID_URL" });
+  });
+
   it("鉴权通过后收到 request 线消息才委托 router.execute 并回传成功或失败响应", async () => {
     const execute = vi
       .fn()

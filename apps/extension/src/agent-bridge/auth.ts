@@ -87,7 +87,7 @@ function isValidAgentBridgePublicKeyHex(value: unknown): value is string {
   return typeof value === "string" && ECDH_RAW_PUBLIC_HEX_RE.test(value);
 }
 
-function generateAgentBridgeHex(byteLength = AGENT_BRIDGE_TOKEN_BYTES): string {
+export function generateAgentBridgeHex(byteLength = AGENT_BRIDGE_TOKEN_BYTES): string {
   const bytes = new Uint8Array(byteLength);
   crypto.getRandomValues(bytes);
   return bytesToHex(bytes);

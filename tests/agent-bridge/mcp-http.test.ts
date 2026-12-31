@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -7,13 +7,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareHttpConfig } from "../../agent-bridge/mcp-http-config.mjs";
 import { startMcpHttpServer } from "../../agent-bridge/mcp-http.mjs";
 import { ensureToken } from "../../agent-bridge/auth.mjs";
-import { createDaemon, parseCliArgs } from "../../skills/biliscript/scripts/biliscript.mjs";
+import { computeAgentClientProof, connectWebSocket, createDaemon, parseCliArgs } from "../../skills/biliscript/scripts/biliscript.mjs";
 
 const script = resolve("npm/biliscript/bin/biliscript.mjs");
 const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
 const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const video = "BV1xx411c7mD";
+const profile = { instanceId: "c".repeat(32), mid: 12385678, uname: "测试账号", browser: "Chrome" };
+const otherProfile = { instanceId: "d".repeat(32), mid: 23456789, uname: "<img src=x>", browser: "Firefox" };
+const fixed = ["--bind-instance", profile.instanceId, "--bind-mid", String(profile.mid)];
+const staticFlags = ["--allow-static-bearer", ...fixed];
+const ticketOf = (html: string) => /name="ticket" value="([^"]+)"/.exec(html)?.[1] ?? "";
+const choicesOf = (html: string) => Array.from(html.matchAll(/name="selection" value="([^"]+)"/g), m => m[1] ?? "");
 const taskId = "asr_" + "a".repeat(32);
 const forwarded = { "x-forwarded-host": "bridge.example.org", "x-forwarded-proto": "https" };
 const baseTools = ["biliscript_fetch", "biliscript_subtitles", "biliscript_comments", "biliscript_frame",
@@ -58,14 +64,21 @@ function close(server: http.Server) {
   return new Promise<void>(resolveClose => server.close(resolveClose));
 }
 
-async function start(flags: string[] = [], redirectUris: string[] = []) {
+async function start(flags: string[] = [], redirectUris: string[] = [], instances = [profile]) {
   const parsed = parseCliArgs(["mcp-http", ...flags]);
   const options = { redirectUris, ...parsed?.options as { publicUrl?: string } };
   const { file, data } = prepareHttpConfig(options);
   const executeDaemon = vi.fn<Parameters<typeof startMcpHttpServer>[0]["executeDaemon"]>(
     async (command, args) => ({ command, video: { bvid: args?.bvid }, subtitle: { items: [] } })
   );
-  const server = await startMcpHttpServer({ ...options, file, port: 0, executeDaemon });
+  const bindings: unknown[] = [];
+  const probe = vi.fn(async () => ({ instances }));
+  const server = await startMcpHttpServer({ ...options, file, port: 0, executeDaemon(command, args) {
+    if (command === "remote-instances") return probe();
+    if (command !== "remote-bound") throw new Error("未绑定的派发");
+    bindings.push(args?.binding);
+    return executeDaemon(String(args?.command), args?.options as Record<string, unknown>);
+  } });
   servers.push(server);
   const url = "http://127.0.0.1:" + freePort(server);
   const authParams = {
@@ -74,8 +87,15 @@ async function start(flags: string[] = [], redirectUris: string[] = []) {
   };
   const authorize = (extra: Fields = {}) =>
     fetch(url + "/oauth/authorize?" + new URLSearchParams({ ...authParams, ...extra }), { redirect: "manual" });
-  const approve = (ticket: string, extra: Fields = {}) =>
-    form(url + "/oauth/authorize", { ticket, decision: "allow", approval_code: data.approval_code, ...extra });
+  const select = (ticket: string, extra: Fields = {}) =>
+    form(url + "/oauth/authorize", { ticket, decision: "select", approval_code: data.approval_code, ...extra });
+  const confirm = (ticket: string, selection: string) =>
+    form(url + "/oauth/authorize", { ticket, decision: "allow", selection });
+  const approve = async (ticket: string, extra: Fields = {}) => {
+    const page = await select(ticket, extra);
+    if (page.status !== 200) return page;
+    return confirm(ticket, choicesOf(await page.text())[0] ?? "");
+  };
   const issueCode = async (extra: Fields = {}) => {
     const page = await authorize(extra);
     expect(page.status).toBe(200);
@@ -99,8 +119,86 @@ async function start(flags: string[] = [], redirectUris: string[] = []) {
     expect(response.status).toBe(200);
     return await response.json() as { access_token: string; refresh_token: string };
   };
-  return { url, file, data, authorize, approve, issueCode, exchange, refresh, tokens, executeDaemon };
+  return { url, file, data, authorize, approve, issueCode, exchange, refresh, tokens, executeDaemon, select, confirm, probe, bindings };
 }
+
+describe("远程 Profile 与账号绑定", () => {
+  it("未确认时不探测账号，选择只对当前授权有效，刷新保留实例与 UID", async () => {
+    const app = await start(["--allow-private"], [], [profile, otherProfile]);
+    const first = await (await app.authorize()).text();
+    expect(first).not.toContain(profile.uname);
+    const ticket = ticketOf(first);
+    expect((await app.select(ticket, { approval_code: "invalid" })).status).toBe(403);
+    expect(app.probe).not.toHaveBeenCalled();
+    const page = await app.select(ticket);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    const html = await page.text();
+    expect(html).toContain(profile.uname);
+    expect(html).not.toContain("<img");
+    expect(html).toContain("Firefox");
+    expect(html).not.toContain(" checked");
+    const choices = choicesOf(html);
+    expect(choices).toHaveLength(2);
+    const selection = choices[1] ?? "";
+    const otherTicket = ticketOf(await (await app.authorize()).text());
+    expect((await app.confirm(otherTicket, selection)).status).toBe(403);
+    expect((await app.confirm(ticket, selection + "x")).status).toBe(403);
+    const grant = await app.confirm(ticket, selection);
+    expect(grant.status).toBe(303);
+    const code = new URL(grant.headers.get("location") ?? "").searchParams.get("code") ?? "";
+    const pair = await (await app.exchange(code)).json();
+    const refreshed = await (await app.refresh(pair.refresh_token)).json();
+    await rpc(app.url, pair.access_token, "tools/call", { name: "biliscript_tabs", arguments: {} });
+    await rpc(app.url, refreshed.access_token, "tools/call", { name: "biliscript_fetch", arguments: { video } });
+    expect(app.bindings).toEqual(Array(2).fill({ instanceId: otherProfile.instanceId, mid: otherProfile.mid }));
+    const claims = atob((String(pair.access_token).split(".")[0] ?? "").replaceAll("-", "+").replaceAll("_", "/"));
+    expect(claims.includes(otherProfile.instanceId) || claims.includes(String(otherProfile.mid))).toBe(false);
+  });
+
+  it("CLI 限定唯一实例时勾选，确认前账号切换不能签发授权码", async () => {
+    const instances = [profile, otherProfile];
+    const app = await start(fixed, [], instances);
+    const ticket = ticketOf(await (await app.authorize()).text());
+    const page = await (await app.select(ticket)).text();
+    expect(page).toContain(" checked");
+    expect(page).not.toContain("Firefox");
+    instances[0] = { ...profile, mid: 0 };
+    expect((await app.confirm(ticket, choicesOf(page)[0] ?? "")).status).toBe(403);
+    expect(choicesOf(await (await app.select(ticket)).text())).toEqual([]);
+  });
+
+  it("同一 URL 收紧实例限制后，旧访问和刷新凭据不可越界", async () => {
+    const url = ["--public-url", "https://bridge.example.org"];
+    const app = await start(url, [], [otherProfile]);
+    const pair = await app.tokens();
+    const restricted = await start([...url, ...fixed]);
+    expect((await rpc(restricted.url, pair.access_token, "ping")).status).toBe(401);
+    expect((await restricted.refresh(pair.refresh_token)).status).toBe(400);
+  });
+
+  it("指定端口被占用时不更改运行中服务的静态凭据", async () => {
+    const app = await start(staticFlags);
+    const child = spawnSync(process.execPath, [script, "mcp-http", "--port", new URL(app.url).port,
+      "--allow-static-bearer", "--bind-instance", otherProfile.instanceId, "--bind-mid", "0"], {
+      env: process.env, encoding: "utf8", windowsHide: true
+    });
+    expect(child.status).toBe(1);
+    expect((await rpc(app.url, app.data.static_bearer, "ping")).status).toBe(200);
+  });
+
+  it("静态凭据强制固定目标，改绑不会让旧凭据读取另一个账号", async () => {
+    expect(parseCliArgs(["mcp-http", "--allow-static-bearer"])).toHaveProperty("error");
+    expect(parseCliArgs(["mcp-http", "--bind-mid", "1e2"])).toHaveProperty("error");
+    expect(parseCliArgs(["mcp-http", "--list-instances"])).toMatchObject({ options: { listInstances: true } });
+    const app = await start(staticFlags);
+    const other = await start(["--allow-static-bearer", "--bind-instance", otherProfile.instanceId, "--bind-mid", "0"]);
+    expect((await rpc(other.url, app.data.static_bearer, "ping")).status).toBe(401);
+    expect((await rpc(app.url, other.data.static_bearer, "ping")).status).toBe(401);
+    await rpc(other.url, other.data.static_bearer, "tools/call", { name: "biliscript_fetch", arguments: { video } });
+    expect(other.bindings).toEqual([{ instanceId: otherProfile.instanceId, mid: 0 }]);
+  });
+});
 
 describe("MCP HTTP 端口、发现与鉴权", () => {
   it("CLI 与守护端口分离，拒绝端口冲突和不安全的公网地址", () => {
@@ -299,7 +397,7 @@ describe("MCP OAuth 授权码与刷新", () => {
   });
 
   it("轮换让正在监听的服务立即拒绝旧访问、刷新、授权码与静态凭据，日志不含密钥", async () => {
-    const app = await start(["--allow-static-bearer"]);
+    const app = await start(staticFlags);
     const old = await app.tokens();
     const code = await app.issueCode();
     expect((await rpc(app.url, app.data.static_bearer, "ping")).status).toBe(200);
@@ -324,19 +422,30 @@ describe("MCP OAuth 授权码与刷新", () => {
 });
 
 describe("远程工具授权范围", () => {
-  it("分发 CLI 常驻独立端口，使用本机 Daemon 读取指定视频且不输出凭据", async () => {
+  it("分发 CLI 只访问绑定浏览器，账号切换后拒绝且不降级，进程输出不含凭据", async () => {
     const daemon = await createDaemon({
-      port: 0, token: ensureToken(0), agentToken: "a".repeat(64), extensionGraceMs: 0, exitOnIdle: false,
-      hostDnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
-      hostRawRequest: async () => ({
-        status: 200, headers: {}, body: JSON.stringify({ code: 0, data: { bvid: video, cid: 9001, title: "来自独立端口" } })
-      })
+      port: 0, token: ensureToken(0), agentToken: "a".repeat(64), extensionGraceMs: 0, exitOnIdle: false
     });
+    const peer = await connectWebSocket({
+      port: freePort(daemon.server), protocol: "biliscript-extension-v1", origin: "chrome-extension://" + "b".repeat(32)
+    });
+    const nonce = "3".repeat(64);
+    await new Promise<void>(ready => {
+      peer.onMessage = message => { if (message.type === "hello-ack") ready(); };
+      peer.sendJSON({ type: "hello", role: "extension", version: 1, nonce, clientProof: computeAgentClientProof("a".repeat(64), nonce) });
+    });
+    const identity = { ...profile };
+    const sent: unknown[] = [];
+    peer.onMessage = ({ command, options, id }) => {
+      if (command === "remote-identity") return peer.sendJSON({ type: "response", id, ok: true, result: identity });
+      if (command === "bound-request") sent.push(options);
+      peer.sendJSON({ type: "response", id, ok: true, result: { video: { bvid: video, cid: "9001", title: "来自独立端口" } } });
+    };
     const probe = http.createServer();
     await new Promise<void>(ready => probe.listen(0, "127.0.0.1", ready));
     const port = freePort(probe);
     await close(probe);
-    const child = spawn(process.execPath, [script, "mcp-http", "--allow-static-bearer"], {
+    const child = spawn(process.execPath, [script, "mcp-http", ...staticFlags], {
       windowsHide: true, stdio: "pipe",
       env: { ...process.env, BILISCRIPT_MCP_HTTP_PORT: String(port), BILISCRIPT_BRIDGE_PORT: String(freePort(daemon.server)) }
     });
@@ -347,6 +456,12 @@ describe("远程工具授权范围", () => {
     const exit = new Promise<void>(done => child.once("exit", () => done()));
     try {
       const url = "http://127.0.0.1:" + port;
+      const local = await new Promise<string>((resolve, reject) => {
+        execFile(process.execPath, [script, "mcp-http", "--list-instances"], {
+          env: { ...process.env, BILISCRIPT_BRIDGE_PORT: String(freePort(daemon.server)) }
+        }, (error, stdout) => error ? reject(error) : resolve(stdout));
+      });
+      expect(JSON.parse(local)).toEqual({ instances: [profile] });
       await vi.waitFor(() => expect(output.includes(url + "/mcp")).toBe(true), { timeout: 5000 });
       const data = JSON.parse(readFileSync(join(dir, "mcp-http.json"), "utf8")) as Config;
       expect([data.client_secret, data.signing_secret, data.static_bearer, data.approval_code].some(value => output.includes(value))).toBe(false);
@@ -355,12 +470,17 @@ describe("远程工具授权范围", () => {
       });
       expect(response.status).toBe(200);
       expect(JSON.parse((await response.json()).result.content[0].text)).toMatchObject({
-        video: { title: "来自独立端口", bvid: video, cid: "9001" }, fallback: "local-public", untrusted_content: true
+        video: { title: "来自独立端口", bvid: video, cid: "9001" }, untrusted_content: true
       });
+      identity.mid = 0;
+      const denied = await rpc(url, data.static_bearer, "tools/call", { name: "biliscript_fetch", arguments: { video } });
+      expect(await denied.json()).toMatchObject({ result: { isError: true } });
+      expect(sent).toMatchObject([{ binding: { instanceId: profile.instanceId, mid: profile.mid }, command: "remote-video" }]);
       expect(existsSync(join(dir, "agent-token"))).toBe(false);
     } finally {
       child.kill();
       await exit;
+      peer.close();
       await daemon.close();
     }
   });
@@ -405,7 +525,7 @@ describe("远程工具授权范围", () => {
   });
 
   it("异步转写按授权隔离，刷新沿用归属并执行收窄后的权限", async () => {
-    const app = await start(["--allow-transcribe", "--allow-private", "--allow-static-bearer"]);
+    const app = await start(["--allow-transcribe", "--allow-private", ...staticFlags]);
     const first = await app.tokens();
     const other = await app.tokens();
     const transcribe = (token: string, args: object) =>
@@ -438,7 +558,7 @@ describe("远程工具授权范围", () => {
   });
 
   it("静态凭据的任务归属绑定公开地址与密钥代次", async () => {
-    const flags = ["--allow-static-bearer", "--allow-transcribe"];
+    const flags = [...staticFlags, "--allow-transcribe"];
     const app = await start(flags);
     const other = await start(flags);
     const status = { name: "biliscript_task_status", arguments: { taskId } };
