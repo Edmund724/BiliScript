@@ -7,6 +7,7 @@ import {
 } from "../harness.mjs";
 
 const out = artifactDir(path.join("scenarios", "general-chat"));
+const segmentsOnly = process.argv.includes("--segments");
 const checks = [];
 const errors = [];
 const requests = [];
@@ -220,7 +221,8 @@ async function openChatMenu(panel, file) {
 
 function compactionFixture(offscreen) {
   const { calls, summaries } = compactionRequests;
-  const sizes = [800, 800, 800, 12000, 12000, 800, 0];
+  // 手动压缩后剩余 7,400 + 600 字，追加 7,000 字跨过 32K 模型的后台线；后两轮共 24,000 字跨过请求前压缩线。
+  const sizes = [0, 800, 7400, 600, 7000, 17000, 800, 0];
   let overflow = true;
   let turn = 0;
   function respond({ requestId, request }) {
@@ -346,28 +348,37 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   const record = () => panel.evaluate(`chrome.runtime.sendMessage({
     type:"subtitle-cache",op:"get-conversation",id:${JSON.stringify(id)}
   }).then(r => r.conversation)`);
-  const nextAnchor = name => waitFor(name, async () => {
-    const latest = await record();
-    return latest?.summaryAnchor?.text === name && latest;
-  });
+  const nextAnchor = name => waitFor(name, () => panel.evaluate(`chrome.runtime.sendMessage({
+    type:"subtitle-cache",op:"get-general-segment-anchor",segmentId:window.biliscriptGeneralPanel.activeSegmentId
+  }).then(r => r.summaryAnchor?.text === ${JSON.stringify(name)} && r.summaryAnchor)`), { timeoutMs: 12000 });
   const menu = "#biliscript-reading-chat-more-btn";
   const compact = "#biliscript-reading-chat-compact-btn";
   await resizePanel(panel, 420);
   await click(panel, menu);
   check("空白对话禁用压缩", await panel.evaluate(child('d.querySelector("#biliscript-reading-chat-compact-btn").disabled')));
   await click(panel, menu);
-  await send(panel, "早期事实", 5);
-  await send(panel, "保留问题甲", 6);
-  await send(panel, "保留问题乙", 7);
+  await send(panel, "Tokio 调度器采用任务窃取策略", 5);
+  const previousSegment = await panel.evaluate("window.biliscriptGeneralPanel.activeSegmentId");
+  await click(panel, menu);
+  await click(panel, "#biliscript-reading-chat-new-btn");
+  await waitFor("起新段", () => panel.evaluate(`window.biliscriptGeneralPanel.activeSegmentId !== ${JSON.stringify(previousSegment)}`));
+  await send(panel, "早期事实", 6);
+  await send(panel, "保留问题甲", 7);
+  await send(panel, "保留问题乙", 8);
   const initial = await record();
+  check("新段仅沿用本段历史，同一轮问答归属一致", initial.messages.length === 8 &&
+    initial.messages[0].segmentId === previousSegment && initial.messages[1].segmentId === previousSegment &&
+    initial.messages[2].segmentId !== previousSegment && initial.messages.slice(2).every(m => m.segmentId === initial.messages[2].segmentId) &&
+    !calls[1].includes("任务窃取策略") && calls[2].includes("已收到问题 6"));
   await click(panel, "#biliscript-reading-chat-input");
   await panel.send("Input.insertText", {text:"待发送草稿"});
   await click(panel, menu);
   await click(panel, compact);
-  const manual = await nextAnchor("归档结果1");
+  const manualAnchor = await nextAnchor("归档结果1");
+  const manual = await record();
   check("手动压缩只摘要最早完整问答，原始历史与时间不变",
     summaries.length === 1 && summaries[0].includes("早期事实") && !summaries[0].includes("保留问题甲") &&
-    !summaries[0].includes("待发送草稿") && manual.summaryAnchor.coveredMessageCount === 2 &&
+    !summaries[0].includes("任务窃取策略") && !summaries[0].includes("待发送草稿") && manualAnchor.coveredMessageCount === 2 &&
     manual.updatedAt === initial.updatedAt && JSON.stringify(manual.messages) === JSON.stringify(initial.messages));
   await waitFor("显示压缩完成反馈", () => panel.evaluate(child('d.body.innerText.includes("对话已压缩")')));
   check("手动压缩保留草稿", await panel.evaluate(child('input.value === "待发送草稿"')));
@@ -376,25 +387,30 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   await waitFor("已切换标签", () => panel.evaluate(`window.biliscriptGeneralPanel?.currentTab() === ${otherId}`));
   await worker.evaluate(`chrome.tabs.update(${sourceId},{active:true})`);
   await waitFor("重开已压缩对话", () => panel.evaluate(child(
-    'input?.value === "待发送草稿" && d.querySelector(".chat-msg-user-body")?.textContent === "早期事实"'
+    'input?.value === "待发送草稿" && d.body.innerText.includes("早期事实")'
   )));
   await click(panel, ".chat-send-btn");
-  await waitFor("恢复后回复", () => panel.evaluate(child('d.body.innerText.includes("已收到问题 8")')));
-  check("重开后模型收到摘要和近期原文", calls[3].includes("归档结果1") && !calls[3].includes("早期事实") &&
-    calls[3].includes("保留问题甲") && calls[3].includes("保留问题乙"));
-  await send(panel, "追加长回答", 9);
+  await waitForAnswer(panel, 9);
+  check("重开后模型收到摘要和近期原文", calls[4].includes("归档结果1") && !calls[4].includes("早期事实") &&
+    calls[4].includes("保留问题甲") && calls[4].includes("保留问题乙"));
   const background = await nextAnchor("归档结果2");
-  check("长回答触发后台增量摘要", background.messages.length === 10 &&
-    summaries[1].includes("归档结果1") && summaries[1].includes("保留问题甲"));
-  await send(panel, "预算检查", 10);
-  check("请求前继续压缩仍超预算的历史", calls[5].includes("归档结果3") &&
-    !calls[5].includes("待发送草稿") && summaries[2].includes("归档结果2"));
-  await send(panel, "模拟超限", 11);
-  const recovered = await nextAnchor("归档结果4");
+  check("达到有效窗口六成后后台只合并本段摘要", background.coveredMessageCount === 4 &&
+    summaries[1].includes("归档结果1") && summaries[1].includes("保留问题甲") && !summaries[1].includes("任务窃取策略"));
+  await send(panel, "之前说过的 Tokio 调度器是什么？", 10);
+  check("下一轮复用增量摘要，携带旧段命中指针和本段最近回复", calls[5].includes("归档结果2") &&
+    !calls[5].includes("保留问题甲") && calls[5].includes("已收到问题 9") &&
+    calls[5].includes(initial.messages[0].id) && calls[5].includes("任务窃取策略") && !calls[5].includes("已收到问题 5"));
+  await nextAnchor("归档结果3");
+  await send(panel, "预算检查", 11);
+  check("请求前继续压缩仍超预算的历史", calls[6].includes("归档结果4") &&
+    !calls[6].includes("待发送草稿") && summaries[3].includes("归档结果3"));
+  await send(panel, "模拟超限", 12);
+  await nextAnchor("归档结果5");
+  const recovered = await record();
   check("超限后只重试一次并保存摘要，原始问答没有丢失或重复",
-    calls.length === 8 && calls[6].includes("模拟超限") && calls[7].includes("模拟超限") &&
-    calls[7].includes("归档结果4") && summaries[3].includes("归档结果3") &&
-    recovered.messages.length === 14 && recovered.messages[0].content === "早期事实");
+    calls.length === 9 && calls[7].includes("模拟超限") && calls[8].includes("模拟超限") &&
+    calls[8].includes("归档结果5") && summaries[4].includes("归档结果4") &&
+    recovered.messages.length === 16 && recovered.messages[2].content === "早期事实");
 }
 
 async function checkCrop(panel, page) {
@@ -493,9 +509,21 @@ try {
       await waitFor("网页共享", () => panel.evaluate(child('d.querySelector(".general-page-chip")?.textContent.includes("海洋观察")')));
       check("原生侧栏宿主直接打开通用对话", await panel.evaluate(child('input && !d.querySelector(".biliscript-reading-tabs").getClientRects().length')));
       await screenshot(panel, path.join(out, "ready.png"));
-      await checkMicrophone(ctx, panel);
-      await checkCrop(panel, cdp);
+      if (!segmentsOnly) {
+        await checkMicrophone(ctx, panel);
+        await checkCrop(panel, cdp);
+      }
       const offscreen = await attach(ctx, "/entry/offscreen.html");
+      if (segmentsOnly) {
+        await click(panel, ".general-page-remove");
+        const other = await worker.evaluate('chrome.tabs.create({active:false,url:"about:blank"})');
+        const fixture = compactionFixture(offscreen);
+        await offscreen.send("Fetch.enable", { patterns: [{ urlPattern: "https://api.openai.com/*" }] });
+        offscreen.on("Fetch.requestPaused", fixture.respond);
+        await checkCompaction(panel, fixture, worker, sourceId, other.id);
+        check("无脚本异常", errors.length === 0);
+        return;
+      }
       const video = linkedVideoFixture(offscreen);
       await offscreen.send("Fetch.enable", { patterns: [
         { urlPattern: "https://api.openai.com/*" }, { urlPattern: "https://api.bilibili.com/*" },

@@ -8,6 +8,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.android.model.ChatTextAttachment
+import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.model.GENERAL_MAIN_STREAM_ID
 import com.biliscript.android.ui.chat.ImageWebpCompressor
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.Interceptor
@@ -181,6 +184,61 @@ class ReaderGenerationsTest {
             assertEquals(2, server.requests.size)
             assertTrue(server.requests.last().contains("归档结论：轨道周期九十分钟"))
             assertFalse(server.requests.last().contains(original))
+        }
+    }
+
+    private suspend fun ReaderHost.awaitSegmentSummary(segmentId: String) {
+        while (!storage.contains("user-asset", "generalSummary:$segmentId")) yield()
+    }
+
+    private fun generalRecord(original: String): JSONObject {
+        val record = compactionRecord(GENERAL_CHAT_CONTEXT_KEY, original).put("id", GENERAL_MAIN_STREAM_ID)
+        val current = record.getJSONArray("messages")
+        val history = JSONArray()
+            .put(JSONObject().put("id", "old-question").put("segmentId", "seg-a")
+                .put("role", "user").put("content", "旧段问题标记"))
+            .put(JSONObject().put("id", "old-answer").put("segmentId", "seg-a")
+                .put("role", "assistant").put("content", "Tokio 调度器采用任务窃取策略"))
+        (0 until current.length()).forEach { history.put(current.getJSONObject(it).put("segmentId", "seg-b")) }
+        return record.put("messages", history)
+    }
+
+    private fun generalQuestion(messages: JSONArray, requestId: String, content: String): JSONObject {
+        val user = JSONObject().put("role", "user").put("content", content)
+            .put("id", requestId).put("segmentId", "seg-b")
+        return chat(GENERAL_CHAT_CONTEXT_KEY).put("conversationId", GENERAL_MAIN_STREAM_ID)
+            .put("requestId", requestId).put("messages", messages.put(user))
+    }
+
+    @Test
+    fun generalSegmentsCompactAndRecall() {
+        val firstReply = "遥测校验码 QX4729。" + "飞行读数".repeat(1_050)
+        val server = CompactionServer(firstAnswer = firstReply)
+        exercise(server.client) {
+            val key = GENERAL_CHAT_CONTEXT_KEY
+            val id = GENERAL_MAIN_STREAM_ID
+            val original = "轨道参数".repeat(2_650)
+            val record = generalRecord(original)
+            dispatch("saveConversation", JSONArray().put(record))
+            next(generalQuestion(record.getJSONArray("messages"), "probe-1", "继续分析"), "done")
+            assertTrue(server.requests.single().contains(original))
+            assertFalse(server.requests.single().contains("旧段问题标记"))
+            server.summaryRequested.await()
+            awaitSegmentSummary("seg-b")
+            assertTrue(server.summaries.single().contains(original))
+            assertFalse(server.summaries.single().contains("旧段问题标记"))
+            val saved = JSONObject(dispatch("loadConversation", JSONArray().put(id).put(key))).getJSONArray("messages")
+            assertEquals(original, saved.getJSONObject(2).getString("content"))
+            assertEquals("seg-b", saved.getJSONObject(9).getString("segmentId"))
+            next(generalQuestion(saved, "probe-2", "之前说过的 Tokio 调度器是什么？"), "done")
+            val followup = server.requests.last()
+            assertEquals(2, server.requests.size)
+            assertEquals(1, server.summaries.size)
+            assertTrue(followup.contains("归档结论：轨道周期九十分钟"))
+            assertFalse(followup.contains(original))
+            assertTrue(followup.contains("遥测校验码 QX4729"))
+            assertTrue(followup.contains("old-answer") && followup.contains("任务窃取策略"))
+            assertFalse(followup.contains("旧段问题标记"))
         }
     }
 
