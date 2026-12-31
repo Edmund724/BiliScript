@@ -19,6 +19,7 @@ import com.biliscript.android.model.isAiProviderConfigured
 import com.biliscript.android.ui.home.BiliCoverImageLoader
 import com.biliscript.mobile.settings.AboutInfoModel
 import com.biliscript.android.model.ActiveTaskItem
+import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.mobile.me.AuthAccountState
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.toJson
@@ -518,6 +519,10 @@ internal class ReaderStore(
         }
         val raw = host.dispatch("loadConversation", args).trim()
         if (raw.isEmpty() || raw == "null") null else JSONObject(raw)
+    }
+
+    suspend fun loadGeneralTurn(firstUserId: String): Result<List<ChatMessageRecord>?> = safeCall {
+        host.storage.latestGeneralTurn(firstUserId)?.let { ChatMessageRecord.listFromJsonArray(JSONArray(it)) }
     }
 
     suspend fun saveConversation(conversation: JSONObject): Result<Unit> = safeCall {

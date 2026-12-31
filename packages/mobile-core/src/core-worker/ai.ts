@@ -39,12 +39,15 @@ import {
 import {
   createGeneralHistoryTools,
   createPersonalMemoryTool,
+  precheckGeneralHistory,
   precheckIndexedGeneralHistory
 } from "@biliscript/core/ai/general-recall";
 import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
 import { normalizePersonalMemories } from "@biliscript/core/settings/personal-memory";
 import { readPersonalMemories, savePersonalMemories } from "./settings";
-import { generalHistory, generalIndexStore, prepareGeneralMessages } from "./general-history";
+import {
+  generalHistory, generalSource, hasGeneralStore, prepareGeneralMessages, prepareGeneralTurn, readGeneralSegment
+} from "./general-history";
 import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { readGenerated } from "./public-reader";
 import { partSearchTools } from "./part-search";
@@ -79,9 +82,11 @@ export async function compactConversation(
   config: GenerationConfig,
   mode: "manual" | "background"
 ) {
-  const row = await createHistory().loadConversation(task.clipKey, task.conversationId);
-  if (!row) return null;
   const main = isGeneralMainStreamId(task.conversationId);
+  const row = main && hasGeneralStore()
+    ? readGeneralSegment(task.activeSegmentId ?? null)
+    : await createHistory().loadConversation(task.clipKey, task.conversationId);
+  if (!row) return null;
   const messages = main ? restoreGeneralSegments(row.messages) : row.messages;
   const segmentId = main ? task.activeSegmentId ?? findLatestSegmentId(messages) : undefined;
   if (main && !segmentId) return null;
@@ -321,18 +326,23 @@ export async function generate(
     const coverage = formatDanmakuCoverageNotice(chatDanmakuDigest);
     if (coverage) sendEvent({ type: "notice", data: coverage });
     const main = isGeneral && isGeneralMainStreamId(conversationId);
-    const general = main ? prepareGeneralMessages(messages, Date.now(), task.activeSegmentId) : undefined;
+    const source = main && hasGeneralStore() ? generalSource : undefined;
+    const turn = main && task.incremental ? prepareGeneralTurn(task, Date.now()) : undefined;
+    const general = turn ?? (main ? prepareGeneralMessages(messages, Date.now(), task.activeSegmentId) : undefined);
     const activeSegmentId = general?.segmentId;
     const allPrior: ChatSessionMessage[] = (general?.messages ?? messages).slice(0, -1);
-    const previous = allPrior.length ? await createHistory().loadConversation(clipKey, conversationId) : null;
+    const previous = allPrior.length && !source ? await createHistory().loadConversation(clipKey, conversationId) : turn?.previous;
     const { history, summaryAnchor } = activeSegmentId
       ? generalHistory(allPrior, activeSegmentId, previous?.summaryAnchor)
       : { history: allPrior, summaryAnchor: previous?.summaryAnchor };
-    const generalRecallNote = isGeneral ? (await precheckIndexedGeneralHistory(allPrior, {
+    const scope = {
       ...(activeSegmentId ? { activeSegmentId } : {}),
       ...(summaryAnchor ? { coveredMessageCount: summaryAnchor.coveredMessageCount } : {}),
       userText: input
-    }, main ? generalIndexStore : undefined)).promptBlock : "";
+    };
+    const generalRecallNote = isGeneral
+      ? (source ? await precheckIndexedGeneralHistory(source, scope) : precheckGeneralHistory(allPrior, scope)).promptBlock
+      : "";
 
     const chatContext: AiContext = isGeneral
       ? {
@@ -360,10 +370,7 @@ export async function generate(
     const generalExtraTools = isGeneral
       ? [
           ...biliTools,
-          ...createGeneralHistoryTools<ToolStatusPayload>({
-            getMessages: () => allPrior,
-            ...(main ? { indexStore: generalIndexStore } : {})
-          }),
+          ...createGeneralHistoryTools<ToolStatusPayload>(source ? { source } : { getMessages: () => allPrior }),
           createPersonalMemoryTool<ToolStatusPayload>({
             getMemories: readPersonalMemories,
             saveMemories: savePersonalMemories

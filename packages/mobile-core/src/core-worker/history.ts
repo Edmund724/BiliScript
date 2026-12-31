@@ -13,10 +13,11 @@ import {
   toConversationSummaryItem
 } from "@biliscript/core/ai/conversation-types";
 import {
-  findLatestSegmentId, restoreGeneralSegments, stampSegmentOnMessages
+  appendGeneralTurnMessages, findLatestSegmentId, restoreGeneralSegments, stampSegmentOnMessages
 } from "@biliscript/core/ai/general-stream";
 import {
-  generalHistory, generalSummaryChanges, generalSummaryPatch, prepareGeneralMessages, updateGeneralIndex
+  generalHistory, generalSummaryChanges, generalSummaryPatch, hasGeneralStore, prepareGeneralMessages,
+  prepareGeneralTurn, readGeneralSegment, updateGeneralIndex
 } from "./general-history";
 import { isConversationId, type ConversationId } from "@biliscript/core/shared/brand";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
@@ -32,6 +33,7 @@ declare const __bsStorage: {
   listConversations(clip: string | null, search: boolean): string;
   patchConversationSummary(clip: string, id: ConversationId, patch: string): string;
   saveConversation(clip: string, data: string, taskClip: string | null, summaries: string | null): string;
+  appendGeneralTurn(data: string, taskClip: string, replaceFromId: string | null, summaries: string | null): string;
   deleteConversation(clip: string, id: ConversationId): string;
 };
 
@@ -53,11 +55,17 @@ function savedConversation(clipKey: string, id: ConversationId, summaryOnly = fa
 }
 
 export function createHistory() {
-  type Generation = { conversation?: OrdinaryConversation };
+  type Generation = { conversation?: OrdinaryConversation; incremental?: boolean; replaceFromId?: string };
 
   async function loadConversation(clipKey: string, id: ConversationId) {
-    const inflight = pendingTask<Generation>("chat", clipKey)?.conversation;
-    if (inflight?.id === id) return inflight;
+    const pending = pendingTask<Generation>("chat", clipKey);
+    const inflight = pending?.conversation;
+    if (pending && inflight?.id === id) {
+      if (!pending.incremental) return inflight;
+      const messages = appendGeneralTurnMessages(savedConversation(clipKey, id)?.messages ?? [], inflight.messages,
+        pending.replaceFromId ? { replaceMessageId: pending.replaceFromId } : {});
+      return { ...inflight, messages };
+    }
     return savedConversation(clipKey, id) ?? null;
   }
 
@@ -83,18 +91,14 @@ export function createHistory() {
     return conversationSummaries(null, keyword);
   }
 
-  async function backfillGeneralIndex() {
-    const row = savedConversation(GENERAL_CHAT_CONTEXT_KEY, GENERAL_MAIN_STREAM_ID);
-    return !row || updateGeneralIndex(row.messages);
-  }
-
   async function latestGeneralSegment() {
+    if (hasGeneralStore()) return readGeneralSegment("")?.lastSegmentId;
     const row = savedConversation(GENERAL_CHAT_CONTEXT_KEY, GENERAL_MAIN_STREAM_ID);
     return row && findLatestSegmentId(restoreGeneralSegments(row.messages));
   }
 
   async function canCompactConversation(clipKey: string, id: ConversationId) {
-    const row = await loadConversation(clipKey, id);
+    const row = isGeneralMainStreamId(id) && hasGeneralStore() ? readGeneralSegment(null) : await loadConversation(clipKey, id);
     if (!row) return false;
     if (!isGeneralMainStreamId(id)) return canCompactHistory(row.messages, row.summaryAnchor);
     const messages = restoreGeneralSegments(row.messages);
@@ -108,8 +112,9 @@ export function createHistory() {
     clipKey: string, id: ConversationId, anchor: ConversationSummaryAnchor, segmentId?: string
   ) {
     if (isGeneralMainStreamId(id)) {
-      const row = savedConversation(clipKey, id);
-      if (!row || !segmentId) return false;
+      if (!segmentId) return false;
+      const row = hasGeneralStore() ? readGeneralSegment(segmentId) : savedConversation(clipKey, id);
+      if (!row) return false;
       const patch = generalSummaryPatch(row, segmentId, anchor);
       return !!patch && rows<boolean>(__bsStorage.patchConversationSummary(clipKey, id, JSON.stringify(patch)))[0];
     }
@@ -160,10 +165,12 @@ export function createHistory() {
     const { conversationId: id } = task;
     const isGeneral = clipKey === GENERAL_CHAT_CONTEXT_KEY || clip.isVideoContext === false;
     const effectiveClipKey = isGeneral ? GENERAL_CHAT_CONTEXT_KEY : clipKey;
-    const previous = await loadConversation(effectiveClipKey, id);
     const now = Date.now();
-    const general = isGeneral && isGeneralMainStreamId(id) ? prepareGeneralMessages(task.messages, now) : undefined;
-    const messages = general?.messages ?? task.messages;
+    const main = isGeneral && isGeneralMainStreamId(id);
+    const turn = main && task.incremental ? prepareGeneralTurn(task, now) : undefined;
+    const previous = turn ? turn.previous : await loadConversation(effectiveClipKey, id);
+    const general = turn ?? (main ? prepareGeneralMessages(task.messages, now) : undefined);
+    const messages = turn?.questions ?? general?.messages ?? task.messages;
     const previousDanmaku = isGeneral ? null : compactDanmakuDigest(previous?.danmakuDigest);
     const firstUser = messages.find(item => item.role === "user");
     const rawTitle = (firstUser && "userInput" in firstUser && typeof firstUser.userInput === "string" && firstUser.userInput.trim())
@@ -198,7 +205,7 @@ export function createHistory() {
           contextUrl: clip.url ?? "",
           ...(previousDanmaku ? { danmakuDigest: previousDanmaku } : {})
         };
-    stageTask(task.kind, clipKey, { conversation });
+    stageTask(task.kind, clipKey, turn ? { conversation, incremental: true, replaceFromId: task.replaceFromId } : { conversation });
     return { transcriptMode: conversation.transcriptMode, activeSegmentId: general?.segmentId };
   }
 
@@ -228,13 +235,26 @@ export function createHistory() {
         const segmentId = isGeneralMainStreamId(conversation.id) ? findLatestSegmentId(conversation.messages) : undefined;
         const appended = segmentId ? stampSegmentOnMessages(appendedMessages, segmentId, Date.now()) : appendedMessages;
         const messages = [...conversation.messages, ...appended];
-        const removed = await saveConversation(conversation.contextKey, {
+        const next = {
           ...conversation,
           ...(transcriptMode ? { transcriptMode } : {}),
           ...(nextDanmaku ? { danmakuDigest: nextDanmaku } : {}),
           messages,
           updatedAt: Date.now()
-        }, clipKey);
+        };
+        if (segmentId && job.incremental) {
+          const previous = readGeneralSegment(segmentId);
+          const merged = appendGeneralTurnMessages(previous?.messages ?? [], messages,
+            job.replaceFromId ? { replaceMessageId: job.replaceFromId } : {});
+          const summaries = job.replaceFromId ? JSON.stringify(generalSummaryChanges(merged, previous)) : null;
+          const removed = rows<string>(__bsStorage.appendGeneralTurn(
+            JSON.stringify(next), clipKey, job.replaceFromId ?? null, summaries
+          ));
+          onPruned?.(removed);
+          const { history, summaryAnchor } = generalHistory(merged, segmentId);
+          return canCompactHistory(history, summaryAnchor);
+        }
+        const removed = await saveConversation(conversation.contextKey, next, clipKey);
         onPruned?.(removed);
         if (!segmentId) return canCompactHistory(messages, conversation.summaryAnchor);
         const { history, summaryAnchor } = generalHistory(messages, segmentId);
@@ -247,7 +267,8 @@ export function createHistory() {
   }
 
   return {
-    begin, beginGeneration, finish, canCompactConversation, patchSummaryAnchor, latestGeneralSegment, backfillGeneralIndex,
+    begin, beginGeneration, finish, canCompactConversation, patchSummaryAnchor, latestGeneralSegment,
+    backfillGeneralIndex: updateGeneralIndex,
     listConversations, listAllConversations, loadConversation, saveConversation, deleteConversation
   };
 }

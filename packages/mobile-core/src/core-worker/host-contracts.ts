@@ -75,6 +75,8 @@ export type ReaderTask = ReaderTaskId & (
       conversationId: ConversationId;
       budgetState?: ConversationBudgetState;
       activeSegmentId?: string;
+      incremental?: boolean;
+      replaceFromId?: string;
       messages: ChatSessionMessage[];
       displayedOverview?: OverviewAnalysis;
       chatClip?: AiContext;

@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 function setupWorkerMocks(handler: (url: string, body: string) => { status?: number; body: string | Uint8Array; headers?: Record<string, string> }) {
-  const { activeClips, cache, generalIndex } = installWorkerStorage();
+  const { activeClips, cache, generalIndex, fullReads } = installWorkerStorage();
   const bodies = new Map<string, Uint8Array[]>();
   const requestedUrls: string[] = [];
   const requestBodies: string[] = [];
@@ -57,7 +57,7 @@ function setupWorkerMocks(handler: (url: string, body: string) => { status?: num
 
   const http = createHttpPort();
   const auth = createBiliAuthService(http);
-  return { http, auth, requestedUrls, requestBodies, events, activeClips, cache, generalIndex };
+  return { http, auth, requestedUrls, requestBodies, events, activeClips, cache, generalIndex, fullReads };
 }
 
 function setupChatTools(
@@ -849,6 +849,77 @@ describe("Android 通用主流分段压缩与召回", () => {
       });
     return { worker, history, save };
   }
+
+  it("只发送新问题也能接续当前段，保存后保留其他段，全程不读取完整主流", async () => {
+    const { worker, history, save } = session();
+    await save([...old, ...recent]);
+    const input = { ...task, incremental: true, messages: [question] };
+    const prepared = await history.beginGeneration(input, clip);
+    await generate.call(worker, { ...input, activeSegmentId: prepared.activeSegmentId! }, clip, config);
+    expect(worker.requestBodies[0]).toContain("准备演示");
+    expect(worker.requestBodies[0]).not.toContain("Tokio");
+    await history.finish(task.clipKey, "chat", { id: "b8", role: "assistant", content: "新回答" });
+    expect(await history.latestGeneralSegment()).toBe("B");
+    expect(worker.fullReads).toHaveLength(0);
+    const loaded = await history.loadConversation(task.clipKey, task.conversationId);
+    expect(loaded?.messages.map(item => item.id)).toEqual(["a1", "a2", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"]);
+  });
+
+  it("编辑旧段只替换该段后缀，取消保留原文，未完成时不能并发提交", async () => {
+    const { history, save } = session();
+    await save([...old, ...recent]);
+    const edit = {
+      ...task, incremental: true, replaceFromId: "a1",
+      messages: [{ ...question, id: "a1", content: "新问题", segmentId: "A" }]
+    };
+    const read = async () => (await history.loadConversation(task.clipKey, task.conversationId))?.messages;
+    await history.beginGeneration(edit, clip);
+    await expect(history.beginGeneration(edit, clip)).rejects.toThrow("当前任务正在生成");
+    expect((await read())?.at(-1)?.content).toBe("新问题");
+    await history.finish(task.clipKey, "chat", null);
+    expect((await read())?.at(0)?.content).toContain("Tokio");
+    await history.beginGeneration(edit, clip);
+    await history.finish(task.clipKey, "chat", { id: "a3", role: "assistant", content: "新回答" });
+    expect((await read())?.map(item => item.id)).toEqual(["b1", "b2", "b3", "b4", "b5", "b6", "a1", "a3"]);
+  });
+
+  it("连续两批补建期间可续传，索引损坏后仍能从旧段召回原文", async () => {
+    const { worker, history, save } = session();
+    const padding = Array.from({ length: 100 }, (_, index) => ({
+      id: "p" + index, role: "user" as const, content: "另一批材料", segmentId: "C"
+    }));
+    await save([...old, ...padding, ...recent]);
+    expect(await history.backfillGeneralIndex()).toBe(false);
+    worker.generalIndex.clear();
+    worker.generalIndex.set("meta", "损坏");
+    expect(await createHistory().backfillGeneralIndex()).toBe(false);
+    expect(await createHistory().backfillGeneralIndex()).toBe(true);
+    await generate.call(worker, {
+      ...task, incremental: true, messages: [{ ...question, content: "之前你说过的 Tokio 调度器是什么？" }]
+    }, clip, config);
+    expect(worker.requestBodies[0]).toContain("a2");
+    expect(worker.fullReads).toHaveLength(0);
+  });
+
+  it("增量接续超时后自动分段，排队问题和工具消息共同归入新段", async () => {
+    const { history, save } = session();
+    await save(old.map(item => ({ ...item, createdAt: Date.now() - 31 * 60_000 })));
+    const prepared = await history.beginGeneration({
+      ...task, incremental: true, messages: [
+        { id: "q1", role: "user", content: "今天的菜单" },
+        { id: "q2", role: "user", content: "推荐意面" }
+      ]
+    }, clip);
+    expect(prepared.activeSegmentId).not.toBe("A");
+    await history.finish(task.clipKey, "chat", [
+      { role: "assistant", content: "", tool_calls: [{ id: "c", type: "function", function: { name: "read", arguments: "{}" } }] },
+      { role: "tool", content: "食谱", tool_call_id: "c" },
+      { role: "assistant", content: "意面" }
+    ]);
+    const row = await history.loadConversation(task.clipKey, task.conversationId);
+    expect(row?.messages[2]).toMatchObject({ segmentBoundary: { reason: "timeout" } });
+    expect(row?.messages.slice(2).map(item => item.segmentId)).toEqual(Array(5).fill(prepared.activeSegmentId));
+  });
 
   it("B 段跨过后台线只归档 B，追加消息后仍可写入，下一轮复用摘要并保留 A 段原文召回", async () => {
     const { worker, history, save } = session();

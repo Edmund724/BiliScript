@@ -358,10 +358,10 @@ internal class UnifiedChatController(
                     }
                     return
                 }
-                chat.complete()
+                val firstUserId = chat.complete()
                 activeConversationId = event.frame.conversationId.ifBlank { activeConversationId }
                 if (activeConversationId.isNotBlank()) isNewConversation = false
-                finishChat(eventContextKey, event.requestId, activeConversationId, cancelled = false)
+                finishChat(eventContextKey, event.requestId, activeConversationId, cancelled = false, firstUserId = firstUserId)
             }
             is ReaderUiEvent.Cancelled -> {
                 if (!chat.matchesTerminal(event.requestId)) return
@@ -377,12 +377,25 @@ internal class UnifiedChatController(
         publishState()
     }
 
-    private suspend fun finishChat(key: String, requestId: String, id: String, cancelled: Boolean) {
+    private suspend fun refreshGeneralTurn(firstUserId: String): Boolean {
+        val record = chat.conversation ?: return false
+        val index = record.messages.indexOfLast { it.id == firstUserId }
+        if (index < 0) return false
+        val turn = store.loadGeneralTurn(firstUserId).getOrNull() ?: return false
+        if (chat.conversation === record) chat.conversation = record.copy(messages = record.messages.take(index) + turn)
+        return true
+    }
+
+    private suspend fun finishChat(
+        key: String, requestId: String, id: String, cancelled: Boolean, firstUserId: String? = null
+    ) {
         if (id.isNotBlank() && id == activeConversationId) {
             publishState()
-            store.loadConversation(id, key).onSuccess { json ->
-                if (contextKey == key && activeConversationId == id && json != null) {
-                    chat.conversation = ChatConversationRecord.fromJson(json)
+            if (firstUserId == null || !refreshGeneralTurn(firstUserId)) {
+                store.loadConversation(id, key).onSuccess { json ->
+                    if (contextKey == key && activeConversationId == id && (json != null || cancelled && id == GENERAL_MAIN_STREAM_ID)) {
+                        chat.conversation = json?.let(ChatConversationRecord::fromJson)
+                    }
                 }
             }
         }
