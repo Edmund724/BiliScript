@@ -304,6 +304,7 @@ export function renderOcrTask(container: HTMLElement) {
         title.textContent = "没有可补充或校对的内容。";
       } else {
         title.textContent = phase.status === "cancelled" ? action + "已取消" :
+          phase.status === "failed" && phase.error ? action + "失败：" + phase.error :
           action + "失败，请检查音轨和本机存储空间后重试。";
         button(row, "重试", () => { void requestReview(phase.mode); });
       }
@@ -381,7 +382,11 @@ export function renderOcrTask(container: HTMLElement) {
       button(row, "关闭", clearOcrNotice);
       return;
     case "cancelled": title.textContent = "画面字幕识别已取消"; break;
-    case "failed": title.textContent = "未能完整读取或识别画面，请检查视频能否播放后重试。"; break;
+    case "failed":
+      title.textContent = phase.error
+        ? "画面字幕识别失败：" + phase.error
+        : "未能完整读取或识别画面，请检查视频能否播放后重试。";
+      break;
     case "idle": return;
     default: {
       const _exhaustive: never = phase;

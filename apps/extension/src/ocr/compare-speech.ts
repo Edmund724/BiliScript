@@ -7,7 +7,10 @@ import { sendRuntimeMessage } from "../shared/messaging.js";
 import { isOcrUrl, type SpeechStart } from "./protocol.js";
 
 type Request = Pick<SpeechStart, "lines" | "mode" | "duration"> & { bvid: string; cid: string };
-export type ScanResult = { kind: "done"; lines: SubtitleBodyItem[] } | { kind: "missing" | "miss" | "failed" };
+export type ScanResult =
+  | { kind: "done"; lines: SubtitleBodyItem[] }
+  | { kind: "failed"; error?: string }
+  | { kind: "missing" | "miss" };
 
 export async function modelReady(modelId: string, signal: AbortSignal) {
   const status = await sendRuntimeMessage({ type: "offline-asr-model", op: "status", modelId });
