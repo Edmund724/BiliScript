@@ -75,8 +75,14 @@ import type {
   AgentBridgeVideo
 } from "./protocol.js";
 
+export interface AgentBridgeRemotePermissions {
+  readonly allowTranscribe: boolean;
+  readonly allowPrivate: boolean;
+}
+
 export interface AgentBridgeSubtitleQuery {
   bvid: string;
+  remote?: AgentBridgeRemotePermissions;
   biliTarget?: BiliResolvedTarget;
   pageIndex?: number;
   cid?: string;
@@ -166,6 +172,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function createAccessBlockerError(blocker: BridgeAccessBlocker): Error {
   const code: AgentBridgeErrorCode = blocker === "bili-region-limited" ? "INTERNAL_ERROR" : "AUTH_REQUIRED";
   return createBridgeError(ACCESS_BLOCKER_CLI_ERRORS[blocker], code, { reason: blocker });
+}
+
+function canTranscribe({ remote }: AgentBridgeSubtitleQuery): boolean {
+  return remote === undefined || remote.allowTranscribe === true;
+}
+
+function remoteTranscribeDisabledError(): Error {
+  return createBridgeError("当前远程连接未获语音转写权限。", "NO_SUBTITLE", {
+    reason: "remote-transcribe-disabled",
+    repair_hint: "请先在浏览器扩展内手动转写，再读取字幕。"
+  });
 }
 
 function parseOffscreenAsrResponse(raw: unknown): AgentBridgeOffscreenAsrResponse | undefined {
@@ -453,17 +470,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     return { track: loaded.track, chapters: bundle.chapters, items };
   }
 
-  async function loadAsrSubtitle(
-    resolved: ResolvedVideo,
-    options: { manual?: boolean; force?: boolean } = {}
-  ): Promise<{
-    items: AgentBridgeSubtitleItem[];
-    language: string;
-    supportsTimestamps: boolean;
-  }> {
-    const manual = options.manual === true;
-    const force = options.force === true;
-    const runtime = await getAsrRuntime();
+  function requireTranscriptionProvider(runtime: AsrRuntime, manual: boolean): AsrProvider {
     if (!manual && !runtime.enabled) {
       throw createBridgeError(ASR_DISABLED_CLI_ERROR, "NO_SUBTITLE", { reason: "asr-disabled" });
     }
@@ -511,12 +518,31 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       });
     }
 
-    const supportsTimestamps = runtime.provider.supportsTimestamps !== false;
+    return runtime.provider;
+  }
+
+  async function loadAsrSubtitle(
+    resolved: ResolvedVideo,
+    query: AgentBridgeSubtitleQuery,
+    trigger: "auto" | "manual"
+  ): Promise<{
+    items: AgentBridgeSubtitleItem[];
+    language: string;
+    supportsTimestamps: boolean;
+  }> {
+    const manual = trigger === "manual";
+    const force = manual && query.force === true;
+    const cacheOnly = !canTranscribe(query);
+    const runtime = await getAsrRuntime();
+    const provider = cacheOnly ? runtime.provider : requireTranscriptionProvider(runtime, manual);
+    if (!provider) throw remoteTranscribeDisabledError();
+
+    const supportsTimestamps = provider.supportsTimestamps !== false;
     const { bvid, cid, site } = resolved.ref;
-    const model = String(runtime.provider.model || "").trim();
+    const model = String(provider.model || "").trim();
     const identity: TrackIdentity = {
       kind: "asr",
-      providerId: runtime.provider.id,
+      providerId: provider.id,
       model,
       lang: runtime.language
     };
@@ -528,9 +554,10 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
         if (validateSubtitleByDuration(items, resolved.video.duration).ok) {
           return { items, language: buildAsrSubtitleLabel(runtime.language), supportsTimestamps };
         }
-        await clearSubtitleCacheByKey(cacheKey);
+        if (!cacheOnly) await clearSubtitleCacheByKey(cacheKey);
       }
     }
+    if (cacheOnly) throw remoteTranscribeDisabledError();
 
     let task = activeAsr.get(cacheKey);
     if (!task) {
@@ -541,7 +568,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       task = (async () => {
         const raw = normalizeItems(
           await transcribe(bvid, cid, {
-            trigger: manual ? "manual" : "auto",
+            trigger,
             ...(resolved.realBvid ? { realBvid: resolved.realBvid } : {}),
             contentKind: resolved.contentKind,
             ...(resolved.video.aid ? { aid: resolved.video.aid } : {}),
@@ -596,7 +623,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     }
   }
 
-  async function loadSubtitleForResolved(resolved: ResolvedVideo): Promise<{
+  async function loadSubtitleForResolved(resolved: ResolvedVideo, query: AgentBridgeSubtitleQuery): Promise<{
     chapters: Chapter[];
     subtitle: AgentBridgeSubtitle;
     subtitleSource: EvidenceSubtitleSource;
@@ -620,7 +647,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
       };
     }
 
-    const asr = await loadAsrSubtitle(resolved);
+    const asr = await loadAsrSubtitle(resolved, query, "auto");
     return {
       chapters: [],
       subtitle: {
@@ -765,7 +792,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     async getSubtitles(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeSubtitlesResult> {
       validateSubtitleRange(query.from, query.to);
       const resolved = await resolve(query);
-      const { chapters, subtitle, subtitleSource, timestampsReliable } = await loadSubtitleForResolved(resolved);
+      const { chapters, subtitle, subtitleSource, timestampsReliable } = await loadSubtitleForResolved(resolved, query);
       return buildBiliSubtitleResult(
         resolved,
         chapters,
@@ -777,12 +804,10 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
     },
 
     async transcribeVideo(query: AgentBridgeSubtitleQuery): Promise<AgentBridgeSubtitlesResult> {
+      if (!canTranscribe(query)) throw remoteTranscribeDisabledError();
       validateSubtitleRange(query.from, query.to);
       const resolved = await resolve(query);
-      const asr = await loadAsrSubtitle(resolved, {
-        manual: true,
-        force: query.force === true
-      });
+      const asr = await loadAsrSubtitle(resolved, query, "manual");
       const subtitle: AgentBridgeSubtitle = {
         source: "asr",
         trackId: "asr",
@@ -895,7 +920,7 @@ export function createAgentBridgeVideoService(deps: AgentBridgeVideoServiceDeps 
                 hasSubtitles: content.subtitle.items.length > 0
               })
           })
-        : loadSubtitleForResolved(resolved);
+        : loadSubtitleForResolved(resolved, query);
       const summaryTask = resolved.contentKind === "ugc" && !resolved.isPreview && !query.from && meta.authorMid
         ? fetchBiliOfficialSummary(transport, {
             bvid: resolved.realBvid,
