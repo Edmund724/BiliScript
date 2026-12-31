@@ -27,6 +27,14 @@
     transform var(--biliscript-motion-duration-instant) var(--biliscript-ease-out);
 }
 
+:where(
+  .bs-btn,
+  :where(#biliscript-reading-view, .biliscript-quote-share-host, .onboarding-page) :is(.biliscript-subpage-nav-btn, .onboarding-icon-btn),
+  :where(#biliscript-reading-view, #biliscript-host-confirm-portal, .onboarding-page) :is(.confirm-dialog-confirm, .confirm-dialog-cancel)
+) {
+  touch-action: manipulation;
+}
+
 .bs-btn--rounded {
   border-radius: var(--biliscript-radius-md);
   corner-shape: var(--biliscript-corner-shape);

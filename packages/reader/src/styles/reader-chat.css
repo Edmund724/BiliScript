@@ -7292,6 +7292,7 @@ dialog.chat-image-viewer[data-biliscript-closing="1"] .chat-image-viewer-close {
   border: 0;
   border-radius: var(--biliscript-radius-pill);
   cursor: pointer;
+  touch-action: manipulation;
   transition: background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
 }
 
