@@ -30,6 +30,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -215,23 +216,22 @@ class ThreeTabUnifiedChatAndShareTest {
         val server = CompactionServer()
         withIsolatedStore(server.client) { store, host ->
             val original = "控制台报文".repeat(200)
-            val record = compactionRecord(GENERAL_CHAT_CONTEXT_KEY, original)
-            runBlocking {
+            val opened = runBlocking {
                 host.configureAi()
                 assertTrue(store.refreshSettings().isSuccess)
-                store.saveConversation(record).getOrThrow()
+                store.openVideo("BV1mAam6tEL8").getOrThrow()
             }
+            val record = compactionRecord(opened.clipKey, original)
+            runBlocking { store.saveConversation(record).getOrThrow() }
+            val launch = MainLaunchRequest(
+                requestId = 1, input = opened.clip.url, clipKey = opened.clipKey,
+                conversationId = record.getString("id"), skipAutoOverview = true
+            )
             composeRule.setContent {
                 BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
-                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                    AppNavHost(store, initialOnboarded = true, launchRequest = launch, onLaunchRequestConsumed = {})
                 }
             }
-            composeRule.onNodeWithTag("main_tab_chat").performClick()
-            composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
-            composeRule.waitUntil(10_000) {
-                composeRule.onAllNodesWithTag("unified_chat_item_conv-1").fetchSemanticsNodes().isNotEmpty()
-            }
-            composeRule.onNodeWithTag("unified_chat_item_conv-1").performClick()
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithText("周五返航", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
@@ -245,7 +245,7 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.waitUntil(15_000) {
                 server.summaries.isNotEmpty() && composeRule.onAllNodesWithTag("chat_compacting").fetchSemanticsNodes().isEmpty()
             }
-            val saved = runBlocking { store.loadConversation("conv-1", GENERAL_CHAT_CONTEXT_KEY).getOrThrow()!! }
+            val saved = runBlocking { store.loadConversation(launch.conversationId, opened.clipKey).getOrThrow()!! }
             assertEquals(2L, saved.getLong("updatedAt"))
             assertEquals(record.getJSONArray("messages").toString(), saved.getJSONArray("messages").toString())
             assertEquals(2, saved.getJSONObject("summaryAnchor").getInt("coveredMessageCount"))
@@ -650,11 +650,12 @@ class ThreeTabUnifiedChatAndShareTest {
         awaitReply("第二条回答")
         assertEquals(listOf("部分回答"), spoken)
         composeRule.onNodeWithTag("unified_chat_new_button").performClick()
-        composeRule.onNodeWithTag("chat_empty_general").assertIsDisplayed()
+        composeRule.onNodeWithText("第二条回答", substring = true).assertIsDisplayed()
         composeRule.onNodeWithContentDescription("关闭自动朗读").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("停止朗读").assertDoesNotExist()
         ask("新对话")
         awaitReply("第三条回答")
+        composeRule.onNodeWithTag("chat_segment_divider").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("停止朗读").assertExists()
         composeRule.waitUntil(15_000) { spoken.size >= 2 }
         assertEquals(listOf("部分回答", "第三条回答"), spoken)
@@ -1802,6 +1803,14 @@ class ThreeTabUnifiedChatAndShareTest {
             }
             composeRule.onNodeWithTag("reader_screen").assertDoesNotExist()
             composeRule.onNodeWithText("你好").assertIsDisplayed()
+            composeRule.onNodeWithTag("general_archive_readonly_banner").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_chat_input").performTextInput("带回通用对话")
+            composeRule.onNodeWithTag("reader_chat_send").assertIsNotEnabled()
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("general_archive_return_button").performClick()
+            composeRule.onNodeWithTag("general_archive_readonly_banner").assertDoesNotExist()
+            composeRule.onNodeWithTag("reader_chat_input").assertTextContains("带回通用对话")
+            composeRule.onNodeWithTag("reader_chat_send").assertIsEnabled()
 
             composeRule.onNodeWithTag("main_tab_companion").performClick()
             composeRule.onNodeWithTag("home_open_button").performClick()

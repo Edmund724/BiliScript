@@ -77,7 +77,10 @@ internal fun UnifiedChatTab(
         drawer = drawer,
         query = uiState.conversationSearchQuery,
         onQueryChange = controller::updateConversationSearchQuery,
-        onNew = controller::startNewGeneralConversation,
+        onNew = {
+            ChatSpeech.stopActive()
+            controller.startNewGeneralConversation()
+        },
         onOpen = { controller.openConversation(history.getValue(it)) },
         itemActions = { item ->
             ConversationDeleteButton(item) { controller.deleteConversation(history.getValue(item)) }
@@ -159,7 +162,7 @@ internal fun GeneralChatPanel(
             onConfigureAi = if (modelPicker.active != null) null else {
                 { onOpenSettings(SettingsSection.AI_PROVIDERS.wireKey) }
             },
-            conversationReady = uiState.conversationReady,
+            conversationReady = uiState.conversationReady && !uiState.isReadOnlyArchive,
             activeChatTask = uiState.activeChatTask,
             chatStream = controller.chatStream,
             completedReplies = controller.completedReplies,
