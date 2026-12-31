@@ -14,6 +14,7 @@ const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
 const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const video = "BV1xx411c7mD";
+const taskId = "asr_" + "a".repeat(32);
 const forwarded = { "x-forwarded-host": "bridge.example.org", "x-forwarded-proto": "https" };
 const baseTools = ["biliscript_fetch", "biliscript_subtitles", "biliscript_comments", "biliscript_frame",
   "biliscript_parts", "biliscript_search_parts"];
@@ -61,10 +62,10 @@ async function start(flags: string[] = [], redirectUris: string[] = []) {
   const parsed = parseCliArgs(["mcp-http", ...flags]);
   const options = { redirectUris, ...parsed?.options as { publicUrl?: string } };
   const { file, data } = prepareHttpConfig(options);
-  const server = await startMcpHttpServer({
-    ...options, file, port: 0,
-    executeDaemon: async (command, args) => ({ command, video: { bvid: args?.bvid }, subtitle: { items: [] } })
-  });
+  const executeDaemon = vi.fn<Parameters<typeof startMcpHttpServer>[0]["executeDaemon"]>(
+    async (command, args) => ({ command, video: { bvid: args?.bvid }, subtitle: { items: [] } })
+  );
+  const server = await startMcpHttpServer({ ...options, file, port: 0, executeDaemon });
   servers.push(server);
   const url = "http://127.0.0.1:" + freePort(server);
   const authParams = {
@@ -98,7 +99,7 @@ async function start(flags: string[] = [], redirectUris: string[] = []) {
     expect(response.status).toBe(200);
     return await response.json() as { access_token: string; refresh_token: string };
   };
-  return { url, file, data, authorize, approve, issueCode, exchange, refresh, tokens };
+  return { url, file, data, authorize, approve, issueCode, exchange, refresh, tokens, executeDaemon };
 }
 
 describe("MCP HTTP 端口、发现与鉴权", () => {
@@ -364,7 +365,7 @@ describe("远程工具授权范围", () => {
     }
   });
 
-  it.each(["open", "status", "transcribe", "tabs", "collections", "pair", "shutdown"])("默认禁止 %s", async name => {
+  it.each(["open", "status", "transcribe", "task_status", "tabs", "collections", "pair", "shutdown"])("默认禁止 %s", async name => {
     const app = await start();
     const pair = await app.tokens();
     const response = await rpc(app.url, pair.access_token, "tools/call", { name: "biliscript_" + name, arguments: { video } });
@@ -386,6 +387,7 @@ describe("远程工具授权范围", () => {
 
   it.each([
     ["--allow-transcribe", "transcribe", { video }],
+    ["--allow-transcribe", "task_status", { taskId }],
     ["--allow-private", "tabs", {}],
     ["--allow-private", "collections", {}]
   ] as const)("%s 放行 %s，显式窄授权不随开关升级", async (flag, name, args) => {
@@ -400,5 +402,64 @@ describe("远程工具授权范围", () => {
     const denied = await rpc(app.url, limited.access_token, "tools/call", params);
     expect(await denied.json()).toHaveProperty("error.code", -32003);
     expect((await app.refresh(limited.refresh_token, { scope: "mcp:read mcp:private" })).status).toBe(400);
+  });
+
+  it("异步转写按授权隔离，刷新沿用归属并执行收窄后的权限", async () => {
+    const app = await start(["--allow-transcribe", "--allow-private", "--allow-static-bearer"]);
+    const first = await app.tokens();
+    const other = await app.tokens();
+    const transcribe = (token: string, args: object) =>
+      rpc(app.url, token, "tools/call", { name: "biliscript_transcribe", arguments: { video, ...args } });
+    const status = (token: string) =>
+      rpc(app.url, token, "tools/call", { name: "biliscript_task_status", arguments: { taskId } });
+    await transcribe(first.access_token, { background: true });
+    const owner = app.executeDaemon.mock.calls[0]?.[1]?.taskOwner;
+    expect(owner).toMatch(/^[a-f0-9]{64}$/);
+    expect(app.executeDaemon).toHaveBeenCalledWith("remote-video", expect.objectContaining({
+      command: "transcribe", background: true, remote: { allowPrivate: true, allowTranscribe: true }
+    }));
+    await status(other.access_token);
+    await status(app.data.static_bearer);
+    const owners = app.executeDaemon.mock.calls.map(([, args]) => args?.taskOwner);
+    expect(owners).toEqual(Array(3).fill(expect.stringMatching(/^[a-f0-9]{64}$/)));
+    expect(new Set(owners).size).toBe(3);
+    const refreshed = await (await app.refresh(first.refresh_token, { scope: "mcp:read mcp:transcribe offline_access" })).json();
+    await status(refreshed.access_token);
+    expect(app.executeDaemon).toHaveBeenLastCalledWith("task-status", {
+      taskId, taskOwner: owner, remote: { allowPrivate: false, allowTranscribe: true }
+    });
+    await transcribe(refreshed.access_token, { wait_seconds: 0 });
+    expect(app.executeDaemon).toHaveBeenLastCalledWith("remote-video", expect.objectContaining({ taskOwner: owner }));
+    await transcribe(first.access_token, {});
+    expect(app.executeDaemon.mock.calls[5][1]).not.toHaveProperty("taskOwner");
+    const limited = await (await app.refresh(refreshed.refresh_token, { scope: "mcp:read" })).json();
+    expect(await (await status(limited.access_token)).json()).toHaveProperty("error.code", -32003);
+    expect(app.executeDaemon).toHaveBeenCalledTimes(6);
+  });
+
+  it("静态凭据的任务归属绑定公开地址与密钥代次", async () => {
+    const flags = ["--allow-static-bearer", "--allow-transcribe"];
+    const app = await start(flags);
+    const other = await start(flags);
+    const status = { name: "biliscript_task_status", arguments: { taskId } };
+    await rpc(app.url, app.data.static_bearer, "tools/call", status);
+    await rpc(other.url, app.data.static_bearer, "tools/call", status);
+    const owner = app.executeDaemon.mock.calls[0]?.[1]?.taskOwner;
+    expect(owner).toMatch(/^[a-f0-9]{64}$/);
+    expect(other.executeDaemon.mock.calls[0][1]?.taskOwner).not.toBe(owner);
+    const next = prepareHttpConfig({ rotateSecret: true }).data;
+    await rpc(app.url, next.static_bearer, "tools/call", status);
+    expect(app.executeDaemon.mock.calls[1][1]?.taskOwner).not.toBe(owner);
+  });
+
+  it.each([
+    ["biliscript_task_status", { taskId, taskOwner: "a".repeat(64) }],
+    ["biliscript_transcribe", { video, background: true, taskOwner: "b".repeat(64) }]
+  ] as const)("拒绝通过 %s 参数伪造任务归属", async (name, args) => {
+    const app = await start(["--allow-transcribe"]);
+    const pair = await app.tokens();
+    const response = await rpc(app.url, pair.access_token, "tools/call", { name, arguments: args });
+    expect(await response.json()).toHaveProperty("error.code", -32602);
+    expect(app.executeDaemon).not.toHaveBeenCalled();
   });
 });
