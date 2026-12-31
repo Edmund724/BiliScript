@@ -7,7 +7,8 @@ import { createSubtitleBodySlot } from "../../apps/extension/src/entry/offscreen
 import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
 import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import {
-  CONVERSATION_MESSAGES_IDB_STORE, createSubtitleIdbStore, type SubtitleIdbStore
+  CONVERSATION_MESSAGES_IDB_STORE, GENERAL_MESSAGES_IDB_STORE, GENERAL_SEARCH_INDEX_IDB_STORE,
+  GENERAL_SEGMENT_ANCHORS_IDB_STORE, SUBTITLE_IDB_NAME, createSubtitleIdbStore, type SubtitleIdbStore
 } from "../../apps/extension/src/subtitle/idb-store.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 
@@ -38,13 +39,14 @@ function anchor(messages: ChatSessionMessage[]): ConversationSummaryAnchor {
 }
 
 function createStore() {
-  const { factory } = createFakeIdbEnvironment();
+  const { factory, spies, databases } = createFakeIdbEnvironment();
   const open = () => createSubtitleIdbStore({ indexedDB: factory });
-  return { open, store: open() };
+  return { open, store: open(), spies, databases };
 }
 
 function offscreen(store: SubtitleIdbStore, requests: string[]) {
   const cache = createSubtitleCacheHandler(store);
+  const storageOps: unknown[] = [];
   const responses = [
     Response.json({ choices: [{ message: { role: "assistant", content: "归档的运行时规则" } }] }),
     new Response('data: {"choices":[{"delta":{"content":"继续回答"},"finish_reason":"stop"}]}\n\n')
@@ -64,7 +66,10 @@ function offscreen(store: SubtitleIdbStore, requests: string[]) {
           };
         }
         if (message.type === "check-provider-origin") return { granted: true, status: "granted" };
-        if (message.type === "subtitle-cache") return new Promise(resolve => cache(message as never, {}, resolve));
+        if (message.type === "subtitle-cache") {
+          storageOps.push(message.op);
+          return new Promise(resolve => cache(message as never, {}, resolve));
+        }
         return { ok: false };
       }
     }
@@ -75,7 +80,7 @@ function offscreen(store: SubtitleIdbStore, requests: string[]) {
     loadCompaction: async () => input => runConversationCompaction({ ...input, http }),
     loadLadder: async () => (args, deps) => runLadderChat(args, { ...deps, http })
   });
-  return { handler, posted };
+  return { handler, posted, storageOps };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -85,7 +90,7 @@ describe("通用主流按段持久化摘要与索引", () => {
     const { store, open } = createStore();
     await store.upsertConversationAtomic({ conversation: record(initial) });
     const requests: string[] = [];
-    const { handler, posted } = offscreen(store, requests);
+    const { handler, posted, storageOps } = offscreen(store, requests);
     const history = [...b, ...recent];
     await handler.receive({ action: "compact-history", mode: "background", conversationId: id, segmentId: "B", history });
     await vi.waitFor(() => expect(posted).toContainEqual(expect.objectContaining({ type: "compact-history-result", ok: true })));
@@ -99,6 +104,8 @@ describe("通用主流按段持久化摘要与索引", () => {
     expect(requests[1]).toContain("归档的运行时规则");
     expect(requests[1]).toContain("B1u");
     expect(requests[1]).not.toContain("文".repeat(500));
+    expect(storageOps).toContain("read-general-messages");
+    expect(storageOps).not.toContain("get-conversation");
   });
 
   it("跨窗口追加不影响另一段回写，编辑后拒收旧快照，只失效受影响的段", async () => {
@@ -145,15 +152,142 @@ describe("通用主流按段持久化摘要与索引", () => {
     const messages = new Map([[id, record(initial)], [video.id, video]]);
     databases.set(dbName, {
       version: 8,
-      stores: new Map([[CONVERSATION_MESSAGES_IDB_STORE, {
-        keyPath: "id", records: messages, indexes: new Map()
-      }]])
+      stores: new Map([
+        [CONVERSATION_MESSAGES_IDB_STORE, { keyPath: "id", records: messages, indexes: new Map() }],
+        [GENERAL_SEGMENT_ANCHORS_IDB_STORE, {
+          keyPath: "segmentId", records: new Map([["A", { segmentId: "A", anchor: anchor(a) }]]), indexes: new Map()
+        }],
+        [GENERAL_SEARCH_INDEX_IDB_STORE, {
+          keyPath: "key", records: new Map([["orphan", { key: "orphan", value: "旧格式缓存" }]]), indexes: new Map()
+        }]
+      ])
     });
     const store = createSubtitleIdbStore({ indexedDB: factory, dbName });
     expect((await store.readGeneralMessages({ segmentId: "A" })).map(row => row.message)).toEqual(a);
     expect((await store.readGeneralMessages({ sequences: [3, 6] })).map(row => row.message)).toEqual([b[0], recent[1]]);
+    expect(await store.getGeneralSegmentAnchor("A")).toEqual(anchor(a));
+    expect(await store.readGeneralIndex(["orphan"])).toEqual({});
     expect(messages.get(id)?.messages).toEqual([]);
     expect(messages.get(video.id)).toEqual(video);
+  });
+
+  it("按序号和邻近可见消息读取，工具占用段内位置，交错分段继承各自的页面", async () => {
+    const { store } = createStore();
+    const pageAnchor = { origin: "https://tokio.rs", url: "https://tokio.rs/", title: "Tokio" };
+    const question = { id: "question", segmentId: "R", role: "user" as const, content: "查一下", pageAnchor };
+    const tool = { id: "tool", role: "tool" as const, content: "查询结果", tool_call_id: "call" };
+    const reply = { id: "reply", segmentId: "R", role: "assistant" as const, content: "查到了" };
+    await store.putConversation(record([question, tool, ...a, reply]));
+    expect(await store.readGeneralMessages({ segmentId: "R" })).toMatchObject([
+      { id: "question", seq: 1, segmentPosition: 0 },
+      { id: "tool", seq: 2, segmentPosition: 1, message: { ...tool, segmentId: "R" } },
+      { id: "reply", seq: 5, segmentPosition: 2, pageOrigin: pageAnchor.origin, pageTitle: pageAnchor.title }
+    ]);
+    expect((await store.readGeneralMessages({ around: "A1u", radius: 1 })).map(row => row.id))
+      .toEqual(["question", "A1u", "A1a"]);
+    expect((await store.readGeneralMessages({ recent: 2, before: 4 })).map(row => row.id))
+      .toEqual(["question", "A1u"]);
+    expect((await store.readGeneralMessages({ ids: ["reply", "missing", "question"] })).map(row => row.seq))
+      .toEqual([1, 5]);
+  });
+
+  it("仅传新轮次时保留附件和自测进度，编辑只清理本段废弃的引用", async () => {
+    const { store, open } = createStore();
+    const images = [{ mime: "image/png", idbRef: "picture" }];
+    const attachments = [{ idbRef: "text", name: "names.txt", mime: "text/plain", byteLength: 3 }];
+    const question = { id: "Q", role: "user", segmentId: "C", content: "查看附件", images, attachments };
+    const answer = { id: "R", role: "assistant", segmentId: "C", content: "自测" };
+    await store.upsertConversationAtomic({
+      conversation: { ...record([]), messages: [question, answer] },
+      images: [
+        { id: "picture", conversationId: id, mime: "image/png", data: "QUJD" },
+        { id: "text", conversationId: id, name: "names.txt", mime: "text/plain", kind: "text", data: "QUJD" }
+      ]
+    });
+    const progress = {
+      messageId: "R", card: "quiz:1", answer: { question: "1:1", selected: [1], submitted: true, revealedOnly: false }
+    };
+    await store.patchQuizProgress(id, progress);
+    const turn = [{ id: "U", role: "user", segmentId: "D", content: "共享此图", images }];
+    const append = { conversation: record([]), appendTurn: { messages: turn } };
+    await store.upsertConversationAtomic(append);
+    expect((await store.upsertConversationAtomic(append)).summary).toMatchObject({ messageCount: 3, hasImages: true });
+    expect(await store.getQuizProgress(id)).toEqual([progress]);
+    expect(await store.getChatImage("text")).toMatchObject({ data: "QUJD" });
+    const edited = await store.upsertConversationAtomic({
+      conversation: record([]), appendTurn: { replaceMessageId: "Q", messages: a }
+    });
+    expect(edited.summary).toMatchObject({ messageCount: 3, hasImages: true });
+    expect(await store.getQuizProgress(id)).toEqual([]);
+    expect(await store.getChatImage("text")).toBeNull();
+    expect(await store.getChatImage("picture")).toMatchObject({ data: "QUJD" });
+    const reopened = open();
+    expect((await reopened.getConversation(id))?.messages).toEqual([...turn, ...a]);
+    expect((await reopened.listConversations())[0]?.messages).toEqual([...turn, ...a]);
+    expect(await reopened.searchConversationMessages([id], "共享")).toEqual([{ id, excerpt: "共享此图" }]);
+    await vi.waitFor(async () => {
+      const docs = await reopened.readGeneralIndex(["d:R", "d:A1u"]);
+      expect(Object.keys(docs)).toEqual(["d:A1u"]);
+    });
+  });
+
+  it("重复追加不会写入孤立图片，编辑不能删除属于视频会话的图片", async () => {
+    const { store } = createStore();
+    const question = {
+      id: "Q", role: "user", segmentId: "C", content: "图片",
+      images: [{ mime: "image/png", idbRef: "video-picture" }]
+    };
+    const image = { mime: "image/png", data: "QUJD" };
+    await store.putChatImage({ id: "video-picture", conversationId: "video", ...image });
+    await store.upsertConversationAtomic({ conversation: record([]), appendTurn: { messages: [question] } });
+    await store.upsertConversationAtomic({
+      conversation: record([]), appendTurn: { messages: [question] },
+      images: [{ id: "orphan", conversationId: id, ...image }]
+    });
+    await store.upsertConversationAtomic({ conversation: record([]), appendTurn: { replaceMessageId: "Q", messages: a } });
+    expect(await store.getChatImage("video-picture")).toMatchObject({ conversationId: "video" });
+    expect(await store.getChatImage("orphan")).toBeNull();
+  });
+
+  it("只写入新增消息，修复索引分片和重建全量索引后原文保持不变", async () => {
+    const { store, spies, databases } = createStore();
+    await store.putConversation(record(a));
+    await vi.waitFor(async () => expect(await store.readGeneralIndex(["d:A1a"])).toHaveProperty("d:A1a"));
+    const before = await store.getConversationBytes();
+    spies.reset();
+    await store.upsertConversationAtomic({ conversation: record([]), appendTurn: { messages: b } });
+    await vi.waitFor(async () => expect(await store.readGeneralIndex(["d:B1a"])).toHaveProperty("d:B1a"));
+    expect(spies.putCalls.filter(call => call.storeName === GENERAL_MESSAGES_IDB_STORE).map(call => call.key))
+      .toEqual(["B1u", "B1a"]);
+    expect(spies.getCalls.filter(call => call.storeName === GENERAL_MESSAGES_IDB_STORE && call.key.startsWith("A")))
+      .toEqual([]);
+    expect(await store.getConversationBytes()).toBeGreaterThan(before + 15_000);
+    const index = databases.get(SUBTITLE_IDB_NAME)?.stores.get(GENERAL_SEARCH_INDEX_IDB_STORE)?.records;
+    index?.delete("b:0");
+    await store.repairGeneralIndex([1, 2]);
+    await vi.waitFor(async () => expect(await store.readGeneralIndex(["b:0"])).toHaveProperty("b:0"));
+    index?.set("meta", { key: "meta", value: "{" });
+    await store.repairGeneralIndex([]);
+    await vi.waitFor(async () => expect(JSON.parse((await store.readGeneralIndex(["meta"])).meta).count).toBe(4));
+    expect((await store.getConversation(id))?.messages).toEqual([...a, ...b]);
+  });
+
+  it("旧消息缺少或重复 ID 时保留原文和顺序，重开与恢复备份后 ID 稳定", async () => {
+    const { store, open } = createStore();
+    const loose = { role: "user" as const, content: "旧问题" };
+    const reply = { role: "assistant" as const, id: "dup", content: "旧回答" };
+    const follow = { role: "user" as const, id: "dup", content: "追问" };
+    const messages = [loose, reply, follow, { ...reply, id: "dup:1", content: "保留原 ID" }];
+    await store.migrateLegacyConversationsAtomic({ conversations: [record(messages)] });
+    const restored = await open().listConversations();
+    const [backup] = restored;
+    expect(backup?.messages?.map(message => message.content)).toEqual(messages.map(message => message.content));
+    expect(new Set(backup?.messages?.map(message => message.id)).size).toBe(4);
+    expect(backup?.messages?.[0]?.id).toMatch(/^legacy:0:/);
+    expect(backup?.messages?.[3]?.id).toBe("dup:1");
+    await store.clearAllConversations();
+    await store.putConversationsMany(restored);
+    expect((await open().getConversation(id))?.messages).toEqual(backup?.messages);
   });
 
   it("从 v7 仅迁移能验证归属的段摘要，混合摘要不复用", async () => {

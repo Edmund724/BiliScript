@@ -104,8 +104,9 @@ function toChange({ id, seq, segmentPosition, message, pageTitle, pageOrigin }: 
 }
 
 function visible(row: Row) {
-  const { message } = toChange(row);
-  return !!message && !!cleanMessageBody(message);
+  const { role, content, userInput } = row.message;
+  if (typeof content !== "string" || (role !== "user" && role !== "assistant")) return false;
+  return !!cleanMessageBody({ role, content, ...(userInput && { userInput }) });
 }
 
 async function readPending(tx: IDBTransaction, limit: number): Promise<GeneralIndexChange[]> {
@@ -239,7 +240,7 @@ export function replaceGeneralStream(tx: IDBTransaction, body: ChatBody, meta?: 
     const base = quizMessageId(message, index);
     let id = base;
     let n = 0;
-    while (used.has(id) || (!message.id && reserved.has(id))) id = base + ":" + ++n;
+    while (used.has(id) || (message.id !== id && reserved.has(id))) id = base + ":" + ++n;
     used.add(id);
     addRow(tx, message, id, group.segment, totals, refs);
     group.messages.push({ ...message, id });
