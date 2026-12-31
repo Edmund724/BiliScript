@@ -203,6 +203,18 @@ describe("recreateOffscreenDocument", () => {
     expect(closeDocument).toHaveBeenCalledTimes(1);
     expect(createDocument).toHaveBeenCalledTimes(1);
   });
+
+  it("关闭失败且旧文档仍存在时上抛错误而不假装重建成功", async () => {
+    const { createDocument, closeDocument } = stubHostEnv({
+      contexts: [{ contextType: "OFFSCREEN_DOCUMENT" }],
+      closeError: new Error("close failed")
+    });
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
+
+    await expect(host.recreateOffscreenDocument()).rejects.toThrow("close failed");
+    expect(closeDocument).toHaveBeenCalledTimes(1);
+    expect(createDocument).not.toHaveBeenCalled();
+  });
 });
 
 describe("closeOffscreenDocument 与 sender 校验", () => {

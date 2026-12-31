@@ -374,7 +374,17 @@ export function recreateOffscreenDocument(): Promise<boolean> {
   const runRecreate = async (): Promise<boolean> => {
     try {
       await performCloseOffscreenDocument();
-    } catch {
+    } catch (error) {
+      const missing = /no current offscreen document/i.test(getErrorMessage(error));
+      if (!missing) {
+        const canCheck = typeof chrome.runtime?.getContexts === "function";
+        const stillExists = canCheck
+          ? await hasExistingOffscreenDocument(chrome.runtime.getURL(OFFSCREEN_URL))
+          : true;
+        if (stillExists) {
+          throw error;
+        }
+      }
     }
     return performEnsureOffscreenDocument();
   };
