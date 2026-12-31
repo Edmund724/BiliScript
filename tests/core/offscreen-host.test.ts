@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { ASR_OFFSCREEN_REJECTION_MESSAGE } from "../../apps/extension/src/asr/protocol.js";
-import { ASR_AUDIO_SESSION_RULE_ID_BASE } from "../../apps/extension/src/asr/session-rule-manager.js";
+import { MEDIA_SESSION_RULE_ID_BASE } from "../../apps/extension/src/core/media-session-rule-manager.js";
 import { OFFSCREEN_CREATE_REASONS, OFFSCREEN_URL } from "../../apps/extension/src/shared/offscreen-constants.js";
 import type { MessageSender } from "../../apps/extension/src/shared/messaging-protocol.js";
 
@@ -370,8 +370,8 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
     const audioId = await host.acquireBiliMediaSessionRule("audio-xhr", "t7");
     const mediaId = await host.acquireBiliMediaSessionRule("video-media");
 
-    expect(audioId).toBe(ASR_AUDIO_SESSION_RULE_ID_BASE);
-    expect(mediaId).toBe(ASR_AUDIO_SESSION_RULE_ID_BASE + 1);
+    expect(audioId).toBe(MEDIA_SESSION_RULE_ID_BASE);
+    expect(mediaId).toBe(MEDIA_SESSION_RULE_ID_BASE + 1);
     expect(host.getBiliMediaSessionRuleOwner(audioId)).toBe("t7");
     expect(host.getBiliMediaSessionRuleOwner(mediaId)).toBe("o");
     expect(ruleStore.rules.get(audioId)).toMatchObject({
@@ -438,7 +438,7 @@ describe("B 站媒体防盗链 DNR 会话规则生命周期", () => {
     expect(ruleStore.rules.has(9002)).toBe(true);
 
     const nextId = await host.acquireBiliMediaSessionRule("audio-xhr", "t1");
-    expect(nextId).toBe(ASR_AUDIO_SESSION_RULE_ID_BASE);
+    expect(nextId).toBe(MEDIA_SESSION_RULE_ID_BASE);
   });
 
   it("acquireBiliMediaSessionRule 在下次分配前回收已关闭标签页的残留规则", async () => {

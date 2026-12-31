@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import {
-  createAsrSessionRuleManager,
-  ASR_AUDIO_SESSION_RULE_ID_BASE,
-  ASR_AUDIO_SESSION_RULE_ID_MAX
-} from "../../apps/extension/src/asr/session-rule-manager.js";
+  createMediaSessionRuleManager,
+  MEDIA_SESSION_RULE_ID_BASE,
+  MEDIA_SESSION_RULE_ID_MAX
+} from "../../apps/extension/src/core/media-session-rule-manager.js";
 
 interface FakeSessionRule {
   id: number;
@@ -42,25 +42,25 @@ beforeEach(() => {
   resetModuleState();
 });
 
-describe("createAsrSessionRuleManager 分配与归还复用", () => {
+describe("createMediaSessionRuleManager 分配与归还复用", () => {
   it("首次 allocate 分配 BASE (32001)，多次 allocate 计数器单调递增", async () => {
     stubManagerEnv();
-    const manager = createAsrSessionRuleManager();
+    const manager = createMediaSessionRuleManager();
 
     const id1 = await manager.allocate("t1");
     const id2 = await manager.allocate("t2");
     const id3 = await manager.allocate("t3");
 
-    expect(id1).toBe(ASR_AUDIO_SESSION_RULE_ID_BASE);
-    expect(id2).toBe(ASR_AUDIO_SESSION_RULE_ID_BASE + 1);
-    expect(id3).toBe(ASR_AUDIO_SESSION_RULE_ID_BASE + 2);
+    expect(id1).toBe(MEDIA_SESSION_RULE_ID_BASE);
+    expect(id2).toBe(MEDIA_SESSION_RULE_ID_BASE + 1);
+    expect(id3).toBe(MEDIA_SESSION_RULE_ID_BASE + 2);
     expect(manager.getOwner(id1)).toBe("t1");
     expect(manager.getOwner(id2)).toBe("t2");
   });
 
   it("release 后优先复用空闲池中的 id", async () => {
     stubManagerEnv();
-    const manager = createAsrSessionRuleManager();
+    const manager = createMediaSessionRuleManager();
 
     const id1 = await manager.allocate("t1");
     const id2 = await manager.allocate("t2");
@@ -73,48 +73,48 @@ describe("createAsrSessionRuleManager 分配与归还复用", () => {
     expect(manager.getOwner(reused)).toBe("t3");
 
     const id3 = await manager.allocate("t4");
-    expect(id3).toBe(ASR_AUDIO_SESSION_RULE_ID_BASE + 2);
+    expect(id3).toBe(MEDIA_SESSION_RULE_ID_BASE + 2);
   });
 
   it("未分配或已归还 id 的 release 保持幂等：不动池状态，不污染空闲池", async () => {
     stubManagerEnv();
-    const manager = createAsrSessionRuleManager();
+    const manager = createMediaSessionRuleManager();
 
     const id1 = await manager.allocate("t1");
     manager.release(id1);
     manager.release(id1);
     manager.release(99999);
-    manager.release(ASR_AUDIO_SESSION_RULE_ID_BASE + 50);
+    manager.release(MEDIA_SESSION_RULE_ID_BASE + 50);
 
     const next1 = await manager.allocate("t2");
     expect(next1).toBe(id1);
     const next2 = await manager.allocate("t3");
-    expect(next2).toBe(ASR_AUDIO_SESSION_RULE_ID_BASE + 1);
+    expect(next2).toBe(MEDIA_SESSION_RULE_ID_BASE + 1);
   });
 
   it("id 超过 MAX 且无空闲池时抛出耗尽错误", async () => {
     stubManagerEnv();
-    const manager = createAsrSessionRuleManager();
+    const manager = createMediaSessionRuleManager();
 
-    for (let i = ASR_AUDIO_SESSION_RULE_ID_BASE; i <= ASR_AUDIO_SESSION_RULE_ID_MAX; i++) {
+    for (let i = MEDIA_SESSION_RULE_ID_BASE; i <= MEDIA_SESSION_RULE_ID_MAX; i++) {
       const id = await manager.allocate(`t${i}`);
       expect(id).toBe(i);
     }
 
     await expect(manager.allocate("overflow")).rejects.toThrow("防盗链规则 id 已耗尽（活跃转写任务过多），请稍后重试");
 
-    manager.release(ASR_AUDIO_SESSION_RULE_ID_BASE + 5);
+    manager.release(MEDIA_SESSION_RULE_ID_BASE + 5);
     const reused = await manager.allocate("t-reused");
-    expect(reused).toBe(ASR_AUDIO_SESSION_RULE_ID_BASE + 5);
+    expect(reused).toBe(MEDIA_SESSION_RULE_ID_BASE + 5);
   });
 });
 
-describe("createAsrSessionRuleManager 冷启动对账", () => {
+describe("createMediaSessionRuleManager 冷启动对账", () => {
   it("平台残留活跃规则被收编进活跃集，计数器越过最大 id，空闲池清空", async () => {
     const residue = { id: 32001 };
     const foreignRule = { id: 100 };
     const { getSessionRules } = stubManagerEnv({ initialRules: [residue, foreignRule] });
-    const manager = createAsrSessionRuleManager();
+    const manager = createMediaSessionRuleManager();
 
     const allocated = await manager.allocate("t1");
     expect(allocated).toBe(32002);
@@ -127,7 +127,7 @@ describe("createAsrSessionRuleManager 冷启动对账", () => {
 
   it("单飞缓存：并发 ensureReconciled 只调用一次平台 getSessionRules", async () => {
     const { getSessionRules } = stubManagerEnv({ initialRules: [{ id: 32001 }] });
-    const manager = createAsrSessionRuleManager();
+    const manager = createMediaSessionRuleManager();
 
     await Promise.all([
       manager.ensureReconciled(),
@@ -155,7 +155,7 @@ describe("createAsrSessionRuleManager 冷启动对账", () => {
       }
     });
 
-    const manager = createAsrSessionRuleManager();
+    const manager = createMediaSessionRuleManager();
 
     await expect(manager.allocate("t1")).rejects.toThrow("DNR unavailable");
 
@@ -165,7 +165,7 @@ describe("createAsrSessionRuleManager 冷启动对账", () => {
   });
 });
 
-describe("createAsrSessionRuleManager 孤儿回收 reapOrphans", () => {
+describe("createMediaSessionRuleManager 孤儿回收 reapOrphans", () => {
   it("回收已关闭标签页的规则，保留存活标签页与无法核验来源的规则", async () => {
     const tabsGet = vi.fn(async (tabId: number) => {
       if (tabId === 7) {
@@ -174,7 +174,7 @@ describe("createAsrSessionRuleManager 孤儿回收 reapOrphans", () => {
       return { id: tabId };
     });
     const { rules, updateSessionRules } = stubManagerEnv({ tabsGet });
-    const manager = createAsrSessionRuleManager();
+    const manager = createMediaSessionRuleManager();
 
     const idTab7 = await manager.allocate("t7");
     const idTab8 = await manager.allocate("t8");
@@ -204,7 +204,7 @@ describe("createAsrSessionRuleManager 孤儿回收 reapOrphans", () => {
       throw new Error("Internal extension error");
     });
     const { rules, updateSessionRules } = stubManagerEnv({ tabsGet });
-    const manager = createAsrSessionRuleManager();
+    const manager = createMediaSessionRuleManager();
 
     const id = await manager.allocate("t10");
     rules.set(id, { id });
@@ -219,14 +219,14 @@ describe("createAsrSessionRuleManager 孤儿回收 reapOrphans", () => {
   it("无活跃规则时为无操作，不调用 tabs.get", async () => {
     const tabsGet = vi.fn(async (id: number) => ({ id }));
     stubManagerEnv({ tabsGet });
-    const manager = createAsrSessionRuleManager();
+    const manager = createMediaSessionRuleManager();
 
     await manager.reapOrphans();
     expect(tabsGet).not.toHaveBeenCalled();
   });
 });
 
-describe("createAsrSessionRuleManager 整池清理 clearAll", () => {
+describe("createMediaSessionRuleManager 整池清理 clearAll", () => {
   it("清空平台区间内规则，重置内部账本与对账缓存", async () => {
     const initialRules = [
       { id: 32001 },
@@ -234,7 +234,7 @@ describe("createAsrSessionRuleManager 整池清理 clearAll", () => {
       { id: 999 }
     ];
     const { rules, updateSessionRules } = stubManagerEnv({ initialRules });
-    const manager = createAsrSessionRuleManager();
+    const manager = createMediaSessionRuleManager();
 
     const id = await manager.allocate("t1");
     expect(id).toBe(32006);
@@ -248,6 +248,6 @@ describe("createAsrSessionRuleManager 整池清理 clearAll", () => {
     expect(rules.has(32006)).toBe(false);
 
     const freshId = await manager.allocate("t2");
-    expect(freshId).toBe(ASR_AUDIO_SESSION_RULE_ID_BASE);
+    expect(freshId).toBe(MEDIA_SESSION_RULE_ID_BASE);
   });
 });
