@@ -280,6 +280,7 @@ describe("DSH plugin @edmund724/dsh-biliscript", () => {
       "biliscript_fetch",
       "biliscript_subtitles",
       "biliscript_transcribe",
+      "biliscript_task_status",
       "biliscript_comments",
       "biliscript_frame",
       "biliscript_collections",

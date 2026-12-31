@@ -179,6 +179,8 @@ function buildCallTitle(toolName, args) {
           : `拉取视频字幕（${target}）`;
     case "biliscript_transcribe":
       return `语音转写视频字幕（${target}）`;
+    case "biliscript_task_status":
+      return "查询语音转写进度与字幕";
     case "biliscript_comments":
       return `拉取视频热评（${target}）`;
     case "biliscript_frame":
