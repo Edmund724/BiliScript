@@ -305,7 +305,7 @@ function buildEmptyRangeSubtitle(
   };
 }
 
-function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, maxRangeBytes, extraMeta = {}) {
+function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, maxRangeBytes, extraMeta) {
   const selectedLines = [];
   const selectedItems = [];
   let usedBytes = 0;
@@ -350,96 +350,87 @@ function buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, max
   };
 }
 
-export function prepareCliSubtitlePayload(
-  result,
-  requestOptions = {},
-  { bucketSeconds = MCP_SUBTITLE_BUCKET_SECONDS } = {}
-) {
-  const subtitle = result?.subtitle;
-  if (!subtitle || !Array.isArray(subtitle.items)) return result;
+function selectSubtitleRange(result, requestOptions, bucketSeconds) {
+  const bySegment = requestOptions?.segment !== undefined;
+  if (!bySegment && requestOptions?.from === undefined && requestOptions?.to === undefined) return null;
 
-  const isIndexMode = requestOptions?.mode === "index";
-  if (isIndexMode) {
-    return formatMcpSubtitlePayload(result, requestOptions, { bucketSeconds });
+  const { items, ...subtitleMeta } = result.subtitle;
+  const { validItems, minFrom, maxTo } = normalizeSubtitleItems(items);
+  const withHours = maxTo >= 3600;
+  if (!bySegment) {
+    const filtered = sliceSubtitleItemsByRange(validItems, requestOptions);
+    if (filtered.length) return { items: filtered, subtitleMeta, segmentMeta: {}, withHours };
   }
 
-  const requestedSegment = requestOptions?.segment !== undefined
-    ? parsePositiveSegmentId(requestOptions.segment)
-    : undefined;
-  const hasRange = requestOptions?.from !== undefined || requestOptions?.to !== undefined;
-  if (requestedSegment === undefined && !hasRange) {
-    return result;
-  }
-
-  const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);
-  const totalDuration = Math.max(maxTo, Number(result?.video?.duration) || 0);
-  const withHours = Math.max(maxTo, totalDuration) >= 3600;
-  const { segments } = buildSubtitleSegments(
-    validItems,
-    result?.chapters,
-    maxTo,
-    result?.video?.duration,
-    bucketSeconds
-  );
-  const { items: _items, ...subtitleMeta } = subtitle;
-
-  if (requestedSegment !== undefined) {
-    const selected = requestedSegment !== null && requestedSegment <= segments.length
-      ? segments[requestedSegment - 1]
-      : null;
-    if (!selected || selected.items.length === 0) {
-      return {
-        ...result,
-        subtitle: buildEmptyRangeSubtitle(subtitleMeta, {
-          segment: requestedSegment ?? requestOptions.segment,
-          segmentTitle: selected?.entry.title,
-          segmentCount: segments.length,
-          totalCount: validItems.length,
-          totalDuration,
-          from: selected ? selected.entry.from : (validItems.length ? minFrom : null),
-          to: selected ? selected.entry.to : (validItems.length ? maxTo : null),
-          withHours
-        })
-      };
-    }
+  const { segments } = buildSubtitleSegments(validItems, result.chapters, maxTo, result.video?.duration, bucketSeconds);
+  const segment = bySegment ? parsePositiveSegmentId(requestOptions.segment) : null;
+  const selected = segment === null ? undefined : segments[segment - 1];
+  const totals = {
+    segmentCount: segments.length,
+    totalCount: validItems.length,
+    totalDuration: Math.max(maxTo, Number(result.video?.duration) || 0)
+  };
+  if (!selected?.items.length) {
     return {
-      ...result,
-      subtitle: {
-        ...subtitleMeta,
-        segment: selected.entry.segment,
-        ...(selected.entry.title ? { segmentTitle: selected.entry.title } : {}),
-        segmentCount: segments.length,
-        totalCount: validItems.length,
-        totalDuration,
-        items: selected.items
-      }
-    };
-  }
-
-  const filteredItems = sliceSubtitleItemsByRange(validItems, requestOptions);
-  if (filteredItems.length === 0) {
-    return {
-      ...result,
-      subtitle: buildEmptyRangeSubtitle(subtitleMeta, {
-        segmentCount: segments.length,
-        totalCount: validItems.length,
-        totalDuration,
-        requestedFrom: requestOptions?.from,
-        requestedTo: requestOptions?.to,
-        from: validItems.length ? minFrom : null,
-        to: validItems.length ? maxTo : null,
-        withHours
+      emptySubtitle: buildEmptyRangeSubtitle(subtitleMeta, {
+        ...totals,
+        ...(bySegment
+          ? { segment: segment ?? requestOptions.segment, segmentTitle: selected?.entry.title }
+          : { requestedFrom: requestOptions.from, requestedTo: requestOptions.to }),
+        from: selected ? selected.entry.from : (validItems.length ? minFrom : null),
+        to: selected ? selected.entry.to : (validItems.length ? maxTo : null),
+        withHours: totals.totalDuration >= 3600
       })
     };
   }
 
   return {
-    ...result,
-    subtitle: {
-      ...subtitleMeta,
-      items: filteredItems
-    }
+    items: selected.items,
+    subtitleMeta,
+    segmentMeta: {
+      segment: selected.entry.segment,
+      ...(selected.entry.title ? { segmentTitle: selected.entry.title } : {}),
+      ...totals
+    },
+    withHours
   };
+}
+
+export function prepareCliSubtitlePayload(
+  result,
+  requestOptions = {},
+  { bucketSeconds = MCP_SUBTITLE_BUCKET_SECONDS } = {}
+) {
+  if (!Array.isArray(result?.subtitle?.items)) return result;
+  if (requestOptions?.mode === "index") {
+    return formatMcpSubtitlePayload(result, requestOptions, { bucketSeconds });
+  }
+
+  const range = selectSubtitleRange(result, requestOptions, bucketSeconds);
+  if (!range) return result;
+  return {
+    ...result,
+    subtitle: range.emptySubtitle ?? { ...range.subtitleMeta, ...range.segmentMeta, items: range.items }
+  };
+}
+
+function formatMcpSubtitleRange(range, maxRangeBytes) {
+  if (range.emptySubtitle) return range.emptySubtitle;
+  const { items, subtitleMeta, segmentMeta, withHours } = range;
+  const lines = items.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
+  const text = lines.join("\n");
+  if (Buffer.byteLength(text, "utf8") <= maxRangeBytes) {
+    return {
+      ...subtitleMeta,
+      ...segmentMeta,
+      mode: "inline",
+      text,
+      count: items.length,
+      from: items[0].from,
+      to: items.reduce((acc, item) => Math.max(acc, item.from, item.to), 0)
+    };
+  }
+  return buildTruncatedRangeSubtitle(subtitleMeta, items, lines, maxRangeBytes, segmentMeta);
 }
 
 export function formatMcpSubtitlePayload(
@@ -456,17 +447,18 @@ export function formatMcpSubtitlePayload(
   const subtitle = result?.subtitle;
   if (!subtitle || !Array.isArray(subtitle.items)) return result;
 
+  const isIndexMode = requestOptions?.mode === "index";
+  if (!isIndexMode) {
+    const range = selectSubtitleRange(result, requestOptions, bucketSeconds);
+    if (range) return { ...result, subtitle: formatMcpSubtitleRange(range, maxRangeBytes) };
+  }
+
   const { validItems, minFrom, maxTo } = normalizeSubtitleItems(subtitle.items);
   const totalDuration = Math.max(maxTo, Number(result?.video?.duration) || 0);
   const withHours = maxTo >= 3600;
   const lines = validItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
   const fullText = lines.join("\n");
   const fullBytes = Buffer.byteLength(fullText, "utf8");
-  const isIndexMode = requestOptions?.mode === "index";
-  const requestedSegment = requestOptions?.segment !== undefined
-    ? parsePositiveSegmentId(requestOptions.segment)
-    : undefined;
-  const hasRange = requestOptions?.from !== undefined || requestOptions?.to !== undefined;
   const { items: _items, ...subtitleMeta } = subtitle;
 
   if (isIndexMode) {
@@ -495,119 +487,6 @@ export function formatMcpSubtitlePayload(
           ? `字幕索引已生成（共 ${segments.length} 段 / ${validItems.length} 条，约 ${fullBytes} B）。请按 outline 调用 biliscript_subtitles(segment=<编号>) 或 biliscript_subtitles(from, to) 拉取正文。`
           : (subtitleMeta.hint || "当前视频无可用字幕条目。")
       }
-    };
-  }
-
-  if (requestedSegment !== undefined) {
-    const { segments } = buildSubtitleSegments(
-      validItems,
-      result?.chapters,
-      maxTo,
-      result?.video?.duration,
-      bucketSeconds
-    );
-    const selected = requestedSegment !== null && requestedSegment <= segments.length
-      ? segments[requestedSegment - 1]
-      : null;
-    if (!selected || selected.items.length === 0) {
-      return {
-        ...result,
-        subtitle: buildEmptyRangeSubtitle(subtitleMeta, {
-          segment: requestedSegment ?? requestOptions.segment,
-          segmentTitle: selected?.entry.title,
-          segmentCount: segments.length,
-          totalCount: validItems.length,
-          totalDuration,
-          from: selected ? selected.entry.from : (validItems.length ? minFrom : null),
-          to: selected ? selected.entry.to : (validItems.length ? maxTo : null),
-          withHours: Math.max(maxTo, totalDuration) >= 3600
-        })
-      };
-    }
-    const segItems = selected.items;
-    const segLines = segItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
-    const segText = segLines.join("\n");
-    const segBytes = Buffer.byteLength(segText, "utf8");
-    const segMeta = {
-      segment: selected.entry.segment,
-      ...(selected.entry.title ? { segmentTitle: selected.entry.title } : {}),
-      segmentCount: segments.length,
-      totalCount: validItems.length,
-      totalDuration
-    };
-    if (segBytes <= maxRangeBytes) {
-      const segMinFrom = segItems[0].from;
-      const segMaxTo = segItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0);
-      return {
-        ...result,
-        subtitle: {
-          ...subtitleMeta,
-          ...segMeta,
-          mode: "inline",
-          text: segText,
-          count: segItems.length,
-          from: segMinFrom,
-          to: segMaxTo
-        }
-      };
-    }
-    return {
-      ...result,
-      subtitle: buildTruncatedRangeSubtitle(subtitleMeta, segItems, segLines, maxRangeBytes, segMeta)
-    };
-  }
-
-  if (hasRange) {
-    const filteredItems = sliceSubtitleItemsByRange(validItems, requestOptions);
-    if (filteredItems.length === 0) {
-      const { segments } = buildSubtitleSegments(
-        validItems,
-        result?.chapters,
-        maxTo,
-        result?.video?.duration,
-        bucketSeconds
-      );
-      return {
-        ...result,
-        subtitle: buildEmptyRangeSubtitle(subtitleMeta, {
-          segmentCount: segments.length,
-          totalCount: validItems.length,
-          totalDuration,
-          requestedFrom: requestOptions?.from,
-          requestedTo: requestOptions?.to,
-          from: validItems.length ? minFrom : null,
-          to: validItems.length ? maxTo : null,
-          withHours: Math.max(maxTo, totalDuration) >= 3600
-        })
-      };
-    }
-    const isUnfiltered = filteredItems.length === validItems.length;
-    const targetItems = isUnfiltered ? validItems : filteredItems;
-    const targetLines = isUnfiltered
-      ? lines
-      : targetItems.map((item) => `${formatSubtitleClock(item.from, withHours)} ${item.content}`);
-    const targetText = isUnfiltered ? fullText : targetLines.join("\n");
-    const targetBytes = isUnfiltered ? fullBytes : Buffer.byteLength(targetText, "utf8");
-    const targetFrom = targetItems[0].from;
-    const targetTo = isUnfiltered
-      ? maxTo
-      : targetItems.reduce((acc, item) => Math.max(acc, item.from, item.to), 0);
-    if (targetBytes <= maxRangeBytes) {
-      return {
-        ...result,
-        subtitle: {
-          ...subtitleMeta,
-          mode: "inline",
-          text: targetText,
-          count: targetItems.length,
-          from: targetFrom,
-          to: targetTo
-        }
-      };
-    }
-    return {
-      ...result,
-      subtitle: buildTruncatedRangeSubtitle(subtitleMeta, targetItems, targetLines, maxRangeBytes)
     };
   }
 
