@@ -3,6 +3,7 @@ const path = require("path");
 const { Script } = require("node:vm");
 const { createHash } = require("node:crypto");
 const { build, context, transform } = require("esbuild");
+const { mermaidThemePlugin } = require("./build-mermaid-theme.js");
 const {
   assertMermaidInputs,
   RESIDENT_BYTE_LIMIT,
@@ -1421,6 +1422,7 @@ ${subtitleExportsSnippet}`;
         plugins: [
           localImportGuard,
           settingsSearchIndexPlugin,
+          ...(groupName === "g-mermaid" ? [mermaidThemePlugin] : []),
           ...(targetPlatform === "firefox" ? [firefoxLiveCompanionStubPlugin] : []),
           createDynamicGroupBridgePlugin(groupName, {
             bindings: groupName === "g-app" ? bindings : undefined,
@@ -1523,7 +1525,6 @@ async function executionExports(closure, coreModules, sharedExports) {
     collectStaticInputs({ ...opts, entries: ["@biliscript/core/ai/completion.ts"] }),
     collectConsumers({ ...opts, entries: ["entry/offscreen.ts"] }),
   ]);
-  // 共享请求执行代码。搜索和视频的入口还会引入站点解析与密钥管理，留在各自宿主。
   const targets = new Set([...inputs].filter(id => !coreModules.includes(id)));
   targets.delete("@biliscript/core/ai/native-web-search.ts");
   targets.delete("@biliscript/core/ai/youtube-native-video.ts");

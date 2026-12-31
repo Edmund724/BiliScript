@@ -553,6 +553,7 @@ function hasRelevantWorkingTreeChanges() {
     "scripts/build.js",
     "scripts/build-content.js",
     "scripts/build-guards.js",
+    "scripts/build-mermaid-theme.js",
     "scripts/b2-shared-closure.js",
     "scripts/firefox-manifest.js",
     "package.json",

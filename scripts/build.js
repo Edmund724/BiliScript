@@ -1178,6 +1178,14 @@ async function main() {
   assertFirefoxSidebar();
   assertBackgroundNoDynamicImport(jsResult.metafile);
   assertLadderChunkSlim(offscreenResult.metafile);
+  const eagerAi = findForbiddenInputs(offscreenResult.metafile, {
+    seed: "entry/offscreen.ts",
+    forbidden: ["shared-ai:", "subtitle/idb-store.ts"],
+    outputExtensions: [".js"],
+  });
+  if (eagerAi.length) {
+    throw new Error(`离屏入口静态引入了 ${eagerAi.flatMap(item => item.hits).join(", ")}，请检查按需加载和后台存储边界`);
+  }
 
   const offscreenDist = fs.readFileSync(path.join(distDir, "entry", "offscreen.js"), "utf8");
   if (!offscreenDist.includes("import(")) {

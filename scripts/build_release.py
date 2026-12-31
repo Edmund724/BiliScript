@@ -37,6 +37,7 @@ SOURCE_INCLUDED_FILES = {
     "scripts/build-content.js",
     "scripts/build-feedback.mjs",
     "scripts/build-guards.js",
+    "scripts/build-mermaid-theme.js",
     "scripts/build-notices.mjs",
     "scripts/build-widget-sandbox-tokens.mjs",
     "scripts/check-version-sync.mjs",

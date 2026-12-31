@@ -60,7 +60,6 @@ async function notifyAsrRecovery() {
 
 export const defaultAsrRecovery = createAsrRecoveryStore(defaultSubtitleIdbStore, notifyAsrRecovery);
 
-// 一次只读事务取快照。逐行编码、按块确认，单条长字幕也可跨消息传输。
 function* libraryChunks(rows: readonly unknown[]) {
   const limit = 512 * 1024;
   let pending = "";
