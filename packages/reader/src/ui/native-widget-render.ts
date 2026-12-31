@@ -1,4 +1,7 @@
 import { state } from "../state/page-state.js";
+import type { QuizAnswer, QuizProgress } from "@biliscript/core/ai/quiz-progress";
+import { fnv1a32 } from "@biliscript/core/shared/text-primitives";
+import { showPanelToast } from "./panel-toast.js";
 import { renderNativeDiagram, type NativeDiagramViewState } from "./native-diagram.js";
 import { renderNativeUiWidget, type NativeUiInteractionState } from "./native-ui.js";
 import {
@@ -62,16 +65,8 @@ const activeEntries = new Set<ActiveWidgetEntry>();
 const blockDisposers = new WeakMap<Element, () => void>();
 const streamSignatures = new WeakMap<Element, string>();
 
-interface QuizItemInteractionState {
-  stem: string;
-  selected: number[];
-  submitted: boolean;
-  revealedOnly: boolean;
-  isCorrect: boolean;
-}
-
 type WidgetInteractionState =
-  | { kind: "quiz"; items: Record<string, QuizItemInteractionState> }
+  | { kind: "quiz"; items: Record<string, QuizAnswer> }
   | { kind: "cards"; currentIndex: number; flippedByKey: Record<string, boolean> }
   | { kind: "clips"; widgetId: string }
   | ({ kind: "chart" } & NativeDiagramViewState)
@@ -81,6 +76,49 @@ type WidgetInteractionState =
 const streamScopeTokens = new WeakMap<Element, object>();
 const streamPairRoots = new WeakMap<object, { stableEl: Element; tailEl: Element }>();
 const scopeInteractionStates = new WeakMap<object, Map<string, WidgetInteractionState>>();
+const quizWriters = new WeakMap<object, (card: string, answer: QuizAnswer | null) => void>();
+const pendingQuizWrites = new Map<string, Promise<void>>();
+
+export async function readQuizProgress(id: string): Promise<QuizProgress[]> {
+  await pendingQuizWrites.get(id);
+  return widgetHost?.quizProgress?.getQuizProgress(id) ?? [];
+}
+
+export function bindQuizProgress(
+  node: Element, id: string, messageId: string,
+  source: { replay: readonly QuizProgress[] } | { committed: Promise<void> }
+): void {
+  const store = widgetHost?.quizProgress;
+  if (!store || !id) return;
+  const table = scopeInteractionStates.get(node) ?? new Map<string, WidgetInteractionState>();
+  scopeInteractionStates.set(node, table);
+  const committed = "committed" in source ? source.committed : undefined;
+  const save = (card: string, answer: QuizAnswer | null): void => {
+    const pending = Promise.all([pendingQuizWrites.get(id), committed])
+      .then(() => store.patchQuizProgress(id, { messageId, card, answer }))
+      .catch(() => showPanelToast("自测进度未保存，请检查本机存储空间后重试。"))
+      .finally(() => {
+        if (pendingQuizWrites.get(id) === pending) pendingQuizWrites.delete(id);
+      });
+    pendingQuizWrites.set(id, pending);
+  };
+  quizWriters.set(node, save);
+  if ("replay" in source) {
+    for (const row of source.replay) {
+      if (row.messageId !== messageId) continue;
+      const state = table.get(row.card) ?? { kind: "quiz", items: {} };
+      if (state.kind !== "quiz") continue;
+      state.items[row.answer.question] = row.answer;
+      table.set(row.card, state);
+    }
+    return;
+  }
+  for (const [card, state] of table) {
+    if (state.kind === "quiz") {
+      for (const answer of Object.values(state.items)) save(card, answer);
+    }
+  }
+}
 
 export function registerNativeWidgetStreamPair(stableEl: Element, tailEl: Element): void {
   const token = streamScopeTokens.get(stableEl) ?? streamScopeTokens.get(tailEl) ?? {};
@@ -147,8 +185,11 @@ function saveInteractionState(block: Element, state: WidgetInteractionState): vo
 
 export function clearNativeWidgetInteractionState(scope: Element): () => void {
   const snapshot = scopeInteractionStates.get(scope);
+  const writer = quizWriters.get(scope);
+  quizWriters.delete(scope);
   scopeInteractionStates.delete(scope);
   return () => {
+    if (writer) quizWriters.set(scope, writer);
     if (snapshot) {
       scopeInteractionStates.set(scope, snapshot);
     } else {
@@ -618,6 +659,7 @@ function renderClipsWidget(block: Element, data: NativeClipsData): void {
 
 function renderQuizWidget(block: Element, data: NativeQuizData): void {
   const doc = resolveNodeDocument(block);
+  const { token, key } = resolveInteractionStateKey(block, "quiz");
   const existing = readInteractionState(block, "quiz");
   const saved: Extract<WidgetInteractionState, { kind: "quiz" }> = existing?.kind === "quiz"
     ? existing
@@ -665,6 +707,7 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
   stage.appendChild(alertEl);
 
   interface QuestionUiState {
+    question: string;
     selected: Set<number>;
     submitted: boolean;
     revealedOnly: boolean;
@@ -697,7 +740,7 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
     } else {
       scoreEl.textContent = `已答 ${answered}/${total} · 对 ${correct}`;
     }
-    resetBtn.hidden = answered === 0 && !states.some((s) => s.revealedOnly);
+    resetBtn.hidden = !states.some(s => s.submitted || s.revealedOnly || s.selected.size);
   };
 
   const formatCorrectLetters = (q: NativeQuizQuestion): string =>
@@ -745,23 +788,25 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
     }
   };
 
-  const persistQuestionState = (q: NativeQuizQuestion, qState: QuestionUiState): void => {
-    saved.items[q.id] = {
-      stem: q.question,
-      selected: Array.from(qState.selected).filter((idx) => idx >= 0 && idx < q.options.length),
+  const persistQuestionState = (qState: QuestionUiState): void => {
+    const answer = {
+      question: qState.question,
+      selected: Array.from(qState.selected),
       submitted: qState.submitted,
-      revealedOnly: qState.revealedOnly,
-      isCorrect: qState.isCorrect
+      revealedOnly: qState.revealedOnly
     };
+    saved.items[qState.question] = answer;
+    quizWriters.get(token)?.(key, answer);
   };
 
+  const isCorrect = (q: NativeQuizQuestion, selected: Set<number>) =>
+    selected.size === q.answer.length && q.answer.every(idx => selected.has(idx));
+
   const evaluateQuestion = (q: NativeQuizQuestion, qState: QuestionUiState): void => {
-    const chosen = Array.from(qState.selected).sort((a, b) => a - b);
     qState.submitted = true;
     qState.revealedOnly = false;
-    qState.isCorrect =
-      chosen.length === q.answer.length && chosen.every((val, i) => val === q.answer[i]);
-    persistQuestionState(q, qState);
+    qState.isCorrect = isCorrect(q, qState.selected);
+    persistQuestionState(qState);
     syncQuestionView(q, qState);
     updateScoreSummary();
   };
@@ -797,13 +842,15 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
     optGroup.setAttribute("aria-label", `第 ${qIndex + 1} 题选项`);
 
     const optionBtns: HTMLButtonElement[] = [];
-    const stored = saved.items[q.id];
-    const matched = stored && stored.stem === q.question ? stored : null;
+    const question = `${qIndex}:${fnv1a32(JSON.stringify([q.type, q.question, q.options, q.answer]))}`;
+    const matched = saved.items[question];
+    const selected = new Set(matched?.selected.filter(idx => idx >= 0 && idx < q.options.length));
     const qState: QuestionUiState = {
-      selected: new Set<number>(matched ? matched.selected.filter((idx) => idx >= 0 && idx < q.options.length) : []),
+      question,
+      selected,
       submitted: matched?.submitted ?? false,
       revealedOnly: matched?.revealedOnly ?? false,
-      isCorrect: matched?.isCorrect ?? false,
+      isCorrect: Boolean(matched?.submitted && isCorrect(q, selected)),
       optionBtns,
       submitBtn: null,
       revealBtn: null,
@@ -847,8 +894,9 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
         } else {
           qState.selected.add(optIndex);
         }
-        persistQuestionState(q, qState);
+        persistQuestionState(qState);
         syncQuestionView(q, qState);
+        updateScoreSummary();
       });
 
       optGroup.appendChild(optBtn);
@@ -881,7 +929,7 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
     revealBtn.textContent = "查看解析";
     revealBtn.addEventListener("click", () => {
       qState.revealedOnly = true;
-      persistQuestionState(q, qState);
+      persistQuestionState(qState);
       syncQuestionView(q, qState);
       updateScoreSummary();
     });
@@ -946,6 +994,7 @@ function renderQuizWidget(block: Element, data: NativeQuizData): void {
   resetBtn.addEventListener("click", () => {
     setAlertText(alertEl, "");
     saved.items = {};
+    quizWriters.get(token)?.(key, null);
     data.questions.forEach((q, idx) => {
       const qState = states[idx]!;
       qState.selected.clear();

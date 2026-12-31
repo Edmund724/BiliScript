@@ -4,6 +4,9 @@ import {
   type MigratingFrameHandle,
 } from "../shared/cross-doc.js";
 import { isGeneralMainStreamId } from "@biliscript/core/ai/conversation-types";
+import { quizMessageId, type QuizProgress } from "@biliscript/core/ai/quiz-progress";
+import { bindQuizProgress, readQuizProgress } from "../ui/native-widget-render.js";
+import { showPanelToast } from "../ui/panel-toast.js";
 import { chatSessionState } from "./chat-state.js";
 import type { ChatSessionUserMessage } from "./conversation-types.js";
 import { collectHistorySearchTurns, type HistorySearchTurn } from "./search-sources.js";
@@ -83,6 +86,7 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
       });
     }
     let question: ChatSessionUserMessage | undefined;
+    let progress: QuizProgress[] | undefined;
     let deadline = performance.now() + REPLAY_FRAME_BUDGET_MS;
     for (let index = startIndex; index < total; index += 1) {
       if (replayGeneration !== generation) {
@@ -107,8 +111,19 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
       } else if (message.role === "tool" || (Array.isArray(message.tool_calls) && message.tool_calls.length && !String(message.content || "").trim())) {
         continue;
       } else {
+        const quiz = message.role === "assistant" && /biliscript-quiz/i.test(message.content);
+        if (quiz && convId && !progress) {
+          progress = await readQuizProgress(convId).catch(() => {
+            showPanelToast("自测进度读取失败，请重新打开对话。");
+            return [];
+          });
+          if (replayGeneration !== generation) return;
+        }
         const searchTurn = searchTurnByAssistantIndex.get(index);
         const streamTurn = deps.renderer.messageArea.appendAssistantMessage({ source: "replay" });
+        if (quiz && streamTurn.node && progress) {
+          bindQuizProgress(streamTurn.node, convId, quizMessageId(message, index), { replay: progress });
+        }
         streamTurn.finish({
           raw: String(message.content || ""),
           userPrompt: question?.content ?? "",

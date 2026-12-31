@@ -5,6 +5,7 @@ import {
   type SummaryReplacementCandidate
 } from "@biliscript/core/ai/conversation-types";
 import { appendGeneralTurnMessages } from "@biliscript/core/ai/general-stream";
+import { quizMessageId, type QuizProgress } from "@biliscript/core/ai/quiz-progress";
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
 import { findConversationExcerpt } from "@biliscript/core/ai/conversation-search";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
@@ -29,6 +30,7 @@ import {
   CHAT_IMAGES_INDEX_BVID,
   CHAT_IMAGES_INDEX_CONVERSATION_ID,
   CONVERSATION_MESSAGES_IDB_STORE,
+  QUIZ_PROGRESS_IDB_STORE,
   CONVERSATION_META_IDB_STORE,
   CONVERSATION_META_INDEX_CONTEXT_KEY,
   CONVERSATION_META_INDEX_UPDATED_AT,
@@ -966,6 +968,17 @@ function createMemoryIdbFactory(shared: boolean): IDBFactory {
   } as unknown as IDBFactory;
 }
 
+async function readQuizProgress(tx: IDBTransaction, id: string): Promise<QuizProgress[]> {
+  const row = await idbReq(tx.objectStore(QUIZ_PROGRESS_IDB_STORE).get(id));
+  return row?.progress ?? [];
+}
+
+function writeQuizProgress(tx: IDBTransaction, id: string, progress: QuizProgress[]): void {
+  const store = tx.objectStore(QUIZ_PROGRESS_IDB_STORE);
+  if (progress.length) store.put({ id, progress });
+  else store.delete(id);
+}
+
 function idbReq<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -1078,6 +1091,7 @@ const IDB_STORE_SCHEMAS: ReadonlyArray<readonly [string, string, ReadonlyArray<r
   [CHAT_IMAGES_IDB_STORE, "id", [[CHAT_IMAGES_INDEX_CONVERSATION_ID, "conversationId"], [CHAT_IMAGES_INDEX_BVID, "bvid"]]],
   [CONVERSATION_META_IDB_STORE, "id", [[CONVERSATION_META_INDEX_UPDATED_AT, "updatedAt"], [CONVERSATION_META_INDEX_CONTEXT_KEY, "contextKey"]]],
   [CONVERSATION_MESSAGES_IDB_STORE, "id", []],
+  [QUIZ_PROGRESS_IDB_STORE, "id", []],
   [NOTE_HIGHLIGHTS_IDB_STORE, "videoKey", [[NOTE_HIGHLIGHTS_INDEX_UPDATED_AT, "updatedAt"]]],
   [NOTE_DRAFTS_IDB_STORE, "draftKey", [[NOTE_DRAFTS_INDEX_UPDATED_AT, "updatedAt"], [NOTE_DRAFTS_INDEX_BVID, "bvid"]]],
   [STORE_META_IDB_STORE, "key", []]
@@ -1192,6 +1206,7 @@ function migrateSchemaOnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion:
     metaStore.put(createEmptyLedger(nowTs));
     return;
   }
+  if (oldVersion >= 6) return;
   if (oldVersion >= 4) {
     migrateUserAssets(tx, nowTs);
     return;
@@ -1440,7 +1455,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
 
   const IMG_META_STORES = [CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE];
   const CONV_STORES = [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE];
-  const CONV_IMG_META_STORES = [...CONV_STORES, ...IMG_META_STORES];
+  const CONV_IMG_META_STORES = [...CONV_STORES, ...IMG_META_STORES, QUIZ_PROGRESS_IDB_STORE];
 
   const addDelta = (d: AttachmentDelta, rec: Pick<StoredChatImageRecord, "id" | "kind" | "byteLength">, sign: 1 | -1): void => {
     if (inferChatAttachmentKind(rec) === "text") {
@@ -1613,7 +1628,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
   async function deleteConvsAndImgsInTx(tx: IDBTransaction, convIds: readonly string[], ts: number): Promise<string[]> {
     const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
     const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
-    for (const id of convIds) { metaStore.delete(id); msgStore.delete(id); }
+    const quizzes = tx.objectStore(QUIZ_PROGRESS_IDB_STORE);
+    for (const id of convIds) { metaStore.delete(id); msgStore.delete(id); quizzes.delete(id); }
     return deleteChatImagesForConvIdsInTx(tx, convIds, ts);
   }
 
@@ -1630,6 +1646,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     if (collectImgs) await walkKeyCursor(imgStore, undefined, (pk) => { removedImageIds.push(String(pk)); });
     metaStore.clear();
     tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE).clear();
+    tx.objectStore(QUIZ_PROGRESS_IDB_STORE).clear();
     imgStore.clear();
     resetAttachmentLedger(tx, ts);
     return { removedIds, removedImageIds };
@@ -2762,6 +2779,28 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         return { evictedPageIds: evictedIds, evictedArtifactKeys, usage: await computeVideoCacheUsage() };
       }),
 
+    getQuizProgress: (id) =>
+      enqueue(() => withTx(QUIZ_PROGRESS_IDB_STORE, "readonly", (tx) => readQuizProgress(tx, id))),
+
+    patchQuizProgress: (id, patch) =>
+      enqueue(() => withTx([CONVERSATION_META_IDB_STORE, QUIZ_PROGRESS_IDB_STORE], "readwrite", async (tx) => {
+        if (!parseConversationId(id) || typeof patch?.messageId !== "string" || !patch.messageId ||
+            typeof patch.card !== "string" || !/^quiz:\d+$/.test(patch.card)) throw new Error("自测题卡标识无效");
+        const { messageId, card, answer } = patch;
+        if (answer !== null && (typeof answer?.question !== "string" || !/^\d+:\d+$/.test(answer.question) ||
+            !Array.isArray(answer.selected) || !answer.selected.every(i => Number.isInteger(i) && i >= 0 && i < 8) ||
+            typeof answer.submitted !== "boolean" || typeof answer.revealedOnly !== "boolean")) {
+          throw new Error("自测答案无效");
+        }
+        const meta = await idbReq(tx.objectStore(CONVERSATION_META_IDB_STORE).get(id));
+        if (meta?.kind !== "chat") return;
+        const previous = await readQuizProgress(tx, id);
+        const next = previous.filter(row => row.messageId !== messageId || row.card !== card ||
+          (answer && row.answer.question !== answer.question));
+        if (answer && (answer.selected.length || answer.revealedOnly)) next.push({ messageId, card, answer });
+        writeQuizProgress(tx, id, next);
+      })),
+
     getConversation: (id) =>
       enqueue(async () => {
         const cleanId = String(id || "").trim();
@@ -2942,6 +2981,12 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             }
 
             if (split.body.kind === "chat") {
+              const progress = await readQuizProgress(tx, split.meta.id);
+              if (progress.length) {
+                const active = new Set(split.body.messages.map(quizMessageId));
+                const retained = progress.filter(row => active.has(row.messageId));
+                if (retained.length !== progress.length) writeQuizProgress(tx, split.meta.id, retained);
+              }
               const staleImgIds: string[] = [];
               await walkKeyCursor(imgStore.index(CHAT_IMAGES_INDEX_CONVERSATION_ID), split.meta.id, (pk) => {
                 const key = String(pk);

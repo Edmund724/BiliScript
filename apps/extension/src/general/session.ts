@@ -11,6 +11,7 @@ import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { isRecord } from "@biliscript/core/shared/record";
 import { textAttachmentsEqual } from "@biliscript/core/shared/text-attachments";
 import { applyConversationIdentity, chatSessionState } from "@biliscript/reader/chat/chat-state";
+import { bindQuizProgress } from "@biliscript/reader/ui/native-widget-render";
 import type { ChatAssistantTurn, ChatMessageArea } from "@biliscript/reader/chat/chat-stream-render";
 import { approveToolForSession } from "@biliscript/reader/chat/tool-approval-state";
 import type { ChatRuntimePort, ChatRuntimeUi } from "../chat/chat-runtime.js";
@@ -155,9 +156,13 @@ export function createGeneralSession(options: GeneralClientOptions) {
         remote = undefined;
         const webSources = view.questions.at(-1)?.webSources;
         const sources = webSources ? { webSources } : {};
-        if (evt.type === "done") turn.finish(sources);
-        else if (evt.type === "stopped") turn.stop(evt.reason, sources);
-        else turn.fail(evt.error);
+        if (evt.type === "error") turn.fail(evt.error);
+        else {
+          const raw = evt.type === "done" ? turn.finish(sources) : turn.stop(evt.reason, sources).raw;
+          if (turn.node && /biliscript-quiz/i.test(raw)) {
+            bindQuizProgress(turn.node, sessionId, turnId, { committed: Promise.resolve() });
+          }
+        }
         options.setStreaming(false);
         if (view.replaceFrom !== undefined && evt.type !== "done") options.replay();
         break;

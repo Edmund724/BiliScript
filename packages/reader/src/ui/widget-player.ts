@@ -1,3 +1,4 @@
+import type { QuizProgressStore } from "@biliscript/core/ai/quiz-progress";
 import type {
   VideoPlayerControlCommand,
   VideoPlayerControlResult
@@ -62,6 +63,7 @@ export interface VideoPlayerController {
 }
 
 export interface WidgetHost {
+  quizProgress?: QuizProgressStore;
   hydrateWidget?(root: ParentNode): void;
   canSeekDiagram?(seconds: number): boolean;
   getDiagramSeekLimit?(): number | null;

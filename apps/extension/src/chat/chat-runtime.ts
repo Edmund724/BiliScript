@@ -1,3 +1,4 @@
+import { bindQuizProgress } from "@biliscript/reader/ui/native-widget-render";
 import { createFollowUpQueue, type PendingMessage, type RequestSelection } from "./follow-ups.js";
 import type { ChatFollowUpMode, SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
 import type { PersistCurrentOptions } from "./conversation-store.js";
@@ -324,6 +325,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   interface ActiveTurnState {
+    generalTurnId?: string;
     replaceSummaries?: SendTurnOptions["replaceSummaries"];
     canReplaceSummaries?: () => boolean;
     selection: RequestSelection;
@@ -1800,6 +1802,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       syncSessionToolApprovalConversation(conversationId);
       queue.publish();
       const current: ActiveTurnState = {
+        ...(turnId ? { generalTurnId: turnId } : {}),
         selection: snapshot,
         submitted: batch.slice(),
         supplements: [],
@@ -2218,6 +2221,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
     const assistantMsg: ChatSessionMessage = {
       role: "assistant",
+      ...(/biliscript-quiz/i.test(raw) ? { id: current.generalTurnId ?? crypto.randomUUID() } : {}),
       content: raw || ""
     };
     if (thinkingText !== undefined) {
@@ -2274,6 +2278,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           }
         });
       void persistPromise.catch(() => {});
+      if (assistantMsg.id && current.assistant.node) {
+        bindQuizProgress(current.assistant.node, current.conversationId, assistantMsg.id, { committed: persistPromise });
+      }
       current.notified = true;
       deps.onTurnCommitted?.({
         raw: assistantMsg.content,

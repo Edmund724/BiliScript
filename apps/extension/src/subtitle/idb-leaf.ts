@@ -14,6 +14,7 @@ import {
 } from "@biliscript/core/shared/brand";
 import type { LiveTextToolRecord, SettledLiveTextToolRecord } from "../live/live-text-tool-records.js";
 import type { SummaryReplacementCandidate } from "@biliscript/core/ai/conversation-types";
+import type { QuizProgressStore } from "@biliscript/core/ai/quiz-progress";
 import {
   normalizeSiteId,
   resolveVideoStorageKey,
@@ -30,7 +31,7 @@ import {
 import type { PersistedTextAttachmentEntry } from "@biliscript/core/shared/text-attachments";
 
 export const SUBTITLE_IDB_NAME = "biliscript-subtitle-store";
-export const SUBTITLE_IDB_VERSION = 6;
+export const SUBTITLE_IDB_VERSION = 7;
 
 export const SUBTITLE_IDB_STORE = "subtitle_pages";
 export const SUBTITLE_IDB_LAST_USED_INDEX = "by_lastUsed";
@@ -54,6 +55,7 @@ export const CONVERSATION_META_IDB_STORE = "conversation_meta";
 export const CONVERSATION_META_INDEX_UPDATED_AT = "by_updatedAt";
 export const CONVERSATION_META_INDEX_CONTEXT_KEY = "by_contextKey";
 export const CONVERSATION_MESSAGES_IDB_STORE = "conversation_messages";
+export const QUIZ_PROGRESS_IDB_STORE = "quiz_progress";
 
 export const NOTE_HIGHLIGHTS_IDB_STORE = "note_highlights";
 export const NOTE_HIGHLIGHTS_INDEX_UPDATED_AT = "by_updatedAt";
@@ -688,7 +690,7 @@ export interface SubtitleIdbStoreOptions {
   useSharedMemoryBacking?: boolean;
 }
 
-export interface SubtitleIdbStore {
+export interface SubtitleIdbStore extends QuizProgressStore {
   readonly viaBackground?: true;
   getPageRecord(bvid: string, cid: string, site?: SiteId): Promise<SubtitlePageRecord | null>;
   rememberTrack(bvid: string, cid: string, trackId: string): Promise<void>;

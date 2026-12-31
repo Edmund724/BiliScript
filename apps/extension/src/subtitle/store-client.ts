@@ -746,6 +746,20 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
         (fallbackStore) => fallbackStore.upsertLiveTextToolItemAtomic(input),
         "保存伴看记录失败"
       ),
+    getQuizProgress: (id) =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "get-quiz-progress", id },
+        (response) => response.progress,
+        (store) => store.getQuizProgress(id),
+        "读取自测进度失败"
+      ),
+    patchQuizProgress: (id, patch) =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "patch-quiz-progress", id, patch },
+        () => undefined,
+        (store) => store.patchQuizProgress(id, patch),
+        "保存自测进度失败"
+      ),
     patchConversationSummaryAnchor: (input) =>
       callSubtitleStoreRpcOrFallback(
         {

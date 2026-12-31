@@ -144,7 +144,7 @@ async function commitTurn(
   if (terminal.type === "stopped" && start.view.replaceFrom !== undefined && !hasOutput) return;
   const now = Date.now();
   const answer: ChatSessionAssistantMessage = {
-    id: crypto.randomUUID(),
+    id: start.turnId,
     role: "assistant",
     content: text,
     processElapsedMs: Math.max(0, now - startedAt),

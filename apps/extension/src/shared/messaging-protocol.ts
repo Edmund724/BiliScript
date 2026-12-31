@@ -1,3 +1,4 @@
+import type { QuizPatch, QuizProgress } from "@biliscript/core/ai/quiz-progress";
 import type { AsrAutoFallbackMode, NoteExportTarget, PlayerAiActionMode, Settings } from "@biliscript/core/settings/defaults";
 import type {
   AiProviderPreset,
@@ -831,6 +832,8 @@ export type SubtitleCacheRequestPayloadMap = {
     liveTextToolRecord: Record<string, unknown>;
     maxRecordsPerVideo?: number;
   };
+  "get-quiz-progress": { id: string };
+  "patch-quiz-progress": { id: string; patch: QuizPatch };
   "patch-conversation-summary-anchor": {
     id: string;
     summaryAnchor: ConversationSummaryAnchor;
@@ -916,6 +919,8 @@ export type SubtitleCacheResponsePayloadMap = {
   "prune-conversations": { removedIds: string[]; keptCount: number };
   "upsert-conversation-atomic": { summary: ConversationMetaRecord; prunedIds: string[] };
   "upsert-live-text-tool-item-atomic": { summary: ConversationMetaRecord | null };
+  "get-quiz-progress": { progress: QuizProgress[] };
+  "patch-quiz-progress": Record<never, never>;
   "patch-conversation-summary-anchor": { updated: boolean; summaryAnchor?: ConversationSummaryAnchor };
   "delete-conversation-atomic": { removedIds: string[]; removedImageIds: string[] };
   "clear-conversations-atomic": { removedIds: string[]; removedImageIds: string[] };

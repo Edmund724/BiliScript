@@ -316,6 +316,11 @@ export function createSubtitleCacheHandler(
         });
         return ok({ summary: res.summary });
       },
+      "get-quiz-progress": async (m) => ok({ progress: await store.getQuizProgress(str(m.id)) }),
+      "patch-quiz-progress": async (m) => {
+        await store.patchQuizProgress(str(m.id), m.patch);
+        return ok({});
+      },
       "patch-conversation-summary-anchor": async (m) => {
         if (!m.id || !m.summaryAnchor || typeof m.summaryAnchor !== "object") {
           return fail("缺少摘要锚点更新参数");

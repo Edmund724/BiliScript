@@ -12,6 +12,9 @@ import { createConversationReplay } from "@biliscript/reader/chat/replay";
 import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../apps/extension/src/chat/slash-skills.js";
 import type { ConversationId } from "@biliscript/core/shared/brand";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
+import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
+import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
+import { setWidgetHost } from "@biliscript/reader/ui/widget-player";
 
 function createFakePort() {
   const posted: unknown[] = [];
@@ -168,6 +171,63 @@ beforeEach(() => {
   );
   chatSessionStateForTests.liveContextData = { ...chatSessionState.contextData! };
   chatSessionStateForTests.liveContextKey = "video:BV1test|100";
+});
+
+it("自测流式作答与多张同题卡重开后按卡恢复，重做隔离，删对话清空", async ({ onTestFinished }) => {
+  vi.stubGlobal("IntersectionObserver", undefined);
+  const db = createSubtitleIdbStore({ indexedDB: createFakeIdbEnvironment().factory });
+  setWidgetHost({ quizProgress: db });
+  onTestFinished(() => {
+    setWidgetHost(undefined);
+    vi.unstubAllGlobals();
+  });
+  const id = "conv-quiz" as ConversationId;
+  applyConversationIdentity({ id, history: [] });
+  const { messages, ports, runtime } = createRuntimeHarness(document, {
+    store: {
+      isCurrent: key => key === id,
+      persistCurrent: async () => {
+        await db.upsertConversationAtomic({ conversation: { id, updatedAt: 123, messages: [...chatSessionState.chatHistory] } });
+      }
+    }
+  });
+  const card = ["```biliscript-quiz", JSON.stringify({ questions: [
+    { id: "q", question: "甲", options: ["一", "二"], answer: [1] },
+    { id: "q", question: "乙", type: "multi", options: ["一", "二", "三"], answer: [0, 2] }
+  ] }), "```"].join("\n");
+  const content = card + "\n\n" + card;
+  const options = () => messages.querySelectorAll<HTMLButtonElement>(".biliscript-nw-quiz-opt");
+  const scores = () => messages.querySelectorAll(".biliscript-nw-quiz-score");
+  const replay = createConversationReplay({ renderer: runtime, updateLayout() {}, clearSuggestions() {} });
+  void runtime.sendTurn("请出两组题");
+  await vi.waitFor(() => expect(ports).toHaveLength(1));
+  ports[0]!.emit({ type: "token", data: content });
+  await vi.waitFor(() => expect(options()).toHaveLength(10));
+  options()[1]!.click();
+  ports[0]!.emit({ type: "done" });
+  options()[2]!.click();
+  messages.querySelectorAll<HTMLButtonElement>(".biliscript-nw-quiz-reveal")[2]!.click();
+  await vi.waitFor(async () => expect(await db.getQuizProgress(id)).toHaveLength(3));
+  const stored = await db.getConversation(id);
+  expect(stored?.messages?.at(-1)?.content).toBe(content);
+  expect(stored?.updatedAt).toBe(123);
+  replay.render();
+  await replay.inFlight;
+  expect(scores()[0]?.textContent).toBe("已答 1/2 · 对 1");
+  expect(options()[2]?.getAttribute("aria-pressed")).toBe("true");
+  expect(options()[2]?.disabled).toBe(false);
+  expect(scores()[1]?.textContent).toBe("2 题");
+  expect(messages.querySelectorAll(".biliscript-nw-quiz-status")[2]?.textContent).toContain("参考答案");
+  messages.querySelector<HTMLButtonElement>(".biliscript-nw-quiz-reset")!.click();
+  await vi.waitFor(async () => expect(await db.getQuizProgress(id)).toHaveLength(1));
+  replay.render();
+  await replay.inFlight;
+  expect(options()[1]?.disabled).toBe(false);
+  expect(options()[2]?.getAttribute("aria-pressed")).toBe("false");
+  expect(messages.querySelectorAll(".biliscript-nw-quiz-status")[2]?.textContent).toContain("参考答案");
+  expect(await db.getConversation(id)).toEqual(stored);
+  await db.deleteConversationAtomic([id]);
+  expect(await db.getQuizProgress(id)).toEqual([]);
 });
 
 describe("历史用户消息原地编辑、停流与原子截断重发", () => {

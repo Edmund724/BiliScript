@@ -1,4 +1,5 @@
 import { setWidgetHost } from "@biliscript/reader/ui/widget-player";
+import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
 import { chatSessionState } from "@biliscript/reader/chat/chat-state";
 import { resolveStaticEvidenceProvenance } from "@biliscript/core/shared/provenance";
 import { jumpReadingTarget } from "../reader/sync.js";
@@ -26,6 +27,10 @@ export function installDesktopReaderWidgets(): void {
     if (canSeekDiagram(seconds)) void jumpReadingTarget(seconds);
   });
   setWidgetHost({
+    quizProgress: {
+      getQuizProgress: id => resolveActiveSubtitleStore().getQuizProgress(id),
+      patchQuizProgress: (id, patch) => resolveActiveSubtitleStore().patchQuizProgress(id, patch)
+    },
     hydrateWidget,
     canSeekDiagram,
     getDiagramSeekLimit,
