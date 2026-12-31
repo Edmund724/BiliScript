@@ -19,12 +19,16 @@ function field(value) {
 
 async function* records(file) {
   const input = createReadStream(file, { encoding: "utf8" });
+  const batch = [];
   for await (const line of createInterface({ input, crlfDelay: Infinity })) {
     const [key, value] = JSON.parse(line);
-    yield field(key);
-    yield field(value);
+    batch.push(field(key), field(value));
+    if (batch.length >= 1024) {
+      yield Buffer.concat(batch);
+      batch.length = 0;
+    }
   }
-  yield Buffer.alloc(4);
+  yield Buffer.concat([...batch, Buffer.alloc(4)]);
 }
 
 for (const size of [10000, 50000, 100000]) {

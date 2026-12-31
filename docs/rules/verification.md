@@ -21,6 +21,23 @@
 - `reply` 从点击发送到显示本轮模拟回复。该指标只覆盖本地链路，不代表外部模型速度。
 - `appearance` 记录首轮控件尺寸、颜色、字体和间距。与同浏览器基线对比，并单独执行工作台截图与字幕对比度检查。
 
+## 通用对话检索基准
+
+在已安装依赖的独立工作区执行。先结束并行构建和测试，确保 Git 对象库包含基线 `1562917e0` 和目标提交。脚本从 Git 读取两个版本的共享检索代码，按相同顺序为 1 万、5 万和 10 万条合成消息构建索引。
+
+```powershell
+node --max-old-space-size=8192 scripts/general-index-benchmark.mjs HEAD
+pnpm build
+pnpm harness:scenario general-index-storage
+node scripts/general-index-android-assets.mjs
+pnpm --dir apps/android build:instrument
+pnpm --dir apps/android test:instrument -- --install --classes GeneralIndexStorageTest --arg generalIndexProbe=true
+```
+
+- `.scratch/p13-results/benchmark.json` 保存各次耗时、候选 ID、预期 ID、命中结果与桌面 SQLite 文件大小。冷建只测一次，其他操作预热 2 次后取 9 次中位数。24 组早期目标分别检验高频词、多词、来源过滤与稀有词。每条查询有一个目标，记录其是否进入前五，以及前五条 ID 和顺序是否与无分块上限的参考评分一致。
+- Edge 单独配置中的 IndexedDB 与 Android 测试库使用同一组索引快照。核对文档数、键数与值字节，再比较重开并关闭后的磁盘分配量。Android 仪器日志的 `generalIndexProbe` 输出包含空库大小和实占字节。快照只包含索引，导入耗时包含解压与入库，不能当作逐条建索引或端到端回复耗时。
+- Android 快照写在 `apps/android/native/app/src/androidTest/assets/general-index/`，仅用于仪器测试。验证结束后保留报告，清理本轮生成的六个压缩文件和六个 JSONL 快照。
+
 ## Web 字幕高亮与播放位置
 
 1. 在仓库根目录依次运行 `pnpm build` 和 `pnpm harness:scenario subtitle-contrast`。
