@@ -1,5 +1,5 @@
 import type { BiliContentKind } from "@biliscript/reader/shared/site";
-import { runAsrPipeline } from "../asr/pipeline.js";
+import { runAsrPipelineWithHost } from "../asr/pipeline.js";
 import { runAsrPortSession } from "../asr/port-session.js";
 import type { OffscreenChunkHost, OffscreenChunkHostResult } from "../asr/offscreen-bridge.page.js";
 import { normalizeAsrVideoMetadata, type AsrDecodePort, type AsrVideoMetadata } from "../asr/protocol.js";
@@ -110,7 +110,7 @@ export async function runAgentBridgeOffscreenAsr(
   const report = () => input.onProgress?.({
     completed: completed.size, ...(total ? { total } : {}), ...(checkpointFailed ? { checkpointFailed: true } : {})
   });
-  const items = await runAsrPipeline({
+  const items = await runAsrPipelineWithHost({
     bvid: effectiveBvid,
     cid: input.cid,
     ...(input.recoveryId ? {
