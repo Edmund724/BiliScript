@@ -93,7 +93,7 @@ internal fun AppNavHost(
     val settingsLoaded by store.settingsLoaded.collectAsState()
 
     val navigator = rememberMainNavigator(initialOnboarded)
-    var selectedTab by rememberSaveable { mutableStateOf(MainTab.COMPANION) }
+    var selectedTab by rememberSaveable { mutableStateOf(MainTab.CHAT) }
 
     // 子页遮住首页时仍需保留对话草稿并接收流式回答。
     val drafts = viewModel<ChatDrafts>()
@@ -202,7 +202,7 @@ internal fun AppNavHost(
     // 已完成引导的旧配置可能还没有写入 UiBootstrapPrefs。
     LaunchedEffect(settingsLoaded, settings.onboarded, navigator.current) {
         if (navigator.current == OnboardingRoute && settingsLoaded && settings.onboarded) {
-            selectedTab = MainTab.COMPANION
+            selectedTab = MainTab.CHAT
             navigator.completeOnboarding()
         }
     }

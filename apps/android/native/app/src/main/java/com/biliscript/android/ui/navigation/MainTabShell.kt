@@ -1,6 +1,8 @@
 package com.biliscript.android.ui.navigation
 
 import com.biliscript.mobile.navigation.MobileTabShell
+import com.biliscript.mobile.navigation.MainDestination
+import com.biliscript.mobile.theme.ReaderIcons
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import android.view.KeyEvent
@@ -32,6 +34,12 @@ import com.biliscript.android.ui.me.MeTabScreen
 import com.biliscript.android.ui.theme.BiliScriptTheme
 
 internal val LocalBottomOverlayPadding = com.biliscript.mobile.navigation.LocalBottomOverlayPadding
+
+private val destinations = listOf(
+    MainDestination(MainTab.CHAT),
+    MainDestination(MainTab.COMPANION, "资料", ReaderIcons.bookmark),
+    MainDestination(MainTab.ME)
+)
 
 @Composable
 internal fun EdgeToEdgeContent(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
@@ -70,15 +78,16 @@ internal fun MainTabShell(
     modifier: Modifier = Modifier,
     imeVisibleOverride: Boolean? = null
 ) {
-    MainTab.entries.forEachIndexed { index, tab ->
-        CtrlShortcut(KeyEvent.KEYCODE_1 + index, tab.label) { onSelectTab(tab) }
+    destinations.forEachIndexed { index, item ->
+        CtrlShortcut(KeyEvent.KEYCODE_1 + index, item.label) { onSelectTab(item.tab) }
     }
 
-    BackHandler(enabled = selectedTab != MainTab.COMPANION) {
-        onSelectTab(MainTab.COMPANION)
+    BackHandler(enabled = selectedTab != MainTab.CHAT) {
+        onSelectTab(MainTab.CHAT)
     }
 
     MobileTabShell(
+        destinations = destinations,
         selectedTab = selectedTab,
         onSelectTab = onSelectTab,
         modifier = modifier,

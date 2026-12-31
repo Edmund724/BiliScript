@@ -168,7 +168,8 @@ class ChatRecreationTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithTag("reader_chat_input").assertExists()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithTag("home_screen").assertExists()
+        compose.onNodeWithTag("unified_chat_screen").assertExists()
+        compose.onNodeWithTag("reader_top_bar").assertDoesNotExist()
     }
 
     @Test
@@ -223,28 +224,23 @@ class ChatRecreationTest {
         swipeHalfway()
         compose.runOnIdle { back.onBackPressed() }
         settings.assertDoesNotExist()
-        compose.onNodeWithTag("home_screen").assertExists()
+        compose.onNodeWithTag("unified_chat_screen").assertExists()
     }
 
     @Test
     fun ctrlTabShortcutsLeaveFocusedInputAndKeepTheDraft() {
         display()
-        compose.onNodeWithTag("home_video_input").performClick().performKeyInput {
+        compose.onNodeWithTag("reader_chat_input").performTextInput("未发送")
+        compose.onNodeWithTag("reader_chat_input").performKeyInput {
             keyDown(Key.CtrlLeft)
             pressKey(Key.Two)
             keyUp(Key.CtrlLeft)
         }
-        compose.onNodeWithTag("reader_chat_input").performTextInput("未发送")
-        compose.onNodeWithTag("reader_chat_input").performKeyInput {
+        compose.onNodeWithTag("home_video_input").performClick().performKeyInput {
             keyDown(Key.CtrlLeft)
             pressKey(Key.One)
             keyUp(Key.CtrlLeft)
         }
-        compose.onNodeWithTag("home_video_input").assertExists()
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("main_tab_chat").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithTag("main_tab_chat").performClick()
         compose.onNodeWithTag("reader_chat_input").assertTextContains("未发送")
     }
 

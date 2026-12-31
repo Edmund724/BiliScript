@@ -79,6 +79,14 @@ internal enum class MainTab(val label: String) {
     ME("我")
 }
 
+internal data class MainDestination(
+    val tab: MainTab,
+    val label: String = tab.label,
+    val icon: ImageVector = tab.icon()
+)
+
+private val defaultDestinations by lazy { MainTab.entries.map { MainDestination(it) } }
+
 private val WIDE_NAVIGATION_BREAKPOINT = 600.dp
 
 internal val LocalBottomOverlayPadding = compositionLocalOf<Dp> { 0.dp }
@@ -90,6 +98,7 @@ internal fun MobileTabShell(
     modifier: Modifier = Modifier,
     imeVisibleOverride: Boolean? = null,
     liveBackdropSupported: Boolean = false,
+    destinations: List<MainDestination> = defaultDestinations,
     content: @Composable (MainTab) -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -109,6 +118,7 @@ internal fun MobileTabShell(
             Row(Modifier.fillMaxSize()) {
                 if (isWide) {
                     MainNavigationRail(
+                        destinations = destinations,
                         selectedTab = selectedTab,
                         onSelectTab = onSelectTab
                     )
@@ -180,6 +190,7 @@ internal fun MobileTabShell(
                             )
                         }
                         MainBottomNavigationBar(
+                            entries = destinations,
                             selectedTab = selectedTab,
                             onSelectTab = onSelectTab,
                             backdropLayer = contentLayer,
@@ -213,6 +224,7 @@ private fun MainTab.testTagName(): String = when (this) {
 
 @Composable
 private fun MainBottomNavigationBar(
+    entries: List<MainDestination>,
     selectedTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
     backdropLayer: GraphicsLayer?,
@@ -220,8 +232,7 @@ private fun MainBottomNavigationBar(
     modifier: Modifier = Modifier
 ) {
     val colors = BiliScriptTheme.colors
-    val entries = MainTab.entries
-    val selectedIndex = entries.indexOf(selectedTab).coerceAtLeast(0)
+    val selectedIndex = entries.indexOfFirst { it.tab == selectedTab }
 
     BoxWithConstraints(
         modifier = modifier
@@ -243,7 +254,7 @@ private fun MainBottomNavigationBar(
             count = entries.size,
             selectedIndex = selectedIndex,
             onSelectIndex = { idx ->
-                entries.getOrNull(idx)?.let(onSelectTab)
+                entries.getOrNull(idx)?.tab?.let(onSelectTab)
             },
             modifier = Modifier
                 .width(compactBarWidth)
@@ -257,7 +268,7 @@ private fun MainBottomNavigationBar(
             backdropOriginInRoot = backdropOriginInRoot
         ) { index, visuallyActive, onTap ->
             val tab = entries[index]
-            val isSelected = tab == selectedTab
+            val isSelected = tab.tab == selectedTab
             FloatingBottomNavItem(
                 tab = tab,
                 selected = isSelected,
@@ -271,7 +282,7 @@ private fun MainBottomNavigationBar(
 
 @Composable
 private fun FloatingBottomNavItem(
-    tab: MainTab,
+    tab: MainDestination,
     selected: Boolean,
     visuallyActive: Boolean,
     onClick: () -> Unit,
@@ -298,12 +309,12 @@ private fun FloatingBottomNavItem(
                 onClick = onClick
             )
             .padding(vertical = BiliScriptSpacing.detail, horizontal = BiliScriptSpacing.detail)
-            .testTag(tab.testTagName()),
+            .testTag(tab.tab.testTagName()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Icon(
-            imageVector = tab.icon(),
+            imageVector = tab.icon,
             contentDescription = tab.label,
             tint = iconTint,
             modifier = Modifier.size(21.dp)
@@ -321,6 +332,7 @@ private fun FloatingBottomNavItem(
 
 @Composable
 private fun MainNavigationRail(
+    destinations: List<MainDestination>,
     selectedTab: MainTab,
     onSelectTab: (MainTab) -> Unit
 ) {
@@ -342,12 +354,12 @@ private fun MainNavigationRail(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.item)
         ) {
-            MainTab.entries.forEach { tab ->
-                val isSelected = tab == selectedTab
+            destinations.forEach { tab ->
+                val isSelected = tab.tab == selectedTab
                 MainTabNavItem(
                     tab = tab,
                     selected = isSelected,
-                    onClick = { onSelectTab(tab) },
+                    onClick = { onSelectTab(tab.tab) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -357,7 +369,7 @@ private fun MainNavigationRail(
 
 @Composable
 private fun MainTabNavItem(
-    tab: MainTab,
+    tab: MainDestination,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -374,7 +386,7 @@ private fun MainTabNavItem(
             .semantics { this.selected = selected }
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(vertical = BiliScriptSpacing.detail)
-            .testTag(tab.testTagName()),
+            .testTag(tab.tab.testTagName()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -386,7 +398,7 @@ private fun MainTabNavItem(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = tab.icon(),
+                imageVector = tab.icon,
                 contentDescription = tab.label,
                 tint = contentColor,
                 modifier = Modifier.size(22.dp)

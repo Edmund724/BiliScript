@@ -99,6 +99,7 @@ internal fun ChatPanel(
     modifier: Modifier = Modifier,
     dictationTarget: DictationTarget? = null,
     compactionTarget: ChatCompactionTarget? = null,
+    beforeComposer: (@Composable () -> Unit)? = null,
     speechEngineFactory: ((Context) -> ChatSpeechEngine)? = null
 ) {
     val context = LocalContext.current
@@ -289,6 +290,7 @@ internal fun ChatPanel(
         libraryAvailable = true,
         transcription = input.transcription?.let { ChatTranscription(it.progress, input.transcriptionFraction) }
     ) {
+        beforeComposer?.invoke()
         AndroidChatComposer(input, composer, imeVisible, attachmentPreview, compactionTarget) {
             attachmentWarning = it
         }
