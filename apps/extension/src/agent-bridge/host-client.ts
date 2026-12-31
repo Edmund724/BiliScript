@@ -80,10 +80,10 @@ function isRuntimeHostResponse(
   return typeof value === "object" && value !== null && "ok" in value && typeof (value as Record<string, unknown>).ok === "boolean";
 }
 
-export function createRuntimeAgentBridgeHostClient(
+export function createRuntimeAgentBridgeInvoker(
   sendMessage: RuntimeMessageSender = (message) => chrome.runtime.sendMessage(message)
-): AgentBridgeHostClient {
-  const invoker: AgentBridgeHostInvoker = {
+): AgentBridgeHostInvoker {
+  return {
     async invokeHost<C extends AgentBridgeHostCommand>(
       command: C,
       options?: AgentBridgeHostRequestOf<C>,
@@ -126,5 +126,8 @@ export function createRuntimeAgentBridgeHostClient(
       }
     }
   };
-  return createAgentBridgeHostClient(invoker);
+}
+
+export function createRuntimeAgentBridgeHostClient(sendMessage?: RuntimeMessageSender): AgentBridgeHostClient {
+  return createAgentBridgeHostClient(createRuntimeAgentBridgeInvoker(sendMessage));
 }

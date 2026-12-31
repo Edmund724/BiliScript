@@ -96,7 +96,7 @@
     "literalAs": 1
   },
   "apps/extension/src/entry/background.ts": {
-    "otherAs": 4
+    "otherAs": 2
   },
   "apps/extension/src/entry/message-handler.ts": {
     "literalAs": 2

@@ -50,12 +50,11 @@ import { registerDebugLogGate } from "../shared/debug-log-gate.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { logWarn, logWarnAlways } from "@biliscript/core/shared/logging";
 import { createAgentBridge, probeAgentBridgeConnection } from "../agent-bridge/background.js";
-import { createAgentBridgeCommandRouter } from "../agent-bridge/command-router.js";
+import { createVideoActions } from "../agent-bridge/video-actions.js";
+import { parseOpenVideoInput } from "../agent-bridge/open-video.js";
 import {
   AGENT_BRIDGE_ALARM,
-  AGENT_BRIDGE_TOKEN_STORAGE_KEY,
-  type AgentBridgeSubtitlesResult,
-  type OpenVideoResult
+  AGENT_BRIDGE_TOKEN_STORAGE_KEY
 } from "../agent-bridge/protocol.js";
 import { createYoutubeTempTabCollector } from "../core/youtube-temp-tab.js";
 import { revokeGeneralSharing, updateGeneralTab } from "../general/registry.js";
@@ -262,7 +261,7 @@ function handleOpenBrowserShortcuts(
   })();
 }
 
-const bridgeRouter = createAgentBridgeCommandRouter();
+const videoActions = createVideoActions();
 
 const agentBridge = createAgentBridge({
   getConfig: async () => {
@@ -272,7 +271,7 @@ const agentBridge = createAgentBridge({
   onPaired: async () => {
     await saveSettingsWithInvalidate({ enableAgentBridge: true });
   },
-  getAsrDiagnostics: () => bridgeRouter.getAsrDiagnostics?.() ?? Promise.resolve(undefined)
+  getAsrDiagnostics: videoActions.getAsrDiagnostics
 });
 
 const ytTempTab = createYoutubeTempTabCollector({
@@ -298,12 +297,12 @@ function handleCrossVideoTab(
   withOkResponse(
     (async () => {
       if (message.op === "list") {
-        return { ok: true, tabs: (await bridgeRouter.listTabs()).tabs };
+        return { ok: true, tabs: (await videoActions.listTabs()).tabs };
       }
       if (message.op === "subtitles") {
         return {
           ok: true,
-          subtitles: (await bridgeRouter.execute("subtitles", { tabId: message.tabId })) as AgentBridgeSubtitlesResult
+          subtitles: await videoActions.readSubtitles(await videoActions.resolveTarget({ tabId: message.tabId }))
         };
       }
       if (message.op === "yt-temp-cancel") {
@@ -312,12 +311,7 @@ function handleCrossVideoTab(
       if (message.op === "open") {
         return {
           ok: true,
-          opened: (await bridgeRouter.execute("open", {
-            video: message.video,
-            ...(message.page !== undefined ? { page: message.page } : {}),
-            ...(message.time !== undefined ? { time: message.time } : {}),
-            ...(message.active !== undefined ? { active: message.active } : {})
-          })) as OpenVideoResult
+          opened: await videoActions.openVideo(parseOpenVideoInput(message))
         };
       }
       return {

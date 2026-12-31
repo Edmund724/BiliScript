@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentBridgeCommandRouter } from "../../apps/extension/src/agent-bridge/command-router.js";
+import { createBiliReader } from "../../apps/extension/src/agent-bridge/offscreen-read.js";
 import { queryBiliCollections } from "@biliscript/core/bilibili/collections-api";
 import sample from "../fixtures/bilibili/part-search.json";
 import { createPluginTools } from "../../packages/dsh-plugin/src/index.mjs";
@@ -115,7 +114,7 @@ function createRouterBackedTransport(config: {
 }
 
 function createCollectionsTestRouter(transport: JsonTransport) {
-  return createAgentBridgeCommandRouter({ transport });
+  return createAgentBridgeCommandRouter({ transport, readBili: createBiliReader({ transport }) });
 }
 
 function attachRouterToPeer(
@@ -166,7 +165,7 @@ describe("Agent Bridge 目录、跨 P 字幕与跳播", () => {
       ["/x/player/wbi/v2", response({ login_mid: 0, subtitle: { subtitles: [] } })],
       ["/x/v2/dm/view", response({ subtitle: { subtitles: [track] } })]
     ]);
-    const router = createAgentBridgeCommandRouter({
+    const router = createAgentBridgeCommandRouter({ readBili: createBiliReader({
       transport: async url => {
         const { pathname } = new URL(url);
         requests.push(pathname);
@@ -176,7 +175,7 @@ describe("Agent Bridge 目录、跨 P 字幕与跳播", () => {
         requests.push([aid, cid, trackPath].join(":"));
         return { body: bodies["12"] };
       }
-    });
+    }) });
     attachRouterToPeer(peer, router);
     const parsed = parseCliArgs(["parts", "--video", bvid]);
     const directory = await daemon.executeLocal(String(parsed?.command), parsed?.options as Record<string, unknown>);
@@ -207,12 +206,12 @@ describe("Agent Bridge 目录、跨 P 字幕与跳播", () => {
       ["12", response({ subtitle: { subtitles: [] } })],
       ["13", { code: -352 }]
     ]);
-    const router = createAgentBridgeCommandRouter({
+    const router = createAgentBridgeCommandRouter({ readBili: createBiliReader({
       transport: async url => {
         const { pathname, searchParams } = new URL(url);
         return responses.get(searchParams.get("cid") ?? pathname);
       }
-    });
+    }) });
     const tools = createPluginTools(
       {}, { port: 18492, graceMs: 0, maxFrames: 6, frameTimeoutMs: 95000, agentTokenPath: "" },
       { execute: router.execute, getDiagnostics: () => ({ mode: "embedded", lastHandshakeFailure: null }) },
@@ -234,7 +233,7 @@ describe("Agent Bridge 目录、跨 P 字幕与跳播", () => {
       ["/x/player/wbi/v2", response({ subtitle: { subtitles: [track] } })],
       [path, { body }]
     ]);
-    const router = createAgentBridgeCommandRouter({ transport: async url => payloads.get(new URL(url).pathname) });
+    const router = createCollectionsTestRouter(async url => payloads.get(new URL(url).pathname));
     const args = ["search-parts", "--video", bvid, "--keyword", keyword, "--title-keyword", "进阶"];
     const first = parseCliArgs(args);
     const second = parseCliArgs([...args, "--page", "2"]);
@@ -250,7 +249,7 @@ describe("Agent Bridge 目录、跨 P 字幕与跳播", () => {
   it("CLI 拒绝空词与冲突目标，MCP 对站点拒绝访问返回错误信封", async () => {
     expect(parseCliArgs(["search-parts", "--video", bvid, "--keyword", " "])?.error).toContain("--keyword");
     expect(parseCliArgs(["parts", "--video", bvid, "--mid", "1"])?.error).toContain("--mid");
-    const router = createAgentBridgeCommandRouter({ transport: async () => { throw new Error("HTTP 412"); } });
+    const router = createCollectionsTestRouter(async () => { throw new Error("HTTP 412"); });
     const result = await executeMcpToolCall("biliscript_parts", { video: bvid }, router.execute);
     expect(result.isError).toBe(true);
     expect(JSON.parse(String(result.content[0]?.text))).toEqual(expect.objectContaining({
@@ -968,51 +967,5 @@ describe("B 站自建与订阅收藏夹/合集全模式检索（#72）", () => {
     await expect(router.execute("collections", { pageSize: -5 })).rejects.toThrow(/pageSize 必须是/);
     await expect(router.execute("collections", { includeInvalid: "yes" })).rejects.toThrow(/includeInvalid 必须是/);
     expect(recordedUrls).toEqual([]);
-  });
-
-  it("默认路由直接通过注入 transport 查询收藏夹，不经 runtime.sendMessage 或离屏文档", async () => {
-    const sendMessage = vi.spyOn(chrome.runtime, "sendMessage");
-    const createDocument = vi.fn(async () => {
-      throw new Error("unexpected chrome.offscreen.createDocument");
-    });
-    const chromeRecord = chrome as unknown as { offscreen?: unknown };
-    const previousOffscreen = chromeRecord.offscreen;
-    chromeRecord.offscreen = { createDocument };
-    try {
-      const router = createAgentBridgeCommandRouter({
-        transport: createFullCollectionsTransport({ loggedIn: true })
-      });
-      const result = (await router.execute("collections", { source: "watchlater" })) as {
-        source: string;
-        items: Array<{ bvid: string }>;
-      };
-      expect(result.source).toBe("watchlater");
-      expect(result.items.map((item) => item.bvid)).toEqual(["BV1shared0001", "BV1wlonly0002"]);
-      expect(sendMessage).not.toHaveBeenCalled();
-      expect(createDocument).not.toHaveBeenCalled();
-    } finally {
-      if (previousOffscreen === undefined) {
-        delete chromeRecord.offscreen;
-      } else {
-        chromeRecord.offscreen = previousOffscreen;
-      }
-      sendMessage.mockRestore();
-    }
-  });
-
-  it("协议与离屏入口已移除 offscreen collections 分支", () => {
-    const protocolSource = readFileSync(resolve(process.cwd(), "apps/extension/src/agent-bridge/protocol.ts"), "utf8");
-    const offscreenSource = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/offscreen.ts"), "utf8");
-    const routerSource = readFileSync(resolve(process.cwd(), "apps/extension/src/agent-bridge/command-router.ts"), "utf8");
-
-    expect(protocolSource).not.toContain("agent-bridge-offscreen-collections");
-    expect(protocolSource).not.toContain("AgentBridgeOffscreenCollections");
-    expect(offscreenSource).not.toContain("agent-bridge-offscreen-collections");
-    expect(offscreenSource).not.toContain("AgentBridgeOffscreenCollections");
-    expect(offscreenSource).not.toContain("queryBiliCollections");
-    expect(routerSource).not.toContain("agent-bridge-offscreen-collections");
-    expect(routerSource).not.toContain("AgentBridgeOffscreenCollections");
-    expect(routerSource).not.toContain("defaultQueryOffscreenCollections");
-    expect(routerSource).not.toContain("ensureOffscreenDocument");
   });
 });

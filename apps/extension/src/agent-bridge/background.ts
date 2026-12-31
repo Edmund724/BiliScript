@@ -1,4 +1,3 @@
-import { publicDmUrl } from "@biliscript/core/bilibili/bridge-public";
 import { hasHostPermission } from "../core/host-permissions.js";
 import { normalizeAgentBridgeUrl, parseAgentBridgeUrl } from "@biliscript/core/settings/validators";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
@@ -12,7 +11,7 @@ import {
   type AgentBridgeHelloSession,
   type AgentBridgePairingChallengeStep
 } from "./auth.js";
-import { createPublicBiliTransport } from "./public-transport.js";
+import { createPublicBiliAccess } from "./public-transport.js";
 import { createAgentBridgeCommandRouter, type AgentBridgeCommandRouter } from "./command-router.js";
 import type {
   AgentBridgeHostCallOptions,
@@ -794,19 +793,7 @@ export function createAgentBridge({
           commands = createAgentBridgeCommandRouter();
           return;
         }
-        const transport = createPublicBiliTransport((url, options) =>
-          created.sendHostRequest("bili.publicJson", {
-            url,
-            ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {})
-          }, options)
-        );
-        commands = createAgentBridgeCommandRouter({
-          transport,
-          readPublicTrack: (aid, cid, trackPath) => created.sendHostRequest("bili.publicJson", {
-            url: publicDmUrl(aid, cid),
-            trackPath
-          })
-        });
+        commands = createAgentBridgeCommandRouter(createPublicBiliAccess(created.sendHostRequest));
       },
       onRequest: (request, reply) => {
         const activeCommands = commands;

@@ -14,6 +14,7 @@ import type { OffscreenPortContext } from "../core/offscreen-port-protocol.js";
 import { createOffscreenPortDescriptors } from "./offscreen-ports.js";
 import type { BiliContentKind } from "@biliscript/reader/shared/site";
 import { serializeBridgeErrorFields } from "../agent-bridge/error-meta.js";
+import type { BiliReadMessage } from "../agent-bridge/offscreen-read.js";
 import type {
   AgentBridgeOffscreenAsrMessage,
   AgentBridgeOffscreenFrameMessage
@@ -24,6 +25,13 @@ type AgentBridgeOffscreenAsrRequest = AgentBridgeOffscreenAsrMessage;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isBiliReadMessage(value: unknown): value is BiliReadMessage {
+  if (!isRecord(value) || value.type !== "agent-bridge-bili-read" || typeof value.publicJson !== "boolean" ||
+      !isRecord(value.query) || !isRecord(value.query.input)) return false;
+  const { action } = value.query;
+  return action === "collections" || action === "parts" || action === "search-parts" || action === "article";
 }
 
 function isBiliContentKind(value: unknown): value is BiliContentKind {
@@ -137,7 +145,21 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown) => {
   return false;
 });
 
-chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((rawMessage: unknown, sender, sendResponse) => {
+  if (isBiliReadMessage(rawMessage)) {
+    if (sender.id !== chrome.runtime.id || sender.tab ||
+        (sender.url && sender.url !== chrome.runtime.getURL("entry/background.js") &&
+          sender.url !== chrome.runtime.getURL("_generated_background_page.html"))) return false;
+    void lifetime.withTask(async () => {
+      try {
+        const { readBiliFromOffscreen } = await import("../agent-bridge/offscreen-read.js");
+        sendResponse({ ok: true, result: await readBiliFromOffscreen(rawMessage) });
+      } catch (error) {
+        sendResponse({ ok: false, ...serializeBridgeErrorFields(error) });
+      }
+    }, { keepalive: true });
+    return true;
+  }
   if (isAgentBridgeOffscreenFrameMessage(rawMessage)) {
     const message = rawMessage;
     void lifetime.withTask(

@@ -5,6 +5,7 @@ import {
   type AgentBridgeHostAdapter,
   type AgentBridgeTabMessage
 } from "../../apps/extension/src/agent-bridge/command-router.js";
+import { createBiliReader } from "../../apps/extension/src/agent-bridge/offscreen-read.js";
 import type { AgentBridgeVideoService } from "../../apps/extension/src/agent-bridge/video-service.js";
 
 function createVideoServiceStub(overrides: Partial<AgentBridgeVideoService> = {}): AgentBridgeVideoService {
@@ -34,9 +35,6 @@ function createHostStub(overrides: Partial<AgentBridgeHostAdapter> = {}): AgentB
     sendTabMessage: vi.fn(async () => undefined) as AgentBridgeHostAdapter["sendTabMessage"],
     captureOffscreenFrames: vi.fn(async () => {
       throw new Error("unexpected captureOffscreenFrames");
-    }),
-    queryCollections: vi.fn(async () => {
-      throw new Error("unexpected queryCollections");
     }),
     createTab: vi.fn(async (props) => ({ id: 999, windowId: 1, url: props.url, active: props.active !== false }) as chrome.tabs.Tab),
     updateTab: vi.fn(async (tabId, props) => ({ id: tabId, windowId: 1, url: props.url, active: props.active }) as chrome.tabs.Tab),
@@ -441,7 +439,7 @@ describe("Agent Bridge 命令路由", () => {
       ] } }]
     ]);
     const router = createAgentBridgeCommandRouter({
-      transport: async (input) => responses.get(new URL(input).pathname) ?? { code: -404 }
+      readBili: createBiliReader({ transport: async input => responses.get(new URL(input).pathname) ?? { code: -404 } })
     });
     const result = await executeBridgeTool("biliscript_fetch", { video }, router.execute);
     expect(result).toMatchObject({
