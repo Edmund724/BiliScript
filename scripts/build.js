@@ -206,6 +206,7 @@ function classicContentScriptsOptions() {
         "entry/youtube-sabr-sniffer.main": path.join(extensionRoot, "youtube/sabr-sniffer.main.ts"),
         "entry/youtube-sabr-worker.main": path.join(extensionRoot, "youtube/sabr-worker.main.ts"),
         "entry/live-volume-boost.iife": path.join(extensionRoot, "entry/live-volume-boost.ts"),
+        "entry/space-favorites.iife": path.join(extensionRoot, "entry/space-favorites.ts"),
       },
     },
     {

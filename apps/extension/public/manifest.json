@@ -23,6 +23,7 @@
   ],
   "host_permissions": [
     "https://www.bilibili.com/*",
+    "https://space.bilibili.com/*",
     "https://www.youtube.com/*",
     "https://api.bilibili.com/*",
     "https://index-translate.bilibili.com/*",
@@ -113,6 +114,13 @@
       "js": ["entry/live-volume-boost.iife.js"],
       "run_at": "document_idle",
       "all_frames": true
+    },
+    {
+      "matches": ["https://space.bilibili.com/*"],
+      "js": ["entry/space-favorites.iife.js"],
+      "css": ["entry/styles/space-favorites.css"],
+      "run_at": "document_idle",
+      "all_frames": false
     }
   ],
   "sandbox": {

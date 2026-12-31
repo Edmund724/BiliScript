@@ -1,0 +1,108 @@
+#biliscript-fav {
+  position: relative;
+  flex: none;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text1, #18191c);
+}
+
+.fav-list-header-filter:has(#biliscript-fav),
+.fav-list-header-filter__right:has(#biliscript-fav) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  height: auto;
+}
+
+.fav-list-header-filter__right:has(#biliscript-fav) {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+  padding-inline-start: 12px;
+}
+
+#biliscript-fav button {
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#biliscript-fav #biliscript-fav-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding-inline: 12px;
+  border: 1px solid var(--line_regular, #e3e5e7);
+}
+
+#biliscript-fav-toggle::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  background: url("biliscript-logo.svg") center / contain no-repeat;
+}
+
+#biliscript-fav-toggle::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+#biliscript-fav button:disabled {
+  cursor: not-allowed;
+  opacity: .5;
+}
+
+#biliscript-fav button:focus-visible {
+  outline: 2px solid var(--brand_blue, #0077aa);
+  outline-offset: -2px;
+}
+
+#biliscript-fav button:enabled:hover,
+#biliscript-fav button[aria-expanded="true"] {
+  background: var(--graph_bg_regular, #f1f2f3);
+}
+
+#biliscript-fav-menu,
+#biliscript-fav-status {
+  box-sizing: border-box;
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto auto;
+  z-index: 101;
+  background: var(--bg1_float, #fff);
+  border: 1px solid var(--line_regular, #e3e5e7);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+}
+
+#biliscript-fav-menu {
+  padding: 4px;
+  width: 128px;
+}
+
+#biliscript-fav-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 14px;
+}
+
+#biliscript-fav-status {
+  width: min(264px, 80vw);
+  padding: 10px 12px;
+  white-space: normal;
+  pointer-events: none;
+}
+
+#biliscript-fav-menu[hidden],
+#biliscript-fav-status:empty {
+  display: none;
+}

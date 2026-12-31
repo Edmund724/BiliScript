@@ -77,8 +77,9 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
     expect(derived.host_permissions).toContain("https://www.modelscope.cn/*");
     expect(derived.host_permissions).toContain("https://hf-mirror.com/*");
     expect(derived.host_permissions).toContain("https://huggingface.co/*");
-    expect(derived.host_permissions).toHaveLength(45);
-    expect(new Set(derived.host_permissions).size).toBe(45);
+    expect(derived.host_permissions).toContain("https://space.bilibili.com/*");
+    expect(derived.host_permissions).toHaveLength(46);
+    expect(new Set(derived.host_permissions).size).toBe(46);
     expect(new Set(derived.host_permissions)).toEqual(
       new Set([...chromiumManifest.host_permissions, LIVE_MATCH_PATTERN, ...expectedPresetOrigins])
     );
@@ -226,7 +227,7 @@ describe("Firefox Manifest 派生（scripts/firefox-manifest.js）", () => {
         all_frames: true
       }
     ]);
-    expect(derived.content_scripts).toHaveLength(3);
+    expect(derived.content_scripts).toHaveLength(4);
     expect(derived.web_accessible_resources).toBeUndefined();
     expect("sandbox" in derived).toBe(false);
     expect("sandbox" in derived.content_security_policy).toBe(false);
