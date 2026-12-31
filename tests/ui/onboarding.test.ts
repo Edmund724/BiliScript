@@ -108,7 +108,7 @@ function installOnboardingRuntimeMock(initial: {
       });
       reply = { ok: true, providers: asrProviders };
     } else if (msg.type === "ensure-offscreen") {
-      reply = { ok: true };
+      reply = { ok: true, ensured: true };
     } else if (msg.type === "resolve-search-provider") {
       reply = { ok: true, chain: [{ provider: { id: "tavily", access: "keyless" } }] };
     } else if (msg.type === "provider-http") {
@@ -171,6 +171,9 @@ function installOnboardingRuntimeMock(initial: {
   runtime.connect = vi.fn(() => {
     const messageListeners: Array<(msg: unknown) => void> = [];
     const disconnectListeners: Array<() => void> = [];
+    queueMicrotask(() => {
+      for (const listener of messageListeners) listener({ __offscreenAck: true });
+    });
     return {
       onMessage: {
         addListener: (fn: (msg: unknown) => void) => {
