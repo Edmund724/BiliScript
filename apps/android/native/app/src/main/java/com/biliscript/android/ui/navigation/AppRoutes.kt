@@ -19,6 +19,9 @@ internal data object OnboardingRoute : MainRoute
 @Serializable
 internal data object HomeRoute : MainRoute
 
+@Serializable
+internal data object LibraryRoute : MainRoute
+
 internal typealias MainTab = com.biliscript.mobile.navigation.MainTab
 
 @Serializable

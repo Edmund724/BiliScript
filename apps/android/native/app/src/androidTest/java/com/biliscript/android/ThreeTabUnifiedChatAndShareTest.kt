@@ -998,6 +998,39 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
+    fun libraryAddsTwoHighlightsToAnUnsentQuestion() {
+        withIsolatedStore { store, host ->
+            val clip = "bilibili|BV1mAam6tEL8|123"
+            runBlocking {
+                val _ = store.refreshSettings().getOrThrow()
+                val _ = host.storage.history.saveHighlights(clip, """[{"id":"a","text":"卷积"},{"id":"b","text":"池化"}]""")
+            }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            composeRule.onNodeWithTag("reader_chat_input").performTextInput("比较原理")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("main_tab_companion").performClick()
+            composeRule.onNodeWithTag("open_library").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("library_select_highlight:$clip:a").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("library_select_highlight:$clip:a").performClick()
+            composeRule.onNodeWithTag("library_select_highlight:$clip:b").performClick()
+            composeRule.onNodeWithTag("library_ask").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("引用的 2 份资料.txt").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("reader_chat_input").assertTextContains("比较原理")
+            composeRule.onNodeWithText("引用的 2 份资料.txt").performClick()
+            composeRule.onNodeWithText("卷积", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText("池化", substring = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun bottomThreeTabsSwitchOrderAndAdaptToWideNavigationRail() {
         withIsolatedStore { store, _ ->
             var wide by mutableStateOf(false)

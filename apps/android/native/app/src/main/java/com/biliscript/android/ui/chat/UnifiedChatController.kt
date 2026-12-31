@@ -249,6 +249,17 @@ internal class UnifiedChatController(
         publishState()
     }
 
+    suspend fun attachSources(text: String, count: Int) {
+        val limits = settings.options.textAttachments ?: error("正在读取附件设置，请稍后重试。")
+        val attachment = TextAttachmentLoader(store.host, limits).validateAndBuildTextAttachment(
+            fileName = "引用的 ${count} 份资料.txt",
+            rawBytes = text.encodeToByteArray(),
+            existingCount = draft.attachments.size
+        )
+        if (video.value != null || isReadOnlyArchive) openGeneralConversation(GENERAL_MAIN_STREAM_ID)
+        updateDraft(draft.copy(attachments = draft.attachments + attachment))
+    }
+
     fun followUpActions() = chat.followUpActions(ChatTarget(contextKey, activeConversationId, null), { draft }, ::updateDraft)
 
     fun sendMessage() {
