@@ -87,9 +87,13 @@ export async function lookupHistory(
   const matches: HistoryMatch[] = [];
   for (const candidate of candidates) {
     const row = current.get(candidate.msgId);
-    if (!row || row.seq !== candidate.seq || !visible(row, scope)) continue;
+    if (!row || row.seq !== candidate.seq || !visible(row, scope)) {
+      partial = true;
+      continue;
+    }
     const hit = materialize(row, filter, candidate.matchedTerms, candidate.score);
     if (hit) matches.push(hit);
+    else partial = true;
   }
   if (missingIndex || readFailed) {
     const recent = await source.messages({ recent: RECENT_LIMIT });

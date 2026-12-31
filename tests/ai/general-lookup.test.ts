@@ -62,6 +62,15 @@ const query = "BV1xx411c7mD";
 const prompt = { userText: query, activeSegmentId: "now", coveredMessageCount: 1 };
 
 describe("通用对话按需读取", () => {
+  it("全局排序取前五条时不误报检索缺失", async () => {
+    const rows = Array.from({ length: 640 }, (_, i) => row(i + 1, "sqlite"));
+    const { source, execute } = history(rows);
+    await applyGeneralIndexChanges(source, rows);
+    const reply = await execute({ query: "sqlite" });
+    expect(reply).toContain("[m640 |");
+    expect(reply).not.toContain("仅检索了部分记录");
+  });
+
   it("低置信度的高分命中不会挤掉旧段长消息中的唯一 BV 号", async () => {
     const topic = "rust sqlite replay cache thread timer network model";
     const rows = [

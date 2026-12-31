@@ -175,10 +175,7 @@ export async function rankGeneralIndex(
     const window = ranked.slice(start, start + batch);
     const threshold = candidates[limit - 1];
     const active = threshold && !filter.exhaustive ? window.filter(plan => compare(plan, threshold) < 0) : window;
-    if (!active.length) {
-      partial = true;
-      break;
-    }
+    if (!active.length) break;
     const needed = new Set<string>();
     for (const { block, terms } of active) {
       needed.add("b:" + block);
@@ -197,10 +194,7 @@ export async function rankGeneralIndex(
       }
     }
     candidates.sort(compare);
-    if (candidates.length > limit) {
-      candidates.length = limit;
-      partial = true;
-    }
+    if (candidates.length > limit) candidates.length = limit;
     start += window.length;
     batch = Math.min(32, batch * 2);
   }

@@ -459,7 +459,7 @@ export function createGeneralHistoryTools<TStatus = unknown>(
         .map((h) => `- [${h.msgId} | ${h.time || "未知时间"}${h.pageTitle ? ` | ${h.pageTitle}` : ""}] ${h.role === "user" ? "用户" : "助手"}: ${h.excerpt}（原文 ${h.totalChars} 字）`)
         .join("\n");
       return {
-        content: warning + `共找到 ${hits.length} 条相关历史记录（如需引用细节或结论，请调用 conversation_read 读取原文）：\n${formatted}`
+        content: warning + `返回 ${hits.length} 条相关历史记录（如需引用细节或结论，请调用 conversation_read 读取原文）：\n${formatted}`
       };
     }
   };

@@ -175,7 +175,7 @@ describe("通用主流召回", () => {
     reopened.reads.length = 0;
     const result = await queryGeneralIndex(reopened, {}, "rust tokio");
     expect(result.candidates).toHaveLength(24);
-    expect(result.partial).toBe(true);
+    expect(result.partial).toBe(false);
     expect(result.unavailable).toBeUndefined();
     expect(result.candidates[0]).toMatchObject({ msgId: "m3", rareCount: 1 });
     expect(reopened.reads.flat().some(key => key.startsWith("d:"))).toBe(false);
