@@ -1,11 +1,15 @@
 import {
   expandBiliDirectoryEntry, fetchBiliPartDirectory, withPartTransport, type BiliDirectorySource
 } from "@biliscript/core/bilibili/part-directory";
+import { queryBiliCollections } from "@biliscript/core/bilibili/collections-api";
 import { validateBatchSummaryConfig, type BackgroundBatchPart } from "@biliscript/core/ai/batch-summary";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { isRecord } from "@biliscript/core/shared/record";
 import { bgFetchJson } from "../bilibili/bg-transport.js";
-import { BACKGROUND_BATCH_KEY as JOB_KEY, partKey, type BatchEvent, type BatchRequest } from "../chat/background-batch-protocol.js";
+import {
+  BACKGROUND_BATCH_KEY as JOB_KEY, partKey, type BatchEvent, type BatchRequest, type BatchResult,
+  type CollectionSelection
+} from "../chat/background-batch-protocol.js";
 import type { OffscreenPortContext } from "../core/offscreen-port-protocol.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { createBackgroundBatchQueue, type BatchCheckpoint } from "./background-batch-queue.js";
@@ -20,28 +24,60 @@ function isCheckpoint(value: unknown): value is BatchCheckpoint {
     ["paused", "running", "completed", "stopped"].includes(String(value.status));
 }
 
-async function loadDirectory(source: BiliDirectorySource, signal: AbortSignal): Promise<BackgroundBatchPart[]> {
-  if (!source || !["video", "season", "series"].includes(source.kind)) throw new Error("请选择有效的视频目录。");
-  const { entries } = await fetchBiliPartDirectory(bgFetchJson, source, signal);
+type DirectoryRequest = Extract<BatchRequest, { action: "directory" | "selection" }>;
+
+async function loadDirectory(request: DirectoryRequest, signal: AbortSignal): Promise<CollectionSelection> {
   const parts = new Map<string, BackgroundBatchPart>();
+  const failures: CollectionSelection["failures"] = [];
   await withPartTransport(bgFetchJson, signal, async get => {
-    for (const entry of entries) {
-      signal.throwIfAborted();
-      if (entry.blocked && !("cid" in entry)) continue;
-      for (const part of await expandBiliDirectoryEntry(get, entry)) {
-        parts.set(partKey(part), { ...part, title: part.title.slice(0, 200) });
+    async function append(source: BiliDirectorySource) {
+      const { entries, videoTitle } = await fetchBiliPartDirectory(get, source);
+      for (const entry of entries) {
+        signal.throwIfAborted();
+        if (entry.blocked && !("cid" in entry)) continue;
+        for (const part of await expandBiliDirectoryEntry(get, entry)) {
+          parts.set(partKey(part), {
+            ...part, title: part.title.slice(0, 200),
+            ...(videoTitle ? { videoTitle: videoTitle.slice(0, 200) } : {})
+          });
+        }
+      }
+    }
+    if (request.action === "directory") {
+      await append(request.source);
+      if (!parts.size) throw new Error("目录里没有可处理的视频，请检查访问权限。");
+      return;
+    }
+    for (const bvid of new Set(request.bvids)) {
+      try {
+        await append({ kind: "video", bvid });
+      } catch (error) {
+        signal.throwIfAborted();
+        failures.push({ bvid, reason: getErrorMessage(error) });
       }
     }
   });
-  if (!parts.size) throw new Error("目录里没有可处理的视频，请检查访问权限。");
   const all = Array.from(parts.values());
+  if (!all.length) return { parts: [], failures };
   const { findBatchSummaries } = await import("./offscreen-batch-item.js");
   const existing = await findBatchSummaries(all, signal);
-  return all.map(part => {
-    const id = existing.get(partKey(part));
-    return id ? { ...part, existingSummaryId: id } : part;
-  });
+  return {
+    parts: all.map(part => {
+      const id = existing.get(partKey(part));
+      return id ? { ...part, existingSummaryId: id } : part;
+    }),
+    failures
+  };
 }
+
+function selectParts(directory: BackgroundBatchPart[], keys: string[]) {
+  const selection = new Set(keys);
+  const selected = directory.filter(part => !part.blocked && selection.has(partKey(part)));
+  if (!selection.size || selected.length !== selection.size) throw new Error("视频目录已变更，请重新选择。");
+  return selected;
+}
+
+const EXPORT_CHUNK_CHARS = 512 * 1024;
 
 export function createBatchHost(
   lifetime: OffscreenLifetime,
@@ -78,39 +114,69 @@ export function createBatchHost(
 
   function connect(ctx: OffscreenPortContext<unknown>) {
     let directory: BackgroundBatchPart[] = [];
-    let fetch: AbortController | null = null;
+    const active = new Map<number, AbortController>();
+    let directoryRequest: number | undefined;
     const post = (event: BatchEvent) => ctx.post(event);
     ctx.onCleanup(() => {
       clients.delete(ctx);
-      fetch?.abort();
+      for (const controller of active.values()) controller.abort();
+      active.clear();
     });
-    async function handle(request: BatchRequest): Promise<BackgroundBatchPart[] | undefined> {
+
+    function run(requestId: number, work: (signal: AbortSignal) => Promise<BatchResult>) {
+      const controller = new AbortController();
+      active.set(requestId, controller);
+      return lifetime.withTask(() => work(controller.signal), { keepalive: true })
+        .finally(() => active.delete(requestId));
+    }
+
+    async function handle(request: BatchRequest): Promise<BatchResult | undefined> {
       switch (request.action) {
         case "watch":
           clients.add(ctx);
           post({ type: "snapshot", snapshot: await queue.read() });
           break;
-        case "directory": {
-          fetch?.abort();
+        case "collections":
+          return run(request.requestId, async signal => ({
+            collections: await withPartTransport(bgFetchJson, signal, get => queryBiliCollections(get, request.input))
+          }));
+        case "directory": case "selection":
+          if (directoryRequest !== undefined) active.get(directoryRequest)?.abort();
+          directoryRequest = request.requestId;
           directory = [];
-          fetch = new AbortController();
-          const { signal } = fetch;
-          const parts = await loadDirectory(request.source, signal);
-          signal.throwIfAborted();
-          directory = parts;
-          return parts;
-        }
-        case "cancel-directory":
-          fetch?.abort();
+          return run(request.requestId, async signal => {
+            const result = await loadDirectory(request, signal);
+            signal.throwIfAborted();
+            directory = result.parts;
+            return result;
+          });
+        case "cancel":
+          active.get(request.target)?.abort();
           break;
+        case "export": {
+          const selected = selectParts(directory, request.keys);
+          return run(request.requestId, async signal => {
+            const { exportCollectionParts } = await import("./offscreen-collection-export.js");
+            const { files, failures } = await exportCollectionParts(selected, request.format, signal);
+            signal.throwIfAborted();
+            const exported = files.map(({ name, content }, index) => {
+              for (let offset = 0; offset < content.length; offset += EXPORT_CHUNK_CHARS) {
+                if (!post({
+                  type: "file", requestId: request.requestId, index,
+                  content: content.slice(offset, offset + EXPORT_CHUNK_CHARS)
+                })) throw new Error("导出文件传输中断，请重试。");
+              }
+              return { name, length: content.length };
+            });
+            return { exported, failures };
+          });
+        }
         case "start": {
           const { providerId, model } = request;
           if (!providerId?.trim() || !model?.trim()) throw new Error("请先在对话中选择可用的模型。");
           const result = validateBatchSummaryConfig({ ...request.config, maxCount: null, stopBvid: null });
           if (!result.ok) throw new Error(result.error);
-          const selection = new Set(request.keys);
-          const selected = directory.filter(part => !part.blocked && selection.has(partKey(part)));
-          if (!selection.size || selected.length !== selection.size) throw new Error("视频目录已变更，请重新选择。");
+          const selected = selectParts(directory, request.keys);
           await queue.submit({ providerId, model, config: result.config }, selected);
           break;
         }
@@ -123,7 +189,7 @@ export function createBatchHost(
     }
     return (request: BatchRequest) => {
       const { requestId } = request;
-      void handle(request).then(parts => post({ type: "reply", requestId, ...(parts ? { parts } : {}) }),
+      void handle(request).then(result => post({ type: "reply", requestId, ...(result ? { result } : {}) }),
         error => post({ type: "reply", requestId, error: getErrorMessage(error) }));
     };
   }

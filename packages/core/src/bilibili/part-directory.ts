@@ -24,6 +24,7 @@ export interface BiliDirectoryPart extends BiliDirectoryEntry {
 }
 
 export interface BiliPartDirectory {
+  videoTitle?: string;
   entries: (BiliDirectoryEntry | BiliDirectoryPart)[];
   totalDuration: number;
 }
@@ -151,20 +152,24 @@ export async function expandBiliDirectoryEntry(get: JsonTransport, entry: BiliDi
 }
 
 async function readDirectory(get: JsonTransport, source: BiliDirectorySource) {
-  if (!("bvid" in source)) return archiveList(get, source);
+  if (!("bvid" in source)) return { entries: await archiveList(get, source) };
   const video = await view(get, source.bvid);
-  if (source.kind === "video") return partsOf(video);
+  if (source.kind === "video") {
+    const entries = partsOf(video);
+    const videoTitle = String(video.title ?? "").trim();
+    return { entries, ...(entries.length > 1 && videoTitle ? { videoTitle } : {}) };
+  }
   const season = isRecord(video.ugc_season) ? video.ugc_season : {};
   if (!season.id && !video.season_id && !season.sections) throw new Error("当前视频没有可读取的合集。");
   const embedded = embeddedSeason(season);
-  if (embedded) return embedded;
+  if (embedded) return { entries: embedded };
   const entries = await archiveList(get, {
     kind: "season",
     mid: numericId(season.mid ?? (isRecord(video.owner) ? video.owner.mid : undefined)),
     seasonId: numericId(season.id ?? video.season_id)
   });
   if (entries.length < Number(season.ep_count)) throw new Error("B 站合集目录不完整。");
-  return entries;
+  return { entries };
 }
 
 export async function withPartTransport<T>(
@@ -190,6 +195,6 @@ export async function withPartTransport<T>(
 export async function fetchBiliPartDirectory(
   transport: BiliJsonTransport, source: BiliDirectorySource, signal?: AbortSignal
 ): Promise<BiliPartDirectory> {
-  const entries = await withPartTransport(transport, signal, get => readDirectory(get, source));
-  return { entries, totalDuration: entries.reduce((sum, entry) => sum + entry.duration, 0) };
+  const directory = await withPartTransport(transport, signal, get => readDirectory(get, source));
+  return { ...directory, totalDuration: directory.entries.reduce((sum, entry) => sum + entry.duration, 0) };
 }

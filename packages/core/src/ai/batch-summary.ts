@@ -102,6 +102,7 @@ export interface BatchSummarySnapshot {
 }
 
 export interface BackgroundBatchPart extends BiliDirectoryPart {
+  readonly videoTitle?: string;
   readonly existingSummaryId?: string;
 }
 
