@@ -789,19 +789,16 @@ async function main() {
       return trigger;
     };
     const opened = await openTimeline();
+    const cleanHeader = await inPip("!document.querySelector('.chat-turn-header button') && !document.querySelector('.chat-turn-header')?.textContent?.includes('紧凑索引')");
     await captureTargetPng(browserCdp, pipChild.sessionId, "01-d1-timeline.png");
-    const compact = await clickInPip("紧凑索引", ".chat-turn-header button[aria-pressed]");
+    await worker.evaluate("chrome.storage.sync.set({chatTimelineCompact:true,chatTimelineRight:true})");
+    await waitFor("应用右侧紧凑索引偏好", () => inPip("!!document.querySelector('.chat-turns[data-right][data-compact]')"));
     await openTimeline();
-    const right = await clickInPip("移到右侧", ".chat-turn-header button[aria-label]");
-    const storedTimeline = await waitFor("保存索引和位置偏好", async () => {
-      const prefs = await worker.evaluate("chrome.storage.sync.get(['chatTimelineRight','chatTimelineCompact'])");
-      return prefs.chatTimelineRight && prefs.chatTimelineCompact;
-    });
     await worker.evaluate("chrome.storage.sync.set({showChatTimeline:false})");
     await waitFor("关闭时间线", () => inPip("document.querySelector('.chat-turns')?.hidden"));
     await worker.evaluate("chrome.storage.sync.remove('showChatTimeline')");
     await waitFor("恢复默认显示并保留右侧索引", () => inPip("document.querySelector('.chat-turns[data-right] .chat-turn-counter')?.offsetWidth > 0"));
-    check("D1-pip-timeline", openChat.ok && opened.ok && compact.ok && right.ok && storedTimeline);
+    check("D1-pip-timeline", openChat.ok && opened.ok && cleanHeader);
     await clickInPip("字幕", "#biliscript-reading-tab-subtitle");
 
     await browserCdp.evaluate("window.focus()", { sessionId: pipChild.sessionId });

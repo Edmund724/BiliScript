@@ -79,6 +79,20 @@ await withBrowser({ loadExtension: false }, async ctx => {
         </div>
       </body>`
     });
+    await run(`
+      const storageListeners = new Set();
+      window.chrome = {
+        storage: {
+          onChanged: {
+            addListener: fn => storageListeners.add(fn),
+            removeListener: fn => storageListeners.delete(fn)
+          }
+        }
+      };
+      window.__emitSync = changes => {
+        for (const fn of storageListeners) fn(changes, "sync");
+      };
+    `);
     await run(outputFiles[0].text);
     await run(`
       const root = document.getElementById("biliscript-reading-view");
@@ -302,7 +316,8 @@ await withBrowser({ loadExtension: false }, async ctx => {
     };
     await clickControl("打开全部轮次面板", ".chat-turn-toggle");
     await until("展开全部轮次面板", "nav.hasAttribute('data-open')");
-    await clickControl("切换紧凑索引", ".chat-turn-header button[aria-pressed]");
+    check("展开面板仅保留进度且无样式切换按钮", await run("!nav.querySelector('.chat-turn-header button') && !nav.querySelector('.chat-turn-header').textContent.includes('紧凑索引')"));
+    await run("window.__emitSync({ chatTimelineCompact: { newValue: true } })");
     await until("显示紧凑索引", "nav.querySelector('.chat-turn-counter').offsetHeight > 0");
     check("紧凑索引显示当前轮和总数", await run("nav.querySelector('.chat-turn-counter strong').textContent === '42' && nav.querySelector('.chat-turn-counter span').textContent === '42' && !turns.offsetHeight"));
     await screenshot(cdp, path.join(out, "compact.png"));
@@ -311,21 +326,23 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await until("紧凑索引悬停仅显示当前轮预览", "!nav.querySelector('.chat-turn-preview').hidden && nav.querySelector('.chat-turn-preview').textContent.includes('提问42') && !nav.hasAttribute('data-open')");
     await clickControl("点击紧凑索引展开面板", ".chat-turn-counter");
     await until("紧凑索引展开到当前轮", "turns.scrollTop > 0 && nav.hasAttribute('data-open')");
-    await clickControl("换到右侧", ".chat-turn-header button[aria-label]");
+    await run("window.__emitSync({ chatTimelineRight: { newValue: true } })");
     await until("右侧紧凑索引", "nav.hasAttribute('data-right') && !nav.hasAttribute('data-open')");
     check("右侧紧凑索引避开滚动条", await run("nav.getBoundingClientRect().right === chat.getBoundingClientRect().right - 12 && bar(chat).hit"));
     await clickControl("点击右侧紧凑索引展开面板", ".chat-turn-counter");
     await until("右侧预览", "nav.hasAttribute('data-open')");
     await screenshot(cdp, path.join(out, "right.png"));
-    await clickControl("切换回节点", ".chat-turn-header button[aria-pressed]");
+    await run("window.__emitSync({ chatTimelineCompact: { newValue: false } })");
     await pointer("mouseMoved", 2, 2);
+    await until("切回右侧节点", "!nav.hasAttribute('data-compact') && !nav.hasAttribute('data-open')");
     const rightDot = await run("center(turns.children[40])");
     await pointer("mouseMoved", rightDot.x, rightDot.y);
     await until("右侧节点悬停显示单个预览", "!nav.querySelector('.chat-turn-preview').hidden && nav.querySelector('.chat-turn-preview').textContent.includes('提问41')");
     check("右侧悬停不展开列表且保持节点命中", await run(`!nav.hasAttribute('data-open') && hitAt(turns.children[40],${rightDot.x},${rightDot.y})`));
     await clickControl("打开右侧全部轮次面板", ".chat-turn-toggle");
     await until("右侧面板展开", "nav.hasAttribute('data-open')");
-    await clickControl("换到左侧", ".chat-turn-header button[aria-label]");
+    await run("window.__emitSync({ chatTimelineRight: { newValue: false } })");
+    await until("切回左侧节点", "!nav.hasAttribute('data-right') && !nav.hasAttribute('data-open')");
     await run("chat.replaceChildren()");
     await until("清空轮次", "nav.hidden && chat.scrollTop === 0");
     check("切换会话清除历史预览", await run("!turns.textContent"));

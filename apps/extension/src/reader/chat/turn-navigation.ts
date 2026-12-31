@@ -5,7 +5,6 @@ import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { SCROLLBAR_START } from "@biliscript/reader/ui/overlay-scrollbar";
 import { prefersReducedMotion } from "@biliscript/reader/ui/spring-motion";
 import { watchStorageKeys } from "../../shared/watch-storage-keys.js";
-import { persistReaderSettingsThroughSeam } from "../event-bus.js";
 import { CHAT_TIMELINE_KEYS } from "../presentation-fields.js";
 
 const MIN_TIMELINE_CONTAINER_WIDTH = 340;
@@ -45,13 +44,7 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   const header = doc.createElement("div");
   header.className = "chat-turn-header";
   const progress = doc.createElement("span");
-  const compact = doc.createElement("button");
-  compact.type = "button";
-  compact.textContent = "紧凑索引";
-  const side = doc.createElement("button");
-  side.type = "button";
-  side.innerHTML = renderUiIcon("arrowLeft", { size: 24 });
-  header.append(progress, compact, side);
+  header.append(progress);
   const counter = doc.createElement("button");
   counter.type = "button";
   counter.className = "chat-turn-counter";
@@ -266,19 +259,7 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     const { chatTimelineRight, chatTimelineCompact } = state.settings;
     nav.toggleAttribute("data-right", chatTimelineRight);
     nav.toggleAttribute("data-compact", chatTimelineCompact);
-    compact.setAttribute("aria-pressed", String(chatTimelineCompact));
-    compact.title = chatTimelineCompact ? "切换为节点" : "切换为紧凑索引";
-    side.title = chatTimelineRight ? "将时间线移到左侧" : "将时间线移到右侧";
-    side.setAttribute("aria-label", side.title);
     layout();
-  }
-
-  function toggle(key: "chatTimelineRight" | "chatTimelineCompact"): void {
-    const patch = { [key]: !state.settings[key] };
-    state.patchSettings(patch);
-    applyPreferences();
-    close();
-    void persistReaderSettingsThroughSeam(patch);
   }
 
   toggleMenu.addEventListener("click", () => toggleMenuOpen(toggleMenu));
@@ -288,13 +269,12 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     showPreview(current, counter);
   });
   counter.addEventListener("pointerleave", hidePreview);
-  compact.addEventListener("click", () => toggle("chatTimelineCompact"));
-  side.addEventListener("click", () => toggle("chatTimelineRight"));
   const unwatch = watchStorageKeys(changes => {
     for (const key of CHAT_TIMELINE_KEYS) {
       if (key in changes) state.patchSettings({ [key]: normalizeSettingField(key, changes[key]?.newValue) });
     }
     applyPreferences();
+    if ("chatTimelineRight" in changes || "chatTimelineCompact" in changes) close();
   }, { sync: CHAT_TIMELINE_KEYS });
 
   function refresh(): void {

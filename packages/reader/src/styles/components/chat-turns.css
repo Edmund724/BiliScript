@@ -41,7 +41,7 @@
     display: flex;
     flex-direction: column-reverse;
     width: max-content;
-    min-width: min(192px, 100%);
+    min-width: min(144px, 100%);
     padding-block: var(--bs-gap-detail);
     translate: 0 calc(-50% - 18px);
     background: var(--biliscript-reader-card);
@@ -145,13 +145,11 @@
   .chat-turn-header {
     display: flex;
     align-items: center;
-    height: 36px;
-    gap: var(--bs-gap-detail);
-    padding: 0 var(--bs-gap-related) 0 var(--bs-gap-item);
+    height: 32px;
+    padding: 0 var(--bs-gap-item);
   }
 
   .chat-turn-header span {
-    margin-right: auto;
     white-space: nowrap;
   }
 
@@ -167,22 +165,6 @@
     font: inherit;
     padding: 0;
     -webkit-tap-highlight-color: transparent;
-  }
-
-  .chat-turn-header button {
-    justify-content: center;
-    border-radius: var(--biliscript-radius-sm);
-    corner-shape: var(--biliscript-corner-shape);
-    min-width: 32px;
-    height: 32px;
-  }
-
-  .chat-turn-header button[aria-pressed] {
-    padding-inline: var(--bs-gap-related);
-  }
-
-  .chat-turns:not([data-right]) .chat-turn-header svg {
-    rotate: 180deg;
   }
 
   .chat-turn-list {
@@ -285,14 +267,14 @@
     outline-offset: -2px;
   }
 
-  .chat-turns button:is([aria-current], [aria-pressed="true"]),
+  .chat-turns button[aria-current],
   .chat-turn-list button[aria-current] span,
   .chat-turn-list button[aria-current] span::before {
     color: var(--biliscript-reader-accent);
     font-weight: 600;
   }
 
-  .chat-turns[data-open] button:is([aria-current], [aria-pressed="true"]) {
+  .chat-turns[data-open] button[aria-current] {
     background: var(--biliscript-reader-accent-soft);
   }
 

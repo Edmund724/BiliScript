@@ -122,6 +122,8 @@ export const SETTINGS_PANEL_DOM_IDS = {
   overviewAiChapters: "overviewAiChapters",
   autoGenerateQuestions: "autoGenerateQuestions",
   showChatTimeline: "showChatTimeline",
+  chatTimelineCompact: "chatTimelineCompact",
+  chatTimelineRight: "chatTimelineRight",
   summaryIncludeComments: "summaryIncludeComments",
   summaryIncludeDanmaku: "summaryIncludeDanmaku",
   chatFollowUpMode: "chatFollowUpMode",

@@ -292,7 +292,25 @@
     {
       "id": "chat.showTimeline",
       "title": "显示时间线",
-      "aliases": ["对话轮次", "节点", "紧凑索引", "刻度条"],
+      "aliases": ["对话轮次", "对话进度", "刻度条"],
+      "path": ["总结与对话", "AI 对话"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" }
+      }
+    },
+    {
+      "id": "chat.timelineCompact",
+      "title": "时间线样式",
+      "aliases": ["节点", "紧凑索引", "对话轮次样式"],
+      "path": ["总结与对话", "AI 对话"],
+      "platforms": {
+        "extension": { "view": "ai-prompt" }
+      }
+    },
+    {
+      "id": "chat.timelineRight",
+      "title": "时间线位置",
+      "aliases": ["左侧", "右侧", "换边", "对话轮次位置"],
       "path": ["总结与对话", "AI 对话"],
       "platforms": {
         "extension": { "view": "ai-prompt" }

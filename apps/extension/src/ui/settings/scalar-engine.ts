@@ -600,6 +600,18 @@ const SCALAR_FIELD_BINDINGS: readonly ScalarFieldBinding[] = [
     getElement: (el) => el.showChatTimeline,
     watchSync: true
   },
+  defineSegmentedBinding({
+    key: "chatTimelineCompact",
+    getElement: (el) => el.chatTimelineCompact,
+    normalize: (value) => value === true || (value !== "false" && normalizeSettingField("chatTimelineCompact", value)),
+    watchSync: true
+  }),
+  defineSegmentedBinding({
+    key: "chatTimelineRight",
+    getElement: (el) => el.chatTimelineRight,
+    normalize: (value) => value === true || (value !== "false" && normalizeSettingField("chatTimelineRight", value)),
+    watchSync: true
+  }),
   {
     kind: "toggle",
     key: "summaryIncludeComments",

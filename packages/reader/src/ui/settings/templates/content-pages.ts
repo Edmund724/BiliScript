@@ -423,6 +423,24 @@ export function buildOverviewPreferencesHtml(): string {
         <div class="biliscript-set-card">
           ${renderToggle(ids.autoGenerateQuestions, "chat.autoGenerateQuestions", "自动生成推荐问题", "随视频概览和每轮回答生成推荐问题。关闭后，仅在新对话中显示固定提问。")}
           ${renderToggle(ids.showChatTimeline, "chat.showTimeline", "显示时间线")}
+          ${renderSettingsSegmented({
+            id: ids.chatTimelineCompact,
+            label: "时间线样式",
+            settingKey: "chat.timelineCompact",
+            items: [
+              { value: "false", label: "节点" },
+              { value: "true", label: "紧凑索引" }
+            ]
+          })}
+          ${renderSettingsSegmented({
+            id: ids.chatTimelineRight,
+            label: "时间线位置",
+            settingKey: "chat.timelineRight",
+            items: [
+              { value: "false", label: "左侧" },
+              { value: "true", label: "右侧" }
+            ]
+          })}
           ${renderToggle(ids.summaryIncludeComments, "overview.includeComments", "开始对话时附带评论", "关闭后，AI 仍可按需查询评论")}
           ${renderToggle(ids.summaryIncludeDanmaku, "overview.includeDanmaku", "开始对话时附带弹幕", "仅附带 UP 主与精选弹幕。关闭后，AI 仍可按需查询弹幕", "仅 B 站生效")}
           ${renderSettingsSegmented({
