@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_SOURCE, UPSTREAM_PROVIDERS } from "./models-dev-upstream-providers.mjs";
+import { DEFAULT_SOURCE, renderModelTable, UPSTREAM_PROVIDERS } from "./models-dev-upstream-providers.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MODULE_FILE = "packages/core/src/ai/catalog/models-dev-thinking.generated.ts";
@@ -828,10 +828,13 @@ function assertFactsSanity(counts, outFile, force) {
   }
 }
 
+function sortedValuesets(facts) {
+  return [...facts.valuesets.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 function hashFacts(facts) {
-  const sortedValuesets = [...facts.valuesets.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const payload = JSON.stringify({
-    valuesets: sortedValuesets,
+    valuesets: sortedValuesets(facts),
     assignments: facts.assignments,
     deprecated: facts.deprecated,
     aliases: facts.aliases.map(({ provider, localId, upstream, valuesetId }) => ({ provider, localId, upstream, valuesetId }))
@@ -855,16 +858,15 @@ function emitValueset(valueset) {
 }
 
 function renderModule({ source, contentHash, facts }) {
-  const valuesetRows = [...facts.valuesets.values()]
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map(emitValueset);
-  const assignmentBlocks = Object.entries(facts.assignments).map(([providerId, rows]) => {
-    const modelRows = Object.entries(rows).map(
-      ([modelId, valuesetId]) => `    ${JSON.stringify(modelId)}: ${JSON.stringify(valuesetId)},`
-    );
-    return `  ${JSON.stringify(providerId)}: {\n${modelRows.join("\n")}\n  },`;
+  const valuesets = sortedValuesets(facts);
+  const indexes = new Map(valuesets.map(({ id }, index) => [id, index + 1]));
+  const deprecated = new Set(facts.deprecated);
+  const providers = Object.entries(facts.assignments).map(([id, models]) => ({ id, models }));
+  const assignments = renderModelTable(providers, (valuesetId, modelId, providerId) => {
+    const index = indexes.get(valuesetId);
+    if (!index) fail(`${providerId}/${modelId} 指派到不存在的值集 "${valuesetId}"。`);
+    return deprecated.has(`${providerId}/${modelId}`) ? -index : index;
   });
-  const deprecatedRows = facts.deprecated.map((key) => `  ${JSON.stringify(key)},`);
   const borrowedTotal = facts.coverage.reduce((total, entry) => total + entry.borrowed, 0);
   const unknownTotal = facts.coverage.reduce((total, entry) => total + entry.unknown, 0);
   const aliasRows = facts.aliases.map(
@@ -957,19 +959,31 @@ export const UPSTREAM_THINKING_SOURCE = {
 } as const;
 
 export const VALUESETS: Readonly<Record<string, ThinkingValueset>> = {
-${valuesetRows.join("\n")}
+${valuesets.map(emitValueset).join("\n")}
 };
 
-// 指派表：上层键 = 上游 provider id（preset → 上游 provider 的映射留在调用侧），
-// 下层键 = 上游模型 id（逐字大小写）。没有词表的模型不进表（fail-closed）。
-export const ASSIGNMENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-${assignmentBlocks.join("\n")}
-};
+// 值集序号从 1 开始，负号表示上游已将该模型标为 deprecated。
+function expandAssignments(providers: Record<string, Record<string, number>>): {
+  ASSIGNMENTS: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  DEPRECATED_MODELS: readonly string[];
+} {
+  const ids = Object.keys(VALUESETS);
+  const assignments: Record<string, Record<string, string>> = {};
+  const deprecated: string[] = [];
+  for (const [provider, rows] of Object.entries(providers)) {
+    const table: Record<string, string> = {};
+    for (const [id, index] of Object.entries(rows)) {
+      table[id] = ids[Math.abs(index) - 1]!;
+      if (index < 0) deprecated.push(provider + "/" + id);
+    }
+    assignments[provider] = table;
+  }
+  return { ASSIGNMENTS: assignments, DEPRECATED_MODELS: deprecated };
+}
 
-// deprecated 模型（spec 裁定 12）：进表并标记，不删。
-export const DEPRECATED_MODELS: readonly string[] = [
-${deprecatedRows.join("\n")}
-];
+export const { ASSIGNMENTS, DEPRECATED_MODELS } = expandAssignments(
+  ${assignments}
+);
 
 // 别名表（spec 裁定 13：精确匹配 + 折叠大小写 + 别名表）。生成期已校验每条 upstream
 // 在快照里有词表；reason 是逐条理由（上游 id 依据），可审。

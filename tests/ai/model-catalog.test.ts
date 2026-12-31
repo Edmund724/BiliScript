@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -10,7 +11,10 @@ import {
   UPSTREAM_CATALOG_SOURCE,
   lookupUpstreamModelMeta
 } from "@biliscript/core/ai/catalog/models-dev-catalog.generated";
-import { MODEL_ID_ALIASES } from "@biliscript/core/ai/catalog/models-dev-thinking.generated";
+import { MODEL_LIMITS } from "@biliscript/core/ai/catalog/models-dev-limits.generated";
+import {
+  ASSIGNMENTS, DEPRECATED_MODELS, MODEL_ID_ALIASES, UPSTREAM_THINKING_SOURCE, VALUESETS
+} from "@biliscript/core/ai/catalog/models-dev-thinking.generated";
 
 const CATALOG_CONSUMER = "@biliscript/core/ai/model-catalog.ts";
 const EXTENSION_SRC_DIR = "apps/extension/src";
@@ -52,7 +56,36 @@ function sourceFilesReferencing(pattern: RegExp): string[] {
   return matches.sort();
 }
 
+function snapshotHash(data: unknown): string {
+  return "sha256:" + createHash("sha256").update(JSON.stringify(data)).digest("hex");
+}
+
 describe("models.dev 上游目录产物（10 号票起的 UI 数据源）", () => {
+  it("展开目录后保留上游字段、模型顺序和所有有效的运行时上限", () => {
+    const providers = UPSTREAM_CATALOG_SOURCE.upstreams.map(({ id, doc }) => ({ id, doc, models: UPSTREAM_CATALOG[id] }));
+    expect(snapshotHash(providers)).toBe(UPSTREAM_CATALOG_SOURCE.contentHash);
+    const expected = providers.map(({ id, models }) => [
+      id,
+      Object.values(models)
+        .filter(({ contextWindow, maxTokens }) => contextWindow > 0 && maxTokens > 0)
+        .map((model) => [model.id, [model.contextWindow, model.maxTokens]])
+    ]);
+    expect(Object.entries(MODEL_LIMITS).map(([id, rows]) => [id, Object.entries(rows)])).toEqual(expected);
+  });
+
+  it("展开思考档位后保留每条值集指派、废弃标记和别名", () => {
+    const valuesets = Object.entries(VALUESETS).map(([id, { toggle = false, effort = null, budget = null, label }]) => ({
+      id, toggle, effort, budget,
+      off: toggle ? "toggle" : effort?.includes("none") ? "effort-none" : null,
+      label
+    }));
+    const aliases = MODEL_ID_ALIASES.map(({ provider, localId, upstream, valuesetId }) => ({
+      provider, localId, upstream, valuesetId
+    }));
+    expect(snapshotHash({ valuesets, assignments: ASSIGNMENTS, deprecated: DEPRECATED_MODELS, aliases }))
+      .toBe(UPSTREAM_THINKING_SOURCE.contentHash);
+  });
+
   it("产物覆盖所有登记的上游目录且每家非空", () => {
     const registered = new Set(EXPECTED_CATALOG_PROVIDERS.map(([, provider]) => provider));
     expect(Object.keys(UPSTREAM_CATALOG).sort()).toEqual([...registered].sort());
