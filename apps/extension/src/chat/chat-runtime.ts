@@ -344,6 +344,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     contextOverride: TurnContextOverride | undefined;
     contextKey: string;
     generalMessageId?: string;
+    generalEdit?: GeneralEdit;
     generalSegmentId?: string;
     generalSegmentBoundary?: GeneralSegmentBoundary;
     generalPageAnchor?: GeneralPageAnchor;
@@ -364,7 +365,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     toolCalls: Set<string>;
   }
 
-  type TurnSubmission = { options: SendTurnOptions; biliVideos?: string[] } & (
+  type GeneralEdit = { replaceMessageId: string; replaceFrom: number; segmentId: string; boundary?: GeneralSegmentBoundary };
+  type TurnSubmission = { options: SendTurnOptions; biliVideos?: string[]; generalEdit?: GeneralEdit } & (
     | { batch?: PendingMessage[]; retryDraft?: never }
     | { batch?: never; retryDraft: Pick<ActiveTurnState, "images" | "attachments"> }
   );
@@ -1260,12 +1262,15 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
   }
 
-  async function sendTurn(text: string, options?: SendTurnOptions, manual?: { text: string; batch?: PendingMessage[] }): Promise<SendVerdict> {
+  async function sendTurn(text: string, options?: SendTurnOptions, manual?: {
+    text: string; batch?: PendingMessage[]; generalEdit?: GeneralEdit
+  }): Promise<SendVerdict> {
     messageArea.setRegenerationDisabled(true);
     try {
       return await sendTurnInternal(text, {
         options: options ?? {},
         ...(manual?.batch ? { batch: manual.batch } : {}),
+        ...(manual?.generalEdit ? { generalEdit: manual.generalEdit } : {}),
         ...(manual && (options?.turnKind ?? "user") === "user" ? {
           biliVideos: biliChatInputs([manual.text, ...options?.collectionLinks ?? []].join("\n"))
         } : {})
@@ -1517,7 +1522,16 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       applyConversationIdentity({ history: plan.truncatedHistory });
     }
 
-    if (plan.truncatedHistory.length > 0) {
+    const original = originalHistory[payload.historyIndex];
+    const generalEdit = isGeneralMainStreamId(initialConversationId) && original?.role === "user" && original.id
+      ? {
+          replaceMessageId: original.id,
+          replaceFrom: payload.historyIndex,
+          segmentId: getMessageSegmentId(original),
+          ...(original.segmentBoundary ? { boundary: original.segmentBoundary } : {})
+        }
+      : undefined;
+    if (!generalEdit && plan.truncatedHistory.length > 0) {
       await Promise.resolve(
         deps.store.persistCurrent(plan.shouldClearSummaryAnchor ? { clearSummaryAnchor: true } : undefined)
       ).catch(() => {});
@@ -1529,7 +1543,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
     messageArea.removeMessagesFrom?.(payload.node);
 
-    const verdict = await sendTurn(historyContent, sendOpts, { text: payload.text });
+    const verdict = await sendTurn(historyContent, sendOpts, { text: payload.text, ...(generalEdit ? { generalEdit } : {}) });
     if (verdict !== "accepted") {
       if (!isStillSameConversation()) {
         return false;
@@ -1538,7 +1552,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(originalMeta ? { meta: originalMeta } : {}),
         history: originalHistory
       });
-      if (originalHistory.length > 0) {
+      if (!generalEdit && originalHistory.length > 0) {
         await Promise.resolve(deps.store.persistCurrent()).catch(() => {});
       }
       if (!isStillSameConversation()) {
@@ -1557,7 +1571,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   async function runAcceptance(
     text: string,
-    { options: sendOptions, batch = [], retryDraft, biliVideos = [] }: TurnSubmission
+    { options: sendOptions, batch = [], retryDraft, biliVideos = [], generalEdit }: TurnSubmission
   ): Promise<SendVerdict> {
     const queued = batch.at(-1);
     const epoch = acceptanceEpoch;
@@ -1664,7 +1678,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       let generalSegmentId: string | undefined;
       let generalSegmentBoundary: GeneralSegmentBoundary | undefined;
       let generalActiveHistory: ChatSessionMessage[] | undefined;
-      if (isMainGeneralStream && !branched) {
+      if (isMainGeneralStream && generalEdit) {
+        generalSegmentId = generalEdit.segmentId;
+        generalSegmentBoundary = generalEdit.boundary;
+        generalActiveHistory = extractSegmentMessages(chatSessionState.chatHistory, generalEdit.segmentId);
+      } else if (isMainGeneralStream && !branched) {
         const currentSegId = panelLink?.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory);
         const currentSegMessages = extractSegmentMessages(chatSessionState.chatHistory, currentSegId);
         const forceNewReason = pendingManualGeneralSegment
@@ -1824,6 +1842,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : undefined,
         contextKey: "",
         ...(isMainGeneralStream ? { generalMessageId: crypto.randomUUID(), generalCreatedAt: nowTurnMs } : {}),
+        ...(generalEdit ? { generalEdit } : {}),
         ...(generalSegmentId ? { generalSegmentId } : {}),
         ...(generalSegmentBoundary ? { generalSegmentBoundary } : {}),
         ...(generalPageAnchor ? { generalPageAnchor } : {}),
@@ -2033,15 +2052,15 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             ? extractSegmentMessages(rawRequestHistory, current.generalSegmentId)
             : [...(current.generalActiveHistory ?? []), ...prefix]
           : rawRequestHistory;
-      const rawAnchor =
-        !isMainGeneralStream && chatSessionState.currentConversationMeta?.id === current.conversationId
-          ? chatSessionState.currentConversationMeta?.summaryAnchor
-          : undefined;
+      const rawAnchor = chatSessionState.currentConversationMeta?.id === current.conversationId
+        ? chatSessionState.currentConversationMeta.summaryAnchor
+        : undefined;
       const branchMutationIndex = branch
         ? (branch.kind === "continue-append" ? branch.historyIndex : branch.userIndex)
         : Number.POSITIVE_INFINITY;
       const effectiveSummaryAnchor =
         rawAnchor &&
+        (!isMainGeneralStream || (rawAnchor.boundaryHash && requestHistory.length === rawRequestHistory.length)) &&
         !shouldInvalidateSummaryAnchor(rawAnchor, branchMutationIndex, requestHistory) &&
         isSummaryAnchorValidForMessages(requestHistory, rawAnchor)
           ? rawAnchor
@@ -2136,7 +2155,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (!branch) {
       const questions = [...current.prefix, userMessageForHistory(current)]
         .filter((item): item is ChatSessionUserMessage => item.role === "user");
-      return general.turnPort(turnId, { questions, initialRaw: "", initialThinking: "" },
+      const edit = current.generalEdit;
+      return general.turnPort(turnId, {
+        questions, initialRaw: "", initialThinking: "",
+        ...(edit ? { replaceFrom: edit.replaceFrom, replaceMessageId: edit.replaceMessageId } : {})
+      },
         [...chatSessionState.chatHistory, ...questions], current.clearSummaryAnchorOnCommit);
     }
     const history = branch.originalHistory.slice(0, getBranchSliceEnd(branch));
