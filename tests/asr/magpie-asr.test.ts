@@ -28,6 +28,7 @@ import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/bro
 import { PROVIDER_FAMILY_ROWS } from "../../apps/extension/src/ui/provider-family.js";
 import { resolveProviderPresetPolicy } from "../../apps/extension/src/ui/provider-preset-policy.js";
 import {
+  type AsrAiCredentialStoreSnapshot,
   enrichAsrProvidersWithAiCredential,
   resolveAsrRuntimeSnapshot
 } from "../../apps/extension/src/core/provider-handlers.js";
@@ -183,15 +184,15 @@ describe("Magpie ASR 预设元数据、免 Key 判定与权限", () => {
 
   it("运行时随 AI Magpie 地址与 Key 切换，缺失时回退默认本机网关", async () => {
     const getAsrProviderKey = vi.fn(async () => "asr-own-key");
-    const makeDeps = (providers: Array<Record<string, unknown>>, keys: Record<string, string>) => ({
+    const makeDeps = (store: AsrAiCredentialStoreSnapshot) => ({
       getMergedSettings: async () => ({ activeAsrProviderId: "asr-magpie", asrAutoFallback: true }),
       loadProviders: async () => [{ ...MAGPIE_PROVIDER, hasSavedKey: false }],
       getAsrProviderKey,
-      getAiStore: async () => ({ providers, keys })
+      getAiStore: async () => store
     });
 
     const linked = await resolveAsrRuntimeSnapshot(
-      makeDeps([{ ...CUSTOM_MAGPIE_AI, hasSavedKey: true }], { p_magpie: "gateway-key" })
+      makeDeps({ providers: [{ ...CUSTOM_MAGPIE_AI, hasSavedKey: true }], keys: { p_magpie: "gateway-key" } })
     );
     expect(linked.activeProvider).toMatchObject({
       baseUrl: "http://127.0.0.1:4100/v1",
@@ -201,7 +202,7 @@ describe("Magpie ASR 预设元数据、免 Key 判定与权限", () => {
     expect(linked.permissionOrigins).toEqual(["http://127.0.0.1:4100/v1"]);
     expect(getAsrProviderKey).not.toHaveBeenCalled();
 
-    const fallback = await resolveAsrRuntimeSnapshot(makeDeps([], {}));
+    const fallback = await resolveAsrRuntimeSnapshot(makeDeps({ providers: [], keys: {} }));
     expect(fallback.activeProvider).toMatchObject({ baseUrl: MAGPIE_ASR_BASE_URL });
     expect(fallback.activeKey).toBe("");
     expect(fallback.permissionOrigins).toEqual([MAGPIE_ASR_BASE_URL]);

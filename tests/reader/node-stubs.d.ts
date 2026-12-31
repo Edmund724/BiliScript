@@ -1,9 +1,40 @@
+interface ImportMeta {
+  readonly dirname: string;
+}
+
+declare module "node:buffer" {
+  export interface Buffer extends Uint8Array {
+    writeUInt16LE(value: number, offset: number): number;
+    writeUInt32LE(value: number, offset: number): number;
+  }
+  export const Buffer: {
+    alloc(size: number): Buffer;
+    from(input: string, encoding?: "utf8"): Buffer;
+    from(input: readonly number[]): Buffer;
+    concat(parts: readonly Uint8Array[]): Buffer;
+    isBuffer(value: unknown): value is Buffer;
+  };
+}
+
+declare module "node:zlib" {
+  export function crc32(data: Uint8Array): number;
+  export function deflateRawSync(data: Uint8Array): import("node:buffer").Buffer;
+}
+
+declare module "node:crypto" {
+  interface Hash {
+    update(data: string | Uint8Array): this;
+    digest(encoding: "hex" | "base64"): string;
+  }
+  export function createHash(algorithm: string): Hash;
+}
+
 declare module "node:fs" {
+  import type { Buffer } from "node:buffer";
   export interface Dirent {
     name: string;
     isDirectory(): boolean;
   }
-  export interface Buffer extends Uint8Array {}
   export function readFileSync(path: string, options?: { encoding?: null } | null): Buffer;
   export function readFileSync(path: string, options: { encoding: string } | string): string;
   export function readFileSync(
@@ -14,7 +45,8 @@ declare module "node:fs" {
   export function readdirSync(path: string, options: { withFileTypes: true }): Dirent[];
   export function statSync(path: string): { isDirectory(): boolean };
   export function existsSync(path: string): boolean;
-  export function writeFileSync(path: string, data: string): void;
+  export function writeFileSync(path: string, data: string | Uint8Array, encoding?: "utf8"): void;
+  export function copyFileSync(src: string, dest: string): void;
   export function mkdirSync(path: string, options?: { recursive?: boolean }): void;
   export function mkdtempSync(prefix: string): string;
   export function rmSync(
@@ -44,17 +76,30 @@ declare module "node:child_process" {
   export function spawnSync(
     command: string,
     args: readonly string[],
-    options: { cwd?: string; encoding: "utf8" }
+    options: { cwd?: string; encoding: "utf8"; env?: Record<string, string | undefined>; windowsHide?: boolean }
   ): SpawnSyncResult;
+  type ExecFileCallback = (error: Error | null, stdout: string, stderr: string) => void;
+  export function execFile(
+    command: string,
+    args: readonly string[],
+    callback: ExecFileCallback
+  ): PipedChildProcess;
   export function execFile(
     command: string,
     args: readonly string[],
     options: { env: Record<string, string | undefined> },
-    callback: (error: Error | null, stdout: string, stderr: string) => void
-  ): void;
+    callback: ExecFileCallback
+  ): PipedChildProcess;
+}
+
+declare module "node:util" {
+  export function promisify(fn: typeof import("node:child_process").execFile): (
+    command: string, args: readonly string[]
+  ) => Promise<{ stdout: string; stderr: string }>;
 }
 
 declare const process: {
+  readonly pid: number;
   cwd(): string;
   execPath: string;
   env: Record<string, string | undefined>;

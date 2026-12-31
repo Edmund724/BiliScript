@@ -536,16 +536,10 @@ describe("字幕分段索引与按需区间拉取 (#324)", () => {
       async () => raw,
       { surfaceLabel: "MCP", subtitleDelivery: "windowed" }
     );
-    expect(indexRes.subtitle.totalCount).toBe(5);
-    const totalSegmented = indexRes.subtitle.outline.reduce(
-      (sum: number, seg: { count: number }) => sum + seg.count,
-      0
-    );
-    expect(totalSegmented).toBe(5);
-    expect(indexRes.subtitle.outline[0].title).toBe("开场");
-    expect(indexRes.subtitle.outline[0].count).toBe(1);
-    expect(indexRes.subtitle.outline[1].count).toBe(2);
-    expect(indexRes.subtitle.outline[2].count).toBe(2);
+    expect(indexRes.subtitle).toMatchObject({
+      totalCount: 5,
+      outline: [{ title: "开场", count: 1 }, { count: 2 }, { count: 2 }]
+    });
 
     const emptyWithHint = await executeBridgeTool(
       "biliscript_fetch",
@@ -560,6 +554,6 @@ describe("字幕分段索引与按需区间拉取 (#324)", () => {
       }),
       { surfaceLabel: "MCP", subtitleDelivery: "windowed" }
     );
-    expect(emptyWithHint.subtitle.hint).toBe("请打开浏览器扩展使用 ASR 转写。");
+    expect(emptyWithHint.subtitle).toMatchObject({ hint: "请打开浏览器扩展使用 ASR 转写。" });
   });
 });

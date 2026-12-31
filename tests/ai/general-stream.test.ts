@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import {
   appendGeneralTurnMessages,
   extractSegmentMessages,
@@ -25,8 +25,13 @@ import {
 
 describe("general-stream implicit topic slicing", () => {
   const baseTs = 1_700_000_000_000;
-  const xAnchorA = normalizeGeneralPageAnchor({ url: "https://x.com/alice/status/111?s=20", title: "Post A" });
-  const xAnchorB = normalizeGeneralPageAnchor({ url: "https://x.com/bob/status/222#top", title: "Post B" });
+  function pageAnchor(url: string, title: string) {
+    const anchor = normalizeGeneralPageAnchor({ url, title });
+    assert.isDefined(anchor);
+    return anchor;
+  }
+  const xAnchorA = pageAnchor("https://x.com/alice/status/111?s=20", "Post A");
+  const xAnchorB = pageAnchor("https://x.com/bob/status/222#top", "Post B");
 
   it("strips query and hash when normalizing page anchors", () => {
     expect(xAnchorA).toEqual({

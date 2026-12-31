@@ -15,7 +15,6 @@ import {
   type ToolExecutionContext,
   type ToolStatusPayload
 } from "@biliscript/core/ai/tool-loop";
-import type { AggregatedMcpTool } from "../../apps/extension/src/agent-bridge/host-protocol.js";
 import type { ChatToolDefinition } from "@biliscript/core/ai/protocol-adapter";
 import type { AiProvider } from "@biliscript/core/ai/types";
 
@@ -107,19 +106,19 @@ describe("mcp-hub 元数据兼容与渐进式披露集成", () => {
       }
     });
 
-    const listResult = (await hub.listTools()) as { tools: AggregatedMcpTool[] };
+    const listResult = await hub.listTools();
     expect(listResult.tools).toHaveLength(18);
-    expect(listResult.tools.every((tool: AggregatedMcpTool) => typeof tool.serverName === "string" && tool.namespace === tool.serverName)).toBe(true);
+    expect(listResult.tools.every(tool => typeof tool.serverName === "string" && tool.namespace === tool.serverName)).toBe(true);
 
     const namespaces = summarizeMcpNamespaces(
-      listResult.tools.map((tool: AggregatedMcpTool) => ({ name: tool.qualifiedName, namespace: tool.namespace }))
+      listResult.tools.map(tool => ({ name: tool.qualifiedName, namespace: tool.namespace }))
     );
     expect(namespaces).toEqual([
       { namespace: "alpha", count: 12 },
       { namespace: "beta", count: 6 }
     ]);
 
-    const descriptors: ToolDescriptor<ToolStatusPayload>[] = listResult.tools.map((tool: AggregatedMcpTool) => ({
+    const descriptors: ToolDescriptor<ToolStatusPayload>[] = listResult.tools.map(tool => ({
       name: tool.qualifiedName,
       namespace: tool.namespace,
       requiresApproval: tool.annotations.readOnlyHint !== true,
@@ -133,10 +132,10 @@ describe("mcp-hub 元数据兼容与渐进式披露集成", () => {
         }
       },
       execute: async (ctx: ToolExecutionContext<ToolStatusPayload>) => {
-        const res = (await hub.callTool({
+        const res = await hub.callTool({
           qualifiedName: tool.qualifiedName,
           arguments: ctx.parsedArgs ?? {}
-        })) as { content: Array<{ text?: string }> };
+        });
         return { content: String(res.content[0]?.text ?? "") };
       }
     }));

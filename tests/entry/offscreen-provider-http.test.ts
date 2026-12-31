@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { installMinimalChromeHost, type MinimalChromeHost } from "../helpers/chrome-runtime-host.js";
-import type {
-  CreateAsrDecodeHandlerDeps,
-  createAsrDecodeHandler
-} from "../../apps/extension/src/entry/offscreen-asr.js";
+import type { createAsrDecodeHandler } from "../../apps/extension/src/entry/offscreen-asr.js";
 import type { captureAgentBridgeFrames } from "../../apps/extension/src/agent-bridge/offscreen-frame-runtime.js";
 import type { runAgentBridgeOffscreenAsr } from "../../apps/extension/src/agent-bridge/offscreen-asr.js";
 import type { AgentBridgeFramesResult } from "../../apps/extension/src/agent-bridge/protocol.js";
@@ -415,9 +412,7 @@ describe("offscreen 概览代发端口", () => {
   });
 
   it("主 ASR 解码处理器在真正创建本地解码器时通知重型驻留", async () => {
-    let capturedDeps: CreateAsrDecodeHandlerDeps | null = null;
     createAsrDecodeHandlerMock.mockImplementation((deps) => {
-      capturedDeps = deps;
       return async (_task, port) => {
         deps.onLocalMediaDecode?.();
         deps.onTaskTerminal(port);
@@ -430,7 +425,7 @@ describe("offscreen 概览代发端口", () => {
       host.onConnectListeners[0](asr.port);
       asr.send({ action: "asr-decode", task: { audioUrl: "https://x/a.m4s" } });
       await vi.advanceTimersByTimeAsync(0);
-      expect(capturedDeps?.onLocalMediaDecode).toBeTypeOf("function");
+      expect(createAsrDecodeHandlerMock.mock.lastCall?.[0].onLocalMediaDecode).toBeTypeOf("function");
 
       await vi.advanceTimersByTimeAsync(DEFAULT_HEAVY_IDLE_GRACE_MS - 1);
       expect(closeRequests()).toEqual([]);

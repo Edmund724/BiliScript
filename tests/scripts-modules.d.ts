@@ -1,5 +1,14 @@
 declare module "*/skills/biliscript/scripts/biliscript.mjs" {
+  export * from "*/agent-bridge/cli-entry.mjs";
+}
+
+declare module "*/agent-bridge/cli-entry.mjs" {
   import type * as http from "node:http";
+  export { BRIDGE_VERSION, BRIDGE_PROTOCOL_VERSION } from "*/agent-bridge/constants.mjs";
+  export {
+    parseBridgeVersion, compareBridgeVersions, checkDaemonVersionCompatibility, ensureCompatibleDaemon
+  } from "*/agent-bridge/client.mjs";
+  export { runDoctor, formatDoctorReport } from "*/agent-bridge/doctor.mjs";
 
   export type BridgeWebSocketMessageHandler = {
     handle(message: Record<string, unknown>): void;
@@ -86,7 +95,9 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
   ): string;
 
   export interface DaemonHandle {
-    server: http.Server;
+    server: {
+      once(event: "shutdown", listener: (payload: { drained: boolean; remainingRequests: number }) => void): http.Server;
+    } & http.Server;
     executeLocal(
       command: string,
       options?: Record<string, unknown>,
@@ -123,6 +134,7 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
     token?: string;
     agentToken?: string;
     frameTimeoutMs?: number;
+    shutdownGraceMs?: number;
     extensionGraceMs?: number;
     pairingTtlMs?: number;
     idleMs?: number;
@@ -161,7 +173,7 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
   export const MCP_TOOLS: Array<{
     name: string;
     description: string;
-    inputSchema: Record<string, unknown>;
+    inputSchema: Record<string, unknown> & { properties?: Record<string, Record<string, unknown>> };
     annotations: {
       readOnlyHint: boolean;
       destructiveHint: boolean;
@@ -194,11 +206,15 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
       out?: string;
     }
   ): Promise<Record<string, unknown>>;
+  type McpContent = [
+    { type: "text"; text: string },
+    ...Array<{ type: "image"; data: string; mimeType: string }>
+  ];
   export function executeMcpToolCall(
     name: string,
     rawArgs: Record<string, unknown>,
-    executeDaemon: (command: string, options: unknown) => Promise<unknown>
-  ): Promise<{ isError?: boolean; content: Array<Record<string, unknown>> }>;
+    executeDaemon: (command: string, options: Record<string, unknown> | undefined) => Promise<unknown>
+  ): Promise<{ isError?: boolean; content: McpContent }>;
   export function parseCliArgs(args: string[]): Record<string, unknown> | null;
   export const ALLOWED_HOST_COMMANDS: string[];
   export const HOST_BRIDGE_CAPABILITIES: string[];
@@ -230,8 +246,17 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
     deleteServer(options?: Record<string, unknown>): Promise<Record<string, unknown>>;
     toggleServer(options?: Record<string, unknown>): Promise<Record<string, unknown>>;
     checkHealth(options?: Record<string, unknown>, context?: { signal?: AbortSignal }): Promise<Record<string, unknown>>;
-    listTools(options?: Record<string, unknown>, context?: { signal?: AbortSignal }): Promise<Record<string, unknown>>;
-    callTool(options?: Record<string, unknown>, context?: { signal?: AbortSignal }): Promise<Record<string, unknown>>;
+    listTools(
+      options?: import("../apps/extension/src/agent-bridge/host-protocol.js").McpToolsListInput,
+      context?: { signal?: AbortSignal }
+    ): Promise<{
+      tools: Array<import("../apps/extension/src/agent-bridge/host-protocol.js").AggregatedMcpTool & { namespace: string }>;
+      servers: import("../apps/extension/src/agent-bridge/host-protocol.js").McpToolsListServerSummary[];
+    }>;
+    callTool(
+      options: import("../apps/extension/src/agent-bridge/host-protocol.js").McpToolCallInput,
+      context?: { signal?: AbortSignal }
+    ): Promise<import("../apps/extension/src/agent-bridge/host-protocol.js").McpToolCallResult>;
     closeAll(): Promise<void>;
     getActiveCallCount(): number;
     getActiveServerNames(): string[];
@@ -304,9 +329,20 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
     options?: { spanSeconds?: number; dedupeToleranceSeconds?: number }
   ): ExpandedFrameTarget[];
 
+  interface SubtitleRequest {
+    mode?: "index" | "inline";
+    segment?: number | string;
+    from?: number;
+    to?: number;
+  }
+  export function prepareCliSubtitlePayload(
+    result: Record<string, unknown>,
+    requestOptions?: SubtitleRequest,
+    limits?: { bucketSeconds?: number }
+  ): Record<string, unknown>;
   export function formatMcpSubtitlePayload(
     result: Record<string, unknown>,
-    requestOptions?: { from?: number; to?: number },
+    requestOptions?: SubtitleRequest,
     limits?: {
       maxInlineBytes?: number;
       maxRangeBytes?: number;
@@ -324,10 +360,7 @@ declare module "*/skills/biliscript/scripts/biliscript.mjs" {
       maxFrames?: number;
       detail?: "low" | "high";
     }
-  ): [
-    { type: "text"; text: string },
-    ...Array<{ type: "image"; data: string; mimeType: string }>
-  ];
+  ): McpContent;
 
   export function applySubtitleSpillover(
     result: Record<string, unknown>,

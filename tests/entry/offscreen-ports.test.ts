@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { isRecord } from "@biliscript/core/shared/record";
 import {
   OFFSCREEN_PORT_ACK_FRAME,
   isOffscreenPortAckFrame,
@@ -11,6 +12,7 @@ import { createOffscreenPortRegistry } from "../../apps/extension/src/core/offsc
 import { resolveOffscreenPortContext } from "../../apps/extension/src/core/offscreen-port-context.js";
 import {
   createOffscreenPortDescriptors,
+  type OffscreenAsrPortHandlers,
   type OffscreenPortRuntimeDeps
 } from "../../apps/extension/src/entry/offscreen-ports.js";
 import { createOffscreenLifetime } from "../../apps/extension/src/entry/offscreen-lifecycle.js";
@@ -82,7 +84,7 @@ function makeDeps(overrides: Partial<OffscreenPortRuntimeDeps> = {}) {
     noteTaskTerminal: vi.fn(),
     noteHeavyResourceLoaded: vi.fn(),
     withTask: vi.fn(async <T>(run: () => Promise<T>) => run()),
-    loadAsrHandlers: vi.fn(async () => ({
+    loadAsrHandlers: vi.fn<OffscreenPortRuntimeDeps["loadAsrHandlers"]>(async () => ({
       decode: vi.fn(async () => {}),
       probe: vi.fn(async () => {}),
       dictate: vi.fn(async () => {})
@@ -408,9 +410,9 @@ describe("离屏声明式端口描述符", () => {
     const handlers = {
       decode: vi.fn(async () => {}),
       probe: vi.fn(async () => {}),
-      dictate: vi.fn(async () => {})
+      dictate: vi.fn<OffscreenAsrPortHandlers["dictate"]>(async () => {})
     };
-    spies.loadAsrHandlers.mockResolvedValue(handlers as never);
+    spies.loadAsrHandlers.mockResolvedValue(handlers);
     const descriptors = createOffscreenPortDescriptors(deps);
     const registry = createOffscreenPortRegistry({ descriptors });
 
@@ -427,12 +429,10 @@ describe("离屏声明式端口描述符", () => {
     await vi.waitFor(() => expect(spies.withTask).toHaveBeenCalledTimes(1));
     expect(spies.withTask).toHaveBeenCalledWith(expect.any(Function), { keepalive: true });
     await vi.waitFor(() => expect(handlers.dictate).toHaveBeenCalledTimes(1));
-    const [dictationTask, dictationCtx] = handlers.dictate.mock.calls[0] as [
-      { recording: unknown; signal: AbortSignal },
-      OffscreenPortContext<unknown>
-    ];
+    const [dictationTask, dictationCtx] = handlers.dictate.mock.calls[0];
+    assert(isRecord(dictationTask));
     expect(dictationTask.recording).toEqual(recording);
-    expect(dictationTask.signal).toBeInstanceOf(AbortSignal);
+    assert.instanceOf(dictationTask.signal, AbortSignal);
     expect(dictationCtx.port).toBe(dictationPort);
     dictationPort.emitDisconnect();
     expect(dictationTask.signal.aborted).toBe(true);
