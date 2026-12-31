@@ -42,10 +42,8 @@ import {
 import { normalizeDetachedWindowMode } from "@biliscript/core/settings/validators";
 import { clipState, getReaderShellState, isReaderViewOpen, state, transitionReaderShell } from "@biliscript/reader/state/page-state";
 import { ids } from "@biliscript/reader/shared/dom-ids";
-import {
-  clearAutoOpenSuppression,
-  rememberAutoOpenSuppression
-} from "./auto-open-suppression.js";
+import { clearAutoOpenSuppression } from "./auto-open-suppression.js";
+import { rememberClosedCollection } from "./auto-open-collection.js";
 import { isReaderShellIntact } from "./shell-intact.js";
 import { requestUiCommand } from "./event-bus.js";
 import type { LiveSettingsTarget } from "../live/fullscreen-live-overlay.js";
@@ -900,7 +898,7 @@ export function exitReaderShell(options: ExitReaderShellOptions = {}): Promise<v
     });
     removeReaderStyles();
     if (exitReason === "manual" && !isNativeSidePanelHost()) {
-      rememberAutoOpenSuppression(exitUrl);
+      rememberClosedCollection(exitUrl);
     }
     contentEventBus.emit("reader:closed");
     if (exitReason !== "migration") {

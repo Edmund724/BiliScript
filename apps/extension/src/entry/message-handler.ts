@@ -64,21 +64,13 @@ import {
 } from "../shared/side-panel-page-state.js";
 import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 
-type SidePanelTabBridgeModule = typeof import("../reader/window/side-panel-tab-bridge.js");
-const sidePanelTabBridgeLoader = createLazyLoader<SidePanelTabBridgeModule>(() => import("../reader/window/side-panel-tab-bridge.js"));
+const sidePanelTabBridgeLoader = createLazyLoader(() => import("../reader/window/side-panel-tab-bridge.js"));
 
 function syncSidePanelBridgeForOpenState(open: boolean): void {
-  if (open) {
-    void sidePanelTabBridgeLoader
-      .load()
-      .then((mod) => mod.syncSidePanelTabBridgeOpenState(isSidePanelOpenForTab()))
-      .catch((error) => logWarn("[BILISCRIPT] side-panel tab bridge load failed", error));
-  } else if (sidePanelTabBridgeLoader.isLoaded()) {
-    void sidePanelTabBridgeLoader
-      .load()
-      .then((mod) => mod.syncSidePanelTabBridgeOpenState(false))
-      .catch(() => {});
-  }
+  if (!open && !sidePanelTabBridgeLoader.isLoaded()) return;
+  void sidePanelTabBridgeLoader.load()
+    .then((mod) => mod.syncSidePanelTabBridgeOpenState(isSidePanelOpenForTab()))
+    .catch((error) => logWarn("[BILISCRIPT] side-panel tab bridge load failed", error));
 }
 
 export function bindRuntimeEvents() {
@@ -195,11 +187,16 @@ function handleAgentBridgeMessage<K extends AgentBridgeContentMessageType>(
   });
 }
 
+type SidePanelMessages = { [K in SidePanelBridgeContentMessage["type"]]: Msg<K> };
+
 function handleSidePanelBridgeMessage<K extends SidePanelBridgeContentMessage["type"]>(
-  sendResponse: ContentScriptReply<K>,
-  run: (mod: SidePanelTabBridgeModule) => Promise<ResponseOf<Msg<K>>> | ResponseOf<Msg<K>>
+  message: SidePanelMessages[K] & { type: K },
+  sendResponse: ContentScriptReply<K>
 ): boolean {
-  return runAsyncMessage(sendResponse, async () => run(await sidePanelTabBridgeLoader.load()));
+  return runAsyncMessage(sendResponse, async () => {
+    const bridge = await sidePanelTabBridgeLoader.load();
+    return bridge.sidePanelBridgeHandlers[message.type](message);
+  });
 }
 
 type SidePanelContentMessageType =
@@ -293,51 +290,17 @@ const sidePanelContentMessageHandlers = {
     sendResponse({ ok: true });
     return false;
   },
-  "side-panel-bridge-get-context": (_m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) => ({
-      ok: true,
-      context: mod.collectSidePanelTabContext()
-    })),
-  "side-panel-bridge-fetch-subtitles": (m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) =>
-      mod.handleSidePanelBridgeFetchSubtitles(m)
-    ),
-  "side-panel-bridge-cancel-asr": (m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) =>
-      mod.handleSidePanelBridgeCancelAsr(m)
-    ),
-  "side-panel-bridge-fetch-comments": (m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) =>
-      mod.handleSidePanelBridgeFetchComments(m)
-    ),
-  "side-panel-bridge-player-command": (m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) =>
-      mod.handleSidePanelBridgePlayerCommand(m)
-    ),
-  "side-panel-bridge-sync-player-subtitles": (m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) =>
-      mod.handleSidePanelBridgeSyncPlayerSubtitles(m)
-    ),
-  "side-panel-bridge-resolve-audio-source": (m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) =>
-      mod.handleSidePanelBridgeResolveAudioSource(m)
-    ),
-  "side-panel-bridge-capture-screenshot": (m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) =>
-      mod.handleSidePanelBridgeCaptureScreenshot(m)
-    ),
-  "side-panel-bridge-cancel-screenshot": (_m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) =>
-      mod.handleSidePanelBridgeCancelScreenshot()
-    ),
-  "side-panel-bridge-capture-video-frames": (m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) =>
-      mod.handleSidePanelBridgeCaptureVideoFrames(m)
-    ),
-  "side-panel-bridge-live-action": (m, sendResponse) =>
-    handleSidePanelBridgeMessage(sendResponse, (mod) =>
-      mod.handleSidePanelBridgeLiveAction(m)
-    )
+  "side-panel-bridge-get-context": handleSidePanelBridgeMessage,
+  "side-panel-bridge-fetch-subtitles": handleSidePanelBridgeMessage,
+  "side-panel-bridge-cancel-asr": handleSidePanelBridgeMessage,
+  "side-panel-bridge-fetch-comments": handleSidePanelBridgeMessage,
+  "side-panel-bridge-player-command": handleSidePanelBridgeMessage,
+  "side-panel-bridge-sync-player-subtitles": handleSidePanelBridgeMessage,
+  "side-panel-bridge-resolve-audio-source": handleSidePanelBridgeMessage,
+  "side-panel-bridge-capture-screenshot": handleSidePanelBridgeMessage,
+  "side-panel-bridge-cancel-screenshot": handleSidePanelBridgeMessage,
+  "side-panel-bridge-capture-video-frames": handleSidePanelBridgeMessage,
+  "side-panel-bridge-live-action": handleSidePanelBridgeMessage
 } satisfies { [K in SidePanelContentMessageType]: ContentScriptHandler<K> };
 
 const contentMessageHandlerTable: Partial<{ [K in ContentScriptMessageType]: ContentScriptHandler<K> }> =

@@ -1,12 +1,10 @@
-import { state } from "@biliscript/reader/state/page-state";
-import { avToBvid, parseBiliUrlTarget } from "../bilibili/video-id-shared.js";
+import { avToBvid, parseBiliUrlTarget, type BiliResolvedTarget } from "../bilibili/video-id-shared.js";
 import { detectSiteFromUrl } from "@biliscript/reader/shared/site";
 
 const AUTO_OPEN_SUPPRESSION_SLOT_KEY = "__BILISCRIPT_AUTO_OPEN_SUPPRESSION__";
 const BILI_COLLECTION_PARAM_KEYS = ["season_id", "sid", "list_id", "collection_id", "business_id"] as const;
-const BILI_BVID_RE = /^BV[0-9A-Za-z]+$/;
-const BILI_HREF_BVID_RE = /\/video\/(BV[0-9A-Za-z]+)/;
-const POS_INT_RE = /^[1-9]\d*$/;
+
+export type CollectSeriesKeys = (keys: Set<string>, target: Exclude<BiliResolvedTarget, { kind: "ugc-av" }>) => void;
 
 interface AutoOpenSuppressionSlot {
   keys: Set<string> | null;
@@ -22,7 +20,7 @@ function getAutoOpenSuppressionSlot(): AutoOpenSuppressionSlot {
 
 function extractAutoOpenContextKeys(
   url: string,
-  mode: "remember" | "match",
+  collectSeriesKeys?: CollectSeriesKeys,
   clipHint?: { contentKind?: string; seasonId?: string }
 ): Set<string> {
   const keys = new Set<string>();
@@ -60,29 +58,7 @@ function extractAutoOpenContextKeys(
         : "";
   if (canonicalUgc) {
     keys.add(`u:${canonicalUgc}`);
-    if (
-      mode === "remember" &&
-      typeof document !== "undefined" &&
-      parsed.pathname.startsWith("/video/") &&
-      BILI_BVID_RE.test(canonicalUgc)
-    ) {
-      for (const container of document.querySelectorAll(
-        ".video-pod, .base-video-sections-v1, .video-sections-v1, .pod-list"
-      )) {
-        const found = new Set<string>();
-        container.querySelectorAll('[data-key^="BV"]').forEach((el) => {
-          const k = (el.getAttribute("data-key") || "").trim();
-          if (BILI_BVID_RE.test(k)) found.add(k);
-        });
-        container.querySelectorAll('a[href*="/video/BV"]').forEach((a) => {
-          const m = (a.getAttribute("href") || "").match(BILI_HREF_BVID_RE);
-          if (m?.[1]) found.add(m[1]);
-        });
-        if (found.has(canonicalUgc) && found.size >= 2) {
-          found.forEach((bv) => keys.add(`u:${bv}`));
-        }
-      }
-    }
+    if (parsed.pathname.startsWith("/video/")) collectSeriesKeys?.(keys, { kind: "ugc", bvid: canonicalUgc });
   } else if (target && (target.kind === "bangumi" || target.kind === "cheese")) {
     const ssId =
       target.targetType === "ss"
@@ -91,23 +67,8 @@ function extractAutoOpenContextKeys(
           ? clipHint.seasonId?.trim()
           : "";
     if (ssId) keys.add(`${target.kind}:ss:${ssId}`);
-    if (mode === "match" && target.targetType === "ep") {
-      keys.add(`${target.kind}:ep:${target.id}`);
-    } else if (mode === "remember" && typeof document !== "undefined") {
-      const epRe = new RegExp(`/${target.kind}/play/ep([1-9]\\d*)`, "i");
-      const found = new Set<string>();
-      document.querySelectorAll(`a[href*="/${target.kind}/play/ep"]`).forEach((a) => {
-        const id = (a.getAttribute("href") || "").match(epRe)?.[1];
-        if (id) found.add(id);
-      });
-      document.querySelectorAll("[data-ep-id]").forEach((el) => {
-        const id = (el.getAttribute("data-ep-id") || "").trim();
-        if (POS_INT_RE.test(id)) found.add(id);
-      });
-      if (found.size >= 2 && (target.targetType !== "ep" || found.has(target.id))) {
-        found.forEach((id) => keys.add(`${target.kind}:ep:${id}`));
-      }
-    }
+    if (collectSeriesKeys) collectSeriesKeys(keys, target);
+    else if (target.targetType === "ep") keys.add(`${target.kind}:ep:${target.id}`);
   }
 
   for (const param of BILI_COLLECTION_PARAM_KEYS) {
@@ -119,14 +80,18 @@ function extractAutoOpenContextKeys(
 
 function matchesAutoOpenSuppression(ctx: Set<string> | null, url: string): boolean {
   if (!ctx) return false;
-  for (const key of extractAutoOpenContextKeys(url, "match")) {
+  for (const key of extractAutoOpenContextKeys(url)) {
     if (ctx.has(key)) return true;
   }
   return false;
 }
 
-export function rememberAutoOpenSuppression(url: string = location.href): void {
-  const keys = extractAutoOpenContextKeys(url, "remember", state.clip);
+export function rememberAutoOpenSuppression(
+  url: string,
+  clip: { contentKind?: string; seasonId?: string },
+  collectSeriesKeys: CollectSeriesKeys
+): void {
+  const keys = extractAutoOpenContextKeys(url, collectSeriesKeys, clip);
   getAutoOpenSuppressionSlot().keys = keys.size > 0 ? keys : null;
 }
 

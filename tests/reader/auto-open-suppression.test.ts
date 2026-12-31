@@ -38,9 +38,9 @@ vi.mock("../../apps/extension/src/shared/messaging.js", async (importOriginal) =
 import {
   clearAutoOpenSuppression,
   isAutoOpenSuppressedForUrl,
-  reconcileAutoOpenSuppressionForUrl,
-  rememberAutoOpenSuppression
+  reconcileAutoOpenSuppressionForUrl
 } from "../../apps/extension/src/reader/auto-open-suppression.js";
+import { rememberClosedCollection } from "../../apps/extension/src/reader/auto-open-collection.js";
 import { enterReaderShell, exitReaderShell } from "../../apps/extension/src/reader/shell.js";
 import { createClipSwitchTransaction } from "../../apps/extension/src/entry/clip-switch-transaction.js";
 import {
@@ -100,7 +100,7 @@ describe("多 P 与播放列表连播的手动收起抑制记忆", () => {
     const avP3Url = "https://www.bilibili.com/video/av170001?p=3";
     const otherUrl = "https://www.bilibili.com/video/BV1otherVideo1/";
 
-    rememberAutoOpenSuppression(p1Url);
+    rememberClosedCollection(p1Url);
 
     expect(isAutoOpenSuppressedForUrl(p2Url)).toBe(true);
     expect(reconcileAutoOpenSuppressionForUrl(p2Url)).toBe(true);
@@ -116,7 +116,7 @@ describe("多 P 与播放列表连播的手动收起抑制记忆", () => {
     const mlB = "https://www.bilibili.com/medialist/play/ml12345678/BV1beta000002";
     const mlOther = "https://www.bilibili.com/medialist/play/ml99999999/BV1gamma00003";
 
-    rememberAutoOpenSuppression(mlA);
+    rememberClosedCollection(mlA);
     expect(reconcileAutoOpenSuppressionForUrl(mlB)).toBe(true);
     expect(reconcileAutoOpenSuppressionForUrl(mlOther)).toBe(false);
 
@@ -124,7 +124,7 @@ describe("多 P 与播放列表连播的手动收起抑制记忆", () => {
     const seasonB = "https://www.bilibili.com/video/BV1beta000002/?season_id=888";
     const standalone = "https://www.bilibili.com/video/BV1gamma00003/";
 
-    rememberAutoOpenSuppression(seasonA);
+    rememberClosedCollection(seasonA);
     expect(reconcileAutoOpenSuppressionForUrl(seasonB)).toBe(true);
     expect(reconcileAutoOpenSuppressionForUrl(standalone)).toBe(false);
 
@@ -136,7 +136,7 @@ describe("多 P 与播放列表连播的手动收起抑制记忆", () => {
     `;
     const podA = "https://www.bilibili.com/video/BV1pod0000001/";
     const podB = "https://www.bilibili.com/video/BV1pod0000002/";
-    rememberAutoOpenSuppression(podA);
+    rememberClosedCollection(podA);
     expect(reconcileAutoOpenSuppressionForUrl(podB)).toBe(true);
     expect(reconcileAutoOpenSuppressionForUrl(standalone)).toBe(false);
   });
@@ -146,7 +146,7 @@ describe("多 P 与播放列表连播的手动收起抑制记忆", () => {
       <a href="/cheese/play/ep1001">第1集</a>
       <a href="/cheese/play/ep1002">第2集</a>
     `;
-    rememberAutoOpenSuppression("https://www.bilibili.com/cheese/play/ep1001");
+    rememberClosedCollection("https://www.bilibili.com/cheese/play/ep1001");
     expect(reconcileAutoOpenSuppressionForUrl("https://www.bilibili.com/cheese/play/ep1002")).toBe(true);
     expect(reconcileAutoOpenSuppressionForUrl("https://www.bilibili.com/cheese/play/ep9999")).toBe(false);
 
@@ -155,11 +155,11 @@ describe("多 P 与播放列表连播的手动收起抑制记忆", () => {
     const ytOtherList = "https://www.youtube.com/watch?v=3JZ_D3ELwOQ&list=PLxyz999";
     const ytStandalone = "https://www.youtube.com/watch?v=3JZ_D3ELwOQ";
 
-    rememberAutoOpenSuppression(ytList1);
+    rememberClosedCollection(ytList1);
     expect(reconcileAutoOpenSuppressionForUrl(ytList2)).toBe(true);
     expect(reconcileAutoOpenSuppressionForUrl(ytOtherList)).toBe(false);
 
-    rememberAutoOpenSuppression(ytList1);
+    rememberClosedCollection(ytList1);
     expect(reconcileAutoOpenSuppressionForUrl(ytStandalone)).toBe(false);
     expect(isAutoOpenSuppressedForUrl(ytList2)).toBe(false);
   });
@@ -168,7 +168,7 @@ describe("多 P 与播放列表连播的手动收起抑制记忆", () => {
     const p1 = "https://www.bilibili.com/video/BV1reload0001/?p=1";
     const p2 = "https://www.bilibili.com/video/BV1reload0001/?p=2";
 
-    rememberAutoOpenSuppression(p1);
+    rememberClosedCollection(p1);
     expect(isAutoOpenSuppressedForUrl(p2)).toBe(true);
 
     clearSharedSlots();
@@ -232,7 +232,7 @@ describe("多 P 与播放列表连播的手动收起抑制记忆", () => {
       logWarn: () => {}
     });
 
-    rememberAutoOpenSuppression(currentUrl);
+    rememberClosedCollection(currentUrl);
 
     currentUrl = "https://www.bilibili.com/video/BV1multi00001/?p=2";
     tx.handleUrlChange();
@@ -244,7 +244,7 @@ describe("多 P 与播放列表连播的手动收起抑制记忆", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(enterCalls).toEqual(["https://www.bilibili.com/video/BV1other00009/"]);
 
-    rememberAutoOpenSuppression(currentUrl);
+    rememberClosedCollection(currentUrl);
     clearAutoOpenSuppression();
     currentUrl = "https://www.bilibili.com/video/BV1other00009/?p=2";
     tx.handleUrlChange();
@@ -270,7 +270,7 @@ describe("多 P 与播放列表连播的手动收起抑制记忆", () => {
       }
     });
 
-    rememberAutoOpenSuppression("https://www.youtube.com/watch?v=9bZkp7q19f0&list=PLlive001");
+    rememberClosedCollection("https://www.youtube.com/watch?v=9bZkp7q19f0&list=PLlive001");
     await handleYoutubeLiveRoute("nav");
     expect(mocks.enterReaderShellOnUrlNavigation).not.toHaveBeenCalled();
 

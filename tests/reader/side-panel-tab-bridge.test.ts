@@ -119,6 +119,20 @@ afterEach(async () => {
 });
 
 describe("视频页跨上下文桥接服务端（side-panel-tab-bridge）", () => {
+  it("常驻分发忽略未知侧栏指令，按需加载后执行首次跳转并返回结果", async () => {
+    const video = createFakeVideo();
+    const { dispatchContentScriptMessage } = await import("../../apps/extension/src/entry/message-handler.js");
+    const ignored = vi.fn();
+    const payload = { command: "seek", time: 32, autoPlay: false };
+    expect(dispatchContentScriptMessage({ type: "side-panel-bridge-unknown", payload }, ignored)).toBe(false);
+    const reply = new Promise(resolve => {
+      expect(dispatchContentScriptMessage({ type: "side-panel-bridge-player-command", payload }, resolve)).toBe(true);
+    });
+    await expect(reply).resolves.toMatchObject({ ok: true });
+    expect(video.currentTime).toBe(32);
+    expect(ignored).not.toHaveBeenCalled();
+  });
+
   it("collectSidePanelTabContext 返回完整可序列化上下文与分P列表", async () => {
     const video = createFakeVideo(185);
     video.currentTime = 42.5;

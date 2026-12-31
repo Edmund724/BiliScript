@@ -51,7 +51,7 @@ import type {
 } from "../../screenshot/types.js";
 import { contentEventBus, getCurrentClipScope } from "../../shared/content-event-bus.js";
 import { sendRuntimeMessage } from "../../shared/messaging.js";
-import type { CaptureVisibleTabResponse } from "../../shared/messaging-protocol.js";
+import type { CaptureVisibleTabResponse, ContentScriptMessage, ResponseOf, SidePanelBridgeContentMessage } from "../../shared/messaging-protocol.js";
 import {
   isSidePanelOpenForTab,
   scheduleSidePanelStateReconcile
@@ -1130,3 +1130,23 @@ export async function handleSidePanelBridgeLiveAction(
   pushLiveStatusUpdate();
   return { ok: true, status };
 }
+
+type BridgeMessage<K extends SidePanelBridgeContentMessage["type"]> = Extract<ContentScriptMessage, { type: K }>;
+type BridgeHandlers = {
+  [K in SidePanelBridgeContentMessage["type"]]: (message: BridgeMessage<K>) =>
+    ResponseOf<BridgeMessage<K>> | Promise<ResponseOf<BridgeMessage<K>>>;
+};
+
+export const sidePanelBridgeHandlers: BridgeHandlers = {
+  "side-panel-bridge-get-context": () => ({ ok: true, context: collectSidePanelTabContext() }),
+  "side-panel-bridge-fetch-subtitles": handleSidePanelBridgeFetchSubtitles,
+  "side-panel-bridge-cancel-asr": handleSidePanelBridgeCancelAsr,
+  "side-panel-bridge-fetch-comments": handleSidePanelBridgeFetchComments,
+  "side-panel-bridge-player-command": handleSidePanelBridgePlayerCommand,
+  "side-panel-bridge-sync-player-subtitles": handleSidePanelBridgeSyncPlayerSubtitles,
+  "side-panel-bridge-resolve-audio-source": handleSidePanelBridgeResolveAudioSource,
+  "side-panel-bridge-capture-screenshot": handleSidePanelBridgeCaptureScreenshot,
+  "side-panel-bridge-cancel-screenshot": handleSidePanelBridgeCancelScreenshot,
+  "side-panel-bridge-capture-video-frames": handleSidePanelBridgeCaptureVideoFrames,
+  "side-panel-bridge-live-action": handleSidePanelBridgeLiveAction
+};
