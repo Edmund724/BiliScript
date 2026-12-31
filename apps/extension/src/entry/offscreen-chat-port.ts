@@ -427,7 +427,7 @@ type AuthorizedAiProviderResult =
   | { ok: true; provider: AiProvider; apiKey: string }
   | { ok: false; stale?: true; error: string };
 
-async function resolveAuthorizedAiProvider(input: {
+export async function resolveAuthorizedAiProvider(input: {
   providerId?: string;
   model?: string;
   sessionId?: string;
@@ -702,7 +702,7 @@ function parseVideoFrameResult(
   return { ok: false, error: new Error("截图回执缺少图片或播放时间") };
 }
 
-class TurnSession {
+export class TurnSession {
   private readonly streamIdleTimeoutMs: number;
   private generationSeq = 0;
   private activeTurn: ActiveTurnMeta | null = null;
@@ -734,7 +734,7 @@ class TurnSession {
   >;
   private readonly channels: readonly { abortAll(): void }[];
 
-  constructor(streamIdleTimeoutMs: number) {
+  constructor(streamIdleTimeoutMs = DEFAULT_STREAM_IDLE_TIMEOUT_MS) {
     this.streamIdleTimeoutMs = streamIdleTimeoutMs;
     const hooks: PendingChannelHooks = {
       isCurrent: (generation) => this.isCurrent(generation),
@@ -1101,7 +1101,7 @@ export function attachOffscreenChatPort(
 }
 
 export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOffscreenChatPortDeps) {
-  const session = new TurnSession(deps.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS);
+  const session = new TurnSession(deps.streamIdleTimeoutMs);
   let activeBrowser: ReturnType<typeof createBrowserTools> | undefined;
 
   const postCompactHistoryFailure = (conversationId: string): void => {

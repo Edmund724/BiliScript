@@ -1,4 +1,6 @@
 import { forgetGeneralSessions } from "../general/registry.js";
+import { toConversationSummaryItem } from "@biliscript/core/ai/conversation-types";
+import { BACKGROUND_BATCH_ORIGIN, CONVERSATIONS_SYNC_SIGNAL_KEY } from "../shared/messaging-protocol.js";
 import { defineStorageMessageFamily } from "@biliscript/core/settings/storage-message-family";
 import { normalizeLiveTextToolRecord } from "@biliscript/core/settings/live-text-tool-history";
 import {
@@ -300,6 +302,14 @@ export function createSubtitleCacheHandler(
               }
             : {})
         });
+        if (m.backgroundBatch) {
+          await chrome.storage.local.set({
+            [CONVERSATIONS_SYNC_SIGNAL_KEY]: {
+              op: "upsert", summary: toConversationSummaryItem(res.summary), prunedIds: res.prunedIds,
+              seq: res.summary.updatedAt, originClientId: BACKGROUND_BATCH_ORIGIN
+            }
+          }).catch(() => {});
+        }
         return ok({ summary: res.summary, prunedIds: res.prunedIds });
       },
       "upsert-live-text-tool-item-atomic": async (m) => {

@@ -11,6 +11,7 @@ import {
   doesConversationMatchCurrentContext
 } from "@biliscript/core/ai/conversation";
 import { extractPageIndexFromUrl } from "../bilibili/video-id-shared.js";
+import { BACKGROUND_BATCH_ORIGIN } from "../shared/messaging-protocol.js";
 import {
   YOUTUBE_CACHE_EVICTED,
   YOUTUBE_CACHE_EVICTED_MESSAGE,
@@ -1015,7 +1016,7 @@ export async function applyConversationSyncSignal(
 
       const currentId = chatSessionState.currentConversationId;
       let currentChanged = false;
-      if (currentId && prunedSet.has(currentId)) {
+      if (currentId && prunedSet.has(currentId) && rawSignal.originClientId !== BACKGROUND_BATCH_ORIGIN) {
         detachConversationIdentity();
         applyLiveContextToMain();
         opts.onCurrentUpdated?.();
