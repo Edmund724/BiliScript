@@ -90,26 +90,28 @@ describe("createReplyLoopGuard", () => {
     const text = prefix + phrase.repeat(4);
 
     const res = guard.push("content", text);
-    expect(res.tripped).toBe(true);
-    if (!res.tripped) return;
-    expect(res.trip.channel).toBe("content");
-    expect(res.trip.kind).toBe("phrase");
-    expect(res.trip.repeatCount).toBe(4);
-    expect(text.slice(0, text.length - res.trip.trimFromEnd)).toBe(prefix + phrase);
+    expect(res).toMatchObject({
+      tripped: true,
+      trip: { channel: "content", kind: "phrase", repeatCount: 4 }
+    });
+    const trimFromEnd = res.tripped ? res.trip.trimFromEnd : 0;
+    expect(text.slice(0, text.length - trimFromEnd)).toBe(prefix + phrase);
   });
 
   it("英文短语跨小块增量重复 4 次触发熔断，3 次不触发", () => {
     const guard = createReplyLoopGuard();
     const phrase = "This is a repeated English sentence. ";
     const threeRepeats = phrase.repeat(3);
-    for (let i = 0; i < threeRepeats.length; i += 5) {
-      expect(guard.push("content", threeRepeats.slice(i, i + 5)).tripped).toBe(false);
-    }
+    const chunks = Array.from(
+      { length: Math.ceil(threeRepeats.length / 5) },
+      (_, idx) => threeRepeats.slice(idx * 5, idx * 5 + 5)
+    );
+    expect(chunks.some((chunk) => guard.push("content", chunk).tripped)).toBe(false);
     const res = guard.push("content", phrase);
-    expect(res.tripped).toBe(true);
-    if (!res.tripped) return;
-    expect(res.trip.kind).toBe("phrase");
-    expect(res.trip.repeatCount).toBe(4);
+    expect(res).toMatchObject({
+      tripped: true,
+      trip: { kind: "phrase", repeatCount: 4 }
+    });
   });
 
   it("120 字符短语重复 4 次触发；短于 20 字符的 4 次重复不触发短语熔断", () => {
@@ -128,13 +130,13 @@ describe("createReplyLoopGuard", () => {
     expect(guard.push("content", `${line}\n`.repeat(4)).tripped).toBe(false);
 
     const res = guard.push("content", `${line}\n`);
-    expect(res.tripped).toBe(true);
-    if (!res.tripped) return;
-    expect(res.trip.kind).toBe("line");
-    expect(res.trip.repeatCount).toBe(5);
-
+    expect(res).toMatchObject({
+      tripped: true,
+      trip: { kind: "line", repeatCount: 5 }
+    });
+    const trimFromEnd = res.tripped ? res.trip.trimFromEnd : 0;
     const full = `开头说明\n${`${line}\n`.repeat(5)}`;
-    expect(full.slice(0, full.length - res.trip.trimFromEnd)).toBe(`开头说明\n${line}`);
+    expect(full.slice(0, full.length - trimFromEnd)).toBe(`开头说明\n${line}`);
   });
 
   it("间隔空行时仍识别连续相同非空行重复", () => {
@@ -142,10 +144,10 @@ describe("createReplyLoopGuard", () => {
     const line = "重复的一行输出内容";
     const text = `${`${line}\n\n`.repeat(5)}`;
     const res = guard.push("content", text);
-    expect(res.tripped).toBe(true);
-    if (!res.tripped) return;
-    expect(res.trip.kind).toBe("line");
-    expect(res.trip.repeatCount).toBe(5);
+    expect(res).toMatchObject({
+      tripped: true,
+      trip: { kind: "line", repeatCount: 5 }
+    });
   });
 
   it("reasoning 通道独立检测并在熔断后可 reset 复用", () => {
@@ -153,9 +155,10 @@ describe("createReplyLoopGuard", () => {
     const phrase = "思考过程陷入重复循环的测试句子，长度超过二十字符。";
     expect(guard.push("content", "正常正文。").tripped).toBe(false);
     const res = guard.push("reasoning", phrase.repeat(4));
-    expect(res.tripped).toBe(true);
-    if (!res.tripped) return;
-    expect(res.trip.channel).toBe("reasoning");
+    expect(res).toMatchObject({
+      tripped: true,
+      trip: { channel: "reasoning" }
+    });
 
     guard.reset();
     expect(guard.isTripped()).toBe(false);
@@ -163,27 +166,30 @@ describe("createReplyLoopGuard", () => {
     expect(guard.push("content", "重置后正常内容。").tripped).toBe(false);
   });
 
-  it("Markdown 表格分隔行、空单元格、代码缩进、栅栏、列表与时间戳不误触发", () => {
-    const samples = [
-      `${"| --- | --- | --- | --- |\n".repeat(10)}`,
-      `${"| - | - | - | - |\n".repeat(10)}`,
-      `${"|   |   |   |   |\n".repeat(10)}`,
-      `${"```\n".repeat(6)}`,
-      `${"    }\n".repeat(10)}`,
-      `${"                ".repeat(8)}`,
-      `${"---\n".repeat(10)}`,
-      `${"- \n".repeat(10)}`,
-      `${"00:01:02,000 --> 00:01:05,000\n".repeat(6)}`,
-      `${"[00:01:02]\n".repeat(6)}`,
+  it.each([
+    ["Markdown 表格分隔行", `${"| --- | --- | --- | --- |\n".repeat(10)}`],
+    ["Markdown 单横线分隔行", `${"| - | - | - | - |\n".repeat(10)}`],
+    ["Markdown 表格空单元格", `${"|   |   |   |   |\n".repeat(10)}`],
+    ["代码栅栏", `${"```\n".repeat(6)}`],
+    ["代码块右括号缩进", `${"    }\n".repeat(10)}`],
+    ["不同缩进的同类代码行", ["  return x;", "    return x;", "      return x;", "        return x;", "          return x;"].join("\n")],
+    ["纯空格缩进", `${"                ".repeat(8)}`],
+    ["水平分隔线", `${"---\n".repeat(10)}`],
+    ["空列表项", `${"- \n".repeat(10)}`],
+    ["SRT 时间轴范围", `${"00:01:02,000 --> 00:01:05,000\n".repeat(6)}`],
+    ["裸时间戳行", `${"[00:01:02]\n".repeat(6)}`],
+    [
+      "多行差异化 Markdown 表格",
       "| 模块 | 状态 | 备注 |\n| --- | --- | --- |\n" +
-        [1, 2, 3, 4, 5, 6].map((i) => `| module-${i} | 完成 | 无 |`).join("\n"),
+        [1, 2, 3, 4, 5, 6].map((i) => `| module-${i} | 完成 | 无 |`).join("\n")
+    ],
+    [
+      "差异化时间戳字幕",
       [1, 2, 3, 4, 5, 6].map((i) => `[00:0${i}] 讲解第 ${i} 个知识点`).join("\n")
-    ];
-
-    for (const sample of samples) {
-      const guard = createReplyLoopGuard();
-      expect(guard.push("content", sample).tripped).toBe(false);
-    }
+    ]
+  ])("%s 不误触发熔断", (_name, sample) => {
+    const guard = createReplyLoopGuard();
+    expect(guard.push("content", sample).tripped).toBe(false);
   });
 });
 
@@ -239,8 +245,9 @@ describe("chatCompletion 流式与非流式复读机熔断", () => {
 
     expect(messages).toHaveLength(1);
     const retryBody = JSON.parse(String(requests[1]!.body)) as { messages: Array<{ role: string; content: string }> };
-    expect(retryBody.messages[0]?.role).toBe("system");
-    expect(retryBody.messages[0]?.content).toContain(REPLY_LOOP_RETRY_INSTRUCTION);
+    expect(retryBody.messages.at(-1)?.role).toBe("user");
+    expect(retryBody.messages.at(-1)?.content).toContain("请总结这个视频");
+    expect(retryBody.messages.at(-1)?.content).toContain(REPLY_LOOP_RETRY_INSTRUCTION);
 
     const streamedText = events
       .filter((event) => event.type === "token")
@@ -288,9 +295,9 @@ describe("chatCompletion 流式与非流式复读机熔断", () => {
     expect(onNotice).toHaveBeenCalledWith(REPLY_LOOP_TRUNCATED_NOTICE);
 
     const retryBody = JSON.parse(String(requests[1]!.body)) as { messages: Array<{ role: string; content: string }> };
-    expect(retryBody.messages[0]?.role).toBe("system");
-    expect(retryBody.messages[0]?.content).toContain("你是助手");
-    expect(retryBody.messages[0]?.content).toContain(REPLY_LOOP_RETRY_INSTRUCTION);
+    expect(retryBody.messages[0]).toEqual({ role: "system", content: "你是助手" });
+    expect(retryBody.messages.at(-1)?.role).toBe("user");
+    expect(retryBody.messages.at(-1)?.content).toContain(REPLY_LOOP_RETRY_INSTRUCTION);
 
     const finalText = events
       .filter((event) => event.type === "token")
@@ -384,9 +391,55 @@ describe("chatCompletion 流式与非流式复读机熔断", () => {
     expect(onNotice).toHaveBeenCalledWith(REPLY_LOOP_TRUNCATED_NOTICE);
   });
 
-  it("subtitle-translate 流式翻译复用熔断与 stream-reset 重试机制", async () => {
+  it("流式响应同时包含 toolCalls 与复读尾帧时优先保留 toolCalls", async () => {
+    const phrase = "这是一个同时包含工具调用和重复文本的测试短语。";
+    const onStreamReset = vi.fn();
+    const { http, requests } = makePort(() =>
+      makeControlledSseResponse([
+        `data: ${JSON.stringify({
+          type: "response.completed",
+          response: {
+            status: "completed",
+            output: [
+              {
+                type: "message",
+                role: "assistant",
+                content: [{ type: "output_text", text: phrase.repeat(4) }]
+              },
+              {
+                type: "function_call",
+                call_id: "tc_1",
+                name: "search",
+                arguments: "{}"
+              }
+            ]
+          }
+        })}\n\n`,
+        "data: [DONE]\n\n"
+      ])
+    );
+
+    const result = await chatCompletion({
+      provider: { ...PROVIDER, protocol: "openai-responses" },
+      messages: [{ role: "user", content: "搜索一下" }],
+      stream: true,
+      retries: 0,
+      http,
+      onStreamReset
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(onStreamReset).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      done: true,
+      toolCalls: [{ id: "tc_1", type: "function", function: { name: "search", arguments: "{}" } }]
+    });
+  });
+
+  it("subtitle-translate 流式翻译复用熔断与 stream-reset 重试机制且不残留旧 cue", async () => {
     const loopLine = "0: 这一句字幕翻译陷入了无限复读循环，专门用于验证重置重试。\n";
     const onStreamReset = vi.fn();
+    const readyCues: string[] = [];
 
     const { http, requests } = makePort((_, idx) => {
       if (idx === 0) {
@@ -407,6 +460,9 @@ describe("chatCompletion 流式与非流式复读机熔断", () => {
       targetLang: "zh-CN",
       mode: "cc-json",
       stream: true,
+      onCueReady: (cue) => {
+        readyCues.push(cue.translation);
+      },
       providerResolution: {
         isFallback: false,
         baseUrl: PROVIDER.baseUrl,
@@ -437,6 +493,7 @@ describe("chatCompletion 流式与非流式复读机熔断", () => {
 
     expect(requests).toHaveLength(2);
     expect(onStreamReset).toHaveBeenCalledTimes(1);
+    expect(readyCues).toEqual(["你好世界"]);
     expect(result.translations.map((item) => item.content)).toEqual(["你好世界"]);
   });
 

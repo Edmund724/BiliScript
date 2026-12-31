@@ -328,8 +328,8 @@ export async function orchestrateMapReduce({
   const chatCompletionImpl: ChatCompletionImpl = (req) =>
     baseChatCompletion({
       ...(http ? { http } : {}),
-      onNotice: emitNotice,
-      ...req
+      ...req,
+      onNotice: req.onNotice ?? emitNotice
     });
   const ctx = context || {};
   const timestampsReliable = resolveStaticEvidenceProvenance(ctx).timestampsReliable;

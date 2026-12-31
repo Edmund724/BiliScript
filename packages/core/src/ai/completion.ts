@@ -310,18 +310,18 @@ export async function runWithEmptyBodyRecovery<TResult extends ChatCompletionRes
 }
 
 function appendReplyLoopInstruction(baseMessages: readonly ChatMessage[]): ChatMessage[] {
-  const systemIndex = baseMessages.findIndex((message) => message.role === "system");
-  if (systemIndex >= 0) {
-    return baseMessages.map((message, index) => {
-      if (index !== systemIndex || message.role !== "system") return message;
-      const current = message.content;
-      const nextContent = current.trim()
-        ? `${current}\n\n${REPLY_LOOP_RETRY_INSTRUCTION}`
-        : REPLY_LOOP_RETRY_INSTRUCTION;
-      return { ...message, content: nextContent };
-    });
+  const lastIndex = baseMessages.length - 1;
+  const last = baseMessages[lastIndex];
+  if (last && last.role === "user") {
+    const nextContent = last.content.trim()
+      ? `${last.content}\n\n${REPLY_LOOP_RETRY_INSTRUCTION}`
+      : REPLY_LOOP_RETRY_INSTRUCTION;
+    return [
+      ...baseMessages.slice(0, lastIndex),
+      { ...last, content: nextContent }
+    ];
   }
-  return [{ role: "system", content: REPLY_LOOP_RETRY_INSTRUCTION }, ...baseMessages];
+  return [...baseMessages, { role: "user", content: REPLY_LOOP_RETRY_INSTRUCTION }];
 }
 
 function defaultRetries(stream: boolean): number {
@@ -730,12 +730,6 @@ export async function chatCompletion({
       if (streamResult.nativeSearch) {
         onNativeSearch?.(streamResult.nativeSearch);
       }
-      const postTrip = guard.getTrip();
-      if (postTrip && !signal?.aborted) {
-        const outcome = handleLoopTrip(postTrip);
-        if (outcome === "retry") continue;
-        return outcome;
-      }
       if (streamResult.toolCalls.length) {
         return {
           done: true,
@@ -746,6 +740,12 @@ export async function chatCompletion({
           ...(streamResult.thoughtSignature ? { thoughtSignature: streamResult.thoughtSignature } : {}),
           ...(streamResult.thinkingBlocks?.length ? { thinkingBlocks: streamResult.thinkingBlocks } : {})
         };
+      }
+      const postTrip = guard.getTrip();
+      if (postTrip && !signal?.aborted) {
+        const outcome = handleLoopTrip(postTrip);
+        if (outcome === "retry") continue;
+        return outcome;
       }
       if (!streamResult.content.trim() && streamResult.finishReason !== "length") {
         const error = new Error(EMPTY_STREAM_ERROR_MESSAGE);

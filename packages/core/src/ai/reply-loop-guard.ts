@@ -40,7 +40,7 @@ export interface ReplyLoopGuard {
   reset(): void;
 }
 
-const MARKDOWN_TABLE_SEPARATOR_RE = /^\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?$/;
+const MARKDOWN_TABLE_SEPARATOR_RE = /^\|?(?:\s*:?-{1,}:?\s*\|)+\s*(?::?-{1,}:?\s*\|?)?$/;
 const MARKDOWN_CODE_FENCE_RE = /^(?:`{3,}|~{3,})/;
 const TIMESTAMP_TOKEN_RE = /\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?/g;
 const MEANINGFUL_CHAR_RE = /[\p{L}\p{N}]/gu;
@@ -129,7 +129,7 @@ function detectPhraseLoop(
 }
 
 interface LineSpan {
-  trimmed: string;
+  normalized: string;
   contentEnd: number;
 }
 
@@ -139,8 +139,8 @@ function collectLineSpans(text: string): LineSpan[] {
   for (let i = 0; i <= text.length; i += 1) {
     if (i < text.length && text.charCodeAt(i) !== 10) continue;
     const contentEnd = i > start && text.charCodeAt(i - 1) === 13 ? i - 1 : i;
-    const trimmed = text.slice(start, contentEnd).trim();
-    spans.push({ trimmed, contentEnd });
+    const normalized = text.slice(start, contentEnd).trimEnd();
+    spans.push({ normalized, contentEnd });
     start = i + 1;
   }
   return spans;
@@ -156,17 +156,17 @@ function detectLineLoop(
   let earliestMatchEnd = 0;
   for (let i = spans.length - 1; i >= 0; i -= 1) {
     const span = spans[i];
-    if (!span || !span.trimmed) continue;
-    if (isExemptLine(span.trimmed)) {
+    if (!span || !span.normalized.trimStart()) continue;
+    if (isExemptLine(span.normalized.trimStart())) {
       break;
     }
     if (repeatCount === 0) {
-      targetLine = span.trimmed;
+      targetLine = span.normalized;
       repeatCount = 1;
       earliestMatchEnd = span.contentEnd;
       continue;
     }
-    if (span.trimmed !== targetLine) {
+    if (span.normalized !== targetLine) {
       break;
     }
     repeatCount += 1;
