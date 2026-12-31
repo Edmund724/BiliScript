@@ -61,7 +61,8 @@ export async function lookupHistory(
   eligible: (candidate: GeneralIndexCandidate) => boolean
 ) {
   let partial = false;
-  let unavailable = false;
+  let missingIndex = false;
+  let readFailed = false;
   let candidates: GeneralIndexCandidate[] = [];
   let dirty: GeneralIndexChange[] = [];
   let repair: number[] | undefined;
@@ -71,14 +72,14 @@ export async function lookupHistory(
       source.messages({ dirty: DIRTY_LIMIT + 1 })
     ]);
     dirty = changes.slice(-DIRTY_LIMIT);
-    unavailable = !!result.unavailable;
+    missingIndex = !!result.unavailable;
     partial = result.partial || changes.length > DIRTY_LIMIT;
     const changed = new Set(changes.map(row => row.id));
     candidates = result.candidates.filter(c => !changed.has(c.msgId) && eligible(c)).slice(0, filter.limit);
     repair = result.repair;
   } catch (error) {
     partial = true;
-    unavailable = true;
+    readFailed = true;
     if (error instanceof DamagedIndex) repair = [];
   }
   const rows = candidates.length ? await source.messages({ ids: candidates.map(c => c.msgId) }) : [];
@@ -90,11 +91,15 @@ export async function lookupHistory(
     const hit = materialize(row, filter, candidate.matchedTerms, candidate.score);
     if (hit) matches.push(hit);
   }
+  if (missingIndex || readFailed) {
+    const recent = await source.messages({ recent: RECENT_LIMIT });
+    if (missingIndex && !dirty.length && recent.some(row => row.message && cleanMessageBody(row.message))) repair = [];
+    dirty.push(...recent);
+  }
   if (repair) {
     if (repair.length) dirty.push(...await source.messages({ sequences: repair }).catch(() => []));
     await source.repair(repair).catch(() => {});
   }
-  if (unavailable) dirty.push(...await source.messages({ recent: RECENT_LIMIT }));
   const fallback = new Map(dirty.filter(row => visible(row, scope)).map(row => [row.id, row]));
   for (const hit of matches) fallback.delete(hit.doc.msgId);
   return { matches, fallback: buildChangedDocuments([...fallback.values()]), partial };
