@@ -61,9 +61,38 @@ import {
 import { resolveMossVideoConfig, type MossVideoCaptureConfig } from "./moss-video-config.js";
 import { getRuntimeVideoElement } from "../bilibili/video-probe.js";
 import { requestProviderOriginsViaBackground } from "../core/host-permissions.js";
+import { openOffscreenPort, type OffscreenPortConnection } from "../core/offscreen-port-client.js";
 import { contentEventBus } from "../shared/content-event-bus.js";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { sendRuntimeMessage as defaultSendRuntimeMessage } from "../shared/messaging.js";
+
+interface LivePortHandle {
+  postMessage(message: unknown): void | boolean;
+  onMessage: { addListener(listener: (message: unknown) => void): void };
+  onDisconnect: { addListener(listener: () => void): void };
+  disconnect(): void;
+}
+
+function adaptOffscreenPortConnection(connection: OffscreenPortConnection): LivePortHandle {
+  return {
+    postMessage(message: unknown): boolean {
+      return connection.postMessage(message);
+    },
+    onMessage: {
+      addListener(listener: (message: unknown) => void): void {
+        connection.onMessage(listener);
+      }
+    },
+    onDisconnect: {
+      addListener(listener: () => void): void {
+        connection.onDisconnect(() => listener());
+      }
+    },
+    disconnect(): void {
+      connection.close();
+    }
+  };
+}
 
 export type LiveChatState = "idle" | "connecting" | "connected" | "failure";
 
@@ -190,7 +219,7 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     onVadStateChange,
     onVideoAudioStatusChange,
     showNotice = () => {},
-    connectPort = () => chrome.runtime.connect({ name: MOSS_LIVE_PORT_NAME }),
+    connectPort: injectedConnectPort,
     sendRuntimeMessage = defaultSendRuntimeMessage,
     requestOrigins = requestProviderOriginsViaBackground,
     startAudioCapture = createPageAudioCapture,
@@ -386,7 +415,8 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     endLongSummaryControl();
   }
 
-  let activePort: chrome.runtime.Port | null = null;
+  let activePort: LivePortHandle | null = null;
+  let pendingPortAbort: AbortController | null = null;
   let activeSessionId: string | null = null;
   let savedMossSessionId: string | null = null;
   let activeAudioCapture: PageAudioCaptureSession | null = null;
@@ -1075,13 +1105,42 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     }
     activeAudioCapture = captureSession;
 
-    let port: chrome.runtime.Port;
+    let port: LivePortHandle;
     try {
-      port = connectPort();
+      if (injectedConnectPort) {
+        port = injectedConnectPort();
+      } else {
+        const abort = new AbortController();
+        pendingPortAbort = abort;
+        const connection = await openOffscreenPort({
+          name: MOSS_LIVE_PORT_NAME,
+          policy: "stateful",
+          ensure: {},
+          signal: abort.signal
+        });
+        if (pendingPortAbort === abort) {
+          pendingPortAbort = null;
+        }
+        if (generation !== currentGeneration || abort.signal.aborted) {
+          connection.close();
+          if (generation !== currentGeneration) {
+            void cleanupSessionRule(sessionId);
+          }
+          return false;
+        }
+        port = adaptOffscreenPortConnection(connection);
+      }
       activePort = port;
     } catch (error) {
+      pendingPortAbort = null;
+      if (generation !== currentGeneration) {
+        void cleanupSessionRule(sessionId);
+        return false;
+      }
       stopActiveMedia();
-      const errorMsg = `连接后台通信端口失败：${readErrorMessage(error) || error}`;
+      const errorMsg = injectedConnectPort
+        ? `连接后台通信端口失败：${readErrorMessage(error) || error}`
+        : readErrorMessage(error) || "连接后台通信端口失败，请稍后重试";
       updateUi({ kind: "failure", error: errorMsg, failureKind: "network" });
       void cleanupSessionRule(sessionId);
       return false;
@@ -1289,11 +1348,15 @@ export function createLiveChatController(deps: LiveChatControllerDeps = {}): Liv
     stopVideoContextWatch?.();
     lastPostedContextJson = null;
     lastDelegationVideoKey = null;
+    const abort = pendingPortAbort;
+    pendingPortAbort = null;
+    abort?.abort();
     if (activePort) {
-      try {
-        activePort.disconnect();
-      } catch {}
+      const current = activePort;
       activePort = null;
+      try {
+        current.disconnect();
+      } catch {}
     }
   }
 

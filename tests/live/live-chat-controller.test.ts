@@ -71,7 +71,7 @@ class FakePort implements chrome.runtime.Port {
 
   disconnect() {
     this.disconnected = true;
-    for (const fn of this.disconnectListeners) {
+    for (const fn of [...this.disconnectListeners]) {
       fn();
     }
   }
@@ -169,6 +169,7 @@ describe("LiveChatController", () => {
     startAudioCapture?: (opts: PageAudioCaptureOptions) => Promise<PageAudioCaptureSession>;
     startVideoCapture?: (opts: PageVideoFrameCaptureOptions) => PageVideoFrameCaptureSession;
     port?: FakePort;
+    useDefaultConnectPort?: boolean;
     onStateChange?: LiveChatControllerDeps["onStateChange"];
     getVideoContext?: () => MossLiveVideoContext | null;
     executeTool?: LiveChatControllerDeps["executeTool"];
@@ -217,7 +218,7 @@ describe("LiveChatController", () => {
     const controller = createLiveChatController({
       ...(overrides.onStateChange !== undefined ? { onStateChange: overrides.onStateChange } : {}),
       showNotice,
-      connectPort,
+      ...(overrides.useDefaultConnectPort ? {} : { connectPort }),
       sendRuntimeMessage: makeRuntimeSender(sendRuntimeMessage),
       requestOrigins,
       startAudioCapture,
@@ -252,6 +253,82 @@ describe("LiveChatController", () => {
 
     expect(controller.getState()).toBe("idle");
     expect(controller.isMuted()).toBe(false);
+  });
+
+  it("默认连接器消费框架 ACK 后才下发 start，不把 ACK 暴露给业务协议", async () => {
+    const ports: FakePort[] = [];
+    const connectMock = vi.fn((info: { name: string }) => {
+      const port = new FakePort(info.name);
+      ports.push(port);
+      return port;
+    });
+    vi.stubGlobal("chrome", {
+      runtime: {
+        lastError: null,
+        connect: connectMock,
+        sendMessage: vi.fn((message: { type?: string }, callback?: (response: unknown) => void) => {
+          if (message?.type === "ensure-offscreen") {
+            callback?.({ ok: true, ensured: true });
+            return;
+          }
+          callback?.({ ok: true });
+        })
+      }
+    });
+    const { controller, connectPort } = setupTest({ useDefaultConnectPort: true });
+    const startPromise = controller.start();
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    ports[0]!.simulateMessage({ __offscreenAck: true });
+    const ok = await startPromise;
+    expect(ok).toBe(true);
+    expect(connectPort).not.toHaveBeenCalled();
+    expect(ports[0]!.postedMessages).toEqual([
+      {
+        action: "start",
+        wsUrl: "wss://api.moss.cn/v1/realtime?model=moss-live-1.0",
+        providerType: "moss-live",
+        model: "moss-live-1.0",
+        volume: 1
+      }
+    ]);
+    ports[0]!.simulateMessage({ __offscreenAck: true });
+    ports[0]!.simulateMessage({ type: "connected" });
+    expect(controller.getState()).toBe("connected");
+    await controller.stop();
+  });
+
+  it("默认 MOSS_LIVE 有状态端口确认前断连不重连，并上报可读错误", async () => {
+    const ports: FakePort[] = [];
+    const connectMock = vi.fn((info: { name: string }) => {
+      const port = new FakePort(info.name);
+      ports.push(port);
+      return port;
+    });
+    vi.stubGlobal("chrome", {
+      runtime: {
+        lastError: null,
+        connect: connectMock,
+        sendMessage: vi.fn((message: { type?: string }, callback?: (response: unknown) => void) => {
+          if (message?.type === "ensure-offscreen") {
+            callback?.({ ok: true, ensured: true });
+            return;
+          }
+          callback?.({ ok: true });
+        })
+      }
+    });
+    const { controller } = setupTest({ useDefaultConnectPort: true });
+    const startPromise = controller.start();
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    ports[0]!.disconnect();
+    const ok = await startPromise;
+    expect(ok).toBe(false);
+    expect(connectMock).toHaveBeenCalledTimes(1);
+    expect(ports).toHaveLength(1);
+    expect(controller.getState()).toBe("failure");
+    expect(controller.getLastError()).toContain("在活性确认前断开");
+    expect(controller.getLastError()).toContain("有状态端口不自动重连");
+    expect(controller.getLastFailureKind()).toBe("network");
   });
 
   it("切换伴看平台保留当前连接，并提示重新连接后生效", async () => {

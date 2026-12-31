@@ -1,10 +1,13 @@
-import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
 import { logInfo } from "@biliscript/core/shared/logging";
 import {
   resolveOffscreenPortContext,
   type OffscreenPortContextInput
 } from "./offscreen-port-context.js";
 import type { OffscreenPortContext } from "./offscreen-port-protocol.js";
+import {
+  openOffscreenPort,
+  type OffscreenPortConnection
+} from "./offscreen-port-client.js";
 import {
   checkHostPermissionFromOffscreen,
   extractOriginFromBaseUrl,
@@ -39,17 +42,7 @@ export interface AttachProviderHttpPortOptions {
 
 const PORT_DISCONNECTED_MESSAGE = "代发通道已断开（offscreen 文档未就绪或被回收），请重试";
 
-const DISPATCH_UNCLAIMED_MESSAGE = "代发通道无人接管（offscreen 文档未就绪或被回收），请重试";
-
 const STREAM_IDLE_TIMEOUT_MESSAGE = "流式响应读取超时 (stream idle timeout)";
-
-const DISPATCH_ACK_TIMEOUT_MS = 2000;
-
-const DISPATCH_MAX_ATTEMPTS = 2;
-
-function makeUnclaimedPortError(): Error & { dispatchUnclaimed: true } {
-  return Object.assign(new Error(DISPATCH_UNCLAIMED_MESSAGE), { dispatchUnclaimed: true as const });
-}
 
 function makeDisconnectedPortError(): Error & { portDisconnected: true } {
   return Object.assign(new Error(PORT_DISCONNECTED_MESSAGE), { portDisconnected: true as const });
@@ -57,10 +50,6 @@ function makeDisconnectedPortError(): Error & { portDisconnected: true } {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function isRetryableDispatchFailure(error: unknown): boolean {
-  return isRecord(error) && Boolean(error.dispatchUnclaimed || error.portDisconnected);
 }
 
 function parsePortReply(raw: unknown): OffscreenProviderHttpPortReply {
@@ -108,27 +97,7 @@ async function requestViaOffscreen(request: HttpStreamRequest): Promise<HttpStre
   if (!origin) {
     throw makeHostPermissionGateError("invalid-origin");
   }
-
-  let attempt = 0;
-  for (;;) {
-    attempt += 1;
-    const response = await sendRuntimeMessage({ type: "ensure-offscreen", origin }).catch(() => null);
-    if (isRequestAborted(signal)) {
-      throw makeAbortError();
-    }
-    if (response?.ok !== true || response.granted !== true || response.ensured !== true) {
-      const status = response?.ok === false ? response.status : undefined;
-      throw makeHostPermissionGateError(status === "denied" || status === "invalid-origin" ? status : "ipc-error");
-    }
-    const port = chrome.runtime.connect({ name: PROVIDER_HTTP_OFFSCREEN_PORT_NAME });
-    try {
-      return await openProviderStream(port, { action: "provider-http", ...payload }, signal);
-    } catch (error) {
-      if (attempt >= DISPATCH_MAX_ATTEMPTS || !isRetryableDispatchFailure(error) || isRequestAborted(signal)) {
-        throw error;
-      }
-    }
-  }
+  return openProviderStream({ action: "provider-http", ...payload }, origin, signal);
 }
 
 export const offscreenProviderHttp: HttpStreamPort = {
@@ -216,35 +185,31 @@ function createPortStreamResponse(onCancel: () => void) {
 }
 
 function openProviderStream(
-  port: chrome.runtime.Port,
   payload: OffscreenProviderHttpPortMessage,
+  origin: string,
   signal?: AbortSignal | null
 ): Promise<HttpStreamResponse> {
   const encoder = new TextEncoder();
 
   return new Promise<HttpStreamResponse>((resolve, reject) => {
+    let connection: OffscreenPortConnection | null = null;
+    let releasePending = false;
     let settled = false;
     let streamDone = false;
-    let ackTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const clearAckTimer = (): void => {
-      if (ackTimer !== null) {
-        clearTimeout(ackTimer);
-        ackTimer = null;
+    const closeConnection = (): void => {
+      if (connection) {
+        const current = connection;
+        connection = null;
+        current.close();
+        return;
       }
-    };
-    const releasePort = (): void => {
-      clearAckTimer();
-      signal?.removeEventListener("abort", onAbort);
-      try {
-        port.disconnect();
-      } catch {
-      }
+      releasePending = true;
     };
     const portStream = createPortStreamResponse(() => {
       if (!streamDone) {
         streamDone = true;
-        releasePort();
+        closeConnection();
       }
     });
     const closeStream = (): void => {
@@ -252,7 +217,7 @@ function openProviderStream(
         return;
       }
       streamDone = true;
-      releasePort();
+      closeConnection();
       portStream.close();
     };
     const failStream = (message: string): void => {
@@ -260,22 +225,11 @@ function openProviderStream(
         return;
       }
       streamDone = true;
-      releasePort();
+      closeConnection();
       portStream.error(new Error(message));
     };
-    const onAbort = (): void => {
-      if (!settled) {
-        settled = true;
-        releasePort();
-        reject(makeAbortError());
-        return;
-      }
-      failStream("请求已中止");
-    };
-
-    port.onMessage.addListener((raw) => {
+    const handleReply = (raw: unknown): void => {
       const reply = parsePortReply(raw);
-      clearAckTimer();
       if (!reply.ok) {
         const message = reply.error || "请求失败";
         if (settled) {
@@ -283,7 +237,7 @@ function openProviderStream(
           return;
         }
         settled = true;
-        releasePort();
+        closeConnection();
         const gateStatus = getHostPermissionGateStatus(message);
         reject(gateStatus ? makeHostPermissionGateError(gateStatus) : new Error(message));
         return;
@@ -305,29 +259,56 @@ function openProviderStream(
       if ("done" in reply && reply.done) {
         closeStream();
       }
-    });
-    port.onDisconnect.addListener(() => {
-      consumeRuntimeLastError();
+    };
+    const handleDisconnect = (reason: "port-disconnect" | "aborted" | "closed"): void => {
+      if (reason === "closed") {
+        return;
+      }
+      if (reason === "aborted") {
+        if (!settled) {
+          settled = true;
+          streamDone = true;
+          reject(makeAbortError());
+          return;
+        }
+        failStream("请求已中止");
+        return;
+      }
       if (!settled) {
         settled = true;
-        releasePort();
+        streamDone = true;
         reject(makeDisconnectedPortError());
         return;
       }
       failStream(PORT_DISCONNECTED_MESSAGE);
-    });
-    signal?.addEventListener("abort", onAbort, { once: true });
-    ackTimer = setTimeout(() => {
-      ackTimer = null;
-      if (settled || streamDone) {
-        return;
+    };
+
+    void openOffscreenPort({
+      name: PROVIDER_HTTP_OFFSCREEN_PORT_NAME,
+      policy: "idempotent",
+      ensure: { origin },
+      ...(signal ? { signal } : {}),
+      payload,
+      onMessage: handleReply,
+      onDisconnect: handleDisconnect
+    }).then(
+      (opened) => {
+        connection = opened;
+        if (releasePending || streamDone) {
+          const current = connection;
+          connection = null;
+          current.close();
+        }
+      },
+      (error) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        streamDone = true;
+        reject(error);
       }
-      settled = true;
-      streamDone = true;
-      releasePort();
-      reject(makeUnclaimedPortError());
-    }, DISPATCH_ACK_TIMEOUT_MS);
-    port.postMessage(payload);
+    );
   });
 }
 

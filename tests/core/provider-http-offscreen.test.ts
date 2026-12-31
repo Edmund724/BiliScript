@@ -6,6 +6,7 @@ import {
   HOST_PERMISSION_HINT
 } from "../../apps/extension/src/core/host-permissions.js";
 import { isRetryableNetworkError } from "@biliscript/core/shared/error-helpers";
+import { OFFSCREEN_PORT_ACK_FRAME } from "../../apps/extension/src/core/offscreen-port-protocol.js";
 
 type Reply = { ok: boolean; status?: number; chunk?: string; done?: boolean; error?: string; accepted?: boolean };
 
@@ -23,6 +24,7 @@ let ensureCalls: number;
 let sentRuntimeMessages: unknown[];
 let permissionGranted: boolean;
 let lastPort: FakePort | null;
+let autoAck: boolean;
 
 async function loadModule() {
   return import("../../apps/extension/src/core/provider-http-offscreen.js");
@@ -41,23 +43,23 @@ function makeBody(chunks: Array<string | Uint8Array>) {
 }
 
 function makeFakePort(name: string): FakePort {
-  const messageListeners: Array<(message: unknown) => void> = [];
-  const disconnectListeners: Array<() => void> = [];
+  const messageListeners = new Set<(message: unknown) => void>();
+  const disconnectListeners = new Set<() => void>();
   const port: FakePort = {
     name,
     posted: [],
     disconnectMock: vi.fn(),
-    send: (message: unknown) => messageListeners.forEach((fn) => fn(message)),
-    fireDisconnect: () => disconnectListeners.forEach((fn) => fn())
+    send: (message: unknown) => [...messageListeners].forEach((fn) => fn(message)),
+    fireDisconnect: () => [...disconnectListeners].forEach((fn) => fn())
   };
   return Object.assign(port, {
     onMessage: {
-      addListener: (fn: (message: unknown) => void) => messageListeners.push(fn),
-      removeListener: () => {}
+      addListener: (fn: (message: unknown) => void) => messageListeners.add(fn),
+      removeListener: (fn: (message: unknown) => void) => messageListeners.delete(fn)
     },
     onDisconnect: {
-      addListener: (fn: () => void) => disconnectListeners.push(fn),
-      removeListener: () => {}
+      addListener: (fn: () => void) => disconnectListeners.add(fn),
+      removeListener: (fn: () => void) => disconnectListeners.delete(fn)
     },
     postMessage: vi.fn((message: unknown) => {
       port.posted.push(message);
@@ -105,6 +107,11 @@ function stubChrome(overrides: Record<string, unknown> = {}) {
         connected.push(info);
         const port = makeFakePort(String(info?.name || ""));
         lastPort = port;
+        queueMicrotask(() => {
+          if (autoAck) {
+            port.send(OFFSCREEN_PORT_ACK_FRAME);
+          }
+        });
         return port;
       })
     },
@@ -121,6 +128,7 @@ beforeEach(() => {
   sentRuntimeMessages = [];
   permissionGranted = true;
   lastPort = null;
+  autoAck = true;
   stubChrome();
 });
 
@@ -315,7 +323,8 @@ describe("offscreenProviderHttp（content 侧）", () => {
     expect(connected).toHaveLength(0);
   });
 
-  it("首个端口断开后若权限被撤销，重试时不再建立连接", async () => {
+  it("首个端口在确认前断开后若权限被撤销，重试时不再建立连接", async () => {
+    autoAck = false;
     const { offscreenProviderHttp } = await loadModule();
 
     const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
@@ -360,7 +369,8 @@ describe("offscreenProviderHttp（content 侧）", () => {
     await expect(reader.next()).rejects.toThrow("请求已中止");
   });
 
-  it("首条回吐前断连 → 无盲等延迟直接重新 ensure 并重连一次（文档异常回收时自愈）", async () => {
+  it("活性确认前断连 → 重新 ensure 并重连一次（文档异常回收时自愈）", async () => {
+    autoAck = false;
     vi.useFakeTimers();
     try {
       const { offscreenProviderHttp } = await loadModule();
@@ -373,6 +383,7 @@ describe("offscreenProviderHttp（content 侧）", () => {
       expect(connected).toHaveLength(2);
       expect(ensureCalls).toBe(2);
 
+      lastPort!.send(OFFSCREEN_PORT_ACK_FRAME);
       lastPort!.send({ ok: true, accepted: true });
       lastPort!.send({ ok: true, status: 200 });
       lastPort!.send({ ok: true, status: 200, chunk: "ok" });
@@ -383,7 +394,8 @@ describe("offscreenProviderHttp（content 侧）", () => {
     }
   });
 
-  it("两次都断在首条回吐前 → 报「代发通道已断开」", async () => {
+  it("两次都在活性确认前断开 → 抛出连接器可读错误", async () => {
+    autoAck = false;
     vi.useFakeTimers();
     try {
       const { offscreenProviderHttp } = await loadModule();
@@ -397,10 +409,25 @@ describe("offscreenProviderHttp（content 侧）", () => {
       expect(connected).toHaveLength(2);
       lastPort!.fireDisconnect();
 
-      expect((await settled).message).toContain("代发通道已断开");
+      const error = await settled;
+      expect(error.message).toContain("在活性确认前断开");
+      expect(error.message).toContain("已重试 1 次");
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("活性确认后响应头前断连 → 不再重连，报「代发通道已断开」", async () => {
+    const { offscreenProviderHttp } = await loadModule();
+
+    const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
+    await vi.waitFor(() => expect(lastPort!.posted).toHaveLength(1));
+    lastPort!.fireDisconnect();
+
+    const error = await rejectionOf(pending);
+    expect(error.message).toContain("代发通道已断开");
+    expect(connected).toHaveLength(1);
+    expect(ensureCalls).toBe(1);
   });
 
   it("流进行中断连 → 读流抛错（截断不得静默当成功）", async () => {
@@ -462,27 +489,39 @@ describe("offscreenProviderHttp（content 侧）", () => {
     }
   });
 
-  it("没有 ack 但直接回响应头（扩展重载后仍在的旧文档）→ 同样认账，不重连", async () => {
+  it("框架 ACK 先被连接器消费，不当作业务响应；随后 accepted 与响应头正常处理", async () => {
+    autoAck = false;
     vi.useFakeTimers();
     try {
       const { offscreenProviderHttp } = await loadModule();
 
+      let resolved = false;
       const pending = offscreenProviderHttp.request({ url: "https://api.example.com/v1/messages", method: "POST" });
+      void pending.then(() => { resolved = true; });
       await flushAsync();
+      lastPort!.send(OFFSCREEN_PORT_ACK_FRAME);
+      await flushAsync();
+      expect(lastPort!.posted).toHaveLength(1);
+      expect(resolved).toBe(false);
+
+      lastPort!.send({ ok: true, accepted: true });
+      await flushAsync();
+      expect(resolved).toBe(false);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(connected).toHaveLength(1);
+
       lastPort!.send({ ok: true, status: 200 });
       const resp = await pending;
       lastPort!.send({ ok: true, status: 200, chunk: "pong" });
       lastPort!.send({ ok: true, status: 200, done: true });
-
       expect(await resp.text()).toBe("pong");
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(connected).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }
   });
 
   it("端口未被接管（无 ack、不断连）→ 确认超时后无盲等直接重连一次，第二次被接管即成功", async () => {
+    autoAck = false;
     vi.useFakeTimers();
     try {
       const { offscreenProviderHttp } = await loadModule();
@@ -497,6 +536,7 @@ describe("offscreenProviderHttp（content 侧）", () => {
       await flushAsync();
       expect(connected).toHaveLength(2);
 
+      lastPort!.send(OFFSCREEN_PORT_ACK_FRAME);
       lastPort!.send({ ok: true, accepted: true });
       lastPort!.send({ ok: true, status: 200 });
       lastPort!.send({ ok: true, status: 200, chunk: "ok" });
@@ -508,6 +548,7 @@ describe("offscreenProviderHttp（content 侧）", () => {
   });
 
   it("两次都没被接管 → 以可读错误拒绝（不再无限挂起），两个端口都断开", async () => {
+    autoAck = false;
     vi.useFakeTimers();
     try {
       const { offscreenProviderHttp } = await loadModule();
@@ -523,7 +564,9 @@ describe("offscreenProviderHttp（content 侧）", () => {
       const second = lastPort!;
 
       await vi.advanceTimersByTimeAsync(2000);
-      expect((await settled).message).toContain("代发通道无人接管");
+      const error = await settled;
+      expect(error.message).toContain("活性确认超时");
+      expect(error.message).toContain("已重试 1 次");
       expect(first.disconnectMock).toHaveBeenCalled();
       expect(second.disconnectMock).toHaveBeenCalled();
 
@@ -535,6 +578,7 @@ describe("offscreenProviderHttp（content 侧）", () => {
   });
 
   it("重连阶段 ensure 等待期间中止 → AbortError，不再发起第二次连接", async () => {
+    autoAck = false;
     vi.useFakeTimers();
     try {
       let resolveSecondEnsure!: () => void;

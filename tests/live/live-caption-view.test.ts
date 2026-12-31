@@ -2,24 +2,38 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModuleState } from "../setup.js";
 import { createCaptionView } from "../../apps/extension/src/live/live-caption-view.js";
-import { startLiveCaptionSession } from "../../apps/extension/src/live/live-caption-session.js";
+import {
+  downloadCaptionModel,
+  startLiveCaptionSession
+} from "../../apps/extension/src/live/live-caption-session.js";
 import { PCM_WORKLET_BATCH_BYTES } from "../../apps/extension/src/live/pcm-capture-core.js";
+import { SENSEVOICE_SMALL_INT8_MODEL_ID } from "../../apps/extension/src/asr/offline-model-registry.js";
 
 class FakePort {
   readonly name: string;
   readonly posted: unknown[] = [];
   readonly disconnect = vi.fn();
-  private messageListeners: Array<(message: unknown) => void> = [];
-  private disconnectListeners: Array<() => void> = [];
+  private autoAck: boolean;
+  private messageListeners = new Set<(message: unknown) => void>();
+  private disconnectListeners = new Set<() => void>();
 
-  constructor(name: string) {
+  constructor(name: string, options: { autoAck?: boolean } = {}) {
     this.name = name;
+    this.autoAck = options.autoAck !== false;
   }
 
   get onMessage() {
     return {
       addListener: (listener: (message: unknown) => void) => {
-        this.messageListeners.push(listener);
+        this.messageListeners.add(listener);
+        if (this.autoAck) {
+          queueMicrotask(() => {
+            if (this.messageListeners.has(listener)) listener({ __offscreenAck: true });
+          });
+        }
+      },
+      removeListener: (listener: (message: unknown) => void) => {
+        this.messageListeners.delete(listener);
       }
     };
   }
@@ -27,7 +41,10 @@ class FakePort {
   get onDisconnect() {
     return {
       addListener: (listener: () => void) => {
-        this.disconnectListeners.push(listener);
+        this.disconnectListeners.add(listener);
+      },
+      removeListener: (listener: () => void) => {
+        this.disconnectListeners.delete(listener);
       }
     };
   }
@@ -38,6 +55,10 @@ class FakePort {
 
   emitMessage(message: unknown): void {
     for (const listener of [...this.messageListeners]) listener(message);
+  }
+
+  emitDisconnect(): void {
+    for (const listener of [...this.disconnectListeners]) listener();
   }
 }
 
@@ -167,7 +188,7 @@ describe("内容脚本直播字幕会话", () => {
     const ports: FakePort[] = [];
     const sendMessage = vi.fn((message: { type?: string }, callback?: (response: unknown) => void) => {
       if (message.type === "ensure-offscreen") {
-        callback?.({ ok: true, ensured: true });
+        callback?.({ ok: true, ensured: true, granted: true });
         return;
       }
       callback?.({ ok: true });
@@ -231,6 +252,10 @@ describe("内容脚本直播字幕会话", () => {
     });
 
     await vi.waitFor(() => expect(ports).toHaveLength(1));
+    expect(sendMessage).toHaveBeenCalledWith(
+      { type: "ensure-offscreen", origin: "https://live.bilibili.com/*" },
+      expect.any(Function)
+    );
     const port = ports[0]!;
     expect(port.name).toBe("biliscript-live-caption");
     port.emitMessage({
@@ -267,5 +292,116 @@ describe("内容脚本直播字幕会话", () => {
 
     chromeStub.runtime.connect = originalConnect;
     chromeStub.runtime.sendMessage = originalSendMessage;
+  });
+
+  it("下载字幕模型进度端口在活性确认前断连时重试一次，并消费进度状态", async () => {
+    const ports: FakePort[] = [];
+    const statuses: string[] = [];
+    const sendMessage = vi.fn((message: { type?: string }, callback?: (response: unknown) => void) => {
+      if (message.type === "request-provider-origins" || message.type === "offline-asr-model") {
+        callback?.({ ok: true });
+        return;
+      }
+      if (message.type === "ensure-offscreen") {
+        callback?.({ ok: true, ensured: true });
+        return;
+      }
+      callback?.({ ok: true });
+    });
+    const chromeStub = globalThis.chrome as unknown as { runtime: Record<string, unknown> };
+    const originalConnect = chromeStub.runtime.connect;
+    const originalSendMessage = chromeStub.runtime.sendMessage;
+    chromeStub.runtime.connect = vi.fn((info: { name: string }) => {
+      const port = new FakePort(info.name, { autoAck: ports.length > 0 });
+      ports.push(port);
+      return port;
+    });
+    chromeStub.runtime.sendMessage = sendMessage;
+    try {
+      const abort = new AbortController();
+      const pending = downloadCaptionModel(abort.signal, (message) => statuses.push(message));
+      await vi.waitFor(() => expect(ports).toHaveLength(1));
+      ports[0]!.emitDisconnect();
+      await vi.waitFor(() => expect(ports).toHaveLength(2));
+
+      const baseStatus = {
+        modelId: SENSEVOICE_SMALL_INT8_MODEL_ID,
+        sourceId: "modelscope",
+        installedBytes: 0,
+        totalBytes: 100,
+        currentFile: "",
+        speedBytesPerSec: 0,
+        activeBackend: null
+      };
+      ports[1]!.emitMessage({
+        type: "status",
+        status: { ...baseStatus, phase: "downloading", downloadedBytes: 50, progress: 0.5 }
+      });
+      ports[1]!.emitMessage({
+        type: "status",
+        status: { ...baseStatus, phase: "ready", downloadedBytes: 100, progress: 1 }
+      });
+      await pending;
+
+      expect(statuses).toContain("下载模型 50%");
+      expect(ports).toHaveLength(2);
+      expect(ports[1]!.disconnect).toHaveBeenCalledTimes(1);
+    } finally {
+      chromeStub.runtime.connect = originalConnect;
+      chromeStub.runtime.sendMessage = originalSendMessage;
+    }
+  });
+
+  it("有状态直播字幕端口活性确认超时不重连，并上报可读错误", async () => {
+    vi.useFakeTimers();
+    const chromeStub = globalThis.chrome as unknown as { runtime: Record<string, unknown> };
+    const originalConnect = chromeStub.runtime.connect;
+    const originalSendMessage = chromeStub.runtime.sendMessage;
+    try {
+      const ports: FakePort[] = [];
+      const sendMessage = vi.fn((message: { type?: string }, callback?: (response: unknown) => void) => {
+        if (message.type === "ensure-offscreen") {
+          callback?.({ ok: true, ensured: true, granted: true });
+          return;
+        }
+        callback?.({ ok: true });
+      });
+      chromeStub.runtime.connect = vi.fn((info: { name: string }) => {
+        const port = new FakePort(info.name, { autoAck: false });
+        ports.push(port);
+        return port;
+      });
+      chromeStub.runtime.sendMessage = sendMessage;
+      class FakeAudioContext {
+        destination = {};
+        resume = vi.fn(async () => {});
+        close = vi.fn(async () => {});
+      }
+      vi.stubGlobal("AudioContext", FakeAudioContext);
+      const errors: string[] = [];
+      const abort = new AbortController();
+      const video = document.createElement("video");
+      const task = startLiveCaptionSession(video, abort.signal, {
+        onReady: () => {},
+        onCaption: () => {},
+        onMissing: () => {},
+        onRevoked: () => {},
+        onError: (message) => errors.push(message)
+      });
+
+      await vi.advanceTimersByTimeAsync(2000);
+      await task;
+
+      expect(ports).toHaveLength(1);
+      expect(ports[0]!.disconnect).toHaveBeenCalledTimes(1);
+      expect(errors).toEqual([
+        expect.stringContaining("有状态端口不自动重连")
+      ]);
+      expect(errors[0]).toContain("活性确认超时");
+    } finally {
+      chromeStub.runtime.connect = originalConnect;
+      chromeStub.runtime.sendMessage = originalSendMessage;
+      vi.useRealTimers();
+    }
   });
 });
