@@ -1186,7 +1186,12 @@ surfaceStack.register({
     if (generalButton) generalButton.hidden = state.settings.generalChatMode === "off";
     const workbench = activeById(ids.chatWorkbenchBtn, "button");
     if (workbench) workbench.hidden = !!general?.workbench || state.settings.generalChatMode === "off";
-    if (els.compactChatBtn) els.compactChatBtn.disabled = !chatDomain.canCompactConversation();
+    const compact = els.compactChatBtn;
+    if (compact) {
+      const enabled = chatDomain.canCompactConversation();
+      compact.disabled = enabled !== true;
+      if (typeof enabled !== "boolean") void enabled.then(ready => { compact.disabled = !ready; });
+    }
   },
   triggerActiveClass: "is-active",
   fallbackOrigin: "top right",

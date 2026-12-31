@@ -1,5 +1,9 @@
 import { canCompactHistory, isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
+import { isGeneralMainStreamId } from "@biliscript/core/ai/conversation-types";
+import { extractSegmentMessages, findLatestSegmentId, generalSegmentAnchor } from "@biliscript/core/ai/general-stream";
+import { generalPanel } from "../general/panel-link.js";
 import { applyConversationIdentity, chatSessionState } from "@biliscript/reader/chat/chat-state";
+import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
 import { consumeRuntimeLastError } from "../shared/messaging.js";
 import type { OffscreenCompactHistoryMessage } from "../shared/messaging-protocol.js";
 import type { ChatRuntimePort, CreateChatRuntimeDeps } from "./chat-runtime.js";
@@ -8,7 +12,7 @@ import { isChatPortMessage, type ChatCompactHistoryResultEvent } from "./protoco
 type Snapshot = Omit<OffscreenCompactHistoryMessage, "action" | "mode">;
 
 export function applyCompactionResult(result: ChatCompactHistoryResultEvent): void {
-  if (!result.ok || !result.summaryAnchor) return;
+  if (!result.ok || !result.summaryAnchor || isGeneralMainStreamId(result.conversationId)) return;
   const meta = chatSessionState.currentConversationMeta;
   if (!meta || meta.id !== result.conversationId || chatSessionState.currentConversationId !== meta.id) return;
   const anchor = result.summaryAnchor;
@@ -21,18 +25,43 @@ export function createHistoryCompaction(deps: CreateChatRuntimeDeps, isTurnActiv
   const manual = new Set<string>();
   const background = new Set<string>();
 
-  function canCompactConversation(): boolean {
+  function pendingKey(id: string, segmentId?: string): string {
+    return segmentId ? JSON.stringify([id, segmentId]) : id;
+  }
+
+  function manualSnapshot() {
     const id = chatSessionState.currentConversationId;
-    return !!id && !isTurnActive() && !manual.has(id) &&
-      canCompactHistory(chatSessionState.chatHistory, chatSessionState.currentConversationMeta?.summaryAnchor);
+    if (!id || isTurnActive()) return;
+    const general = isGeneralMainStreamId(id);
+    const segmentId = general ? generalPanel()?.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory) : undefined;
+    if (manual.has(pendingKey(id, segmentId))) return;
+    const history = general ? extractSegmentMessages(chatSessionState.chatHistory, segmentId) : chatSessionState.chatHistory;
+    const summaryAnchor = general ? undefined : chatSessionState.currentConversationMeta?.summaryAnchor;
+    if (!canCompactHistory(history, summaryAnchor)) return;
+    return {
+      conversationId: id, history,
+      ...(segmentId ? { segmentId } : {}),
+      ...(summaryAnchor ? { summaryAnchor } : {})
+    };
+  }
+
+  function canCompactConversation(): boolean | Promise<boolean> {
+    const snapshot = manualSnapshot();
+    if (!snapshot?.segmentId) return !!snapshot;
+    const { segmentId, history } = snapshot;
+    return resolveActiveSubtitleStore().getGeneralSegmentAnchor(segmentId).then(anchor =>
+      manualSnapshot()?.segmentId === segmentId &&
+      canCompactHistory(history, generalSegmentAnchor(history, segmentId, anchor))
+    ).catch(() => false);
   }
 
   async function request(snapshot: Snapshot, mode: OffscreenCompactHistoryMessage["mode"]): Promise<void> {
     const { conversationId, history, summaryAnchor } = snapshot;
     if (!conversationId || !canCompactHistory(history, summaryAnchor)) return;
     const pending = mode === "manual" ? manual : background;
-    if (pending.has(conversationId)) return;
-    pending.add(conversationId);
+    const key = pendingKey(conversationId, snapshot.segmentId);
+    if (pending.has(key)) return;
+    pending.add(key);
     const notice = deps.ui.inputNotice;
     const tag = "compact-" + conversationId;
     if (mode === "manual") notice.show("正在压缩对话…", 0, { spinner: true, tag });
@@ -41,7 +70,7 @@ export function createHistoryCompaction(deps: CreateChatRuntimeDeps, isTurnActiv
     const finish = (result?: ChatCompactHistoryResultEvent) => {
       if (finished) return;
       finished = true;
-      pending.delete(conversationId);
+      pending.delete(key);
       if (result) applyCompactionResult(result);
       if (mode === "manual" && notice.getActiveTag?.() === tag) {
         if (chatSessionState.currentConversationId !== conversationId || deps.isSessionClosed?.()) notice.clear(tag);
@@ -75,20 +104,15 @@ export function createHistoryCompaction(deps: CreateChatRuntimeDeps, isTurnActiv
   }
 
   function compactConversation(): void {
-    const id = chatSessionState.currentConversationId;
-    if (!id || !canCompactConversation()) return;
+    const snapshot = manualSnapshot();
+    if (!snapshot) return;
     const providerId = deps.getProviderId();
     const model = deps.getSelectedModel();
     if (!providerId || !model) {
       deps.ui.inputNotice.show("请先选择对话模型，再压缩对话。", 4000);
       return;
     }
-    const summaryAnchor = chatSessionState.currentConversationMeta?.summaryAnchor;
-    void request({
-      conversationId: id, providerId, model,
-      history: [...chatSessionState.chatHistory],
-      ...(summaryAnchor ? { summaryAnchor } : {})
-    }, "manual");
+    void request({ ...snapshot, providerId, model, history: [...snapshot.history] }, "manual");
   }
 
   return { canCompactConversation, compactConversation, schedule: (snapshot: Snapshot) => request(snapshot, "background") };

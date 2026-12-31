@@ -1,10 +1,16 @@
 import { isSummaryAnchorValidForMessages, summaryForWrite } from "@biliscript/core/ai/compaction";
 import {
+  GENERAL_MAIN_STREAM_ID,
   isGeneralMainStreamId,
   isReplaceableSummary,
   type SummaryReplacementCandidate
 } from "@biliscript/core/ai/conversation-types";
-import { appendGeneralTurnMessages } from "@biliscript/core/ai/general-stream";
+import { normalizeConversations } from "@biliscript/core/ai/conversation";
+import { syncGeneralIndex, type GeneralIndexStore } from "@biliscript/core/ai/general-index";
+import {
+  appendGeneralTurnMessages, extractSegmentMessages, generalSegmentAnchor, getMessageSegmentId,
+  migrateGeneralAnchor, restoreGeneralSegments
+} from "@biliscript/core/ai/general-stream";
 import { quizMessageId, type QuizProgress } from "@biliscript/core/ai/quiz-progress";
 import { parseConversationId, parseVideoKey } from "@biliscript/core/shared/brand";
 import { findConversationExcerpt } from "@biliscript/core/ai/conversation-search";
@@ -30,6 +36,8 @@ import {
   CHAT_IMAGES_INDEX_BVID,
   CHAT_IMAGES_INDEX_CONVERSATION_ID,
   CONVERSATION_MESSAGES_IDB_STORE,
+  GENERAL_SEGMENT_ANCHORS_IDB_STORE,
+  GENERAL_SEARCH_INDEX_IDB_STORE,
   QUIZ_PROGRESS_IDB_STORE,
   CONVERSATION_META_IDB_STORE,
   CONVERSATION_META_INDEX_CONTEXT_KEY,
@@ -583,7 +591,7 @@ function normalizeConversationMessagesRecord(raw: unknown): ConversationMessages
     return {
       id,
       kind: "chat",
-      messages: raw.messages,
+      messages: isGeneralMainStreamId(id) ? restoreGeneralSegments(raw.messages) : raw.messages,
       ...(summaryAnchor ? { summaryAnchor } : {}),
       ...(danmakuDigest ? { danmakuDigest } : {}),
       updatedAt: raw.updatedAt
@@ -661,7 +669,7 @@ function splitConversationRecord(
     : {
         id,
         kind: "chat",
-        messages: rawMessages,
+        messages: isGeneralMainStreamId(id) ? restoreGeneralSegments(rawMessages) : rawMessages,
         ...(summaryAnchor ? { summaryAnchor } : {}),
         ...(danmakuDigest ? { danmakuDigest } : {}),
         updatedAt
@@ -986,6 +994,36 @@ function idbReq<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
+function clearGeneralStream(tx: IDBTransaction): void {
+  tx.objectStore(GENERAL_SEGMENT_ANCHORS_IDB_STORE).clear();
+  tx.objectStore(GENERAL_SEARCH_INDEX_IDB_STORE).clear();
+}
+
+async function readGeneralAnchor(tx: IDBTransaction, segmentId: string): Promise<ConversationSummaryAnchor | null> {
+  const row = await idbReq(tx.objectStore(GENERAL_SEGMENT_ANCHORS_IDB_STORE).get(segmentId));
+  return normalizeConversationSummaryAnchor(row?.anchor);
+}
+
+function generalIndexStore(tx: IDBTransaction): GeneralIndexStore {
+  const store = tx.objectStore(GENERAL_SEARCH_INDEX_IDB_STORE);
+  return {
+    async read(keys) {
+      const entries: Record<string, string> = Object.create(null);
+      await Promise.all(keys.map(async key => {
+        const row = await idbReq(store.get(key));
+        if (typeof row?.value === "string") entries[key] = row.value;
+      }));
+      return entries;
+    },
+    async write(changes) {
+      for (const [key, value] of Object.entries(changes)) {
+        if (value === null) store.delete(key);
+        else store.put({ key, value });
+      }
+    }
+  };
+}
+
 function idbTxDone(tx: IDBTransaction): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
@@ -1091,6 +1129,8 @@ const IDB_STORE_SCHEMAS: ReadonlyArray<readonly [string, string, ReadonlyArray<r
   [CHAT_IMAGES_IDB_STORE, "id", [[CHAT_IMAGES_INDEX_CONVERSATION_ID, "conversationId"], [CHAT_IMAGES_INDEX_BVID, "bvid"]]],
   [CONVERSATION_META_IDB_STORE, "id", [[CONVERSATION_META_INDEX_UPDATED_AT, "updatedAt"], [CONVERSATION_META_INDEX_CONTEXT_KEY, "contextKey"]]],
   [CONVERSATION_MESSAGES_IDB_STORE, "id", []],
+  [GENERAL_SEGMENT_ANCHORS_IDB_STORE, "segmentId", []],
+  [GENERAL_SEARCH_INDEX_IDB_STORE, "key", []],
   [QUIZ_PROGRESS_IDB_STORE, "id", []],
   [NOTE_HIGHLIGHTS_IDB_STORE, "videoKey", [[NOTE_HIGHLIGHTS_INDEX_UPDATED_AT, "updatedAt"]]],
   [NOTE_DRAFTS_IDB_STORE, "draftKey", [[NOTE_DRAFTS_INDEX_UPDATED_AT, "updatedAt"], [NOTE_DRAFTS_INDEX_BVID, "bvid"]]],
@@ -1205,6 +1245,19 @@ function migrateSchemaOnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion:
   if (oldVersion === 0) {
     metaStore.put(createEmptyLedger(nowTs));
     return;
+  }
+  if (oldVersion >= 4) {
+    const messages = requireStore(CONVERSATION_MESSAGES_IDB_STORE);
+    const anchors = requireStore(GENERAL_SEGMENT_ANCHORS_IDB_STORE);
+    const req = messages.get(GENERAL_MAIN_STREAM_ID);
+    req.onsuccess = () => {
+      const body = normalizeConversationMessagesRecord(req.result);
+      if (body?.kind !== "chat" || !body.summaryAnchor) return;
+      const legacy = migrateGeneralAnchor(body.messages, body.summaryAnchor);
+      if (legacy) anchors.put(legacy);
+      delete body.summaryAnchor;
+      messages.put(body);
+    };
   }
   if (oldVersion >= 6) return;
   if (oldVersion >= 4) {
@@ -1454,8 +1507,57 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
   }
 
   const IMG_META_STORES = [CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE];
-  const CONV_STORES = [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE];
-  const CONV_IMG_META_STORES = [...CONV_STORES, ...IMG_META_STORES, QUIZ_PROGRESS_IDB_STORE];
+  const CONV_STORES = [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, GENERAL_SEGMENT_ANCHORS_IDB_STORE];
+  const CONV_IMG_META_STORES = [...CONV_STORES, ...IMG_META_STORES, QUIZ_PROGRESS_IDB_STORE, GENERAL_SEARCH_INDEX_IDB_STORE];
+
+  let indexScheduled = false;
+  let indexReady = false;
+  function scheduleIndexRefresh(changed: boolean): void {
+    if (changed) indexReady = false;
+    if (indexReady || indexScheduled) return;
+    indexScheduled = true;
+    // 每个批次都从事务内读取最新主流，避免删除、编辑或另一个窗口提交后回写旧索引。
+    void enqueue(async () => {
+      indexScheduled = false;
+      const stores = [CONVERSATION_MESSAGES_IDB_STORE, GENERAL_SEARCH_INDEX_IDB_STORE];
+      const complete = await withTx(stores, "readwrite", async tx => {
+        const raw = await idbReq(tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE).get(GENERAL_MAIN_STREAM_ID));
+        if (!raw) return true;
+        const [conversation] = normalizeConversations([raw]);
+        const messages = conversation?.kind === "chat" ? restoreGeneralSegments(conversation.messages) : [];
+        return syncGeneralIndex(generalIndexStore(tx), messages);
+      });
+      indexReady = complete;
+      if (!complete) scheduleIndexRefresh(false);
+    }).catch(() => { indexReady = false; });
+  }
+
+  async function updateGeneralStream(
+    tx: IDBTransaction, body: ConversationMessagesRecord, appendOnly = false
+  ): Promise<void> {
+    if (body.kind !== "chat" || !isGeneralMainStreamId(body.id)) return;
+    const store = tx.objectStore(GENERAL_SEGMENT_ANCHORS_IDB_STORE);
+    const incoming = migrateGeneralAnchor(body.messages, body.summaryAnchor);
+    delete body.summaryAnchor;
+    if (!appendOnly) {
+      const segments = new Map<string, PersistedConversationMessage[]>();
+      for (const message of body.messages) {
+        const id = getMessageSegmentId(message);
+        const segment = segments.get(id);
+        if (segment) segment.push(message);
+        else segments.set(id, [message]);
+      }
+      await walkCursor(store, undefined, cursor => {
+        const id = String(cursor.primaryKey);
+        if (!generalSegmentAnchor(segments.get(id) ?? [], id, cursor.value.anchor)) store.delete(id);
+      });
+    }
+    if (incoming) {
+      const previous = await readGeneralAnchor(tx, incoming.segmentId);
+      if (!previous || previous.coveredMessageCount < incoming.anchor.coveredMessageCount) store.put(incoming);
+    }
+    scheduleIndexRefresh(true);
+  }
 
   const addDelta = (d: AttachmentDelta, rec: Pick<StoredChatImageRecord, "id" | "kind" | "byteLength">, sign: 1 | -1): void => {
     if (inferChatAttachmentKind(rec) === "text") {
@@ -1629,6 +1731,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
     const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
     const quizzes = tx.objectStore(QUIZ_PROGRESS_IDB_STORE);
+    if (convIds.some(isGeneralMainStreamId)) clearGeneralStream(tx);
     for (const id of convIds) { metaStore.delete(id); msgStore.delete(id); quizzes.delete(id); }
     return deleteChatImagesForConvIdsInTx(tx, convIds, ts);
   }
@@ -1646,6 +1749,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     if (collectImgs) await walkKeyCursor(imgStore, undefined, (pk) => { removedImageIds.push(String(pk)); });
     metaStore.clear();
     tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE).clear();
+    clearGeneralStream(tx);
     tx.objectStore(QUIZ_PROGRESS_IDB_STORE).clear();
     imgStore.clear();
     resetAttachmentLedger(tx, ts);
@@ -1754,6 +1858,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         for (const rec of records) {
           const split = splitConversationRecord(rec);
           if (!split) continue;
+          await updateGeneralStream(tx, split.body);
           metaStore.put(measuredConversationMeta(split.meta, split.body));
           msgStore.put(split.body);
         }
@@ -2801,10 +2906,16 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         writeQuizProgress(tx, id, next);
       })),
 
+    getGeneralSegmentAnchor: segmentId => enqueue(() =>
+      withTx(GENERAL_SEGMENT_ANCHORS_IDB_STORE, "readonly", tx => readGeneralAnchor(tx, segmentId))
+    ),
+    readGeneralIndex: keys => withTx(GENERAL_SEARCH_INDEX_IDB_STORE, "readonly", tx => generalIndexStore(tx).read(keys)),
+
     getConversation: (id) =>
       enqueue(async () => {
         const cleanId = String(id || "").trim();
         if (!cleanId) return null;
+        if (isGeneralMainStreamId(cleanId)) scheduleIndexRefresh(false);
         return withTx(CONV_STORES, "readonly", async (tx) => {
           const [metaRaw, bodyRaw] = await Promise.all([
             idbReq(tx.objectStore(CONVERSATION_META_IDB_STORE).get(cleanId)),
@@ -2965,7 +3076,9 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             }
 
             const explicitlyClearedAnchor = input?.conversation?.summaryAnchor === null;
-            if (split.body.kind === "chat" && !explicitlyClearedAnchor) {
+            if (isGeneralMainStreamId(split.meta.id)) {
+              await updateGeneralStream(tx, split.body, !!input.appendTurn?.messages.length && !input.appendTurn.replaceMessageId);
+            } else if (split.body.kind === "chat" && !explicitlyClearedAnchor) {
               const prevBodyRaw: unknown = await idbReq(msgStore.get(split.meta.id));
               const prevBody = normalizeConversationMessagesRecord(prevBodyRaw);
               const anchor = summaryForWrite(split.body.messages, split.body.summaryAnchor,
@@ -3076,8 +3189,12 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           if (!bodyRaw || bodyRaw.kind !== "chat" || !Array.isArray(bodyRaw.messages)) {
             return { updated: false };
           }
-          const prevAnchor =
-            isSummaryAnchorValidForMessages(bodyRaw.messages, bodyRaw.summaryAnchor)
+          const segmentId = isGeneralMainStreamId(cleanId) ? input.segmentId?.trim() : undefined;
+          if (isGeneralMainStreamId(cleanId) && !segmentId) return { updated: false };
+          const messages = segmentId ? extractSegmentMessages(bodyRaw.messages, segmentId) : bodyRaw.messages;
+          const prevAnchor = segmentId
+            ? await readGeneralAnchor(tx, segmentId)
+            : isSummaryAnchorValidForMessages(bodyRaw.messages, bodyRaw.summaryAnchor)
               ? bodyRaw.summaryAnchor
               : undefined;
           const fail = (): PatchConversationSummaryAnchorResult => ({
@@ -3085,21 +3202,26 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             ...(prevAnchor ? { summaryAnchor: cloneValue(prevAnchor) } : {})
           });
           const prevCount = Number(prevAnchor?.coveredMessageCount) || 0;
-          if (covered <= prevCount || !isSummaryAnchorValidForMessages(bodyRaw.messages, nextAnchor)) return fail();
+          if (covered <= prevCount || !isSummaryAnchorValidForMessages(messages, nextAnchor)) return fail();
+          if (segmentId && !generalSegmentAnchor(messages, segmentId, nextAnchor)) return fail();
           if (Array.isArray(input.expectedCoveredMessageIds) && input.expectedCoveredMessageIds.length > 0) {
             if (input.expectedCoveredMessageIds.length !== covered) return fail();
             for (let i = 0; i < covered; i += 1) {
-              const msg = bodyRaw.messages[i];
+              const msg = messages[i];
               const actualId = isPlainObject(msg) && typeof msg.id === "string" ? msg.id : "";
               if (actualId !== input.expectedCoveredMessageIds[i]) return fail();
             }
           }
           if (typeof input.expectedBoundaryContent === "string") {
-            const boundary = bodyRaw.messages[covered - 1];
+            const boundary = messages[covered - 1];
             const boundaryContent = isPlainObject(boundary) ? boundary.content : undefined;
             if (String(boundaryContent ?? "") !== input.expectedBoundaryContent) return fail();
           }
           const patched = cloneValue(nextAnchor);
+          if (segmentId) {
+            tx.objectStore(GENERAL_SEGMENT_ANCHORS_IDB_STORE).put({ segmentId, anchor: patched });
+            return { updated: true, summaryAnchor: patched };
+          }
           bodyRaw.summaryAnchor = patched;
           const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
           const meta = normalizeConversationMetaRecord(await idbReq(metaStore.get(cleanId)));
@@ -3168,6 +3290,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               const existingMetaRaw: unknown = await idbReq(metaStore.get(split.meta.id));
               const existingMeta = normalizeConversationMetaRecord(existingMetaRaw);
               if (!existingMeta || split.meta.updatedAt > (Number(existingMeta.updatedAt) || 0)) {
+                await updateGeneralStream(tx, split.body);
                 metaStore.put(measuredConversationMeta(split.meta, split.body));
                 msgStore.put(split.body);
                 importedCount += 1;

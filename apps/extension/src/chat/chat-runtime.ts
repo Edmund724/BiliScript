@@ -2060,7 +2060,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         : Number.POSITIVE_INFINITY;
       const effectiveSummaryAnchor =
         rawAnchor &&
-        (!isMainGeneralStream || (rawAnchor.boundaryHash && requestHistory.length === rawRequestHistory.length)) &&
+        !isMainGeneralStream &&
         !shouldInvalidateSummaryAnchor(rawAnchor, branchMutationIndex, requestHistory) &&
         isSummaryAnchorValidForMessages(requestHistory, rawAnchor)
           ? rawAnchor
@@ -2224,7 +2224,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
     const assistantMsg: ChatSessionMessage = {
       role: "assistant",
-      ...(/biliscript-quiz/i.test(raw) ? { id: current.generalTurnId ?? crypto.randomUUID() } : {}),
+      ...(current.generalTurnId || /biliscript-quiz/i.test(raw) ? { id: current.generalTurnId ?? crypto.randomUUID() } : {}),
+      ...(current.generalSegmentId ? { segmentId: current.generalSegmentId, createdAt: Date.now() } : {}),
       content: raw || ""
     };
     if (thinkingText !== undefined) {
@@ -2242,6 +2243,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       assistantMsg.turnKind = current.kind;
     }
 
+    const segId = current.generalSegmentId;
+    const stampedTools: ChatSessionMessage[] = segId
+      ? current.toolMessages.map(msg => ({ ...msg, segmentId: segId, createdAt: msg.createdAt ?? Date.now() }))
+      : current.toolMessages;
+
     const finalizeCommittedAssistant = (
       committedIndex: number,
       clearSummaryAnchor = false
@@ -2256,7 +2262,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(clearSummaryAnchor ? { clearSummaryAnchor: true } : {}),
         ...(current.danmakuDigest ? { danmakuDigest: current.danmakuDigest } : {})
       };
-      const existingAnchor = clearSummaryAnchor
+      const existingAnchor = clearSummaryAnchor || segId
         ? undefined
         : chatSessionState.currentConversationMeta?.summaryAnchor;
       const compactionSnapshot = !isStopped && current.checkHistory
@@ -2264,7 +2270,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             conversationId: current.conversationId,
             providerId: current.providerId,
             model: current.selection.model,
-            history: [...chatSessionState.chatHistory],
+            ...(segId ? { segmentId: segId } : {}),
+            history: segId ? extractSegmentMessages(chatSessionState.chatHistory, segId) : [...chatSessionState.chatHistory],
             ...(existingAnchor !== undefined ? { summaryAnchor: existingAnchor } : {})
           }
         : null;
@@ -2305,7 +2312,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
       const history = activeBranch.originalHistory.slice(0, getBranchSliceEnd(activeBranch));
       if (current.port?.name === GENERAL_SESSION_PORT) updateBranchSources(current, activeBranch, history);
-      history.push(...current.toolMessages, assistantMsg);
+      history.push(...stampedTools, assistantMsg);
       const mutationIndex =
         activeBranch.kind === "continue-append" ? activeBranch.historyIndex : activeBranch.userIndex;
       const currentMeta = chatSessionState.currentConversationMeta;
@@ -2326,18 +2333,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
     if (current.userPrompt && deps.store.isCurrent(current.conversationId)) {
       const committedUserIndex = chatSessionState.chatHistory.length;
-      const segId = current.generalSegmentId;
-      const stampedAssistant = segId
-        ? { ...assistantMsg, segmentId: segId, createdAt: Date.now() }
-        : assistantMsg;
-      const stampedTools: ChatSessionMessage[] = segId
-        ? current.toolMessages.map((msg) => ({ ...msg, segmentId: msg.segmentId || segId, createdAt: msg.createdAt ?? Date.now() }))
-        : current.toolMessages;
       appendChatHistory(
         ...current.prefix,
         userMessageForHistory(current),
         ...stampedTools,
-        stampedAssistant
+        assistantMsg
       );
       if (current.userNode) {
         messageArea.markUserMessageCommitted?.(current.userNode, committedUserIndex + current.prefix.length);

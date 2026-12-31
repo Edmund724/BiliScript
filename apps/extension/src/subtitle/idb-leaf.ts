@@ -31,7 +31,7 @@ import {
 import type { PersistedTextAttachmentEntry } from "@biliscript/core/shared/text-attachments";
 
 export const SUBTITLE_IDB_NAME = "biliscript-subtitle-store";
-export const SUBTITLE_IDB_VERSION = 7;
+export const SUBTITLE_IDB_VERSION = 8;
 
 export const SUBTITLE_IDB_STORE = "subtitle_pages";
 export const SUBTITLE_IDB_LAST_USED_INDEX = "by_lastUsed";
@@ -55,6 +55,8 @@ export const CONVERSATION_META_IDB_STORE = "conversation_meta";
 export const CONVERSATION_META_INDEX_UPDATED_AT = "by_updatedAt";
 export const CONVERSATION_META_INDEX_CONTEXT_KEY = "by_contextKey";
 export const CONVERSATION_MESSAGES_IDB_STORE = "conversation_messages";
+export const GENERAL_SEGMENT_ANCHORS_IDB_STORE = "general_segment_anchors";
+export const GENERAL_SEARCH_INDEX_IDB_STORE = "general_search_index";
 export const QUIZ_PROGRESS_IDB_STORE = "quiz_progress";
 
 export const NOTE_HIGHLIGHTS_IDB_STORE = "note_highlights";
@@ -517,6 +519,7 @@ export interface PersistedConversationImageEntry {
 }
 
 export interface PersistedConversationMessage {
+  segmentId?: string;
   id?: string;
   role: string;
   content?: string;
@@ -616,6 +619,7 @@ export interface UpsertLiveTextToolItemAtomicResult {
 }
 
 export interface PatchConversationSummaryAnchorInput {
+  segmentId?: string;
   id: string;
   summaryAnchor: ConversationSummaryAnchor;
   expectedCoveredMessageIds?: readonly string[];
@@ -733,6 +737,8 @@ export interface SubtitleIdbStore extends QuizProgressStore {
   syncVideoCacheMaxBytes(maxBytes: number): void;
   setVideoCacheMaxBytes(maxBytes: number): Promise<VideoCacheLimitUpdateResult>;
 
+  getGeneralSegmentAnchor(segmentId: string): Promise<ConversationSummaryAnchor | null>;
+  readGeneralIndex(keys: string[]): Promise<Record<string, string>>;
   getConversation(id: string): Promise<PersistedConversationRecord | null>;
   listConversationMetas(): Promise<ConversationMetaRecord[]>;
   searchConversationMessages(ids: string[], query: string): Promise<ConversationSearchHit[]>;

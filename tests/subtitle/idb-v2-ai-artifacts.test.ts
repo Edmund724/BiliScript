@@ -89,7 +89,7 @@ afterEach(() => {
 
 describe("IndexedDB v1 → v4 零损升级与新仓库结构", () => {
   it("从 v1 升级到 v4：保留历史 subtitle_pages 与 by_lastUsed，拆轨至 subtitle_tracks 并建好 v4 全域仓库", async () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(7);
+    expect(SUBTITLE_IDB_VERSION).toBe(8);
     const { factory, databases } = createVersionedFakeIdbFactory();
     const dbName = "biliscript-upgrade-test";
 

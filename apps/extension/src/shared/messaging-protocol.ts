@@ -811,6 +811,8 @@ export type SubtitleCacheRequestPayloadMap = {
   "get-chat-attachments-usage": Record<never, never>;
   "get-video-cache-usage": Record<never, never>;
   "set-video-cache-limit": { maxBytes: number };
+  "get-general-segment-anchor": { segmentId: string };
+  "read-general-index": { keys: string[] };
   "get-conversation": { id: string };
   "list-conversation-metas": Record<never, never>;
   "search-conversation-messages": { ids: string[]; query: string };
@@ -839,6 +841,7 @@ export type SubtitleCacheRequestPayloadMap = {
   "get-quiz-progress": { id: string };
   "patch-quiz-progress": { id: string; patch: QuizPatch };
   "patch-conversation-summary-anchor": {
+    segmentId?: string;
     id: string;
     summaryAnchor: ConversationSummaryAnchor;
     expectedCoveredMessageIds?: string[];
@@ -912,6 +915,8 @@ export type SubtitleCacheResponsePayloadMap = {
   "get-chat-attachments-usage": { usage: ChatAttachmentsUsage };
   "get-video-cache-usage": { usage: VideoCacheUsage };
   "set-video-cache-limit": { evictedPageIds: string[]; evictedKeys: string[]; usage: VideoCacheUsage };
+  "get-general-segment-anchor": { summaryAnchor: ConversationSummaryAnchor | null };
+  "read-general-index": { entries: Record<string, string> };
   "get-conversation": { conversation: PersistedConversationRecord | null };
   "list-conversation-metas": { conversationMetas: ConversationMetaRecord[] };
   "search-conversation-messages": { hits: ConversationSearchHit[] };
@@ -1539,6 +1544,7 @@ export type OffscreenChatMessage = Pick<
 };
 
 export type OffscreenCompactHistoryMessage = {
+  segmentId?: string;
   action: "compact-history";
   conversationId: string;
   providerId?: string;

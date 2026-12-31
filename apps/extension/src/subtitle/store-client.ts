@@ -641,6 +641,20 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
         "更新缓存上限失败"
       ),
 
+    getGeneralSegmentAnchor: (segmentId) =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "get-general-segment-anchor", segmentId },
+        (response) => response.summaryAnchor,
+        (store) => store.getGeneralSegmentAnchor(segmentId),
+        "读取通用对话分段摘要失败"
+      ),
+    readGeneralIndex: (keys) =>
+      callSubtitleStoreRpcOrFallback(
+        { type: "subtitle-cache", op: "read-general-index", keys },
+        (response) => response.entries,
+        (store) => store.readGeneralIndex(keys),
+        "读取通用对话索引失败"
+      ),
     getConversation: (id) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-conversation", id },
@@ -766,6 +780,7 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
         {
           type: "subtitle-cache",
           op: "patch-conversation-summary-anchor",
+          ...(input.segmentId ? { segmentId: input.segmentId } : {}),
           id: input.id,
           summaryAnchor: input.summaryAnchor,
           ...(input.expectedCoveredMessageIds

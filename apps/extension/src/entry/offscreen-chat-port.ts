@@ -7,11 +7,12 @@ import {
   GENERAL_MAIN_STREAM_ID,
   type ChatSessionMessage
 } from "@biliscript/core/ai/conversation-types";
+import { generalSegmentAnchor, getMessageSegmentId } from "@biliscript/core/ai/general-stream";
 import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import {
   createGeneralHistoryTools,
   createPersonalMemoryTool,
-  precheckGeneralHistory
+  precheckIndexedGeneralHistory
 } from "@biliscript/core/ai/general-recall";
 import { normalizePersonalMemories } from "@biliscript/core/settings/personal-memory";
 import { safePostMessage, sendRuntimeMessagePromise } from "../shared/messaging.js";
@@ -197,6 +198,7 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
     (raw.providerId === undefined || typeof raw.providerId === "string") &&
     (raw.model === undefined || typeof raw.model === "string") &&
     (raw.conversationId === undefined || typeof raw.conversationId === "string") &&
+    (raw.activeSegmentId === undefined || typeof raw.activeSegmentId === "string") &&
     (raw.turnKind === undefined ||
       raw.turnKind === "user" ||
       raw.turnKind === "player-ai" ||
@@ -355,8 +357,13 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
         isRecord(item) && typeof item.content === "string" &&
         (item.role === "user" || item.role === "assistant" || item.role === "tool")
       ) ? raw.history : [];
+      const segmentId = raw.conversationId === GENERAL_MAIN_STREAM_ID && typeof raw.segmentId === "string"
+        ? raw.segmentId.trim() : "";
+      if (raw.conversationId === GENERAL_MAIN_STREAM_ID && (!segmentId ||
+          history.some(item => getMessageSegmentId(item) !== segmentId))) return null;
       return {
         action: "compact-history",
+        ...(segmentId ? { segmentId } : {}),
         conversationId: typeof raw.conversationId === "string" ? raw.conversationId : "",
         ...(typeof raw.providerId === "string" ? { providerId: raw.providerId } : {}),
         ...(typeof raw.model === "string" ? { model: raw.model } : {}),
@@ -372,6 +379,22 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
   }
 }
 
+async function loadGeneralAnchor(segmentId: string, history: OffscreenCompactHistoryMessage["history"]) {
+  const response = await sendRuntimeMessagePromise({
+    type: "subtitle-cache", op: "get-general-segment-anchor", segmentId
+  }).catch(() => null);
+  const anchor = response?.ok && "summaryAnchor" in response ? response.summaryAnchor : null;
+  return generalSegmentAnchor(history, segmentId, anchor);
+}
+
+const generalIndex = {
+  async read(keys: string[]) {
+    const response = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "read-general-index", keys });
+    if (!response?.ok || !("entries" in response)) throw new Error("读取通用对话索引失败");
+    return response.entries;
+  }
+};
+
 async function defaultPatchSummaryAnchorViaBackground(
   input: PatchConversationSummaryAnchorInput
 ): Promise<PatchConversationSummaryAnchorResult> {
@@ -379,6 +402,7 @@ async function defaultPatchSummaryAnchorViaBackground(
     type: "subtitle-cache",
     op: "patch-conversation-summary-anchor",
     id: input.id,
+    ...(input.segmentId ? { segmentId: input.segmentId } : {}),
     summaryAnchor: input.summaryAnchor,
     ...(input.expectedCoveredMessageIds
       ? { expectedCoveredMessageIds: [...input.expectedCoveredMessageIds] }
@@ -1115,12 +1139,14 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
   const patchAnchor = deps.patchSummaryAnchor ?? defaultPatchSummaryAnchorViaBackground;
 
   async function saveSummary(
-    conversationId: string, history: OffscreenCompactHistoryMessage["history"], summaryAnchor: ConversationSummaryAnchor
+    conversationId: string, history: OffscreenCompactHistoryMessage["history"], summaryAnchor: ConversationSummaryAnchor,
+    segmentId?: string
   ): Promise<void> {
     const covered = history.slice(0, summaryAnchor.coveredMessageCount);
     const ids = covered.flatMap(item => "id" in item && typeof item.id === "string" && item.id ? [item.id] : []);
     const result = await patchAnchor({
       id: conversationId,
+      ...(segmentId ? { segmentId } : {}),
       summaryAnchor,
       ...(ids.length === covered.length ? { expectedCoveredMessageIds: ids } : {}),
       expectedBoundaryContent: covered.at(-1)?.content ?? ""
@@ -1159,12 +1185,14 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
           return;
         }
         const runConversationCompaction = await loadCompaction();
+        const previous = msg.segmentId ? await loadGeneralAnchor(msg.segmentId, msg.history) : msg.summaryAnchor;
         const anchor = await runConversationCompaction({
           provider: resolved.provider,
           conversationId,
           mode: msg.mode,
           history: msg.history,
-          ...(msg.summaryAnchor ? { summaryAnchor: msg.summaryAnchor } : {})
+          ...(msg.segmentId ? { segmentId: msg.segmentId } : {}),
+          ...(previous ? { summaryAnchor: previous } : {})
         });
         if (!anchor) {
           safePostMessage(port, {
@@ -1172,7 +1200,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
           } satisfies ChatCompactHistoryResultEvent);
           return;
         }
-        await saveSummary(conversationId, msg.history, anchor);
+        await saveSummary(conversationId, msg.history, anchor, msg.segmentId);
       } catch {
         postCompactHistoryFailure(conversationId);
       }
@@ -1364,6 +1392,8 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
         ...(extraToolsFromDeps ?? [])
       ];
       let effectiveChatContext = chatContext;
+      let segmentAnchor: ConversationSummaryAnchor | undefined;
+      const segmentId = msg.conversationId === GENERAL_MAIN_STREAM_ID ? msg.activeSegmentId : undefined;
       if (chatContext?.isVideoContext === false) {
         const loadMainStreamMessages = async (): Promise<readonly ChatSessionMessage[]> => {
           const resp = await sendRuntimeMessagePromise({
@@ -1382,8 +1412,9 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
           const raw = resp?.ok && "settings" in resp ? resp.settings?.personalMemories : undefined;
           return normalizePersonalMemories(raw);
         };
-        const [fullStreamMessages, personalMemories] = await Promise.all([
+        const [fullStreamMessages, storedAnchor, personalMemories] = await Promise.all([
           loadMainStreamMessages(),
+          segmentId ? loadGeneralAnchor(segmentId, msg.history ?? []) : undefined,
           chatContext.personalMemories !== undefined
             ? Promise.resolve(normalizePersonalMemories(chatContext.personalMemories))
             : loadPersonalMemories()
@@ -1391,20 +1422,23 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
         if (!turn.isCurrent()) {
           return;
         }
+        segmentAnchor = storedAnchor;
         const precheckQuery = String(msg.generalUserText ?? msg.prompt ?? "").trim();
-        const precheck = precheckGeneralHistory(fullStreamMessages, {
+        const precheck = await precheckIndexedGeneralHistory(fullStreamMessages, {
+          ...(segmentAnchor ? { coveredMessageCount: segmentAnchor.coveredMessageCount } : {}),
           ...(typeof msg.activeSegmentId === "string" && msg.activeSegmentId
             ? { activeSegmentId: msg.activeSegmentId }
             : {}),
           userText: precheckQuery
-        });
+        }, generalIndex);
+        if (!turn.isCurrent()) return;
         effectiveChatContext = {
           ...chatContext,
           personalMemories,
           ...(precheck.promptBlock ? { generalRecallNote: precheck.promptBlock } : {})
         };
         for (const tool of createGeneralHistoryTools<ToolStatusPayload>({
-          getMessages: loadMainStreamMessages
+          getMessages: loadMainStreamMessages, indexStore: generalIndex
         })) {
           if (!extraTools.some((existing) => existing.name === tool.name)) {
             extraTools.push(tool);
@@ -1497,7 +1531,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
 
       const effectiveMsg: OffscreenChatMessage =
         effectiveChatContext && effectiveChatContext !== chatContext
-          ? { ...msg, context: effectiveChatContext }
+          ? { ...msg, context: effectiveChatContext, ...(segmentId ? { summaryAnchor: segmentAnchor ?? null } : {}) }
           : msg;
       await runLadderChat(
         {
@@ -1563,7 +1597,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
           onRetry: diagnostic.onRetry,
           onSummaryAnchor: async anchor => {
             if (!turn.isCurrent() || !msg.conversationId || !msg.history) return;
-            await saveSummary(msg.conversationId, msg.history, anchor);
+            await saveSummary(msg.conversationId, msg.history, anchor, segmentId);
           },
           onTranscriptMode: (mode) => {
             resolvedTranscriptMode = mode;
