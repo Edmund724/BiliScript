@@ -146,9 +146,11 @@ export async function withBridgeTarget<T>(
 ): Promise<T> {
   if (!target) return read();
   assertBridgeTarget(target);
-  const result = await read();
-  assertBridgeTarget(target);
-  return result;
+  try {
+    return await read();
+  } finally {
+    assertBridgeTarget(target);
+  }
 }
 
 function buildBiliExtraVideoFields(bvid: string): Pick<AgentBridgeVideo, "url" | "contentKind" | "epId" | "seasonId" | "isPreview"> {
@@ -340,9 +342,12 @@ function noSubtitleError(): Error {
 
 export const WAIT_FOR_SUBTITLES_TIMEOUT_MS = 30_000;
 
-async function waitForSubtitles(timeoutMs = WAIT_FOR_SUBTITLES_TIMEOUT_MS): Promise<AgentBridgeContentSubtitlesResult> {
+async function waitForSubtitles(
+  timeoutMs = WAIT_FOR_SUBTITLES_TIMEOUT_MS, remote?: AgentBridgeRemoteTarget
+): Promise<AgentBridgeContentSubtitlesResult> {
   const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
   while (true) {
+    if (remote) assertBridgeTarget(remote);
     const ready = readReadySubtitles();
     if (ready) return ready;
     if (!isCurrentClip() || state.clip.subtitleFetchState === "error" || state.clip.subtitleFetchState === "empty") {
@@ -358,12 +363,12 @@ async function waitForSubtitles(timeoutMs = WAIT_FOR_SUBTITLES_TIMEOUT_MS): Prom
 export function getAgentBridgeSubtitles(
   options: { timeoutMs?: number; remote?: AgentBridgeRemoteTarget } = {}
 ): Promise<AgentBridgeContentSubtitlesResult> {
-  return withBridgeTarget(options.remote, () => readBridgeSubtitles(
-    options.timeoutMs, options.remote === undefined || options.remote.allowTranscribe
-  ));
+  return withBridgeTarget(options.remote, () => readBridgeSubtitles(options.timeoutMs, options.remote));
 }
 
-async function readBridgeSubtitles(timeoutMs: number | undefined, allowTranscribe: boolean): Promise<AgentBridgeContentSubtitlesResult> {
+async function readBridgeSubtitles(
+  timeoutMs: number | undefined, remote?: AgentBridgeRemoteTarget
+): Promise<AgentBridgeContentSubtitlesResult> {
   if (
     resolveActiveSite() === "youtube" &&
     isCurrentClip() &&
@@ -375,18 +380,19 @@ async function readBridgeSubtitles(timeoutMs: number | undefined, allowTranscrib
   if (ready) return ready;
 
   if (!isCurrentClip() || state.clip.subtitleFetchState !== "loading") {
-    if (!allowTranscribe) {
+    if (remote && !remote.allowTranscribe) {
       throw createBridgeError("当前页面没有已就绪的字幕，远程只读请求不会启动自动转写。", "NO_SUBTITLE");
     }
-    const started = await kickSubtitleFetch((chain) => chain.refreshClip(), {
-      awaitVideoMetadata: true
-    });
+    const started = await kickSubtitleFetch((chain) => {
+      if (remote) assertBridgeTarget(remote);
+      return chain.refreshClip();
+    }, { awaitVideoMetadata: true });
     if (!started) throw new Error("字幕抓取模块加载失败，请刷新视频标签页后重试");
     const completed = readReadySubtitles();
     if (completed) return completed;
     throw noSubtitleError();
   }
-  return waitForSubtitles(timeoutMs);
+  return waitForSubtitles(timeoutMs, remote);
 }
 
 export async function transcribeAgentBridgeSubtitles(

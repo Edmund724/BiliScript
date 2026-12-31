@@ -52,6 +52,43 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
     await Promise.all([vi.advanceTimersByTimeAsync(250), assertion]);
   });
 
+  it("等待期间切换到报错的视频时，不透传新视频的错误详情", async () => {
+    const { clipState } = await import("@biliscript/reader/state/page-state");
+    const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
+    clipState.setBvid(remote.bvid);
+    clipState.setCid(remote.cid);
+    clipState.setPageIndex(1);
+    clipState.setSubtitleBody([]);
+    clipState.setSubtitleFetchState("loading");
+    const result = getAgentBridgeSubtitles({ remote }).catch((error: unknown) => error);
+    setLocationUrl("https://www.bilibili.com/video/BV1other00000/");
+    clipState.setBvid("BV1other00000");
+    clipState.setCid("202");
+    clipState.setNoSubtitleDetail("新视频专属错误");
+    clipState.setSubtitleFetchState("error");
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await result).toMatchObject({
+      error_code: "INVALID_URL", message: expect.not.stringContaining("新视频专属错误")
+    });
+  });
+
+  it("已获转写权限，在等候元数据时离开视频页也不能启动新页面的抓取", async () => {
+    const { clipState } = await import("@biliscript/reader/state/page-state");
+    const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
+    clipState.setBvid(remote.bvid);
+    clipState.setCid(remote.cid);
+    clipState.setPageIndex(1);
+    clipState.setSubtitleFetchState("empty");
+    clipState.setSubtitleBody([]);
+    const before = clipState.fetchRunId;
+    const result = getAgentBridgeSubtitles({ remote: { ...remote, allowTranscribe: true } }).catch((error: unknown) => error);
+    setLocationUrl("https://www.bilibili.com/");
+    await vi.advanceTimersByTimeAsync(5250);
+    const error = await result;
+    expect(clipState.fetchRunId).toBe(before);
+    expect(error).toMatchObject({ error_code: "INVALID_URL" });
+  });
+
   it("未获转写权限且无现成字幕时直接报告缺失，不启动全页刷新", async () => {
     const { clipState } = await import("@biliscript/reader/state/page-state");
     const { getAgentBridgeSubtitles } = await import("../../apps/extension/src/agent-bridge/content-subtitles.js");
@@ -60,7 +97,9 @@ describe("agent-bridge content-subtitles 轮询边界", () => {
     clipState.setPageIndex(1);
     clipState.setSubtitleFetchState("empty");
     clipState.setSubtitleBody([]);
+    const before = clipState.fetchRunId;
     await expect(getAgentBridgeSubtitles({ remote })).rejects.toMatchObject({ error_code: "NO_SUBTITLE" });
+    expect(clipState.fetchRunId).toBe(before);
   });
 
   it("subtitleFetchState=loading 持续卡住时在有界超时后退出，不无限轮询", async () => {

@@ -65,14 +65,14 @@ describe("远程视频目标", () => {
     });
   }
 
-  function biliRouter(host: AgentBridgeHostAdapter) {
+  function biliRouter(host: AgentBridgeHostAdapter, identity: object = { bvid: bili.bvid, aid: 170001 }) {
     return createAgentBridgeCommandRouter({
       host,
       transport: async (input) => {
         switch (new URL(input).pathname) {
           case "/x/web-interface/view":
             return { code: 0, data: {
-              bvid: bili.bvid, aid: 170001, cid: 101,
+              ...identity, cid: 101,
               pages: [{ cid: 101, page: 1 }, { cid: 102, page: 2 }]
             } };
           case "/x/player/wbi/v2":
@@ -152,6 +152,17 @@ describe("远程视频目标", () => {
       expect(host.sendTabMessage).toHaveBeenCalledTimes(1);
     }
   );
+
+  it.each([
+    [biliUrl, { aid: 170001 }],
+    [biliUrl, { bvid: "invalid", aid: 170001 }],
+    ["av170001", { bvid: bili.bvid }]
+  ] as const)("拒绝缺少原始目标标识的元数据 %s %j", async (bvid, identity) => {
+    const host = createHostStub();
+    await expect(biliRouter(host, identity).execute("remote-video", { command: "subtitles", bvid, remote }))
+      .rejects.toMatchObject({ error_code: "INVALID_URL" });
+    expect(host.queryTabs).not.toHaveBeenCalled();
+  });
 
   it("保留 av 指定的分 P，拒绝内容页返回其他 cid", async () => {
     const url = "https://www.bilibili.com/video/av170001/?p=2";

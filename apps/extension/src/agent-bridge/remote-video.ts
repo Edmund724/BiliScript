@@ -54,7 +54,16 @@ export async function resolveRemoteBiliVideo(
   if (!ugc && target.targetType !== "ep") {
     throw createBridgeError("请指定单集视频链接或编号", "INVALID_URL");
   }
-  const unit = await fetchBiliTargetUnit(transport, target, ugc ? { pageIndex } : { epId: target.id });
+  const checkedTransport: JsonTransport = async (url, options) => {
+    const response = await transport(url, options);
+    if (new URL(url).pathname === "/x/web-interface/view" && isRecord(response) && response.code === 0) {
+      const data = response.data;
+      if (!isRecord(data) || (target.kind === "ugc" && data.bvid !== target.bvid) ||
+          (target.kind === "ugc-av" && String(data.aid) !== target.aid)) throw targetMismatch();
+    }
+    return response;
+  };
+  const unit = await fetchBiliTargetUnit(ugc ? checkedTransport : transport, target, ugc ? { pageIndex } : { epId: target.id });
   const cid = parseCid(unit.cid);
   const matchedPage = unit.page ? unit.page.cid === cid : unit.pageCount === 0 && unit.pageIndex === 1;
   if (!cid || !matchedPage || (ugc && unit.pageIndex !== pageIndex) ||
