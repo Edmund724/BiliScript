@@ -144,7 +144,13 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
     doc.classList.toggle('bs-paused', paused);
     doc.dataset.visibility = visibility;
     const detail = { visibility, paused };
-    for (const notify of [...visibilityListeners]) notify(detail);
+    for (const notify of [...visibilityListeners]) {
+      try {
+        notify(detail);
+      } catch (error) {
+        fail(error);
+      }
+    }
     window.dispatchEvent(new CustomEvent('biliscript:visibility', { detail }));
   }
 
@@ -154,6 +160,10 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
     if (!ctx) return () => {};
     const fallbackWidth = Number(canvas.getAttribute('width')) || 0;
     const fallbackHeight = Number(canvas.getAttribute('height')) || 0;
+    const prevStyleWidth = canvas.style?.width || '';
+    const prevStyleAspectRatio = canvas.style?.aspectRatio || '';
+    let lockedWidth = false;
+    let lockedAspect = false;
     let disposed = false;
     let observer = null;
     let mediaQuery = null;
@@ -179,12 +189,28 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
       const { width, height } = readSize(entry);
       if (!width || !height) return;
       const dpr = readDpr();
-      const pixelWidth = Math.max(1, Math.round(width * dpr));
-      const pixelHeight = Math.max(1, Math.round(height * dpr));
+      const deviceBox = entry?.devicePixelContentBoxSize?.[0];
+      const pixelWidth = deviceBox && deviceBox.inlineSize > 0
+        ? Math.max(1, Math.round(deviceBox.inlineSize))
+        : Math.max(1, Math.round(width * dpr));
+      const pixelHeight = deviceBox && deviceBox.blockSize > 0
+        ? Math.max(1, Math.round(deviceBox.blockSize))
+        : Math.max(1, Math.round(height * dpr));
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight || dpr !== lastDpr) {
         canvas.width = pixelWidth;
         canvas.height = pixelHeight;
         lastDpr = dpr;
+        if (canvas.style && typeof canvas.getBoundingClientRect === 'function') {
+          const after = canvas.getBoundingClientRect();
+          if (!lockedWidth && !prevStyleWidth && after && after.width > 0 && Math.abs(after.width - width) > 1) {
+            canvas.style.width = width + 'px';
+            lockedWidth = true;
+          }
+          if (!lockedAspect && !prevStyleAspectRatio && after && after.height > 0 && Math.abs(after.height - height) > 1) {
+            canvas.style.aspectRatio = width + ' / ' + height;
+            lockedAspect = true;
+          }
+        }
       }
       if (typeof ctx.setTransform === 'function') {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -242,6 +268,16 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
           observer.disconnect();
         } catch {}
         observer = null;
+      }
+      if (canvas.style) {
+        if (lockedWidth) {
+          canvas.style.width = prevStyleWidth;
+          lockedWidth = false;
+        }
+        if (lockedAspect) {
+          canvas.style.aspectRatio = prevStyleAspectRatio;
+          lockedAspect = false;
+        }
       }
       canvasCleanups.delete(dispose);
     }

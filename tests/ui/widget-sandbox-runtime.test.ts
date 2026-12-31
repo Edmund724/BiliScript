@@ -178,9 +178,9 @@ function createRuntimeSession(options: RuntimeSessionOptions = {}) {
   let currentDpr = options.dpr ?? 1;
   const fakeWindow: {
     parent: typeof fakeParent;
-    devicePixelRatio?: number;
-    matchMedia?: (query: string) => MediaQueryList;
-    biliscript?: WidgetSandboxApi;
+    devicePixelRatio?: number | undefined;
+    matchMedia?: ((query: string) => MediaQueryList) | undefined;
+    biliscript?: WidgetSandboxApi | undefined;
     addEventListener: (type: string, handler: (event: unknown) => void) => void;
     dispatchEvent: (event: Event) => boolean;
   } = {
@@ -412,6 +412,117 @@ describe("Canvas 高 DPI 缩放与防闪烁辅助", () => {
     expect(canvas.width).toBe(240);
     expect(canvas.height).toBe(120);
     expect(draw).toHaveBeenCalledTimes(1);
+  });
+
+  it("DPR > 1 修改属性尺寸引起布局膨胀时锁定 style.width 与 aspectRatio 并在 dispose 后还原", () => {
+    const session = createRuntimeSession({
+      dpr: 2,
+      matchMedia: undefined,
+      resizeObserver: undefined
+    });
+    activeCleanups.push(session.cleanup);
+
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("width", "200");
+    canvas.setAttribute("height", "100");
+    canvas.width = 200;
+    canvas.height = 100;
+    const ctx = { setTransform: vi.fn() } as unknown as CanvasRenderingContext2D;
+    vi.spyOn(canvas, "getContext").mockReturnValue(ctx);
+    vi.spyOn(canvas, "getBoundingClientRect").mockImplementation(() => ({
+      width: canvas.width,
+      height: canvas.height,
+      top: 0,
+      left: 0,
+      right: canvas.width,
+      bottom: canvas.height,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    }) as DOMRect);
+
+    const draw = vi.fn();
+    const dispose = session.fakeWindow.biliscript!.observeCanvas(canvas, draw);
+    expect(canvas.width).toBe(400);
+    expect(canvas.height).toBe(200);
+    expect(canvas.style.width).toBe("200px");
+    expect(canvas.style.aspectRatio).toBe("200 / 100");
+
+    dispose();
+    expect(canvas.style.width).toBe("");
+    expect(canvas.style.aspectRatio).toBe("");
+  });
+
+  it("getContext 返回 null 或尺寸为 0 时早退，且兼容旧版 matchMedia addListener/removeListener", () => {
+    const legacyListeners = new Set<() => void>();
+    const addListener = vi.fn((cb: () => void) => legacyListeners.add(cb));
+    const removeListener = vi.fn((cb: () => void) => legacyListeners.delete(cb));
+    const legacyMatchMedia = vi.fn((query: string) => ({
+      query,
+      matches: true,
+      addListener,
+      removeListener
+    }) as unknown as MediaQueryList);
+
+    const session = createRuntimeSession({
+      dpr: 2,
+      matchMedia: legacyMatchMedia,
+      resizeObserver: undefined
+    });
+    activeCleanups.push(session.cleanup);
+
+    const noCtxCanvas = document.createElement("canvas");
+    vi.spyOn(noCtxCanvas, "getContext").mockReturnValue(null);
+    const drawNoCtx = vi.fn();
+    session.fakeWindow.biliscript!.observeCanvas(noCtxCanvas, drawNoCtx);
+    expect(drawNoCtx).not.toHaveBeenCalled();
+
+    const zeroCanvas = document.createElement("canvas");
+    zeroCanvas.setAttribute("width", "0");
+    zeroCanvas.setAttribute("height", "0");
+    const ctx = { setTransform: vi.fn() } as unknown as CanvasRenderingContext2D;
+    vi.spyOn(zeroCanvas, "getContext").mockReturnValue(ctx);
+    vi.spyOn(zeroCanvas, "getBoundingClientRect").mockReturnValue({
+      width: 0,
+      height: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      x: 0,
+      y: 0,
+      toJSON: () => ({})
+    } as DOMRect);
+    const drawZero = vi.fn();
+    const disposeZero = session.fakeWindow.biliscript!.observeCanvas(zeroCanvas, drawZero);
+    expect(drawZero).not.toHaveBeenCalled();
+    expect(addListener).toHaveBeenCalledTimes(1);
+
+    disposeZero();
+    expect(removeListener).toHaveBeenCalledTimes(1);
+    expect(legacyListeners.size).toBe(0);
+  });
+
+  it("visibility 单个回调抛错时不阻断后续回调与 biliscript:visibility 事件派发", () => {
+    const session = createRuntimeSession();
+    activeCleanups.push(session.cleanup);
+
+    const second = vi.fn();
+    const eventSpy = vi.fn();
+    session.fakeWindow.biliscript!.onVisibilityChange(() => {
+      throw new Error("listener boom");
+    });
+    session.fakeWindow.biliscript!.onVisibilityChange(second);
+    session.fakeWindow.addEventListener("biliscript:visibility", eventSpy);
+
+    session.sendFromHost({
+      type: "biliscript-widget:visibility",
+      widgetId: "w-runtime-test",
+      paused: true
+    });
+    expect(second).toHaveBeenCalledWith({ visibility: "paused", paused: true });
+    expect(eventSpy).toHaveBeenCalledTimes(1);
+    expect(session.posted.some((msg) => msg.type === "biliscript-widget:error")).toBe(true);
   });
 });
 

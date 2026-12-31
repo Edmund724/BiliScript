@@ -108,12 +108,23 @@ const widgetHtml = [
   '    <button id="primary-action" type="button" class="btn-primary">应用参数</button>',
   '    <button id="secondary-action" type="button" class="btn">重置</button>',
   "  </div>",
+  '  <canvas id="dpi-canvas" width="240" height="40" aria-label="响应波形画布"></canvas>',
   "</div>",
   "<script>",
   "const badge = document.getElementById('vis-badge');",
+  "window.__bsVisEvents = [];",
+  "window.addEventListener('biliscript:visibility', (ev) => {",
+  "  window.__bsVisEvents.push(ev.detail);",
+  "});",
   "window.biliscript.onVisibilityChange(({ visibility, paused }) => {",
   "  badge.textContent = visibility;",
   "  badge.className = paused ? 'badge badge-warning' : 'badge badge-success';",
+  "});",
+  "const dpiCanvas = document.getElementById('dpi-canvas');",
+  "window.biliscript.observeCanvas(dpiCanvas, (ctx, { width, height }) => {",
+  "  ctx.clearRect(0, 0, width, height);",
+  "  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--primary') || '#3b82f6';",
+  "  ctx.fillRect(0, height / 2 - 2, width, 4);",
   "});",
   "</script>"
 ].join("\n");
@@ -384,7 +395,7 @@ await withBrowser({ loadExtension: false }, async (ctx) => {
           semantics.chart.rect?.width > 0 &&
           semantics.chart.rect?.height > 0 &&
           semantics.chart.series.length >= 2 &&
-          semantics.chart.series.every((s) => s.label.trim().length > 0)
+          semantics.chart.series.every((s) => s.label.trim().length > 0 && s.touchAction === "manipulation")
       ),
       semantics?.chart
     );
@@ -435,7 +446,18 @@ await withBrowser({ loadExtension: false }, async (ctx) => {
               hasBsPaused: document.documentElement.classList.contains("bs-paused"),
               dataVisibility: document.documentElement.dataset.visibility ?? null,
               animationPlayState: getComputedStyle(dot).animationPlayState,
-              badgeText: badge.textContent?.trim() || ""
+              badgeText: badge.textContent?.trim() || "",
+              canvas: (() => {
+                const c = document.getElementById("dpi-canvas");
+                if (!c) return null;
+                const r = c.getBoundingClientRect();
+                return {
+                  attrW: c.width,
+                  attrH: c.height,
+                  rectW: Number(r.width.toFixed(1)),
+                  rectH: Number(r.height.toFixed(1))
+                };
+              })()
             };
           })()`
         ),
@@ -457,13 +479,17 @@ await withBrowser({ loadExtension: false }, async (ctx) => {
         sandboxInitial &&
           sandboxInitial.origin === "null" &&
           sandboxInitial.hasBsPaused === false &&
-          (sandboxInitial.dataVisibility === null || sandboxInitial.dataVisibility === "visible")
+          sandboxInitial.dataVisibility === "visible" &&
+          sandboxInitial.canvas?.attrW > 0 &&
+          sandboxInitial.canvas?.rectW > 0 &&
+          sandboxInitial.canvas?.rectH > 0
       ),
       {
         origin: sandboxInitial?.origin,
         hasBsPaused: sandboxInitial?.hasBsPaused,
         dataVisibility: sandboxInitial?.dataVisibility,
-        animationPlayState: sandboxInitial?.animationPlayState
+        animationPlayState: sandboxInitial?.animationPlayState,
+        canvas: sandboxInitial?.canvas
       }
     );
 
@@ -509,8 +535,19 @@ await withBrowser({ loadExtension: false }, async (ctx) => {
 
     check(
       "vision-deficiency-modes-captured",
-      visionResults.length === VISION_MODES.length && visionResults.every((item) => item.ok) && visionResetOk,
-      { visionResetOk, modes: visionResults.map(({ mode, ok, bytes, error }) => ({ mode, ok, bytes, error })) }
+      visionResults.length === VISION_MODES.length &&
+        visionResults.every((item) => item.ok && item.sandboxOopifApplied === true) &&
+        visionResetOk,
+      {
+        visionResetOk,
+        modes: visionResults.map(({ mode, ok, sandboxOopifApplied, bytes, error }) => ({
+          mode,
+          ok,
+          sandboxOopifApplied,
+          bytes,
+          error
+        }))
+      }
     );
 
     await run(`(() => {
@@ -538,7 +575,8 @@ await withBrowser({ loadExtension: false }, async (ctx) => {
               hasBsPaused,
               dataVisibility,
               animationPlayState: dot ? getComputedStyle(dot).animationPlayState : null,
-              badgeText: badge?.textContent?.trim() || ""
+              badgeText: badge?.textContent?.trim() || "",
+              visEvents: Array.isArray(window.__bsVisEvents) ? window.__bsVisEvents : []
             };
           })()`
         );
@@ -553,7 +591,8 @@ await withBrowser({ loadExtension: false }, async (ctx) => {
         sandboxPaused?.hasBsPaused === true &&
           sandboxPaused.dataVisibility === "paused" &&
           sandboxPaused.animationPlayState === "paused" &&
-          sandboxPaused.badgeText === "paused"
+          sandboxPaused.badgeText === "paused" &&
+          sandboxPaused.visEvents.some((e) => e?.visibility === "paused" && e?.paused === true)
       ),
       sandboxPaused
     );
@@ -575,7 +614,8 @@ await withBrowser({ loadExtension: false }, async (ctx) => {
               hasBsPaused,
               dataVisibility,
               animationPlayState: dot ? getComputedStyle(dot).animationPlayState : null,
-              badgeText: badge?.textContent?.trim() || ""
+              badgeText: badge?.textContent?.trim() || "",
+              visEvents: Array.isArray(window.__bsVisEvents) ? window.__bsVisEvents : []
             };
           })()`
         );
@@ -590,7 +630,10 @@ await withBrowser({ loadExtension: false }, async (ctx) => {
         sandboxResumed?.hasBsPaused === false &&
           sandboxResumed.dataVisibility === "visible" &&
           sandboxResumed.animationPlayState === "running" &&
-          sandboxResumed.badgeText === "visible"
+          sandboxResumed.badgeText === "visible" &&
+          sandboxResumed.visEvents.length >= 2 &&
+          sandboxResumed.visEvents.at(-1)?.visibility === "visible" &&
+          sandboxResumed.visEvents.at(-1)?.paused === false
       ),
       sandboxResumed
     );
