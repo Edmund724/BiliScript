@@ -27,7 +27,6 @@ import type { BiliContentKind } from "@biliscript/reader/shared/site";
 import { serializeBridgeErrorFields } from "../agent-bridge/error-meta.js";
 import type {
   AgentBridgeOffscreenAsrMessage,
-  AgentBridgeOffscreenCollectionsMessage,
   AgentBridgeOffscreenFrameMessage
 } from "../agent-bridge/protocol.js";
 import type { AgentBridgeEnabledChangedBroadcast } from "../shared/messaging-protocol.js";
@@ -111,16 +110,6 @@ function isAgentBridgeOffscreenAsrMessage(value: unknown): value is AgentBridgeO
     (value.expectedDurationSec === undefined || typeof value.expectedDurationSec === "number") &&
     (value.isPreviewHint === undefined || typeof value.isPreviewHint === "boolean") &&
     isOptionalVideoMeta(value.videoMeta)
-  );
-}
-
-function isAgentBridgeOffscreenCollectionsMessage(
-  value: unknown
-): value is AgentBridgeOffscreenCollectionsMessage {
-  return (
-    isRecord(value) &&
-    value.type === "agent-bridge-offscreen-collections" &&
-    isRecord(value.options)
   );
 }
 
@@ -231,24 +220,6 @@ chrome.runtime.onMessage.addListener((rawMessage: unknown, _sender, sendResponse
       },
       { heavy: true }
     );
-    return true;
-  }
-  if (isAgentBridgeOffscreenCollectionsMessage(rawMessage)) {
-    const message = rawMessage;
-    void lifetime.withTask(async () => {
-      try {
-        const [{ queryBiliCollections }, { bgFetchJson }] = await Promise.all([
-          import("@biliscript/core/bilibili/collections-api"),
-          import("../bilibili/bg-transport.js")
-        ]);
-        sendResponse({
-          ok: true,
-          result: await queryBiliCollections(bgFetchJson, message.options)
-        });
-      } catch (error) {
-        sendResponse({ ok: false, ...serializeBridgeErrorFields(error) });
-      }
-    });
     return true;
   }
   if (isOffscreenOfflineAsrModelMessage(rawMessage)) {

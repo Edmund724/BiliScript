@@ -1,6 +1,7 @@
 import { probeBiliAccountIdentity, type BiliAccountIdentity } from "@biliscript/core/bilibili/account-probe";
 import { executePartCommand } from "./parts.js";
-import { bgFetchJson } from "../bilibili/bg-transport.js";
+import { bgFetchJson, type JsonTransport } from "../bilibili/bg-transport.js";
+import { queryBiliCollections } from "@biliscript/core/bilibili/collections-api";
 import { fetchBiliArticle, parseBiliArticleTarget } from "@biliscript/core/bilibili/article";
 import { parseBiliTargetInput } from "@biliscript/core/bilibili/target-input";
 import {
@@ -9,7 +10,7 @@ import {
   parseBiliUrlTarget,
   type BiliResolvedTarget
 } from "../bilibili/video-id-shared.js";
-import { ensureOffscreenDocument, withBiliMediaSessionRule } from "../core/offscreen-host.js";
+import { withBiliMediaSessionRule } from "../core/offscreen-host.js";
 import {
   parseCid,
   type Cid
@@ -54,7 +55,6 @@ import {
   type AgentBridgeContentSubtitlesResult,
   type AgentBridgeFetchResult,
   type AgentBridgeFramesResult,
-  type AgentBridgeOffscreenCollectionsResponse,
   type AgentBridgeOffscreenFrameMessage,
   type AgentBridgeOffscreenFrameResponse,
   type AgentBridgeRequestOptions,
@@ -567,30 +567,13 @@ async function defaultSeekTabVideo(tabId: number, timeSeconds: number): Promise<
   }
 }
 
-async function defaultQueryOffscreenCollections(
-  options: AgentBridgeCollectionsOptions
-): Promise<AgentBridgeCollectionsResult> {
-  await ensureOffscreenDocument();
-  const raw = (await chrome.runtime.sendMessage({
-    type: "agent-bridge-offscreen-collections",
-    options
-  })) as AgentBridgeOffscreenCollectionsResponse | undefined;
-  if (!isRecord(raw) || raw.ok !== true) {
-    throw createErrorFromBridgeResponse(
-      isRecord(raw) ? raw : undefined,
-      "Offscreen 文档未完成片单查询"
-    );
-  }
-  return raw.result as AgentBridgeCollectionsResult;
-}
-
-function createDefaultHostAdapter(): AgentBridgeHostAdapter {
+function createDefaultHostAdapter(transport: JsonTransport): AgentBridgeHostAdapter {
   return {
     queryTabs: (queryInfo) => chrome.tabs.query(queryInfo),
     getTab: (tabId) => chrome.tabs.get(tabId),
     sendTabMessage: (tabId, message) => sendMessageToTab(tabId, message),
     captureOffscreenFrames: defaultCaptureOffscreenFrames,
-    queryCollections: defaultQueryOffscreenCollections,
+    queryCollections: (options) => queryBiliCollections(transport, options),
     createTab: (createProperties) => chrome.tabs.create(createProperties),
     updateTab: (tabId, updateProperties) => chrome.tabs.update(tabId, updateProperties),
     focusWindow: async (windowId) => {
@@ -603,7 +586,8 @@ function createDefaultHostAdapter(): AgentBridgeHostAdapter {
 export function createAgentBridgeCommandRouter(
   deps: AgentBridgeCommandRouterDeps = {}
 ): AgentBridgeCommandRouter {
-  const defaultHost = createDefaultHostAdapter();
+  const transport = deps.transport || bgFetchJson;
+  const defaultHost = createDefaultHostAdapter(transport);
   const host: AgentBridgeHostAdapter = {
     queryTabs: deps.host?.queryTabs || defaultHost.queryTabs,
     getTab: deps.host?.getTab || defaultHost.getTab,
@@ -616,7 +600,6 @@ export function createAgentBridgeCommandRouter(
     seekTabVideo: deps.host?.seekTabVideo || defaultHost.seekTabVideo
   };
   const videoService = deps.videoService || createAgentBridgeVideoService(deps);
-  const transport = deps.transport || bgFetchJson;
   const probeBiliAccount = deps.probeBiliAccount || (() => probeBiliAccountIdentity(transport));
 
   const readTabSnapshot = async (tab: chrome.tabs.Tab): Promise<AgentBridgeTabSnapshot> => {

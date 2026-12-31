@@ -532,15 +532,6 @@ export type AgentBridgeOffscreenAsrResponse =
   | { ok: true; items: AgentBridgeSubtitleItem[] }
   | { ok: false; error?: string; reason?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
 
-export interface AgentBridgeOffscreenCollectionsMessage {
-  type: "agent-bridge-offscreen-collections";
-  options: AgentBridgeCollectionsOptions;
-}
-
-export type AgentBridgeOffscreenCollectionsResponse =
-  | { ok: true; result: AgentBridgeCollectionsResult }
-  | { ok: false; error?: string; error_code?: AgentBridgeErrorCode; retryable?: boolean; repair_hint?: string };
-
 export interface AgentBridgeSubtitleItem {
   from: number;
   to: number;

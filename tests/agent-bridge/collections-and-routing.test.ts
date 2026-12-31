@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentBridgeCommandRouter } from "../../apps/extension/src/agent-bridge/command-router.js";
 import { queryBiliCollections } from "@biliscript/core/bilibili/collections-api";
 import sample from "../fixtures/bilibili/part-search.json";
@@ -113,12 +115,7 @@ function createRouterBackedTransport(config: {
 }
 
 function createCollectionsTestRouter(transport: JsonTransport) {
-  return createAgentBridgeCommandRouter({
-    transport,
-    host: {
-      queryCollections: (opts) => queryBiliCollections(transport, opts)
-    }
-  });
+  return createAgentBridgeCommandRouter({ transport });
 }
 
 function attachRouterToPeer(
@@ -971,5 +968,51 @@ describe("B 站自建与订阅收藏夹/合集全模式检索（#72）", () => {
     await expect(router.execute("collections", { pageSize: -5 })).rejects.toThrow(/pageSize 必须是/);
     await expect(router.execute("collections", { includeInvalid: "yes" })).rejects.toThrow(/includeInvalid 必须是/);
     expect(recordedUrls).toEqual([]);
+  });
+
+  it("默认路由直接通过注入 transport 查询收藏夹，不经 runtime.sendMessage 或离屏文档", async () => {
+    const sendMessage = vi.spyOn(chrome.runtime, "sendMessage");
+    const createDocument = vi.fn(async () => {
+      throw new Error("unexpected chrome.offscreen.createDocument");
+    });
+    const chromeRecord = chrome as unknown as { offscreen?: unknown };
+    const previousOffscreen = chromeRecord.offscreen;
+    chromeRecord.offscreen = { createDocument };
+    try {
+      const router = createAgentBridgeCommandRouter({
+        transport: createFullCollectionsTransport({ loggedIn: true })
+      });
+      const result = (await router.execute("collections", { source: "watchlater" })) as {
+        source: string;
+        items: Array<{ bvid: string }>;
+      };
+      expect(result.source).toBe("watchlater");
+      expect(result.items.map((item) => item.bvid)).toEqual(["BV1shared0001", "BV1wlonly0002"]);
+      expect(sendMessage).not.toHaveBeenCalled();
+      expect(createDocument).not.toHaveBeenCalled();
+    } finally {
+      if (previousOffscreen === undefined) {
+        delete chromeRecord.offscreen;
+      } else {
+        chromeRecord.offscreen = previousOffscreen;
+      }
+      sendMessage.mockRestore();
+    }
+  });
+
+  it("协议与离屏入口已移除 offscreen collections 分支", () => {
+    const protocolSource = readFileSync(resolve(process.cwd(), "apps/extension/src/agent-bridge/protocol.ts"), "utf8");
+    const offscreenSource = readFileSync(resolve(process.cwd(), "apps/extension/src/entry/offscreen.ts"), "utf8");
+    const routerSource = readFileSync(resolve(process.cwd(), "apps/extension/src/agent-bridge/command-router.ts"), "utf8");
+
+    expect(protocolSource).not.toContain("agent-bridge-offscreen-collections");
+    expect(protocolSource).not.toContain("AgentBridgeOffscreenCollections");
+    expect(offscreenSource).not.toContain("agent-bridge-offscreen-collections");
+    expect(offscreenSource).not.toContain("AgentBridgeOffscreenCollections");
+    expect(offscreenSource).not.toContain("queryBiliCollections");
+    expect(routerSource).not.toContain("agent-bridge-offscreen-collections");
+    expect(routerSource).not.toContain("AgentBridgeOffscreenCollections");
+    expect(routerSource).not.toContain("defaultQueryOffscreenCollections");
+    expect(routerSource).not.toContain("ensureOffscreenDocument");
   });
 });

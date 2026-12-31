@@ -2,9 +2,6 @@
   "apps/extension/src/agent-bridge/background.ts": {
     "otherAs": 2
   },
-  "apps/extension/src/agent-bridge/command-router.ts": {
-    "otherAs": 2
-  },
   "apps/extension/src/agent-bridge/host-client.ts": {
     "otherAs": 3
   },
