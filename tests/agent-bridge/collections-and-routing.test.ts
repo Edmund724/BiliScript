@@ -214,7 +214,10 @@ describe("Agent Bridge 目录、跨 P 字幕与跳播", () => {
     }) });
     const tools = createPluginTools(
       {}, { port: 18492, graceMs: 0, maxFrames: 6, frameTimeoutMs: 95000, agentTokenPath: "" },
-      { execute: router.execute, getDiagnostics: () => ({ mode: "embedded", lastHandshakeFailure: null }) },
+      {
+        execute: (command, options) => router.execute(command, options),
+        getDiagnostics: () => ({ mode: "embedded", lastHandshakeFailure: null })
+      },
       () => new Set(), () => "file"
     );
     const tool = tools.find(t => t.name === "biliscript_search_parts")!;
