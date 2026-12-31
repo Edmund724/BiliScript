@@ -33,12 +33,12 @@ const OFFSCREEN_ALREADY_EXISTS_RE = /already exist|single offscreen/i;
 const OFFSCREEN_JUSTIFICATION =
   "Run AI streams, ASR audio decoding, live companion sessions, and background video frame capture.";
 
-type LifecycleOpKind = "ensure" | "close";
+type LifecycleOpKind = "ensure" | "recreate" | "close";
 
 interface QueuedLifecycleOp {
   kind: LifecycleOpKind;
   promise: Promise<boolean>;
-  run: () => Promise<boolean>;
+  generation: number;
   resolve: (value: boolean) => void;
   reject: (reason: unknown) => void;
 }
@@ -48,9 +48,6 @@ const mediaSessionRuleManager = createMediaSessionRuleManager();
 let inflightIframePromise: Promise<boolean> | null = null;
 let cancelInflightIframe: ((reason: Error) => void) | null = null;
 
-let activeLifecycleOp: LifecycleOpKind | null = null;
-let activeEnsurePromise: Promise<boolean> | null = null;
-let queuedEnsureEntry: QueuedLifecycleOp | null = null;
 let ensureGeneration = 0;
 const lifecycleQueue: QueuedLifecycleOp[] = [];
 
@@ -266,165 +263,98 @@ async function performCloseOffscreenDocument(): Promise<void> {
   }
 }
 
-function drainLifecycleQueue(): void {
-  if (activeLifecycleOp !== null) {
-    return;
+async function performRecreateOffscreenDocument(): Promise<boolean> {
+  try {
+    await performCloseOffscreenDocument();
+  } catch (error) {
+    const missing = /no current offscreen document/i.test(getErrorMessage(error));
+    if (!missing) {
+      let stillExists = true;
+      if (typeof chrome.runtime?.getContexts === "function") {
+        try {
+          const contexts = await chrome.runtime.getContexts({
+            contextTypes: ["OFFSCREEN_DOCUMENT"],
+            documentUrls: [chrome.runtime.getURL(OFFSCREEN_URL)]
+          });
+          stillExists = Array.isArray(contexts) && contexts.length > 0;
+        } catch {
+        }
+      }
+      if (stillExists) {
+        throw error;
+      }
+    }
   }
-  const next = lifecycleQueue.shift();
+  return performEnsureOffscreenDocument();
+}
+
+async function performTryCloseOffscreenDocument(enqueuedGeneration: number): Promise<boolean> {
+  if (ensureGeneration > enqueuedGeneration) {
+    return false;
+  }
+  await performCloseOffscreenDocument();
+  return true;
+}
+
+function runNextLifecycleOp(): void {
+  const next = lifecycleQueue[0];
   if (!next) {
     return;
   }
-  if (queuedEnsureEntry === next) {
-    queuedEnsureEntry = null;
-  }
-  activeLifecycleOp = next.kind;
-  if (next.kind === "ensure") {
-    activeEnsurePromise = next.promise;
-  }
 
-  let taskPromise: Promise<boolean>;
-  try {
-    taskPromise = Promise.resolve(next.run());
-  } catch (error) {
-    taskPromise = Promise.reject(error);
+  let task: Promise<boolean>;
+  switch (next.kind) {
+    case "ensure":
+      task = performEnsureOffscreenDocument();
+      break;
+    case "recreate":
+      task = performRecreateOffscreenDocument();
+      break;
+    case "close":
+      task = performTryCloseOffscreenDocument(next.generation);
+      break;
   }
-
-  void taskPromise.then(
-    (value) => {
-      next.resolve(value);
-    },
-    (reason) => {
-      next.reject(reason);
-    }
-  ).finally(() => {
-    activeLifecycleOp = null;
-    if (activeEnsurePromise === next.promise) {
-      activeEnsurePromise = null;
-    }
-    drainLifecycleQueue();
+  void task.then(next.resolve, next.reject).finally(() => {
+    lifecycleQueue.shift();
+    runNextLifecycleOp();
   });
 }
 
-function startActiveLifecycleOp(kind: LifecycleOpKind, run: () => Promise<boolean>): Promise<boolean> {
-  activeLifecycleOp = kind;
-  let taskPromise: Promise<boolean>;
-  try {
-    taskPromise = Promise.resolve(run());
-  } catch (error) {
-    taskPromise = Promise.reject(error);
+function scheduleLifecycleOp(kind: LifecycleOpKind): Promise<boolean> {
+  if (kind !== "close") {
+    ensureGeneration += 1;
+  }
+  const tail = lifecycleQueue.at(-1);
+  if (kind === "ensure" && tail && tail.kind !== "close") {
+    return tail.promise;
   }
 
-  const tracked = new Promise<boolean>((resolve, reject) => {
-    void taskPromise.then(resolve, reject).finally(() => {
-      activeLifecycleOp = null;
-      if (activeEnsurePromise === tracked) {
-        activeEnsurePromise = null;
-      }
-      drainLifecycleQueue();
-    });
-  });
-
-  if (kind === "ensure") {
-    activeEnsurePromise = tracked;
-  }
-  return tracked;
-}
-
-function enqueueLifecycleOp(kind: LifecycleOpKind, run: () => Promise<boolean>): QueuedLifecycleOp {
-  let resolveFn: ((value: boolean) => void) | null = null;
-  let rejectFn: ((reason: unknown) => void) | null = null;
+  let resolve!: (value: boolean) => void;
+  let reject!: (reason: unknown) => void;
   const promise = new Promise<boolean>((res, rej) => {
-    resolveFn = res;
-    rejectFn = rej;
+    resolve = res;
+    reject = rej;
   });
-  const entry: QueuedLifecycleOp = {
-    kind,
-    promise,
-    run,
-    resolve: (value) => resolveFn?.(value),
-    reject: (reason) => rejectFn?.(reason)
-  };
-  lifecycleQueue.push(entry);
-  return entry;
+  const active = lifecycleQueue[0];
+  lifecycleQueue.push({ kind, generation: ensureGeneration, promise, resolve, reject });
+  if (!active) {
+    runNextLifecycleOp();
+  } else if (kind === "close" && active.kind !== "close" && !hasNativeOffscreenCreate() && cancelInflightIframe) {
+    cancelInflightIframe(new Error("Offscreen iframe closed before load completed."));
+  }
+  return promise;
 }
 
 export function ensureOffscreenDocument(): Promise<boolean> {
-  ensureGeneration += 1;
-
-  if (activeLifecycleOp === "ensure" && lifecycleQueue.length === 0 && activeEnsurePromise) {
-    return activeEnsurePromise;
-  }
-  if (
-    lifecycleQueue.length > 0 &&
-    queuedEnsureEntry !== null &&
-    lifecycleQueue[lifecycleQueue.length - 1] === queuedEnsureEntry
-  ) {
-    return queuedEnsureEntry.promise;
-  }
-  if (activeLifecycleOp === null) {
-    return startActiveLifecycleOp("ensure", performEnsureOffscreenDocument);
-  }
-  const entry = enqueueLifecycleOp("ensure", performEnsureOffscreenDocument);
-  queuedEnsureEntry = entry;
-  return entry.promise;
+  return scheduleLifecycleOp("ensure");
 }
 
 export function recreateOffscreenDocument(): Promise<boolean> {
-  ensureGeneration += 1;
-  const runRecreate = async (): Promise<boolean> => {
-    try {
-      await performCloseOffscreenDocument();
-    } catch (error) {
-      const missing = /no current offscreen document/i.test(getErrorMessage(error));
-      if (!missing) {
-        let stillExists = true;
-        if (typeof chrome.runtime?.getContexts === "function") {
-          try {
-            const contexts = await chrome.runtime.getContexts({
-              contextTypes: ["OFFSCREEN_DOCUMENT"],
-              documentUrls: [chrome.runtime.getURL(OFFSCREEN_URL)]
-            });
-            stillExists = Array.isArray(contexts) && contexts.length > 0;
-          } catch {
-          }
-        }
-        if (stillExists) {
-          throw error;
-        }
-      }
-    }
-    return performEnsureOffscreenDocument();
-  };
-  if (activeLifecycleOp === null) {
-    return startActiveLifecycleOp("ensure", runRecreate);
-  }
-  const entry = enqueueLifecycleOp("ensure", runRecreate);
-  queuedEnsureEntry = entry;
-  return entry.promise;
+  return scheduleLifecycleOp("recreate");
 }
 
 export function tryCloseOffscreenDocument(): Promise<boolean> {
-  const enqueuedGeneration = ensureGeneration;
-  const runClose = async (): Promise<boolean> => {
-    if (ensureGeneration > enqueuedGeneration) {
-      return false;
-    }
-    await performCloseOffscreenDocument();
-    return true;
-  };
-
-  if (activeLifecycleOp === null) {
-    return startActiveLifecycleOp("close", runClose);
-  }
-
-  const entry = enqueueLifecycleOp("close", runClose);
-  queuedEnsureEntry = null;
-
-  if (activeLifecycleOp === "ensure" && !hasNativeOffscreenCreate() && cancelInflightIframe) {
-    cancelInflightIframe(new Error("Offscreen iframe closed before load completed."));
-  }
-
-  return entry.promise;
+  return scheduleLifecycleOp("close");
 }
 
 export async function closeOffscreenDocument(): Promise<void> {
