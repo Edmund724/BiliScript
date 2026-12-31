@@ -32,6 +32,12 @@ internal class GenerationTask(
     var budgetState: JsonObject? = payload.budgetState
         private set
 
+    val activeSegmentId get() = (fields["activeSegmentId"] as? JsonPrimitive)?.content
+
+    fun setGeneralSegment(segmentId: String) {
+        fields["activeSegmentId"] = JsonPrimitive(segmentId)
+    }
+
     fun setTranscriptMode(mode: String?) {
         transcriptMode = mode
         if (mode == null) fields.remove("transcriptMode") else fields["transcriptMode"] = JsonPrimitive(mode)
@@ -51,6 +57,7 @@ internal class GenerationTask(
     fun compactionInput(): CompactionInput = CompactionInput(
         clipKey = key,
         conversationId = checkNotNull(payload.conversationId),
+        activeSegmentId = activeSegmentId,
         providerId = payload.providerId,
         model = payload.model
     )
@@ -79,6 +86,7 @@ internal class Generation(val task: GenerationTask, val network: NativeHttp) {
     var progress = ""
         private set
 
+    val activeSegmentId: String? get() = task.activeSegmentId
     val transcriptMode: String? get() = task.transcriptMode
     val danmakuDigest: JsonObject? get() = task.danmakuDigest
     val layerInput: JsonObject get() = task.toJsonObject()

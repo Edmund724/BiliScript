@@ -147,7 +147,8 @@ internal fun GeneralChatPanel(
                 }
             }
         },
-        compactionTarget = ChatCompactionTarget(store.host, GENERAL_CHAT_CONTEXT_KEY, conversationId),
+        compactionTarget = if (uiState.pendingManualSegment || uiState.isReadOnlyArchive) null
+            else ChatCompactionTarget(store.host, GENERAL_CHAT_CONTEXT_KEY, conversationId),
         dictationTarget = DictationTarget(store.host, conversationId) {
             controller.state.value.takeIf {
                 controller.videoWorkspace.value == null && it.activeConversationId == conversationId
