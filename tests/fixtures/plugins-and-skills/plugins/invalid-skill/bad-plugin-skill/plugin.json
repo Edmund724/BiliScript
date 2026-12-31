@@ -1,0 +1,5 @@
+{
+  "name": "bad-plugin-skill",
+  "version": "0.1.0",
+  "description": "内嵌 Skill 名称不一致的插件。"
+}

@@ -59,6 +59,12 @@ jobs:
       - name: Check UI icons
         run: pnpm run icons:check
 
+      - name: Check generated prompts
+        run: pnpm run prompts:check
+
+      - name: Check plugins and skills contracts
+        run: pnpm run plugins:check
+
       - name: Test
         run: pnpm run test
 

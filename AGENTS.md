@@ -6,13 +6,13 @@
 
 pnpm 免逐次授权命令
 
-- `install` `version:check` `typecheck` `lint:ts` `lint:comments` `icons:check` `catalog:check` `build` `build:firefox` `build:android` `build:agent-bridge`
+- `install` `version:check` `typecheck` `lint:ts` `lint:comments` `icons:check` `catalog:check` `prompts:sync` `prompts:check` `plugins:check` `build` `build:firefox` `build:android` `build:agent-bridge`
 - `exec vitest run <path>` `test:unit` `test:e2e` `test` `test:installer`（Windows 用 Git Bash，沙箱外运行）
 - `harness:browser` `harness:scenario <name>` `smoke:firefox` `dlx web-ext lint -s dist-firefox`
 
-Android 在仓库根用 `pnpm --dir apps/android` 执行 `build:instrument` 和 `test:instrument -- --install`。同设备排队，禁绕锁安装、直调 `am instrument` 或 Gradle 连接测试。默认按名选 `test_phone_37`（自启随队列关机），禁按端口、顺序选机或回退 `medium_phone_37`。其他设备核实序列号后传 `--serial`。排障见 `android-testing`。
+Android 在仓库根用 `pnpm --dir apps/android` 跑 `build:instrument`/`test:instrument -- --install`。同机排队，禁绕锁安装、直调 `am instrument` 或 Gradle 测试。默认按名选 `test_phone_37`（随队列关机），禁按端口/顺序选机或回退 `medium_phone_37`；他机核实序列号传 `--serial`，排障见 `android-testing`。
 
-主力宿主为桌面扩展与 Android。iOS（`apps/ios`）与鸿蒙（`apps/harmony`）为低优先级，仅在显式同步或直接改动对应目录时适配与验收，不阻塞主线；两端验收命令见 `docs/rules/verification.md`。
+主力宿主为桌面扩展与 Android；iOS（`apps/ios`）与鸿蒙（`apps/harmony`）仅在显式同步或改对应目录时适配验收，不阻塞主线，命令见 `docs/rules/verification.md`。
 
 按 `docs/rules/verification.md` 管理测试资源，仅清理本轮独占资源。手动关机前核实序列号、AVD、占用与排队。
 

@@ -1,0 +1,15 @@
+{
+  "name": "no-icon",
+  "version": "0.1.0",
+  "description": "缺少 logo 资源文件的插件。",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "No Icon",
+        "shortDescription": "缺少图标",
+        "logo": "./assets/missing.svg",
+        "composerIcon": "./assets/missing.svg"
+      }
+    }
+  }
+}
