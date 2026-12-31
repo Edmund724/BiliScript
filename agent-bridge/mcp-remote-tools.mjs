@@ -1,3 +1,4 @@
+import { isAsyncTranscription } from "./asr-dispatch.mjs";
 import { classifyBridgeTarget, parseBiliBridgeTarget } from "./target-input.mjs";
 import { REMOTE_VIDEO_COMMANDS } from "./constants.mjs";
 import { MCP_TOOLS, resolveBridgeToolName } from "./tool-schema.mjs";
@@ -45,10 +46,6 @@ function remoteTool(tool, allowPrivate) {
     ? "按 time 或 times 截取指定视频的 JPEG 画面。省略时间时必须指定 storyboard、slides 或 peaks 生成拼图。"
     : REMOTE_DESCRIPTIONS[tool.name] ?? tool.description;
   return { ...tool, description, inputSchema: schema };
-}
-
-export function isAsyncTranscription(args) {
-  return args?.background === true || args?.wait_seconds !== undefined;
 }
 
 export function createRemoteToolPolicy({ allowPrivate, allowTranscribe, taskOwner }) {

@@ -1,6 +1,7 @@
 import { BRIDGE_VERSION, REMOTE_VIDEO_COMMANDS, SUPPORTED_MCP_PROTOCOL_VERSIONS } from "./constants.mjs";
 import { BRIDGE_ERROR_CODES, buildBridgeErrorEnvelope } from "./error-envelope.mjs";
-import { createRemoteToolPolicy, isAsyncTranscription } from "./mcp-remote-tools.mjs";
+import { createRemoteToolPolicy } from "./mcp-remote-tools.mjs";
+import { usesTranscriptionTask } from "./asr-dispatch.mjs";
 import { isPlainObject } from "./shared.mjs";
 import { executeMcpToolCall, MCP_TOOLS, McpParamError } from "./tool-schema.mjs";
 
@@ -16,7 +17,7 @@ export function createRemoteMcpHandler({ executeDaemon, allowPrivate = false, al
       return executeDaemon(command, { taskId: options.taskId, remote, taskOwner });
     }
     if (REMOTE_VIDEO_COMMANDS.has(command)) {
-      const task = command === "transcribe" && isAsyncTranscription(options) ? { taskOwner } : {};
+      const task = usesTranscriptionTask(command, options) ? { taskOwner } : {};
       return executeDaemon("remote-video", { ...options, command, remote, ...task });
     }
     return executeDaemon(command, options);

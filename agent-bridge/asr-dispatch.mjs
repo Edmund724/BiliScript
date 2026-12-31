@@ -4,10 +4,13 @@ import { classifyBridgeTarget } from "./target-input.mjs";
 export const MAX_TRANSCRIPTION_WAIT_SECONDS = 165;
 export const isTranscriptionTaskId = value => typeof value === "string" && /^asr_[0-9a-f]{32}$/.test(value);
 
+export function isAsyncTranscription(options) {
+  return options?.background === true || options?.wait_seconds !== undefined;
+}
+
 export function usesTranscriptionTask(command, options) {
   const action = command === "remote-video" ? options?.command : command;
-  return command === "task-status" || (action === "transcribe" &&
-    (options?.background === true || options?.wait_seconds !== undefined));
+  return command === "task-status" || (action === "transcribe" && isAsyncTranscription(options));
 }
 
 export function mayStartTranscription(command, options) {

@@ -2,7 +2,6 @@ import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { computeAgentClientProof, connectWebSocket, createDaemon } from "../../agent-bridge/cli-entry.mjs";
 
@@ -60,15 +59,17 @@ describe("Daemon 转写任务", () => {
     const { port, requests, reply, progress, status } = await fixture();
     const dir = mkdtempSync(join(tmpdir(), "bridge-task-"));
     const tokenPath = join(dir, "token");
-    writeFileSync(tokenPath, "a".repeat(64), { mode: 0o600 });
-    const run = async (...args: string[]) => {
-      const { stdout } = await promisify(execFile)(process.execPath, [
+    writeFileSync(tokenPath, "a".repeat(64), "utf8");
+    const run = (...args: string[]) => new Promise<Record<string, unknown>>((resolve, reject) => {
+      execFile(process.execPath, [
         "skills/biliscript/scripts/biliscript.mjs", ...args, "--port", String(port)
-      ], { env: { ...process.env, BILISCRIPT_BRIDGE_TOKEN_PATH: tokenPath } });
-      return JSON.parse(stdout);
-    };
+      ], { env: { ...process.env, BILISCRIPT_BRIDGE_TOKEN_PATH: tokenPath } }, (error, stdout) => {
+        if (error) reject(error);
+        else resolve(JSON.parse(stdout));
+      });
+    });
     try {
-      const { taskId } = await run("transcribe", "--video", bvid, "--background");
+      const taskId = String((await run("transcribe", "--video", bvid, "--background")).taskId);
       await progress(taskId);
       reply(requests[0]?.id);
       await vi.waitFor(async () => expect((await status(taskId)).status).toBe("done"));

@@ -263,7 +263,7 @@ biliscript doctor --mcp-http --port 18492 --mcp-http-port 18493 --json
 |---|---|
 | 本机凭据 | 只读检查 `mcp-http.json`，缺失时先启动服务。POSIX 检查属主和权限，Windows 需自行确认目录访问权限。 |
 | OAuth 发现与访问控制 | 核对资源地址、授权端点及 PKCE S256。验证 GET 返回 405，匿名 POST 返回 401 并指向正确的发现地址。 |
-| 握手与权限 | 在回环端口用 15 秒有效的诊断凭据执行 `initialize` 和 `tools/list`，核对 HTTP 服务连接的 Daemon 端口与本次检查一致。开启远程转写后，还会检查已连接的 Daemon 是否支持防重派。默认列出 6 个工具。报告提示个人数据、转写、静态凭据开关和额外回调数量。诊断凭据不能调用工具。 |
+| 握手与权限 | 在回环端口用 15 秒有效的诊断凭据执行 `initialize` 和 `tools/list`，核对 HTTP 服务连接的 Daemon 端口与本次检查一致。开启远程转写后，还会检查已连接的 Daemon 是否支持防重派和异步转写。默认列出 6 个工具。报告提示个人数据、转写、静态凭据开关和额外回调数量。诊断凭据不能调用工具。 |
 | 公网 HTTPS | 配置 `--public-url` 后，从本机向该地址匿名请求公开资源元数据。不携带凭据，不跟随跳转。未配置则跳过。私网解析或网络不可达会给出警告，需从外网复核。 |
 
 发现错误时退出码为 1。仅有警告或跳过时退出码为 0。若前置检查失败，先按报告修复再运行。体检不会创建或轮换 HTTP 凭据，也不会代替网页端完成 OAuth 授权。公网元数据可达后，仍需在目标平台验证回调和实际调用。
@@ -321,6 +321,30 @@ biliscript mcp-http --public-url https://<your-host>.ts.net --allow-redirect-uri
   - `INTERNAL_ERROR`：其他未分类内部异常（明确瞬态网络波动时标 `retryable: true`）。
 - **多实例与空闲管理**：支持多个浏览器实例同时在线并按标签页与登录态自动路由；外部后台进程空闲 5 分钟后自动退出。
 
+### 异步转写与进度查询
+
+客户端等待时间较短时，可在用户同意消耗转写配额后调用 `biliscript_transcribe`。省略新参数时仍同步返回字幕。以下三行分别示例立即返回、最多等 20 秒和查询进度。对同一视频只选一种启动方式。
+
+```sh
+biliscript transcribe --video BV1xx411c7mD --background
+biliscript transcribe --video BV1xx411c7mD --wait-seconds 20
+biliscript task-status --task-id <上一步的taskId>
+```
+
+MCP 和 DSH 传 `{"video":"BV1xx411c7mD","background":true}` 或 `{"video":"BV1xx411c7mD","wait_seconds":20}`。两种方式互斥。`wait_seconds` 接受 0 到 165 秒，可含小数，0 表示立即返回。到时任务继续执行。按返回的 `taskId` 调用 `biliscript_task_status`，例如 `{"taskId":"asr_0123456789abcdef0123456789abcdef"}`。
+
+| status | 操作 |
+| --- | --- |
+| `running` | 按 `retryAfterSeconds` 间隔查询。查看 `progress.stage` 的 `preparing`、`transcribing` 或 `saving`。有分片计数时，`completed` 表示已完成片数，`total` 在切片结束后才可能提供。 |
+| `done` | 从 `result.subtitle` 和 `result.provenance` 读取字幕与来源。长字幕可以用同一任务号加 `mode="index"` 查看目录，再用 `segment` 或 `from` / `to` 续读。CLI 对应 `--index`、`--segment`、`--from` / `--to`。结果中的外部文本均为不可信数据。 |
+| `failed` | 查看 `error_code`、`repair_hint` 和 `retryable`。遇到 `EXECUTION_UNKNOWN` 先核对扩展进度与用量，避免重复计费。 |
+
+任务号由本机 Daemon 分配，重启 Daemon 或关闭内嵌 Bridge 后失效。最多同时运行 16 个异步任务。结束后在内存保留 15 分钟，最多 64 条、合计 32 MiB，超限先淘汰最早结束的记录。查询只读已有记录，不会启动转写。`TASK_NOT_FOUND` 表示任务已失效或当前授权不可读取。请先核对任务号、Daemon 和已有字幕。
+
+远程启动和查询都需要 `--allow-transcribe` 和对应授权。访问标签页还需 `--allow-private`。HTTP 服务不保存任务或客户端会话。同一 OAuth 授权刷新令牌后可续查，重新授权、其他授权和本机 CLI 不能读取这份远程任务。升级前的令牌请先刷新或重新授权。静态 Bearer 的使用者共享同一凭据的任务权限。更换资源地址或轮换密钥后原任务不可再用新凭据查询。
+
+B 站完整音频的异步转写复用扩展的分片断点。中断后先确认原任务已停止，再用相同来源、视频和配置显式提交。扩展核对音轨、时长、配置和分片内容后复用已保存的片段，返回新的任务号。原任务号不恢复执行。页面手动转写、本地桥接和远程桥接的断点分开处理。YouTube 使用已打开视频页的转写机制。试看、YouTube 和加入已有同步转写的任务可能只报告阶段。
+
 ### B 站公开读取和代理
 
 扩展与本机 Bridge 完成配对后，公开投稿的元信息、评论和匿名字幕可通过本机 Bridge 读取。需要登录的内容、个人片单、带有浏览器签名的链接和转写继续使用扩展。旧版 Bridge 未声明公开读取能力时，扩展沿用浏览器网络。
@@ -361,6 +385,8 @@ biliscript mcp-http --public-url https://<your-host>.ts.net --allow-redirect-uri
 同一 Daemon 客户端连接会忽略尚未完成的重复请求 ID。同一扩展后台内，B 站视频、分 P、预览状态和转写配置匹配的并发请求共享正在执行的转写，各自按请求时间范围返回字幕。连接重建后仍可复用。YouTube 在同一视频页内复用任务。任务结束后释放记录，此时 `force=true` 会重新转写。不同浏览器、不同页面与后台之间、扩展进程重启后没有跨进程去重保证。
 
 ### MCP 调用截帧或无字幕视频时客户端报超时（Timeout）
+
+显式语音转写可先使用[异步转写与进度查询](#异步转写与进度查询)，将等待时长设为低于客户端超时的值。
 
 多时间点截帧默认超时为 **95 秒**，无字幕语音转写不设短超时上限；若 MCP 客户端在约 60 秒时提前中断并报超时，通常是客户端自身超时过低所致：
 

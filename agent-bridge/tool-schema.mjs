@@ -1,4 +1,4 @@
-import { MAX_TRANSCRIPTION_WAIT_SECONDS, isTranscriptionTaskId } from "./asr-dispatch.mjs";
+import { MAX_TRANSCRIPTION_WAIT_SECONDS, isAsyncTranscription, isTranscriptionTaskId } from "./asr-dispatch.mjs";
 import { isPlainObject } from "./shared.mjs";
 import { executeFrameRequest } from "./client.mjs";
 import { MAX_FRAME_SPAN_SECONDS, MAX_MCP_FRAMES } from "./constants.mjs";
@@ -605,7 +605,7 @@ const BRIDGE_TOOL_CATALOG = [
       }
       return { options, daemonOptions: nonEmptyRecord(options) };
     },
-    formatResult: (result, parsed, delivery) => parsed.options.background || parsed.options.wait_seconds !== undefined
+    formatResult: (result, parsed, delivery) => isAsyncTranscription(parsed.options)
       ? formatTask(result, parsed, delivery)
       : formatTranscription(result, parsed, delivery)
   },

@@ -8,7 +8,6 @@ const MAX_FINISHED = 64;
 const MAX_RESULT_BYTES = 32 * 1024 * 1024;
 const stages = ["preparing", "transcribing", "saving"];
 
-// The router copies options between instances. Symbols survive object spread, never JSON.
 export const onTaskProgress = Symbol("onTaskProgress");
 
 function updateProgress(previous, progress) {
