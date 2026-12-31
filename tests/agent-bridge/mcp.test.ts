@@ -187,6 +187,7 @@ async function connectTestExtension(port: number) {
       type: "hello",
       role: "extension",
       version: 1,
+      capabilities: ["read-only-subtitles"],
       nonce,
       clientProof: computeAgentClientProof(TEST_MCP_AGENT_TOKEN, nonce)
     });

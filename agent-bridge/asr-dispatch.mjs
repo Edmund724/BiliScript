@@ -22,8 +22,11 @@ export function usesTranscriptionTask(command, request) {
 }
 
 export function mayStartTranscription(command, request) {
+  return resolveBridgeAction(command, request).action === "transcribe";
+}
+
+export function needsReadOnlySubtitles(command, request) {
   const { action, options } = resolveBridgeAction(command, request);
-  if (action === "transcribe") return true;
   if (action !== "fetch" && action !== "subtitles") return false;
   if (options?.remote?.allowTranscribe === false) return false;
   if (options?.tabId !== undefined || !options?.bvid) return true;

@@ -69,6 +69,7 @@ function authenticateExtensionPeer(
       type: "hello",
       role: "extension",
       version: 1,
+      capabilities: ["read-only-subtitles"],
       nonce,
       clientProof: computeAgentClientProof(agentToken, nonce)
     });

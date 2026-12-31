@@ -29,7 +29,7 @@ DeepSeek Harness（DSH）原生插件，直连本机 [BiliScript](https://github
 ## 无字幕语音转写（ASR）
 
 - 在扩展 **设置 → 字幕识别**（非 DSH 凭据，非「AI 模型平台」）添加并启用 ASR 平台，填入凭据后点击 **测试**（授予域名权限）并 **保存**。
-- 自动转写关闭时仍可调用 `biliscript_transcribe`；失败请查 `biliscript_status` 的脱敏 `asr` 字段。
+- `biliscript_fetch` 和 `biliscript_subtitles` 只读已有字幕或转写缓存。用户同意消耗配额后可调用 `biliscript_transcribe`。失败请查 `biliscript_status` 的脱敏 `asr` 字段。
 
 ## 可选配置
 

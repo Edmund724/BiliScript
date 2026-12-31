@@ -45,7 +45,7 @@ import {
   HOST_BRIDGE_CAPABILITIES
 } from "./host-router.mjs";
 import { createExtensionRouter } from "./instance-router.mjs";
-import { mayStartTranscription, resolveBridgeAction, unknownTranscriptionError, usesTranscriptionTask } from "./asr-dispatch.mjs";
+import { mayStartTranscription, needsReadOnlySubtitles, resolveBridgeAction, unknownTranscriptionError, usesTranscriptionTask } from "./asr-dispatch.mjs";
 import { isExplicitYouTubeVideo } from "./remote-binding.mjs";
 import { createTranscriptionTasks, onTaskProgress } from "./transcription-tasks.mjs";
 import { classifyBridgeTarget } from "./target-input.mjs";
@@ -271,6 +271,13 @@ export async function createDaemon({
       });
       error.extensionDisconnected = true;
       return Promise.reject(error);
+    }
+    if (!session.readOnlySubtitles && needsReadOnlySubtitles(command, options)) {
+      return Promise.reject(attachBridgeErrorMeta(new Error("扩展未声明只读字幕能力，为避免自动转写，未发送读取请求。"), {
+        error_code: BRIDGE_ERROR_CODES.INTERNAL_ERROR,
+        retryable: false,
+        repair_hint: "请更新 BiliScript 扩展，刷新已打开的视频页并重新连接本机 Bridge。"
+      }));
     }
     return new Promise((resolve, reject) => {
       const requestId = `${process.pid}-${++sequence}-${randomBytes(6).toString("hex")}`;
@@ -806,7 +813,8 @@ export async function createDaemon({
       `Sec-WebSocket-Accept: ${accept}`,
       `Sec-WebSocket-Protocol: ${role.protocol}`,
       ...(role.role === "cli" ? [
-        "X-BiliScript-Asr-Guard: 1", "X-BiliScript-Asr-Tasks: 1", "X-BiliScript-Remote-Binding: 1"
+        "X-BiliScript-Asr-Guard: 1", "X-BiliScript-Asr-Tasks: 1", "X-BiliScript-Remote-Binding: 1",
+        "X-BiliScript-Read-Only-Subtitles: 1"
       ] : []),
       "\r\n"
     ].join("\r\n"));
@@ -882,6 +890,7 @@ export async function createDaemon({
           }
           clearHandshakeTimer();
           session.authenticated = true;
+          session.readOnlySubtitles = Array.isArray(message.capabilities) && message.capabilities.includes("read-only-subtitles");
           lastHandshakeFailure = null;
           hasSeenExtension = true;
           graceExpired = true;

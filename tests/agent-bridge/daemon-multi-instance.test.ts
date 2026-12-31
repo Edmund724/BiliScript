@@ -10,7 +10,7 @@ import {
 
 const TEST_AGENT_TOKEN = "e".repeat(64);
 
-function authenticateExtension(peer: Peer): Promise<void> {
+function authenticateExtension(peer: Peer, capabilities: string[] = ["read-only-subtitles"]): Promise<void> {
   const nonce = "3".repeat(64);
   return new Promise((resolve) => {
     const prev = peer.onMessage;
@@ -26,6 +26,7 @@ function authenticateExtension(peer: Peer): Promise<void> {
       type: "hello",
       role: "extension",
       version: 1,
+      capabilities,
       nonce,
       clientProof: computeAgentClientProof(TEST_AGENT_TOKEN, nonce)
     });
@@ -154,14 +155,14 @@ afterEach(async () => {
 });
 
 describe("回环地址归一与多浏览器实例共存", () => {
-  async function connectedBridge() {
+  async function connectedBridge(capabilities?: string[]) {
     const token = "a".repeat(64);
     const daemon = await createDaemon({ port: 0, token, agentToken: TEST_AGENT_TOKEN, exitOnIdle: false });
     const port = (daemon.server.address() as { port: number }).port;
     const extension = await connectWebSocket({
       port, protocol: "biliscript-extension-v1", origin: "chrome-extension://" + "b".repeat(32)
     });
-    await authenticateExtension(extension);
+    await authenticateExtension(extension, capabilities);
     const client = await connectWebSocket({ port, protocol: "biliscript-cli-v1." + token });
     cleanup = async () => {
       extension.close();
@@ -232,15 +233,36 @@ describe("回环地址归一与多浏览器实例共存", () => {
     return { daemon, sent };
   }
 
+  it("旧扩展不支持只读读取时，在派发前拒绝可能触发转写的视频读取", async () => {
+    const { daemon, extension } = await connectedBridge([]);
+    const sent: unknown[] = [];
+    extension.onMessage = ({ command, id }) => {
+      sent.push(command);
+      extension.sendJSON({ type: "response", id, ok: true, result: {} });
+    };
+    await expect(daemon.executeLocal("fetch", { bvid: "BV1xx411c7mD" }))
+      .rejects.toMatchObject({ retryable: false, repair_hint: expect.stringContaining("更新") });
+    await expect(daemon.executeLocal("fetch", { bvid: "https://www.bilibili.com/opus/12345" }))
+      .resolves.toMatchObject({ command: "fetch" });
+    expect(sent).toEqual(["fetch"]);
+  });
+
+  it("扩展收到显式转写后断开，不向其他实例重派", async () => {
+    const { daemon, sent } = await disconnectAfterDispatch();
+    await expect(daemon.executeLocal("transcribe", { bvid: "BV1xx411c7mD", force: true }))
+      .rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+    expect(sent).toEqual(["first:transcribe"]);
+  });
+
   it.each([
-    ["transcribe", { force: true }],
     ["fetch", {}],
+    ["subtitles", {}],
     ["remote-video", { command: "subtitles", remote: { allowTranscribe: true, allowPrivate: false } }]
-  ] as const)("扩展收到 %s 后断开，不把可能计费的请求发给其他实例", async (command, options) => {
+  ] as const)("扩展收到只读 %s 后断开，允许未绑定请求切换实例", async (command, options) => {
     const { daemon, sent } = await disconnectAfterDispatch();
     await expect(daemon.executeLocal(command, { ...options, bvid: "BV1xx411c7mD" }))
-      .rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
-    expect(sent).toEqual(["first:" + command]);
+      .resolves.toMatchObject({ from: "second" });
+    expect(sent).toEqual(["first:" + command, "second:" + command]);
   });
 
   it("只读远程请求仍可切换实例", async () => {

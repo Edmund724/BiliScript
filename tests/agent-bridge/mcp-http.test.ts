@@ -324,13 +324,13 @@ describe("MCP OAuth 授权码与刷新", () => {
     expect(new URL(denied.headers.get("location") ?? "").searchParams.get("error")).toBe("access_denied");
   });
 
-  it("确认页仅在请求转写权限时提示主动和自动转写的费用", async () => {
+  it("确认页仅在请求转写权限时提示主动转写的费用", async () => {
     const app = await start(["--allow-transcribe"]);
     const read = await (await app.authorize({ scope: "mcp:read" })).text();
     expect(read.includes("消耗额度")).toBe(false);
     const transcribe = await (await app.authorize({ scope: "mcp:read mcp:transcribe" })).text();
     expect(transcribe.includes("主动转写")).toBe(true);
-    expect(transcribe.includes("自动转写")).toBe(true);
+    expect(transcribe.includes("自动转写")).toBe(false);
     expect(transcribe.includes("消耗额度")).toBe(true);
   });
 

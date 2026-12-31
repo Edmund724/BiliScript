@@ -44,7 +44,7 @@ function randomPort() {
 function sendAuthenticatedHello(extension: Awaited<ReturnType<typeof connectWebSocket>>) {
   const nonce = "2".repeat(64);
   const clientProof = computeAgentClientProof(TEST_AGENT_TOKEN, nonce);
-  extension.sendJSON({ type: "hello", role: "extension", version: 1, nonce, clientProof });
+  extension.sendJSON({ type: "hello", role: "extension", version: 1, capabilities: ["read-only-subtitles"], nonce, clientProof });
 }
 
 function buildBiliRoutes({

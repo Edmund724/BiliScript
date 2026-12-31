@@ -234,6 +234,7 @@ export function connectWebSocket({ port = configuredPort(), protocol, origin, ti
         initialData: buffer.subarray(end + 4)
       });
       peer.asrGuard = lines.some(line => /^x-biliscript-asr-guard:\s*1\s*$/i.test(line));
+      peer.readOnlySubtitles = lines.some(line => /^x-biliscript-read-only-subtitles:\s*1\s*$/i.test(line));
       peer.asrTasks = lines.some(line => /^x-biliscript-asr-tasks:\s*1\s*$/i.test(line));
       peer.remoteBinding = lines.some(line => /^x-biliscript-remote-binding:\s*1\s*$/i.test(line));
       finish(null, peer);

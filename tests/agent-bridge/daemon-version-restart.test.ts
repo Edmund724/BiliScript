@@ -46,7 +46,8 @@ function createFakeOldBridgeServer({
   shutdownDelayMs = 20,
   onRequest,
   disconnectOnce,
-  asrGuard = false
+  asrGuard = false,
+  extraHeaders = []
 }: {
   port: number;
   token: string;
@@ -56,6 +57,7 @@ function createFakeOldBridgeServer({
   onRequest?: (command: string, options: unknown) => void;
   disconnectOnce?: string;
   asrGuard?: boolean;
+  extraHeaders?: string[];
 }) {
   const receivedCommands: string[] = [];
   const sockets = new Set<import("node:net").Socket>();
@@ -81,6 +83,7 @@ function createFakeOldBridgeServer({
       `Sec-WebSocket-Accept: ${accept}`,
       `Sec-WebSocket-Protocol: ${role.protocol}`,
       ...(asrGuard ? ["X-BiliScript-Asr-Guard: 1"] : []),
+      ...extraHeaders,
       "\r\n"
     ].join("\r\n"));
     const peer = new WebSocketPeer(socket, { initialData: head });
@@ -276,13 +279,18 @@ describe("Bridge 客户端的转写重派保护", () => {
     expect(bridge.receivedCommands).toEqual(["status", "comments"]);
   });
 
-  it.each([[false, "防重派"], [true, "异步转写"], [true, "实例绑定"]] as const)("体检识别同版本旧 Daemon (asrGuard=%s) 缺少%s能力", async (asrGuard, feature) => {
+  it.each([
+    [false, "防重派", []],
+    [true, "异步转写", []],
+    [true, "实例绑定", []],
+    [true, "只读字幕", ["X-BiliScript-Asr-Tasks: 1", "X-BiliScript-Remote-Binding: 1"]]
+  ] as const)("体检识别同版本旧 Daemon (asrGuard=%s) 缺少%s能力", async (asrGuard, feature, extraHeaders) => {
     const scratch = makeTempDir("doctor-old-dispatch-");
     vi.stubEnv("BILISCRIPT_BRIDGE_TOKEN_PATH", join(scratch, "token"));
     vi.stubEnv("BILISCRIPT_AGENT_TOKEN_PATH", join(scratch, "agent-token"));
     vi.stubEnv("BILISCRIPT_MCP_SERVERS_PATH", join(scratch, "servers.json"));
     const bridge = await createFakeOldBridgeServer({
-      port: 0, token: ensureToken(0), asrGuard,
+      port: 0, token: ensureToken(0), asrGuard, extraHeaders: [...extraHeaders],
       statusOverrides: { bridgeVersion: BRIDGE_VERSION, protocolVersion: BRIDGE_PROTOCOL_VERSION, extensionOnline: true }
     });
     const port = (bridge.server.address() as { port: number }).port;
@@ -311,15 +319,20 @@ describe("Bridge 客户端的转写重派保护", () => {
     });
   });
 
+  it("自适应客户端不重派显式转写", async () => {
+    const { client, calls } = await interrupted("transcribe");
+    await expect(client.execute("transcribe", { force: true })).rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
+    expect(calls.filter(c => c === "transcribe")).toHaveLength(1);
+  });
+
   it.each([
-    ["transcribe", { force: true }],
     ["fetch", { bvid: "BV1xx411c7mD" }],
     ["subtitles", { tabId: 42 }],
     ["remote-video", { command: "subtitles", remote: { allowPrivate: false, allowTranscribe: true } }]
-  ] as const)("自适应客户端不重派可能触发转写的 %s", async (command, options) => {
+  ] as const)("旧 Daemon 未声明只读能力，拒绝派发 %s", async (command, options) => {
     const { client, calls } = await interrupted(command);
-    await expect(client.execute(command, options)).rejects.toMatchObject({ error_code: "EXECUTION_UNKNOWN", retryable: false });
-    expect(calls.filter(c => c === command)).toHaveLength(1);
+    await expect(client.execute(command, options)).rejects.toMatchObject({ reason: "missing-read-only-subtitles", retryable: false });
+    expect(calls).not.toContain(command);
   });
 
   it("外部 Daemon 收到转写之后取消监听，拒绝自动重派", async () => {

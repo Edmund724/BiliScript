@@ -95,7 +95,7 @@ async function publicDiscovery(origin, timeoutMs, signal, { dnsLookup, rawReques
   }
 }
 
-export async function checkMcpHttp({ port, daemonPort, asrGuard, asrTasks, remoteBinding, customAgentTokenPath, timeoutMs, network, signal }) {
+export async function checkMcpHttp({ port, daemonPort, asrGuard, asrTasks, remoteBinding, readOnlySubtitles, customAgentTokenPath, timeoutMs, network, signal }) {
   const checks = [];
   const add = (key, label, status, summary, repairHint, details) =>
     checks.push({ id: "mcp-http-" + key, label, status, summary, repairHint, details });
@@ -157,6 +157,11 @@ export async function checkMcpHttp({ port, daemonPort, asrGuard, asrTasks, remot
     if (remoteBinding === false) {
       add("tools", "握手与权限", "error", "当前 Daemon 不支持浏览器实例绑定，远程工具无法使用。",
         "请等待现有任务结束，更新并重启 Daemon、扩展和 mcp-http，再重新授权。", details);
+      return checks;
+    }
+    if (allowTranscribe && readOnlySubtitles === false) {
+      add("tools", "握手与权限", "error", "当前 Daemon 不支持只读字幕，带转写授权的字幕读取请求会被拒绝。",
+        "请等待原有任务结束，再更新并重启 Daemon 和扩展。", details);
       return checks;
     }
     const status = allowPrivate || allowTranscribe || allowStatic ? "warn" : "ok";

@@ -1,4 +1,5 @@
 import type { StorageArea } from "@biliscript/core/shared/storage-area";
+import type { AgentBridgeWireHello } from "./protocol.js";
 
 export const AGENT_BRIDGE_TOKEN_STORAGE_KEY = "agentBridgeToken" as const;
 export const AGENT_BRIDGE_ORIGIN_PATTERN = "ws://127.0.0.1/*" as const;
@@ -18,13 +19,7 @@ const ECDH_RAW_PUBLIC_HEX_RE = /^04[a-f0-9]{128}$/i;
 const HEX_EVEN_RE = /^[a-f0-9]+$/i;
 
 export interface AgentBridgeHelloSession {
-  readonly helloMessage: {
-    type: "hello";
-    role: "extension";
-    version: 1;
-    nonce: string;
-    clientProof: string;
-  };
+  readonly helloMessage: AgentBridgeWireHello;
   verifyAck: (nonce: string, hmacHex: unknown) => Promise<boolean>;
 }
 
@@ -153,6 +148,7 @@ export async function createAgentBridgeHelloSession(token: string): Promise<Agen
       type: "hello",
       role: "extension",
       version: 1,
+      capabilities: ["read-only-subtitles"],
       nonce,
       clientProof
     },
