@@ -105,6 +105,27 @@ function createFakePort(options: { autoAck?: boolean } = {}): FakePort {
   return stateObj;
 }
 
+function installProgressRuntime(
+  connectImpl: (connectInfo: { name: string }) => chrome.runtime.Port
+) {
+  const runtime = chrome.runtime as unknown as {
+    connect?: (connectInfo: { name: string }) => chrome.runtime.Port;
+    sendMessage: (message: unknown, callback?: (response: unknown) => void) => unknown;
+  };
+  const originalSendMessage = runtime.sendMessage;
+  vi.spyOn(runtime, "sendMessage").mockImplementation((message, callback) => {
+    const payload = message as { type?: string } | null;
+    if (payload?.type === "ensure-offscreen") {
+      callback?.({ ok: true, ensured: true });
+      return undefined;
+    }
+    return originalSendMessage(message, callback);
+  });
+  const connect = vi.fn(connectImpl);
+  runtime.connect = connect;
+  return { connect };
+}
+
 function makeSnapshot(overrides: Partial<OfflineModelStatusSnapshot> = {}): OfflineModelStatusSnapshot {
   return {
     modelId: SENSEVOICE_SMALL_INT8_MODEL_ID,
@@ -185,6 +206,7 @@ afterEach(() => {
   closeConfirmDialog();
   closeProviderEditor(true);
   document.body.innerHTML = "";
+  delete (chrome.runtime as unknown as { connect?: unknown }).connect;
   vi.restoreAllMocks();
 });
 
@@ -366,7 +388,6 @@ describe("视频页一键下载转写横幅全交互流程", () => {
         status: makeSnapshot({ phase: "not-installed" })
       })),
       requestOrigins: vi.fn(async () => ({ ok: true })),
-      connectProgressPort: vi.fn(() => createFakePort().port),
       startTranscribe: vi.fn(async () => {}),
       ...overrides
     };
@@ -430,12 +451,12 @@ describe("视频页一键下载转写横幅全交互流程", () => {
     });
     const requestOrigins = vi.fn(async () => ({ ok: true }));
     const startTranscribe = vi.fn(async () => {});
+    installProgressRuntime(() => fakePort.port);
 
     await syncOfflineAsrBanner(
       makeBannerDeps({
         sendModelOp,
         requestOrigins,
-        connectProgressPort: () => fakePort.port,
         startTranscribe
       })
     );
@@ -487,6 +508,11 @@ describe("视频页一键下载转写横幅全交互流程", () => {
   it("点击取消发送 op: cancel 回退可重试，且不自动启动转写；网络失败可切换 HF 镜像备用源按需授权重试", async () => {
     mountBannerHost();
     const fakePort = createFakePort();
+    const retryPort = createFakePort();
+    const { connect } = installProgressRuntime(() => {
+      throw new Error("unexpected connect");
+    });
+    connect.mockReturnValueOnce(fakePort.port).mockReturnValueOnce(retryPort.port);
     const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => {
       if (msg.op === "status") {
         return {
@@ -520,11 +546,11 @@ describe("视频页一键下载转写横幅全交互流程", () => {
       makeBannerDeps({
         sendModelOp,
         requestOrigins,
-        connectProgressPort: () => fakePort.port,
         startTranscribe
       })
     );
 
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
     const banner = document.getElementById(READING_OFFLINE_ASR_BANNER_ID);
     expect(banner?.hidden).toBe(false);
     expect(banner?.dataset.phase).toBe("downloading");
@@ -538,19 +564,19 @@ describe("视频页一键下载转写横幅全交互流程", () => {
       op: "cancel",
       modelId: SENSEVOICE_SMALL_INT8_MODEL_ID
     });
+    expect(fakePort.disconnected).toBe(true);
     expect(banner?.dataset.phase).toBe("not-installed");
     expect(banner?.querySelector('[data-offline-asr-action="download"]')).not.toBeNull();
     expect(startTranscribe).not.toHaveBeenCalled();
 
-    const retryPort = createFakePort();
     await syncOfflineAsrBanner(
       makeBannerDeps({
         sendModelOp,
         requestOrigins,
-        connectProgressPort: () => retryPort.port,
         startTranscribe
       })
     );
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
     await flushMicrotasks();
     retryPort.emitMessage({
       type: "status",
@@ -586,10 +612,10 @@ describe("视频页一键下载转写横幅全交互流程", () => {
     mountBannerHost();
     const firstPort = createFakePort({ autoAck: false });
     const secondPort = createFakePort();
-    const connectProgressPort = vi
-      .fn<() => chrome.runtime.Port>()
-      .mockReturnValueOnce(firstPort.port)
-      .mockReturnValueOnce(secondPort.port);
+    const { connect } = installProgressRuntime(() => {
+      throw new Error("unexpected connect");
+    });
+    connect.mockReturnValueOnce(firstPort.port).mockReturnValueOnce(secondPort.port);
     const sendModelOp = vi.fn(async (msg: OfflineAsrModelMessage): Promise<OfflineAsrModelResponse> => ({
       ok: true,
       status: makeSnapshot({
@@ -603,14 +629,13 @@ describe("视频页一键下载转写横幅全交互流程", () => {
     await syncOfflineAsrBanner(
       makeBannerDeps({
         sendModelOp,
-        connectProgressPort,
         startTranscribe
       })
     );
-    expect(connectProgressPort).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
     firstPort.emitDisconnect();
 
-    await vi.waitFor(() => expect(connectProgressPort).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
     expect(firstPort.disconnected).toBe(true);
     const banner = document.getElementById(READING_OFFLINE_ASR_BANNER_ID);
     await vi.waitFor(() => {
@@ -637,11 +662,11 @@ describe("视频页一键下载转写横幅全交互流程", () => {
       return { ok: true, status: makeSnapshot({ phase: "downloading", progress: 0.3 }) };
     });
     const startTranscribe = vi.fn(async () => {});
+    installProgressRuntime(() => fakePort.port);
 
     await syncOfflineAsrBanner(
       makeBannerDeps({
         sendModelOp,
-        connectProgressPort: () => fakePort.port,
         startTranscribe
       })
     );
@@ -689,11 +714,11 @@ describe("视频页一键下载转写横幅全交互流程", () => {
       return { ok: true, status: makeSnapshot() };
     });
     const startTranscribe = vi.fn(async () => {});
+    installProgressRuntime(() => fakePort.port);
 
     await syncOfflineAsrBanner(
       makeBannerDeps({
         sendModelOp,
-        connectProgressPort: () => fakePort.port,
         startTranscribe
       })
     );
