@@ -177,6 +177,34 @@ describe("ensureOffscreenDocument", () => {
   });
 });
 
+describe("recreateOffscreenDocument", () => {
+  it("关闭既有文档后重新创建", async () => {
+    const { createDocument, closeDocument, getContexts } = stubHostEnv({
+      contexts: [{ contextType: "OFFSCREEN_DOCUMENT" }]
+    });
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
+    closeDocument.mockImplementationOnce(async () => {
+      getContexts.mockResolvedValue([]);
+    });
+
+    await expect(host.recreateOffscreenDocument()).resolves.toBe(true);
+    expect(closeDocument).toHaveBeenCalledTimes(1);
+    expect(createDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("关闭时文档已不存在仍继续确保创建", async () => {
+    const { createDocument, closeDocument } = stubHostEnv({
+      contexts: [],
+      closeError: new Error("No current offscreen document")
+    });
+    const host = await import("../../apps/extension/src/core/offscreen-host.js");
+
+    await expect(host.recreateOffscreenDocument()).resolves.toBe(true);
+    expect(closeDocument).toHaveBeenCalledTimes(1);
+    expect(createDocument).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("closeOffscreenDocument 与 sender 校验", () => {
   it("closeOffscreenDocument 委托 chrome.offscreen.closeDocument 并透传错误", async () => {
     const { closeDocument } = stubHostEnv();

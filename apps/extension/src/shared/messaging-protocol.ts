@@ -550,7 +550,7 @@ export type DownloadNoteArtifactMessage = {
 export type DownloadNoteArtifactResponse =
   | { ok: true; downloadId: number }
   | { ok: false; fallbackRequired?: boolean; error?: string };
-export type EnsureOffscreenMessage = { type: "ensure-offscreen"; origin?: string };
+export type EnsureOffscreenMessage = { type: "ensure-offscreen"; origin?: string; recreate?: boolean };
 export type EnsureOffscreenResponse =
   | { ok: true; ensured: boolean; granted?: true }
   | { ok: false; error?: string; granted?: false; status?: Exclude<CheckProviderOriginStatus, "granted"> };
@@ -1894,7 +1894,7 @@ export const BACKGROUND_MESSAGE_REGISTRY = {
     EnsureOffscreenResponse
   >({
     reply: "async",
-    shape: hasOptOrigin
+    shape: (message) => hasOptOrigin(message) && isOptBool(message.recreate)
   }),
   "player-ai-quick-action": registerBackgroundMessage<
     PlayerAiQuickActionMessage,

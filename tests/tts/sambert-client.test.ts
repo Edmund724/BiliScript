@@ -33,7 +33,16 @@ function installChromeStub(options: { autoAck?: (index: number) => boolean } = {
   const updateSessionRules = vi.fn(async (operation: { removeRuleIds?: number[]; addRules?: unknown[] }) => {
     ruleCalls.push(operation);
   });
-  const createDocument = vi.fn(async () => {});
+  let documentOpen = false;
+  const createDocument = vi.fn(async () => {
+    documentOpen = true;
+  });
+  const closeDocument = vi.fn(async () => {
+    documentOpen = false;
+  });
+  const getContexts = vi.fn(async () =>
+    documentOpen ? [{ contextType: "OFFSCREEN_DOCUMENT" }] : []
+  );
   const connect = vi.fn((info: { name: string }) => {
     const port = createFakePort();
     port.name = info.name;
@@ -51,14 +60,14 @@ function installChromeStub(options: { autoAck?: (index: number) => boolean } = {
       ...globalThis.chrome?.runtime,
       lastError: null,
       getURL,
-      getContexts: vi.fn(async () => []),
+      getContexts,
       connect,
       sendMessage: vi.fn()
     },
-    offscreen: { createDocument, closeDocument: vi.fn(async () => {}) },
+    offscreen: { createDocument, closeDocument },
     declarativeNetRequest: { updateSessionRules }
   });
-  return { connect, connections, ruleCalls, updateSessionRules, createDocument };
+  return { connect, connections, ruleCalls, updateSessionRules, createDocument, closeDocument };
 }
 
 const REQUEST: TtsRequest = {
@@ -85,13 +94,14 @@ async function loadClient() {
 
 describe("SAM_BERT 离屏客户端接线", () => {
   it("保留 ensure、DNR 规则与 open/正文协议，ACK 帧不触发业务失败", async () => {
-    const { connections, ruleCalls, createDocument } = installChromeStub();
+    const { connections, ruleCalls, createDocument, closeDocument } = installChromeStub();
     const { requestSambert } = await loadClient();
     const promise = requestSambert(REQUEST, new AbortController().signal);
 
     await vi.waitFor(() => expect(connections).toHaveLength(1));
     await vi.waitFor(() => expect(connections[0].posted).toEqual([{ url: REQUEST.url }]));
     expect(createDocument).toHaveBeenCalledTimes(1);
+    expect(closeDocument).not.toHaveBeenCalled();
     expect(ruleCalls[0]?.addRules).toHaveLength(1);
 
     connections[0].emitMessage({ __offscreenAck: true });
@@ -105,7 +115,7 @@ describe("SAM_BERT 离屏客户端接线", () => {
   });
 
   it("幂等端口 ACK 前断连时重连一次后继续业务协议", async () => {
-    const { connections, createDocument } = installChromeStub({ autoAck: (index) => index > 0 });
+    const { connections, createDocument, closeDocument } = installChromeStub({ autoAck: (index) => index > 0 });
     const { requestSambert } = await loadClient();
     const promise = requestSambert(REQUEST, new AbortController().signal);
 
@@ -116,6 +126,7 @@ describe("SAM_BERT 离屏客户端接线", () => {
 
     await vi.waitFor(() => expect(connections).toHaveLength(2));
     await vi.waitFor(() => expect(connections[1].posted).toEqual([{ url: REQUEST.url }]));
+    expect(closeDocument).toHaveBeenCalledTimes(1);
     expect(createDocument).toHaveBeenCalledTimes(2);
     connections[1].emitMessage({ open: true });
     await vi.waitFor(() => expect(connections[1].posted).toEqual([{ url: REQUEST.url }, { body: REQUEST.body }]));

@@ -122,6 +122,7 @@ import { SIDE_PANEL_RECONNECT } from "../shared/side-panel-protocol.js";
 import {
   ensureIndexTranslateSessionRule,
   ensureOffscreenDocument,
+  recreateOffscreenDocument,
   handleMediaSessionRuleCleanup,
   handleMediaSessionRulePrepare,
   handleOffscreenRequestClose,
@@ -512,7 +513,10 @@ function handleEnsureOffscreen(message: Msg<"ensure-offscreen">, _sender: Messag
       await ensureIndexTranslateSessionRule().catch((error) => {
         logWarn("[BILISCRIPT] ensureIndexTranslateSessionRule failed", error);
       });
-      return { ok: true, ensured: await ensureOffscreenDocument(), ...(permission ? { granted: true } : {}) };
+      const ensured = message.recreate === true
+        ? await recreateOffscreenDocument()
+        : await ensureOffscreenDocument();
+      return { ok: true, ensured, ...(permission ? { granted: true } : {}) };
     })(),
     sendResponse
   );

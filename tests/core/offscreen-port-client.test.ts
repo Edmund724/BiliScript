@@ -285,7 +285,7 @@ describe("离屏端口客户端连接器：分策略 ACK 恢复", () => {
     expect(ports).toHaveLength(2);
     expect(sentMessages).toEqual([
       { type: "ensure-offscreen", origin: "https://api.example.com/*" },
-      { type: "ensure-offscreen", origin: "https://api.example.com/*" }
+      { type: "ensure-offscreen", origin: "https://api.example.com/*", recreate: true }
     ]);
     expect(must(ports[0], "port").disconnect).toHaveBeenCalledTimes(1);
     expect(must(ports[0], "port").posted).toEqual([]);
@@ -306,11 +306,13 @@ describe("离屏端口客户端连接器：分策略 ACK 恢复", () => {
     });
     await flushAsync();
     expect(ensure).toHaveBeenCalledTimes(1);
+    expect(ensure).toHaveBeenNthCalledWith(1, { attempt: 1, recreate: false });
     expect(ports).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(DEFAULT_OFFSCREEN_PORT_ACK_TIMEOUT_MS);
     await flushAsync();
     expect(ensure).toHaveBeenCalledTimes(2);
+    expect(ensure).toHaveBeenNthCalledWith(2, { attempt: 2, recreate: true });
     expect(ports).toHaveLength(2);
     expect(must(ports[0], "port").disconnect).toHaveBeenCalledTimes(1);
 

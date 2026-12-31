@@ -248,4 +248,34 @@ describe("ensure-offscreen：创建失败沿消息通道上抛为 ok:false", () 
       expect(sendResponse).toHaveBeenCalledWith({ ok: false, error: "offscreen reasons invalid" })
     );
   });
+
+  it("recreate 标记先关闭既有离屏文档再重新创建", async () => {
+    stubSwEnv();
+    let open = true;
+    const closeDocument = vi.fn(async () => {
+      open = false;
+    });
+    const createDocument = vi.fn(async () => {
+      open = true;
+    });
+    vi.stubGlobal("chrome", {
+      ...chrome,
+      runtime: {
+        ...chrome.runtime,
+        getContexts: vi.fn(async () =>
+          open ? [{ contextType: "OFFSCREEN_DOCUMENT" }] : []
+        )
+      },
+      offscreen: { ...chrome.offscreen, closeDocument, createDocument }
+    });
+    await import("../../apps/extension/src/entry/background.js");
+    const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
+    const response = await new Promise((resolve) =>
+      listener({ type: "ensure-offscreen", recreate: true }, extensionPageSender, resolve)
+    );
+
+    expect(response).toEqual({ ok: true, ensured: true });
+    expect(closeDocument).toHaveBeenCalledTimes(1);
+    expect(createDocument).toHaveBeenCalledTimes(1);
+  });
 });

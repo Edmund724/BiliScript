@@ -17,6 +17,7 @@ export type OffscreenPortFailureReason = "ack-timeout" | "disconnected-before-ac
 
 export interface OffscreenEnsureOptions {
   readonly origin?: string;
+  readonly recreate?: boolean;
   readonly signal?: AbortSignal | null;
 }
 
@@ -24,7 +25,14 @@ export interface OffscreenEnsureGateOptions {
   readonly origin?: string;
 }
 
-export type OffscreenEnsureInput = OffscreenEnsureGateOptions | (() => Promise<void>);
+export interface OffscreenEnsureContext {
+  readonly attempt: number;
+  readonly recreate: boolean;
+}
+
+export type OffscreenEnsureInput =
+  | OffscreenEnsureGateOptions
+  | ((context: OffscreenEnsureContext) => Promise<void>);
 
 export interface OffscreenPortAckWaitOptions {
   readonly timeoutMs?: number;
@@ -156,10 +164,11 @@ export async function ensureOffscreenPort(options: OffscreenEnsureOptions = {}):
   if (signal?.aborted) {
     throw makeAbortError();
   }
-  const message: EnsureOffscreenMessage =
-    options.origin === undefined
-      ? { type: "ensure-offscreen" }
-      : { type: "ensure-offscreen", origin: options.origin };
+  const message: EnsureOffscreenMessage = {
+    type: "ensure-offscreen",
+    ...(options.origin === undefined ? {} : { origin: options.origin }),
+    ...(options.recreate === true ? { recreate: true } : {})
+  };
   const response = await raceWithSignal(
     sendRuntimeMessage(message).catch(() => null),
     signal
@@ -497,10 +506,11 @@ export async function openOffscreenPort(
     }
     if (ensure !== false) {
       if (typeof ensure === "function") {
-        await ensure();
+        await ensure({ attempt, recreate: attempt > 1 });
       } else {
         await ensureOffscreenPort({
           ...(ensure.origin === undefined ? {} : { origin: ensure.origin }),
+          ...(attempt > 1 ? { recreate: true } : {}),
           signal
         });
       }

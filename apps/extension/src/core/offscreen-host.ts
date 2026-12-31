@@ -369,6 +369,23 @@ export function ensureOffscreenDocument(): Promise<boolean> {
   return entry.promise;
 }
 
+export function recreateOffscreenDocument(): Promise<boolean> {
+  ensureGeneration += 1;
+  const runRecreate = async (): Promise<boolean> => {
+    try {
+      await performCloseOffscreenDocument();
+    } catch {
+    }
+    return performEnsureOffscreenDocument();
+  };
+  if (activeLifecycleOp === null) {
+    return startActiveLifecycleOp("ensure", runRecreate);
+  }
+  const entry = enqueueLifecycleOp("ensure", runRecreate);
+  queuedEnsureEntry = entry;
+  return entry.promise;
+}
+
 export function tryCloseOffscreenDocument(): Promise<boolean> {
   const enqueuedGeneration = ensureGeneration;
   const runClose = async (): Promise<boolean> => {

@@ -2,7 +2,11 @@ import { base64ToBytes } from "@biliscript/core/shared/bytes";
 import { decodeTtsAudio, type TtsRequest } from "@biliscript/core/shared/tts";
 import { isRecord } from "@biliscript/core/shared/record";
 import { openOffscreenPort, type OffscreenPortConnection } from "../core/offscreen-port-client.js";
-import { ensureOffscreenDocument, NON_TAB_DNR_TAB_ID } from "../core/offscreen-host.js";
+import {
+  ensureOffscreenDocument,
+  NON_TAB_DNR_TAB_ID,
+  recreateOffscreenDocument
+} from "../core/offscreen-host.js";
 import { SAMBERT_ERROR, SAMBERT_PORT } from "./sambert-protocol.js";
 
 const RULE_ID = 9004;
@@ -37,8 +41,12 @@ async function synthesize(request: TtsRequest, signal: AbortSignal): Promise<Uin
     connection = await openOffscreenPort({
       name: SAMBERT_PORT,
       policy: "idempotent",
-      ensure: async () => {
-        await ensureOffscreenDocument();
+      ensure: async ({ recreate }) => {
+        if (recreate) {
+          await recreateOffscreenDocument();
+        } else {
+          await ensureOffscreenDocument();
+        }
       },
       signal
     });
