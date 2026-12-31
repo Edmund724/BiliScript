@@ -77,9 +77,9 @@ class NativeStorageTest {
         }
     }
 
-    private fun seedVersionTwo(assets: Map<String, String>) {
+    private fun seedLegacyDatabase(assets: Map<String, String>, version: Int) {
         context.openOrCreateDatabase(database, 0, null).use { db ->
-            for (table in listOf("preferences", "local_values", "credentials", "user_assets", "general_index")) {
+            for (table in listOf("preferences", "local_values", "credentials", "user_assets")) {
                 db.execSQL("CREATE TABLE $table (name TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL)")
             }
             db.execSQL("""CREATE TABLE cache (
@@ -89,8 +89,76 @@ class NativeStorageTest {
             assets.forEach { (key, json) ->
                 db.execSQL("INSERT INTO user_assets VALUES (?, ?)", arrayOf(key, json.toByteArray()))
             }
-            db.execSQL("INSERT INTO general_index VALUES ('meta', ?)", arrayOf("""{"docs":[]}""".toByteArray()))
-            db.version = 2
+            if (version == 2) {
+                db.execSQL("CREATE TABLE general_index (name TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL)")
+                db.execSQL("INSERT INTO general_index VALUES ('meta', ?)", arrayOf("""{"docs":[]}""".toByteArray()))
+            }
+            db.version = version
+        }
+    }
+
+    @Test
+    fun releasedV1ConversationsKeepOriginalKeysMessagesAndAttachments() {
+        val old = compactionRecord("general", "旧通用提问")
+        val attachment = JSONObject("""{"name":"原稿.txt","mime":"text/plain","content":"ABC123","byteLength":6}""")
+        old.getJSONArray("messages").getJSONObject(0).put("attachments", JSONArray().put(attachment))
+        val videoKey = "bilibili|BV1mAam6tEL8|101"
+        val video = compactionRecord(videoKey, "视频问题")
+        val archiveKey = "androidConversation:general:conv-1"
+        val videoAsset = "androidConversation:$videoKey:conv-1"
+        seedLegacyDatabase(mapOf(archiveKey to old.toString(), videoAsset to video.toString()), 1)
+        withStorage { runtime ->
+            assertEquals("true", runtime.evaluate("biliscriptCore.reader.history.backfillGeneralIndex().then(JSON.stringify)"))
+            assertFalse(contains("user-asset", MAIN_STREAM_KEY))
+            assertEquals("{}", runtime.evaluate("""__bsStorage.readGeneralIndex('["meta","d:q1"]')"""))
+            assertEquals("[]", runtime.evaluate("""__bsStorage.readGeneralMessages('{"recent":10}')"""))
+        }
+        NativeStorage(context, database).use { storage ->
+            assertEquals(old.toString(), storage.read("user-asset", archiveKey))
+            assertEquals(video.toString(), storage.read("user-asset", videoAsset))
+            val loaded = JSONObject(checkNotNull(storage.history.loadConversation("general", "conv-1")))
+            val restored = loaded.getJSONArray("messages").getJSONObject(0).getJSONArray("attachments")
+            assertEquals("ABC123", restored.getJSONObject(0).getString("content"))
+            val videoRecord = JSONObject(checkNotNull(storage.history.loadConversation(videoKey, "conv-1")))
+            assertEquals("视频问题", videoRecord.getJSONArray("messages").getJSONObject(0).getString("content"))
+        }
+    }
+
+    @Test
+    fun replacingOldSearchIndexLeavesSourceRowsAndSummariesIntact() {
+        val main = compactionRecord("general", "旧段").put("id", "general-main-stream")
+        val rows = main.getJSONArray("messages")
+        rows.getJSONObject(0).put("segmentId", "seg-a")
+        rows.getJSONObject(2).put("segmentId", "seg-b")
+            .put("attachments", JSONArray("""[{"name":"条件.txt","mime":"text/plain","content":"QX4729","byteLength":6}]"""))
+        val anchor = """{"text":"轨道周期","coveredMessageCount":2,"coveredMessageIds":["q1","a1"],"boundaryHash":"n41lai"}"""
+        val videoKey = "androidConversation:bilibili|BV1mAam6tEL8|101:conv-1"
+        val video = compactionRecord("bilibili|BV1mAam6tEL8|101", "视频问题").toString()
+        val all = """__bsStorage.readGeneralMessages('{"recent":10}')"""
+        val before = NativeStorage(context, database).use { storage ->
+            storage.persist("user-asset", listOf(
+                LocalRecord(MAIN_STREAM_KEY, main.toString()),
+                LocalRecord("generalSummary:seg-a", anchor),
+                LocalRecord(videoKey, video)
+            ))
+            storage.read("user-asset", MAIN_STREAM_KEY)
+        }
+        withStorage { runtime ->
+            val batch = JSONObject(runtime.evaluate("__bsStorage.prepareGeneralIndex('2-fallback')"))
+            val token = batch.getLong("token")
+            val old = """{"old-key":"旧分块","meta":"旧统计"}"""
+            assertEquals("true", runtime.evaluate("""__bsStorage.writeGeneralIndex('$old', $token)"""))
+            assertEquals("[]", runtime.evaluate("""__bsStorage.readGeneralMessages('{"dirty":10}')"""))
+            val original = runtime.evaluate(all)
+            assertEquals("true", runtime.evaluate("biliscriptCore.reader.history.backfillGeneralIndex().then(JSON.stringify)"))
+            val entries = JSONObject(runtime.evaluate("""__bsStorage.readGeneralIndex('["old-key","meta"]')"""))
+            assertFalse(entries.has("old-key"))
+            assertEquals(6, JSONObject(entries.getString("meta")).getInt("count"))
+            assertEquals(original, runtime.evaluate(all))
+            assertEquals("[]", runtime.evaluate("""__bsStorage.readGeneralMessages('{"dirty":10}')"""))
+            assertEquals(anchor, runtime.evaluate("__bsStorage.readGeneralSummary('seg-a')"))
+            assertEquals(video, read("user-asset", videoKey))
+            assertEquals(before, read("user-asset", MAIN_STREAM_KEY))
         }
     }
 
@@ -110,9 +178,9 @@ class NativeStorageTest {
         val archiveKey = "androidConversation:general:conv-1"
         val archive = compactionRecord("general", "归档问题").toString()
         val anchor = """{"text":"轨道周期","coveredMessageCount":2,"coveredMessageIds":["q1","a1"],"boundaryHash":"n41lai"}"""
-        seedVersionTwo(mapOf(
+        seedLegacyDatabase(mapOf(
             MAIN_STREAM_KEY to main.toString(), videoKey to video, archiveKey to archive, "generalSummary:seg-a" to anchor
-        ))
+        ), 2)
         withStorage { runtime ->
             val latest = JSONObject(runtime.evaluate("__bsStorage.readGeneralSegment()"))
             assertEquals(6, latest.getInt("messageCount"))
@@ -149,7 +217,7 @@ class NativeStorageTest {
     @Test
     fun malformedV2StreamRollsBackSchemaAndData() {
         val broken = """{"id":"general-main-stream","messages":[{"role":"user","content":"保留原文"},null]}"""
-        seedVersionTwo(mapOf(MAIN_STREAM_KEY to broken))
+        seedLegacyDatabase(mapOf(MAIN_STREAM_KEY to broken), 2)
         NativeStorage(context, database).use { storage ->
             assertTrue(runCatching { storage.contains("user-asset", MAIN_STREAM_KEY) }.isFailure)
         }
@@ -168,7 +236,7 @@ class NativeStorageTest {
     @Test
     fun deleteDuringBackfillRejectsStaleGeneralIndex() {
         val main = compactionRecord("general", "轨道参数").put("id", "general-main-stream")
-        seedVersionTwo(mapOf(MAIN_STREAM_KEY to main.toString()))
+        seedLegacyDatabase(mapOf(MAIN_STREAM_KEY to main.toString()), 2)
         withStorage { runtime ->
             val batch = JSONObject(runtime.evaluate("__bsStorage.prepareGeneralIndex('test')"))
             assertEquals(6, batch.getJSONArray("changes").length())

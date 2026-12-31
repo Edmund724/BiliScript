@@ -191,6 +191,10 @@ class ReaderGenerationsTest {
 
     private suspend fun ReaderHost.awaitSegmentIndex(segmentId: String, count: Int, ids: List<String>) {
         while (!storage.contains("user-asset", "generalSummary:$segmentId")) yield()
+        awaitIndex(count, ids)
+    }
+
+    private suspend fun ReaderHost.awaitIndex(count: Int, ids: List<String>) {
         val keys = JSONArray(ids.map { "d:$it" }).put("meta")
         val read = "__bsStorage.readGeneralIndex(JSON.stringify($keys))"
         while (true) {
@@ -221,6 +225,51 @@ class ReaderGenerationsTest {
             .put("id", requestId).put("segmentId", "seg-b")
         return chat(GENERAL_CHAT_CONTEXT_KEY).put("conversationId", GENERAL_MAIN_STREAM_ID)
             .put("requestId", requestId).put("incremental", true).put("messages", JSONArray().put(user))
+    }
+
+    private fun frequentTermRecord(): JSONObject {
+        val messages = JSONArray().put(JSONObject()
+            .put("id", "archived").put("segmentId", "seg-a").put("role", "user")
+            .put("content", "caption ".repeat(30) + "原稿校验码 QX4729"))
+        repeat(256) { i ->
+            messages.put(JSONObject().put("id", "note-$i").put("role", "user").put("segmentId", "archive")
+                .put("content", "caption 近期备忘 仅供核对 排期与文案 需要重新检查用词和时间轴"))
+        }
+        return compactionRecord(GENERAL_CHAT_CONTEXT_KEY, "").put("id", GENERAL_MAIN_STREAM_ID)
+            .put("messages", messages)
+    }
+
+    private fun historyToolCall(name: String, args: String): String {
+        val tool = """{"name":"$name","arguments":${JSONObject.quote(args)}}"""
+        val call = """{"index":0,"id":"call_$name","type":"function","function":$tool}"""
+        return """data: {"choices":[{"index":0,"delta":{"tool_calls":[$call]}}]}""" + "\n\n" +
+            """data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""" + "\n\ndata: [DONE]\n\n"
+    }
+
+    @Test
+    fun frequentTermSearchReturnsEarliestHitAndReadsOnlyRequestedText() {
+        val requests = CopyOnWriteArrayList<String>()
+        val replies = ArrayDeque(listOf(
+            historyToolCall("conversation_search", """{"query":"caption","limit":1}"""),
+            historyToolCall("conversation_read", """{"msgId":"archived","around":0}"""),
+            sse("已核对") + CHAT_DONE
+        ))
+        val provider = client { chain ->
+            val request = chain.request()
+            requests.add(Buffer().also { request.body!!.writeTo(it) }.readUtf8())
+            request.reply(200, replies.removeFirst().toByteArray(), "Content-Type", "text/event-stream")
+        }.build()
+        exercise(provider) {
+            dispatch("saveConversation", JSONArray().put(frequentTermRecord()))
+            awaitIndex(257, listOf("archived", "note-255"))
+            next(generalQuestion("retrieve", "查找最相关的历史记录并核对原文"), "done")
+            assertEquals(3, requests.size)
+            assertFalse(requests.first().contains("QX4729"))
+            assertTrue(requests[1].contains("[archived |"))
+            assertFalse(requests[1].contains("QX4729"))
+            assertTrue(requests.last().contains("原稿校验码 QX4729"))
+            assertFalse(requests.last().contains("近期备忘"))
+        }
     }
 
     @Test
