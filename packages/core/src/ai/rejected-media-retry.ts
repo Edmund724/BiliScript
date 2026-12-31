@@ -1,3 +1,5 @@
+import { isAbortNamedError, isAbortedMarkerError } from "../shared/error-helpers.js";
+import { isHostPermissionGateError } from "../shared/host-permission-errors.js";
 import { createLruCache } from "../shared/lru-cache.js";
 import { fnv1a32 } from "../shared/text-primitives.js";
 import { classifyBudgetError } from "./output-budget.js";
@@ -16,7 +18,6 @@ const MAX_LEARNED_MEDIA_LIMIT = 1000;
 
 export interface RejectedMediaScope {
   providerId?: unknown;
-  presetId?: unknown;
   protocol?: unknown;
   baseUrl?: unknown;
   model?: unknown;
@@ -70,6 +71,8 @@ const HTTP_STATUS_RE = /^HTTP\s+(\d{3})\b/i;
 const AUTH_OR_QUOTA_ERROR_RE =
   /(unauthorized|invalid_api_key|api key|authentication|forbidden|insufficient_quota|quota|billing|balance|payment required|rate limit)/i;
 
+const MEDIA_PARAM_ERROR_RE = /\bmedia_(?:resolution|processing)\b/i;
+
 const MEDIA_KEYWORD_RE =
   /(?:\b(?:images?|image_url|input_image|img|pictures?|photos?|media|frames?|inline_data|inlinedata|vision|multimodal|base64)\b|图片|图像|视频帧|媒体|多模态|视觉)/i;
 
@@ -77,11 +80,11 @@ const MEDIA_LIMIT_RE =
   /(?:\b(?:too many|exceed\w*|limit\w*|maximum|max|size|too large|payload|entity too large|at most|no more than|up to|over\s+\d+)\b|数量|上限|超过|超出|过大|体积|最多|不超过)/i;
 
 const MEDIA_REJECT_RE =
-  /(?:\b(?:unsupported|not support\w*|doesn'?t support|does not support|invalid|corrupt\w*|malformed|cannot (?:be )?(?:decode|read|process|parse|load|open)|unable to (?:decode|read|process|parse|load|open)|could not (?:decode|read|process|parse|load|open)|failed to (?:decode|read|process|parse|load|open)|bad|unrecognized|not valid|format|mime|resolution|dimensions?|too small|too large|exceed\w*|rejected|not allowed|forbidden)\b|不支持|无效|无法(?:解析|解码|读取|处理)|损坏|格式|分辨率|尺寸|拒绝|超限|过大|错误)/i;
+  /(?:\b(?:unsupported|not support\w*|doesn'?t support|does not support|invalid|corrupt\w*|malformed|cannot (?:be )?(?:decode|read|process|parse|load|open)|unable to (?:decode|read|process|parse|load|open)|could not (?:decode|read|process|parse|load|open)|failed to (?:decode|read|process|parse|load|open)|bad|unrecognized|not valid|format|mime|resolution|dimensions?|too small|too large|exceed\w*|rejected|not allowed)\b|不支持|无效|无法(?:解析|解码|读取|处理)|损坏|格式|分辨率|尺寸|拒绝|超限|过大)/i;
 
 const MEDIA_COUNT_LIMIT_PATTERNS: readonly RegExp[] = [
   /\b(?:at most|maximum(?: of)?|max(?:imum)?|up to|no more than|limit(?:ed)? to|exceed(?:s|ed)?(?: the)?(?: max(?:imum)?)?)\s+(\d+)\s+(?:images?|imgs?|pictures?|photos?|frames?|attachments?|media)\b/i,
-  /\b(?:too many|max(?:imum)? number of)\s+(?:images?|imgs?|pictures?|photos?|frames?|media)\b.{0,40}?\b(\d+)\b/i,
+  /\b(?:too many|max(?:imum)? number of)\s+(?:images?|imgs?|pictures?|photos?|frames?|media)\b.{0,24}?\b(?:max(?:imum)?|limit|at most|no more than|allowed|is|of)\s*[:=]?\s*(\d+)\b/i,
   /\b(?:images?|imgs?|pictures?|photos?|media)\b.{0,30}?\b(?:limit|maximum|max)\s*(?:of|is|:|=)?\s*(\d+)\b/i,
   /(?:最多|至多|上限|不超过|超过)(?:支持|允许|上传|发送|携带|包含|传|为|是)?\s*(\d+)\s*(?:张|幅|个)?(?:图片|图像|帧|媒体)/,
   /(?:图片|图像|帧|媒体)(?:数量)?(?:上限|最多|不超过|超过)\s*(?:为|是|:|：)?\s*(\d+)/
@@ -205,7 +208,7 @@ export function classifyRejectedMediaError(
     return "none";
   }
   const text = readErrorText(error);
-  if (isAgenticMediaProcessingUnsupportedError(text)) {
+  if (isAgenticMediaProcessingUnsupportedError(text) || MEDIA_PARAM_ERROR_RE.test(text)) {
     return "none";
   }
   if (AUTH_OR_QUOTA_ERROR_RE.test(text)) {
@@ -423,6 +426,10 @@ export function trimImagesToLimit(
   };
 }
 
+function isTerminalError(error: unknown): boolean {
+  return isAbortedMarkerError(error) || isAbortNamedError(error) || isHostPermissionGateError(error);
+}
+
 export async function withRejectedMediaRetry<T>({
   scope,
   messages,
@@ -438,7 +445,7 @@ export async function withRejectedMediaRetry<T>({
     }
     return result;
   } catch (initialError) {
-    if (!guarded.hasMedia || hasEmittedOutput?.()) {
+    if (!guarded.hasMedia || hasEmittedOutput?.() || isTerminalError(initialError)) {
       throw initialError;
     }
     const initialKind = classifyRejectedMediaError(initialError);
@@ -450,35 +457,44 @@ export async function withRejectedMediaRetry<T>({
       noteLearnedMediaCountLimit(scope, initialLimit);
     }
 
+    const canTrimDirectly =
+      initialKind === "media-limit" &&
+      initialLimit !== null &&
+      guarded.remainingFingerprints.length > initialLimit;
     let shouldTryLimitTrim = initialKind === "media-limit";
-    const retry1 = stripLatestUnacceptedImage(scope, guarded.messages);
-    if (retry1.stripped) {
-      onNotice?.(REJECTED_MEDIA_RETRY_NOTICE);
-      try {
-        const result = await run(retry1.messages);
-        if (initialKind === "media-rejected" && retry1.fingerprint) {
-          noteRejectedMedia(scope, [retry1.fingerprint]);
+    let emittedNotice = false;
+
+    if (!canTrimDirectly) {
+      const retry1 = stripLatestUnacceptedImage(scope, guarded.messages);
+      if (retry1.stripped) {
+        onNotice?.(REJECTED_MEDIA_RETRY_NOTICE);
+        emittedNotice = true;
+        try {
+          const result = await run(retry1.messages);
+          if (initialKind === "media-rejected" && retry1.fingerprint) {
+            noteRejectedMedia(scope, [retry1.fingerprint]);
+          }
+          if (retry1.remainingFingerprints.length > 0) {
+            noteAcceptedMedia(scope, retry1.remainingFingerprints);
+          }
+          return result;
+        } catch (retry1Error) {
+          if (isTerminalError(retry1Error) || hasEmittedOutput?.()) {
+            throw isTerminalError(retry1Error) ? retry1Error : initialError;
+          }
+          const retry1Kind = classifyRejectedMediaError(retry1Error);
+          if (retry1Kind === "none") {
+            throw initialError;
+          }
+          const retry1Limit = extractMediaCountLimit(retry1Error);
+          if (retry1Limit !== null) {
+            noteLearnedMediaCountLimit(scope, retry1Limit);
+          }
+          if (retry1Kind !== "media-limit") {
+            throw initialError;
+          }
+          shouldTryLimitTrim = true;
         }
-        if (retry1.remainingFingerprints.length > 0) {
-          noteAcceptedMedia(scope, retry1.remainingFingerprints);
-        }
-        return result;
-      } catch (retry1Error) {
-        if (hasEmittedOutput?.()) {
-          throw initialError;
-        }
-        const retry1Kind = classifyRejectedMediaError(retry1Error);
-        if (retry1Kind === "none") {
-          throw initialError;
-        }
-        const retry1Limit = extractMediaCountLimit(retry1Error);
-        if (retry1Limit !== null) {
-          noteLearnedMediaCountLimit(scope, retry1Limit);
-        }
-        if (retry1Kind !== "media-limit") {
-          throw initialError;
-        }
-        shouldTryLimitTrim = true;
       }
     }
 
@@ -491,7 +507,7 @@ export async function withRejectedMediaRetry<T>({
     if (trimmed.trimmedCount === 0) {
       throw initialError;
     }
-    if (!retry1.stripped) {
+    if (!emittedNotice) {
       onNotice?.(REJECTED_MEDIA_RETRY_NOTICE);
     }
     try {
@@ -500,7 +516,10 @@ export async function withRejectedMediaRetry<T>({
         noteAcceptedMedia(scope, trimmed.remainingFingerprints);
       }
       return result;
-    } catch {
+    } catch (retry2Error) {
+      if (isTerminalError(retry2Error)) {
+        throw retry2Error;
+      }
       throw initialError;
     }
   }

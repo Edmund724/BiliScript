@@ -18,6 +18,7 @@ import {
   withRejectedMediaRetry
 } from "@biliscript/core/ai/rejected-media-retry";
 import { resetLearnedBudgetsForTests } from "@biliscript/core/ai/output-budget";
+import { makeHostPermissionGateError } from "@biliscript/core/shared/host-permission-errors";
 import type { ChatMessage, ImagePart, StreamChatEvent } from "@biliscript/core/ai/types";
 
 const PROVIDER = {
@@ -107,6 +108,7 @@ describe("rejected-media-retry 原语", () => {
     expect(extractMediaCountLimit("单次请求最多支持 5 张图片")).toBe(5);
     expect(extractMediaCountLimit("图片数量上限为 2")).toBe(2);
     expect(extractMediaCountLimit("at most 0 images")).toBeNull();
+    expect(extractMediaCountLimit("too many images: received 5")).toBeNull();
     expect(extractMediaCountLimit("maximum context length is 128000 tokens")).toBeNull();
   });
 
@@ -123,6 +125,7 @@ describe("rejected-media-retry 原语", () => {
     expect(classifyRejectedMediaError(new Error("HTTP 400: maximum context length is 4096 tokens"))).toBe("none");
     expect(classifyRejectedMediaError(new Error("HTTP 400: max_tokens too large"))).toBe("none");
     expect(classifyRejectedMediaError(new Error("HTTP 400: invalid_api_key for image model"))).toBe("none");
+    expect(classifyRejectedMediaError(new Error("HTTP 400: invalid media_resolution"))).toBe("none");
     expect(classifyRejectedMediaError(new Error("HTTP 400: media_processing AGENTIC is not supported"))).toBe("none");
   });
 
@@ -231,6 +234,38 @@ describe("rejected-media-retry 原语", () => {
       }
     ]);
   });
+
+  it("Retry 2 仍失败时原样抛出首次错误", async () => {
+    const messages: ChatMessage[] = [{ role: "user", content: "多图", images: [IMG_A, IMG_B, IMG_C] }];
+    const initialErr = Object.assign(new Error("HTTP 413: Payload Too Large"), { status: 413 });
+    const laterErr = Object.assign(new Error("HTTP 413: Still Too Large"), { status: 413 });
+    const run = vi.fn()
+      .mockRejectedValueOnce(initialErr)
+      .mockRejectedValueOnce(laterErr)
+      .mockRejectedValueOnce(laterErr);
+
+    await expect(withRejectedMediaRetry({ scope: SCOPE, messages, run })).rejects.toBe(initialErr);
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it("重试期间遇 AbortError 或 HostPermissionGateError 时直通抛出不被吞没", async () => {
+    const messages: ChatMessage[] = [{ role: "user", content: "多图", images: [IMG_A, IMG_B] }];
+    const mediaErr = Object.assign(new Error("HTTP 400: Invalid image data"), { status: 400 });
+    const abortErr = Object.assign(new Error("Aborted"), { name: "AbortError" });
+    const retry1AbortRun = vi.fn()
+      .mockRejectedValueOnce(mediaErr)
+      .mockRejectedValueOnce(abortErr);
+
+    await expect(withRejectedMediaRetry({ scope: SCOPE, messages, run: retry1AbortRun })).rejects.toBe(abortErr);
+
+    const limitErr = Object.assign(new Error("HTTP 400: at most 1 image allowed"), { status: 400 });
+    const permErr = makeHostPermissionGateError("denied");
+    const retry2PermRun = vi.fn()
+      .mockRejectedValueOnce(limitErr)
+      .mockRejectedValueOnce(permErr);
+
+    await expect(withRejectedMediaRetry({ scope: SCOPE, messages, run: retry2PermRun })).rejects.toBe(permErr);
+  });
 });
 
 describe("chatCompletion 多模态毒丸媒体集成", () => {
@@ -291,9 +326,8 @@ describe("chatCompletion 多模态毒丸媒体集成", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("学习上游图片数量上限并在第 2 次重试及后续回合从旧到新裁剪", async () => {
+  it("学习上游图片数量上限后直接从旧到新裁剪并在后续回合前置裁剪", async () => {
     const fetchMock = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(errorResponse(400, "You can send at most 2 images per request"))
       .mockResolvedValueOnce(errorResponse(400, "You can send at most 2 images per request"))
       .mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: "裁剪成功" } }] }))
       .mockResolvedValueOnce(jsonResponse({ choices: [{ message: { content: "前置裁剪成功" } }] }));
@@ -310,8 +344,8 @@ describe("chatCompletion 多模态毒丸媒体集成", () => {
 
     expect(first).toBe("裁剪成功");
     expect(getLearnedMediaCountLimit(SCOPE)).toBe(2);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(parseRequestBody(fetchMock.mock.calls[2]).messages[0]).toEqual({
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(parseRequestBody(fetchMock.mock.calls[1]).messages[0]).toEqual({
       role: "user",
       content: [
         { type: "text", text: `四帧对比\n${REJECTED_MEDIA_PLACEHOLDER}` },
@@ -327,8 +361,8 @@ describe("chatCompletion 多模态毒丸媒体集成", () => {
     });
 
     expect(second).toBe("前置裁剪成功");
-    expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(parseRequestBody(fetchMock.mock.calls[3]).messages[0]).toEqual({
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(parseRequestBody(fetchMock.mock.calls[2]).messages[0]).toEqual({
       role: "user",
       content: [
         { type: "text", text: `四帧对比\n${REJECTED_MEDIA_PLACEHOLDER}` },
@@ -336,6 +370,48 @@ describe("chatCompletion 多模态毒丸媒体集成", () => {
         { type: "image_url", image_url: { url: `data:${IMG_D.mime};base64,${IMG_D.data}` } }
       ]
     });
+  });
+
+  it("Gemini 协议下 inlineData 被拒时自动替换为占位符文本并重试成功", async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(errorResponse(400, "Invalid image data"))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          candidates: [{ content: { parts: [{ text: "Gemini 恢复成功" }] }, finishReason: "STOP" }]
+        })
+      );
+    const http = createBrowserHttpStreamPort({ fetchImpl: fetchMock });
+    const messages: ChatMessage[] = [
+      {
+        role: "user",
+        content: "检查帧",
+        parts: [
+          { text: "前文" },
+          { inlineData: { mimeType: IMG_B.mime, data: IMG_B.data } }
+        ]
+      }
+    ];
+
+    const result = await chatCompletion({
+      provider: {
+        baseUrl: "https://generativelanguage.googleapis.com",
+        model: "gemini-2.5-flash",
+        apiKey: "test-key",
+        protocol: "gemini"
+      },
+      messages,
+      http
+    });
+
+    expect(result).toBe("Gemini 恢复成功");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const retryBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body ?? "{}")) as {
+      contents: Array<{ parts: Array<{ text?: string; inlineData?: unknown }> }>;
+    };
+    expect(retryBody.contents[0].parts).toEqual([
+      { text: "前文" },
+      { text: REJECTED_MEDIA_PLACEHOLDER }
+    ]);
   });
 
   it("非媒体 400 错误直通抛出且不重试", async () => {
