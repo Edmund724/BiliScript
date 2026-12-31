@@ -516,13 +516,20 @@ async function runExtensionChecksInContent(client, expectedVersion) {
           Boolean(iframe.contentWindow) &&
           String(iframe.src || "").endsWith("/entry/offscreen.html");
 
+        let port;
+        let acknowledged = false;
         let portReply = null;
         let portError = null;
         try {
-          const port = chrome.runtime.connect({ name: "offscreen-chat" });
+          port = chrome.runtime.connect({ name: "offscreen-chat" });
           portReply = await new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error("offscreen-chat port handshake timeout")), 6000);
             port.onMessage.addListener((raw) => {
+              if (!acknowledged && raw?.__offscreenAck === true) {
+                acknowledged = true;
+                port.postMessage({ action: "chat", contextKey: "__fx_smoke_probe__" });
+                return;
+              }
               clearTimeout(timer);
               resolve(raw);
             });
@@ -530,17 +537,18 @@ async function runExtensionChecksInContent(client, expectedVersion) {
               clearTimeout(timer);
               reject(new Error("offscreen-chat port disconnected before reply"));
             });
-            port.postMessage({ action: "chat", contextKey: "__fx_smoke_probe__" });
           });
-          port.disconnect();
         } catch (err) {
           portError = String(err?.message || err);
+        } finally {
+          port?.disconnect();
         }
 
         const ok =
           ensureResp?.ok === true &&
           ensureResp?.ensured === true &&
           iframeOk &&
+          acknowledged &&
           portReply?.type === "error" &&
           portReply?.code === "subtitle-body-missing";
 
@@ -553,6 +561,7 @@ async function runExtensionChecksInContent(client, expectedVersion) {
             iframeHidden: iframe?.hidden ?? null,
             iframeHasContentWindow: Boolean(iframe?.contentWindow),
             iframeSrc: iframe?.src ?? null,
+            acknowledged,
             portReply,
             portError
           }
