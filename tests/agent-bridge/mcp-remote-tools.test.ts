@@ -9,6 +9,19 @@ function call(name: string, args: Record<string, unknown>) {
 }
 
 describe("远程 MCP 单视频权限", () => {
+  it.each([
+    ["biliscript_task_status", { taskId: "asr_" + "a".repeat(32) }],
+    ["biliscript_transcribe", { video, background: true }],
+    ["biliscript_transcribe", { video, wait_seconds: 0 }]
+  ] as const)("缺少授权归属的旧访问令牌不能执行异步操作 %s %j", async (name, args) => {
+    const executeDaemon = vi.fn();
+    const remote = createRemoteMcpHandler({ executeDaemon, allowTranscribe: true });
+    await expect(remote(call(name, args))).resolves.toMatchObject({
+      error: { code: -32003, message: expect.stringContaining("刷新令牌") }
+    });
+    expect(executeDaemon).not.toHaveBeenCalled();
+  });
+
   it("CLI 只追加完整的回调 URI，拒绝旧的整域参数和不安全的地址", () => {
     const endpoints = ["https://example.org/oauth/callback", "http://localhost:7777/callback"];
     expect(parseCliArgs(["mcp-http", "--allow-redirect-uri", endpoints[0], "--allow-redirect-uri", endpoints[1]]))

@@ -51,7 +51,6 @@ async function body(req, expected) {
 export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, executeDaemon, ...policy }) {
   const daemonPort = configuredPort();
   const oauth = createOAuth(policy);
-  const handlers = new Map();
   const route = async (req, res) => {
     const local = "http://" + HOST + ":" + req.socket.localPort;
     const baseUrl = originFor(req, local, publicUrl, trustProxy);
@@ -98,13 +97,9 @@ export async function startMcpHttpServer({ port, file, publicUrl, trustProxy, ex
       const version = req.headers["mcp-protocol-version"];
       if (version && !SUPPORTED_MCP_PROTOCOL_VERSIONS.includes(version)) throw new OAuthError("unsupported_protocol_version");
       const text = await body(req, "application/json");
-      const scopes = oauth.permissions(readHttpConfig(file), baseUrl, authorization);
-      if (!scopes) return unauthorized();
-      const allowPrivate = scopes.includes("mcp:private");
-      const allowTranscribe = scopes.includes("mcp:transcribe");
-      const key = Number(allowPrivate) * 2 + Number(allowTranscribe);
-      if (!handlers.has(key)) handlers.set(key, createRemoteMcpHandler({ executeDaemon, allowPrivate, allowTranscribe }));
-      const reply = await handlers.get(key)(text);
+      const permissions = oauth.permissions(readHttpConfig(file), baseUrl, authorization);
+      if (!permissions) return unauthorized();
+      const reply = await createRemoteMcpHandler({ executeDaemon, ...permissions })(text);
       if (reply === null) {
         res.writeHead(202);
         return res.end();
