@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createBatchSummaryStateMachine } from "@biliscript/core/ai/batch-summary";
+import type { BatchSummarySnapshot } from "@biliscript/core/ai/batch-summary";
 import {
   buildChatBatchBarHtml,
   buildChatBatchMenuItemHtml,
@@ -27,7 +27,6 @@ function mountBatchUi(overrides: Partial<Parameters<typeof createChatBatchUi>[0]
   const barEl = document.getElementById(ids.readingChatBatchBar) as HTMLElement;
   const surfaceStack = createChatSurfaceStack();
   const callbacks = {
-    onStart: vi.fn(),
     onRetry: vi.fn(),
     onPause: vi.fn(),
     onResume: vi.fn(),
@@ -41,6 +40,7 @@ function mountBatchUi(overrides: Partial<Parameters<typeof createChatBatchUi>[0]
     barEl,
     surfaceStack,
     getDefaultPrompt: () => "默认一键总结提示词",
+    background: { getBatchVideo: () => video, loadDirectory: async () => parts, onStartBackground: vi.fn() },
     ...callbacks,
     ...overrides
   });
@@ -48,18 +48,46 @@ function mountBatchUi(overrides: Partial<Parameters<typeof createChatBatchUi>[0]
   return { triggerBtn, popoverEl, barEl, surfaceStack, callbacks, ui };
 }
 
-describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () => {
-  const video = { bvid: "BV1one000001", pageIndex: 2, cid: "102", mid: "41", url: "https://www.bilibili.com/video/BV1one000001?p=2" };
-  const parts = ["原理", "示例", "原理进阶", "练习", "受限"].map((title, index) => ({
-    bvid: video.bvid, aid: "10", cid: String(index + 101), duration: 90, title,
-    index: index + 1, pageIndex: index + 1, blocked: index === 4,
-    ...(index === 2 ? { existingSummaryId: "saved" } : {})
-  }));
+const video = { bvid: "BV1one000001", pageIndex: 2, cid: "102", mid: "41", url: "https://www.bilibili.com/video/BV1one000001?p=2" };
+const parts = ["原理", "示例", "原理进阶", "练习", "受限"].map((title, index) => ({
+  bvid: video.bvid, aid: "10", cid: String(index + 101), duration: 90, title,
+  index: index + 1, pageIndex: index + 1, blocked: index === 4,
+  ...(index === 2 ? { existingSummaryId: "saved" } : {})
+}));
 
-  it("前台回复中可按标题筛选并批选，保留未命中的当前分 P，按目录顺序提交后台", async () => {
+const snapshot: BatchSummarySnapshot = {
+  background: { id: "queue", total: 2, waiting: [] }, currentItem: null, status: "paused",
+  items: [], processedCount: 0, successCount: 0, failedCount: 0, skippedCount: 0, stopReason: null
+};
+
+describe("批量总结选集和进度", () => {
+  it("课程仅显示课时，默认选择当前课时，从当前开始时跳过受限项", async () => {
+    const loadDirectory = vi.fn(async () => parts.map(part => ({ ...part, bvid: "cheese~" + part.index })));
+    const start = vi.fn();
+    const { triggerBtn, popoverEl, ui } = mountBatchUi({
+      background: {
+        getBatchVideo: () => ({ ...video, bvid: "cheese~2", url: "https://www.bilibili.com/cheese/play/ep2" }),
+        loadDirectory, onStartBackground: start
+      }
+    });
+    triggerBtn.click();
+    await vi.waitFor(() => expect(popoverEl.querySelector<HTMLInputElement>('[data-batch-part="1"]')?.checked).toBe(true));
+    expect(loadDirectory).toHaveBeenCalledWith({ kind: "cheese", epId: "2" }, expect.any(AbortSignal));
+    expect(popoverEl.querySelector("[data-batch-source]")).toBeNull();
+    expect(popoverEl.textContent).toContain("第 2 课");
+    popoverEl.querySelector<HTMLButtonElement>("[data-batch-from]")!.click();
+    const submit = popoverEl.querySelector<HTMLButtonElement>('[data-batch-form-action="start"]')!;
+    expect(submit.textContent).toBe("后台总结 2 课");
+    submit.click();
+    expect(start).toHaveBeenCalledWith(expect.anything(), [
+      expect.objectContaining({ index: 2 }), expect.objectContaining({ index: 3 }), expect.objectContaining({ index: 4 })
+    ]);
+    ui.dispose();
+  });
+
+  it("按标题筛选并批选，保留未命中的当前分 P，按目录顺序提交后台", async () => {
     const onStartBackground = vi.fn(async () => {});
-    const { triggerBtn, popoverEl, callbacks, ui } = mountBatchUi({
-      isBusy: () => true,
+    const { triggerBtn, popoverEl, ui } = mountBatchUi({
       background: { getBatchVideo: () => video, loadDirectory: async () => parts, onStartBackground }
     });
     triggerBtn.click();
@@ -76,10 +104,9 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     start.click();
     await vi.waitFor(() => expect(popoverEl.hidden).toBe(true));
     expect(onStartBackground).toHaveBeenCalledWith(
-      expect.objectContaining({ maxCount: null, stopBvid: null, existingSummaryPolicy: "skip" }),
+      expect.objectContaining({ existingSummaryPolicy: "skip" }),
       parts.slice(0, 3)
     );
-    expect(callbacks.onStart).not.toHaveBeenCalled();
     ui.dispose();
   });
 
@@ -112,14 +139,9 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
 
   it("后台进度可展开并确认继续，等待项与无对话项不触发跳转", () => {
     const { ui, callbacks, barEl } = mountBatchUi();
-    const machine = createBatchSummaryStateMachine({
-      prompt: "总结", maxCount: null, stopBvid: null, existingSummaryPolicy: "skip", skipNoSubtitle: true
-    });
-    machine.beginVideo({ ...video, title: "示例" });
-    machine.recordOutcome({ outcome: "skipped", reason: "没有字幕" });
-    machine.pause();
     ui.render({
-      ...machine.getSnapshot(),
+      ...snapshot, processedCount: 1, skippedCount: 1,
+      items: [{ title: "示例", url: video.url, outcome: "skipped", reason: "没有字幕" }],
       background: { id: "queue", total: 2, confirmation: "继续可能计费", waiting: ["原理进阶"] }
     });
     expect(barEl.textContent).toContain("继续可能计费");
@@ -133,61 +155,31 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     ui.dispose();
   });
 
-  it("打开浮层预填默认提示词，校验非法截止 BV 与次数上限，提交回传配置且不改写默认提示词源", () => {
-    const defaultPrompt = "全局一键总结提示词";
-    const { triggerBtn, popoverEl, callbacks, ui } = mountBatchUi({
-      getDefaultPrompt: () => defaultPrompt
+  it("提交临时提示词、覆盖策略和跳过选项，重置后恢复默认", async () => {
+    const start = vi.fn();
+    const { triggerBtn, popoverEl, ui } = mountBatchUi({
+      background: { getBatchVideo: () => video, loadDirectory: async () => parts, onStartBackground: start }
     });
-
     triggerBtn.click();
-    expect(popoverEl.hidden).toBe(false);
-    const policyEl = popoverEl.querySelector<HTMLSelectElement>('[data-batch-field="existingSummaryPolicy"]')!;
-    expect([...policyEl.options].map((option) => [option.value, option.textContent])).toEqual([
-      ["skip", "跳过"],
-      ["regenerate", "重新生成（保留旧对话）"],
-      ["overwrite", "覆盖旧总结（保留追问对话）"]
-    ]);
-    expect(policyEl.value).toBe("skip");
-    const promptEl = popoverEl.querySelector<HTMLTextAreaElement>('[data-batch-field="prompt"]')!;
-    const maxCountEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="maxCount"]')!;
-    const stopBvidEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="stopBvid"]')!;
-    const skipNoSubEl = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="skipNoSubtitle"]')!;
-    const form = popoverEl.querySelector<HTMLFormElement>(".chat-batch-form")!;
-    const errorEl = popoverEl.querySelector<HTMLElement>(".chat-batch-error")!;
-
-    expect(promptEl.value).toBe(defaultPrompt);
-    expect(skipNoSubEl.checked).toBe(false);
-
-    stopBvidEl.value = "invalid-bv";
-    form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
-    expect(callbacks.onStart).not.toHaveBeenCalled();
-    expect(errorEl.hidden).toBe(false);
-    expect(errorEl.textContent).toContain("BV");
-
-    promptEl.value = "当次临时改写提示词";
-    promptEl.dispatchEvent(new Event("input", { bubbles: true }));
-    maxCountEl.value = "5";
-    stopBvidEl.value = "BV1Target0001";
-    policyEl.value = "overwrite";
-    skipNoSubEl.checked = true;
-    form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
-
-    expect(popoverEl.hidden).toBe(true);
-    expect(callbacks.onStart).toHaveBeenCalledWith({
-      prompt: "当次临时改写提示词",
-      maxCount: 5,
-      stopBvid: "BV1Target0001",
-      existingSummaryPolicy: "overwrite",
-      skipNoSubtitle: true
-    });
-
+    const policy = popoverEl.querySelector<HTMLSelectElement>('[data-batch-field="existingSummaryPolicy"]')!;
+    const prompt = popoverEl.querySelector<HTMLTextAreaElement>('[data-batch-field="prompt"]')!;
+    const skip = popoverEl.querySelector<HTMLInputElement>('[data-batch-field="skipNoSubtitle"]')!;
+    const submit = popoverEl.querySelector<HTMLButtonElement>('[data-batch-form-action="start"]')!;
+    await vi.waitFor(() => expect(submit.disabled).toBe(false));
+    prompt.value = "临时提示词";
+    prompt.dispatchEvent(new Event("input", { bubbles: true }));
+    policy.value = "overwrite";
+    skip.checked = true;
+    submit.click();
+    await vi.waitFor(() => expect(popoverEl.hidden).toBe(true));
+    expect(start).toHaveBeenCalledWith({
+      prompt: "临时提示词", existingSummaryPolicy: "overwrite", skipNoSubtitle: true
+    }, [parts[1]]);
     triggerBtn.click();
     popoverEl.querySelector<HTMLButtonElement>('[data-batch-form-action="reset"]')!.click();
-    expect(promptEl.value).toBe(defaultPrompt);
-    expect(maxCountEl.value).toBe("");
-    expect(stopBvidEl.value).toBe("");
-    expect(policyEl.value).toBe("skip");
-    expect(skipNoSubEl.checked).toBe(false);
+    expect(prompt.value).toBe("默认一键总结提示词");
+    expect(policy.value).toBe("skip");
+    expect(skip.checked).toBe(false);
     ui.dispose();
   });
 
@@ -215,100 +207,23 @@ describe("chat-batch-ui 配置浮层、进度条与可点击汇总清单", () =>
     ui.dispose();
   });
 
-  it("运行和暂停时只显示进度与阶段，结束后在可跳转的汇总清单中显示片名", () => {
-    const { triggerBtn, barEl, callbacks, ui } = mountBatchUi();
-    const status = () => barEl.querySelector<HTMLElement>('[role="status"]')!;
-    const machine = createBatchSummaryStateMachine({
-      prompt: "总结",
-      maxCount: 3,
-      stopBvid: null,
-      existingSummaryPolicy: "skip",
-      skipNoSubtitle: false
+  it("展开结果后可重试失败项、打开已保存的对话", () => {
+    const { barEl, callbacks, ui } = mountBatchUi();
+    ui.render({
+      ...snapshot, status: "completed", stopReason: "queue-complete",
+      processedCount: 2, successCount: 1, failedCount: 1,
+      items: [
+        { title: "第一课", url: video.url, outcome: "failed", reason: "语音转写失败" },
+        { title: "第二课", url: video.url, outcome: "success", conversationId: "conv-2" }
+      ]
     });
-
-    machine.beginVideo(
-      { bvid: "BV1one000001", pageIndex: 1, title: "第一期视频", url: "https://www.bilibili.com/video/BV1one000001/" },
-      "summarizing"
-    );
-    ui.render(machine.getSnapshot());
-    expect(barEl.hidden).toBe(false);
-    expect(barEl.dataset.stage).toBe("summarizing");
-    expect(triggerBtn.classList.contains("is-batch-active")).toBe(true);
-    expect(status().textContent.trim()).toBe("已完成 0/3 · 总结中");
-
-    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="pause"]')!.click();
-    expect(callbacks.onPause).toHaveBeenCalledTimes(1);
-
-    machine.pause();
-    ui.render(machine.getSnapshot());
-    expect(status().textContent.trim()).toBe("已完成 0/3 · 已暂停");
-    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="resume"]')!.click();
-    expect(callbacks.onResume).toHaveBeenCalledTimes(1);
-
-    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="stop"]')!.click();
-    expect(callbacks.onStop).toHaveBeenCalledTimes(1);
-
-    machine.resume();
-    machine.recordOutcome({ outcome: "failed", reason: "语音转写失败" });
-    machine.beginVideo(
-      {
-        bvid: "BV1two000002",
-        pageIndex: 2,
-        title: "第二期视频",
-        url: "https://www.bilibili.com/video/BV1two000002/?p=2"
-      },
-      "summarizing"
-    );
-    ui.render(machine.getSnapshot());
-    expect(status().textContent.trim()).toBe("已完成 1/3 · 总结中");
-    expect(status().title).toBe("已完成 1/3 · 成功 0 · 失败 1");
-
-    machine.recordOutcome({ outcome: "skipped", reason: "已有总结已跳过" });
-    machine.beginVideo(
-      {
-        bvid: "BV1thr000003",
-        pageIndex: 1,
-        title: "第三期视频",
-        url: "https://www.bilibili.com/video/BV1thr000003/"
-      },
-      "summarizing"
-    );
-    ui.render(machine.getSnapshot());
-    expect(status().title).toBe("已完成 1/3 · 成功 0 · 跳过 1 · 失败 1");
-
-    machine.recordOutcome({ outcome: "success", conversationId: "conv-3" });
-    machine.setStage("advancing");
-    ui.render(machine.getSnapshot());
-    expect(status().textContent.trim()).toBe("已完成 2/3 · 切换下一集");
-    expect(barEl.querySelector('[title*="第三期视频"]')).toBeNull();
-    expect(barEl.querySelector('[data-batch-bar-action="pause"]')).not.toBeNull();
-    expect(barEl.querySelector('[data-batch-bar-action="stop"]')).not.toBeNull();
-
-    ui.render(machine.finish("no-next-video"));
-
-    expect(triggerBtn.classList.contains("is-batch-active")).toBe(false);
-    expect(barEl.dataset.stage).toBeUndefined();
-    expect(barEl.textContent).toContain("已到列表末尾（无下一集）");
-    expect(barEl.textContent).toContain("成功 1 · 跳过 1 · 失败 1");
-    const items = barEl.querySelectorAll<HTMLButtonElement>(".chat-batch-summary-item");
-    expect(items).toHaveLength(3);
-    expect(items[1]!.textContent).toContain("第二期视频 · P2");
-    expect(items[0]!.textContent).toContain("语音转写失败");
+    expect(barEl.textContent).toContain("成功 1 · 跳过 0 · 失败 1");
+    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="details"]')!.click();
+    expect(barEl.textContent).toContain("语音转写失败");
     barEl.querySelector<HTMLButtonElement>('[data-batch-retry="0"]')!.click();
     expect(callbacks.onRetry).toHaveBeenCalledWith([0]);
-    expect(callbacks.onSelectItem).not.toHaveBeenCalled();
-
-    items[1]!.click();
-    expect(callbacks.onSelectItem).toHaveBeenCalledWith(
-      expect.objectContaining({
-        bvid: "BV1two000002",
-        pageIndex: 2,
-        outcome: "skipped"
-      })
-    );
-
-    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="dismiss"]')!.click();
-    expect(callbacks.onDismissSummary).toHaveBeenCalledTimes(1);
+    barEl.querySelector<HTMLButtonElement>('[data-batch-item-index="1"]')!.click();
+    expect(callbacks.onSelectItem).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "conv-2" }));
     ui.dispose();
   });
 });

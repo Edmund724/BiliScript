@@ -74,7 +74,8 @@ const SITE_CAPABILITIES: Record<SiteId, SiteCapabilities> = Object.freeze({
     supportsExtraPlaybackRates: false,
     supportsWatchLaterRemoveButton: false,
     supportsEnhancedPlayerSubtitles: false,
-    supportsMultiPage: false
+    supportsMultiPage: false,
+    supportsBatchSummary: false
   })
 });
 

@@ -20,7 +20,7 @@ import sample from "../fixtures/bilibili/part-search.json";
 const { video } = sample;
 const invalid = "BV17x411w7KC";
 const config: BatchSummaryConfig = {
-  prompt: "请总结", maxCount: null, stopBvid: null, existingSummaryPolicy: "skip", skipNoSubtitle: true
+  prompt: "请总结", existingSummaryPolicy: "skip", skipNoSubtitle: true
 };
 const override = { providerId: "chosen", model: "current" };
 const success = (data: unknown) => Response.json({ code: 0, data });
@@ -60,6 +60,16 @@ function fixture(block?: (signal: AbortSignal) => Promise<Response>) {
     const url = new URL(String(input));
     if (url.pathname.endsWith("/nav")) return success({ isLogin: true, mid: 99 });
     if (url.pathname.endsWith("/toview/web")) return success({ list: [video, { bvid: invalid, state: -1 }] });
+    if (url.pathname === "/pugv/view/web/season" && url.searchParams.get("ep_id") === "12") {
+      return success({
+        title: "课程", user_status: { payed: 1 }, episodes: [
+          { id: 11, aid: 501, cid: 601, title: "第一讲", duration: 10 },
+          { id: 12, aid: 502, cid: 602, title: "第二讲", duration: 20 },
+          { id: 13, aid: 503, cid: 603, title: "试看", duration: 30, is_preview: 1 },
+          { id: 14, aid: 504, title: "未发布", duration: 40 }
+        ]
+      });
+    }
     if (!url.pathname.endsWith("/view")) throw new Error("意外网络请求");
     if (url.searchParams.get("bvid") === video.bvid) return success(video);
     if (block && init.signal) return block(init.signal);
@@ -83,6 +93,22 @@ describe("片单批量端口", () => {
     await client.startSelection(config, selection.parts.slice(1, 2), override);
     expect(await store.getStoreMeta(BACKGROUND_BATCH_KEY)).toMatchObject({
       ...override, parts: [{ cid: "12", bvid: video.bvid }]
+    });
+  });
+
+  it("按课时顺序入队，拒绝试看和缺少播放信息的课时", async ({ onTestFinished }) => {
+    const { client, store, signal, dispose } = fixture();
+    onTestFinished(dispose);
+    const parts = await client.directory.loadDirectory({ kind: "cheese", epId: "12" }, signal);
+    expect(parts).toMatchObject([
+      { bvid: "cheese~11", cid: "601", title: "第一讲", pageIndex: 1 },
+      { bvid: "cheese~12", cid: "602", title: "第二讲", pageIndex: 2 },
+      { blocked: true }, { blocked: true }
+    ]);
+    await expect(client.startSelection(config, parts, override)).rejects.toThrow("目录已变更");
+    await client.directory.onStartBackground(config, [parts[1]!, parts[0]!]);
+    expect(await store.getStoreMeta(BACKGROUND_BATCH_KEY)).toMatchObject({
+      parts: [{ bvid: "cheese~11", aid: "501" }, { bvid: "cheese~12", aid: "502" }]
     });
   });
 

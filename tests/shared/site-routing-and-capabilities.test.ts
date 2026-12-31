@@ -63,7 +63,7 @@ describe("站点归一化与能力表（SiteCapabilities）", () => {
     expect(normalizeSiteId(" YouTube ")).toBe("youtube");
   });
 
-  it("bilibili 全部能力为 true；youtube 开放 supportsCurrentFrameCapture、supportsPlayerQuickAiButton、supportsPlayerInterpretOverlay、supportsHotComments、supportsAgentBridge 与 supportsBatchSummary", () => {
+  it("YouTube 保留单视频能力，关闭批量总结和多分 P", () => {
     expect(getSiteCapabilities("bilibili")).toMatchObject({
       supportsAsr: true,
       supportsLiveCompanion: true,
@@ -90,7 +90,7 @@ describe("站点归一化与能力表（SiteCapabilities）", () => {
       supportsHotComments: true,
       supportsAgentBridge: true,
       supportsMultiPage: false,
-      supportsBatchSummary: true
+      supportsBatchSummary: false
     });
   });
 

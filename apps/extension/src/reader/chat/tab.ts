@@ -15,14 +15,15 @@ import { activeById, getActiveReaderWindow, getOpenerWindow, onActiveHostChange 
 import { isElementNode, isTagElement, resolveNodeDocument, safeRemoveListener } from "@biliscript/reader/shared/cross-doc";
 import {
   computeCurrentClipSignature,
-  extractBvid,
   extractPageIndex,
-  extractVideoId
+  extractVideoId,
+  parseBiliUrlTarget
 } from "../../bilibili/video-id-shared.js";
 import { isNativeSidePanelHost, supportsLiveCompanion } from "../../shared/runtime-capabilities.js";
 import { createChatDictation } from "./dictation.js";
 import { setWidgetFollowUpHandler } from "../../ui/widget-actions.js";
 import {
+  encodeBiliEpisodeStorageKey,
   extractYoutubeVideoId,
   getSiteCapabilities
 } from "@biliscript/reader/shared/site";
@@ -1001,9 +1002,16 @@ async function openBatchSummaryConversation(
 
 function getBatchVideo() {
   const clip = state.clip;
-  if (general || clip.site !== "bilibili" || clip.contentKind !== "ugc") return null;
+  if (general || clip.site !== "bilibili" || clip.contentKind === "bangumi") return null;
   const url = resolveActiveVideoUrl();
-  const bvid = extractBvid(url) || clip.bvid;
+  const target = parseBiliUrlTarget(url);
+  if (target?.kind === "bangumi") return null;
+  if (target?.kind === "cheese" || clip.contentKind === "cheese") {
+    const epId = target?.kind === "cheese" && target.targetType === "ep" ? target.id : clip.epId;
+    const bvid = encodeBiliEpisodeStorageKey("cheese", epId);
+    return bvid ? { bvid, cid: clip.cid, pageIndex: clip.pageIndex, url } : null;
+  }
+  const bvid = target?.kind === "ugc" ? target.bvid : clip.bvid;
   if (!bvid) return null;
   const pageIndex = extractPageIndex(url);
   const current = bvid === clip.bvid && pageIndex === clip.pageIndex;
@@ -1361,6 +1369,7 @@ function activateSessionTriggers(): void {
 
   scope.track(subscribeReaderPresenter((event) => {
     if (event.kind === "subtitle-ready") {
+      batchUi.render(visibleBackgroundBatch());
       chatDomain.scheduleLiveContextSync({ forceRefresh: false, preserveInput: true });
     }
   }));

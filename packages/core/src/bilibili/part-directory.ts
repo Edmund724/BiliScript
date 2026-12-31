@@ -1,5 +1,7 @@
 import { parseBvid, parseCid } from "../shared/brand.js";
 import { isRecord } from "../shared/record.js";
+import { encodeBiliEpisodeStorageKey } from "../shared/site.js";
+import { fetchBiliTargetMeta } from "./video-api.js";
 import { buildBiliApiError } from "./bili-api-shared.js";
 import { resolveJsonTransport, type BiliJsonTransport, type JsonTransport } from "./gateway-core.js";
 
@@ -7,7 +9,10 @@ type ArchiveList =
   | { kind: "season"; mid: string; seasonId: string }
   | { kind: "series"; mid: string; seriesId: string };
 
-export type BiliDirectorySource = { kind: "video" | "season"; bvid: string } | ArchiveList;
+export type BiliDirectorySource =
+  | { kind: "video" | "season"; bvid: string }
+  | { kind: "cheese"; epId: string }
+  | ArchiveList;
 
 export interface BiliDirectoryEntry {
   index: number;
@@ -152,6 +157,19 @@ export async function expandBiliDirectoryEntry(get: JsonTransport, entry: BiliDi
 }
 
 async function readDirectory(get: JsonTransport, source: BiliDirectorySource) {
+  if (source.kind === "cheese") {
+    const meta = await fetchBiliTargetMeta(get, { kind: "cheese", targetType: "ep", id: numericId(source.epId) });
+    const entries = meta.pages.map((page): BiliDirectoryPart => {
+      const bvid = encodeBiliEpisodeStorageKey("cheese", numericId(page.epId));
+      const cid = parseCid(page.cid);
+      return {
+        index: page.page, pageIndex: page.page, title: page.part || `第 ${page.page} 课`,
+        bvid, aid: page.aid ?? "", cid: cid || "", duration: duration(page.duration),
+        ...(page.isPreview || !page.aid || !cid ? { blocked: true } : {})
+      };
+    });
+    return { entries, videoTitle: meta.seasonTitle ?? "" };
+  }
   if (!("bvid" in source)) return { entries: await archiveList(get, source) };
   const video = await view(get, source.bvid);
   if (source.kind === "video") {

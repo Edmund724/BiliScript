@@ -4,6 +4,7 @@ import {
 import { queryBiliCollections } from "@biliscript/core/bilibili/collections-api";
 import { validateBatchSummaryConfig, type BackgroundBatchPart } from "@biliscript/core/ai/batch-summary";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
+import { isBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
 import { isRecord } from "@biliscript/core/shared/record";
 import { bgFetchJson } from "../bilibili/bg-transport.js";
 import {
@@ -155,6 +156,7 @@ export function createBatchHost(
           break;
         case "export": {
           const selected = selectParts(directory, request.keys);
+          if (selected.some(part => isBiliEpisodeStorageKey(part.bvid))) throw new Error("课程不支持片单导出。");
           return run(request.requestId, async signal => {
             const { exportCollectionParts } = await import("./offscreen-collection-export.js");
             const { files, failures } = await exportCollectionParts(selected, request.format, signal);
@@ -174,10 +176,9 @@ export function createBatchHost(
         case "start": {
           const { providerId, model } = request;
           if (!providerId?.trim() || !model?.trim()) throw new Error("请先在对话中选择可用的模型。");
-          const result = validateBatchSummaryConfig({ ...request.config, maxCount: null, stopBvid: null });
-          if (!result.ok) throw new Error(result.error);
+          const config = validateBatchSummaryConfig(request.config);
           const selected = selectParts(directory, request.keys);
-          await queue.submit({ providerId, model, config: result.config }, selected);
+          await queue.submit({ providerId, model, config }, selected);
           break;
         }
         case "pause": case "resume": case "stop": case "dismiss": case "retry":

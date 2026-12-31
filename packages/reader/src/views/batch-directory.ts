@@ -1,5 +1,6 @@
 import type { BackgroundBatchPart, BatchDirectoryHost } from "@biliscript/core/ai/batch-summary";
 import type { BiliDirectorySource } from "@biliscript/core/bilibili/part-directory";
+import { decodeBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { isTagElement } from "../shared/cross-doc.js";
@@ -36,7 +37,10 @@ export function createBatchDirectory(
   changed: () => void,
   pickCollection?: (source: "folders" | "watchlater") => void
 ) {
-  root.innerHTML = `
+  const episode = decodeBiliEpisodeStorageKey(video.bvid);
+  const course = episode?.kind === "cheese" ? episode : null;
+  const unit = course ? "课" : "集";
+  const sources = course ? "" : `
     <div class="chat-batch-sources" role="group" aria-label="视频目录">
       <button type="button" data-batch-source="video">分 P</button>
       <button type="button" data-batch-source="season">合集</button>
@@ -48,12 +52,15 @@ export function createBatchDirectory(
       <input class="chat-batch-input" data-batch-series aria-label="系列链接或编号" placeholder="${video.mid ? "系列链接或当前 UP 主的系列编号" : "粘贴 B 站空间的系列链接"}" autocomplete="off" />
       <button class="chat-batch-btn-secondary" type="button" data-batch-read>读取</button>
     </div>
+  `;
+  root.innerHTML = `
+    ${sources}
     <div class="chat-batch-picker" hidden>
       <input type="search" class="chat-batch-input" data-batch-search aria-label="搜索标题" placeholder="搜索标题" autocomplete="off" />
       <div class="chat-batch-select">
         <label class="chat-batch-check"><input type="checkbox" data-batch-all /><span>全选</span></label>
         <button class="chat-batch-btn-secondary" type="button" data-batch-invert>反选</button>
-        <button class="chat-batch-btn-secondary" type="button" data-batch-from>从当前集开始</button>
+        <button class="chat-batch-btn-secondary" type="button" data-batch-from>从当前${unit}开始</button>
       </div>
       <div class="chat-batch-parts"></div>
       <div class="chat-batch-label" data-batch-count role="status"></div>
@@ -67,8 +74,8 @@ export function createBatchDirectory(
     if (!el) throw new Error(`未找到选集控件 ${selector}`);
     return el;
   };
-  const group = find(".chat-batch-series");
-  const series = find<HTMLInputElement>("[data-batch-series]");
+  const group = root.querySelector<HTMLElement>(".chat-batch-series");
+  const series = root.querySelector<HTMLInputElement>("[data-batch-series]");
   const search = find<HTMLInputElement>("[data-batch-search]");
   const all = find<HTMLInputElement>("[data-batch-all]");
   const from = find<HTMLButtonElement>("[data-batch-from]");
@@ -99,9 +106,9 @@ export function createBatchDirectory(
     all.indeterminate = checked > 0 && checked < shown.length;
     const chosen = selected();
     const time = chosen.reduce((sum, part) => sum + part.duration, 0);
-    const progress = `已选 ${chosen.length}/${parts.length} 集 · ${formatClock(time, { hours: "auto" })}`;
+    const progress = `已选 ${chosen.length}/${parts.length} ${unit} · ${formatClock(time, { hours: "auto" })}`;
     count.textContent = search.value.trim()
-      ? `匹配 ${inputs.filter(input => !input.parentElement?.hidden).length} 集 · ${progress}`
+      ? `匹配 ${inputs.filter(input => !input.parentElement?.hidden).length} ${unit} · ${progress}`
       : progress;
     changed();
   }
@@ -130,13 +137,13 @@ export function createBatchDirectory(
     root.querySelectorAll<HTMLButtonElement>("[data-batch-source]").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.batchSource === kind));
     });
-    group.hidden = kind !== "series";
-    const source = kind === "series"
-      ? seriesSource(series.value, video.mid)
-      : { kind, bvid: video.bvid };
+    if (group) group.hidden = kind !== "series";
+    const source = kind === "cheese"
+      ? course && { kind, epId: course.epId }
+      : kind === "series" ? seriesSource(series?.value ?? "", video.mid) : { kind, bvid: video.bvid };
     if (!source) {
-      if (series.value.trim()) status.textContent = "无法识别系列，请复制 B 站空间的系列链接。";
-      series.focus();
+      if (series?.value.trim()) status.textContent = "无法识别系列，请复制 B 站空间的系列链接。";
+      series?.focus();
       return;
     }
     request = new AbortController();
@@ -150,10 +157,12 @@ export function createBatchDirectory(
         return;
       }
       parts = entries;
-      current = parts.findIndex(p => p.bvid === video.bvid && (video.cid ? p.cid === video.cid : p.pageIndex === video.pageIndex));
+      current = parts.findIndex(p => p.bvid === video.bvid &&
+        (course !== null || (video.cid ? p.cid === video.cid : p.pageIndex === video.pageIndex)));
       list.innerHTML = parts.map((part, index) => {
         const title = escapeHtml(part.title || part.bvid);
-        const label = kind === "video" ? `P${part.pageIndex}` : `${part.index}${part.pageIndex > 1 ? " · P" + part.pageIndex : ""}`;
+        const label = course ? `第 ${part.index} 课`
+          : kind === "video" ? `P${part.pageIndex}` : `${part.index}${part.pageIndex > 1 ? " · P" + part.pageIndex : ""}`;
         const marker = part.blocked ? "受限" : part.existingSummaryId ? "已总结" : "";
         return `<label class="chat-batch-check chat-batch-part"${index === current ? ' aria-current="true"' : ""} title="${title}">
           <input type="checkbox" data-batch-part="${index}" ${part.blocked ? "disabled" : index === current ? "checked" : ""} />
@@ -201,7 +210,7 @@ export function createBatchDirectory(
     event.preventDefault();
     if (event.target === series) void load("series");
   }, { signal });
-  series.addEventListener("input", clear, { signal });
+  series?.addEventListener("input", clear, { signal });
   search.addEventListener("input", () => {
     const query = search.value.trim().toLowerCase();
     inputs.forEach((input, index) => {
@@ -214,11 +223,12 @@ export function createBatchDirectory(
   }, { signal });
 
   function reset() {
-    series.value = seriesSource(video.url) ? video.url : "";
-    void load(series.value ? "series" : "video");
+    if (series) series.value = seriesSource(video.url) ? video.url : "";
+    void load(course ? "cheese" : series?.value ? "series" : "video");
   }
 
   return {
+    unit,
     selected,
     reset,
     dispose() {

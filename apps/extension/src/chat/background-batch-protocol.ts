@@ -72,6 +72,7 @@ export function isBatchRequest(value: unknown): value is BatchRequest {
     case "directory": {
       const source = value.source;
       if (!isRecord(source)) return false;
+      if (source.kind === "cheese") return typeof source.epId === "string" && /^[1-9]\d*$/.test(source.epId);
       if (source.kind === "video") return typeof source.bvid === "string";
       if (source.kind === "season") return typeof source.bvid === "string" ||
         (typeof source.mid === "string" && typeof source.seasonId === "string");

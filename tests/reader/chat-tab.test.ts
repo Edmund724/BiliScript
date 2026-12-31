@@ -184,6 +184,14 @@ beforeEach(async () => {
 });
 
 describe("组合根装配与懒加载边界", () => {
+  it("番剧页隐藏批量总结入口", async () => {
+    seedReadyContext();
+    setLocationUrl("https://www.bilibili.com/bangumi/play/ep123");
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+    expect(document.getElementById(ids.readingChatBatchBtn)?.hidden).toBe(true);
+  });
+
   it("开壳不装载对话组合根；首切对话 tab 才装载并完成 init", async () => {
     expect(lazyChat.isReaderChatTabLoaded()).toBe(false);
     seedReadyContext();

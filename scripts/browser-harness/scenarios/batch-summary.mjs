@@ -78,6 +78,13 @@ async function fixtures(browser) {
       const json = data => respond("application/json", JSON.stringify(data));
       const { hostname, pathname, searchParams } = new URL(request.url);
       if (hostname === "www.bilibili.com" && pathname.startsWith("/video/")) return respond("text/html; charset=utf-8", html);
+      if (hostname === "www.bilibili.com" && pathname === "/cheese/play/ep852") return respond("text/html; charset=utf-8", html);
+      if (pathname === "/pugv/view/web/season") return json({ code: 0, data: {
+        title: "后台课程", season_id: 85, user_status: { payed: 1 },
+        episodes: pages.map(p => ({
+          id: 850 + p.page, aid: aid + p.page, cid: p.cid, title: p.part, duration: p.duration, is_preview: p.page === 3
+        }))
+      } });
       if (pathname === "/x/web-interface/view") return json(view);
       if (pathname === "/x/series/archives" && searchParams.get("mid") === "1024" && searchParams.get("series_id") === "456") {
         return json({ code: 0, data: { page: { num: 1, total: 1 },
@@ -277,7 +284,26 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     await click(visible, "[data-batch-all]");
     assert.equal(await visible.evaluate(`document.querySelector('[data-batch-form-action="start"]').innerText`), "后台总结 1 集");
     await verifyPlayback(visible);
-    return { requests: api.requests, history, playbackUnaffected: true, restoredAfterClose: true,
+    await visible.evaluate("disposeVideo()");
+    await visible.send("Page.navigate", { url: "https://www.bilibili.com/cheese/play/ep852?biliscript_reader=1" });
+    await click(visible, "#biliscript-reading-tab-chat");
+    await click(visible, "#biliscript-reading-chat-more-btn");
+    await click(visible, "#biliscript-reading-chat-batch-btn");
+    await waitFor("课程默认选中第二课，第三课试看不可选", () => visible.evaluate(`
+      document.querySelector('[data-batch-part="1"]')?.checked &&
+      document.querySelector('[data-batch-part="2"]')?.disabled
+    `));
+    await click(visible, "[data-batch-all]");
+    await screenshot(visible, path.join(out, "course.png"));
+    await click(visible, '[data-batch-form-action="start"]');
+    await waitFor("课程两课已完成", () => hasState(visible, "completed"));
+    assert.deepEqual(api.requests.slice(3), [{ sources: [1], front: false }, { sources: [2], front: false }]);
+    assert.equal(await visible.evaluate("location.pathname"), "/cheese/play/ep852");
+    await click(visible, "#biliscript-reading-chat-more-btn");
+    await click(visible, "#biliscript-reading-chat-batch-btn");
+    await waitFor("重新读取课时目录，两个课时均已总结", () =>
+      visible.evaluate('document.querySelector(".chat-batch-parts")?.innerText.match(/已总结/g)?.length === 2'));
+    return { requests: api.requests, history, playbackUnaffected: true, restoredAfterClose: true, courseSummaries: 2,
       existingSummaries: 2, asrRestoredAndDiscarded: true };
   } catch (error) {
     await screenshot(visible, path.join(out, "failure.png")).catch(() => {});

@@ -205,11 +205,10 @@ export async function reviewCollection({ root, intent, batch, models, defaultPro
         return;
       }
       if (action === "summary") {
-        const checked = validateBatchSummaryConfig({
+        const config = validateBatchSummaryConfig({
           prompt: prompt.value, existingSummaryPolicy: policy.value, skipNoSubtitle: skip.checked
         }, defaultPrompt);
-        if (!checked.ok) throw new Error(checked.error);
-        await batch.startSelection(checked.config, picked, parseModelOptionValue(model.value));
+        await batch.startSelection(config, picked, parseModelOptionValue(model.value));
         dialog.close();
         return;
       }
