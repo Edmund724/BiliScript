@@ -33,18 +33,18 @@ import {
   type ChatSessionMessage
 } from "@biliscript/core/ai/conversation-types";
 import {
-  extractSegmentMessages,
   findLatestSegmentId,
-  resolveGeneralSegmentDecision
+  restoreGeneralSegments
 } from "@biliscript/core/ai/general-stream";
 import {
   createGeneralHistoryTools,
   createPersonalMemoryTool,
-  precheckGeneralHistory
+  precheckIndexedGeneralHistory
 } from "@biliscript/core/ai/general-recall";
 import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
 import { normalizePersonalMemories } from "@biliscript/core/settings/personal-memory";
 import { readPersonalMemories, savePersonalMemories } from "./settings";
+import { generalHistory, generalIndexStore, prepareGeneralMessages } from "./general-history";
 import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { readGenerated } from "./public-reader";
 import { partSearchTools } from "./part-search";
@@ -52,6 +52,7 @@ import { subtitleIndexStore } from "./subtitle-index";
 import { formatDisplayedOverview } from "./video-questions";
 
 declare function __aiEvent(json: string): void;
+declare function __aiWaitForSummary(): Promise<void>;
 declare function __aiTakeSteers(): Promise<string>;
 declare function __aiTranscribe(request: string): Promise<string>;
 declare function __aiVideoTranscript(request: string): Promise<string>;
@@ -74,16 +75,24 @@ type ChatTask = Extract<ReaderTask, { kind: "chat" }>;
 
 export async function compactConversation(
   this: { http: HttpStreamPort },
-  task: Pick<ChatTask, "clipKey" | "conversationId" | "budgetState">,
+  task: Pick<ChatTask, "clipKey" | "conversationId" | "budgetState" | "activeSegmentId">,
   config: GenerationConfig,
   mode: "manual" | "background"
 ) {
   const row = await createHistory().loadConversation(task.clipKey, task.conversationId);
   if (!row) return null;
+  const main = isGeneralMainStreamId(task.conversationId);
+  const messages = main ? restoreGeneralSegments(row.messages) : row.messages;
+  const segmentId = main ? task.activeSegmentId ?? findLatestSegmentId(messages) : undefined;
+  if (main && !segmentId) return null;
+  const { history, summaryAnchor } = segmentId
+    ? generalHistory(messages, segmentId, row.summaryAnchor)
+    : { history: messages, summaryAnchor: row.summaryAnchor };
   return runConversationCompaction({
     provider: config.provider,
-    history: row.messages,
-    ...(row.summaryAnchor ? { summaryAnchor: row.summaryAnchor } : {}),
+    history,
+    ...(segmentId ? { segmentId } : {}),
+    ...(summaryAnchor ? { summaryAnchor } : {}),
     conversationId: task.conversationId,
     ...(task.budgetState ? { budgetState: task.budgetState } : {}),
     http: this.http,
@@ -311,36 +320,19 @@ export async function generate(
     const prompt = user.content.trim() || "请分析附加内容。";
     const coverage = formatDanmakuCoverageNotice(chatDanmakuDigest);
     if (coverage) sendEvent({ type: "notice", data: coverage });
-    const allPrior: ChatSessionMessage[] = messages.slice(0, -1);
-    const isMainGeneral = isGeneral && isGeneralMainStreamId(conversationId);
-    let activeSegmentId: string | undefined;
-    let history: ChatSessionMessage[] = allPrior;
-    let generalRecallNote = "";
-    if (isGeneral) {
-      if (isMainGeneral) {
-        const userSegId = typeof user.segmentId === "string" && user.segmentId.trim() ? user.segmentId.trim() : "";
-        if (userSegId) {
-          activeSegmentId = userSegId;
-          history = extractSegmentMessages(allPrior, userSegId);
-        } else {
-          const latestSegId = findLatestSegmentId(allPrior);
-          const decision = resolveGeneralSegmentDecision({
-            currentSegmentMessages: extractSegmentMessages(allPrior, latestSegId),
-            ...(latestSegId ? { activeSegmentId: latestSegId } : {}),
-            userText: input,
-            hasQuote: Boolean(user.quote),
-            nowMs: Date.now()
-          });
-          activeSegmentId = decision.segmentId;
-          history = decision.activeHistory;
-        }
-      }
-      const precheck = precheckGeneralHistory(allPrior, {
-        ...(activeSegmentId ? { activeSegmentId } : {}),
-        userText: input
-      });
-      generalRecallNote = precheck.promptBlock;
-    }
+    const main = isGeneral && isGeneralMainStreamId(conversationId);
+    const general = main ? prepareGeneralMessages(messages, Date.now(), task.activeSegmentId) : undefined;
+    const activeSegmentId = general?.segmentId;
+    const allPrior: ChatSessionMessage[] = (general?.messages ?? messages).slice(0, -1);
+    const previous = allPrior.length ? await createHistory().loadConversation(clipKey, conversationId) : null;
+    const { history, summaryAnchor } = activeSegmentId
+      ? generalHistory(allPrior, activeSegmentId, previous?.summaryAnchor)
+      : { history: allPrior, summaryAnchor: previous?.summaryAnchor };
+    const generalRecallNote = isGeneral ? (await precheckIndexedGeneralHistory(allPrior, {
+      ...(activeSegmentId ? { activeSegmentId } : {}),
+      ...(summaryAnchor ? { coveredMessageCount: summaryAnchor.coveredMessageCount } : {}),
+      userText: input
+    }, main ? generalIndexStore : undefined)).promptBlock : "";
 
     const chatContext: AiContext = isGeneral
       ? {
@@ -365,13 +357,13 @@ export async function generate(
           danmakuStatus: chatDanmakuDigest ? "present" : "empty",
           aiSystemPrompt: settings.aiSystemPrompt
         };
-    const previous = !isMainGeneral && history.length
-      ? await createHistory().loadConversation(clipKey, conversationId)
-      : null;
     const generalExtraTools = isGeneral
       ? [
           ...biliTools,
-          ...createGeneralHistoryTools<ToolStatusPayload>({ getMessages: () => allPrior }),
+          ...createGeneralHistoryTools<ToolStatusPayload>({
+            getMessages: () => allPrior,
+            ...(main ? { indexStore: generalIndexStore } : {})
+          }),
           createPersonalMemoryTool<ToolStatusPayload>({
             getMemories: readPersonalMemories,
             saveMemories: savePersonalMemories
@@ -390,8 +382,8 @@ export async function generate(
         history,
         conversationId,
         ...(task.budgetState ? { budgetState: task.budgetState } : {}),
-        ...(previous && isSummaryAnchorValidForMessages(history, previous.summaryAnchor)
-          ? { summaryAnchor: previous.summaryAnchor } : {}),
+        ...(activeSegmentId ? { activeSegmentId } : {}),
+        ...(isSummaryAnchorValidForMessages(history, summaryAnchor) ? { summaryAnchor } : {}),
         ...(task.transcriptMode ? { transcriptMode: task.transcriptMode } : {}),
         thinkingLevel: effectiveThinkingLevel
       },
@@ -434,6 +426,12 @@ export async function generate(
       askCostGuard: (_, message) => confirmCost(message),
       indexStore: isGeneral ? undefined : subtitleIndexStore(clipKey, clip.selectedSubtitleId),
       ...(onSummaryAnchor ? { onSummaryAnchor: anchor => onSummaryAnchor(JSON.stringify(anchor)) } : {}),
+      ...(activeSegmentId && typeof __aiWaitForSummary === "function" ? {
+        waitForBackground: async () => {
+          await __aiWaitForSummary();
+          return generalHistory(allPrior, activeSegmentId).summaryAnchor ?? null;
+        }
+      } : {}),
       ...(onTranscriptMode ? { onTranscriptMode } : {}),
       loadL1Index: context => cache.loadL1(buildClipOverviewIdentity(context).l1Key)
     });

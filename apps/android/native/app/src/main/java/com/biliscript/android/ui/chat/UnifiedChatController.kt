@@ -36,6 +36,7 @@ internal data class UnifiedChatUiState(
     val activeConversationTitle: String = "",
     val isNewConversation: Boolean = true,
     val isReadOnlyArchive: Boolean = false,
+    val pendingManualSegment: Boolean = false,
     val messages: List<ChatMessageRecord> = emptyList(),
     val allConversations: List<ConversationSummaryModel> = emptyList(),
     val conversationsLoading: Boolean = false,
@@ -67,8 +68,7 @@ internal class UnifiedChatController(
 
     private var activeConversationId = drafts.generalConversationId?.takeIf { it.isNotBlank() } ?: GENERAL_MAIN_STREAM_ID
     private var isNewConversation = false
-    private var activeSegmentId: String? = null
-    private var pendingManualSegment: Boolean = false
+    private var pendingSegmentId: String? = null
     private val isReadOnlyArchive: Boolean
         get() = activeConversationId.isNotBlank() && activeConversationId != GENERAL_MAIN_STREAM_ID
     private var allConversations: List<ConversationSummaryModel> = emptyList()
@@ -153,8 +153,7 @@ internal class UnifiedChatController(
 
     fun startNewGeneralConversation() {
         if (video.value == null && activeConversationId == GENERAL_MAIN_STREAM_ID) {
-            activeSegmentId = "seg_${java.util.UUID.randomUUID().toString().take(12)}"
-            pendingManualSegment = true
+            pendingSegmentId = "seg_${java.util.UUID.randomUUID().toString().take(12)}"
             publishState()
             return
         }
@@ -171,7 +170,7 @@ internal class UnifiedChatController(
         activeConversationId = targetId
         isNewConversation = false
         if (targetId != GENERAL_MAIN_STREAM_ID) {
-            pendingManualSegment = false
+            pendingSegmentId = null
         }
         chat.reset()
         syncActiveChatPreviewForContext(contextKey, targetId)
@@ -211,7 +210,7 @@ internal class UnifiedChatController(
             if (activeConversationId == summary.id && contextKey == targetContextKey) {
                 activeConversationId = GENERAL_MAIN_STREAM_ID
                 isNewConversation = false
-                pendingManualSegment = false
+                pendingSegmentId = null
                 chat.reset()
                 loadConversationForContext(contextKey, GENERAL_MAIN_STREAM_ID)
             }
@@ -269,8 +268,10 @@ internal class UnifiedChatController(
     fun sendMessage() {
         if (isReadOnlyArchive) return
         val target = sendTarget() ?: return
-        pendingManualSegment = false
-        chat.send(target, draft, null) { draft = it }
+        chat.send(target, draft, null) {
+            pendingSegmentId = null
+            draft = it
+        }
     }
 
     fun editAndResendMessage(target: ChatMessageRecord, newUserText: String) {
@@ -398,8 +399,8 @@ internal class UnifiedChatController(
             key = contextKey,
             conversationId = targetId,
             clip = null,
-            segmentId = activeSegmentId,
-            manualSegment = pendingManualSegment
+            segmentId = pendingSegmentId,
+            manualSegment = pendingSegmentId != null
         )
     }
 
@@ -447,6 +448,7 @@ internal class UnifiedChatController(
         activeConversationTitle = if (activeConversationId == GENERAL_MAIN_STREAM_ID) "通用对话" else resolvedActiveConversationTitle(),
         isNewConversation = isNewConversation,
         isReadOnlyArchive = isReadOnlyArchive,
+        pendingManualSegment = pendingSegmentId != null,
         messages = chat.messages,
         allConversations = allConversations,
         conversationsLoading = conversationsLoading,

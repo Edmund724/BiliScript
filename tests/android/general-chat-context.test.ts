@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ChatSessionMessage, OrdinaryConversation } from "@biliscript/core/ai/conversation-types";
+import { historyFingerprint } from "@biliscript/core/ai/compaction";
 import { buildMessages } from "@biliscript/core/ai/context";
-import { generateConversationId } from "@biliscript/core/ai/conversation";
+import { GENERAL_MAIN_STREAM_ID, generateConversationId } from "@biliscript/core/ai/conversation";
 import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
 import { biliChatInputs } from "@biliscript/core/bilibili/chat-input";
-import { generate, type GenerationConfig } from "../../packages/mobile-core/src/core-worker/ai";
+import { compactConversation, generate, type GenerationConfig } from "../../packages/mobile-core/src/core-worker/ai";
 import { ANDROID_LOGIN_REQUIRED_ERROR, createBiliAuthService } from "../../packages/mobile-core/src/core-worker/auth";
 import {
   createBiliChatTools,
@@ -25,7 +27,7 @@ afterEach(() => {
 });
 
 function setupWorkerMocks(handler: (url: string, body: string) => { status?: number; body: string | Uint8Array; headers?: Record<string, string> }) {
-  const { activeClips, cache } = installWorkerStorage();
+  const { activeClips, cache, generalIndex } = installWorkerStorage();
   const bodies = new Map<string, Uint8Array[]>();
   const requestedUrls: string[] = [];
   const requestBodies: string[] = [];
@@ -55,7 +57,7 @@ function setupWorkerMocks(handler: (url: string, body: string) => { status?: num
 
   const http = createHttpPort();
   const auth = createBiliAuthService(http);
-  return { http, auth, requestedUrls, requestBodies, events, activeClips, cache };
+  return { http, auth, requestedUrls, requestBodies, events, activeClips, cache, generalIndex };
 }
 
 function setupChatTools(
@@ -806,5 +808,109 @@ describe("Android Core Worker 通用对话历史与 B 站工具", () => {
     expect(toolNames).toContain(QUERY_BILI_PERSONAL_LIBRARY_TOOL_NAME);
     expect(toolNames).not.toContain("fetch_hot_comments");
     expect(toolNames).not.toContain("fetch_danmaku_summary");
+  });
+});
+
+describe("Android 通用主流分段压缩与召回", () => {
+  const clip = { isVideoContext: false };
+  const task = {
+    kind: "chat", clipKey: GENERAL_CHAT_CONTEXT_KEY, conversationId: GENERAL_MAIN_STREAM_ID, requestId: "general"
+  } as const;
+  const config: GenerationConfig = {
+    provider: { baseUrl: "https://service.test/v1", model: "mock-model", apiKey: "fixture", protocol: "openai" },
+    settings: { aiSystemPrompt: "简洁作答" }, searchProviders: []
+  };
+  const old: ChatSessionMessage[] = [
+    { id: "a1", segmentId: "A", role: "user", content: "介绍 Rust Tokio 调度器" },
+    { id: "a2", segmentId: "A", role: "assistant", content: "Tokio 使用 work-stealing 调度器" }
+  ];
+  const recent: ChatSessionMessage[] = [
+    { id: "b1", segmentId: "B", role: "user", content: "归档材料" + "文".repeat(16000) },
+    { id: "b2", segmentId: "B", role: "assistant", content: "材料反馈" },
+    { id: "b3", segmentId: "B", role: "user", content: "进展如何" },
+    { id: "b4", segmentId: "B", role: "assistant", content: "一切顺利" },
+    { id: "b5", segmentId: "B", role: "user", content: "下一步" },
+    { id: "b6", segmentId: "B", role: "assistant", content: "准备演示" }
+  ];
+  const question = { role: "user", id: "b7", content: "继续", segmentId: "B" } as const;
+
+  function session() {
+    const worker = setupWorkerMocks((_url, body) => ({
+      body: JSON.parse(body).stream
+        ? 'data: {"choices":[{"index":0,"delta":{"content":"回答"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+        : JSON.stringify({ choices: [{ message: { role: "assistant", content: "分段摘要内容" } }] })
+    }));
+    const history = createHistory();
+    const save = (messages: ChatSessionMessage[], summaryAnchor?: OrdinaryConversation["summaryAnchor"]) =>
+      history.saveConversation(task.clipKey, {
+        kind: "chat", contextKey: task.clipKey, id: task.conversationId, isVideoContext: false, contextRef: null,
+        contextUrl: "", contextTitle: "", createdAt: 1, updatedAt: 2, title: "主流", messages,
+        ...(summaryAnchor ? { summaryAnchor } : {})
+      });
+    return { worker, history, save };
+  }
+
+  it("B 段跨过后台线只归档 B，追加消息后仍可写入，下一轮复用摘要并保留 A 段原文召回", async () => {
+    const { worker, history, save } = session();
+    const messages = [...old, ...recent];
+    await save(messages);
+    const anchor = await compactConversation.call(worker, { ...task, activeSegmentId: "B" }, config, "background");
+    expect(anchor?.coveredMessageCount).toBe(2);
+    expect(worker.requestBodies[0]).not.toContain("Tokio");
+    const extended: ChatSessionMessage[] = [...messages, question, { role: "assistant", id: "b8", content: "补充反馈" }];
+    await save(extended);
+    expect(await history.patchSummaryAnchor(task.clipKey, task.conversationId, anchor!, "B")).toBe(true);
+    expect(await history.backfillGeneralIndex()).toBe(true);
+    expect(worker.generalIndex.size).toBeGreaterThan(0);
+    const loaded = await createHistory().loadConversation(task.clipKey, task.conversationId);
+    await generate.call(worker, {
+      ...task, messages: [...loaded!.messages, { role: "user", content: "之前你说过的 Tokio 调度器是什么？" }]
+    }, clip, config);
+    expect(worker.requestBodies).toHaveLength(2);
+    expect(worker.requestBodies[1]).toContain("分段摘要内容");
+    expect(worker.requestBodies[1]).toContain("补充反馈");
+    expect(worker.requestBodies[1]).toContain("a2");
+    expect(worker.requestBodies[1]).not.toContain("归档材料");
+  });
+
+  it("手动分段的工具消息与助手回复留在同段，下一轮追问可用", async () => {
+    const { worker, history } = session();
+    await history.begin({ ...task, messages: [...old, question] }, clip);
+    await history.finish(task.clipKey, "chat", [
+      { role: "assistant", content: "", tool_calls: [{ id: "c", type: "function", function: { name: "read", arguments: "{}" } }] },
+      { role: "tool", tool_call_id: "c", content: "工具详情" },
+      { role: "assistant", id: "b8", content: "本段上一轮回答" }
+    ]);
+    const loaded = await history.loadConversation(task.clipKey, task.conversationId);
+    expect(loaded?.messages.map(item => item.segmentId)).toEqual(["A", "A", "B", "B", "B", "B"]);
+    await generate.call(worker, { ...task, messages: [...loaded!.messages, { role: "user", content: "继续" }] }, clip, config);
+    expect(worker.requestBodies[0]).toContain("本段上一轮回答");
+    expect(worker.requestBodies[0]).not.toContain("Tokio");
+  });
+
+  it("手动段空闲超时后新问题开启独立逻辑段", async () => {
+    const { history } = session();
+    const prior = old.map(item => ({ ...item, createdAt: Date.now() - 31 * 60_000 }));
+    await history.begin({ ...task, messages: [...prior, { role: "user", content: "今天的菜单" }] }, clip);
+    await history.finish(task.clipKey, "chat", { role: "assistant", content: "意面" });
+    const loaded = await history.loadConversation(task.clipKey, task.conversationId);
+    expect(loaded?.messages[2]).toMatchObject({ segmentBoundary: { reason: "timeout" } });
+    expect(loaded?.messages[3]?.segmentId).toEqual(loaded?.messages[2]?.segmentId);
+    expect(loaded?.messages[3]?.segmentId).not.toBe("A");
+  });
+
+  it("迁移旧摘要后编辑其他段不影响复用，修改覆盖内容则拒绝过期回写", async () => {
+    const { worker, history, save } = session();
+    const summary = { text: "原段摘要", coveredMessageCount: 2, boundaryHash: historyFingerprint(old, 2) };
+    await save(old, summary);
+    await save([...old, ...recent.slice(2)]);
+    await generate.call(worker, { ...task, messages: [...old, ...recent.slice(2), { ...question, segmentId: "A" }] }, clip, config);
+    expect(worker.requestBodies[0]).toContain("原段摘要");
+    const edited: ChatSessionMessage[] = [{ role: "user", id: "a1", segmentId: "A", content: "修改后" }, ...old.slice(1)];
+    await save(edited);
+    expect(await history.patchSummaryAnchor(task.clipKey, task.conversationId, summary, "A")).toBe(false);
+    await generate.call(worker, { ...task, messages: [...edited, { ...question, segmentId: "A" }] }, clip, config);
+    expect(worker.requestBodies[1]).not.toContain("原段摘要");
+    expect(worker.requestBodies[1]).toContain("修改后");
   });
 });

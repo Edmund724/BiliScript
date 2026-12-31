@@ -2,6 +2,7 @@ package com.biliscript.android
 
 import android.content.Context
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
+import com.biliscript.android.model.GENERAL_MAIN_STREAM_ID
 import com.biliscript.mobile.reader.SubtitleIndexCache
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -40,7 +41,8 @@ internal class ReaderGenerations(
     private val publish: suspend (ReaderEvent) -> Unit,
     private val taskList: ReaderTaskList,
     private val transcribe: suspend (Generation, ChatTranscriptionRequest, (String) -> Unit) -> String,
-    private val takeSteers: (String) -> JSONArray?
+    private val takeSteers: (String) -> JSONArray?,
+    private val scheduleGeneralIndex: () -> Unit
 ) {
     private val lifetime = SupervisorJob()
     private val scope = CoroutineScope(lifetime + Dispatchers.Default)
@@ -92,9 +94,11 @@ internal class ReaderGenerations(
             current().task.setDanmakuDigest(args.single() as? String)
             Unit
         }
+        asyncFunction("__aiWaitForSummary") {
+            compactions.waitForSummary(current().task)
+        }
         asyncFunction("__aiSummaryAnchor") { args ->
-            val task = current().task
-            compactions.patch(task.key, checkNotNull(task.conversationId), parseWorkerObject(args.single() as String))
+            compactions.patch(current().task.compactionInput(), parseWorkerObject(args.single() as String))
             Unit
         }
         function("__aiComplete") { args ->
@@ -108,12 +112,22 @@ internal class ReaderGenerations(
         val request = decodeWorker<CompactionInput>(input)
         val id = request.conversationId
         val key = request.clipKey
-        if (compactions.awaitBackground(id)) return "true"
+        val target = if (id == GENERAL_MAIN_STREAM_ID && key == GENERAL_CHAT_CONTEXT_KEY) {
+            val segmentId = runtimeAccess.withLock {
+                evaluate(
+                    WorkerScript.call("biliscriptCore.reader.history.latestGeneralSegment", "id => id ?? ''"),
+                    "无法读取当前对话段，请重试。", "[]"
+                )
+            }
+            if (segmentId.isBlank()) return "false"
+            request.copy(activeSegmentId = segmentId)
+        } else request
+        if (compactions.awaitBackground(target)) return "true"
         return runtimeAccess.withLock {
             check(lifetime.isActive && active[key to "chat"]?.conversationId != id) {
                 "当前对话正在生成，请等待完成后再压缩。"
             }
-            compactions.schedule(request, manual = true)
+            compactions.schedule(target, manual = true)
         }.await().toString()
     }
 
@@ -156,6 +170,7 @@ internal class ReaderGenerations(
             }
         }
         val inputFields = LinkedHashMap<String, JsonElement>(input)
+        inputFields.remove("activeSegmentId")
         val clip = if (isGeneralChat) {
             available()
             generalChatClipJson()
@@ -181,9 +196,9 @@ internal class ReaderGenerations(
                 if (kind == "overview") {
                     storage.acquire(generation, key)
                 } else {
-                    val mode = try {
+                    val prepared = try {
                         evaluate(
-                            WorkerScript.call("biliscriptCore.reader.history.begin", "mode => mode ?? ''"),
+                            WorkerScript.call("biliscriptCore.reader.history.beginGeneration"),
                             "无法读取对话，请检查设备存储后重试。",
                             buildJsonArray {
                                 add(task.toJsonObject())
@@ -191,7 +206,7 @@ internal class ReaderGenerations(
                             }.toJsonText()
                         )
                     } catch (cancelled: CancellationException) {
-                        // begin 可能已取得缓存锁，但任务尚未交给后台执行。
+                        // beginGeneration 可能已取得缓存锁，但任务尚未交给后台执行。
                         withContext(NonCancellable) {
                             finish(buildJsonArray {
                                 add(JsonPrimitive(key))
@@ -201,7 +216,9 @@ internal class ReaderGenerations(
                         }
                         throw cancelled
                     }
-                    task.setTranscriptMode(mode.ifEmpty { null })
+                    val state = parseWorkerObject(prepared)
+                    state.stringOrNull("activeSegmentId")?.let(task::setGeneralSegment)
+                    task.setTranscriptMode(state.stringOrNull("transcriptMode"))
                 }
                 generation.job = scope.launch(start = CoroutineStart.LAZY) {
                     publish(run(generation, clip, lease))
@@ -295,6 +312,7 @@ internal class ReaderGenerations(
                         add(task.danmakuDigest ?: JsonNull)
                     })
                     if (saved == "null") return@withLock
+                    if (task.conversationId == GENERAL_MAIN_STREAM_ID && result != null) scheduleGeneralIndex()
                     if (lifetime.isActive && saved == "true" && terminal.payload.event?.checkHistory == true) {
                         compactions.schedule(task.compactionInput(), manual = false)
                     }

@@ -10,6 +10,8 @@ internal class ConversationHistory(private val store: MobileStorage) {
     private companion object {
         const val ASSETS = "user-asset"
         const val FAMILY = "androidConversation:"
+        const val GENERAL_SUMMARY = "generalSummary:"
+        const val MAIN_KEY = "${FAMILY}general:$GENERAL_MAIN_STREAM_ID"
         val detailFields = setOf("messages", "danmakuDigest", "summaryAnchor")
         val searchFields = setOf("role", "content", "userInput", "quote", "slashSkill")
         val thinkTagRegex = Regex("<think\\b[^>]*>[\\s\\S]*?(?:</think>|$)|</think>", RegexOption.IGNORE_CASE)
@@ -264,21 +266,34 @@ internal class ConversationHistory(private val store: MobileStorage) {
     }
 
     private fun delete(keys: List<String>) {
-        store.remove(ASSETS, keys + keys.map(::quizKey))
+        val summaries = if (MAIN_KEY in keys) {
+            store.clearGeneralIndex()
+            store.keys(ASSETS).filter { it.startsWith(GENERAL_SUMMARY) }
+        } else emptyList()
+        store.remove(ASSETS, keys + keys.map(::quizKey) + summaries)
         // 保留生成任务占位到 finish，阻止迟到的回答写回已删记录。
         store.updateChatTasks { raw -> if (pending(raw)?.key() in keys) "{}" else raw }
     }
 
-    private fun save(owner: Any, clip: String, data: String, taskClip: String?): List<String> {
+    private fun save(owner: Any, clip: String, data: String, taskClip: String?, summaries: String?): List<String> {
         val row = Json.parseToJsonElement(data).jsonObject
         require(row.text("id").isNotBlank() && row.text("contextKey") == clip && row.text("kind") == "chat")
         val key = row.key()
         if (taskClip != null && store.chatTask(owner, taskClip)?.let(::pending)?.key() != key) return emptyList()
-        store.persist(ASSETS, listOf(LocalRecord(key, data)))
+        val writes = mutableListOf(LocalRecord(key, data))
+        if (key == MAIN_KEY && summaries != null) {
+            val changes = Json.parseToJsonElement(summaries).jsonObject
+            val invalidated = changes.getValue("invalidated").jsonArray.map { GENERAL_SUMMARY + it.jsonPrimitive.content }
+            if (invalidated.isNotEmpty()) store.remove(ASSETS, invalidated)
+            changes["migrated"]?.jsonObject?.let {
+                val name = GENERAL_SUMMARY + it.text("segmentId")
+                if (!store.contains(ASSETS, name)) writes.add(LocalRecord(name, it.getValue("anchor").toString()))
+            }
+        }
+        store.persist(ASSETS, writes)
         val limit = store.historyLimit()
         if (limit <= 0) return emptyList()
-        val mainGeneralKey = prefix("general") + GENERAL_MAIN_STREAM_ID
-        val others = store.keys(ASSETS).filter { it != key && it != mainGeneralKey && it.startsWith(FAMILY) }
+        val others = store.keys(ASSETS).filter { it != key && it != MAIN_KEY && it.startsWith(FAMILY) }
         if (others.size < limit) return emptyList()
         val removed = others.map { name ->
             name to ((record(name)?.get("updatedAt") as? JsonPrimitive)?.longOrNull ?: 0L)
@@ -292,6 +307,16 @@ internal class ConversationHistory(private val store: MobileStorage) {
         val key = prefix(clip) + id
         val anchor = patch.getValue("anchor")
         // TS 校验摘要覆盖的消息边界，提交时复核目标，避免覆盖同期修改。
+        if (key == MAIN_KEY) {
+            val segment = patch.text("segmentId").takeIf { it.isNotBlank() } ?: return false
+            val name = GENERAL_SUMMARY + segment
+            val target = patch.getValue("saved").jsonObject
+            val row = record(key) ?: return false
+            if (row["updatedAt"] != target["updatedAt"] || record(name) != target["summaryAnchor"] ||
+                row["messages"]?.jsonArray?.size != target.getValue("count").jsonPrimitive.int) return false
+            store.persist(ASSETS, listOf(LocalRecord(name, anchor.toString())))
+            return true
+        }
         fun apply(row: JsonObject?, target: JsonObject): JsonObject? {
             if (row == null || row.key() != key || row["updatedAt"] != target["updatedAt"] ||
                 row["summaryAnchor"] != target["summaryAnchor"] ||
@@ -320,13 +345,14 @@ internal class ConversationHistory(private val store: MobileStorage) {
                 }
             }
         }
+        command("readGeneralSummary") { args -> store.read(ASSETS, GENERAL_SUMMARY + (args.single() as String)) }
         command("readConversation") { args ->
             val row = record(prefix(args[0] as String) + (args[1] as String))
             row?.takeIf { args[2] != true || "summaryAnchor" in it }?.toString()
         }
         command("listConversations") { args -> summaries(args[0] as String?, args[1] as Boolean).toString() }
         command("saveConversation") { args ->
-            Json.encodeToString(save(owner, args[0] as String, args[1] as String, args[2] as String?))
+            Json.encodeToString(save(owner, args[0] as String, args[1] as String, args[2] as String?, args.getOrNull(3) as String?))
         }
         command("deleteConversation") { args ->
             delete(listOf(prefix(args[0] as String) + (args[1] as String)))

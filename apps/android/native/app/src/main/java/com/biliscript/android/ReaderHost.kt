@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -165,7 +166,8 @@ internal class ReaderHost(
         application, storage, http, keepAlive, runtimeAccess, current, ::evaluate, ::publish,
         taskList = taskList,
         transcribe = ::transcribeForChat,
-        takeSteers = { id -> steerSources[id]?.invoke() }
+        takeSteers = { id -> steerSources[id]?.invoke() },
+        scheduleGeneralIndex = ::scheduleGeneralIndex
     )
 
     fun bindChatSteers(requestId: String, source: (() -> JSONArray)?) {
@@ -175,7 +177,31 @@ internal class ReaderHost(
     val state = current.asStateFlow()
     val events = updates.asSharedFlow()
 
+    private val indexRequests = Channel<Unit>(Channel.CONFLATED)
+
+    internal fun scheduleGeneralIndex() {
+        indexRequests.trySend(Unit)
+    }
+
     init {
+        scope.launch {
+            for (request in indexRequests) {
+                try {
+                    val done = runtimeAccess.withLock {
+                        if (closed) return@launch
+                        evaluate(
+                            "biliscriptCore.reader.history.backfillGeneralIndex().then(JSON.stringify)",
+                            "无法更新通用对话索引。"
+                        )
+                    }
+                    if (done == "false") scheduleGeneralIndex()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // 原文仍可检索；下一次打开或保存主流时继续补建。
+                }
+            }
+        }
         registerMobileCommands(application, storage, current, ::evaluate)
         registerHistoryCommands(runtimeAccess, current, ::evaluate)
         register("canCompactConversation") { args ->

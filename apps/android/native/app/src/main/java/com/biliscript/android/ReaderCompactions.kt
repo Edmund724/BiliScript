@@ -28,41 +28,47 @@ internal class ReaderCompactions(
 
     // 每轮生成都会重建 QuickJS 模块，跨轮仅保留共享核心返回的用量校准数据。
     private val budgets = LruCache<String, JsonObject>(64)
-    private val pending = ConcurrentHashMap<String, Pending>()
+    private val pending = ConcurrentHashMap<Pair<String, String?>, Pending>()
     private val runtimes = TaskRuntimes<NativeHttp>(context, storage) { current ->
         NativeHttp.bind(this, current)
     }
 
     suspend fun prepare(task: Generation) {
         val id = task.conversationId ?: return
-        pending[id]?.let { job ->
-            select<Unit> {
-                job.result.onJoin {}
-                task.finished.onAwait {}
-            }
-        }
+        if (task.activeSegmentId == null) waitForSummary(task)
         task.setBudgetState(budgets.get(id) ?: JsonObject(emptyMap()))
+    }
+
+    suspend fun waitForSummary(task: Generation) {
+        val id = task.conversationId ?: return
+        val job = pending[id to task.activeSegmentId] ?: return
+        select<Unit> {
+            job.result.onJoin {}
+            task.finished.onAwait {}
+        }
     }
 
     fun rememberBudget(id: String, json: String) {
         budgets.put(id, parseWorkerObject(json))
     }
 
-    suspend fun awaitBackground(id: String): Boolean {
-        val job = pending[id]?.takeUnless { it.manual } ?: return false
+    suspend fun awaitBackground(input: CompactionInput): Boolean {
+        val target = input.conversationId to input.activeSegmentId
+        val job = pending[target]?.takeUnless { it.manual } ?: return false
         val compressed = job.result.await()
-        pending.remove(id, job)
+        pending.remove(target, job)
         return compressed
     }
 
-    suspend fun patch(key: String, id: String, anchor: JsonObject): Boolean = access.withLock {
+    suspend fun patch(input: CompactionInput, anchor: JsonObject): Boolean = access.withLock {
         evaluate(
             WorkerScript.call("biliscriptCore.reader.history.patchSummaryAnchor"),
             "无法保存对话摘要，请检查设备存储空间后重试。",
             buildJsonArray {
-                add(JsonPrimitive(key))
-                add(JsonPrimitive(id))
+                add(JsonPrimitive(input.clipKey))
+                add(JsonPrimitive(input.conversationId))
                 add(anchor)
+                input.activeSegmentId?.let { add(JsonPrimitive(it)) }
             }.toJsonText()
         ) == "true"
     }
@@ -70,11 +76,13 @@ internal class ReaderCompactions(
     // 由持有 runtimeAccess 的调用方登记。网络请求在独立引擎执行，不占用历史读写锁。
     fun schedule(input: CompactionInput, manual: Boolean): Deferred<Boolean> {
         val id = input.conversationId
-        pending[id]?.let { return it.result }
+        val target = id to input.activeSegmentId
+        pending[target]?.let { return it.result }
         val key = input.clipKey
         val task = CompactionTask(
             clipKey = key,
             conversationId = id,
+            activeSegmentId = input.activeSegmentId,
             providerId = input.providerId,
             model = input.model,
             budgetState = budgets.get(id) ?: JsonObject(emptyMap())
@@ -93,12 +101,12 @@ internal class ReaderCompactions(
                 add(JsonPrimitive(if (manual) "manual" else "background"))
             }.toJsonText())
             val anchor = parseWorkerElement(raw)
-            anchor is JsonObject && patch(key, id, anchor)
+            anchor is JsonObject && patch(input, anchor)
         }
         val job = Pending(network, result, manual)
-        pending[id] = job
+        pending[target] = job
         result.invokeOnCompletion {
-            pending.remove(id, job)
+            pending.remove(target, job)
             network.close()
         }
         result.start()

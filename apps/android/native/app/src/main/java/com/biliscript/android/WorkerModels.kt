@@ -140,6 +140,7 @@ internal data class TranslationTaskSnapshot(
 internal data class CompactionInput(
     val clipKey: String,
     val conversationId: String,
+    val activeSegmentId: String? = null,
     val providerId: String? = null,
     val model: String? = null
 )
@@ -149,6 +150,7 @@ internal data class CompactionTask(
     val kind: String = "chat",
     val clipKey: String,
     val conversationId: String,
+    val activeSegmentId: String? = null,
     val providerId: String? = null,
     val model: String? = null,
     val budgetState: JsonObject = JsonObject(emptyMap())

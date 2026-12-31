@@ -12,6 +12,9 @@ import com.biliscript.mobile.reader.MobileStorage
 import java.io.Closeable
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 internal class NativeStorage(
     context: Context,
@@ -20,8 +23,9 @@ internal class NativeStorage(
     private val cacheLock = ReentrantLock()
     override fun <T> serialized(action: () -> T): T = cacheLock.withLock(action)
     private val keystore = StorageKeystore(databaseName)
-    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 1) {
+    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
+            createGeneralIndex(db)
             for (table in listOf("preferences", "local_values", "credentials", "user_assets")) {
                 db.execSQL("CREATE TABLE $table (name TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL)")
             }
@@ -35,7 +39,12 @@ internal class NativeStorage(
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            error("存储版本不兼容，请更新应用。")
+            check(oldVersion == 1 && newVersion == 2) { "存储版本不兼容，请更新应用。" }
+            createGeneralIndex(db)
+        }
+
+        private fun createGeneralIndex(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE general_index (name TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL)")
         }
     }
 
@@ -162,9 +171,50 @@ internal class NativeStorage(
         )
     }
 
+    override fun clearGeneralIndex() {
+        db.delete("general_index", null, null)
+    }
+
+    private fun readGeneralIndex(keys: List<String>) = buildJsonObject {
+        // 词条分片可能超过 CursorWindow，超大行复用单条 BLOB 读取。
+        for (batch in keys.chunked(300)) {
+            val slots = batch.joinToString(",") { "?" }
+            val sql = "SELECT name, CASE WHEN length(value) < 1048576 THEN value END FROM general_index WHERE name IN ($slots)"
+            db.rawQuery(sql, batch.toTypedArray()).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val key = cursor.getString(0)
+                    val bytes = if (cursor.isNull(1)) readBlob("general_index", key) else cursor.getBlob(1)
+                    if (bytes != null) put(key, bytes.decodeToString())
+                }
+            }
+        }
+    }
+
+    private fun writeGeneralIndex(changes: Map<String, String?>) = transaction {
+        compileStatement("INSERT OR REPLACE INTO general_index VALUES (?, ?)").use { statement ->
+            for ((key, value) in changes) {
+                if (value == null) {
+                    delete("general_index", "name = ?", arrayOf(key))
+                } else {
+                    statement.bindString(1, key)
+                    statement.bindBlob(2, value.encodeToByteArray())
+                    statement.executeInsert()
+                }
+            }
+        }
+    }
+
     fun bind(js: JsRuntimePort) {
         js.define("__bsStorage") {
             install(js, this)
+            function("readGeneralIndex") { args ->
+                runCatching { serialized { readGeneralIndex(Json.decodeFromString(args.single() as String)).toString() } }
+                    .getOrNull()
+            }
+            function("writeGeneralIndex") { args ->
+                runCatching { serialized { writeGeneralIndex(Json.decodeFromString(args.single() as String)) } }
+                    .isSuccess.toString()
+            }
         }
     }
 

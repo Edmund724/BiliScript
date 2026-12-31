@@ -281,13 +281,27 @@ internal class ChatSessionEngine(
             content = message.quote?.toPromptPrefix().orEmpty() + body,
             userInput = text.takeIf { it.isNotEmpty() }
         )
-        submit(target, draft, messages.take(index) + edited, truncate = true, consume = null)
+        submit(target, draft, replaceQuestion(target, index, edited), truncate = true, consume = null)
     }
 
     fun regenerate(target: ChatTarget, draft: ChatComposerDraft, message: ChatMessageRecord) {
         val end = messages.indexOfFirst { it.id == message.id }.takeIf { it >= 0 } ?: messages.size
         val index = (end - 1 downTo 0).firstOrNull { messages[it].role == "user" } ?: return
-        submit(target, draft, messages.take(index + 1), truncate = true, consume = null)
+        submit(target, draft, replaceQuestion(target, index, messages[index]), truncate = true, consume = null)
+    }
+
+    private fun replaceQuestion(target: ChatTarget, index: Int, question: ChatMessageRecord): List<ChatMessageRecord> {
+        val prefix = messages.take(index)
+        if (target.conversationId != GENERAL_MAIN_STREAM_ID) return prefix + question
+        fun segment(message: ChatMessageRecord) = message.rawExtraJson?.optString("segmentId").orEmpty().ifBlank { "legacy" }
+        val replaced = segment(question)
+        var current = replaced
+        val retained = messages.drop(index + 1).filter { message ->
+            if (message.role == "user") current = segment(message)
+            current != replaced
+        }
+        val extra = JSONObject(question.rawExtraJson?.toString() ?: "{}").put("segmentId", replaced)
+        return prefix + retained + question.copy(rawExtraJson = extra)
     }
 
     private fun submit(

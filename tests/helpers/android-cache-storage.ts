@@ -49,6 +49,7 @@ export function installWorkerStorage() {
   const activeClips: string[] = [];
   const jobs = new Map<string, string>();
   const assets = new Map<string, string>();
+  const generalIndex = new Map<string, string>();
   const readings = new Map<string, string>();
   const cache = new Map<string, { family: string; clip: string; json: string }>();
   const bindings = {
@@ -76,9 +77,39 @@ export function installWorkerStorage() {
     stage: (kind: string, key: string, data: string) => { jobs.set(kind + ":" + key, data); },
     finish: (kind: string, key: string) => { jobs.delete(kind + ":" + key); },
     readConversation: (clip: string, id: string) => assets.get(conversationKey(clip, id)) ?? null,
-    saveConversation(clip: string, data: string) {
+    readGeneralSummary: (id: string) => assets.get("generalSummary:" + id) ?? null,
+    readGeneralIndex(keys: string) {
+      const requested: string[] = JSON.parse(keys);
+      return JSON.stringify(Object.fromEntries(requested.map(key => [key, generalIndex.get(key)])));
+    },
+    writeGeneralIndex(json: string) {
+      const changes: Record<string, string | null> = JSON.parse(json);
+      for (const [key, value] of Object.entries(changes)) {
+        if (value === null) generalIndex.delete(key);
+        else generalIndex.set(key, value);
+      }
+      return "true";
+    },
+    saveConversation(clip: string, data: string, _task: string | null, summaries: string | null) {
       assets.set(conversationKey(clip, JSON.parse(data).id), data);
+      if (summaries) {
+        const { migrated, invalidated } = JSON.parse(summaries);
+        for (const id of invalidated) assets.delete("generalSummary:" + id);
+        if (migrated) {
+          const key = "generalSummary:" + migrated.segmentId;
+          if (!assets.has(key)) assets.set(key, JSON.stringify(migrated.anchor));
+        }
+      }
       return "[]";
+    },
+    patchConversationSummary(clip: string, id: string, json: string) {
+      const row = JSON.parse(assets.get(conversationKey(clip, id)) ?? "null");
+      const { anchor, segmentId, saved } = JSON.parse(json);
+      const key = "generalSummary:" + segmentId;
+      if (!row || row.updatedAt !== saved.updatedAt || row.messages.length !== saved.count ||
+        assets.get(key) !== JSON.stringify(saved.summaryAnchor)) return "[false]";
+      assets.set(key, JSON.stringify(anchor));
+      return "[true]";
     },
     listConversations(clip: string | null) {
       const rows = [...assets.entries()].filter(([key]) => key.startsWith("androidConversation:"))
@@ -131,5 +162,5 @@ export function installWorkerStorage() {
     Reflect.deleteProperty(globalThis, "__bsStorage");
     expect(activeClips).toEqual([]);
   });
-  return { local, config, speech, activeClips, assets, cache, readings };
+  return { local, config, speech, activeClips, assets, cache, readings, generalIndex };
 }
