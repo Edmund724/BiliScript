@@ -24,7 +24,6 @@ import {
 import type { JsonTransport } from "@biliscript/core/bilibili/gateway-core";
 import type { AsrRetryData } from "@biliscript/reader/state/page-state";
 import { logWarn } from "@biliscript/core/shared/logging";
-import { createLazyLoader } from "@biliscript/reader/shared/lazy-import";
 import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import { resolveBiliAudio } from "./audio-source.js";
 import {
@@ -48,8 +47,6 @@ export {
   type SynthesizedWord
 };
 
-const youtubeAudioSourceLoader = createLazyLoader(() => import("../youtube/audio-source.js"));
-
 export interface ResolveSiteAsrStreamSourceOptions {
   site?: SiteId;
   bvid: string;
@@ -69,7 +66,7 @@ export async function resolveSiteAsrAudioStreamSource(
   if (!options.bvid) {
     throw new Error("YouTube 语音转写缺少视频 ID");
   }
-  const mod = await youtubeAudioSourceLoader.load();
+  const mod = await import("../youtube/audio-source.js");
   return mod.createYoutubeAudioStreamSource({
     videoId: options.bvid,
     ...(options.onProgress !== undefined ? { onProgress: options.onProgress } : {})
@@ -107,7 +104,15 @@ export interface RunAsrPipelineArgs {
   signal?: AbortSignal | null;
 }
 
-export async function runAsrPipeline({
+export async function runAsrPipeline(args: RunAsrPipelineArgs): Promise<RichSubtitleItem[]> {
+  return runAsrPipelineWithHost({
+    ...args,
+    chunkHost: args.chunkHost ?? createOffscreenChunkHost(),
+    resolveStreamSource: args.resolveStreamSource ?? resolveSiteAsrAudioStreamSource
+  });
+}
+
+export async function runAsrPipelineWithHost({
   recoveryId,
   bvid,
   cid,
@@ -123,14 +128,13 @@ export async function runAsrPipeline({
   resolveStreamSource,
   onProgress,
   onStreamEvent,
-  chunkHost,
+  chunkHost: host,
   sourceTransport,
   onEmptyDiagnostic,
   retry,
   onAttemptOutcome,
   signal
-}: RunAsrPipelineArgs): Promise<RichSubtitleItem[]> {
-  const host = chunkHost || createOffscreenChunkHost();
+}: RunAsrPipelineArgs & { chunkHost: OffscreenChunkHost }): Promise<RichSubtitleItem[]> {
   const startedAt = Date.now();
   const isYoutube = site === "youtube";
 
@@ -173,9 +177,8 @@ export async function runAsrPipeline({
 
   let hostResult;
   let effectiveStreamSource = streamSource;
-  if (isYoutube && typeof effectiveStreamSource !== "function") {
-    const resolver = resolveStreamSource ?? resolveSiteAsrAudioStreamSource;
-    effectiveStreamSource = await resolver({
+  if (isYoutube && typeof effectiveStreamSource !== "function" && resolveStreamSource) {
+    effectiveStreamSource = await resolveStreamSource({
       site,
       bvid,
       ...(onProgress !== undefined ? { onProgress } : {})

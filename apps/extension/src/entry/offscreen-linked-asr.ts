@@ -1,7 +1,7 @@
 import { prepareAsrTrack } from "@biliscript/core/asr/spacing";
 import { normalizeSubtitleItems } from "@biliscript/core/subtitle/signature";
 import { createLoopbackChunkHost } from "../agent-bridge/offscreen-asr.js";
-import { runAsrPipeline } from "../asr/pipeline.js";
+import { runAsrPipelineWithHost } from "../asr/pipeline.js";
 import { ASR_TASK_CLEANUP, ASR_TASK_PREPARE, normalizeAsrVideoMetadata } from "../asr/protocol.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import { subtitleSourceKey } from "@biliscript/core/subtitle/source-key";
@@ -40,7 +40,7 @@ export async function transcribeLinkedBiliVideo(
     }
     const videoMeta = normalizeAsrVideoMetadata(meta);
     let complete = false;
-    const raw = await runAsrPipeline({
+    const raw = await runAsrPipelineWithHost({
       bvid, cid, contentKind, aid, epId,
       ...(recovery ? { recoveryId: recovery.id } : {}),
       trigger: "on-demand",
