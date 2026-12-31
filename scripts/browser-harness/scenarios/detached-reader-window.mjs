@@ -783,18 +783,15 @@ async function main() {
         '<div class="chat-msg chat-msg-user"><div class="chat-msg-user-body">'+text+'</div></div>'
       ).join(""));
     })()`);
-    const hoverTimeline = async () => {
-      const point = await waitFor("时间线可见", () => inPip(`(() => {
-        const r = document.querySelector(".chat-turns")?.getBoundingClientRect();
-        return r?.width && r.height ? { x:r.left+r.width/2, y:r.top+r.height/2 } : null;
-      })()`));
-      await browserCdp.send("Input.dispatchMouseEvent", {type:"mouseMoved", ...point}, pipChild.sessionId);
+    const openTimeline = async () => {
+      const trigger = await clickInPip("展开时间线", ".chat-turns[data-compact] .chat-turn-counter, .chat-turns:not([data-compact]) .chat-turn-toggle");
       await waitFor("独立窗口展开时间线", () => inPip("!!document.querySelector('.chat-turns[data-open]')"));
+      return trigger;
     };
-    await hoverTimeline();
+    const opened = await openTimeline();
     await captureTargetPng(browserCdp, pipChild.sessionId, "01-d1-timeline.png");
     const compact = await clickInPip("紧凑索引", ".chat-turn-header button[aria-pressed]");
-    await hoverTimeline();
+    await openTimeline();
     const right = await clickInPip("移到右侧", ".chat-turn-header button[aria-label]");
     const storedTimeline = await waitFor("保存索引和位置偏好", async () => {
       const prefs = await worker.evaluate("chrome.storage.sync.get(['chatTimelineRight','chatTimelineCompact'])");
@@ -804,7 +801,7 @@ async function main() {
     await waitFor("关闭时间线", () => inPip("document.querySelector('.chat-turns')?.hidden"));
     await worker.evaluate("chrome.storage.sync.remove('showChatTimeline')");
     await waitFor("恢复默认显示并保留右侧索引", () => inPip("document.querySelector('.chat-turns[data-right] .chat-turn-counter')?.offsetWidth > 0"));
-    check("D1-pip-timeline", openChat.ok && compact.ok && right.ok && storedTimeline);
+    check("D1-pip-timeline", openChat.ok && opened.ok && compact.ok && right.ok && storedTimeline);
     await clickInPip("字幕", "#biliscript-reading-tab-subtitle");
 
     await browserCdp.evaluate("window.focus()", { sessionId: pipChild.sessionId });

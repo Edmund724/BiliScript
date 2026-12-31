@@ -200,22 +200,41 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
     const touch = await run("center(turns.children[0])");
     await cdp.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[touch]});
-    await cdp.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{...touch, y:touch.y+4}]});
-    await cdp.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+    await cdp.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{...touch, y:touch.y+12}]});
+    await cdp.send("Input.dispatchTouchEvent", {type:"touchCancel", touchPoints:[]});
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    check("触屏操作不展开摘要", await run("marksOnly() && chat.scrollTop === idleTop"));
+    check("触屏操作不展开摘要", await run("marksOnly() && nav.querySelector('.chat-turn-preview').hidden && chat.scrollTop === idleTop"));
     await pointer("mouseMoved", chatBar.x - 40, chatBar.y + 45);
     check("显示三个节点，当前为第二轮", await run("marksOnly() && activeTurn() === '前十'"));
-    const dot = await run("center(nav.querySelector('button'))");
+    const dot = await run("center(nav.querySelector('.chat-turn-list button'))");
     await pointer("mouseMoved", dot.x, dot.y);
-    await until("展开预览", "nav.hasAttribute('data-open')");
-    check("鼠标预览保留阅读位置", await run("chat.scrollTop === idleTop && nav.offsetWidth > 160 && nav.textContent.includes('上海大学')"));
+    await until("悬停显示单个节点预览", "!nav.querySelector('.chat-turn-preview').hidden");
+    const firstPreview = await run(`(() => {
+      const tip = nav.querySelector('.chat-turn-preview');
+      const r = tip.getBoundingClientRect();
+      return {
+        open: nav.hasAttribute('data-open'),
+        text: tip.textContent,
+        width: r.width,
+        left: r.left,
+        right: r.right,
+        chatRight: chat.getBoundingClientRect().right
+      };
+    })()`);
+    check("悬停节点仅显示当前节点预览且不展开全部列表",
+      !firstPreview.open &&
+      firstPreview.text.includes('01') &&
+      !firstPreview.text.includes('上海大学') &&
+      firstPreview.right <= firstPreview.chatRight &&
+      await run("chat.scrollTop === idleTop"),
+      firstPreview);
     await screenshot(cdp, path.join(out, "preview.png"));
     await pointer("mouseMoved", chatBar.x - 24, dot.y);
+    await until("移出节点隐藏预览", "nav.querySelector('.chat-turn-preview').hidden");
     check("移出预览后保留节点且不改变阅读位置", await run("marksOnly() && chat.scrollTop === idleTop"));
     await pointer("mouseMoved", dot.x, dot.y);
-    await until("再次预览", "nav.hasAttribute('data-open')");
-    check("展开后原节点仍命中第一轮", await run(`hitAt(turns.children[0], ${dot.x}, ${dot.y})`));
+    await until("再次悬停显示预览", "!nav.querySelector('.chat-turn-preview').hidden");
+    check("悬停预览不遮挡原节点热区", await run(`hitAt(turns.children[0], ${dot.x}, ${dot.y})`));
     await run("auto = true");
     await pointer("mousePressed", dot.x, dot.y, 1);
     await pointer("mouseReleased", dot.x, dot.y);
@@ -268,8 +287,8 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await key("Escape", 27);
     const hoverPoint = await run("center(turns.children[39])");
     await pointer("mouseMoved", hoverPoint.x, hoverPoint.y);
-    await until("长会话展开预览", "nav.hasAttribute('data-open')");
-    check("长会话展开前后指针下轮次一致", await run(`hitAt(turns.children[39],${hoverPoint.x},${hoverPoint.y})`));
+    await until("长会话悬停单个节点预览", "!nav.querySelector('.chat-turn-preview').hidden && nav.querySelector('.chat-turn-preview').textContent.includes('40')");
+    check("长会话悬停仅显示单个节点且保持命中", await run(`!nav.hasAttribute('data-open') && hitAt(turns.children[39],${hoverPoint.x},${hoverPoint.y})`));
     const clickControl = async (name, selector) => {
       const point = await run(`(() => {
         const button = nav.querySelector('${selector}');
@@ -281,29 +300,34 @@ await withBrowser({ loadExtension: false }, async ctx => {
       await pointer("mousePressed", point.x, point.y, 1);
       await pointer("mouseReleased", point.x, point.y);
     };
+    await clickControl("打开全部轮次面板", ".chat-turn-toggle");
+    await until("展开全部轮次面板", "nav.hasAttribute('data-open')");
     await clickControl("切换紧凑索引", ".chat-turn-header button[aria-pressed]");
     await until("显示紧凑索引", "nav.querySelector('.chat-turn-counter').offsetHeight > 0");
     check("紧凑索引显示当前轮和总数", await run("nav.querySelector('.chat-turn-counter strong').textContent === '42' && nav.querySelector('.chat-turn-counter span').textContent === '42' && !turns.offsetHeight"));
     await screenshot(cdp, path.join(out, "compact.png"));
-    const indexPoint = await run("center(nav)");
+    const indexPoint = await run("center(nav.querySelector('.chat-turn-counter'))");
     await pointer("mouseMoved", indexPoint.x, indexPoint.y);
+    await until("紧凑索引悬停仅显示当前轮预览", "!nav.querySelector('.chat-turn-preview').hidden && nav.querySelector('.chat-turn-preview').textContent.includes('提问42') && !nav.hasAttribute('data-open')");
+    await clickControl("点击紧凑索引展开面板", ".chat-turn-counter");
     await until("紧凑索引展开到当前轮", "turns.scrollTop > 0 && nav.hasAttribute('data-open')");
     await clickControl("换到右侧", ".chat-turn-header button[aria-label]");
     await until("右侧紧凑索引", "nav.hasAttribute('data-right') && !nav.hasAttribute('data-open')");
     check("右侧紧凑索引避开滚动条", await run("nav.getBoundingClientRect().right === chat.getBoundingClientRect().right - 12 && bar(chat).hit"));
-    const rightPoint = await run("center(nav)");
-    await pointer("mouseMoved", rightPoint.x, rightPoint.y);
+    await clickControl("点击右侧紧凑索引展开面板", ".chat-turn-counter");
     await until("右侧预览", "nav.hasAttribute('data-open')");
     await screenshot(cdp, path.join(out, "right.png"));
     await clickControl("切换回节点", ".chat-turn-header button[aria-pressed]");
     await pointer("mouseMoved", 2, 2);
     const rightDot = await run("center(turns.children[40])");
     await pointer("mouseMoved", rightDot.x, rightDot.y);
-    await until("展开右侧节点", "nav.hasAttribute('data-open')");
-    check("右侧预览保持节点命中", await run(`hitAt(turns.children[40],${rightDot.x},${rightDot.y})`));
+    await until("右侧节点悬停显示单个预览", "!nav.querySelector('.chat-turn-preview').hidden && nav.querySelector('.chat-turn-preview').textContent.includes('提问41')");
+    check("右侧悬停不展开列表且保持节点命中", await run(`!nav.hasAttribute('data-open') && hitAt(turns.children[40],${rightDot.x},${rightDot.y})`));
+    await clickControl("打开右侧全部轮次面板", ".chat-turn-toggle");
+    await until("右侧面板展开", "nav.hasAttribute('data-open')");
     await clickControl("换到左侧", ".chat-turn-header button[aria-label]");
     await run("chat.replaceChildren()");
-    await until("清空轮次", "nav.hidden");
+    await until("清空轮次", "nav.hidden && chat.scrollTop === 0");
     check("切换会话清除历史预览", await run("!turns.textContent"));
     await run(`chat.innerHTML = user("WASM是什么") + reply("<p>回答</p>")`);
     await until("单轮消息同步", "turns.children.length === 1");
@@ -311,11 +335,14 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await run(`chat.insertAdjacentHTML("beforeend", user("S3又是什么") + reply("<p>回答</p>"))`);
     await until("双轮消息显示时间线", "!nav.hidden && turns.children.length === 2");
     check("双轮消息显示时间线", await run("turns.offsetHeight > 0 && !!turns.querySelector('[aria-current]')"));
-    const shortDot = await run("center(nav.querySelector('button'))");
+    await run("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    const shortDot = await run("center(nav.querySelector('.chat-turn-list button'))");
     await pointer("mouseMoved", shortDot.x, shortDot.y);
+    await until("悬停短问题节点预览", "!nav.querySelector('.chat-turn-preview').hidden");
+    await clickControl("展开短问题全部面板", ".chat-turn-toggle");
     await until("展开短问题预览", "nav.hasAttribute('data-open')");
     const short = await run(`
-      const labels = [...nav.querySelectorAll("button span")];
+      const labels = [...nav.querySelectorAll(".chat-turn-list button span")];
       const first = labels[0].parentElement;
       ({
         width: nav.offsetWidth,
@@ -330,14 +357,15 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await until("长问题同步", "turns.children.length === 3");
     await run("nav.focus()");
     const wide = await run(`
-      const lastLabel = nav.querySelector("button:last-child span");
+      const lastLabel = nav.querySelector(".chat-turn-list button:last-child span");
       ({ width: nav.offsetWidth, clipped: lastLabel.scrollWidth > lastLabel.clientWidth })
     `);
     check("长问题预览限制宽度并截断文本", wide.width === 264 && wide.clipped, wide);
     await run("chat.parentElement.style.width = '216px'");
-    await until("窄面板预览收窄", "nav.offsetWidth < 240");
-    check("窄面板预览不超出对话区", await run("nav.getBoundingClientRect().right <= chat.getBoundingClientRect().right && nav.scrollWidth === nav.clientWidth && turns.scrollWidth === turns.clientWidth"));
+    await until("窄容器自动隐藏时间线", "nav.hidden && nav.offsetWidth === 0");
+    check("窄容器隐藏时间线并释放文字宽度", await run("getComputedStyle(chat).paddingLeft === '0px'"));
     await run("chat.parentElement.style.width = '354px'");
+    await until("恢复宽度后重新显示时间线", "!nav.hidden && nav.offsetWidth > 0");
     await key("Escape", 27);
     const stamp = await run(`
       chat.innerHTML = reply('<p style="padding:130px 0 500px">重点见 [01:15]</p>');

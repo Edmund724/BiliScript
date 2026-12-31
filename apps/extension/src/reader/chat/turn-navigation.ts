@@ -8,6 +8,10 @@ import { watchStorageKeys } from "../../shared/watch-storage-keys.js";
 import { persistReaderSettingsThroughSeam } from "../event-bus.js";
 import { CHAT_TIMELINE_KEYS } from "../presentation-fields.js";
 
+const MIN_TIMELINE_CONTAINER_WIDTH = 340;
+const PREVIEW_MAX_WIDTH = 248;
+const PREVIEW_EDGE_GAP = 8;
+
 function question(turn: HTMLElement): string {
   const body = turn.querySelector(".chat-msg-user-body");
   const text = body?.classList.contains("has-quote")
@@ -20,7 +24,9 @@ function question(turn: HTMLElement): string {
 
 export function bindTurnNavigation(messages: HTMLElement, followThreshold: number): () => void {
   const doc = messages.ownerDocument;
-  if (!doc.defaultView?.ResizeObserver || !messages.parentElement) return () => {};
+  const parent = messages.parentElement;
+  if (!doc.defaultView?.ResizeObserver || !parent) return () => {};
+  const container: HTMLElement = parent;
   const win = doc.defaultView;
   const controller = new win.AbortController();
   const { signal } = controller;
@@ -29,6 +35,13 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   nav.setAttribute("aria-label", "对话轮次");
   const list = doc.createElement("div");
   list.className = "chat-turn-list";
+  const toggleMenu = doc.createElement("button");
+  toggleMenu.type = "button";
+  toggleMenu.className = "chat-turn-toggle";
+  toggleMenu.title = "全部轮次";
+  toggleMenu.setAttribute("aria-label", "全部轮次");
+  toggleMenu.setAttribute("aria-expanded", "false");
+  toggleMenu.innerHTML = renderUiIcon("moreVertical", { size: 16 });
   const header = doc.createElement("div");
   header.className = "chat-turn-header";
   const progress = doc.createElement("span");
@@ -39,21 +52,70 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   side.type = "button";
   side.innerHTML = renderUiIcon("arrowLeft", { size: 24 });
   header.append(progress, compact, side);
-  const counter = doc.createElement("div");
+  const counter = doc.createElement("button");
+  counter.type = "button";
   counter.className = "chat-turn-counter";
+  counter.title = "全部轮次";
+  counter.setAttribute("aria-expanded", "false");
   const number = doc.createElement("strong");
   const total = doc.createElement("span");
   counter.append(number, total);
-  nav.append(counter, list, header);
+  const preview = doc.createElement("div");
+  preview.className = "chat-turn-preview";
+  preview.setAttribute("aria-hidden", "true");
+  preview.hidden = true;
+  const previewIndex = doc.createElement("span");
+  previewIndex.className = "chat-turn-preview-index";
+  const previewText = doc.createElement("span");
+  previewText.className = "chat-turn-preview-text";
+  preview.append(previewIndex, previewText);
+  nav.append(counter, list, toggleMenu, header, preview);
   messages.after(nav);
 
   let turns: HTMLElement[] = [];
+  let titles: string[] = [];
   let current = -1;
+  let previewScrollTop = 0;
   let motion: AbortController | undefined;
 
   function center(index: number): void {
     const item = list.children[index];
     if (isHtmlElement(item)) list.scrollTop = item.offsetTop - (list.clientHeight - item.offsetHeight) / 2;
+  }
+
+  function hidePreview(): void {
+    preview.hidden = true;
+  }
+
+  function showPreview(index: number, anchor: HTMLElement): void {
+    const title = titles[index];
+    if (nav.hidden || nav.hasAttribute("data-open") || !title) {
+      hidePreview();
+      return;
+    }
+    const maxWidth = Math.min(PREVIEW_MAX_WIDTH, Math.max(120, container.clientWidth - 48));
+    preview.style.maxWidth = `${maxWidth}px`;
+    previewIndex.textContent = String(index + 1).padStart(2, "0");
+    previewText.textContent = title;
+    previewScrollTop = messages.scrollTop;
+    preview.hidden = false;
+    const navRect = nav.getBoundingClientRect();
+    const anchorRect = anchor.getBoundingClientRect();
+    const msgRect = messages.getBoundingClientRect();
+    const half = preview.offsetHeight / 2;
+    const minCenter = msgRect.top + PREVIEW_EDGE_GAP + half;
+    const maxCenter = msgRect.bottom - PREVIEW_EDGE_GAP - half;
+    const rawCenter = anchorRect.top + anchorRect.height / 2;
+    const targetCenter = minCenter <= maxCenter
+      ? Math.max(minCenter, Math.min(maxCenter, rawCenter))
+      : msgRect.top + msgRect.height / 2;
+    preview.style.top = `${Math.round(targetCenter - navRect.top)}px`;
+  }
+
+  function syncExpanded(open: boolean): void {
+    const value = String(open);
+    toggleMenu.setAttribute("aria-expanded", value);
+    counter.setAttribute("aria-expanded", value);
   }
 
   function markCurrent(): void {
@@ -75,12 +137,15 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     list.children[index]?.setAttribute("aria-current", "true");
     number.textContent = String(current + 1);
     progress.textContent = `${current + 1} / ${turns.length}`;
+    counter.setAttribute("aria-label", `第 ${current + 1} 轮，共 ${turns.length} 轮，展开全部轮次`);
     if (!nav.hasAttribute("data-open")) center(current);
   }
 
   function close(): void {
+    hidePreview();
     nav.removeAttribute("data-open");
     nav.tabIndex = 0;
+    syncExpanded(false);
     center(current);
   }
 
@@ -121,23 +186,33 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     stopJump();
     close();
     turns = next;
+    titles = turns.map(question);
     total.textContent = String(turns.length);
     current = -1;
     const items = turns.map((turn, index) => {
       const button = doc.createElement("button");
       button.type = "button";
       button.tabIndex = -1;
-      const title = question(turn);
+      const title = titles[index] ?? "";
       button.setAttribute("aria-label", `第 ${index + 1} 轮，${title}`);
       const text = doc.createElement("span");
       text.textContent = title;
       button.append(text);
+      button.addEventListener("pointerenter", (event) => {
+        if (event.pointerType !== "mouse" || event.buttons) return;
+        showPreview(index, button);
+      });
+      button.addEventListener("pointerleave", hidePreview);
       button.addEventListener("click", () => {
         if (!messages.contains(turn)) return;
         const keyboard = button.matches(":focus-visible");
+        hidePreview();
         jump(turn);
         if (keyboard) focusTarget(turn);
-        else button.blur();
+        else {
+          button.blur();
+          close();
+        }
       });
       return button;
     });
@@ -154,22 +229,35 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   function reveal(index: number, focus: boolean): void {
     const item = list.children[index];
     if (!isHtmlElement(item)) return;
+    hidePreview();
     nav.setAttribute("data-open", "");
-    if (focus || state.settings.chatTimelineCompact) center(index);
+    syncExpanded(true);
+    center(index);
     if (!focus) return;
     nav.tabIndex = -1;
     item.focus({ preventScroll: true });
   }
 
+  function toggleMenuOpen(trigger: HTMLButtonElement): void {
+    if (nav.hasAttribute("data-open")) {
+      close();
+      return;
+    }
+    const keyboard = trigger.matches(":focus-visible");
+    if (!keyboard && doc.activeElement === trigger) trigger.blur();
+    reveal(Math.max(0, current), keyboard);
+  }
+
   function layout(): void {
-    nav.hidden = !state.settings.showChatTimeline || turns.length < 2 || !messages.clientHeight;
+    const narrow = container.clientWidth < MIN_TIMELINE_CONTAINER_WIDTH;
+    nav.hidden = !state.settings.showChatTimeline || turns.length < 2 || !messages.clientHeight || narrow;
     if (nav.hidden) {
       close();
       return;
     }
     nav.style.top = `${messages.offsetTop + Math.max(60, messages.clientHeight / 2)}px`;
-    nav.style.maxWidth = `${Math.min(264, Math.max(0, messages.clientWidth - 24))}px`;
-    list.style.maxHeight = `${Math.max(36, messages.clientHeight - 96)}px`;
+    nav.style.maxWidth = `${Math.min(264, Math.max(0, container.clientWidth - 24))}px`;
+    list.style.maxHeight = `${Math.max(36, messages.clientHeight - 120)}px`;
     markCurrent();
     if (!nav.hasAttribute("data-open")) center(current);
   }
@@ -193,6 +281,13 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     void persistReaderSettingsThroughSeam(patch);
   }
 
+  toggleMenu.addEventListener("click", () => toggleMenuOpen(toggleMenu));
+  counter.addEventListener("click", () => toggleMenuOpen(counter));
+  counter.addEventListener("pointerenter", (event) => {
+    if (event.pointerType !== "mouse" || event.buttons) return;
+    showPreview(current, counter);
+  });
+  counter.addEventListener("pointerleave", hidePreview);
   compact.addEventListener("click", () => toggle("chatTimelineCompact"));
   side.addEventListener("click", () => toggle("chatTimelineRight"));
   const unwatch = watchStorageKeys(changes => {
@@ -209,25 +304,26 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
 
   const resize = new win.ResizeObserver(layout);
   resize.observe(messages);
+  resize.observe(container);
   const mutations = new win.MutationObserver(refresh);
   mutations.observe(messages, { childList: true });
   syncTurns();
   applyPreferences();
 
-  messages.addEventListener("pointermove", (event) => {
-    if (event.pointerType !== "mouse" || event.buttons || nav.hidden || nav.hasAttribute("data-open")) return;
-    const { left, right, top, bottom } = nav.getBoundingClientRect();
-    if (event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom) {
-      reveal(current, false);
-    }
-  }, { signal });
-  messages.addEventListener("scroll", markCurrent, { passive: true, signal });
+  messages.addEventListener("scroll", () => {
+    if (!preview.hidden && Math.abs(messages.scrollTop - previewScrollTop) > 1) hidePreview();
+    markCurrent();
+  }, { passive: true, signal });
   messages.addEventListener(SCROLLBAR_START, () => {
     stopJump();
     close();
   }, { signal });
-  nav.addEventListener("pointerleave", () => {
-    if (!doc.activeElement?.matches(":focus-visible") || !nav.contains(doc.activeElement)) close();
+  doc.addEventListener("pointerdown", (event) => {
+    if (!nav.hasAttribute("data-open")) return;
+    if (!isNode(event.target) || !nav.contains(event.target)) close();
+  }, { signal, capture: true });
+  doc.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !preview.hidden) hidePreview();
   }, { signal });
   nav.addEventListener("focus", () => reveal(current, true), { signal });
   nav.addEventListener("focusout", (event) => {
