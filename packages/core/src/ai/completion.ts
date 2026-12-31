@@ -36,6 +36,14 @@ import {
 } from "./youtube-native-video.js";
 import { isHostPermissionGateError } from "../shared/host-permission-errors.js";
 import type { HttpStreamPort, HttpStreamResponse } from "../ports/http-stream.js";
+import {
+  createReplyLoopGuard,
+  REPLY_LOOP_RETRY_INSTRUCTION,
+  REPLY_LOOP_TRUNCATED_NOTICE,
+  type ReplyLoopTrip
+} from "./reply-loop-guard.js";
+
+export { REPLY_LOOP_RETRY_INSTRUCTION, REPLY_LOOP_TRUNCATED_NOTICE };
 
 interface HttpError extends Error {
   status: number;
@@ -306,6 +314,29 @@ export async function runWithEmptyBodyRecovery<TResult extends ChatCompletionRes
   }
 }
 
+function appendReplyLoopInstruction(baseMessages: readonly ChatMessage[]): ChatMessage[] {
+  const lastIndex = baseMessages.length - 1;
+  const last = baseMessages[lastIndex];
+  if (last && last.role === "user") {
+    const nextContent = last.content.trim()
+      ? `${last.content}\n\n${REPLY_LOOP_RETRY_INSTRUCTION}`
+      : REPLY_LOOP_RETRY_INSTRUCTION;
+    const nextParts =
+      Array.isArray(last.parts) && last.parts.length > 0
+        ? [...last.parts, { text: REPLY_LOOP_RETRY_INSTRUCTION }]
+        : last.parts;
+    return [
+      ...baseMessages.slice(0, lastIndex),
+      {
+        ...last,
+        content: nextContent,
+        ...(nextParts !== undefined ? { parts: nextParts } : {})
+      }
+    ];
+  }
+  return [...baseMessages, { role: "user", content: REPLY_LOOP_RETRY_INSTRUCTION }];
+}
+
 function defaultRetries(stream: boolean): number {
   return stream ? 3 : 0;
 }
@@ -494,10 +525,13 @@ export async function chatCompletion({
 
   const runAttempt = async (attemptMessages: ChatMessage[]): Promise<ChatCompletionResult> => {
     const attemptHasMedia = countMessageImages(attemptMessages) > 0;
+    let activeMessages = attemptMessages;
+    let loopRetried = false;
+
     const buildBody = (): Record<string, unknown> => {
       const built = adapter.buildBody({
         model,
-        messages: attemptMessages,
+        messages: activeMessages,
         stream,
         thinkingWire,
         maxTokens: effectiveMaxTokens,
@@ -518,7 +552,7 @@ export async function chatCompletion({
         return;
       }
       if (usage.contextInputTokens !== undefined) onContextUsage?.(usage.contextInputTokens);
-      const payloadChars = (Array.isArray(attemptMessages) ? attemptMessages : []).reduce(
+      const payloadChars = (Array.isArray(activeMessages) ? activeMessages : []).reduce(
         (sum, message) => sum + (typeof message?.content === "string" ? message.content.length : 0),
         0
       );
@@ -539,170 +573,268 @@ export async function chatCompletion({
         lastFailure = null;
       }
 
-      let response: HttpStreamResponse;
-      let detail = "";
-      let retreated = false;
+      const attemptController = !probe && stream ? new AbortController() : null;
+      const onCallerAbort = attemptController
+        ? (): void => {
+            attemptController.abort(signal?.reason);
+          }
+        : null;
+      if (attemptController && onCallerAbort) {
+        if (signal?.aborted) {
+          attemptController.abort(signal.reason);
+        } else {
+          signal?.addEventListener("abort", onCallerAbort, { once: true });
+        }
+      }
+      const requestSignal = attemptController ? attemptController.signal : signal;
+
       try {
-        for (;;) {
-          response = await http.request({
-            url: adapter.endpoint(baseUrl, { model, stream }),
-            method: "POST",
-            headers,
-            body: JSON.stringify(body),
-            ...(signal ? { signal } : {})
-          });
-          if (response.ok) {
-            if (retreated) {
-              noteLearnedMaxTokens(budgetScope, CONSERVATIVE_MAX_TOKENS);
+        let response: HttpStreamResponse;
+        let detail = "";
+        let retreated = false;
+        try {
+          for (;;) {
+            response = await http.request({
+              url: adapter.endpoint(baseUrl, { model, stream }),
+              method: "POST",
+              headers,
+              body: JSON.stringify(body),
+              ...(requestSignal ? { signal: requestSignal } : {})
+            });
+            if (response.ok) {
+              if (retreated) {
+                noteLearnedMaxTokens(budgetScope, CONSERVATIVE_MAX_TOKENS);
+              }
+              break;
+            }
+            let bodyText = "";
+            try {
+              bodyText = await response.text();
+            } catch {}
+            detail = errorDetail(bodyText);
+            if (
+              effectiveMaxTokens != null &&
+              effectiveMaxTokens > CONSERVATIVE_MAX_TOKENS &&
+              classifyBudgetError(detail) === "output-budget-too-large"
+            ) {
+              onParameterRetry?.({ status: response.status });
+              retreated = true;
+              effectiveMaxTokens = CONSERVATIVE_MAX_TOKENS;
+              body = buildBody();
+              continue;
+            }
+            const fieldKeys = Object.keys(thinkingWire.fields);
+            if (
+              response.status === 400 &&
+              fieldKeys.length > 0 &&
+              isThinkingParamUnsupportedError(detail, fieldKeys)
+            ) {
+              onParameterRetry?.({ status: response.status });
+              unsupportedThinkingModels.set(thinkingScope, true);
+              thinkingWire = { fields: {}, tokenParam: thinkingWire.tokenParam };
+              body = buildBody();
+              onNotice?.(THINKING_PARAM_UNSUPPORTED_NOTICE);
+              continue;
             }
             break;
           }
-          let bodyText = "";
-          try {
-            bodyText = await response.text();
-          } catch {}
-          detail = errorDetail(bodyText);
-          if (
-            effectiveMaxTokens != null &&
-            effectiveMaxTokens > CONSERVATIVE_MAX_TOKENS &&
-            classifyBudgetError(detail) === "output-budget-too-large"
-          ) {
-            onParameterRetry?.({ status: response.status });
-            retreated = true;
-            effectiveMaxTokens = CONSERVATIVE_MAX_TOKENS;
-            body = buildBody();
-            continue;
-          }
-          const fieldKeys = Object.keys(thinkingWire.fields);
-          if (
-            response.status === 400 &&
-            fieldKeys.length > 0 &&
-            isThinkingParamUnsupportedError(detail, fieldKeys)
-          ) {
-            onParameterRetry?.({ status: response.status });
-            unsupportedThinkingModels.set(thinkingScope, true);
-            thinkingWire = { fields: {}, tokenParam: thinkingWire.tokenParam };
-            body = buildBody();
-            onNotice?.(THINKING_PARAM_UNSUPPORTED_NOTICE);
-            continue;
-          }
-          break;
-        }
-      } catch (e) {
-        if (signal?.aborted || isAbortedMarkerError(e) || isAbortNamedError(e)) {
-          throw makeAbortedError();
-        }
-        if (isHostPermissionGateError(e)) {
-          throw e instanceof Error ? e : new Error(String(readCauseText(e)));
-        }
-        const error = makeNetworkError(e);
-        if (!(retryPolicy?.({ kind: "fetch", error }) ?? (attempt < maxRetries))) throw error;
-        lastFailure = { kind: "fetch", error };
-        continue;
-      }
-
-      if (!response.ok) {
-        if (response.status === 400 && MODEL_PROVIDER_UNSUPPORTED_RE.test(detail)) {
-          throw makeModelProviderUnsupportedError(response.status, resolvedProvider);
-        }
-        if (
-          classifyBudgetError(detail) === "context-overflow" &&
-          !(attemptHasMedia && classifyRejectedMediaError(detail, response.status) !== "none")
-        ) {
-          throw makeOverflowError(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
-        }
-        const error = makeHttpError(response.status, detail);
-        if (!error.retryable || isAgenticMediaProcessingUnsupportedError(error)) throw error;
-        const retryAfterMs = parseRetryAfterMs(response.headers["retry-after"]);
-        if (!(retryPolicy?.({ kind: "http", error, ...(retryAfterMs ? { retryAfterMs } : {}) }) ?? (attempt < maxRetries))) throw error;
-        lastFailure = { kind: "http", error };
-        continue;
-      }
-
-      if (probe) {
-        await response.cancel().catch(() => {});
-        return "";
-      }
-
-      if (stream) {
-        let streamResult: DrainResult;
-        try {
-          streamResult = await adapter.drainStream(response, {
-            ...(onToolProgress ? { onToolProgress } : {}),
-            ...(signal !== undefined ? { signal } : {}),
-            onEvent: trackedOnEvent
-          });
         } catch (e) {
-          if (isAbortedMarkerError(e) || signal?.aborted) {
+          if (signal?.aborted || isAbortedMarkerError(e) || isAbortNamedError(e)) {
             throw makeAbortedError();
           }
-          const error =
-            e instanceof Error
-              ? e
-              : new Error(
-                  String(
-                    typeof e === "object" && e !== null && "message" in e && e.message !== undefined && e.message !== null
-                      ? e.message
-                      : e
-                  )
-                );
-          if (isAgenticMediaProcessingUnsupportedError(error)) {
-            throw error;
+          if (isHostPermissionGateError(e)) {
+            throw e instanceof Error ? e : new Error(String(readCauseText(e)));
           }
-          if (!(retryPolicy?.({ kind: "stream", error }) ?? (attempt < maxRetries))) throw error;
+          const error = makeNetworkError(e);
+          if (!(retryPolicy?.({ kind: "fetch", error }) ?? (attempt < maxRetries))) throw error;
+          lastFailure = { kind: "fetch", error };
+          continue;
+        }
+
+        if (!response.ok) {
+          if (response.status === 400 && MODEL_PROVIDER_UNSUPPORTED_RE.test(detail)) {
+            throw makeModelProviderUnsupportedError(response.status, resolvedProvider);
+          }
+          if (
+            classifyBudgetError(detail) === "context-overflow" &&
+            !(attemptHasMedia && classifyRejectedMediaError(detail, response.status) !== "none")
+          ) {
+            throw makeOverflowError(`HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
+          }
+          const error = makeHttpError(response.status, detail);
+          if (!error.retryable || isAgenticMediaProcessingUnsupportedError(error)) throw error;
+          const retryAfterMs = parseRetryAfterMs(response.headers["retry-after"]);
+          if (!(retryPolicy?.({ kind: "http", error, ...(retryAfterMs ? { retryAfterMs } : {}) }) ?? (attempt < maxRetries))) throw error;
+          lastFailure = { kind: "http", error };
+          continue;
+        }
+
+        if (probe) {
+          await response.cancel().catch(() => {});
+          return "";
+        }
+
+        if (stream) {
+          const guard = createReplyLoopGuard();
+          let accumulatedContent = "";
+          let accumulatedReasoning = "";
+          const handleLoopTrip = (trip: ReplyLoopTrip): ChatCompletionStreamResult | "retry" => {
+            if (!loopRetried) {
+              loopRetried = true;
+              onStreamReset?.();
+              activeMessages = appendReplyLoopInstruction(activeMessages);
+              body = buildBody();
+              return "retry";
+            }
+            const trim = (text: string): string =>
+              trip.trimFromEnd > 0 ? text.slice(0, Math.max(0, text.length - trip.trimFromEnd)) : text;
+            const cleanContent = trip.channel === "content" ? trim(accumulatedContent) : accumulatedContent;
+            const cleanReasoning = trip.channel === "reasoning" ? trim(accumulatedReasoning) : accumulatedReasoning;
+            if (onStreamReset) {
+              onStreamReset();
+              if (cleanReasoning) trackedOnEvent({ type: "reasoning", data: cleanReasoning });
+              if (cleanContent) trackedOnEvent({ type: "token", data: cleanContent });
+            }
+            onNotice?.(REPLY_LOOP_TRUNCATED_NOTICE);
+            return { done: true, finishReason: "stop" };
+          };
+          const guardedOnEvent = (event: StreamChatEvent): void => {
+            if (guard.isTripped()) {
+              return;
+            }
+            if (event.type === "token" || event.type === "reasoning") {
+              if (loopRetried) {
+                if (event.type === "token") accumulatedContent += event.data;
+                else accumulatedReasoning += event.data;
+              }
+              const channel = event.type === "token" ? "content" : "reasoning";
+              const check = guard.push(channel, event.data);
+              if (check.tripped) {
+                attemptController?.abort();
+                if (!onStreamReset && loopRetried && check.trip.trimFromEnd < event.data.length) {
+                  const accepted = event.data.slice(0, event.data.length - check.trip.trimFromEnd);
+                  if (accepted) trackedOnEvent({ type: event.type, data: accepted });
+                }
+                return;
+              }
+            }
+            trackedOnEvent(event);
+          };
+          let streamResult: DrainResult;
+          try {
+            streamResult = await adapter.drainStream(response, {
+              ...(onToolProgress ? { onToolProgress } : {}),
+              ...(requestSignal !== undefined ? { signal: requestSignal } : {}),
+              onEvent: guardedOnEvent
+            });
+          } catch (e) {
+            if (signal?.aborted) {
+              throw makeAbortedError();
+            }
+            const trip = guard.getTrip();
+            if (trip) {
+              const outcome = handleLoopTrip(trip);
+              if (outcome === "retry") continue;
+              return outcome;
+            }
+            if (isAbortedMarkerError(e)) {
+              throw makeAbortedError();
+            }
+            const error =
+              e instanceof Error
+                ? e
+                : new Error(
+                    String(
+                      typeof e === "object" && e !== null && "message" in e && e.message !== undefined && e.message !== null
+                        ? e.message
+                        : e
+                    )
+                  );
+            if (isAgenticMediaProcessingUnsupportedError(error)) {
+              throw error;
+            }
+            if (!(retryPolicy?.({ kind: "stream", error }) ?? (attempt < maxRetries))) throw error;
+            lastFailure = { kind: "stream", error };
+            continue;
+          }
+          noteResponseUsage(streamResult.usage);
+          if (streamResult.nativeSearch) {
+            onNativeSearch?.(streamResult.nativeSearch);
+          }
+          if (streamResult.toolCalls.length) {
+            return {
+              done: true,
+              finishReason: streamResult.finishReason,
+              assistantContent: streamResult.content,
+              toolCalls: streamResult.toolCalls,
+              ...(streamResult.responseItems ? { responseItems: streamResult.responseItems } : {}),
+              ...(streamResult.thoughtSignature ? { thoughtSignature: streamResult.thoughtSignature } : {}),
+              ...(streamResult.thinkingBlocks?.length ? { thinkingBlocks: streamResult.thinkingBlocks } : {})
+            };
+          }
+          const postTrip = guard.getTrip();
+          if (postTrip && !signal?.aborted) {
+            const outcome = handleLoopTrip(postTrip);
+            if (outcome === "retry") continue;
+            return outcome;
+          }
+          if (!streamResult.content.trim() && streamResult.finishReason !== "length") {
+            const error = new Error(EMPTY_STREAM_ERROR_MESSAGE);
+            if (!(retryPolicy?.({ kind: "empty", error }) ?? (attempt < maxRetries))) throw error;
+            lastFailure = { kind: "empty", error };
+            continue;
+          }
+          return { done: true, finishReason: streamResult.finishReason };
+        }
+
+        let json = null;
+        try {
+          json = await response.json();
+        } catch (e) {
+          const error = new Error(`响应解析失败：${(e as { message?: unknown })?.message || e}`);
+          if (!retryPolicy?.({ kind: "stream", error })) throw error;
           lastFailure = { kind: "stream", error };
           continue;
         }
-        noteResponseUsage(streamResult.usage);
-        if (streamResult.nativeSearch) {
-          onNativeSearch?.(streamResult.nativeSearch);
+        const parsed = adapter.parseResponse(json);
+        noteResponseUsage(parsed.usage);
+        if (parsed.nativeSearch) {
+          onNativeSearch?.(parsed.nativeSearch);
         }
-        if (streamResult.toolCalls.length) {
+        if (parsed.toolCalls.length) {
           return {
             done: true,
-            finishReason: streamResult.finishReason,
-            assistantContent: streamResult.content,
-            toolCalls: streamResult.toolCalls,
-            ...(streamResult.responseItems ? { responseItems: streamResult.responseItems } : {}),
-            ...(streamResult.thoughtSignature ? { thoughtSignature: streamResult.thoughtSignature } : {}),
-            ...(streamResult.thinkingBlocks?.length ? { thinkingBlocks: streamResult.thinkingBlocks } : {})
+            finishReason: parsed.finishReason,
+            assistantContent: parsed.content,
+            toolCalls: parsed.toolCalls,
+            ...(parsed.responseItems ? { responseItems: parsed.responseItems } : {}),
+            ...(parsed.thoughtSignature ? { thoughtSignature: parsed.thoughtSignature } : {}),
+            ...(parsed.thinkingBlocks?.length ? { thinkingBlocks: parsed.thinkingBlocks } : {})
           };
         }
-        if (!streamResult.content.trim() && streamResult.finishReason !== "length") {
-          const error = new Error(EMPTY_STREAM_ERROR_MESSAGE);
-          if (!(retryPolicy?.({ kind: "empty", error }) ?? (attempt < maxRetries))) throw error;
-          lastFailure = { kind: "empty", error };
-          continue;
+        if (!probe && parsed.content) {
+          const guard = createReplyLoopGuard();
+          const check = guard.push("content", parsed.content);
+          if (check.tripped) {
+            if (!loopRetried) {
+              loopRetried = true;
+              activeMessages = appendReplyLoopInstruction(activeMessages);
+              body = buildBody();
+              continue;
+            }
+            const trimmed = check.trip.trimFromEnd > 0
+              ? parsed.content.slice(0, Math.max(0, parsed.content.length - check.trip.trimFromEnd))
+              : parsed.content;
+            onNotice?.(REPLY_LOOP_TRUNCATED_NOTICE);
+            return trimmed;
+          }
         }
-        return { done: true, finishReason: streamResult.finishReason };
+        return parsed.content;
+      } finally {
+        if (onCallerAbort) {
+          signal?.removeEventListener("abort", onCallerAbort);
+        }
       }
-
-      let json = null;
-      try {
-        json = await response.json();
-      } catch (e) {
-        const error = new Error(`响应解析失败：${(e as { message?: unknown })?.message || e}`);
-        if (!retryPolicy?.({ kind: "stream", error })) throw error;
-        lastFailure = { kind: "stream", error };
-        continue;
-      }
-      const parsed = adapter.parseResponse(json);
-      noteResponseUsage(parsed.usage);
-      if (parsed.nativeSearch) {
-        onNativeSearch?.(parsed.nativeSearch);
-      }
-      if (parsed.toolCalls.length) {
-        return {
-          done: true,
-          finishReason: parsed.finishReason,
-          assistantContent: parsed.content,
-          toolCalls: parsed.toolCalls,
-          ...(parsed.responseItems ? { responseItems: parsed.responseItems } : {}),
-          ...(parsed.thoughtSignature ? { thoughtSignature: parsed.thoughtSignature } : {}),
-          ...(parsed.thinkingBlocks?.length ? { thinkingBlocks: parsed.thinkingBlocks } : {})
-        };
-      }
-      return parsed.content;
     }
   };
 

@@ -312,18 +312,28 @@ export async function orchestrateMapReduce({
   segmentCache = NOOP_SEGMENT_CACHE,
   http
 }: OrchestrateMapReduceInput): Promise<MapReduceResult> {
-  const baseChatCompletion = customChatCompletion ?? chatCompletion;
-  const chatCompletionImpl: ChatCompletionImpl = http
-    ? (req) => baseChatCompletion({ http, ...req })
-    : baseChatCompletion;
-  const ctx = context || {};
-  const timestampsReliable = resolveStaticEvidenceProvenance(ctx).timestampsReliable;
-  const editorSystemPrompt = buildNoteEditorSystemPrompt(timestampsReliable);
   const post = (message: ChatPortMessage) => {
     if (port && typeof port.postMessage === "function") {
       port.postMessage(message);
     }
   };
+  const emitNotice = (notice: string) => {
+    if (typeof onProgress === "function") {
+      onProgress(notice);
+    } else {
+      post({ type: "notice", data: notice });
+    }
+  };
+  const baseChatCompletion = customChatCompletion ?? chatCompletion;
+  const chatCompletionImpl: ChatCompletionImpl = (req) =>
+    baseChatCompletion({
+      ...(http ? { http } : {}),
+      ...req,
+      onNotice: req.onNotice ?? emitNotice
+    });
+  const ctx = context || {};
+  const timestampsReliable = resolveStaticEvidenceProvenance(ctx).timestampsReliable;
+  const editorSystemPrompt = buildNoteEditorSystemPrompt(timestampsReliable);
 
   const abortReturn = (segmentSummaries: string[] = []): MapReduceResult => {
     post({ type: "stopped", reason: "已停止生成" });
@@ -365,13 +375,6 @@ export async function orchestrateMapReduce({
     const emitProgress = (index: number) => {
       const notice = buildProgressNotice(index, total);
       emitNotice(notice);
-    };
-    const emitNotice = (notice: string) => {
-      if (typeof onProgress === "function") {
-        onProgress(notice);
-      } else {
-        post({ type: "notice", data: notice });
-      }
     };
 
     let outcomes: Array<MapItemOutcome<{ segment: BudgetPlanSegment; summary: string }>>;
