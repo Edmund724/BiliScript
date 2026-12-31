@@ -197,17 +197,20 @@ export const WIDGET_SANDBOX_BOOTSTRAP_JS = String.raw`(() => {
         ? Math.max(1, Math.round(deviceBox.blockSize))
         : Math.max(1, Math.round(height * dpr));
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight || dpr !== lastDpr) {
+        const before = canvas.style && typeof canvas.getBoundingClientRect === 'function'
+          ? canvas.getBoundingClientRect()
+          : null;
         canvas.width = pixelWidth;
         canvas.height = pixelHeight;
         lastDpr = dpr;
-        if (canvas.style && typeof canvas.getBoundingClientRect === 'function') {
+        if (before && before.width > 0 && before.height > 0) {
           const after = canvas.getBoundingClientRect();
-          if (!lockedWidth && !prevStyleWidth && after && after.width > 0 && Math.abs(after.width - width) > 1) {
-            canvas.style.width = width + 'px';
+          if (!lockedWidth && !prevStyleWidth && after && after.width > 0 && Math.abs(after.width - before.width) > 1) {
+            canvas.style.width = before.width + 'px';
             lockedWidth = true;
           }
-          if (!lockedAspect && !prevStyleAspectRatio && after && after.height > 0 && Math.abs(after.height - height) > 1) {
-            canvas.style.aspectRatio = width + ' / ' + height;
+          if (!lockedAspect && !prevStyleAspectRatio && after && after.height > 0 && Math.abs(after.height - before.height) > 1) {
+            canvas.style.aspectRatio = before.width + ' / ' + before.height;
             lockedAspect = true;
           }
         }
