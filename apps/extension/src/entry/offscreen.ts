@@ -272,7 +272,7 @@ async function withRecognitionActivity<T>(run: () => Promise<T>): Promise<T> {
     return run();
   }
   const timer = setInterval(() => {
-    void sendRuntimeMessage({ type: "offscreen-asr-active" }).catch(() => {});
+    void sendRuntimeMessage({ type: "offscreen-keepalive" }).catch(() => {});
   }, 5_000);
   try {
     return await run();

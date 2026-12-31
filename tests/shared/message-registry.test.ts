@@ -50,7 +50,7 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "search-health": "async",
   "segment-cache": "async",
   "subtitle-cache": "async",
-  "offscreen-asr-active": "sync",
+  "offscreen-keepalive": "sync",
   "offscreen-request-close": "async",
   "get-debug-log-gate": "async",
   "open-onboarding": "async",
@@ -193,7 +193,7 @@ describe("SW 消息注册表：来源登记与 offscreen 名单派生", () => {
       "dictation-runtime",
       "get-asr-runtime-config",
       "segment-cache",
-      "offscreen-asr-active",
+      "offscreen-keepalive",
       "offscreen-request-close",
       "browser-task"
     ]);
