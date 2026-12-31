@@ -561,7 +561,7 @@ if (liveGemini && !geminiApiKey) {
 
       await page.cdp.send("Page.navigate", { url: `chrome-extension://${extensionId}/entry/offscreen.html` });
       await waitFor("扩展页可发消息", () => page.cdp.evaluate("typeof chrome === 'object' && typeof chrome.runtime?.sendMessage === 'function'"));
-      await page.cdp.evaluate("chrome.runtime.sendMessage({ type: 'ensure-offscreen-chat' })");
+      await page.cdp.evaluate("chrome.runtime.sendMessage({ type: 'ensure-offscreen' })");
       const offscreen = await attachOffscreen(browser);
       context.cdps.push(offscreen);
       await installModelChannel(offscreen);

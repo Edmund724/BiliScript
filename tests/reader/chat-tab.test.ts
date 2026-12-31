@@ -260,7 +260,7 @@ describe("组合根装配与懒加载边界", () => {
     const activation = chat.ensureChatTabActivated();
 
     await waitFor(() =>
-      chromeStub.runtime.sendMessage.mock.calls.some((call) => (call[0] as { type?: string })?.type === "ensure-offscreen-chat")
+      chromeStub.runtime.sendMessage.mock.calls.some((call) => (call[0] as { type?: string })?.type === "ensure-offscreen")
     );
     const storageGet = (window.chrome as unknown as { storage: { local: { get: Sendstub } } }).storage.local.get;
     await waitFor(() => storageGet.mock.calls.length > 0);
@@ -2192,7 +2192,7 @@ describe("外部设置变更与在途回合（refreshProviders 守卫）", () =>
       release = resolve;
     });
     chromeStub.runtime.sendMessage = vi.fn((message: { type?: string }, callback?: (resp: unknown) => void) => {
-      if (String(message?.type || "") === "ensure-offscreen-chat") {
+      if (String(message?.type || "") === "ensure-offscreen") {
         void gate.then(() => callback?.({ ok: true }));
         return undefined;
       }

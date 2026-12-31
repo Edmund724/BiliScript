@@ -166,7 +166,7 @@ describe("内容脚本直播字幕会话", () => {
   it("解析 ready 来源、status 与带 id 的 caption，并透传失败的可重试/可切换标记", async () => {
     const ports: FakePort[] = [];
     const sendMessage = vi.fn((message: { type?: string }, callback?: (response: unknown) => void) => {
-      if (message.type === "ensure-offscreen-chat") {
+      if (message.type === "ensure-offscreen") {
         callback?.({ ok: true, ensured: true });
         return;
       }

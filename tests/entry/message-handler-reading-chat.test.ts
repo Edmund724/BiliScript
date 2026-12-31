@@ -163,7 +163,7 @@ beforeEach(async () => {
           callback?.({ handled: false });
           return undefined;
         }
-        if (msgType === "ensure-offscreen-chat" || msgType === "save-settings") {
+        if (msgType === "ensure-offscreen" || msgType === "save-settings") {
           callback?.({ ok: true });
           return undefined;
         }

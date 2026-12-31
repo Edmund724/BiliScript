@@ -505,9 +505,9 @@ async function runExtensionChecksInContent(client, expectedVersion) {
         });
       }
 
-      // Check 2: ensure-offscreen-chat mounts #biliscript-offscreen-iframe & offscreen port handshake
+      // Check 2: ensure-offscreen mounts #biliscript-offscreen-iframe & offscreen port handshake
       {
-        const ensureResp = await browser.runtime.sendMessage({ type: "ensure-offscreen-chat" });
+        const ensureResp = await browser.runtime.sendMessage({ type: "ensure-offscreen" });
         const bgWin = await browser.runtime.getBackgroundPage();
         const iframe = bgWin?.document?.getElementById("biliscript-offscreen-iframe") || null;
         const iframeOk =

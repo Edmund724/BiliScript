@@ -87,7 +87,7 @@ function stubChrome(overrides: Record<string, unknown> = {}) {
       ...(previous as { runtime?: object } | undefined)?.runtime,
       sendMessage: vi.fn((message: unknown, callback?: (response?: unknown) => void) => {
         sentRuntimeMessages.push(message);
-        if ((message as { type?: string })?.type === "ensure-offscreen-chat") {
+        if ((message as { type?: string })?.type === "ensure-offscreen") {
           ensureCalls += 1;
         }
         if ((message as { type?: string })?.type === "check-provider-origin") {
@@ -136,7 +136,7 @@ describe("offscreenProviderHttp（content 侧）", () => {
 
     expect(ensureCalls).toBe(1);
     expect(sentRuntimeMessages).toEqual([
-      { type: "ensure-offscreen-chat", origin: "https://api.example.com/*" }
+      { type: "ensure-offscreen", origin: "https://api.example.com/*" }
     ]);
     expect(connected[0]).toEqual({ name: PROVIDER_HTTP_OFFSCREEN_PORT_NAME });
   });
@@ -279,11 +279,11 @@ describe("offscreenProviderHttp（content 侧）", () => {
 
     expect(connected).toHaveLength(0);
     expect(sentRuntimeMessages).toEqual([
-      { type: "ensure-offscreen-chat", origin: "https://api.example.com/*" }
+      { type: "ensure-offscreen", origin: "https://api.example.com/*" }
     ]);
   });
 
-  it("非法或缺失 URL → 直接拒绝，不发 check-provider-origin / ensure-offscreen-chat / 不连端口", async () => {
+  it("非法或缺失 URL → 直接拒绝，不发 check-provider-origin / ensure-offscreen / 不连端口", async () => {
     const { offscreenProviderHttp } = await loadModule();
 
     await expect(
@@ -545,7 +545,7 @@ describe("offscreenProviderHttp（content 侧）", () => {
           sendMessage: vi.fn((message: unknown, callback?: (response?: unknown) => void) => {
             sentRuntimeMessages.push(message);
             const type = (message as { type?: string })?.type;
-            if (type === "ensure-offscreen-chat") {
+            if (type === "ensure-offscreen") {
               ensureCalls += 1;
               ensureAttempt += 1;
               if (ensureAttempt === 2) {

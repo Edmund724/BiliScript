@@ -187,7 +187,7 @@ function installFakeStreamingChromeHost(): void {
     "asr-providers-list": () => ({ ok: true, providers: [] }),
     "get-settings": () => ({ ok: true, settings: state.settings }),
     "save-settings": () => ({ ok: true }),
-    "ensure-offscreen-chat": () => ({ ok: true }),
+    "ensure-offscreen": () => ({ ok: true }),
     "subtitle-cache": () => ({ handled: false })
   });
   chromeStub.runtime.connect = vi.fn(() => {

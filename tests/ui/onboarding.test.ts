@@ -107,7 +107,7 @@ function installOnboardingRuntimeMock(initial: {
         return { ...rest, hasSavedKey: Boolean(asrKeys[String(p.id)]) };
       });
       reply = { ok: true, providers: asrProviders };
-    } else if (msg.type === "ensure-offscreen-chat") {
+    } else if (msg.type === "ensure-offscreen") {
       reply = { ok: true };
     } else if (msg.type === "resolve-search-provider") {
       reply = { ok: true, chain: [{ provider: { id: "tavily", access: "keyless" } }] };

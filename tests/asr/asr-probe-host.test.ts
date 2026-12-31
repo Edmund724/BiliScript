@@ -21,7 +21,7 @@ function createMockProbePort() {
 function installChromeStub(options: { ensureReply?: unknown; ensureThrows?: boolean } = {}) {
   const connections: Array<ReturnType<typeof createMockProbePort>> = [];
   const sendMessage = vi.fn((message: { type?: string }, callback?: (resp: unknown) => void) => {
-    if (message?.type === "ensure-offscreen-chat") {
+    if (message?.type === "ensure-offscreen") {
       if (options.ensureThrows) {
         throw new Error("no receiving end");
       }

@@ -207,7 +207,7 @@ describe("background 消息入口：offscreen-request-close 的来源守卫", ()
   });
 });
 
-describe("ensure-offscreen-chat：创建失败沿消息通道上抛为 ok:false", () => {
+describe("ensure-offscreen：创建失败沿消息通道上抛为 ok:false", () => {
   it("流式请求先校验目标权限，拒绝时不创建离屏文档，获准后才确认准备完成", async () => {
     stubSwEnv();
     const createDocument = vi.fn(async () => {});
@@ -221,7 +221,7 @@ describe("ensure-offscreen-chat：创建失败沿消息通道上抛为 ok:false"
     await import("../../apps/extension/src/entry/background.js");
     const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
     const request = () => new Promise((resolve) => listener(
-      { type: "ensure-offscreen-chat", origin: "https://example.org/*" }, tabSender, resolve
+      { type: "ensure-offscreen", origin: "https://example.org/*" }, tabSender, resolve
     ));
     expect(await request()).toEqual({ ok: false, granted: false, status: "denied" });
     expect(createDocument).not.toHaveBeenCalled();
@@ -242,7 +242,7 @@ describe("ensure-offscreen-chat：创建失败沿消息通道上抛为 ok:false"
     const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0][0];
 
     const sendResponse = vi.fn();
-    listener({ type: "ensure-offscreen-chat" }, extensionPageSender, sendResponse);
+    listener({ type: "ensure-offscreen" }, extensionPageSender, sendResponse);
 
     await vi.waitFor(() =>
       expect(sendResponse).toHaveBeenCalledWith({ ok: false, error: "offscreen reasons invalid" })

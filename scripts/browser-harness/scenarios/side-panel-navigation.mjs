@@ -162,7 +162,7 @@ try {
         target: { tabId: tab.id }, args: [${JSON.stringify([first, second, other])}],
         func: async conversations => {
           const saved = await chrome.runtime.sendMessage({ type:"subtitle-cache", op:"put-conversations", conversations });
-          const chat = await chrome.runtime.sendMessage({ type:"ensure-offscreen-chat" });
+          const chat = await chrome.runtime.sendMessage({ type:"ensure-offscreen" });
           return saved.ok && chat.ensured;
         }
       });
