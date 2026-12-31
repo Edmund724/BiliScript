@@ -41,7 +41,7 @@ function moduleIdToAbsPath(moduleId, extensionRoot) {
   return path.join(extensionRoot, moduleId);
 }
 
-async function collectStaticInputs({ entries, extensionRoot, targetPlatform, esbuildTarget, targetDefine, plugins = [] }) {
+async function collectInputs({ entries, extensionRoot, esbuildTarget, targetDefine, plugins = [] }, all) {
   const code =
     entries
       .map((f, i) => {
@@ -60,7 +60,7 @@ async function collectStaticInputs({ entries, extensionRoot, targetPlatform, esb
     platform: "browser",
     target: esbuildTarget,
     define: targetDefine,
-    plugins: [
+    plugins: all ? plugins : [
       ...plugins,
       {
         name: "b2-probe-ext-dyn",
@@ -72,6 +72,7 @@ async function collectStaticInputs({ entries, extensionRoot, targetPlatform, esb
       },
     ],
   });
+  if (all) return new Set(Object.keys(res.metafile.inputs).map(metaInputToModuleId).filter(Boolean));
   const out = Object.values(res.metafile.outputs)[0];
   const result = new Set();
   for (const [inp, info] of Object.entries(out.inputs || {})) {
@@ -82,6 +83,14 @@ async function collectStaticInputs({ entries, extensionRoot, targetPlatform, esb
     }
   }
   return result;
+}
+
+function collectStaticInputs(options) {
+  return collectInputs(options, false);
+}
+
+function collectConsumers(options) {
+  return collectInputs(options, true);
 }
 
 async function computeSharedModules({
@@ -154,7 +163,7 @@ function resolveImportToModuleId(fromRel, specifier) {
   return prefix + rel + ".ts";
 }
 
-function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot }) {
+function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot, internal = new Set() }) {
   const used = new Map();
   const addSymbol = (target, sym) => {
     if (!target || !targetSet.has(target)) return;
@@ -172,7 +181,7 @@ function collectNamedImportsForTargets({ consumerFiles, targetSet, extensionRoot
     const absPath = moduleIdToAbsPath(rel, extensionRoot);
     const src = fs.readFileSync(absPath, "utf8");
     const js = transformSync(src, { loader: "ts" }).code;
-    for (const match of js.matchAll(reStatic)) {
+    for (const match of internal.has(rel) ? [] : js.matchAll(reStatic)) {
       const target = resolveImportToModuleId(rel, match[5]);
       if (!target || !targetSet.has(target)) continue;
       if (match[1]) {
@@ -480,6 +489,7 @@ module.exports = {
   findShortestStaticImportChain,
   formatCrossGroupDuplicateReport,
   collectStaticInputs,
+  collectConsumers,
   computeSharedModules,
   computeCoreAndSharedModules,
   collectNamedImportsForTargets,
