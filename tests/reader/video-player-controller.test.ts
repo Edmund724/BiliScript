@@ -697,10 +697,6 @@ function createFakeSidePanelBridge(initial: Partial<SidePanelPlaybackState> = {}
       }
       return clonePlayback();
     },
-    canAdvanceToNextVideo: async () => false,
-    advanceToNextVideo: async () => ({ triggered: false, reason: "no-next-button" }),
-    navigateVideoTab: async () => true,
-    setAutoAsrSuppressed: async () => {},
     fetchSubtitles: async () => null,
     cancelAsr: async () => false,
     fetchComments: async () => null,

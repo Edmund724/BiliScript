@@ -338,26 +338,3 @@ export function isSupportedBilibiliPage(url: unknown): boolean {
 export function isSupportedPage(url: unknown): boolean {
   return typeof url === "string" && Boolean(url) && (isSupportedBilibiliPage(url) || isYoutubeWatchPage(url));
 }
-
-export function resolveSafeVideoNavigationUrl(rawUrl: unknown): string | null {
-  const text = String(rawUrl ?? "").trim();
-  if (!text) {
-    return null;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(text);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== "https:") {
-    return null;
-  }
-  if (parsed.username || parsed.password || parsed.port) {
-    return null;
-  }
-  if (!isSupportedPage(parsed.href)) {
-    return null;
-  }
-  return parsed.href;
-}

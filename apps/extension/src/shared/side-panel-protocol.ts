@@ -192,12 +192,6 @@ export type SidePanelPlayerCommand =
     }
   | {
       command: "getPlaybackState";
-    }
-  | {
-      command: "canAdvanceToNextVideo";
-    }
-  | {
-      command: "advanceToNextVideo";
     };
 
 export type SidePanelResolvedAudioSource =
@@ -357,8 +351,6 @@ export type {
   SidePanelBridgePlayerCommandResponse,
   SidePanelBridgeResolveAudioSourceMessage,
   SidePanelBridgeResolveAudioSourceResponse,
-  SidePanelBridgeSetAutoAsrSuppressedMessage,
-  SidePanelBridgeSetAutoAsrSuppressedResponse,
   SidePanelBridgeSyncPlayerSubtitlesMessage,
   SidePanelBridgeSyncPlayerSubtitlesResponse,
   SidePanelMigrateToOverlayMessage,

@@ -84,7 +84,6 @@ const REPLY_MODE_SPEC: Record<BackgroundMessageType, MessageReplyMode> = {
   "content-style-read": "branch",
   "content-chunk-load": "branch",
   "browser-host": "sync",
-  "batch-retry": "sync",
   "browser-task": "async",
   "cross-video-tab": "async",
   "capture-visible-tab": "async",

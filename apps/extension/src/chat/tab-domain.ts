@@ -52,7 +52,6 @@ import {
   type ChatRuntimeUi,
   type ChatTurnKind,
   type CommittedChatTurnInfo,
-  type FailedChatTurnInfo,
   type SendTurnOptions,
   type SendVerdict
 } from "./chat-runtime.js";
@@ -88,10 +87,6 @@ export {
   applyConversationSyncSignal,
   syncSavedConversationsFromStorage
 } from "./conversation-store.js";
-export {
-  listConversationSummaries,
-  readConversationById
-} from "./conversation-storage.js";
 export { parseModelOptionValue } from "@biliscript/core/shared/selected-provider";
 export { isPinnedContextStrict } from "./context-load.js";
 
@@ -102,11 +97,6 @@ export const NON_VIDEO_CONTEXT_MESSAGE = "有什么想聊的？";
 export interface ScheduleLiveContextSyncOptions {
   forceRefresh?: boolean;
   preserveInput?: boolean;
-}
-
-export interface StartNewConversationOptions {
-  silent?: boolean;
-  preserveDraft?: boolean;
 }
 
 export type ChatTabDomainUi = Omit<ChatRuntimeUi, "showSetupBlockedState">;
@@ -125,7 +115,7 @@ export interface ChatTabViewAdapter {
     reset: () => void;
   };
   resetScrollFollow: () => void;
-  prepareForNewConversation: (opts?: { preserveDraft?: boolean }) => void;
+  prepareForNewConversation: () => void;
   seekReadingTarget: (seconds: number) => number | null;
   confirmDialog?: (options: ConfirmDialogOptions) => Promise<boolean>;
 }
@@ -145,7 +135,6 @@ export interface CreateChatTabDomainDeps {
   fetchContext?: ContextFetch;
   isSessionClosed: () => boolean;
   isReaderTranscribing: () => boolean;
-  isBatchTranscribing?: () => boolean;
   asrNotice: HTMLElement | null;
   pageBvid: () => string | null;
   startSubtitleFetch: (options?: StartSubtitleFetchOptions) => Promise<boolean>;
@@ -205,8 +194,6 @@ export interface CreateChatTabDomainDeps {
     includeDanmaku: boolean;
   }) => Promise<{ hotComments?: HotCommentsResult; danmaku?: DanmakuResult }>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
-  onTurnFailed?: (info: FailedChatTurnInfo) => void;
-  onLiveContextSynced?: () => void;
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
@@ -257,7 +244,7 @@ export interface ChatTabDomain {
   renderInitialState: () => void;
   scheduleLiveContextSync: (opts?: ScheduleLiveContextSyncOptions) => void;
   handleHostClipChanged: (opts?: { preserveInput?: boolean }) => void;
-  startNewConversation: (opts?: StartNewConversationOptions) => Promise<boolean>;
+  startNewConversation: () => Promise<boolean>;
   openConversation: (id: string) => Promise<boolean>;
   deleteConversation: (id: string) => Promise<ConversationDeletion | null>;
   clearConversations: () => Promise<void>;
@@ -428,9 +415,6 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     if (deps.isSessionClosed() || runtime.isTurnActive()) {
       return;
     }
-    if (ok) {
-      deps.onLiveContextSynced?.();
-    }
     if (isPinnedContextStrict(chatSessionState.currentConversationMeta)) {
       return;
     }
@@ -451,42 +435,32 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     sendGate.syncNoSubtitleNotice();
   }
 
-  async function startNewConversation(opts?: StartNewConversationOptions): Promise<boolean> {
-    const silent = opts?.silent === true;
-    const preserveDraft = opts?.preserveDraft === true;
-    if (!silent) {
-      const turnActive = runtime.isTurnActive();
-      const hasDraft = Boolean(deps.input.value);
-      const imageCount = deps.view.getInputImageCount();
-      const attachmentCount = deps.view.getInputAttachmentCount?.() ?? 0;
-      if (turnActive || hasDraft || imageCount > 0 || attachmentCount > 0) {
-        const risks: string[] = [];
-        if (turnActive) risks.push("中断正在生成的回复");
-        if (hasDraft) risks.push("清空未发送的草稿");
-        if (imageCount > 0) risks.push(`移除 ${imageCount} 张已添加的图片`);
-        if (attachmentCount > 0) risks.push(`移除 ${attachmentCount} 个已添加的文件`);
-        const confirmed = await confirmPrompt({
-          title: "新建会话",
-          message: `新建会话会${risks.join("，")}。`,
-          confirmText: "新建会话"
-        });
-        if (!confirmed) return false;
-      }
+  async function startNewConversation(): Promise<boolean> {
+    const turnActive = runtime.isTurnActive();
+    const hasDraft = Boolean(deps.input.value);
+    const imageCount = deps.view.getInputImageCount();
+    const attachmentCount = deps.view.getInputAttachmentCount?.() ?? 0;
+    if (turnActive || hasDraft || imageCount > 0 || attachmentCount > 0) {
+      const risks: string[] = [];
+      if (turnActive) risks.push("中断正在生成的回复");
+      if (hasDraft) risks.push("清空未发送的草稿");
+      if (imageCount > 0) risks.push(`移除 ${imageCount} 张已添加的图片`);
+      if (attachmentCount > 0) risks.push(`移除 ${attachmentCount} 个已添加的文件`);
+      const confirmed = await confirmPrompt({
+        title: "新建会话",
+        message: `新建会话会${risks.join("，")}。`,
+        confirmText: "新建会话"
+      });
+      if (!confirmed) return false;
     }
-    deps.view.prepareForNewConversation(preserveDraft ? { preserveDraft: true } : undefined);
-    await contextLoad.loadContextState({
-      forceRefresh: true,
-      silent: true,
-      ...(preserveDraft ? { preserveInput: true } : {})
-    });
+    deps.view.prepareForNewConversation();
+    await contextLoad.loadContextState({ forceRefresh: true, silent: true });
     if (chatSessionState.liveContextData) {
       applyLiveContextToMain();
     }
-    detachForContextReset(preserveDraft ? { preserveInput: true } : undefined);
+    detachForContextReset();
     renderInitialState();
-    if (!silent) {
-      deps.input?.focus?.({ preventScroll: true });
-    }
+    deps.input?.focus?.({ preventScroll: true });
     return true;
   }
 
@@ -612,7 +586,6 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     replayInFlight: () => replay?.inFlight ?? null,
     isSessionClosed: deps.isSessionClosed,
     isReaderTranscribing: deps.isReaderTranscribing,
-    ...(deps.isBatchTranscribing !== undefined ? { isBatchTranscribing: deps.isBatchTranscribing } : {}),
     asrNotice: deps.asrNotice,
     pageBvid: deps.pageBvid,
     clip: () => deps.clip() as ClipState,
@@ -696,7 +669,6 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     executeNoteTool: deps.executeNoteTool ?? defaultExecuteNoteTool,
     ensureCommunitySignals: deps.ensureCommunitySignals ?? defaultEnsureCommunitySignals,
     ...(deps.onTurnCommitted !== undefined ? { onTurnCommitted: deps.onTurnCommitted } : {}),
-    ...(deps.onTurnFailed !== undefined ? { onTurnFailed: deps.onTurnFailed } : {}),
     ...(deps.expandSlashSkill !== undefined ? { expandSlashSkill: deps.expandSlashSkill } : {}),
     ...(deps.getAvailableSlashSkills !== undefined ? { getAvailableSlashSkills: deps.getAvailableSlashSkills } : {}),
     ...(deps.consumeAttachedSlashSkill !== undefined

@@ -80,7 +80,6 @@ import { buildSubtitleCandidates } from "@biliscript/core/subtitle/signature";
 import { normalizeSubtitleUrlForCache } from "@biliscript/core/bilibili/native-payload";
 import { resolvePageContext } from "../reader/page-context.js";
 import {
-  isAutoAsrOnOpenSuppressed,
   notifyReaderPresenter,
   subscribeSubtitleRefresh
 } from "../reader/event-bus.js";
@@ -1144,12 +1143,6 @@ async function finishNoSubtitle(
       noSubtitleReason: resolveNoAsrSubtitleReason(state.clip.site),
       runId
     });
-    return;
-  }
-  if (!manualAsr && isAutoAsrOnOpenSuppressed()) {
-    clipState.setSubtitles([]);
-    clipState.setNoSubtitleDetail("");
-    await commitNoSubtitle({ runId });
     return;
   }
   const { loadActiveAsrFallback } = await import("../asr/active-fallback.js");

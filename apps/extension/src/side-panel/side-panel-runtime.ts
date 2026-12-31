@@ -1,6 +1,4 @@
 import type { CapturedVideoFrame } from "@biliscript/core/ai/types";
-import { resolveSafeVideoNavigationUrl } from "@biliscript/core/bilibili/video-id-shared";
-import type { PlayerAdvanceResult } from "../shared/player-bridge.js";
 import type { KnownSettings, Settings } from "@biliscript/core/settings/defaults";
 import { logWarn } from "@biliscript/core/shared/logging";
 import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
@@ -68,16 +66,10 @@ export type SendTabMessageFn = (
   message: SidePanelBridgeContentMessage
 ) => Promise<unknown>;
 
-export type UpdateTabFn = (
-  tabId: number,
-  updateProperties: { url: string }
-) => Promise<unknown>;
-
 export interface StartSidePanelRuntimeOptions {
   host?: SidePanelHostHandle;
   hostOptions?: MountSidePanelHostOptions;
   sendTabMessage?: SendTabMessageFn;
-  updateTab?: UpdateTabFn;
   loadSettings?: () => Promise<Settings>;
   saveSettings?: (patch: Partial<KnownSettings>) => Promise<void>;
   retryDelaysMs?: readonly number[];
@@ -196,17 +188,6 @@ function isOkLiveStatusResponse(
   return isRecord(value) && value.ok === true && isRecord(value.status);
 }
 
-function isPlayerAdvanceResult(value: unknown): value is PlayerAdvanceResult {
-  if (!isRecord(value) || typeof value.triggered !== "boolean") {
-    return false;
-  }
-  return (
-    value.reason === undefined ||
-    value.reason === "no-next-button" ||
-    value.reason === "player-unavailable"
-  );
-}
-
 function defaultSendTabMessage(
   tabId: number,
   message: SidePanelBridgeContentMessage
@@ -224,13 +205,6 @@ function defaultSendTabMessage(
       reject(error);
     }
   });
-}
-
-async function defaultUpdateTab(
-  tabId: number,
-  updateProperties: { url: string }
-): Promise<unknown> {
-  return chrome.tabs.update(tabId, updateProperties);
 }
 
 function waitDelay(ms: number, signal?: AbortSignal): Promise<void> {
@@ -461,7 +435,6 @@ export async function startSidePanelRuntime(
 
   const host = options.host ?? (await mountSidePanelHost(options.hostOptions));
   const sendTabMessage = options.sendTabMessage ?? defaultSendTabMessage;
-  const updateTab = options.updateTab ?? defaultUpdateTab;
   const loadSettings = options.loadSettings ?? getSettings;
   const retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
   const enterShell =
@@ -538,8 +511,6 @@ export async function startSidePanelRuntime(
   let applyingBridgeSnapshot = false;
   let lastSyncedSubtitlesSignature = "";
   let hadSyncedSecondaryTrack = false;
-  let autoAsrSuppressedSent = false;
-  let autoAsrSyncChain: Promise<void> = Promise.resolve();
   let intentQueue: Promise<void> = Promise.resolve();
   let mountSettled = false;
   let asrRequestSeq = 0;
@@ -770,93 +741,6 @@ export async function startSidePanelRuntime(
         });
       }
       return null;
-    },
-    async canAdvanceToNextVideo(): Promise<boolean> {
-      if (disposed) {
-        return false;
-      }
-      try {
-        const resp = await sendTabMessage(host.tabId, {
-          type: "side-panel-bridge-player-command",
-          payload: { command: "canAdvanceToNextVideo" }
-        });
-        return isRecord(resp) && resp.ok === true && resp.canAdvance === true;
-      } catch (error) {
-        logWarn("[BILISCRIPT] side-panel canAdvanceToNextVideo failed", {
-          tabId: host.tabId,
-          error
-        });
-        return false;
-      }
-    },
-    async advanceToNextVideo(): Promise<PlayerAdvanceResult> {
-      if (disposed) {
-        return { triggered: false, reason: "player-unavailable" };
-      }
-      await autoAsrSyncChain.catch(() => {});
-      if (disposed) {
-        return { triggered: false, reason: "player-unavailable" };
-      }
-      try {
-        const resp = await sendTabMessage(host.tabId, {
-          type: "side-panel-bridge-player-command",
-          payload: { command: "advanceToNextVideo" }
-        });
-        if (isRecord(resp) && resp.ok === true && isPlayerAdvanceResult(resp.advanceResult)) {
-          return resp.advanceResult;
-        }
-      } catch (error) {
-        logWarn("[BILISCRIPT] side-panel advanceToNextVideo failed", {
-          tabId: host.tabId,
-          error
-        });
-      }
-      return { triggered: false, reason: "player-unavailable" };
-    },
-    async navigateVideoTab(rawUrl: string): Promise<boolean> {
-      if (disposed) {
-        return false;
-      }
-      const safeUrl = resolveSafeVideoNavigationUrl(rawUrl);
-      if (!safeUrl) {
-        return false;
-      }
-      try {
-        await updateTab(host.tabId, { url: safeUrl });
-        return true;
-      } catch (error) {
-        logWarn("[BILISCRIPT] side-panel navigateVideoTab failed", {
-          tabId: host.tabId,
-          url: safeUrl,
-          error
-        });
-        return false;
-      }
-    },
-    async setAutoAsrSuppressed(suppressed: boolean): Promise<void> {
-      const next = Boolean(suppressed);
-      if (disposed && next) {
-        return;
-      }
-      autoAsrSuppressedSent = next;
-      const task = autoAsrSyncChain
-        .catch(() => {})
-        .then(async () => {
-          try {
-            await sendTabMessage(host.tabId, {
-              type: "side-panel-bridge-set-auto-asr-suppressed",
-              suppressed: next
-            });
-          } catch (error) {
-            logWarn("[BILISCRIPT] side-panel set-auto-asr-suppressed failed", {
-              tabId: host.tabId,
-              suppressed: next,
-              error
-            });
-          }
-        });
-      autoAsrSyncChain = task;
-      await task;
     },
     async fetchSubtitles(opts = {}): Promise<SidePanelBridgeSubtitlesResult | null> {
       if (disposed || opts.signal?.aborted) {
@@ -1349,9 +1233,6 @@ export async function startSidePanelRuntime(
     try {
       contentEventBus.emit("side-panel:state-changed", { open: false });
     } catch {
-    }
-    if (autoAsrSuppressedSent) {
-      void bridge.setAutoAsrSuppressed(false);
     }
     playbackListeners.clear();
     liveStatusListeners.clear();

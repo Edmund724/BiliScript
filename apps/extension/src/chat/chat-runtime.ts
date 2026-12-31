@@ -169,14 +169,6 @@ export interface CommittedChatTurnInfo {
   transcriptMode?: ChatTranscriptMode;
   wasNativeVideoTurn?: boolean;
   expectedClipSignature: string;
-  conversationId?: string;
-  persistPromise?: Promise<void>;
-}
-
-export interface FailedChatTurnInfo {
-  error: string;
-  expectedClipSignature: string;
-  turnKind: ChatTurnKind;
 }
 
 export interface CreateChatRuntimeDeps {
@@ -243,7 +235,6 @@ export interface CreateChatRuntimeDeps {
     includeDanmaku: boolean;
   }) => Promise<{ hotComments?: HotCommentsResult; danmaku?: DanmakuResult }>;
   onTurnCommitted?: (info: CommittedChatTurnInfo) => void;
-  onTurnFailed?: (info: FailedChatTurnInfo) => void;
   expandSlashSkill?: (skill: SlashSkillMeta, userInput: string) => ExpandedSlashSkillTurn;
   getAvailableSlashSkills?: () => SlashSkillDefinition[];
   consumeAttachedSlashSkill?: (expectedSkillId: string) => boolean;
@@ -326,8 +317,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   interface ActiveTurnState {
     generalTurnId?: string;
-    replaceSummaries?: SendTurnOptions["replaceSummaries"];
-    canReplaceSummaries?: () => boolean;
     selection: RequestSelection;
     submitted: PendingMessage[];
     prefix: ChatSessionMessage[];
@@ -363,7 +352,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     transcriptMode: ChatTranscriptMode | undefined;
     danmakuDigest: DanmakuDigest | null;
     wasNativeVideo: boolean;
-    notified: boolean;
     toolMessages: ChatSessionMessage[];
     capturedFrames: NoteKeyframeCandidate[];
     truncatedNotice: string;
@@ -1815,8 +1803,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         providerId,
         kind: sendOptions.turnKind ?? "user",
         expectedClipSignature: branch ? "" : String(sendOptions.expectedClipSignature || ""),
-        ...(sendOptions.replaceSummaries ? { replaceSummaries: sendOptions.replaceSummaries } : {}),
-        ...(sendOptions.canReplaceSummaries ? { canReplaceSummaries: sendOptions.canReplaceSummaries } : {}),
         userNode,
         userPrompt: text,
         outgoingPrompt: effectiveOutgoingPrompt,
@@ -1845,7 +1831,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         transcriptMode: undefined,
         danmakuDigest: null,
         wasNativeVideo: false,
-        notified: false,
         toolMessages: [],
         capturedFrames: [],
         truncatedNotice: "",
@@ -2191,13 +2176,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       deps.input.focus({ preventScroll: true });
     }
     scrollToBottom();
-    if (!current.notified) {
-      deps.onTurnFailed?.({
-        error: "对话已中止",
-        turnKind: current.kind,
-        expectedClipSignature: current.expectedClipSignature
-      });
-    }
     resolveTurnSettles();
   }
 
@@ -2219,7 +2197,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       thinkingText ||
       current.toolMessages.some((m) => m.role === "assistant" && typeof m.thinking === "string" && m.thinking.trim())
     );
-    const isStopped = Boolean(opts.stopped || (current.replaceSummaries && current.truncatedNotice));
+    const isStopped = Boolean(opts.stopped);
 
     const assistantMsg: ChatSessionMessage = {
       role: "assistant",
@@ -2251,8 +2229,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         committedIndex
       );
       const persistOpts: PersistCurrentOptions = {
-        ...(current.replaceSummaries ? { replaceSummaries: current.replaceSummaries } : {}),
-        ...(current.canReplaceSummaries ? { canReplaceSummaries: current.canReplaceSummaries } : {}),
         ...(current.transcriptMode ? { transcriptMode: current.transcriptMode } : {}),
         ...(clearSummaryAnchor ? { clearSummaryAnchor: true } : {}),
         ...(current.danmakuDigest ? { danmakuDigest: current.danmakuDigest } : {})
@@ -2283,7 +2259,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       if (assistantMsg.id && current.assistant.node) {
         bindQuizProgress(current.assistant.node, current.conversationId, assistantMsg.id, { committed: persistPromise });
       }
-      current.notified = true;
       deps.onTurnCommitted?.({
         raw: assistantMsg.content,
         historyIndex: committedIndex,
@@ -2293,9 +2268,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         turnKind: current.kind,
         ...(current.transcriptMode ? { transcriptMode: current.transcriptMode } : {}),
         ...(current.wasNativeVideo ? { wasNativeVideoTurn: true } : {}),
-        expectedClipSignature: current.expectedClipSignature,
-        ...(current.conversationId ? { conversationId: current.conversationId } : {}),
-        persistPromise
+        expectedClipSignature: current.expectedClipSignature
       });
       return true;
     };
@@ -2386,7 +2359,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     queue.restore(current.submitted);
     for (const node of current.earlierNodes) node.dataset.uncommittedFailedTurn = "1";
     for (const { node } of current.supplements) node.dataset.uncommittedFailedTurn = "1";
-    current.notified = true;
     const isNewTurn =
       !activeBranch &&
       (Boolean(current.userPrompt) || current.images.length > 0 || current.attachments.length > 0);
@@ -2507,11 +2479,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     } else {
       invalidatePermissionRecovery();
     }
-    deps.onTurnFailed?.({
-      error: errorText,
-      expectedClipSignature: failedExpectedClipSignature,
-      turnKind: failedTurnKind
-    });
   }
 
   function handleAssistantStopped(current: ActiveTurnState, reason: string): void {
@@ -2626,13 +2593,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     releaseTurn(current);
     lastResolvedTranscriptMode = null;
     sendInFlight = false;
-    if (current && !current.notified) {
-      deps.onTurnFailed?.({
-        error: "对话已中止",
-        turnKind: current.kind,
-        expectedClipSignature: current.expectedClipSignature
-      });
-    }
     resolveTurnSettles();
   }
 
