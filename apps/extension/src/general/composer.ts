@@ -1,3 +1,4 @@
+import type { AtMentionItem } from "../chat/at-mentions.js";
 import type { ImagePart } from "@biliscript/core/ai/types";
 import { TEXT_ATTACHMENT_MAX_COUNT, type TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { ChatMessageQuote } from "@biliscript/reader/chat/message-quote";
@@ -11,6 +12,7 @@ interface GeneralDraft {
   text: string;
   images: ImagePart[];
   attachments: TextAttachmentPart[];
+  mentions: AtMentionItem[];
   quote?: ChatMessageQuote;
 }
 
@@ -22,6 +24,8 @@ interface GeneralEditor extends Pick<GeneralChatView, "selectSegment" | "deleteS
   input: HTMLTextAreaElement;
   images: ChatInputImages;
   files: ChatInputTextAttachments;
+  getMentions(): AtMentionItem[];
+  setMentions(mentions: AtMentionItem[]): void;
   getQuote(): ChatMessageQuote | null;
   setQuote(quote: ChatMessageQuote | undefined): void;
   openSettings(): void;
@@ -99,6 +103,7 @@ export function getGeneralDraft(): GeneralDraft {
   const quote = editor.getQuote();
   return {
     text: editor.input.value, images: editor.images.getImages(), attachments: editor.files.getAttachments(),
+    mentions: editor.getMentions(),
     ...(quote ? { quote } : {})
   };
 }
@@ -112,6 +117,7 @@ export function restoreGeneralDraft(draft: GeneralDraft): void {
     editor.images.restoreImages(draft.images);
     editor.files.restoreAttachments(draft.attachments);
     editor.setQuote(draft.quote);
+    editor.setMentions(draft.mentions);
     editor.resize();
   } finally {
     restoring = false;

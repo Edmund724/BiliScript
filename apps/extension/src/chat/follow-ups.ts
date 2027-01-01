@@ -22,6 +22,7 @@ export interface RequestSelection {
 
 export interface PendingMessage extends ChatFollowUpItem {
   conversationId: string;
+  segmentId: string;
   paused: boolean;
   prompt: string;
   options: SendTurnOptions;
@@ -34,6 +35,7 @@ export interface PendingMessage extends ChatFollowUpItem {
 
 interface QueueHost {
   conversation: () => string;
+  segment: () => string;
   mode: () => ChatFollowUpMode;
   busy: () => boolean;
   send: (batch: PendingMessage[]) => Promise<SendVerdict>;
@@ -61,17 +63,23 @@ export function createFollowUpQueue(host: QueueHost) {
   const pending: PendingMessage[] = [];
   const listeners = new Set<(state: ChatFollowUpState) => void>();
   let selected = host.conversation();
+  let segment = host.segment();
   let serial = 0;
   let dispatching = false;
 
   function items() {
-    return pending.filter(item => item.conversationId === selected);
+    return pending.filter(item => item.conversationId === selected && item.segmentId === segment);
+  }
+
+  function isCurrent() {
+    return selected === host.conversation() && segment === host.segment();
   }
 
   function publish() {
-    if (host.conversation() !== selected) {
+    if (!isCurrent()) {
       for (const item of items()) item.paused = true;
       selected = host.conversation();
+      segment = host.segment();
     }
     const visible = items();
     const state: ChatFollowUpState = {
@@ -83,15 +91,15 @@ export function createFollowUpQueue(host: QueueHost) {
     for (const listener of listeners) listener(state);
   }
 
-  function pause(conversationId = selected) {
+  function pause(conversationId = selected, segmentId = segment) {
     for (const item of pending) {
-      if (item.conversationId === conversationId) item.paused = true;
+      if (item.conversationId === conversationId && item.segmentId === segmentId) item.paused = true;
     }
     publish();
   }
 
   function ready() {
-    if (!selected || selected !== host.conversation()) return [];
+    if (!selected || !isCurrent()) return [];
     const visible = items();
     const barrier = visible.findIndex(item => item.editing);
     return (barrier < 0 ? visible : visible.slice(0, barrier)).filter(item => !item.paused);
@@ -119,7 +127,7 @@ export function createFollowUpQueue(host: QueueHost) {
     const [first] = batch;
     if (!first) return;
     pending.unshift(...batch.filter(item => !pending.includes(item)));
-    pause(first.conversationId);
+    pause(first.conversationId, first.segmentId);
   }
 
   async function drain() {
@@ -140,7 +148,7 @@ export function createFollowUpQueue(host: QueueHost) {
 
   function change(id: string, mutate: (item: PendingMessage) => void) {
     const item = items().find(candidate => candidate.id === id);
-    if (!item || selected !== host.conversation()) return;
+    if (!item || !isCurrent()) return;
     mutate(item);
     publish();
     void drain();
@@ -171,7 +179,7 @@ export function createFollowUpQueue(host: QueueHost) {
       item.paused = false;
     }),
     resume() {
-      if (selected !== host.conversation()) return;
+      if (!isCurrent()) return;
       for (const item of items()) item.paused = false;
       publish();
       void drain();
@@ -184,5 +192,9 @@ export function createFollowUpQueue(host: QueueHost) {
     publish();
   }
 
-  return { controls, publish, enqueue, pause, drain, steers, consume, restore };
+  function forgetSegment(id: string) {
+    consume(pending.filter(item => item.segmentId === id));
+  }
+
+  return { controls, publish, enqueue, pause, drain, steers, consume, restore, forgetSegment };
 }

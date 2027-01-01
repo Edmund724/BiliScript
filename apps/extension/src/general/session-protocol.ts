@@ -25,10 +25,12 @@ export interface GeneralCommit {
   prunedIds: string[];
 }
 
+type DraftChange = { segmentId: string; draft: GeneralDraft | null };
+
 export type GeneralClientMessage =
   | { action: "bind"; windowId: number; sessionId: string }
   | { action: "browser"; enabled: boolean }
-  | { action: "draft"; draft: GeneralDraft }
+  | ({ action: "draft" } & DraftChange)
   | { action: "reserve"; turnId: string; updatedAt: number }
   | { action: "release"; turnId: string }
   | { action: "start"; turnId: string; view: GeneralTurnView; record: GeneralTurnRecord; request: OffscreenChatMessage }
@@ -36,8 +38,8 @@ export type GeneralClientMessage =
 
 export type GeneralServerMessage =
   | { type: "browser"; enabled: boolean }
-  | { type: "bound"; draft: GeneralDraft | null; latest: GeneralCommit | null; browser: boolean }
-  | { type: "draft"; draft: GeneralDraft }
+  | { type: "bound"; latest: GeneralCommit | null; browser: boolean }
+  | ({ type: "draft" } & DraftChange)
   | { type: "reserved"; turnId: string; accepted: boolean }
   | { type: "started"; turnId: string; view: GeneralTurnView; events: ChatPortMessage[] }
   | { type: "event"; turnId: string; event: ChatPortMessage }

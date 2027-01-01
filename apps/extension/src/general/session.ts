@@ -36,6 +36,7 @@ import {
 interface GeneralClientOptions {
   sessionId: ConversationId;
   windowId: number;
+  segmentId: string;
   messages: HTMLElement;
   messageArea: ChatMessageArea;
   ui: ChatRuntimeUi;
@@ -82,6 +83,7 @@ function isSessionReply(value: unknown): value is GeneralServerMessage {
 
 function sameDraft(a: GeneralDraft, b: GeneralDraft): boolean {
   return a.text === b.text && quotesEqual(a.quote, b.quote) && textAttachmentsEqual(a.attachments, b.attachments) &&
+    JSON.stringify(a.mentions) === JSON.stringify(b.mentions) &&
     a.images.length === b.images.length && a.images.every((image, index) =>
       image.mime === b.images[index]?.mime && image.data === b.images[index]?.data);
 }
@@ -92,7 +94,9 @@ export function createGeneralSession(options: GeneralClientOptions) {
   let binding: Promise<void> | undefined;
   let cancelBinding: (() => void) | undefined;
   let watch: (() => void) | undefined;
-  let draftSnapshot: GeneralDraft | undefined;
+  const drafts = new Map<string, GeneralDraft>();
+  const blank: GeneralDraft = { text: "", images: [], attachments: [], mentions: [] };
+  let segmentId = options.segmentId;
   let restoring = false;
   let disposed = false;
   let remote: { turnId: string; turn: ChatAssistantTurn; view: GeneralTurnView } | undefined;
@@ -108,17 +112,26 @@ export function createGeneralSession(options: GeneralClientOptions) {
     port.postMessage(message);
   }
 
-  function publish(): void {
-    if (restoring || disposed || !port || chatSessionState.currentConversationId !== sessionId) return;
-    const draft = getGeneralDraft();
-    if (draftSnapshot && sameDraft(draftSnapshot, draft)) return;
-    send({ action: "draft", draft });
-    draftSnapshot = draft;
+  function updateDraft(id: string, draft: GeneralDraft | null): void {
+    if (draft) drafts.set(id, draft);
+    else drafts.delete(id);
   }
 
-  function restore(draft: GeneralDraft): void {
+  function writeDraft(id: string, draft: GeneralDraft): void {
+    if (sameDraft(drafts.get(id) ?? blank, draft)) return;
+    const next = sameDraft(draft, blank) ? null : draft;
+    updateDraft(id, next);
+    if (port && watch) send({ action: "draft", segmentId: id, draft: next });
+  }
+
+  function publish(): void {
+    if (restoring || disposed || chatSessionState.currentConversationId !== sessionId) return;
+    writeDraft(segmentId, getGeneralDraft());
+  }
+
+  function restore(): void {
     if (chatSessionState.currentConversationId !== sessionId) return;
-    draftSnapshot = draft;
+    const draft = drafts.get(segmentId) ?? blank;
     if (sameDraft(getGeneralDraft(), draft)) return;
     restoring = true;
     try {
@@ -126,6 +139,24 @@ export function createGeneralSession(options: GeneralClientOptions) {
     } finally {
       restoring = false;
     }
+  }
+
+  function selectSegment(next: string): void {
+    if (segmentId === next) return;
+    if (watch) publish();
+    segmentId = next;
+    if (watch) restore();
+  }
+
+  function beginSegment(next: string): void {
+    if (segmentId === next) return;
+    writeDraft(segmentId, blank);
+    segmentId = next;
+    publish();
+  }
+
+  function forgetSegment(id: string): void {
+    writeDraft(id, blank);
   }
 
   function stopRemote(): void {
@@ -317,15 +348,16 @@ export function createGeneralSession(options: GeneralClientOptions) {
               if (port !== channel) return;
               options.onHistoryChange();
             }
-            if (reply.draft) restore(reply.draft);
-            else publish();
             watch = watchGeneralDraft(publish);
+            if (drafts.has(segmentId)) restore();
+            else publish();
             cancelBinding = undefined;
             resolve();
             break;
           }
           case "draft":
-            restore(reply.draft);
+            updateDraft(reply.segmentId, reply.draft);
+            if (watch && reply.segmentId === segmentId) restore();
             break;
           case "reserved":
             if (reservation?.turnId !== reply.turnId) return;
@@ -344,7 +376,8 @@ export function createGeneralSession(options: GeneralClientOptions) {
             break;
           case "closed":
             options.onBrowserChange(false);
-            restore({ text: "", images: [], attachments: [] });
+            drafts.clear();
+            restore();
             dispose();
             break;
           default:
@@ -427,5 +460,8 @@ export function createGeneralSession(options: GeneralClientOptions) {
       ui.messagesNotice.show("对话连接已断开，请重新打开侧栏后再启用浏览器操作。", 4500);
     }
   }
-  return { sessionId, windowId, setBrowser, bind, publish, reserve, release, turnPort, stopRemote, isRemote: () => Boolean(remote), dispose };
+  return {
+    sessionId, windowId, setBrowser, bind, publish, selectSegment, beginSegment, forgetSegment,
+    reserve, release, turnPort, stopRemote, isRemote: () => Boolean(remote), dispose
+  };
 }

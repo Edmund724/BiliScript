@@ -45,7 +45,7 @@ interface Turn {
 interface Session {
   ports: Map<Port, number>;
   windows: Set<number>;
-  draft: GeneralDraft | null;
+  drafts: Map<string, GeneralDraft>;
   releaseDraft?: () => void;
   reserved?: { port: Port; id: string };
   turn?: Turn;
@@ -63,8 +63,10 @@ function isSessionMessage(raw: unknown): raw is GeneralClientMessage {
   }
   if (raw.action === "browser") return typeof raw.enabled === "boolean";
   if (raw.action === "draft") {
-    return isRecord(raw.draft) && typeof raw.draft.text === "string" &&
-      Array.isArray(raw.draft.images) && Array.isArray(raw.draft.attachments);
+    return typeof raw.segmentId === "string" && (raw.draft === null || (
+      isRecord(raw.draft) && typeof raw.draft.text === "string" && Array.isArray(raw.draft.mentions) &&
+      Array.isArray(raw.draft.images) && Array.isArray(raw.draft.attachments)
+    ));
   }
   if (typeof raw.turnId !== "string" || !raw.turnId) return false;
   if (raw.action === "reserve") return typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt);
@@ -210,16 +212,16 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
       }
       if (session.windows.size) continue;
       session.releaseDraft?.();
-      session.draft = null;
+      session.drafts.clear();
       sessions.delete(key);
       void session.turn?.handler.receive({ action: "stop" });
     }
   };
 
-  function setDraft(session: Session, draft: GeneralDraft): void {
-    session.draft = draft;
-    const nonempty = draft.text || draft.images.length || draft.attachments.length || draft.quote;
-    if (!nonempty) {
+  function setDraft(session: Session, segmentId: string, draft: GeneralDraft | null): void {
+    if (draft) session.drafts.set(segmentId, draft);
+    else session.drafts.delete(segmentId);
+    if (!session.drafts.size) {
       session.releaseDraft?.();
       delete session.releaseDraft;
     } else if (!session.releaseDraft) {
@@ -287,13 +289,14 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
         if (session || raw.sessionId !== id) return;
         const sessionKey = isGeneralMainStreamId(id) ? `${id}:${raw.windowId}` : id;
         session = sessions.get(sessionKey) ?? {
-          ports: new Map(), windows: new Set(), draft: null, approved: new Set(), browser: false
+          ports: new Map(), windows: new Set(), drafts: new Map(), approved: new Set(), browser: false
         };
         if (gate.history && !session.ports.size && !session.turn) session.browser = false;
         sessions.set(sessionKey, session);
         session.windows.add(raw.windowId);
         session.ports.set(port, raw.windowId);
-        post(port, { type: "bound", browser: session.browser, draft: session.draft, latest: session.latest ?? null });
+        for (const [segmentId, draft] of session.drafts) post(port, { type: "draft", segmentId, draft });
+        post(port, { type: "bound", browser: session.browser, latest: session.latest ?? null });
         const turn = session.turn;
         if (turn) post(port, { type: "started", turnId: turn.id, view: turn.view, events: turn.events });
         return;
@@ -306,8 +309,8 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
         return;
       }
       if (raw.action === "draft") {
-        setDraft(session, raw.draft);
-        broadcast(session, { type: "draft", draft: raw.draft }, port);
+        setDraft(session, raw.segmentId, raw.draft);
+        broadcast(session, { type: "draft", segmentId: raw.segmentId, draft: raw.draft }, port);
         return;
       }
       const { turnId } = raw;

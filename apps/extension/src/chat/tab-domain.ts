@@ -243,6 +243,7 @@ export interface ChatTabDomain {
   loadConversations: () => Promise<void>;
   bindGeneralSession: (windowId: number) => Promise<void>;
   startGeneralNewSegment: () => void;
+  syncGeneralSegment: (id: string) => void;
   deleteGeneralSegment: (segmentId: string) => Promise<boolean>;
   renderConversationReplay: () => void;
   restoreLatestConversation: () => Promise<boolean>;
@@ -783,17 +784,19 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     loadConversations: store.loadAll,
     bindGeneralSession: (windowId) => runtime.bindGeneralSession(windowId),
     startGeneralNewSegment: runtime.startGeneralNewSegment,
+    syncGeneralSegment: runtime.syncGeneralSegment,
     async deleteGeneralSegment(segmentId: string) {
       const confirmed = await confirmPrompt({
         message: "确定删除这段通用对话吗？删除后无法恢复。",
         confirmText: "删除",
         danger: true
       });
-      if (!confirmed) return false;
+      if (!confirmed || runtime.isTurnActive()) return false;
       const updated = await deleteGeneralSegmentEntry(segmentId);
       if (!updated) return false;
       applyConversationIdentity({ history: updated });
       replay.render();
+      runtime.forgetGeneralSegment(segmentId);
       deps.renderHistoryList();
       return true;
     },
