@@ -1,5 +1,6 @@
 import { isRecord } from "@biliscript/core/shared/record";
 import { isVideoRef, toLegacyVideoStoragePair } from "@biliscript/core/shared/video-ref";
+import { editUnderLibraryLock, LIBRARY_KEY } from "./library-edits.js";
 import type { SubtitleIdbStore } from "../subtitle/idb-leaf.js";
 import { CONVERSATIONS_SYNC_SIGNAL_KEY } from "../shared/messaging-protocol.js";
 import { watchStorageKeys } from "../shared/watch-storage-keys.js";
@@ -44,8 +45,6 @@ export interface LibrarySnapshot extends LibraryOrganization {
 interface LibraryState extends LibraryOrganization {
   videos: SavedVideo[];
 }
-
-const LIBRARY_KEY = "workbench-library-v1";
 
 function isIdList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(id => typeof id === "string");
@@ -152,7 +151,7 @@ export async function updateVideoMeta(item: LibraryItem, meta: { title?: string;
 }
 
 function editLibrary(edit: (state: LibraryState) => void): Promise<void> {
-  return navigator.locks.request(LIBRARY_KEY, async () => {
+  return editUnderLibraryLock(async () => {
     const store = resolveActiveSubtitleStore();
     const state = await readState(store);
     edit(state);
