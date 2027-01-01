@@ -14,13 +14,15 @@ export interface Header {
   length: number;
   shards: number[];
   tail: number;
-  open: Record<number, number[]>;
   blocks: Record<number, [latest: number, hasSource: boolean]>;
 }
 
-function isOpenMap(value: unknown): value is Header["open"] {
-  return isRecord(value) && Object.values(value).every(shards => Array.isArray(shards) &&
-    shards.every(shard => Number.isInteger(shard) && shard >= 0 && shard < SHARDS));
+export function openShards(raw: string | undefined): number[] {
+  const shards = parseIndexValue(raw);
+  if (!Array.isArray(shards) || !shards.every(shard => Number.isInteger(shard) && shard >= 0 && shard < SHARDS)) {
+    throw new DamagedIndex();
+  }
+  return shards;
 }
 
 function isBlockMap(value: unknown): value is Header["blocks"] {
@@ -35,11 +37,11 @@ export function header(raw: string): Header {
       !Number.isFinite(value.length) || value.length <= 0 || !Array.isArray(value.shards) ||
       !value.shards.every(shard => Number.isInteger(shard) && shard >= 0 && shard < SHARDS) ||
       typeof value.tail !== "number" || !Number.isSafeInteger(value.tail) || value.tail < 0 ||
-      !isOpenMap(value.open) || !isBlockMap(value.blocks)) {
+      !isBlockMap(value.blocks)) {
     throw new DamagedIndex("历史索引版本或统计信息无效。");
   }
   return { version: GENERAL_INDEX_VERSION, count: value.count, length: value.length,
-    shards: value.shards, blocks: value.blocks, tail: value.tail, open: value.open };
+    shards: value.shards, blocks: value.blocks, tail: value.tail };
 }
 
 export function shardOf(term: string) {

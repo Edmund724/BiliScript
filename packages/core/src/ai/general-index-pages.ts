@@ -1,5 +1,5 @@
 import { DamagedIndex } from "./general-index-codec.js";
-import { pageKey, type Header } from "./general-index-directory.js";
+import { openShards, pageKey, type Header } from "./general-index-directory.js";
 import type { GeneralIndexStore } from "./general-history-port.js";
 
 const GROUP_SIZE = 16;
@@ -57,7 +57,7 @@ export function indexPages(store: Pick<GeneralIndexStore, "read">, tail: number)
     return raw;
   }
 
-  function pack(writes: Record<string, string | null>, nextTail: number) {
+  function pack(writes: Record<string, string | null>, nextTail: number, sealing: Set<string>) {
     const modified = new Map<string, string[]>();
     for (const key of Object.keys(writes)) {
       const address = physicalKey(key, nextTail);
@@ -66,7 +66,7 @@ export function indexPages(store: Pick<GeneralIndexStore, "read">, tail: number)
       const rows = modified.get(name) ?? cached.get(name) ?? [];
       rows[slot] = writes[key] ?? "";
       modified.set(name, rows);
-      if (physicalKey(key, tail)) delete writes[key];
+      if (!sealing.has(key)) delete writes[key];
       else writes[key] = null;
     }
     for (const [name, rows] of modified) {
@@ -77,11 +77,19 @@ export function indexPages(store: Pick<GeneralIndexStore, "read">, tail: number)
   return { read, pack };
 }
 
-export function sealKeys(meta: Header) {
-  const keys: string[] = [];
-  for (const [block, shards] of Object.entries(meta.open)) {
-    keys.push("l:" + block);
-    for (const shard of shards) keys.push(pageKey(Number(block), shard));
+export async function sealKeys(store: GeneralIndexStore, meta: Header, writes: Record<string, string | null>) {
+  const blocks: number[] = [];
+  for (let i = 0; i < GROUP_SIZE; i++) {
+    const block = meta.tail * GROUP_SIZE + i;
+    if (meta.blocks[block]) blocks.push(block);
+  }
+  const keys = new Set<string>();
+  if (!blocks.length) return keys;
+  const manifests = await store.read(blocks.map(block => "o:" + block));
+  for (const block of blocks) {
+    keys.add("l:" + block);
+    for (const shard of openShards(manifests["o:" + block])) keys.add(pageKey(block, shard));
+    writes["o:" + block] = null;
   }
   return keys;
 }

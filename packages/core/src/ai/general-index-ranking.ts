@@ -260,11 +260,12 @@ export async function rankGeneralIndex(
   let batch = singleWord ? Math.min(8, limit) : SMALL_BATCH;
   for (let start = 0; start < ranked.length;) {
     const threshold = filter.exhaustive ? undefined : candidates[limit - 1];
-    const width = threshold && store.scoreBlocks && batch >= 64 ? 2048 : batch;
+    const native = !singleWord && threshold && store.scoreBlocks && batch >= 32;
+    const width = native ? maxBatch * 8 : batch;
     const window = ranked.slice(start, start + width).filter(plan => !threshold || compare(plan, threshold) < 0);
     if (!window.length) break;
     start += window.length;
-    const remaining = threshold ? competitiveBlocks(store, window, threshold, average, meta.tail) : window;
+    const remaining = native ? competitiveBlocks(store, window, threshold, average, meta.tail) : window;
     for (let offset = 0; offset < remaining.length; offset += maxBatch) {
       const active = remaining.slice(offset, offset + maxBatch);
       const defer = threshold && active.length > SMALL_BATCH;

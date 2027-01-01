@@ -7,7 +7,7 @@ import {
 } from "./general-index-codec.js";
 import {
   blockBounds, directory, domainOf, DOMAIN_PREFIX, encodeDirectory, ENTITY_PREFIX, GENERAL_INDEX_VERSION,
-  header, pageKey, recordedInBlock, shardOf, updateTerm, type Directory, type Header
+  header, openShards, pageKey, recordedInBlock, shardOf, updateTerm, type Directory, type Header
 } from "./general-index-directory.js";
 import { groupOf, indexPages, sealKeys } from "./general-index-pages.js";
 import { rankGeneralIndex, type Filter } from "./general-index-ranking.js";
@@ -236,7 +236,7 @@ export async function applyGeneralIndexChanges(
   const unique = new Map(changes.map(change => [change.id, change]));
   const initial = await store.read(["meta", ...Array.from(unique.keys(), id => "d:" + id)]);
   const meta: Header = initial.meta === undefined
-    ? { version: GENERAL_INDEX_VERSION, count: 0, length: 0, shards: [], blocks: {}, tail: 0, open: {} }
+    ? { version: GENERAL_INDEX_VERSION, count: 0, length: 0, shards: [], blocks: {}, tail: 0 }
     : header(initial.meta);
   const blocks = new Map<number, BlockDelta>();
   const writes: Record<string, string | null> = {};
@@ -267,10 +267,11 @@ export async function applyGeneralIndexChanges(
   const touched = new Set<number>();
   let nextTail = meta.tail;
   for (const block of blocks.keys()) nextTail = Math.max(nextTail, groupOf(block));
-  const sealing = nextTail > meta.tail ? sealKeys(meta) : [];
+  const sealing = nextTail > meta.tail ? await sealKeys(store, meta, writes) : new Set<string>();
   const keys = [...sealing];
   for (const [block, delta] of blocks) {
     keys.push("b:" + block, "l:" + block, "i:" + block);
+    if (groupOf(block) === nextTail && meta.blocks[block]) keys.push("o:" + block);
     for (const shard of delta.pages.keys()) {
       touched.add(shard);
       if (shards.has(shard)) keys.push(pageKey(block, shard));
@@ -286,10 +287,7 @@ export async function applyGeneralIndexChanges(
     if (!value) throw new DamagedIndex();
     writes[key] = value;
   }
-  if (nextTail > meta.tail) {
-    meta.tail = nextTail;
-    meta.open = {};
-  }
+  meta.tail = nextTail;
   const directories = new Map<number, Directory>();
   for (const shard of touched) {
     directories.set(shard, shards.has(shard) ? directory(raw["t:" + shard]) : new Map());
@@ -301,22 +299,21 @@ export async function applyGeneralIndexChanges(
       throw new DamagedIndex("历史索引缺少消息词频或统计信息。");
     }
     await retainedPages(store, raw, directories, block, delta, retained);
-    const next = retained.concat(delta.additions);
+    const next = retained.concat(delta.additions).sort((a, b) => a.seq - b.seq);
     writes["i:" + block] = next.length ? JSON.stringify(next.map(row => row.msgId)) : null;
     writes[key] = next.length ? encodeLocations(next) : null;
     writes["l:" + block] = next.length ? encodeLengths(next, block) : null;
-    if (next.length) {
-      meta.blocks[block] = [Math.max(...next.map(doc => doc.createdAt)), next.some(doc => doc.pageOrigin || doc.pageTitle)];
-    } else delete meta.blocks[block];
     if (groupOf(block) === meta.tail) {
-      const open = new Set(meta.open[block]);
+      const open = new Set(meta.blocks[block] ? openShards(raw["o:" + block]) : []);
       for (const [shard, rows] of delta.pages) {
         if (rows.length) open.add(shard);
         else open.delete(shard);
       }
-      if (next.length) meta.open[block] = [...open];
-      else delete meta.open[block];
+      writes["o:" + block] = next.length ? JSON.stringify([...open]) : null;
     }
+    if (next.length) {
+      meta.blocks[block] = [Math.max(...next.map(doc => doc.createdAt)), next.some(doc => doc.pageOrigin || doc.pageTitle)];
+    } else delete meta.blocks[block];
     const bounds = blockBounds(next, delta.pages);
     for (const [shard, rows] of delta.pages) {
       writes[pageKey(block, shard)] = rows.length ? encodePostings(rows, block) : null;
@@ -330,7 +327,10 @@ export async function applyGeneralIndexChanges(
     if (dir.size) shards.add(shard);
     else shards.delete(shard);
   }
-  pages.pack(writes, nextTail);
+  for (const key of Object.keys(writes)) {
+    if (!sealing.has(key) && writes[key] === raw[key]) delete writes[key];
+  }
+  pages.pack(writes, nextTail, sealing);
   writes.meta = meta.count ? JSON.stringify({ ...meta, shards: [...shards] }) : null;
   await store.write(writes);
 }
