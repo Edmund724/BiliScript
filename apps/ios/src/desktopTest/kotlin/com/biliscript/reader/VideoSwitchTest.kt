@@ -33,7 +33,7 @@ class VideoSwitchTest {
 
         private fun leave() {
             drafts.leave(page)
-            host.reader.stop()
+            chat.stop()
             page.scope.cancel()
         }
 
@@ -87,7 +87,7 @@ class VideoSwitchTest {
                 try {
                     test(reader)
                 } finally {
-                    host.reader.stop()
+                    reader.chat.stop()
                 }
             }
         }

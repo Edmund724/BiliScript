@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.chat.ChatFrame
 import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.biliscript.mobile.richmedia.RichMediaKind
@@ -250,7 +251,7 @@ class EngineTest {
                 assertTrue(host.replay.messages.isEmpty())
                 val cancelled = async { reader.ask(Turn(question), track, 0) {} }
                 prompt()
-                reader.stop()
+                reader.stop(VideoTopic(reader.clipKey, track.code).id)
                 assertFalse(cancelled.await())
                 assertNull(reader.costPrompt.value)
                 val accepted = async { reader.ask(Turn(question), track, 0) {} }
@@ -330,7 +331,9 @@ class EngineTest {
         withTimeout(30_000) {
             DesktopSession(pauseAfterFirstEvent()).use { host ->
                 val track = host.reader.open().tracks.first()
-                assertFalse(host.reader.ask(Turn("AI"), track, 0) { host.reader.stop() })
+                assertFalse(host.reader.ask(Turn("AI"), track, 0) {
+                    host.reader.stop(VideoTopic(host.reader.clipKey, track.code).id)
+                })
                 assertEquals(1, host.replay.interrupted)
                 val answer = StringBuilder()
                 assertTrue(host.reader.ask(Turn("AI"), track, 0) { answer.append(it.data) })
@@ -416,7 +419,7 @@ class EngineTest {
                 val parts = mutableListOf<String>()
                 val pending = async { host.reader.ask(Turn("AI"),video.tracks.first(),0) { parts.add(it.data) } }
                 entered.await()
-                host.reader.stop()
+                host.reader.stop(VideoTopic(video.clipKey, video.tracks.first().code).id)
                 assertFalse(pending.await())
                 assertTrue(parts.isEmpty())
                 assertEquals(1,host.replay.interrupted)

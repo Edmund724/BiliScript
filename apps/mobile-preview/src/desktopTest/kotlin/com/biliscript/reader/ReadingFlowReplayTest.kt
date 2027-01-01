@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.core.verifyReadingFlowReplay
 import com.biliscript.mobile.reader.ActiveSessionTask
 import com.biliscript.mobile.reader.LibraryItem
@@ -258,7 +259,7 @@ private class QuickJsFlowSession(
         val job = scope.launch {
             reader.ask(Turn(question), track, 0) {}
         }
-        val task = JobActiveTask(job, reader::stop, job)
+        val task = JobActiveTask(job, { reader.stop(VideoTopic(reader.clipKey, track.code).id) }, job)
         currentTask = task
         return task
     }

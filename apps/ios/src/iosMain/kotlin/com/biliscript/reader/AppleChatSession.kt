@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.GeneralRecallIndex
 import com.biliscript.mobile.reader.VideoArchive
 import com.biliscript.mobile.reader.MemoryStorage
 import kotlinx.coroutines.*
@@ -12,7 +13,7 @@ internal class AppleChatSession(
     elapsed: () -> Long,
     offline: Boolean,
     account: AppleBiliAccount?,
-    chatTranscript: ChatTranscript?
+    chatTranscript: ChatTranscript?, sharedIndex: GeneralRecallIndex
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private val source = if (offline) Replay(
@@ -22,7 +23,7 @@ internal class AppleChatSession(
     private val thread = newSingleThreadContext("BiliScript-GeneralChat")
     private val reader = CoreReader(
         thread, source, ::installAppleBindings, generalChat = true,
-        storage = MemoryStorage(archive, (archive as? AppleCacheStore)?.sessionCache())
+        storage = MemoryStorage(archive, (archive as? AppleCacheStore)?.sessionCache(), historyIndex = sharedIndex)
     )
     val conversations = GeneralConversations(reader, scope, elapsed)
 

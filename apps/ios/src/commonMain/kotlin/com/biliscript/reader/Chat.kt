@@ -6,6 +6,9 @@ import androidx.compose.ui.platform.testTag
 import com.biliscript.mobile.chat.AiSetupPrompt
 import com.biliscript.mobile.chat.ChatModelSelector
 import com.biliscript.mobile.chat.ChatQuoteAttachment
+import com.biliscript.mobile.chat.GenerationStream
+import com.biliscript.mobile.chat.isGeneralNewChatCommand
+import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.chat.OverviewFrame
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.VideoChatContext
@@ -14,6 +17,7 @@ import com.biliscript.mobile.reader.OverviewChapter
 import com.biliscript.mobile.reader.rememberOfficialSummary
 import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
 import com.biliscript.mobile.theme.BiliEmptyStateText
+import kotlin.time.Clock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 
@@ -25,21 +29,37 @@ internal fun Reader.modelAction(onModels: (() -> Unit)?, busy: Boolean): (@Compo
     return { ChatModelSelector(label = label, busy = busy, onClick = onModels) }
 }
 
+internal class TrackChatState(
+    reader: Reader, scope: CoroutineScope, track: Transcript, notes: TrackNotes?
+) {
+    val translation = TranslationState(reader, scope, track)
+    val stream = GenerationStream(scope)
+    var overview by mutableStateOf(notes?.overview)
+    var summarizing by mutableStateOf(false)
+    var summaryJob: Job? = null
+    var summaryError by mutableStateOf<String?>(null)
+}
+
 internal class ChatState(
     reader: Reader,
     scope: CoroutineScope,
     val track: Transcript,
     private val notes: TrackNotes?,
+    val topic: VideoTopic,
+    private val shared: TrackChatState,
     elapsed: () -> Long
 ) : ConversationState(reader, scope, notes?.history ?: TurnHistory(), elapsed, ordinaryId = null) {
-    var overview by mutableStateOf(notes?.overview)
-        private set
-    var summarizing by mutableStateOf(false)
-        private set
-    var summaryJob: Job? = null
-        private set
-    var summaryError by mutableStateOf<String?>(null)
-        private set
+    constructor(reader: Reader, scope: CoroutineScope, track: Transcript, notes: TrackNotes?, elapsed: () -> Long) :
+        this(reader, scope, track, notes, notes?.topic ?: VideoTopic(reader.clipKey, track.code),
+            TrackChatState(reader, scope, track, notes), elapsed)
+
+    override val topicId get() = topic.id
+    val overview get() = shared.overview
+    val overviewFrames get() = shared.stream.state
+    val summarizing get() = shared.summarizing
+    val summaryJob get() = shared.summaryJob
+    val summaryError get() = shared.summaryError
+    val translation get() = shared.translation
     private val contactSheetMetaByImageId = mutableStateMapOf<String, ContactSheetAttachmentMeta>()
     val lastContactSheetMeta: ContactSheetAttachmentMeta?
         get() = input.images.asReversed().firstNotNullOfOrNull { contactSheetMetaByImageId[it.id] }
@@ -55,28 +75,27 @@ internal class ChatState(
         scope.launch(block = block)
     }
 
-    val translation = TranslationState(reader, scope, track)
     override val generating get() = super.generating || summarizing || translation.running
 
-    override val replyTarget get() = notes?.let { TaskTarget(TaskKind.VIDEO_CHAT, reader.clipKey, track.code) }
+    override val replyTarget get() = notes?.let { TaskTarget(TaskKind.VIDEO_CHAT, reader.clipKey, topic.storageTrack) }
 
     fun summarize(forceRefresh: Boolean = true, deep: Boolean = false) {
         if (generating || !reader.configured) return
         val lease = reader.taskHost?.beginTask(reader::stop)
         if (lease?.expired == true) {
-            summaryError = "请回到应用后再生成总结。"
+            shared.summaryError = "请回到应用后再生成总结。"
             return
         }
-        summarizing = true
-        summaryError = null
-        summaryJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        shared.summarizing = true
+        shared.summaryError = null
+        shared.summaryJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var outcome = TaskOutcome.CANCELLED
             val updates = Channel<OverviewFrame>(Channel.UNLIMITED)
-            val receiver = launch { for (event in updates) stream.appendOverview(event) }
+            val receiver = launch { for (event in updates) shared.stream.appendOverview(event) }
             try {
                 val result = reader.summarize(track, forceRefresh, deep) { updates.trySend(it) }
                 if (result == null) {
-                    summaryError = "已停止生成。"
+                    shared.summaryError = "已停止生成。"
                 } else {
                     updateOverview(result)
                     outcome = if (result.incomplete || notes?.failed == true) TaskOutcome.FAILED else TaskOutcome.DONE
@@ -85,14 +104,14 @@ internal class ChatState(
                 throw e
             } catch (_: Exception) {
                 outcome = TaskOutcome.FAILED
-                summaryError = "总结失败，请检查网络和模型设置后重试。"
+                shared.summaryError = "总结失败，请检查网络和模型设置后重试。"
             } finally {
                 updates.close()
                 withContext(NonCancellable) {
                     receiver.join()
-                    stream.flush()
-                    stream.replace(null)
-                    summarizing = false
+                    shared.stream.flush()
+                    shared.stream.replace(null)
+                    shared.summarizing = false
                     lease?.finish(outcome, notes?.let { TaskTarget(TaskKind.OVERVIEW, reader.clipKey, track.code) })
                 }
             }
@@ -101,11 +120,18 @@ internal class ChatState(
 
     fun updateOverview(result: Overview) {
         if (result.incomplete && overview?.incomplete == false) {
-            summaryError = "本次生成的内容不完整，已保留原总结。"
+            shared.summaryError = "本次生成的内容不完整，已保留原总结。"
             return
         }
-        overview = result
+        shared.overview = result
         notes?.saveOverview(result)
+    }
+
+    fun submit(raw: String, at: Int, onNew: () -> Unit) {
+        if (input.copy(text = raw).isGeneralNewChatCommand()) {
+            draft = ""
+            onNew()
+        } else ask(raw, at, fromComposer = true)
     }
 
     fun ask(raw: String, at: Int, fromComposer: Boolean = false) {
@@ -118,8 +144,8 @@ internal class ChatState(
     override fun retry(turn: Turn, row: Int) = send(turn, track.indexAt(turn.seconds), row, clearDraft = false)
 
     private fun send(turn: Turn, at: Int, row: Int, clearDraft: Boolean) {
-        submit(turn, row, clearDraft) { previous, tools, steers, emit ->
-            reader.ask(turn, track, at, previous, overview, tools, steers, emit)
+        submit(turn.copy(createdAtMs = Clock.System.now().toEpochMilliseconds()), row, clearDraft) { previous, tools, steers, emit ->
+            reader.ask(turn, track, at, previous, overview, tools, steers, topic.id, emit)
         }
     }
 
@@ -134,7 +160,7 @@ internal fun ChatState.Chat(
     selected: Int, title: String, duration: Double, onModels: (() -> Unit)?,
     openVideo: ((Double) -> Unit)?, initialQuestions: List<String> = emptyList(),
     sourceChapters: List<OverviewChapter> = emptyList(), overviewRequest: Long = 0L,
-    canCaptureFrames: Boolean = false, jump: (Int) -> Unit
+    canCaptureFrames: Boolean = false, onNew: () -> Unit = {}, jump: (Int) -> Unit
 ) {
     val jumpToTime: (Double) -> Unit = openVideo ?: { jump(track.indexAt(it)) }
     val speech = LocalSpeech.current
@@ -164,9 +190,9 @@ internal fun ChatState.Chat(
         busy = busy,
         draft = input,
         error = attachmentError ?: error,
-        conversationKey = track.code,
+        conversationKey = topic.id,
         onDraft = { input = it },
-        onSubmit = { ask(it, selected, fromComposer = true) },
+        onSubmit = { submit(it, selected, onNew) },
         onEdit = { index, text -> resend(index, text) },
         onStop = ::stop,
         onRetry = { index ->
