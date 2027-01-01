@@ -38,15 +38,9 @@ internal class ChatRows(private val db: ChatSql) {
         changed()
     }
 
-    fun page(key: String, segment: String, before: Int?, limit: Int): JsonArray {
-        require(limit > 0)
-        val rows = db.query("""SELECT CAST(value AS TEXT) FROM general_messages
-            WHERE assetKey=? AND segmentId=? AND position<? ORDER BY position DESC LIMIT ?""",
-            key, segment, (before ?: Int.MAX_VALUE).toString(), limit.toString())
-        return JsonArray(rows.asReversed().map { Json.parseToJsonElement(it.single()) })
-    }
-
-    fun messages(key: String, segment: String?): JsonArray = buildJsonArray {
+    fun messages(
+        key: String, segment: String?, project: (JsonObject) -> JsonObject? = { it }
+    ): JsonArray = buildJsonArray {
         var after = -1L
         while (true) {
             val batch = if (segment == null) db.query("""SELECT seq,CAST(value AS TEXT) FROM general_messages
@@ -54,7 +48,7 @@ internal class ChatRows(private val db: ChatSql) {
             else db.query("""SELECT position,CAST(value AS TEXT) FROM general_messages
                 WHERE assetKey=? AND segmentId=? AND position>? ORDER BY position LIMIT $HISTORY_PAGE""",
                 key, segment, after.toString())
-            for (row in batch) add(Json.parseToJsonElement(row[1]))
+            for (row in batch) project(Json.parseToJsonElement(row[1]).jsonObject)?.let { add(it) }
             if (batch.size < HISTORY_PAGE) break
             after = batch.last()[0].toLong()
         }
