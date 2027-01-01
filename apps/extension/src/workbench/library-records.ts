@@ -1,6 +1,6 @@
 import { messageText } from "@biliscript/core/ai/conversation-search";
 import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
-import { getMessageSegmentId } from "@biliscript/core/ai/general-stream";
+import { generalSegmentTitle, getMessageSegmentId } from "@biliscript/core/ai/general-stream";
 import { buildCanonicalVideoUrl, extractBvid, extractPageIndex } from "@biliscript/core/bilibili/video-id-shared";
 import { parseBiliStorageId, parseBvid } from "@biliscript/core/shared/brand";
 import { formatClock } from "@biliscript/core/shared/clock-text";
@@ -146,7 +146,7 @@ async function readGeneralSegments(store: SubtitleIdbStore) {
       ? { segmentId: message.segmentId } : undefined);
     const segment = result.get(id) ?? { title: "", updatedAt: 0, messages: [] };
     if (!segment.title && message.role === "user") {
-      segment.title = entry.text.split("\n", 1)[0]?.slice(0, 80) ?? "";
+      segment.title = generalSegmentTitle(entry.text, message.pageAnchor);
     }
     if ("createdAt" in message && typeof message.createdAt === "number") {
       segment.updatedAt = Math.max(segment.updatedAt, message.createdAt);

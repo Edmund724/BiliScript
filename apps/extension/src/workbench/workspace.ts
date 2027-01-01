@@ -175,12 +175,19 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     if (message) timer = window.setTimeout(() => { notice.hidden = true; }, 6000);
   }
 
+  function openGeneralChat(id: string) {
+    if (!view) return notify("通用对话正在加载，请稍后重试。");
+    if (!lastGeneralCards.some(card => card.segmentId === id)) {
+      notify("当前窗口没有这段对话，请重新打开通用对话刷新记录。");
+      return;
+    }
+    show("chat");
+    view.selectSegment(id);
+  }
+
   function syncRecent() {
     renderRecent(lastGeneralCards, activeVideoId ? null : lastGeneralSegmentId, {
-      select(id) {
-        show("chat");
-        view?.selectSegment(id);
-      },
+      select: openGeneralChat,
       remove(id) {
         show("chat");
         view?.deleteSegment(id);
@@ -272,6 +279,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
 
   const library = mountLibrary({
     show: () => show("library"),
+    openGeneralChat,
     openVideoChat: conversationId => void openVideoChat(conversationId),
     getActiveVideoChatId: () => activeVideoId,
     attach(file) {
