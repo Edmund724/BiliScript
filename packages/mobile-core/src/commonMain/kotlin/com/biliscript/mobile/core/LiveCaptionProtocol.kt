@@ -640,7 +640,7 @@ internal fun openLiveCaptionDriver(
         val timestamp = nowMs / 1000L
         val expired = timestamp + 300L
         val voiceId = "biliscript-${nowMs.toString(36)}-$randomToken"
-        val queryParams = sortedMapOf(
+        val queryParams = mapOf(
             "engine_model_type" to resolvedModel,
             "expired" to expired.toString(),
             "needvad" to "1",
@@ -649,11 +649,11 @@ internal fun openLiveCaptionDriver(
             "timestamp" to timestamp.toString(),
             "voice_format" to "1",
             "voice_id" to voiceId
-        )
-        val canonicalQuery = queryParams.entries.joinToString("&") { "${it.key}=${it.value}" }
+        ).entries.sortedBy { it.key }
+        val canonicalQuery = queryParams.joinToString("&") { "${it.key}=${it.value}" }
         val signStr = "${parsed.hostPort}$pathWithAppId?$canonicalQuery"
         val signature = hmacSha1Base64(creds.secretKey, signStr)
-        val encodedQuery = queryParams.entries.joinToString("&") {
+        val encodedQuery = queryParams.joinToString("&") {
             "${percentEncodeComponent(it.key)}=${percentEncodeComponent(it.value)}"
         }
         val signedUrl = "${parsed.scheme}://${parsed.hostPort}$pathWithAppId?$encodedQuery&signature=${percentEncodeComponent(signature)}"
