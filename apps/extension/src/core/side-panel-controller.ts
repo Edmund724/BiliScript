@@ -611,9 +611,16 @@ export function createSidePanelController(deps: SidePanelControllerDeps): SidePa
     if (!isPositiveTabId(tabId)) {
       return;
     }
+    const existingPort = openPanelPorts.get(tabId);
     openPanelPorts.delete(tabId);
     openPanelWindowIds.delete(tabId);
     pendingIntents.delete(tabId);
+    if (existingPort) {
+      try {
+        existingPort.disconnect?.();
+      } catch {
+      }
+    }
     sendTabStateNotification(tabId, false);
   }
 

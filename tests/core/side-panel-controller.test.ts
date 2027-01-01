@@ -876,6 +876,7 @@ describe("side-panel-controller（后台 Tab-scoped 侧边栏控制器）", () =
     notifyTabStateChanged.mockClear();
     controller.handlePanelClosed({ tabId: 88, windowId: 9, path: SIDE_PANEL_PAGE_PATH });
     expect(controller.isPanelOpen(88)).toBe(false);
+    expect(fakePort.port.disconnect).toHaveBeenCalledTimes(1);
     expect(notifyTabStateChanged).toHaveBeenCalledTimes(1);
     expect(notifyTabStateChanged).toHaveBeenLastCalledWith(88, false);
 
@@ -1446,6 +1447,17 @@ describe("side-panel 宿主骨架（chunk-loader 与 host-bootstrap）", () => {
 
       window.dispatchEvent(new Event("focus"));
       expect(createdPorts).toHaveLength(8);
+
+      visibility.set("hidden");
+      createdPorts[7]!.emitDisconnect();
+      vi.advanceTimersByTime(30_000);
+      expect(createdPorts).toHaveLength(8);
+
+      visibility.set("visible");
+      const pageShow = new Event("pageshow");
+      Object.defineProperty(pageShow, "persisted", { value: true });
+      window.dispatchEvent(pageShow);
+      expect(createdPorts).toHaveLength(9);
 
       host.dispose();
       expect(notifyTabClosed).toHaveBeenCalledTimes(1);

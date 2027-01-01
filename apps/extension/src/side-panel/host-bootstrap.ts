@@ -373,11 +373,18 @@ export async function mountSidePanelHost(
     tryResumeDisconnectedPort();
   }
 
+  const onPageShow = (event: Event) => {
+    if ("persisted" in event && event.persisted) {
+      tryResumeDisconnectedPort();
+    }
+  };
+
   if (tabId > 0 && targetDoc && typeof targetDoc.addEventListener === "function") {
     targetDoc.addEventListener("visibilitychange", tryResumeDisconnectedPort);
   }
   if (tabId > 0 && targetWin && typeof targetWin.addEventListener === "function") {
     targetWin.addEventListener("focus", tryResumeDisconnectedPort);
+    targetWin.addEventListener("pageshow", onPageShow);
   }
 
   if (tabId > 0 && typeof connectPort === "function") {
@@ -397,6 +404,7 @@ export async function mountSidePanelHost(
     }
     if (targetWin && typeof targetWin.removeEventListener === "function") {
       targetWin.removeEventListener("focus", tryResumeDisconnectedPort);
+      targetWin.removeEventListener("pageshow", onPageShow);
     }
     intentListeners.clear();
     tabUpdatedListeners.clear();

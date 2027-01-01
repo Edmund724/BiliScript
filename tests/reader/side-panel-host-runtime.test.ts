@@ -1221,6 +1221,12 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
       ensureReaderDomain: async () => ({ focusReadingView: vi.fn() })
     });
 
+    const persistedPageHide = new Event("pagehide");
+    Object.defineProperty(persistedPageHide, "persisted", { value: true });
+    window.dispatchEvent(persistedPageHide);
+    expect(mockHost.isDisposed()).toBe(false);
+    expect(mockHost.host.dispose).toHaveBeenCalledTimes(0);
+
     window.dispatchEvent(new Event("beforeunload"));
     expect(mockHost.isDisposed()).toBe(true);
     expect(mockHost.host.dispose).toHaveBeenCalledTimes(1);

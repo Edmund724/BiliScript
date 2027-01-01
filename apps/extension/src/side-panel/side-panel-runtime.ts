@@ -1255,11 +1255,16 @@ export async function startSidePanelRuntime(
     const onUnloadDispose = () => {
       dispose();
     };
+    const onPageHideDispose = (event: PageTransitionEvent) => {
+      if (!event.persisted) {
+        dispose();
+      }
+    };
     window.addEventListener("beforeunload", onUnloadDispose);
-    window.addEventListener("pagehide", onUnloadDispose);
+    window.addEventListener("pagehide", onPageHideDispose);
     cleanups.push(() => {
       window.removeEventListener("beforeunload", onUnloadDispose);
-      window.removeEventListener("pagehide", onUnloadDispose);
+      window.removeEventListener("pagehide", onPageHideDispose);
     });
   }
 
