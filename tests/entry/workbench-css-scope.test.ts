@@ -17,4 +17,10 @@ describe("工作台样式与阅读器侧栏隔离", () => {
     expect(css).toMatch(/body\.workbench \*\s*\{\s*box-sizing:/);
     expect(css).not.toMatch(/^\*\s*\{\s*box-sizing:/m);
   });
+
+  it("通用容器 min-height 规则不压缩侧栏最近列表条目", () => {
+    const css = read(WORKBENCH_CSS);
+    expect(css).not.toMatch(/\.workbench :is\(main, section, aside, div\)/);
+    expect(css).toMatch(/\.workbench :is\(main, #detail, #topic-dialog\) :is\(section, aside, div\)\s*\{\s*min-width:\s*0;\s*min-height:\s*0;\s*\}/);
+  });
 });

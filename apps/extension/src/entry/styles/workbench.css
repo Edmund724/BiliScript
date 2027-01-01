@@ -61,7 +61,7 @@ body.workbench {
 .workbench :is(main, #detail, #topic-dialog) :is(h1, h2, p) { margin: 0; overflow-wrap: anywhere; }
 .workbench :is(main, #detail, #topic-dialog) :where(h1) { font-size: var(--biliscript-font-size-xl); }
 .workbench :is(main, #detail, #topic-dialog) :where(h2) { font-size: var(--biliscript-font-size-md); }
-.workbench :is(main, section, aside, div) { min-width: 0; min-height: 0; }
+.workbench :is(main, #detail, #topic-dialog) :is(section, aside, div) { min-width: 0; min-height: 0; }
 .workbench :is(main, #detail, #topic-dialog) :is(header, footer, .filters) {
   display: flex;
   align-items: center;
