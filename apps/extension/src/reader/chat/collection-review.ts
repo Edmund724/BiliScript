@@ -3,6 +3,7 @@ import { formatClock } from "@biliscript/core/shared/clock-text";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
 import { initCustomSelect, setCustomSelectState } from "@biliscript/reader/ui/custom-select";
 import { MAX_ATTACHED_AT_MENTIONS } from "../../chat/at-mentions.js";
 import { partKey, type CollectionExportFormat, type CollectionFailure } from "../../chat/background-batch-protocol.js";
@@ -91,7 +92,7 @@ export async function reviewCollection({ root, intent, batch, models, defaultPro
         <option value="overwrite">覆盖旧总结，保留追问</option>
       </select></div>
       <label><input type="checkbox" data-skip> 跳过无字幕视频</label>
-      <details><summary>本次提示词</summary><textarea rows="3" aria-label="本次提示词"></textarea></details>
+      <details class="collection-prompt"><summary>${READING_CHEVRON_DOWN_ICON}<span>本次提示词</span></summary><textarea rows="3" aria-label="本次提示词"></textarea></details>
     </section>
     <div class="collection-field" data-subtitles hidden>字幕格式<select aria-label="字幕格式" data-format>
       <option value="md">Markdown</option><option value="srt">SRT</option>

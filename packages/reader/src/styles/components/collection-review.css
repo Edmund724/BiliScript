@@ -87,6 +87,39 @@
       padding-block: var(--biliscript-space-xs);
     }
 
+    .collection-prompt > summary {
+      display: flex;
+      align-items: center;
+      gap: var(--bs-gap-related);
+      list-style: none;
+    }
+
+    .collection-prompt > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .collection-prompt > summary svg {
+      flex: 0 0 auto;
+      width: var(--select-arrow-size, 14px);
+      height: var(--select-arrow-size, 14px);
+      fill: none;
+      stroke: var(--select-arrow-color, var(--biliscript-reader-faint));
+      stroke-width: var(--select-arrow-stroke-width, 1.75);
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+    }
+
+    .collection-prompt[open] > summary svg {
+      transform: rotate(180deg);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .collection-prompt > summary svg {
+        transition: none;
+      }
+    }
+
     section {
       display: grid;
       gap: var(--bs-gap-related);
