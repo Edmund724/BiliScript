@@ -1,5 +1,6 @@
 import {
   GENERAL_INTENT_READY,
+  parseGeneralChatTarget,
   TAKE_GENERAL_INTENT,
   type GeneralPanelIntent
 } from "./general-panel.js";
@@ -9,6 +10,7 @@ function isGeneralPanelIntent(value: unknown): value is GeneralPanelIntent {
     "tabId" in value && typeof value.tabId === "number" &&
     "explicit" in value && typeof value.explicit === "boolean" &&
     (!("selectionText" in value) || typeof value.selectionText === "string") &&
+    (!("target" in value) || parseGeneralChatTarget(value.target) !== undefined) &&
     (!("conversationId" in value) || typeof value.conversationId === "string");
 }
 

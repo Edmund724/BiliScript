@@ -39,6 +39,7 @@ import {
   type ConversationSyncSignal
 } from "./conversation-storage.js";
 import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
+import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
 import type { AiContext, DanmakuDigest } from "@biliscript/core/ai/types";
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
@@ -631,10 +632,10 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     if (!saved().length) {
       return;
     }
-    const confirmMessage =
-      supportsLiveCompanion() || saved().some(isLiveTextToolSummary)
-        ? "确定要清空全部历史记录吗？普通对话和伴看记录都会删除。"
-        : "确定要清空全部历史记录吗？";
+    const includesLive = supportsLiveCompanion() || saved().some(isLiveTextToolSummary);
+    const confirmMessage = saved().some(item => item.id === GENERAL_MAIN_STREAM_ID)
+      ? `确定要清空全部历史记录吗？所有聊天和视频对话${includesLive ? "、伴看记录" : ""}都会删除，无法恢复。`
+      : includesLive ? "确定要清空全部历史记录吗？普通对话和伴看记录都会删除。" : "确定要清空全部历史记录吗？";
     if (!(await confirmClearAll(confirmMessage))) {
       return;
     }

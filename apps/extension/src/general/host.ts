@@ -1,7 +1,7 @@
 import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
 import { listenGeneralPanel } from "../shared/general-panel-client.js";
 import { TAKE_COLLECTION_INTENT, isCollectionIntent, type CollectionIntent } from "../shared/collection-actions.js";
-import { GENERAL_PANEL_CLOSE, GENERAL_PANEL_PORT } from "../shared/general-panel.js";
+import { GENERAL_PANEL_CLOSE, GENERAL_PANEL_PORT, type GeneralChatTarget } from "../shared/general-panel.js";
 import {
   GENERAL_SESSIONS,
   resolveGeneralSession,
@@ -17,6 +17,7 @@ interface WorkspaceChatHost {
   followActiveTab: boolean;
   historyChanged: GeneralPanelLink["historyChanged"];
   setView(view: GeneralChatView | undefined): void;
+  showChat(): void;
   openSidebar(): void;
   isNarrow(): boolean;
 }
@@ -59,6 +60,7 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
   let isParallelWindow = false;
   let displayedSegment: string | null = null;
   let seq = 0;
+  let requestedChat: GeneralChatTarget | undefined;
   const selections = new Map<string, string[]>();
   const showError = () => {
     root.textContent = "无法加载对话，请关闭侧栏后重新打开。";
@@ -81,6 +83,13 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
   }
   function flush() {
     if (!view) return;
+    if (requestedChat) {
+      const target = requestedChat;
+      requestedChat = undefined;
+      host?.showChat();
+      if ("segmentId" in target) view.selectSegment(target.segmentId);
+      else view.newSegment();
+    }
     for (const text of selections.get(current) ?? []) view.quote(text);
     selections.delete(current);
     if (collectionIntent) {
@@ -90,7 +99,7 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
     }
   }
   let pending = false;
-  async function show(target: number, selection?: string, _openId?: string) {
+  async function show(target: number, selection?: string) {
     const request = ++seq;
     if (tabId !== target || !connection) {
       tabId = target;
@@ -164,9 +173,9 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
           await chrome.windows.create({ url: url.href, type: "popup", width: 1024, height: 760 });
         }
       } : {}),
-      open(nextId) {
+      open() {
         if (current !== id) return;
-        void show(tabId, undefined, nextId || GENERAL_MAIN_STREAM_ID).catch(showError);
+        void show(tabId).catch(showError);
       }
     };
     const url = new URL(chrome.runtime.getURL("side-panel.html"));
@@ -205,7 +214,9 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
     }
   };
   const dispose = collection || popup || isWorkbenchTab ? undefined : listenGeneralPanel(windowId, (intent) => {
-    void show(boundTabId || intent.tabId, intent.selectionText, intent.conversationId).catch(showError);
+    if (intent.explicit && boundTabId && intent.tabId !== boundTabId) return;
+    requestedChat = intent.target;
+    void show(boundTabId || intent.tabId, intent.selectionText).catch(showError);
   });
   const onRuntimeCloseMessage = (
     message: unknown,

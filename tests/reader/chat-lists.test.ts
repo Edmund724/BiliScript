@@ -55,7 +55,10 @@ function makeDeps(overrides: Partial<CreateReaderChatListsDeps> = {}) {
   historyHead.append(historyBackBtn, historyTitle, historyClearBtn);
   const historyList = document.createElement("div");
   historyList.className = "chat-history-list biliscript-subpage-scroll-host";
-  historyPopover.append(historyHead, historyList);
+  const filters = document.createElement("div");
+  filters.className = "chat-history-filters";
+  filters.innerHTML = '<input type="search"><div class="chat-history-scope"><button data-scope="all"></button><button data-scope="video"></button></div>';
+  historyPopover.append(historyHead, filters, historyList);
   readingView.append(historyPopover);
   document.body.append(readingView);
 
@@ -94,6 +97,57 @@ beforeEach(async () => {
 });
 
 describe("renderHistoryList（历史会话）", () => {
+  it("按消息时间混排聊天分段与视频，搜索、打开和删除只作用于命中的段", async () => {
+    const { configureSubtitleCacheStoreForTests } = await import("../../apps/extension/src/subtitle/store-client.js");
+    const { createSubtitleIdbStore } = await import("../../apps/extension/src/subtitle/idb-store.js");
+    const { saveConversationEntry } = await import("../../apps/extension/src/chat/conversation-storage.js");
+    const store = createSubtitleIdbStore({ indexedDB: null });
+    configureSubtitleCacheStoreForTests(store);
+    const openGeneralSegment = vi.fn(async () => {});
+    const { lists, deps, historyPopover, historyList } = makeDeps({ openGeneralSegment });
+    try {
+      chatSessionStateForTests.liveContextData = { ...VIDEO_CONTEXT };
+      chatSessionStateForTests.liveContextKey = "video:BV1|1";
+      const id = mustConversationId("general-main-stream");
+      await saveConversationEntry({
+        id, kind: "chat", title: "主流", contextKey: "general", contextTitle: "", contextUrl: "",
+        isVideoContext: false, createdAt: 100, updatedAt: 300, contextRef: null,
+        messages: [
+          { role: "user", content: "早先的问题", segmentId: "a", createdAt: 100 },
+          { role: "assistant", content: "独立回答", segmentId: "a", createdAt: 110 },
+          { role: "user", content: "新的问题", segmentId: "b", createdAt: 300 }
+        ]
+      });
+      await saveConversationEntry({
+        id: mustConversationId("c1"), kind: "chat", title: "会话一", contextKey: "video:BV1|1", contextTitle: "", contextUrl: VIDEO_CONTEXT.url,
+        isVideoContext: true, createdAt: 200, updatedAt: 200, contextRef: null, messages: [{ role: "user", content: "中间的视频" }]
+      });
+      lists.renderHistoryList();
+      await vi.waitFor(() => expect(historyList.querySelectorAll(".chat-history-item")).toHaveLength(3));
+      expect([...historyList.querySelectorAll<HTMLElement>(".chat-history-item")].map(el => el.dataset.segmentId ?? el.dataset.id))
+        .toEqual(["b", "c1", "a"]);
+      clickOnce(historyPopover.querySelector('[data-scope="video"]')!);
+      expect(historyList.querySelectorAll(".chat-history-item")).toHaveLength(1);
+      expect(historyList.querySelector(".chat-history-item")?.getAttribute("data-id")).toBe("c1");
+      clickOnce(historyPopover.querySelector('[data-scope="all"]')!);
+      await vi.waitFor(() => expect(historyList.querySelectorAll(".chat-history-item")).toHaveLength(3));
+      const input = historyPopover.querySelector("input")!;
+      input.value = "独立回答";
+      input.dispatchEvent(new Event("input"));
+      expect(historyList.textContent).toContain("早先的问题");
+      expect(historyList.textContent).not.toContain("新的问题");
+      clickOnce(historyList.querySelector(".chat-history-open")!);
+      expect(openGeneralSegment).toHaveBeenCalledWith("a");
+      expect(deps.applyById).not.toHaveBeenCalled();
+      clickOnce(historyList.querySelector(".chat-history-remove")!);
+      await vi.waitFor(async () => expect((await store.getConversation(id))?.messages).toMatchObject([{ segmentId: "b" }]));
+      expect(deps.deleteById).not.toHaveBeenCalled();
+    } finally {
+      lists.dispose();
+      configureSubtitleCacheStoreForTests(null);
+    }
+  });
+
   it("空列表：占位文案 + 清空按钮隐藏", () => {
     const { lists, historyList, historyClearBtn } = makeDeps();
     lists.renderHistoryList();
@@ -222,7 +276,7 @@ describe("renderHistoryList（历史会话）", () => {
     expect(historyList.querySelector(".chat-live-history-detail")).toBeNull();
     expect(historyList.scrollTop).toBe(120);
     expect(historyPopover.getAttribute("data-biliscript-scrolled")).toBe("1");
-    expect(historyTitle.textContent).toBe("历史记录");
+    expect(historyTitle.textContent).toBe("全部对话");
     expect(historyBackBtn.getAttribute("aria-label")).toBe("返回对话");
     expect(historyHead.classList.contains("biliscript-subpage-nav-bar--trailing-auto")).toBe(true);
     clickOnce(historyList.querySelector(".chat-history-remove")!);
@@ -718,9 +772,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     expect(ytLink.href).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     expect(ytLink.textContent).toBe("YouTube");
 
-    const nonVideoSite = historyList.querySelector('.chat-history-item[data-id="c-non-video"] .chat-history-site')!;
-    expect(nonVideoSite.tagName).toBe("SPAN");
-    expect(nonVideoSite.classList.contains("chat-history-site-link")).toBe(false);
+    expect(historyList.querySelector('.chat-history-item[data-id="c-non-video"] .chat-history-site')).toBeNull();
 
     clickOnce(biliLink);
     expect(deps.applyById).not.toHaveBeenCalled();
