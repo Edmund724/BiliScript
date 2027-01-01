@@ -1,6 +1,4 @@
 import { showReaderTab } from "../helpers/reader-skeleton.js";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, resetModuleState, setLocationUrl } from "../setup.js";
 
@@ -82,7 +80,7 @@ beforeEach(async () => {
   } as unknown as Awaited<ReturnType<typeof ensureReaderChatTab>>);
 
   uiRenderer.ensureUiReady({ forceRecreate: true });
-  showReaderTab(ids, "subtitle");
+  showReaderTab(ids, "chat");
 });
 
 afterEach(() => {
@@ -92,10 +90,11 @@ afterEach(() => {
 });
 
 describe("设置子页导航", () => {
-  it("保留全局顶栏，设置内容包含返回图标按钮并投影齿轮与灰化状态", () => {
+  it("顶栏保留历史入口，设置从抽屉打开后聚焦返回按钮", () => {
     const header = document.querySelector<HTMLElement>(".biliscript-reading-header")!;
     const back = element(ids.readingSettingsBackBtn);
-    expect(header.querySelectorAll(".biliscript-reading-actions > button")).toHaveLength(5);
+    expect(header.contains(element(ids.readingChatHistoryBtn))).toBe(true);
+    expect(header.contains(element(ids.readingSettingsBtn))).toBe(false);
     expect(back.closest(".biliscript-reading-header")).toBeNull();
     expect(back.closest(".biliscript-reading-actions")).toBeNull();
     expect(back.getAttribute("aria-label")).toBe("返回");
@@ -109,12 +108,9 @@ describe("设置子页导航", () => {
     expect(element(ids.readingSettingsBtn).classList.contains("is-active")).toBe(true);
     expect(element(ids.readingSettingsBtn).getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement).toBe(back);
-
-    const css = readFileSync(join(process.cwd(), "packages/reader/src/styles/reader-settings-shell.css"), "utf8");
-    expect(css).toMatch(/data-biliscript-settings-open="1"[^\{]*\.biliscript-reading-header\s*\{[^}]*opacity:\s*0\.65/s);
   });
 
-  it.each(["back", "gear"])("%s 普通退出只恢复原 Tab，不触发内容激活、偏好写入或面板关闭", (exitVia) => {
+  it("返回原页面时不触发内容激活、偏好写入或面板关闭", () => {
     readerState.setReaderActiveScriptTab("overview");
     uiRenderer.setReaderScriptTab("overview");
     openFromGear();
@@ -122,31 +118,21 @@ describe("设置子页导航", () => {
     mocks.ensureReaderOverviewTab.mockClear();
     mocks.ensureChatTabActivated.mockClear();
 
-    if (exitVia === "back") {
-      element(ids.readingSettingsBackBtn).click();
-    } else {
-      element(ids.readingSettingsBtn).click();
-    }
+    element(ids.readingSettingsBackBtn).click();
 
     expect(state.reader.readingSettingsExpanded).toBe(false);
     expect(element(ids.readingSettingsPanel).hidden).toBe(true);
     expect(readerState.getReaderActiveScriptTab()).toBe("overview");
     expect(element(ids.readingTabBodyOverview).classList.contains("is-active")).toBe(true);
-    expect(document.activeElement).toBe(element(ids.readingSettingsBtn));
+    expect(document.activeElement).toBe(element(ids.readingChatHistoryBtn));
     expect(mocks.ensureReaderOverviewTab).not.toHaveBeenCalled();
     expect(mocks.ensureChatTabActivated).not.toHaveBeenCalled();
     expect(vi.mocked(chrome.storage.local.set)).not.toHaveBeenCalled();
     expect(mocks.exitReaderShell).not.toHaveBeenCalled();
   });
 
-  it("顶栏非按钮区域退出设置，主题与全局关闭不落入背景规则", async () => {
-    openFromGear();
-    document.querySelector<HTMLElement>(".biliscript-reading-header-copy")!.click();
-    expect(state.reader.readingSettingsExpanded).toBe(false);
-
-    openFromGear();
+  it("更多中的主题和页内关闭按钮独立工作", async () => {
     element(ids.readingThemeSelect).click();
-    expect(state.reader.readingSettingsExpanded).toBe(true);
     await vi.waitFor(() => {
       expect(mocks.updateReaderPreferences).toHaveBeenCalledWith({ readerTheme: "dark" }, { persist: true });
     });
@@ -154,7 +140,6 @@ describe("设置子页导航", () => {
 
     element(ids.readingCloseBtn).click();
     expect(mocks.exitReaderShell).toHaveBeenCalledTimes(1);
-    expect(state.reader.readingSettingsExpanded).toBe(true);
   });
 
   it("保留三个 Tab 滚动位置、对话草稿及同一面板生命周期内的设置滚动位置", () => {
@@ -179,7 +164,7 @@ describe("设置子页导航", () => {
     expect(element(ids.readingSettingsPanel).scrollTop).toBe(91);
   });
 
-  it("退出后焦点回到来源控件，来源失效时回落到原活动 Tab", () => {
+  it("退出后焦点回到来源控件，来源失效时回到对话历史入口", () => {
     readerState.setReaderActiveScriptTab("chat");
     uiRenderer.setReaderScriptTab("chat");
     const source = document.createElement("button");
@@ -190,10 +175,10 @@ describe("设置子页导航", () => {
     element(ids.readingSettingsBackBtn).click();
     expect(document.activeElement).toBe(source);
 
-    openFromGear();
-    element(ids.readingSettingsBtn).remove();
+    uiRenderer.openReaderSettingsPanel();
+    source.remove();
     element(ids.readingSettingsBackBtn).click();
-    expect(document.activeElement).toBe(element(ids.readingTabChat));
+    expect(document.activeElement).toBe(element(ids.readingChatHistoryBtn));
   });
 
   it("设置页打开时点击或拖动改宽手柄不退出设置，点击面板外仍退出", () => {
@@ -264,7 +249,7 @@ describe("设置与弹层逐层退出", () => {
 
     expect(state.reader.readingSettingsExpanded).toBe(false);
     expect(element(ids.readingScriptPanel).isConnected).toBe(true);
-    expect(document.activeElement).toBe(element(ids.readingSettingsBtn));
+    expect(document.activeElement).toBe(element(ids.readingChatHistoryBtn));
     expect(mocks.exitReaderShell).not.toHaveBeenCalled();
   });
 
@@ -355,7 +340,7 @@ describe("设置与弹层逐层退出", () => {
     element(ids.readingSettingsBtn).click();
     element(ids.readingCloseBtn).click();
     element(ids.readingSettingsBackBtn).click();
-    document.querySelector<HTMLElement>(".biliscript-reading-header-copy")!.click();
+    document.querySelector<HTMLElement>(".biliscript-reading-header")!.click();
 
     expect(mocks.updateReaderPreferences).not.toHaveBeenCalled();
     expect(mocks.exitReaderShell).not.toHaveBeenCalled();

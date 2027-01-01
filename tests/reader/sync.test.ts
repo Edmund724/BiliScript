@@ -101,6 +101,7 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   await loadReaderModules();
   mountReaderSkeleton(ids);
+  readerState.setReaderActiveScriptTab("subtitle");
   mountExtraSkeleton();
   video = mountPlayerChain();
   mockPlayerRects();

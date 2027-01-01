@@ -136,8 +136,8 @@ describe("设置导航水平过渡（主视图 ↔ 设置面板 & 总览 ↔ 多
     uiRenderer.ensureUiReady({ forceRecreate: true });
     const scriptPanel = document.getElementById(ids.readingScriptPanel)!;
     const settingsPanelEl = document.getElementById(ids.readingSettingsPanel)!;
-    const tabsRow = scriptPanel.querySelector<HTMLElement>(".biliscript-reading-tabs-row")!;
-    const subtitleBody = document.getElementById(ids.readingTabBodySubtitle)!;
+    const header = scriptPanel.querySelector<HTMLElement>(".biliscript-reading-header")!;
+    const chatBody = document.getElementById(ids.readingTabBodyChat)!;
 
     const onClose = vi.fn();
     const unregister = registerReaderSettingsCloseListener(onClose);
@@ -147,11 +147,11 @@ describe("设置导航水平过渡（主视图 ↔ 设置面板 & 总览 ↔ 多
       expect(settingsPanelEl.hidden).toBe(false);
       expect(scriptPanel.getAttribute("data-biliscript-settings-motion")).toBe("opening");
 
-      const tabsExit = records.find((r) => r.target === tabsRow);
-      const bodyExit = records.find((r) => r.target === subtitleBody);
+      const headerExit = records.find((r) => r.target === header);
+      const bodyExit = records.find((r) => r.target === chatBody);
       const settingsEnter = records.find((r) => r.target === settingsPanelEl);
 
-      expect(tabsExit?.keyframes[1]?.transform).toBe("translate3d(-14px, 0px, 0)");
+      expect(headerExit?.keyframes[1]?.transform).toBe("translate3d(-14px, 0px, 0)");
       expect(bodyExit?.keyframes[1]?.transform).toBe("translate3d(-14px, 0px, 0)");
       expect(settingsEnter?.keyframes[0]?.transform).toBe("translate3d(22px, 0, 0)");
       expect(settingsEnter?.keyframes[1]?.transform).toBe("translate3d(0, 0, 0)");
@@ -160,7 +160,7 @@ describe("设置导航水平过渡（主视图 ↔ 设置面板 & 总览 ↔ 多
       projectReaderSettingsMode();
       expect(records.length).toBe(countBeforeSecondProject);
 
-      tabsExit!.finish();
+      headerExit!.finish();
       bodyExit!.finish();
       expect(scriptPanel.getAttribute("data-biliscript-settings-motion")).toBeNull();
       settingsEnter!.finish();
@@ -174,11 +174,11 @@ describe("设置导航水平过渡（主视图 ↔ 设置面板 & 总览 ↔ 多
       expect(onClose).not.toHaveBeenCalled();
 
       const settingsExit = records.find((r) => r.target === settingsPanelEl);
-      const tabsEnter = records.find((r) => r.target === tabsRow);
-      const bodyEnter = records.find((r) => r.target === subtitleBody);
+      const headerEnter = records.find((r) => r.target === header);
+      const bodyEnter = records.find((r) => r.target === chatBody);
 
       expect(settingsExit?.keyframes[1]?.transform).toBe("translate3d(22px, 0px, 0)");
-      expect(tabsEnter?.keyframes[0]?.transform).toBe("translate3d(-14px, 0, 0)");
+      expect(headerEnter?.keyframes[0]?.transform).toBe("translate3d(-14px, 0, 0)");
       expect(bodyEnter?.keyframes[0]?.transform).toBe("translate3d(-14px, 0, 0)");
 
       settingsExit!.finish();
@@ -186,7 +186,7 @@ describe("设置导航水平过渡（主视图 ↔ 设置面板 & 总览 ↔ 多
       expect(settingsPanelEl.inert).toBe(false);
       expect(onClose).toHaveBeenCalledTimes(1);
 
-      tabsEnter!.finish();
+      headerEnter!.finish();
       bodyEnter!.finish();
       expect(scriptPanel.getAttribute("data-biliscript-settings-motion")).toBeNull();
     } finally {

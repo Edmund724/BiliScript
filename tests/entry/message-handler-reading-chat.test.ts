@@ -254,6 +254,11 @@ function sendMessageAndAwaitReply(message: unknown): {
 
 describe("reader-enter + chat 负载：打开阅读模式并激活对话 tab（单命令）", () => {
   it("reader 未开：先 enterReaderMode，再带 prompt 走 runQuickActionPrompt", async () => {
+    explainIntent.setPendingExplainIntent({
+      content: "待解释片段",
+      from: 10,
+      createdAt: Date.now()
+    });
     const { keepOpen, sendResponse, replied } = sendMessageAndAwaitReply({
       type: "reader-enter",
       readerUrl: READER_MODE_URL,
@@ -272,7 +277,9 @@ describe("reader-enter + chat 负载：打开阅读模式并激活对话 tab（�
   it("reader 已开：不重复 enterReaderMode，无 prompt 只激活对话 tab（consumeIntent:false）", async () => {
     await readerShell.enterReaderShell({ readerUrl: READER_MODE_URL, intent: "open" });
     expect(coreState.isReaderViewOpen()).toBe(true);
-    expect(readerState.getReaderActiveScriptTab()).toBe("subtitle");
+    expect(readerState.getReaderActiveScriptTab()).toBe("chat");
+    const { activateScriptTab } = await import("../../apps/extension/src/reader/script-tab-activation.js");
+    await activateScriptTab("subtitle");
 
     explainIntent.setPendingExplainIntent({
       content: "待解释片段",
