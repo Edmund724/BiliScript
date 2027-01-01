@@ -181,19 +181,15 @@ internal class ArkDatabase(directory: String, bundle: String, name: String) : Au
                         cursor.pointed.getReal!!(cursor, index, number.ptr).checkRdb()
                         number.value.toString()
                     }
-                    TYPE_TEXT, TYPE_BLOB -> {
+                    TYPE_TEXT -> {
                         cursor.pointed.getSize!!(cursor, index, size.ptr).checkRdb()
                         check(size.value < Int.MAX_VALUE.toULong())
                         val bytes = ByteArray(size.value.toInt() + 1)
                         bytes.usePinned {
                             val data = it.addressOf(0)
-                            if (type.value == TYPE_BLOB) {
-                                cursor.pointed.getBlob!!(cursor, index, data.reinterpret(), bytes.size).checkRdb()
-                            } else {
-                                cursor.pointed.getText!!(cursor, index, data, bytes.size).checkRdb()
-                            }
+                            cursor.pointed.getText!!(cursor, index, data, bytes.size).checkRdb()
+                            data.toKString()
                         }
-                        bytes.decodeToString(0, size.value.toInt(), throwOnInvalidSequence = true)
                     }
                     else -> error("ArkData column ${type.value}")
                 }

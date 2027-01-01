@@ -26,20 +26,25 @@ private fun VideoArchive.openPart(clip: String) = TrackPositionTracker(
 
 private fun ArkDatabase.verifyChatBindings() {
     val text = "检索 🐳 ' ? ; --"
-    val args = listOf(text, Long.MAX_VALUE.toString(), text)
-    val sql = "SELECT ?, CAST(? AS INTEGER), CAST(? AS BLOB), NULL"
-    val expected = listOf(args + "")
-    check(queryChat(sql, args) == expected) { "书架 读取有序参数" }
-    check(query(legacyChatSql(sql, args)) == expected) { "书架 兼容读取有序参数" }
-    var observed = false
+    val name = "replay:binding"
+    val ordinal = Long.MAX_VALUE.toString()
+    val args = listOf(ordinal, name)
+    val sql = "SELECT name, CAST(? AS INTEGER), CAST(value AS TEXT), NULL FROM general_index WHERE name=?"
+    val expected = listOf(listOf(name, ordinal, text, ""))
+    val before = checkNotNull(queryChat(sql, args)) { "书架 读取索引初始值" }
+    var observed: List<List<String>>? = null
+    var legacy: List<List<String>>? = null
     val rolledBack = chatTransaction {
         check(chatTransaction {
-            executeChat("INSERT INTO general_chat_assets(id, body) VALUES (?,?)", listOf("nested", text))
-        })
-        observed = queryChat("SELECT body FROM general_chat_assets WHERE id=?", listOf("nested")) == listOf(listOf(text))
+            executeChat("INSERT OR REPLACE INTO general_index(name,value) VALUES (?,CAST(? AS BLOB))", listOf(name, text))
+        }) { "书架 写入索引页" }
+        observed = queryChat(sql, args)
+        legacy = query(legacyChatSql(sql, args))
         false
     }
-    check(observed && !rolledBack && value("general_chat_assets", "body", "id" to "nested") == null) { "书架 嵌套事务回滚" }
+    check(observed == expected) { "书架 读取有序参数" }
+    check(legacy == expected) { "书架 兼容读取有序参数" }
+    check(!rolledBack && queryChat(sql, args) == before) { "书架 嵌套事务回滚" }
 }
 
 private fun ArkVideoArchive.verifyPagedChat() {
