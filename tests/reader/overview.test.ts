@@ -469,7 +469,7 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
     await run;
   });
 
-  it("AI 分章不标装饰胶囊，原生章节显示克制的次级来源元信息", async () => {
+  it("AI 分章与原生章节标题均不附加来源小字", async () => {
     seedClip();
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
     await reader.triggerReaderOverviewGeneration();
@@ -482,9 +482,8 @@ describe("概览状态机与触发", () => {  it("无字幕：不触发生成，
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
     await reader.triggerReaderOverviewGeneration();
     expect(runOverviewMock).toHaveBeenCalledTimes(1);
-    const chapterMeta = overviewBody().querySelector('[data-overview-chapter-source="native"]');
-    expect(chapterMeta?.classList.contains("biliscript-reading-ov-meta")).toBe(true);
-    expect(chapterMeta?.textContent).toBe("视频分段");
+    expect(overviewBody().querySelector("[data-overview-chapter-source]")).toBeNull();
+    expect(overviewBody().querySelector("[data-overview-section='chapters'] .biliscript-reading-ov-h")?.textContent).toBe("章节");
   });
 
   it("partial：失败区间标记条 + 重试失败区间按钮（forceRefresh 重跑）", async () => {
@@ -880,7 +879,7 @@ describe("概览 tab 切换接线（ui-renderer → ensureReaderOverviewTab）",
     await vi.waitFor(() => expect(overviewText()).toContain("开场"));
   });
 
-  it("简介出现时间轴目录后旧产物退场：分章来源从 AI 自由分章变时间轴，重新生成并标注「简介时间轴」", async () => {
+  it("简介出现时间轴目录后旧产物退场：分章来源从 AI 自由分章变时间轴，重新生成后章节标题不附加来源小字", async () => {
     seedClip();
     runOverviewMock.mockResolvedValue(SAMPLE_ANALYSIS);
     await reader.triggerReaderOverviewGeneration();
@@ -903,8 +902,8 @@ describe("概览 tab 切换接线（ui-renderer → ensureReaderOverviewTab）",
     reader.ensureReaderOverviewTab();
     await vi.waitFor(() => expect(runOverviewMock).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(overviewText()).toContain("开场"));
-    const chapterMeta = overviewBody().querySelector('[data-overview-chapter-source="description"]');
-    expect(chapterMeta?.textContent).toBe("简介时间轴");
+    expect(overviewBody().querySelector("[data-overview-chapter-source]")).toBeNull();
+    expect(overviewBody().querySelector("[data-overview-section='chapters'] .biliscript-reading-ov-h")?.textContent).toBe("章节");
   });
 });
 

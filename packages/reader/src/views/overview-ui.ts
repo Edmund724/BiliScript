@@ -109,14 +109,6 @@ export function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): strin
     (item) => item && String(item.title || "").trim()
   );
   const summarySection = summaryHtml(analysis, sections.summary, false);
-  const nativeChapters = normalizeChapters(state.clip.chapters);
-  const nativeChapterSource =
-    !snapshot.aiChapters && nativeChapters.length > 0
-      ? normalizeChapterSource(nativeChapters[0]?.source)
-      : null;
-  const chapterMeta = nativeChapterSource
-    ? `<span class="biliscript-reading-ov-meta" data-overview-chapter-source="${nativeChapterSource}">${nativeChapterSource === "description" ? "简介时间轴" : "视频分段"}</span>`
-    : "";
 
   const communityItems = (Array.isArray(analysis.communitySupplement) ? analysis.communitySupplement : [])
     .map((item) => String(item || "").trim())
@@ -170,7 +162,7 @@ export function buildResultSectionsHtml(snapshot: OverviewResultSnapshot): strin
         : "";
       chaptersSection = `
     <section class="biliscript-reading-ov-section" data-overview-section="chapters">
-      <div class="biliscript-reading-ov-h">章节${chapterMeta}</div>
+      <div class="biliscript-reading-ov-h">章节</div>
       ${missingStrip}${chapterBlocks}
     </section>
   `;
