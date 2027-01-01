@@ -110,7 +110,7 @@ function watchSwitch(hit) {
   performance.clearMarks("switch-input");
 }
 
-async function setHistory(url, size) {
+export async function setHistory(url, size) {
   const api = globalThis.browser ?? chrome;
   if (!size) return true;
   const bvid = "BV1test000000";

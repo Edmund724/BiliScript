@@ -93,7 +93,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .biliscript-reading-settings-back-btn:active {
+    .biliscript-reading-settings-back-btn:active:not(:disabled),
+    .biliscript-reading-settings-host .biliscript-reading-icon-btn:active:not(:disabled) {
       transform: none;
     }
   }
@@ -400,6 +401,10 @@
   .biliscript-settings-segmented-tab:focus-visible {
     outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
     outline-offset: -2px;
+  }
+
+  .biliscript-settings-segmented:not([aria-disabled="true"], [data-seg-dragging="1"]) .biliscript-settings-segmented-tab:enabled:active {
+    background: var(--biliscript-reader-fill-pressed);
   }
 
   .biliscript-settings-segmented-tab:disabled,

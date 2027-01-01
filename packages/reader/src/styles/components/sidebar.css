@@ -81,7 +81,8 @@
   font: inherit;
   cursor: pointer;
   transition:
-    background var(--biliscript-motion-duration-fast) var(--biliscript-ease-out),
+    transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+    background-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out),
     color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
 }
 
@@ -192,6 +193,24 @@
 .biliscript-sidebar-nav button[aria-current="page"] {
   font-weight: 600;
   background: var(--biliscript-reader-accent-soft);
+}
+
+.biliscript-sidebar :is(
+  .biliscript-sidebar-action,
+  .biliscript-sidebar-new,
+  .biliscript-sidebar-nav button,
+  .biliscript-sidebar-footer-button,
+  .chat-history-start-new
+):enabled:active:not([aria-disabled="true"], [aria-busy="true"], [data-busy="1"]),
+.biliscript-sidebar-recent-item:not([aria-busy="true"]):has(> .biliscript-sidebar-recent-open:enabled:active:not([aria-disabled="true"])) {
+  background: var(--biliscript-reader-fill-pressed);
+  transition-duration: 0s;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .biliscript-sidebar-action:enabled:active:not([aria-disabled="true"], [aria-busy="true"], [data-busy="1"]) {
+    transform: scale(var(--biliscript-reader-press-scale));
+  }
 }
 
 .biliscript-sidebar-footer-button:disabled {
@@ -354,9 +373,7 @@
   font: inherit;
   text-align: left;
   cursor: inherit;
-  transition:
-    color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
-    transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+  transition: color var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
 }
 
 .biliscript-sidebar-recent-item:not(:has(.chat-history-meta-row)) .biliscript-sidebar-recent-open {
@@ -374,11 +391,6 @@
   outline-offset: -2px;
   border-radius: var(--biliscript-radius-sm);
   corner-shape: var(--biliscript-corner-shape);
-}
-
-.biliscript-sidebar-recent-open:active:not([aria-disabled="true"]) {
-  transform: scale(var(--biliscript-reader-press-scale));
-  transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
 }
 
 .biliscript-sidebar-recent-title {
@@ -602,7 +614,6 @@
   }
 
   .biliscript-sidebar-clear-btn:active,
-  .biliscript-sidebar-recent-open:active,
   .biliscript-sidebar-recent-remove:active {
     transform: none;
   }

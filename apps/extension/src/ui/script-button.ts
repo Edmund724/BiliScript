@@ -25,6 +25,7 @@ import {
 } from "../shared/shortcuts.js";
 import { isReaderShellIntact } from "../reader/shell-intact.js";
 import { bindPanelPreloadOnButton } from "./panel-preload.js";
+import { releasePlayerAiStyles, retainPlayerAiStyles } from "./player-host-probe.js";
 import { withReader } from "./reader-gate.js";
 import {
   BILI_HOST_SELECTORS,
@@ -64,17 +65,17 @@ const PAUSED_INTERVAL_MS = 2000;
 
 const BUTTON_BASE_STYLE =
   "display:inline-flex;align-items:center;justify-content:center;gap:var(--bs-gap-detail, 4px);box-sizing:border-box;" +
-  "height:34px;padding:0 var(--biliscript-space-xl, 20px);border:none;border-radius:8px;cursor:pointer;" +
+  "height:34px;padding:0 var(--biliscript-space-xl, 20px);border:none;border-radius:8px;" +
   "font-size:14px;font-weight:500;line-height:20px;color:#fff;white-space:nowrap;";
 
 const YOUTUBE_BUTTON_BASE_STYLE =
   "display:inline-flex;align-items:center;justify-content:center;gap:var(--bs-gap-detail, 4px);box-sizing:border-box;" +
-  "height:36px;padding:0 var(--biliscript-space-lg, 16px);border-radius:18px;cursor:pointer;flex-shrink:0;" +
+  "height:36px;padding:0 var(--biliscript-space-lg, 16px);border-radius:18px;flex-shrink:0;" +
   "font-size:14px;font-weight:500;line-height:36px;white-space:nowrap;";
 
 const YOUTUBE_SHORTS_BUTTON_BASE_STYLE =
   "display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;" +
-  "width:48px;height:48px;padding:0;border-radius:50%;cursor:pointer;flex-shrink:0;" +
+  "width:48px;height:48px;padding:0;border-radius:50%;flex-shrink:0;" +
   "font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap;margin:8px auto 0;";
 
 type YoutubeHostAdapterModule = typeof import("../youtube/host-adapter.js");
@@ -244,10 +245,14 @@ export function disposeScriptButton(): void {
   anchorGraceBeats = 0;
   anchorGraceWaitLogged = false;
   anchorSeat = null;
-  if (ownedButton?.isConnected) {
-    ownedButton.remove();
-  }
+  releaseScriptButton();
+}
+
+function releaseScriptButton(): void {
+  if (!ownedButton) return;
+  ownedButton.remove();
   ownedButton = null;
+  releasePlayerAiStyles(SCRIPT_BUTTON_ID);
 }
 
 function onDocumentVisibilityChange(): void {
@@ -516,15 +521,12 @@ export function injectScriptButton(): void {
     return;
   }
 
-  if (existing?.isConnected) {
-    existing.remove();
-  }
-  if (existing === ownedButton) {
-    ownedButton = null;
-  }
+  if (existing !== ownedButton) existing?.remove();
+  releaseScriptButton();
 }
 
 function createScriptButton(): HTMLButtonElement {
+  retainPlayerAiStyles(SCRIPT_BUTTON_ID);
   const button = document.createElement("button");
   button.id = SCRIPT_BUTTON_ID;
   button.type = "button";
@@ -544,7 +546,7 @@ export function removeScriptButton(): void {
   anchorGraceBeats = 0;
   anchorGraceWaitLogged = false;
   anchorSeat = null;
-  ownedButton = null;
+  releaseScriptButton();
   document.getElementById(SCRIPT_BUTTON_ID)?.remove();
 }
 

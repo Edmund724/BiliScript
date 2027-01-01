@@ -223,9 +223,11 @@
     transition: transform var(--biliscript-motion-duration-spring-bouncy) var(--biliscript-motion-spring-bouncy);
   }
 
-  .biliscript-reading-icon-btn:active:not(:disabled) {
-    transform: scale(0.91);
-    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
+  @media (prefers-reduced-motion: no-preference) {
+    .biliscript-reading-icon-btn:active:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
+      transform: scale(var(--biliscript-reader-press-scale));
+      transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
+    }
   }
 
   .biliscript-reading-icon-btn svg {
@@ -400,6 +402,10 @@
 
   .biliscript-reading-return:hover {
     color: var(--biliscript-reader-accent);
+  }
+
+  .biliscript-reading-return:enabled:active:not([aria-busy="true"], [data-busy="1"]) {
+    background: var(--biliscript-reader-fill-pressed);
   }
 
   .biliscript-reading-return svg:last-child {
@@ -1518,6 +1524,11 @@
 
   .biliscript-reading-item.is-active.search-current {
     box-shadow: var(--biliscript-shadow-focus-accent);
+  }
+
+  :scope#biliscript-reading-view .biliscript-reading-item:active:not(:has(button:active)) {
+    background-color: var(--biliscript-reader-fill-pressed);
+    transition: none;
   }
 
   .biliscript-reading-subtitle-notice {
@@ -4643,20 +4654,22 @@
     margin-top: var(--bs-gap-detail);
   }
 
-  :is(
-    .biliscript-reading-tab,
-    .biliscript-reading-item,
-    .biliscript-reading-search-nav,
-    .biliscript-reading-mini-btn,
-    .biliscript-selection-pill-btn,
-    .biliscript-reading-explain-btn,
-    .biliscript-reading-chat-intent-cancel,
-    .biliscript-reading-ov-regen-btn,
-    .biliscript-reading-ov-chapter-seek,
-    .biliscript-reading-ov-quote-seek
-  ):active:not(:disabled) {
-    transform: scale(var(--biliscript-reader-press-scale));
-    transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
+  @media (prefers-reduced-motion: no-preference) {
+    :is(
+      .biliscript-reading-tab,
+      :where(.biliscript-reading-item) .biliscript-reading-time,
+      .biliscript-reading-search-nav,
+      .biliscript-reading-mini-btn,
+      .biliscript-selection-pill-btn,
+      .biliscript-reading-explain-btn,
+      .biliscript-reading-chat-intent-cancel,
+      .biliscript-reading-ov-regen-btn,
+      .biliscript-reading-ov-chapter-seek,
+      .biliscript-reading-ov-quote-seek
+    ):active:not(:disabled, [aria-busy="true"], [data-busy="1"]) {
+      transform: scale(var(--biliscript-reader-press-scale));
+      transition: transform calc(var(--biliscript-reader-duration-fast) * 0.5) var(--biliscript-reader-ease-out);
+    }
   }
 
   .biliscript-reading-ov-quote-text {
@@ -5153,18 +5166,8 @@
     .biliscript-nw-clip-play:active,
     .biliscript-nw-quiz-opt:active,
     .biliscript-nw-ts-btn:active,
-    .biliscript-reading-icon-btn:active,
-    .biliscript-reading-tab:active,
-    .biliscript-reading-item:active,
-    .biliscript-reading-search-nav:active,
-    .biliscript-reading-mini-btn:active,
-    .biliscript-reading-explain-btn:active,
     .biliscript-reading-follow-btn:active,
     .biliscript-reading-explain-card-close:active,
-    .biliscript-reading-chat-intent-cancel:active,
-    .biliscript-reading-ov-chapter-seek:active,
-    .biliscript-reading-ov-quote-seek:active,
-    .biliscript-reading-ov-regen-btn:active,
     .biliscript-asr-billing-warning-action:active {
       transform: none;
     }

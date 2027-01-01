@@ -1,6 +1,30 @@
 @import "@biliscript/reader/styles/tokens/spacing.css";
 @import "@biliscript/reader/styles/components/overlay-scrollbar.css";
 
+#biliscript-script-button {
+  cursor: pointer;
+}
+
+#biliscript-script-button[aria-busy="true"] {
+  cursor: wait;
+  transition: none;
+}
+
+#biliscript-script-button:enabled:active {
+  opacity: var(--biliscript-reader-press-opacity, 0.76);
+  transition: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #biliscript-script-button {
+    transition: transform var(--bs-player-bounce);
+  }
+
+  #biliscript-script-button:enabled:active {
+    transform: scale(var(--biliscript-reader-press-scale, 0.97));
+  }
+}
+
 :root,
 #biliscript-host-confirm-portal {
   --bs-black-rgb: var(--biliscript-primitive-color-black-rgb, 0, 0, 0);

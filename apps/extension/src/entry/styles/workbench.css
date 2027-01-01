@@ -59,6 +59,11 @@ body.workbench {
   border-color: transparent;
 }
 .workbench :is(main, #detail, #topic-dialog) button.primary:enabled:hover { opacity: .9; }
+.workbench :is(main, #detail, #topic-dialog) button:enabled:active:not([aria-disabled="true"], [aria-busy="true"], [data-busy="1"], .custom-select-trigger, .custom-select-option) {
+  transition-duration: 0s;
+  &:not(.primary) { background: var(--biliscript-reader-fill-pressed); }
+  &.primary { opacity: var(--biliscript-reader-press-opacity); }
+}
 .workbench :is(main, #detail, #topic-dialog) :is(h1, h2, p) { margin: 0; overflow-wrap: anywhere; }
 .workbench :is(main, #detail, #topic-dialog) :where(h1) { font-size: var(--biliscript-font-size-xl); }
 .workbench :is(main, #detail, #topic-dialog) :where(h2) { font-size: var(--biliscript-font-size-md); }
@@ -103,7 +108,8 @@ body.workbench {
   width: 2px;
   background: transparent;
 }
-#sidebar-resizer:focus-visible::after { background: var(--biliscript-reader-accent); }
+#sidebar-resizer:focus-visible::after,
+body[data-sidebar-resizing="1"] #sidebar-resizer::after { background: var(--biliscript-reader-accent); }
 #sidebar-resizer:focus-visible { outline: none; }
 body[data-sidebar-resizing="1"] { cursor: col-resize; user-select: none; }
 

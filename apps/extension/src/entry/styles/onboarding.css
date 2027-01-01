@@ -917,6 +917,12 @@ body.onboarding-page {
   color: var(--biliscript-reader-text);
 }
 
+.palette-btn:enabled:active:not([aria-busy="true"], [data-busy="1"]),
+.advanced-summary:active {
+  background: var(--biliscript-reader-fill-pressed);
+  transition: none;
+}
+
 .advanced-summary:focus-visible {
   outline: 2px solid var(--biliscript-reader-accent);
   outline-offset: 2px;
