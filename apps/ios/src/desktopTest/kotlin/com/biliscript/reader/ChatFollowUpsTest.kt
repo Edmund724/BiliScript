@@ -73,6 +73,19 @@ private class QueuePage {
 
 @OptIn(ExperimentalTestApi::class)
 class ChatFollowUpsTest {
+    @Test fun newChatCommandWaitsForAnIdleComposerButQuotedTextCanQueue() = runDesktopComposeUiTest(
+        width = 390, height = 760
+    ) {
+        val page = QueuePage()
+        setContent { SampleTheme { page.Show() } }
+        onNodeWithTag("question").performTextInput(" /NEW ")
+        onNodeWithTag("stop").assertIsDisplayed()
+        onNodeWithTag("send").assertDoesNotExist()
+        runOnIdle { page.draft = page.draft.copy(quote = ChatQuoteAttachment("引用原文")) }
+        onNodeWithTag("send").assertContentDescriptionEquals("排队").performClick()
+        runOnIdle { assertEquals("引用原文", page.queue.items.single().draft.quote?.text) }
+    }
+
     @Test fun immediateMessagesBatchOnlyCompatiblePlainTextWithoutOvertakingAnEdit() {
         val queue = ChatFollowUpQueue<String> { pending, active -> pending == active }
         val actions = ChatFollowUpActions(queue, false, {}, {})

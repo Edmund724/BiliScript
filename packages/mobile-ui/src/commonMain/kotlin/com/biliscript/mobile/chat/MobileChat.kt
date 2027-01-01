@@ -178,6 +178,7 @@ internal fun MobileChat(
         voice = voice,
         ready = !blocked && unconfigured == null,
         busy = busy,
+        isVideoContext = video != null,
         followUps = followUps,
         beforeSend = {
             selection.exit()

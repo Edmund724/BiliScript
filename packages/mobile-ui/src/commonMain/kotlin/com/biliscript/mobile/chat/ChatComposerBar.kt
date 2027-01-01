@@ -32,12 +32,13 @@ internal fun rememberChatComposer(
     voice: ChatDictation?,
     ready: Boolean,
     busy: Boolean,
+    isVideoContext: Boolean,
     followUps: ChatFollowUpActions<*>?,
     beforeSend: () -> Unit,
     onSend: () -> Unit
 ): ChatComposerState {
     val available = ready && voice?.active != true
-    val queue = followUps?.takeIf { available && busy }
+    val queue = followUps?.takeIf { available && busy && (isVideoContext || !draft.isGeneralNewChatCommand()) }
     val enabled = available && (!busy || queue != null)
     val editor = rememberBoundTextFieldState(draft.text) { onDraftChange(draft.copy(text = it)) }
     val send = rememberChatSubmit(editor, draft.text, draft.hasPayload, enabled) { steer ->
