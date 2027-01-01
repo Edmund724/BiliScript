@@ -5,18 +5,19 @@ import kotlin.math.floor
 import kotlinx.serialization.json.*
 
 internal const val GENERAL_MAIN_STREAM_ID = "general-main-stream"
-internal const val GENERAL_MAIN_KEY = "androidConversation:general:$GENERAL_MAIN_STREAM_ID"
+internal const val CONVERSATION_PREFIX = "androidConversation:"
+internal const val GENERAL_MAIN_KEY = "${CONVERSATION_PREFIX}general:$GENERAL_MAIN_STREAM_ID"
 internal const val GENERAL_SUMMARY = "generalSummary:"
 
 internal interface GeneralStreamStorage {
+    fun readHeader(key: String): JsonObject?
     fun readSegment(segmentId: String?): JsonObject?
-    fun save(row: JsonObject, append: Boolean, replaceFromId: String?, summaries: JsonObject?)
+    fun save(key: String, row: JsonObject, append: Boolean, replaceFromId: String?, summaries: JsonObject?)
 }
 
 internal class ConversationHistory(private val store: MobileStorage) {
     private companion object {
         const val ASSETS = "user-asset"
-        const val FAMILY = "androidConversation:"
         val detailFields = setOf("messages", "danmakuDigest", "summaryAnchor")
         val searchFields = setOf("role", "content", "userInput", "quote", "slashSkill")
         val thinkTagRegex = Regex("<think\\b[^>]*>[\\s\\S]*?(?:</think>|$)|</think>", RegexOption.IGNORE_CASE)
@@ -24,11 +25,12 @@ internal class ConversationHistory(private val store: MobileStorage) {
         val whitespaceRegex = Regex("\\s+")
     }
 
-    private fun prefix(clip: String) = "$FAMILY$clip:"
+    private fun prefix(clip: String) = "$CONVERSATION_PREFIX$clip:"
     private fun JsonObject.text(field: String) = (get(field) as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
     private fun JsonObject.stringOrNull(field: String) = (get(field) as? JsonPrimitive)?.takeIf { it.isString }?.content
     private fun JsonObject.key() = prefix(text("contextKey")) + text("id")
     private fun record(key: String) = store.read(ASSETS, key)?.let { Json.parseToJsonElement(it) as? JsonObject }
+    private fun header(key: String) = store.generalStream?.readHeader(key) ?: record(key)
     private fun pending(raw: String) = Json.parseToJsonElement(raw).jsonObject["conversation"] as? JsonObject
 
     private fun validateId(id: String) {
@@ -230,14 +232,13 @@ internal class ConversationHistory(private val store: MobileStorage) {
         }
     }
 
-    fun clips() = store.keys(ASSETS).filter { it.startsWith(FAMILY) }
-        .mapTo(mutableSetOf()) { it.removePrefix(FAMILY).substringBefore(':') }
+    fun clips() = store.keys(ASSETS).filter { it.startsWith(CONVERSATION_PREFIX) }
+        .mapTo(mutableSetOf()) { it.removePrefix(CONVERSATION_PREFIX).substringBefore(':') }
 
     private fun records(clip: String?, includeBody: Boolean = false): Sequence<JsonObject> {
-        val start = clip?.let(::prefix) ?: FAMILY
+        val start = clip?.let(::prefix) ?: CONVERSATION_PREFIX
         return store.keys(ASSETS).asSequence().filter { it.startsWith(start) }.mapNotNull { key ->
-            if (!includeBody && key == GENERAL_MAIN_KEY && store.generalStream != null) store.generalStream?.readSegment("")
-            else record(key)
+            if (includeBody) record(key) else header(key)
         }
             .filter { it.text("kind") != "live-text-tool" && (clip == null || it.text("contextKey") == clip) }
     }
@@ -253,7 +254,7 @@ internal class ConversationHistory(private val store: MobileStorage) {
             val messages = row["messages"] as? JsonArray ?: JsonArray(emptyList())
             addJsonObject {
                 row.forEach { (key, value) -> if (key !in detailFields) put(key, value) }
-                if (row.key() != GENERAL_MAIN_KEY || store.generalStream == null) {
+                if ("messages" in row) {
                     put("messageCount", messages.size)
                     put("hasImages", messages.any { ((it as? JsonObject)?.get("images") as? JsonArray)?.isNotEmpty() == true })
                 }
@@ -312,20 +313,20 @@ internal class ConversationHistory(private val store: MobileStorage) {
         require(row.text("id").isNotBlank() && row.text("contextKey") == clip && row.text("kind") == "chat")
         val key = row.key()
         if (taskClip != null && store.chatTask(owner, taskClip)?.let(::pending)?.key() != key) return emptyList()
-        val stream = store.generalStream?.takeIf { key == GENERAL_MAIN_KEY }
-        require(!append || stream != null)
+        val stream = store.generalStream
+        require(!append || stream != null && key == GENERAL_MAIN_KEY)
         if (stream != null) {
-            stream.save(row, append, replaceFromId, summaries?.let { Json.parseToJsonElement(it).jsonObject })
+            stream.save(key, row, append, replaceFromId, summaries?.let { Json.parseToJsonElement(it).jsonObject })
         } else {
             saveRecord(key, data, summaries)
             if (key == GENERAL_MAIN_KEY) store.generalMessagesSaved(row.getValue("messages").jsonArray)
         }
         val limit = store.historyLimit()
         if (limit <= 0) return emptyList()
-        val others = store.keys(ASSETS).filter { it != key && it != GENERAL_MAIN_KEY && it.startsWith(FAMILY) }
+        val others = store.keys(ASSETS).filter { it != key && it != GENERAL_MAIN_KEY && it.startsWith(CONVERSATION_PREFIX) }
         if (others.size < limit) return emptyList()
         val removed = others.map { name ->
-            name to ((record(name)?.get("updatedAt") as? JsonPrimitive)?.longOrNull ?: 0L)
+            name to ((header(name)?.get("updatedAt") as? JsonPrimitive)?.longOrNull ?: 0L)
         }.sortedByDescending { it.second }.drop(limit - 1).map { it.first }
         delete(removed)
         val start = prefix(clip)
@@ -397,8 +398,9 @@ internal class ConversationHistory(private val store: MobileStorage) {
             }
         }
         command("readConversation") { args ->
-            val row = record(prefix(args[0] as String) + (args[1] as String))
-            row?.takeIf { args[2] != true || "summaryAnchor" in it }?.toString()
+            val key = prefix(args[0] as String) + (args[1] as String)
+            if (args[2] == true && "summaryAnchor" !in header(key).orEmpty()) return@command null
+            record(key)?.toString()
         }
         command("listConversations") { args -> summaries(args[0] as String?, args[1] as Boolean).toString() }
         command("saveConversation") { args ->

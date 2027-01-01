@@ -5,7 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.reader.CacheMetadata
-import com.biliscript.mobile.reader.GENERAL_MAIN_KEY
+import com.biliscript.mobile.reader.CONVERSATION_PREFIX
 import com.biliscript.mobile.reader.LocalRecord
 import com.biliscript.mobile.reader.MobileStorage
 import java.io.Closeable
@@ -23,7 +23,7 @@ internal class NativeStorage(
     private val cacheLock = ReentrantLock()
     override fun <T> serialized(action: () -> T): T = cacheLock.withLock(action)
     private val keystore = StorageKeystore(databaseName)
-    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 3) {
+    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 4) {
         override fun onCreate(db: SQLiteDatabase) {
             GeneralStreamSql.create(db)
             for (table in listOf("preferences", "local_values", "credentials", "user_assets")) {
@@ -39,8 +39,8 @@ internal class NativeStorage(
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            check(oldVersion in 1..2 && newVersion == 3) { "存储版本不兼容，请更新应用。" }
-            GeneralStreamSql.upgrade(db)
+            check(oldVersion in 1..3 && newVersion == 4) { "存储版本不兼容，请更新应用。" }
+            GeneralStreamSql.upgrade(db, oldVersion)
         }
     }
 
@@ -82,7 +82,7 @@ internal class NativeStorage(
     }
 
     override fun read(scope: String, key: String): String? {
-        if (scope == "user-asset" && key == GENERAL_MAIN_KEY) return serialized { generalStream.load()?.toString() }
+        if (scope == "user-asset" && key.startsWith(CONVERSATION_PREFIX)) return serialized { generalStream.load(key)?.toString() }
         val bytes = db.readBlob(table(scope), key) ?: return null
         return if (scope == "local") keystore.decrypt("local:$key", bytes) else bytes.decodeToString()
     }
@@ -99,8 +99,8 @@ internal class NativeStorage(
     override fun commit(scope: String, rows: List<LocalRecord>, evicted: List<String>) = db.inWrite {
         val target = table(scope)
         for ((name, json, cache) in rows) {
-            if (scope == "user-asset" && name == GENERAL_MAIN_KEY) {
-                GeneralStreamSql.write(this, Json.parseToJsonElement(json).jsonObject, false, null, null)
+            if (scope == "user-asset" && name.startsWith(CONVERSATION_PREFIX)) {
+                GeneralStreamSql.replace(this, name, Json.parseToJsonElement(json).jsonObject)
                 continue
             }
             val value = when (scope) {
@@ -120,7 +120,9 @@ internal class NativeStorage(
     }
 
     override fun remove(scope: String, keys: List<String>) = db.inWrite {
-        if (scope == "user-asset" && GENERAL_MAIN_KEY in keys) GeneralStreamSql.clear(this)
+        if (scope == "user-asset") {
+            for (key in keys) if (key.startsWith(CONVERSATION_PREFIX)) GeneralStreamSql.clear(this, key)
+        }
         deleteKeys(table(scope), keys)
     }
 
