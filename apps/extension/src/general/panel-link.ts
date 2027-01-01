@@ -1,8 +1,11 @@
+import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
 import type { CollectionIntent } from "../shared/collection-actions.js";
 import type { GeneralPage } from "./pages.js";
 
 export interface GeneralChatView {
   newSegment(): void;
+  selectSegment(id: string): void;
+  deleteSegment(id: string): void;
   cancelDictation(): void;
   openCollection(intent: CollectionIntent): void;
   setPages(pages: GeneralPage[]): void;
@@ -23,6 +26,9 @@ export interface GeneralPanelLink {
   connect(view: GeneralChatView): void;
   pagesChanged(pages: GeneralPage[]): void;
   segmentChanged(segmentId: string, isParallelWindow?: boolean): void;
+  historyChanged(cards: readonly GeneralSegmentCard[], currentId: string | null): void;
+  openWindow?(): Promise<void>;
+  close?(): void;
   open(id?: string): void;
 }
 

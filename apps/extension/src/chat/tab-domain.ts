@@ -242,7 +242,7 @@ export interface ChatTabDomain {
   getTimestampNavDeps: () => TimestampNavDeps;
   loadConversations: () => Promise<void>;
   bindGeneralSession: (windowId: number) => Promise<void>;
-  startGeneralNewSegment: (opts?: { reason?: "manual" | "reopen"; keepPreviousExpanded?: boolean }) => void;
+  startGeneralNewSegment: () => void;
   deleteGeneralSegment: (segmentId: string) => Promise<boolean>;
   renderConversationReplay: () => void;
   restoreLatestConversation: () => Promise<boolean>;
@@ -343,11 +343,12 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       return;
     }
     if (!chatSessionState.providers.length || !deps.view.hasSelectableModels()) {
+      deps.generalStreamView?.refresh(chatSessionState.chatHistory);
       resetConversationView(deps.view.getSetupStateHtml());
       sendGate.syncNoSubtitleNotice();
       return;
     }
-    if (chatSessionState.chatHistory.length) {
+    if (deps.generalStreamView || chatSessionState.chatHistory.length) {
       replay.render();
       sendGate.syncNoSubtitleNotice();
       return;
@@ -781,7 +782,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     getTimestampNavDeps,
     loadConversations: store.loadAll,
     bindGeneralSession: (windowId) => runtime.bindGeneralSession(windowId),
-    startGeneralNewSegment: (opts) => runtime.startGeneralNewSegment(opts),
+    startGeneralNewSegment: runtime.startGeneralNewSegment,
     async deleteGeneralSegment(segmentId: string) {
       const confirmed = await confirmPrompt({
         message: "确定删除这段通用对话吗？删除后无法恢复。",
@@ -792,11 +793,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       const updated = await deleteGeneralSegmentEntry(segmentId);
       if (!updated) return false;
       applyConversationIdentity({ history: updated });
-      if (deps.generalStreamView?.getSelectedSegmentId() === segmentId) {
-        deps.generalStreamView.selectSegment(null);
-      } else {
-        replay.render();
-      }
+      replay.render();
       deps.renderHistoryList();
       return true;
     },

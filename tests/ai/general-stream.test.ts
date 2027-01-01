@@ -10,8 +10,7 @@ import {
   mergeLegacyGeneralConversations,
   normalizeGeneralPageAnchor,
   removeGeneralSegmentMessages,
-  resolveGeneralSegmentDecision,
-  shouldAutoStartNewGeneralSegmentOnOpen
+  resolveGeneralSegmentDecision
 } from "@biliscript/core/ai/general-stream";
 import {
   createGeneralHistoryTools,
@@ -279,7 +278,7 @@ describe("general-recall precheck, tools, and personal memory", () => {
   });
 });
 
-describe("general-stream cards, deletion, reopen slicing, and legacy migration", () => {
+describe("general-stream cards, deletion, and legacy migration", () => {
   const day1 = new Date(2026, 10, 24, 15, 9, 0).getTime();
   const day2 = new Date(2026, 11, 11, 10, 0, 0).getTime();
   const nowMs = new Date(2026, 11, 11, 12, 0, 0).getTime();
@@ -304,7 +303,7 @@ describe("general-stream cards, deletion, reopen slicing, and legacy migration",
       {
         id: "u2",
         role: "user",
-        content: "企业落地AI避坑与切入点",
+        content: "企业落地AI避坑与切入点。再给些例子。",
         segmentId: "seg-2",
         createdAt: day2
       },
@@ -334,6 +333,7 @@ describe("general-stream cards, deletion, reopen slicing, and legacy migration",
     expect(cards[0]?.summary).toContain("高温久煎烤AGEs激增");
     expect(cards[0]?.thumbnailDataUrl).toBe("data:image/png;base64,AAAA");
     expect(cards[0]?.dateLabel).toBe("11月24日");
+    expect(cards[1]?.title).toBe("企业落地AI避坑与切入点。");
     expect(cards[1]?.dateLabel).toBe("今天");
     expect(cards[1]?.thumbnailDataUrl).toBeUndefined();
 
@@ -344,20 +344,10 @@ describe("general-stream cards, deletion, reopen slicing, and legacy migration",
     expect(filterGeneralSegmentCards(cards, "企业 冤枉钱").map((c) => c.segmentId)).toEqual(["seg-2"]);
   });
 
-  it("detects /new command and auto-starts new segment on reopen or timeout", () => {
+  it("detects the standalone /new command", () => {
     expect(isGeneralNewSegmentCommand("/new")).toBe(true);
     expect(isGeneralNewSegmentCommand("  /NEW  ")).toBe(true);
     expect(isGeneralNewSegmentCommand("/new topic")).toBe(false);
-
-    const finished: ChatSessionMessage[] = [
-      { id: "u1", role: "user", content: "hi", segmentId: "seg-1", createdAt: nowMs - 60_000 },
-      { id: "a1", role: "assistant", content: "hello", segmentId: "seg-1", createdAt: nowMs - 55_000 }
-    ];
-    expect(shouldAutoStartNewGeneralSegmentOnOpen(finished, "seg-1", nowMs, { reopened: false })).toBe(false);
-    expect(shouldAutoStartNewGeneralSegmentOnOpen(finished, "seg-1", nowMs, { reopened: true })).toBe(true);
-    expect(
-      shouldAutoStartNewGeneralSegmentOnOpen(finished, "seg-1", nowMs + GENERAL_SEGMENT_TIMEOUT_MS, { reopened: false })
-    ).toBe(true);
   });
 
   it("removes a segment cleanly and merges legacy general conversations idempotently", () => {

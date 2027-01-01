@@ -48,7 +48,7 @@ const child = expression => `(() => {
   const d = document.querySelector("iframe")?.contentDocument;
   if (!d) return null;
   const input = d.querySelector("#biliscript-reading-chat-input");
-  return ${expression};
+  return (${expression});
 })()`;
 
 async function click(cdp, selector, label = "") {
@@ -190,17 +190,19 @@ async function checkLayout(panel, width) {
     const card = d.querySelector(".chat-input-card").getBoundingClientRect();
     const heading = d.querySelector(".chat-center-error").getBoundingClientRect();
     const width = d.documentElement.clientWidth;
-    const buttons = [...d.querySelectorAll(".biliscript-reading-actions button, #biliscript-reading-chat-more-btn")]
+    const buttons = [...d.querySelectorAll(".biliscript-reading-header button, #biliscript-reading-chat-more-btn, .general-close")]
       .filter(el => el.getClientRects().length);
     const tools = buttons.map(el => el.getBoundingClientRect());
     return card.width >= width - 48 && Math.abs(card.x * 2 + card.width - width) < 4 &&
-      d.querySelector("#biliscript-reading-chat-more-btn").getAttribute("aria-label") === "新会话、历史与排版" &&
-      buttons.map(b => b.id).join() === "biliscript-reading-theme-select,biliscript-reading-settings-btn,biliscript-reading-chat-more-btn" &&
-      tools.every((r, i) => r.x >= (tools[i - 1]?.right || 0) && r.right <= width) &&
+      d.querySelector("#biliscript-reading-chat-more-btn").getAttribute("aria-label") === "更多" &&
+      buttons.length === 4 && buttons.at(-1).matches(".general-close") && buttons[0].matches(".general-sidebar-toggle") &&
+      buttons[1].getAttribute("aria-label") === "新聊天" &&
+      tools.every((r, i) => r.x >= 0 && r.right <= width && tools.slice(0,i).every(t =>
+        r.x >= t.right || r.y >= t.bottom || r.bottom <= t.y)) &&
       input.clientWidth > width * .72 && Math.abs(heading.x * 2 + heading.width - width) < 4 &&
       d.documentElement.scrollWidth === width;
   })()`));
-  check(`${width}px 顶栏仅显示主题、设置和更多，输入区布局正常`, ok);
+  check(`${width}px 顶栏动作可见且不重叠，输入区和欢迎语居中`, ok);
 }
 
 async function openChatMenu(panel, file) {
@@ -210,12 +212,12 @@ async function openChatMenu(panel, file) {
     return menu?.offsetWidth && !menu.getAnimations().length;
   })()`)));
   await screenshot(panel, path.join(out, file));
-  check("更多菜单在侧栏内完整显示工作台、分段和历史入口", await panel.evaluate(child(`(() => {
+  check("更多菜单保留工作台、压缩和显示设置", await panel.evaluate(child(`(() => {
     const menu = d.querySelector(".biliscript-reading-chat-more-menu");
     const r = menu.getBoundingClientRect();
     const actions = [...menu.querySelectorAll(".biliscript-reading-chat-more-actions button")];
     return r.left >= 0 && r.right <= d.documentElement.clientWidth && r.bottom <= d.documentElement.clientHeight &&
-      actions.map(b => b.innerText.trim()).join() === "打开工作台,新起一段,历史对话,压缩对话";
+      actions.map(b => b.innerText.trim()).join() === "打开工作台,切换主题,弹出独立窗口,压缩对话" && menu.innerText.includes("显示设置");
   })()`)));
 }
 
@@ -249,14 +251,48 @@ function compactionFixture(offscreen) {
   return { calls, summaries, respond };
 }
 
-async function clearMain(panel, id) {
-  await click(panel, "#biliscript-reading-chat-more-btn");
-  await click(panel, "#biliscript-reading-chat-history-btn");
-  await click(panel, `.chat-history-remove[data-id="${id}"]`);
-  await waitFor("删除当前会话后主对话就绪", () => panel.evaluate(child(
-    '!!input?.getClientRects().length && !!d.querySelector(".general-page-bar") && !d.querySelector(".chat-msg, .general-page-chip")'
-  )), { timeoutMs: 5000 });
-  check("删除当前记录后自动打开空白对话", await panel.evaluate(child('!input.value && !d.querySelector(".chat-msg, .general-page-chip")')));
+async function openDrawer(panel) {
+  await click(panel, ".general-sidebar-toggle");
+  await waitFor("抽屉展开", () => panel.evaluate(child(`
+    d.querySelector(".general-sidebar:modal") && !d.querySelector(".general-sidebar").getAnimations().length
+  `)));
+}
+
+async function checkPopup(ctx, panel, worker) {
+  const segment = await panel.evaluate("window.biliscriptGeneralPanel.activeSegmentId");
+  const suffix = "side-panel.html?general=1&popup=1&segment=" + encodeURIComponent(segment);
+  await click(panel, ".general-popout");
+  const popup = await attach(ctx, suffix);
+  await resizePanel(popup, 1024);
+  await waitFor("独立窗口打开当前段", () => popup.evaluate(child(`
+    d.querySelector(".general-sidebar[open] .general-segment-title[aria-current]")?.textContent === "这篇文章讲了什么？" &&
+    d.querySelector(".chat-messages").innerText.includes("已收到问题 2")
+  `)));
+  await screenshot(popup, path.join(out, "popup.png"));
+  await click(popup, ".general-close");
+  await waitFor("独立窗口关闭", () => worker.evaluate(`chrome.tabs.query({}).then(tabs => !tabs.some(tab => tab.url?.endsWith("${suffix}")))`));
+  check("关闭独立窗口后侧栏仍显示原段", await panel.evaluate(child('d.querySelector(".chat-messages").innerText.includes("已收到问题 2")')));
+}
+
+async function clearMain(panel) {
+  await resizePanel(panel, 1200);
+  await waitFor("宽屏常驻侧栏", () => panel.evaluate(child('d.querySelector(".general-sidebar[open]:not(:modal)")')));
+  const rows = await panel.evaluate(child('[...d.querySelectorAll(".general-sidebar [data-segment-id]")].map(row => row.dataset.segmentId)'));
+  for (const id of rows) {
+    const row = `.general-sidebar [data-segment-id="${id}"]`;
+    await click(panel, row + " .general-segment-delete");
+    await click(panel, ".confirm-dialog-confirm-danger");
+    await waitFor("删除所选段", () => panel.evaluate(child(`!d.querySelector('${row}')`)));
+  }
+  await waitFor("空主流就绪", () => panel.evaluate(child(
+    '!!input && !!d.querySelector(".general-page-bar") && !!d.querySelector(".chat-center-error") && !d.querySelector(".chat-msg")'
+  )));
+  check("删除最后一段后清除持久记录", rows.length > 0 && await panel.evaluate(`chrome.runtime.sendMessage({
+    type:"subtitle-cache",op:"get-conversation",id:window.biliscriptGeneralPanel.id
+  }).then(r => r.ok && !r.conversation)`));
+  const pages = await panel.evaluate(child('d.querySelectorAll(".general-page-remove").length'));
+  for (let i = 0; i < pages; i++) await click(panel, ".general-page-remove");
+  await resizePanel(panel, 420);
 }
 
 async function checkRegeneration(panel, page) {
@@ -288,9 +324,9 @@ async function checkRegeneration(panel, page) {
   await panel.send("Input.insertText", { text: "请分点说明。" });
   await click(panel, ".chat-msg-edit-submit-btn");
   await waitForReply(first + 2);
-  const messages = await panel.evaluate(`chrome.runtime.sendMessage({
+  const messages = await waitFor("编辑后的回复已写入主流", () => panel.evaluate(`chrome.runtime.sendMessage({
     type:"subtitle-cache",op:"get-conversation",id:window.biliscriptGeneralPanel.id
-  }).then(r => r.conversation.messages)`);
+  }).then(r => r.conversation.messages.at(-1)?.content === "已收到问题 ${first + 2}" && r.conversation.messages)`));
   check("编辑重发仅保留修改后的问答", requests.at(-1).includes(question + "请分点说明。") &&
     messages.length === 2 && messages[0].content === question + "请分点说明。" && messages[1].content === "已收到问题 " + (first + 2));
 }
@@ -376,15 +412,32 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   }).then(r => r.summaryAnchor?.text === ${JSON.stringify(name)} && r.summaryAnchor)`), { timeoutMs: 12000 });
   const menu = "#biliscript-reading-chat-more-btn";
   const compact = "#biliscript-reading-chat-compact-btn";
+  await resizePanel(panel, 1200);
+  await waitFor("宽屏显示左栏", () => panel.evaluate(child('d.querySelector(".general-sidebar[open]:not(:modal)")')));
+  check("宽屏常驻侧栏和居中阅读列", await panel.evaluate(child(`(() => {
+    const sidebar = d.querySelector(".general-sidebar");
+    const rect = d.querySelector(".chat-input-card").getBoundingClientRect();
+    return sidebar.offsetWidth === 256 && rect.width >= 640 && rect.width <= 800 &&
+      Math.abs(rect.x * 2 + rect.width - 1456) < 4 &&
+      d.defaultView.getComputedStyle(sidebar.querySelector(".general-sidebar-new")).backgroundColor === "oklch(1 0 0)";
+  })()`)));
+  await screenshot(panel, path.join(out, "wide.png"));
+  await click(panel, ".general-sidebar-toggle");
+  check("宽屏收起侧栏", await panel.evaluate(child('!d.querySelector(".general-sidebar").open')));
+  await click(panel, ".general-sidebar-toggle");
   await resizePanel(panel, 420);
   await click(panel, menu);
   check("空白对话禁用压缩", await panel.evaluate(child('d.querySelector("#biliscript-reading-chat-compact-btn").disabled')));
   await click(panel, menu);
   await send(panel, "Tokio 调度器采用任务窃取策略", 5);
   const previousSegment = await panel.evaluate("window.biliscriptGeneralPanel.activeSegmentId");
-  await click(panel, menu);
   await click(panel, "#biliscript-reading-chat-new-btn");
-  await waitFor("起新段", () => panel.evaluate(`window.biliscriptGeneralPanel.activeSegmentId !== ${JSON.stringify(previousSegment)}`));
+  await waitFor("新聊天先显示欢迎态和分割线", () => panel.evaluate(child(`
+    !d.querySelector(".chat-msg") && !!d.querySelector(".chat-center-error") &&
+    d.querySelector("[data-pending-segment-divider]")?.innerText === "新话题 · 独立上下文"
+  `)));
+  check("待发送时不创建新段", (await record()).messages.length === 2 &&
+    await panel.evaluate("window.biliscriptGeneralPanel.activeSegmentId") === previousSegment);
   await send(panel, "早期事实", 6);
   await send(panel, "保留问题甲", 7);
   await send(panel, "保留问题乙", 8);
@@ -443,9 +496,13 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
     calls.length === 9 && calls[7].includes("模拟超限") && calls[8].includes("模拟超限") &&
     calls[8].includes("归档结果5") && summaries[4].includes("归档结果4") &&
     recovered.messages.length === 16 && recovered.messages[2].content === "早期事实");
-  await click(panel, menu);
   await click(panel, "#biliscript-reading-chat-new-btn");
   await send(panel, "独立段的内容", 13);
+  await openDrawer(panel);
+  await click(panel, ".general-segment-title", "早期事实");
+  await waitFor("切回历史段只显示本段", () => panel.evaluate(child(
+    'd.querySelector(".chat-messages").innerText.includes("模拟超限") && !d.querySelector(".chat-messages").innerText.includes("独立段的内容")'
+  )));
   await click(panel, '.chat-msg-user[data-history-index="14"] .chat-msg-edit-btn');
   await waitFor("编辑旧段问题", () => panel.evaluate(child('d.activeElement?.matches(".chat-msg-edit-textarea")')));
   await panel.send("Input.insertText", { text: "，继续核对" });
@@ -622,9 +679,28 @@ try {
       await waitFor("关闭共享来源", () => panel.evaluate(child('!d.querySelector(".chat-sources-sheet")')));
       await screenshot(panel, path.join(out, "conversation.png"));
       await openChatMenu(panel, "menu.png");
-      await click(panel, "#biliscript-reading-chat-history-btn");
-      await waitFor("历史列表", () => panel.evaluate(child('d.querySelector(".chat-history-title-main")?.textContent.includes("通用对话")')));
-      check("历史标识为通用", await panel.evaluate(child('d.querySelector(".chat-history-site")?.textContent === "通用"')));
+      await checkPopup(ctx, panel, worker);
+      await openDrawer(panel);
+      check("抽屉图标和控件高度受限", await panel.evaluate(child(`(() => {
+        const sidebar = d.querySelector(".general-sidebar");
+        const small = [...sidebar.querySelectorAll("svg")].every(icon => {
+          const r = icon.getBoundingClientRect();
+          return r.width >= 14 && r.width <= 28 && r.height >= 14 && r.height <= 28;
+        });
+        const start = sidebar.querySelector(".general-sidebar-new");
+        const search = sidebar.querySelector(".general-sidebar-search");
+        return small && sidebar.querySelector(".general-sidebar-close[aria-label='收起侧栏']") &&
+          d.defaultView.getComputedStyle(start).borderRadius === d.defaultView.getComputedStyle(search).borderRadius &&
+          start.offsetHeight === search.offsetHeight && start.offsetHeight <= 52 &&
+          sidebar.querySelector(".general-sidebar-search").offsetHeight <= 52 &&
+          sidebar.querySelector(".general-sidebar-settings").offsetHeight <= 52;
+      })()`)));
+      check("抽屉按日期列出段标题，流内不重复显示", await panel.evaluate(child(`
+        d.querySelector(".general-sidebar .general-sidebar-settings").getBoundingClientRect().bottom > d.documentElement.clientHeight - 32 &&
+        d.querySelector(".general-sidebar h3")?.textContent === "今天" &&
+        d.querySelector(".general-segment-title[aria-current]")?.textContent === "这篇文章讲了什么？" &&
+        !d.querySelector(".chat-messages :is(input[type=search], .chat-segment-divider, .chat-general-card)")
+      `)));
       const saved = await panel.evaluate(`(async () => {
         const id = window.biliscriptGeneralPanel.id;
         const {conversation} = await chrome.runtime.sendMessage({type:"subtitle-cache",op:"get-conversation",id});
@@ -633,14 +709,20 @@ try {
           !/LATEST_SAMPLE|page-secret|UNSENT_POST/.test(raw);
       })()`);
       check("历史只保存来源与对话", saved);
-      await click(panel, ".chat-history-filters input");
+      await click(panel, ".general-sidebar input");
       await panel.send("Input.insertText", { text: "已收到问题 2" });
-      await waitFor("按回复正文搜索通用对话", () => panel.evaluate(child('d.querySelector(".chat-history-excerpt")?.innerText === "已收到问题 2"')));
-      check("通用对话显示命中片段且隐藏视频范围", await panel.evaluate(child(
-        'd.querySelector(".chat-history-scope").hidden && d.querySelectorAll(".chat-history-open").length === 1'
-      )));
+      check("按回复正文搜索通用对话", await panel.evaluate(child('d.querySelectorAll(".general-segment-title").length === 1')));
       await screenshot(panel, path.join(out, "history-search.png"));
-      await click(panel, "#biliscript-reading-chat-history-back-btn");
+      await panel.send("Input.insertText", { text: "不存在的词" });
+      check("无匹配项", await panel.evaluate(child('!d.querySelector(".general-segment-title")')));
+      await panel.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await panel.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await waitFor("恢复全部段", () => panel.evaluate(child('d.querySelector(".general-segment-title")')));
+      await click(panel, ".general-sidebar-settings");
+      await waitFor("抽屉设置打开后允许返回", () => panel.evaluate(child(
+        '!d.querySelector(".general-sidebar").open && d.querySelector(".biliscript-reading-script-panel").dataset.biliscriptSettingsOpen === "1"'
+      )));
+      await click(panel, ".biliscript-reading-settings-back-btn");
       await checkMultiplePages(ctx, panel, worker);
       await click(panel, "#biliscript-reading-chat-input");
       await panel.send("Input.insertText", { text: "保留草稿" });
@@ -679,19 +761,18 @@ try {
       await screenshot(panel, path.join(out, "restored.png"));
       await resizePanel(panel, 216);
       await openChatMenu(panel, "compact-menu.png");
-      const segment = await panel.evaluate("window.biliscriptGeneralPanel.activeSegmentId");
+      await click(panel, "#biliscript-reading-chat-more-btn");
       await click(panel, "#biliscript-reading-chat-new-btn");
-      await waitFor("新段就绪", () => panel.evaluate(`window.biliscriptGeneralPanel.activeSegmentId !== ${JSON.stringify(segment)}`));
-      check("新起一段保留已有消息", await panel.evaluate(child('!input.value && d.body.innerText.includes("已收到问题 4")')));
-      await clearMain(panel, id);
+      await waitFor("新聊天显示空白欢迎态", () => panel.evaluate(child('!d.querySelector(".chat-msg") && !!d.querySelector(".chat-center-error")')));
+      await clearMain(panel);
       check("未选网页时不占用输入框上方空间", await panel.evaluate(child('d.querySelector(".general-page-bar").offsetHeight === 0')));
       await screenshot(panel, path.join(out, "new-chat.png"));
       await checkRegeneration(panel, cdp);
       await checkLinkedVideo(panel, worker, video);
-      await clearMain(panel, id);
+      await clearMain(panel);
       compaction = compactionFixture(offscreen);
       await checkCompaction(panel, compaction, worker, sourceId, other.id);
-      await clearMain(panel, id);
+      await clearMain(panel);
       await checkBrowserOperations({
         ctx, panel, cdp, worker, offscreen, listen: handler => { browse = handler; }, out, check, child, click, send
       });

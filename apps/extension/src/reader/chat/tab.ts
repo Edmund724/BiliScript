@@ -1,10 +1,6 @@
 import { state } from "@biliscript/reader/state/page-state";
 import { parseConversationId } from "@biliscript/core/shared/brand";
-import {
-  findLatestSegmentId,
-  shouldAutoStartNewGeneralSegmentOnOpen
-} from "@biliscript/core/ai/general-stream";
-import { createGeneralStreamView } from "@biliscript/reader/chat/general-stream-view";
+import { createGeneralStreamView, mountGeneralSidebar } from "@biliscript/reader/chat/general-stream-view";
 import { ensureConversationId } from "@biliscript/reader/chat/chat-state";
 import { createBrowserControl } from "../../browser/scope.js";
 import { generalPanel } from "../../general/panel-link.js";
@@ -216,7 +212,7 @@ function collectChatTabElements() {
     mcpSection: activeById(ids.readingChatMcpSection),
     newChatBtn: activeById(ids.readingChatNewBtn, "button"),
     compactChatBtn: activeById(ids.readingChatCompactBtn, "button"),
-    historyBtn: requireChatElement(ids.readingChatHistoryBtn, "button"),
+    historyBtn: activeById(ids.readingChatHistoryBtn, "button"),
     moreBtn: activeById(ids.readingChatMoreBtn, "button"),
     moreMenu: activeById(ids.readingChatMoreMenu),
     batchBtn: activeById(ids.readingChatBatchBtn, "button"),
@@ -723,14 +719,53 @@ const setupFlow = createChatSetupFlow({
   showNotice: messagesNotice.show
 });
 
+const generalRoot = general ? activeById(ids.readingView) : null;
+const sidebarToggle = generalRoot?.querySelector<HTMLButtonElement>(".general-sidebar-toggle");
+const generalSidebar = generalRoot && sidebarToggle
+  ? mountGeneralSidebar(generalRoot, sidebarToggle, {
+      newSegment: () => void startNewChatConversation(),
+      selectSegment,
+      deleteSegment
+    })
+  : undefined;
 const generalStreamView = general
   ? createGeneralStreamView({
+      activeSegmentId: general.activeSegmentId,
+      parallel: general.isParallelWindow,
       onRequestReplay: () => chatDomain.renderConversationReplay(),
-      onDeleteSegment: async (segmentId) => {
-        await chatDomain.deleteGeneralSegment(segmentId);
+      onSegmentChanged: id => general.segmentChanged(id),
+      onHistoryChanged(cards, currentId, pending) {
+        const title = generalRoot?.querySelector<HTMLElement>(".general-chat-title");
+        if (title) {
+          title.title = title.textContent = cards.find(card => card.segmentId === currentId)?.title
+            ?? (pending ? "新聊天" : "通用对话");
+        }
+        generalSidebar?.update(cards, currentId);
+        general.historyChanged(cards, currentId);
       }
     })
   : undefined;
+
+function canChangeSegment(): boolean {
+  if (chatDomain.isTurnActive()) {
+    inputNotice.show("请等回复完成或停止生成后再切换或删除聊天。", 4000);
+    return false;
+  }
+  dictation.close();
+  chatDomain.stopSpeech();
+  return true;
+}
+
+function selectSegment(id: string) {
+  if (!canChangeSegment()) return;
+  generalStreamView?.selectSegment(id);
+  els.input.focus({ preventScroll: true });
+}
+
+function deleteSegment(id: string) {
+  if (!canChangeSegment()) return;
+  void chatDomain.deleteGeneralSegment(id).catch(() => messagesNotice.show("删除聊天失败，请重试。", 4000));
+}
 
 const chatDomain = createChatTabDomain({
   ...(generalStreamView ? { generalStreamView } : {}),
@@ -1151,7 +1186,7 @@ const lists = createReaderChatLists({
   hideHistoryPopover: () => surfaceStack.close("history", { focus: "input" })
 });
 
-surfaceStack.register({
+if (els.historyBtn) surfaceStack.register({
   id: "history",
   kind: "sheet",
   element: els.historyPopover,
@@ -1201,6 +1236,8 @@ surfaceStack.register({
     if (generalButton) generalButton.hidden = state.settings.generalChatMode === "off";
     const workbench = activeById(ids.chatWorkbenchBtn, "button");
     if (workbench) workbench.hidden = !!general?.workbench || state.settings.generalChatMode === "off";
+    const popout = els.moreMenu?.querySelector<HTMLButtonElement>(".general-popout");
+    if (popout) popout.hidden = !general?.openWindow || state.settings.showReaderDetachButton === false;
     const compact = els.compactChatBtn;
     if (compact) {
       const enabled = chatDomain.canCompactConversation();
@@ -1627,16 +1664,6 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
       await chatDomain.openConversation(id);
     }
     ensureConversationId(id);
-    const activeSegId = general.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory);
-    if (
-      generalStreamView &&
-      shouldAutoStartNewGeneralSegmentOnOpen(chatSessionState.chatHistory, activeSegId, Date.now(), { reopened: true })
-    ) {
-      generalStreamView.collapseAllHistorySegments();
-      chatDomain.startGeneralNewSegment({ reason: "reopen", keepPreviousExpanded: false });
-    } else {
-      generalStreamView?.collapseAllHistorySegments(activeSegId);
-    }
   } else {
     await chatDomain.restoreLatestConversation();
   }
@@ -1647,11 +1674,23 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   chatDomain.renderInitialState();
   syncToolsVideoContextItems();
   if (general) {
-    if (els.newChatBtn) {
-      els.newChatBtn.hidden = true;
+    const close = generalRoot?.querySelector<HTMLButtonElement>(".general-close");
+    if (close && general.close) {
+      close.hidden = false;
+      close.onclick = general.close;
+    }
+    const popout = generalRoot?.querySelector<HTMLButtonElement>(".general-popout");
+    if (popout && general.openWindow) {
+      const openWindow = general.openWindow;
+      popout.onclick = () => {
+        surfaceStack.close("more");
+        void openWindow().catch(() => messagesNotice.show("无法弹出独立窗口，请重试。", 4000));
+      };
     }
     const { openPagePicker } = initGeneralComposer(general, {
-      newSegment: () => chatDomain.startGeneralNewSegment(),
+      newSegment: () => void startNewChatConversation(),
+      selectSegment,
+      deleteSegment,
       cancelDictation: () => dictation.close(),
       openCollection: collectionActions.openCollection,
       pickCollection: collectionActions.pickForChat,
@@ -1896,7 +1935,7 @@ export async function runVideoNotePrompt(): Promise<boolean> {
 
 async function startFreshConversation(): Promise<boolean> {
   if (general) {
-    chatDomain.startGeneralNewSegment({ reason: "manual" });
+    chatDomain.startGeneralNewSegment();
     return true;
   }
   const started = await chatDomain.startNewConversation();
@@ -1912,6 +1951,7 @@ export async function startNewChatConversation(): Promise<void> {
 
 export async function openChatHistoryPopover(): Promise<void> {
   await ensureChatTabActivated({ consumeIntent: false });
+  if (general) return generalSidebar?.open();
   chatDomain.stopSpeech();
   dictation.close();
   surfaceStack.open("history");
@@ -2015,6 +2055,7 @@ function bindEvents(): void {
   els.newChatBtn?.addEventListener("click", () => {
     surfaceStack.closeAll("new-chat");
     void startFreshConversation();
+    if (general) els.input.focus({ preventScroll: true });
   });
   activeById(ids.chatGeneralBtn, "button")?.addEventListener("click", () => void openGeneralChat());
   activeById(ids.chatWorkbenchBtn, "button")?.addEventListener("click", async () => {

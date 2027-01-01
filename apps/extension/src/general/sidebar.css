@@ -1,0 +1,16 @@
+#sidebar #start, html[data-general-chat] #biliscript-reading-view .general-sidebar :is(.general-sidebar-new, .general-sidebar-search) {
+  box-sizing: border-box;
+  min-height: 44px;
+  background: var(--biliscript-reader-card);
+  color: var(--biliscript-reader-text);
+  border: 1px solid var(--biliscript-reader-border);
+  border-radius: var(--biliscript-radius-pill);
+  corner-shape: round;
+  box-shadow: var(--biliscript-shadow-xs);
+  font-size: var(--biliscript-font-size-md);
+  font-weight: 500;
+}
+
+#sidebar #start:enabled:hover, html[data-general-chat] #biliscript-reading-view .general-sidebar .general-sidebar-new:hover {
+  border-color: var(--biliscript-reader-muted);
+}

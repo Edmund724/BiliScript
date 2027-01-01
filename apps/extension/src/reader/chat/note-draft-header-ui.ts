@@ -34,8 +34,8 @@ export function syncNoteDraftHeaderUi(
   if (els.moreNoteDraftBtn) {
     els.moreNoteDraftBtn.hidden = hasDraft;
   }
-  if (els.moreBtn) {
-    const moreLabel = chatMoreLabel(Boolean(els.moreNoteDraftBtn) && !hasDraft);
+  if (els.moreBtn && els.moreNoteDraftBtn) {
+    const moreLabel = chatMoreLabel(!hasDraft);
     els.moreBtn.title = moreLabel;
     els.moreBtn.setAttribute("aria-label", moreLabel);
   }

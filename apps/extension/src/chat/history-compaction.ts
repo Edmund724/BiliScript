@@ -32,7 +32,7 @@ export function createHistoryCompaction(deps: CreateChatRuntimeDeps, isTurnActiv
 
   function manualSnapshot() {
     const id = chatSessionState.currentConversationId;
-    if (!id || isTurnActive()) return;
+    if (!id || isTurnActive() || deps.generalStreamView?.pending) return;
     const general = isGeneralMainStreamId(id);
     const segmentId = general ? generalPanel()?.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory) : undefined;
     if (manual.has(pendingKey(id, segmentId))) return;

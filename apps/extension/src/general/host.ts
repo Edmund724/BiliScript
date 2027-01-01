@@ -8,11 +8,12 @@ import {
   setGeneralPages,
   setGeneralWindowSegment
 } from "./registry.js";
-import type { GeneralChatView } from "./panel-link.js";
+import type { GeneralChatView, GeneralPanelLink } from "./panel-link.js";
 import type { GeneralPage } from "./pages.js";
 
 interface WorkbenchHost {
   tabId: number;
+  historyChanged: GeneralPanelLink["historyChanged"];
   setView(view: GeneralChatView | undefined): void;
 }
 
@@ -21,6 +22,7 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
   const windowId = win.id ?? 0;
   const params = new URLSearchParams(location.search);
   const collection = !workbench && params.has("collection");
+  const popup = !workbench && params.has("popup");
   let boundTabId = workbench?.tabId ?? Number(params.get("tabId"));
   if (!windowId || win.incognito) {
     root.textContent = "通用对话仅支持普通窗口，请切换到普通窗口后重试。";
@@ -37,6 +39,11 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     collectionIntent = intent;
     boundTabId = tab.id;
   }
+  if (popup) {
+    const [tab] = await chrome.tabs.query({ windowId, active: true });
+    if (!tab?.id) throw new Error("找不到通用对话窗口");
+    boundTabId = tab.id;
+  }
   let view: GeneralChatView | undefined;
   let tabId = 0;
   let connection: chrome.runtime.Port | undefined;
@@ -44,6 +51,7 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
   let pages: GeneralPage[] = [];
   let activeSegmentId = "";
   let isParallelWindow = false;
+  let displayedSegment: string | null = null;
   let seq = 0;
   const selections = new Map<string, string[]>();
   const showError = () => {
@@ -101,8 +109,9 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     workbench?.setView(undefined);
     current = id;
     pages = workbench ? [] : session.pages;
-    activeSegmentId = session.activeSegmentId;
-    isParallelWindow = session.isParallelWindow;
+    const requested = popup ? params.get("segment") : null;
+    activeSegmentId = requested || session.activeSegmentId;
+    isParallelWindow = !requested && session.isParallelWindow;
     window.biliscriptGeneralPanel = {
       collection,
       workbench: !!workbench,
@@ -133,6 +142,21 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
         isParallelWindow = parallel;
         void setGeneralWindowSegment(windowId, nextSegmentId, parallel).catch(() => {});
       },
+      historyChanged(cards, selected) {
+        if (current !== id) return;
+        displayedSegment = selected;
+        workbench?.historyChanged(cards, selected);
+      },
+      ...(!workbench ? { close: () => window.close() } : {}),
+      ...(!popup && !collection ? {
+        async openWindow() {
+          const url = new URL(chrome.runtime.getURL("side-panel.html"));
+          url.searchParams.set("general", "1");
+          url.searchParams.set("popup", "1");
+          if (displayedSegment) url.searchParams.set("segment", displayedSegment);
+          await chrome.windows.create({ url: url.href, type: "popup", width: 1024, height: 760 });
+        }
+      } : {}),
       open(nextId) {
         if (current !== id) return;
         void show(tabId, undefined, nextId || GENERAL_MAIN_STREAM_ID).catch(showError);
@@ -142,7 +166,7 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     url.searchParams.set("general", "chat");
     url.searchParams.set("sid", id);
     if (workbench) url.searchParams.set("workbench", "1");
-    if (session.created && !collection && !selection && !workbench) url.searchParams.set("share", String(target));
+    if (session.created && !collection && !popup && !selection && !workbench) url.searchParams.set("share", String(target));
     const frame = document.createElement("iframe");
     frame.className = "general-chat-frame";
     frame.title = "通用对话";
@@ -173,7 +197,7 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
       void show(tabId).catch(showError);
     }
   };
-  const dispose = collection || workbench ? undefined : listenGeneralPanel(windowId, (intent) => {
+  const dispose = collection || popup || workbench ? undefined : listenGeneralPanel(windowId, (intent) => {
     void show(boundTabId || intent.tabId, intent.selectionText, intent.conversationId).catch(showError);
   });
   const onRuntimeCloseMessage = (
@@ -202,5 +226,5 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     },
     { once: true }
   );
-  if (collection || workbench) await show(boundTabId);
+  if (collection || popup || workbench) await show(boundTabId);
 }

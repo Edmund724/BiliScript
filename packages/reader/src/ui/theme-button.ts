@@ -149,6 +149,11 @@ export function refreshThemeButton(options?: { force?: boolean }): void {
   lastApplied = key;
   lastAppliedButton = button;
   button.innerHTML = view.icon;
+  if (button.classList.contains("biliscript-reading-chat-more-item")) {
+    const label = button.ownerDocument.createElement("span");
+    label.textContent = "切换主题";
+    button.append(label);
+  }
   button.title = view.ariaLabel;
   button.setAttribute("aria-label", view.ariaLabel);
   button.dataset.themeMode = normalizedMode;

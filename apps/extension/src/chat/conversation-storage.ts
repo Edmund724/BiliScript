@@ -982,6 +982,10 @@ export async function deleteGeneralSegmentEntry(
   if (!removedIds.length && messages.length === current.messages.length) {
     return current.messages;
   }
+  if (!messages.length) {
+    await deleteConversationEntry(GENERAL_MAIN_STREAM_ID, options);
+    return [];
+  }
   const next: StoredConversation = {
     ...current,
     updatedAt: Date.now(),

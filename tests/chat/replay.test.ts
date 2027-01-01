@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendChatHistory, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
+import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
+import { createGeneralStreamView } from "@biliscript/reader/chat/general-stream-view";
+import { appendChatHistory, ensureConversationId, resetChatSessionStateForTests } from "@biliscript/reader/chat/chat-state";
 import type { ChatSessionMessage } from "@biliscript/reader/chat/chat-state";
 import { createConversationReplay } from "@biliscript/reader/chat/replay";
 import type { CreateConversationReplayDeps } from "@biliscript/reader/chat/replay";
@@ -48,6 +50,7 @@ function makeDeps() {
   const log: string[] = [];
   const turns: ReturnType<typeof makeFakeTurn>[] = [];
   const messageArea = {
+    getContainer: () => messages,
     clear: vi.fn(() => {
       log.push("clear");
       messages.innerHTML = "";
@@ -90,6 +93,49 @@ describe("createConversationReplay（历史回放事务）", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("重开续接最近段，手选旧段只回放该段并保留原始索引，未发新聊天不写窗口段", async () => {
+    const { deps, messages, messageArea } = makeDeps();
+    ensureConversationId(GENERAL_MAIN_STREAM_ID);
+    seedHistory(
+      { role: "user", content: "旧问题", segmentId: "A", createdAt: 100 },
+      { role: "user", content: "另一段", segmentId: "B", createdAt: 200 },
+      { role: "user", content: "旧段追问", segmentId: "A", createdAt: 300 },
+      { role: "assistant", content: "收到", segmentId: "A", createdAt: 400 }
+    );
+    const changed: string[] = [];
+    const view = createGeneralStreamView({
+      activeSegmentId: "",
+      parallel: false,
+      onRequestReplay: () => replay.render(),
+      onSegmentChanged: id => changed.push(id),
+      onHistoryChanged: (cards, current) => {
+        messages.dataset.titles = cards.map(card => card.title).join(",");
+        messages.dataset.current = current ?? "";
+      }
+    });
+    const replay = createConversationReplay({ ...deps, generalStreamView: view });
+    replay.render();
+    await replay.inFlight;
+    expect(messages.dataset.titles).toBe("旧问题,另一段");
+    expect(messages.dataset.current).toBe("A");
+    expect(view.selectedId).toBeNull();
+    expect(messageArea.appendUserMessage.mock.calls).toEqual([
+      ["旧问题", { source: "replay", historyIndex: 0 }],
+      ["旧段追问", { source: "replay", historyIndex: 2 }]
+    ]);
+    view.newSegment();
+    await replay.inFlight;
+    expect(messages.textContent).toBe("有什么想聊的？");
+    expect(messages.dataset.current).toBe("");
+    expect(changed).toEqual(["A"]);
+    view.selectSegment("B");
+    await replay.inFlight;
+    expect(view.pending).toBe(false);
+    expect(view.selectedId).toBe("B");
+    expect(messageArea.appendUserMessage.mock.calls.at(-1)).toEqual(["另一段", { source: "replay", historyIndex: 1 }]);
+    expect(changed).toEqual(["A", "B"]);
   });
 
   it("user/assistant 顺序回放：来源=replay、userPrompt 取前一条用户消息，收尾滚底恰一次", async () => {

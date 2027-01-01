@@ -237,6 +237,8 @@ async function run(ctx) {
         document.documentElement.matches('[data-palette="${palette}"][data-theme="${theme}"]') &&
         doc.querySelector('#biliscript-reading-view[data-palette="${palette}"][data-theme="${theme}"]') &&
         getComputedStyle(document.querySelector("#sidebar")).backgroundColor === doc.defaultView.getComputedStyle(doc.body).backgroundColor &&
+        ("${theme}" !== "light" || getComputedStyle(document.querySelector("#start")).backgroundColor === "oklch(1 0 0)") &&
+        doc.querySelector(".chat-input-card").getBoundingClientRect().width >= 640 &&
         getComputedStyle(document.querySelector("#recent [aria-current]")).backgroundColor !== "rgba(0, 0, 0, 0)" &&
         document.querySelector("#settings").getBoundingClientRect().bottom >= innerHeight - 32
       `));

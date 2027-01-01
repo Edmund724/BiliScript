@@ -80,8 +80,14 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
     let indicesToRender: number[];
     const container = deps.renderer.messageArea.getContainer?.();
     if (isMainStream && deps.generalStreamView && container) {
-      const plan = deps.generalStreamView.renderTimelineHeader(container, history);
-      indicesToRender = plan.visibleIndices;
+      indicesToRender = deps.generalStreamView.visibleIndices(history);
+      if (!indicesToRender.length) {
+        const welcome = container.ownerDocument.createElement("div");
+        welcome.className = "chat-center-error";
+        welcome.textContent = "有什么想聊的？";
+        container.append(welcome);
+        if (deps.generalStreamView.pending) deps.renderer.messageArea.setPendingSegmentDivider?.("新话题 · 独立上下文");
+      }
     } else {
       let startIndex = isMainStream && total > visibleTailCount ? Math.max(0, total - visibleTailCount) : 0;
       while (startIndex > 0 && history[startIndex]?.role !== "user") {
@@ -118,8 +124,7 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
           ...(message.attachments?.length ? { attachments: message.attachments } : {}),
           ...(message.slashSkill ? { slashSkill: message.slashSkill } : {}),
           ...(message.userInput !== undefined ? { userInput: message.userInput } : {}),
-          ...(message.quote ? { quote: message.quote } : {}),
-          ...(message.segmentBoundary ? { segmentBoundary: message.segmentBoundary } : {})
+          ...(message.quote ? { quote: message.quote } : {})
         });
       } else if (message.role === "tool" || (Array.isArray(message.tool_calls) && message.tool_calls.length && !String(message.content || "").trim())) {
         continue;
@@ -164,9 +169,6 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
     }
     if (replayGeneration !== generation) {
       return;
-    }
-    if (isMainStream && deps.generalStreamView && container) {
-      deps.generalStreamView.appendPendingDividerIfNeeded(container);
     }
     await yieldToActiveMainThread();
     if (replayGeneration !== generation) {

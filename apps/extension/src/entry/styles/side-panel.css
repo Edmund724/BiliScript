@@ -1,3 +1,4 @@
+@import "../../general/sidebar.css";
 .general-chat-start {
   margin: auto;
   font: 500 14px/1.6 system-ui, sans-serif;
@@ -22,8 +23,27 @@ html[data-general-chat] #biliscript-reading-view {
     display: none;
   }
 
+  &.open {
+    display: flex;
+  }
+
+  .biliscript-reading-script-panel {
+    min-width: 0;
+    flex: 1;
+    container-type: inline-size;
+    --general-actions-width: 36px;
+  }
+
+  .biliscript-reading-header-copy {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: var(--bs-gap-related);
+  }
+
   .general-chat-title {
     font-size: var(--biliscript-font-size-lg);
+    margin-inline-start: var(--biliscript-space-xs);
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -33,25 +53,42 @@ html[data-general-chat] #biliscript-reading-view {
   .biliscript-reading-script-panel > .biliscript-reading-header {
     grid-column: 1;
     min-width: 0;
-    padding-inline-end: calc(var(--bs-gutter) + 2 * var(--biliscript-space-xl));
+    padding-inline-end: calc(var(--bs-gutter) + var(--general-actions-width) + var(--bs-gap-related));
   }
 
-  .biliscript-reading-actions {
-    margin-inline-end: 0;
+  .biliscript-reading-actions { display: none; }
+
+  .biliscript-reading-script-panel:has(.general-close) {
+    --general-actions-width: 72px;
+  }
+
+  .biliscript-reading-icon-btn {
+    flex: none;
+  }
+
+  .biliscript-reading-icon-btn[hidden] {
+    display: none;
+  }
+
+  .biliscript-reading-chat {
+    width: 100%;
+    max-width: 800px;
+    margin-inline: auto;
   }
 
   .biliscript-reading-chat-more-menu {
     max-width: calc(100vw - 2 * var(--bs-gutter));
   }
 
-  @media (max-width: 320px) {
+  @container (max-width: 360px) {
     .biliscript-reading-script-panel > .biliscript-reading-header,
+    .biliscript-reading-header-copy,
     .biliscript-reading-actions {
       column-gap: 0;
     }
   }
 
-  @media (max-width: 279px) {
+  @container (max-width: 300px) {
     .biliscript-reading-chat-more-typography .biliscript-slider-badge {
       min-width: 0;
       padding-inline: 0;
@@ -71,9 +108,131 @@ html[data-general-chat] #biliscript-reading-view {
     grid-column: 1;
     align-self: center;
     justify-self: end;
-    width: 36px;
-    margin: var(--biliscript-space-xs) var(--bs-gutter) 0 0;
+    width: var(--general-actions-width);
+    margin: 0 var(--bs-gutter) 0 0;
     display: flex;
+  }
+
+  .general-sidebar {
+    position: static;
+    box-sizing: border-box;
+    flex: none;
+    width: min(256px, 84%);
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: var(--biliscript-space-lg) var(--biliscript-space-md);
+    border: 0;
+    border-right: 1px solid var(--biliscript-reader-border);
+    background: var(--biliscript-reader-surface);
+    color: var(--biliscript-reader-text);
+    font: var(--biliscript-font-size-base)/1.55 var(--biliscript-reader-font-sans);
+
+    &[open] {
+      display: flex;
+      flex-direction: column;
+      gap: var(--bs-gap-item);
+    }
+
+    &:modal {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: min(320px, 84%);
+      transition: transform var(--bs-tr-fast) var(--bs-tr-out);
+      @starting-style { transform: translateX(-100%); }
+    }
+
+    &::backdrop { background: var(--biliscript-reader-mask-bg); }
+    &:not(:modal) .general-sidebar-close { display: none; }
+    .general-sidebar-actions, .general-sidebar-new, .general-sidebar-search, [data-segment-id] {
+      display: flex;
+      align-items: center;
+      gap: var(--bs-gap-related);
+    }
+
+    button, input {
+      min-width: 0;
+      background: transparent;
+      border: 0;
+      color: inherit;
+      font: inherit;
+      padding: 0;
+    }
+
+    button { cursor: pointer; }
+    button:focus-visible, .general-sidebar-search:focus-within {
+      outline: 2px solid var(--biliscript-reader-accent);
+      outline-offset: -2px;
+    }
+
+    [data-segment-id] {
+      border-radius: var(--biliscript-radius-md);
+      corner-shape: var(--biliscript-corner-shape);
+      min-height: 38px;
+    }
+
+    .general-sidebar-new {
+      flex: 1;
+      justify-content: center;
+    }
+
+    .general-sidebar-settings {
+      display: flex;
+      align-items: center;
+      gap: var(--bs-gap-related);
+      margin-top: auto;
+      min-height: 38px;
+      padding-inline: var(--biliscript-space-md);
+      border-radius: var(--biliscript-radius-md);
+      corner-shape: var(--biliscript-corner-shape);
+    }
+
+    .general-sidebar-settings svg { width: 20px; height: 20px; }
+    .general-sidebar-settings:hover { background: var(--biliscript-reader-fill-hover); }
+
+    .general-sidebar-search {
+      padding-inline: var(--biliscript-space-md);
+    }
+
+    input[type="search"] { width: 100%; color: var(--biliscript-reader-text); outline: none; }
+    input::placeholder { color: var(--biliscript-reader-muted); }
+    svg { flex: none; }
+    nav { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+    h3, p {
+      font-size: var(--biliscript-font-size-sm);
+      color: var(--biliscript-reader-muted);
+      margin: var(--biliscript-space-lg) var(--biliscript-space-sm) var(--biliscript-space-xs);
+    }
+
+    [data-segment-id]:hover { background: var(--biliscript-reader-fill-hover); }
+    [data-segment-id]:has([aria-current]) {
+      background: var(--biliscript-reader-accent-soft);
+      font-weight: 600;
+    }
+
+    .general-segment-title {
+      flex: 1;
+      min-height: 36px;
+      padding-inline-start: var(--biliscript-space-sm);
+      text-align: left;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .general-segment-delete:hover { color: var(--biliscript-reader-danger); }
+    @media (hover: hover) and (pointer: fine) {
+      [data-segment-id]:not(:hover, :focus-within) .general-segment-delete { opacity: 0; }
+    }
+
+    @media (pointer: coarse) {
+      button { min-height: 44px; }
+      .biliscript-reading-icon-btn { width: 44px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      &:modal { transition: none; }
+    }
   }
 
   .chat-center-error {
@@ -114,7 +273,7 @@ html[data-biliscript-side-panel="1"][data-workbench-chat="1"] #biliscript-readin
   background: var(--wb-chat-surface);
 }
 
-html[data-workbench-chat="1"] :is(#biliscript-reading-settings-btn, #biliscript-reading-chat-history-btn) {
+html[data-workbench-chat="1"] #biliscript-reading-settings-btn {
   display: none;
 }
 

@@ -99,7 +99,7 @@ function buildChatMoreSliderRowHtml(
 export function buildUiHtml(): string {
   const capabilities = getRuntimeCapabilities();
   const general = !capabilities.hasEmbeddedPlayer;
-  const moreLabel = chatMoreLabel(!general);
+  const moreLabel = general ? "更多" : chatMoreLabel(true);
   const activeSite =
     state.clip.site === "youtube" || detectActiveSite() === "youtube" ? "youtube" : "bilibili";
   const siteCaps = getSiteCapabilities(activeSite);
@@ -107,12 +107,18 @@ export function buildUiHtml(): string {
   const supportsBatchSummary = Boolean(capabilities.supportsBatchSummary && siteCaps.supportsBatchSummary);
   const detachHiddenAttr = state.settings?.showReaderDetachButton === false ? " hidden" : "";
   const themeHiddenAttr = state.settings?.showReaderThemeButton === false ? " hidden" : "";
+  const themeButton = `<button id="${ids.readingThemeSelect}" type="button" class="${general ? "biliscript-reading-chat-more-item" : "biliscript-reading-icon-btn"}" title="${themeView.ariaLabel}" aria-label="${themeView.ariaLabel}" data-theme-mode="${escapeHtml(state.reader.readingThemeMode || "bilibili")}" data-next-theme-mode="${themeView.nextMode}"${themeHiddenAttr}>
+                  ${themeView.icon}${general ? "<span>切换主题</span>" : ""}
+                </button>`;
   return `
     <section id="${ids.readingView}" hidden aria-hidden="true" data-biliscript-reader-ready="0" aria-busy="true">
       <aside id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" data-active-tab="subtitle" aria-label="${general ? "通用对话" : "文摘面板"}">
             <header class="biliscript-reading-header">
               <div class="biliscript-reading-header-copy">
-                ${general ? '<strong class="general-chat-title">通用对话</strong>' : ""}
+                ${general ? `
+                  ${document.documentElement.dataset.workbenchChat ? "" : `<button type="button" class="biliscript-reading-icon-btn general-sidebar-toggle" aria-label="展开侧栏">${renderUiIcon("panelLeftOpen")}</button>`}
+                  <button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-icon-btn" title="新聊天" aria-label="新聊天">${renderUiIcon("newChat")}</button>
+                  <strong class="general-chat-title">通用对话</strong>` : ""}
                 <div id="${ids.readingMeta}" class="biliscript-reading-meta" hidden></div>
               </div>
               <div class="biliscript-reading-actions">
@@ -123,9 +129,7 @@ export function buildUiHtml(): string {
                 ${capabilities.supportsDetachedWindow ? `<button id="${DETACH_BTN_ID}" type="button" class="biliscript-reading-icon-btn" title="弹出独立窗口" aria-label="弹出独立窗口" aria-pressed="false"${detachHiddenAttr}>
                   ${READING_HEADER_ICONS.detach}
                 </button>` : ""}
-                <button id="${ids.readingThemeSelect}" type="button" class="biliscript-reading-icon-btn" title="${themeView.ariaLabel}" aria-label="${themeView.ariaLabel}" data-theme-mode="${escapeHtml(state.reader.readingThemeMode || "bilibili")}" data-next-theme-mode="${themeView.nextMode}"${themeHiddenAttr}>
-                  ${themeView.icon}
-                </button>
+                ${general ? "" : themeButton}
                 <button id="${ids.readingSettingsBtn}" type="button" class="biliscript-reading-icon-btn" title="设置" aria-label="设置" aria-pressed="false">
                   ${READING_HEADER_ICONS.settings}
                 </button>
@@ -163,7 +167,7 @@ export function buildUiHtml(): string {
                     </button>
                     ${general ? "" : `<button id="${ids.chatGeneralBtn}" type="button" class="biliscript-reading-chat-more-item">
                       ${renderUiIcon("generalChat")}<span>打开通用对话</span>
-                    </button>`}
+                    </button>
                     <button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-chat-more-item">
                       ${renderUiIcon("newChat")}
                       <span>开启新会话</span>
@@ -171,7 +175,9 @@ export function buildUiHtml(): string {
                     <button id="${ids.readingChatHistoryBtn}" type="button" class="biliscript-reading-chat-more-item">
                       ${renderUiIcon("history")}
                       <span>历史对话</span>
-                    </button>
+                    </button>`}
+                    ${general ? `${themeButton}
+                    <button type="button" class="biliscript-reading-chat-more-item general-popout" hidden>${READING_HEADER_ICONS.detach}<span>弹出独立窗口</span></button>` : ""}
                     <button id="${ids.readingChatCompactBtn}" type="button" class="biliscript-reading-chat-more-item" disabled>
                       ${renderUiIcon("fileText")}
                       <span>压缩对话</span>
@@ -199,6 +205,7 @@ export function buildUiHtml(): string {
                   </div>
                   <button id="${ids.readingChatDisplaySettingsBtn}" type="button" class="biliscript-reading-chat-more-item biliscript-reading-chat-more-link"><span>更多显示设置</span>${renderUiIcon("chevronRight", { size: 15 })}</button>
                 </div>
+                ${general && !document.documentElement.dataset.workbenchChat ? `<button type="button" class="biliscript-reading-icon-btn general-close" title="关闭" aria-label="关闭">${READING_HEADER_ICONS.close}</button>` : ""}
                 ${supportsBatchSummary ? buildChatBatchPopoverHtml() : ""}
               </div>
             </div>

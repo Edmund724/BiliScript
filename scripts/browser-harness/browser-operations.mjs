@@ -61,10 +61,8 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
   await cdp.evaluate("document.body.innerHTML = " + JSON.stringify(fixture));
   const model = operationFixture(offscreen, readTools, 12);
   listen(model.respond);
-  const previousSegment = await panel.evaluate("window.biliscriptGeneralPanel.activeSegmentId");
-  await click(panel, "#biliscript-reading-chat-more-btn");
   await click(panel, "#biliscript-reading-chat-new-btn");
-  await waitFor("切换到浏览任务", () => panel.evaluate(child(`window.biliscriptGeneralPanel.activeSegmentId !== ${JSON.stringify(previousSegment)} && !!input`)));
+  await waitFor("切换到浏览任务", () => panel.evaluate(child('!!input && !!d.querySelector("[data-pending-segment-divider]")')));
   const isEnabled = () => panel.evaluate(child(`d.querySelector("${toggle}").getAttribute("aria-pressed") === "true"`));
   check("新对话默认关闭浏览器操作", !await isEnabled());
   await click(panel, ".chat-tools-btn");

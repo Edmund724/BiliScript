@@ -1,265 +1,216 @@
 import {
   buildGeneralSegmentCards,
   filterGeneralSegmentCards,
+  findLatestSegmentId,
   getMessageSegmentId,
   groupGeneralSegmentCardsByDate,
   type GeneralSegmentCard
 } from "@biliscript/core/ai/general-stream";
 import type { ChatSessionMessage } from "@biliscript/core/ai/conversation-types";
+import { ids } from "../shared/dom-ids.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 
-export interface GeneralStreamViewDeps {
-  onRequestReplay: () => void;
-  onDeleteSegment: (segmentId: string) => Promise<void> | void;
-  onSelectSegment?: (segmentId: string | null) => void;
+interface GeneralStreamViewDeps {
+  activeSegmentId: string;
+  parallel: boolean;
+  onRequestReplay(): void;
+  onSegmentChanged(id: string): void;
+  onHistoryChanged(cards: readonly GeneralSegmentCard[], currentId: string | null, pending: boolean): void;
 }
 
-export interface GeneralStreamViewController {
-  getSelectedSegmentId(): string | null;
-  selectSegment(segmentId: string | null): void;
-  getExpandedSegmentIds(): ReadonlySet<string>;
-  markSegmentExpanded(segmentId: string | undefined): void;
-  collapseAllHistorySegments(activeSegmentId?: string): void;
-  getPendingDividerLabel(): string | null;
-  setPendingDivider(label: string | null): void;
-  getSearchQuery(): string;
-  setSearchQuery(query: string): void;
-  renderTimelineHeader(container: HTMLElement, history: readonly ChatSessionMessage[]): {
-    mode: "detail" | "stream";
-    visibleIndices: number[];
-  };
-  appendPendingDividerIfNeeded(container: HTMLElement): void;
-}
+export type GeneralStreamViewController = ReturnType<typeof createGeneralStreamView>;
 
-function createDividerNode(doc: Document, label: string): HTMLDivElement {
-  const divider = doc.createElement("div");
-  divider.className = "chat-segment-divider chat-segment-divider--pending";
-  divider.setAttribute("role", "separator");
-  divider.dataset.pendingSegmentDivider = "1";
-  const span = doc.createElement("span");
-  span.textContent = label;
-  divider.appendChild(span);
-  return divider;
-}
+export function createGeneralStreamView(deps: GeneralStreamViewDeps) {
+  let current = deps.activeSegmentId;
+  let parallel = deps.parallel;
+  let explicit = false;
+  let pending = false;
 
-export function createGeneralStreamView(deps: GeneralStreamViewDeps): GeneralStreamViewController {
-  let selectedSegmentId: string | null = null;
-  const expandedSegmentIds = new Set<string>();
-  let pendingDividerLabel: string | null = null;
-  let searchQuery = "";
-
-  function selectSegment(segmentId: string | null): void {
-    const normalized = segmentId?.trim() || null;
-    if (selectedSegmentId === normalized) return;
-    selectedSegmentId = normalized;
-    if (normalized) {
-      pendingDividerLabel = null;
-    }
-    deps.onSelectSegment?.(selectedSegmentId);
-    deps.onRequestReplay();
+  function activate(id: string) {
+    if (current !== id || parallel) deps.onSegmentChanged(id);
+    current = id;
+    parallel = false;
+    pending = false;
   }
 
-  function renderCardElement(doc: Document, card: GeneralSegmentCard): HTMLElement {
-    const item = doc.createElement("div");
-    item.className = "chat-general-card";
-    item.dataset.segmentId = card.segmentId;
-
-    const openBtn = doc.createElement("button");
-    openBtn.type = "button";
-    openBtn.className = "chat-general-card-main";
-    openBtn.addEventListener("click", () => selectSegment(card.segmentId));
-
-    const body = doc.createElement("div");
-    body.className = "chat-general-card-body";
-
-    const title = doc.createElement("div");
-    title.className = "chat-general-card-title";
-    title.textContent = card.title;
-    body.appendChild(title);
-
-    if (card.summary) {
-      const summary = doc.createElement("div");
-      summary.className = "chat-general-card-summary";
-      summary.textContent = card.summary;
-      body.appendChild(summary);
+  function refresh(history: readonly ChatSessionMessage[]) {
+    const cards = buildGeneralSegmentCards(history).sort((a, b) => b.updatedAt - a.updatedAt);
+    if (!pending && !parallel && !cards.some(card => card.segmentId === current)) {
+      explicit = false;
+      activate(findLatestSegmentId(history) ?? "");
     }
-
-    openBtn.appendChild(body);
-
-    if (card.thumbnailDataUrl) {
-      const thumb = doc.createElement("img");
-      thumb.className = "chat-general-card-thumb";
-      thumb.src = card.thumbnailDataUrl;
-      thumb.alt = "";
-      thumb.loading = "lazy";
-      openBtn.appendChild(thumb);
-    }
-
-    const delBtn = doc.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "chat-general-card-delete";
-    delBtn.title = "删除该段对话";
-    delBtn.setAttribute("aria-label", `删除「${card.title}」`);
-    delBtn.insertAdjacentHTML("afterbegin", renderUiIcon("trash", { size: 14 }));
-    delBtn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      void deps.onDeleteSegment(card.segmentId);
-    });
-
-    item.append(openBtn, delBtn);
-    return item;
-  }
-
-  function renderTimelineHeader(
-    container: HTMLElement,
-    history: readonly ChatSessionMessage[]
-  ): { mode: "detail" | "stream"; visibleIndices: number[] } {
-    const doc = container.ownerDocument;
-    if (selectedSegmentId) {
-      const segmentIndices: number[] = [];
-      for (let i = 0; i < history.length; i += 1) {
-        const msg = history[i];
-        if (msg && getMessageSegmentId(msg) === selectedSegmentId) {
-          segmentIndices.push(i);
-        }
-      }
-      if (!segmentIndices.length) {
-        selectedSegmentId = null;
-        deps.onSelectSegment?.(null);
-      } else {
-        const cards = buildGeneralSegmentCards(history);
-        const currentCard = cards.find((c) => c.segmentId === selectedSegmentId);
-        const header = doc.createElement("div");
-        header.className = "chat-general-detail-header";
-
-        const backBtn = doc.createElement("button");
-        backBtn.type = "button";
-        backBtn.className = "chat-general-detail-back";
-        backBtn.title = "返回主对话";
-        backBtn.setAttribute("aria-label", "返回主对话");
-        backBtn.insertAdjacentHTML("afterbegin", renderUiIcon("chevronLeft", { size: 16 }));
-        backBtn.addEventListener("click", () => selectSegment(null));
-
-        const title = doc.createElement("span");
-        title.className = "chat-general-detail-title";
-        title.textContent = currentCard?.title || "通用对话";
-
-        const delBtn = doc.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "chat-general-detail-delete";
-        delBtn.title = "删除该段对话";
-        delBtn.setAttribute("aria-label", "删除该段对话");
-        delBtn.insertAdjacentHTML("afterbegin", renderUiIcon("trash", { size: 15 }));
-        const targetId = selectedSegmentId;
-        delBtn.addEventListener("click", () => {
-          void deps.onDeleteSegment(targetId);
-        });
-
-        header.append(backBtn, title, delBtn);
-        container.appendChild(header);
-        return { mode: "detail", visibleIndices: segmentIndices };
-      }
-    }
-
-    const allCards = buildGeneralSegmentCards(history, {
-      excludeSegmentIds: expandedSegmentIds
-    });
-
-    if (allCards.length > 0) {
-      const section = doc.createElement("section");
-      section.className = "chat-general-history-stream";
-      section.setAttribute("aria-label", "历史对话记录");
-
-      const searchWrap = doc.createElement("div");
-      searchWrap.className = "chat-general-search-bar";
-      const searchIcon = doc.createElement("span");
-      searchIcon.className = "chat-general-search-icon";
-      searchIcon.setAttribute("aria-hidden", "true");
-      searchIcon.insertAdjacentHTML("afterbegin", renderUiIcon("search", { size: 14 }));
-
-      const searchInput = doc.createElement("input");
-      searchInput.type = "search";
-      searchInput.className = "chat-general-search-input";
-      searchInput.placeholder = "搜索历史对话…";
-      searchInput.setAttribute("aria-label", "搜索历史对话");
-      searchInput.value = searchQuery;
-
-      const listContainer = doc.createElement("div");
-      listContainer.className = "chat-general-card-groups";
-
-      const renderFilteredGroups = (q: string) => {
-        listContainer.replaceChildren();
-        const filtered = filterGeneralSegmentCards(allCards, q);
-        if (!filtered.length) {
-          const empty = doc.createElement("div");
-          empty.className = "chat-general-search-empty";
-          empty.textContent = "没有匹配的历史对话";
-          listContainer.appendChild(empty);
-          return;
-        }
-        for (const group of groupGeneralSegmentCardsByDate(filtered)) {
-          const groupEl = doc.createElement("div");
-          groupEl.className = "chat-general-date-group";
-          const dateEl = doc.createElement("div");
-          dateEl.className = "chat-general-date-label";
-          dateEl.textContent = group.dateLabel;
-          groupEl.appendChild(dateEl);
-          for (const card of group.cards) {
-            groupEl.appendChild(renderCardElement(doc, card));
-          }
-          listContainer.appendChild(groupEl);
-        }
-      };
-
-      searchInput.addEventListener("input", () => {
-        searchQuery = searchInput.value;
-        renderFilteredGroups(searchQuery);
-      });
-
-      searchWrap.append(searchIcon, searchInput);
-      section.append(searchWrap, listContainer);
-      renderFilteredGroups(searchQuery);
-      container.appendChild(section);
-    }
-
-    const visibleIndices: number[] = [];
-    for (let i = 0; i < history.length; i += 1) {
-      const msg = history[i];
-      if (msg && expandedSegmentIds.has(getMessageSegmentId(msg))) {
-        visibleIndices.push(i);
-      }
-    }
-    return { mode: "stream", visibleIndices };
-  }
-
-  function appendPendingDividerIfNeeded(container: HTMLElement): void {
-    container.querySelectorAll('[data-pending-segment-divider="1"]').forEach((el) => el.remove());
-    if (!pendingDividerLabel || selectedSegmentId) return;
-    container.appendChild(createDividerNode(container.ownerDocument, pendingDividerLabel));
+    deps.onHistoryChanged(cards, pending || parallel ? null : current || null, pending);
   }
 
   return {
-    getSelectedSegmentId: () => selectedSegmentId,
-    selectSegment,
-    getExpandedSegmentIds: () => expandedSegmentIds,
-    markSegmentExpanded(segmentId) {
-      const clean = segmentId?.trim();
-      if (clean) expandedSegmentIds.add(clean);
+    refresh,
+    get pending() { return pending; },
+    get selectedId() { return explicit ? current : null; },
+    newSegment() {
+      pending = true;
+      explicit = false;
+      deps.onRequestReplay();
     },
-    collapseAllHistorySegments(activeSegmentId) {
-      expandedSegmentIds.clear();
-      const clean = activeSegmentId?.trim();
-      if (clean) expandedSegmentIds.add(clean);
+    selectSegment(id: string) {
+      activate(id);
+      explicit = true;
+      deps.onRequestReplay();
     },
-    getPendingDividerLabel: () => pendingDividerLabel,
-    setPendingDivider(label) {
-      pendingDividerLabel = label?.trim() || null;
+    beginTurn(id: string) {
+      const changed = current !== id || pending || parallel;
+      activate(id);
+      return changed;
     },
-    getSearchQuery: () => searchQuery,
-    setSearchQuery(query) {
-      searchQuery = query;
-    },
-    renderTimelineHeader,
-    appendPendingDividerIfNeeded
+    visibleIndices(history: readonly ChatSessionMessage[]) {
+      refresh(history);
+      const indices: number[] = [];
+      if (!pending && !parallel && current) {
+        history.forEach((message, index) => {
+          if (getMessageSegmentId(message) === current) indices.push(index);
+        });
+      }
+      return indices;
+    }
+  };
+}
+
+interface SidebarActions {
+  newSegment(): void;
+  selectSegment(id: string): void;
+  deleteSegment(id: string): void;
+}
+
+export function mountGeneralSidebar(root: HTMLElement, toggle: HTMLButtonElement, actions: SidebarActions) {
+  const doc = root.ownerDocument;
+  const panel = doc.createElement("dialog");
+  panel.className = "general-sidebar";
+  panel.id = "general-sidebar";
+  panel.setAttribute("aria-label", "聊天历史");
+  toggle.setAttribute("aria-controls", panel.id);
+  panel.innerHTML = `
+    <div class="general-sidebar-actions">
+      <button type="button" class="general-sidebar-new">${renderUiIcon("newChat", { size: 20 })}新聊天</button>
+      <button type="button" class="biliscript-reading-icon-btn general-sidebar-close" aria-label="收起侧栏" title="收起侧栏">${renderUiIcon("panelLeftClose")}</button>
+    </div>
+    <label class="general-sidebar-search">${renderUiIcon("search", { size: 20 })}
+      <input type="search" aria-label="搜索历史对话" placeholder="搜索聊天" autocomplete="off">
+    </label>
+    <nav aria-label="按日期分组的聊天"></nav>`;
+  root.prepend(panel);
+  const search = panel.querySelector("input");
+  const list = panel.querySelector("nav");
+  if (!search || !list) throw new Error("聊天侧栏缺少搜索框或历史列表");
+  let cards: readonly GeneralSegmentCard[] = [];
+  let selected: string | null = null;
+  let wide = false;
+  let collapsed = false;
+
+  function syncToggle() {
+    toggle.setAttribute("aria-expanded", String(panel.open));
+    toggle.title = panel.open ? "收起侧栏" : "展开侧栏";
+    toggle.setAttribute("aria-label", toggle.title);
+    toggle.innerHTML = renderUiIcon(panel.open ? "panelLeftClose" : "panelLeftOpen");
+  }
+
+  function closeDrawer() {
+    if (!wide && panel.open) panel.close();
+    syncToggle();
+  }
+
+  function layout() {
+    const next = root.clientWidth >= 720;
+    if (wide !== next) {
+      wide = next;
+      if (panel.open) panel.close();
+      if (wide && !collapsed) panel.open = true;
+    }
+    syncToggle();
+  }
+
+  const open = () => {
+    if (!panel.open) {
+      if (wide) {
+        collapsed = false;
+        panel.show();
+      } else panel.showModal();
+      syncToggle();
+    }
+    search.focus();
+  };
+
+  toggle.onclick = () => {
+    if (!panel.open) return open();
+    if (wide) collapsed = true;
+    panel.close();
+    syncToggle();
+  };
+  panel.onclose = syncToggle;
+  panel.onclick = event => {
+    if (event.target === panel && event.clientX >= panel.getBoundingClientRect().right) closeDrawer();
+  };
+  panel.querySelector(".general-sidebar-close")?.addEventListener("click", closeDrawer);
+  panel.querySelector(".general-sidebar-new")?.addEventListener("click", () => {
+    closeDrawer();
+    actions.newSegment();
+  });
+  const settings = root.querySelector<HTMLButtonElement>(`#${ids.readingSettingsBtn}`);
+  if (settings) {
+    settings.className = "general-sidebar-settings";
+    settings.append("设置");
+    settings.addEventListener("click", closeDrawer, { capture: true });
+    panel.append(settings);
+  }
+  const observer = new ResizeObserver(layout);
+  observer.observe(root);
+  doc.defaultView?.addEventListener("pagehide", () => observer.disconnect(), { once: true });
+  layout();
+
+  const render = () => {
+    const filtered = filterGeneralSegmentCards(cards, search.value);
+    list.replaceChildren();
+    if (!filtered.length) {
+      const empty = doc.createElement("p");
+      empty.textContent = search.value.trim() ? "没有匹配的聊天" : "暂无聊天";
+      list.append(empty);
+      return;
+    }
+    for (const group of groupGeneralSegmentCardsByDate(filtered.sort((a, b) => b.createdAt - a.createdAt))) {
+      const label = doc.createElement("h3");
+      label.textContent = group.dateLabel;
+      list.append(label);
+      for (const card of group.cards) {
+        const row = doc.createElement("div");
+        row.dataset.segmentId = card.segmentId;
+        const select = doc.createElement("button");
+        select.type = "button";
+        select.className = "general-segment-title";
+        select.title = select.textContent = card.title;
+        if (card.segmentId === selected) select.setAttribute("aria-current", "true");
+        select.onclick = () => {
+          closeDrawer();
+          actions.selectSegment(card.segmentId);
+        };
+        const remove = doc.createElement("button");
+        remove.type = "button";
+        remove.className = "biliscript-reading-icon-btn general-segment-delete";
+        remove.setAttribute("aria-label", `删除「${card.title}」`);
+        remove.innerHTML = renderUiIcon("trash");
+        remove.onclick = () => {
+          closeDrawer();
+          actions.deleteSegment(card.segmentId);
+        };
+        row.append(select, remove);
+        list.append(row);
+      }
+    }
+  };
+  search.oninput = render;
+  return {
+    open,
+    update(next: readonly GeneralSegmentCard[], current: string | null) {
+      cards = next;
+      selected = current;
+      render();
+    }
   };
 }

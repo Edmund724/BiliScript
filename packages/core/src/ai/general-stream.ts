@@ -316,29 +316,6 @@ export function isGeneralNewSegmentCommand(input: string): boolean {
   return /^\/new$/iu.test(input.trim());
 }
 
-export function shouldAutoStartNewGeneralSegmentOnOpen(
-  messages: readonly ChatSessionMessage[],
-  activeSegmentId: string | undefined,
-  nowMs = Date.now(),
-  options: { reopened?: boolean } = {}
-): boolean {
-  if (!messages.length || !activeSegmentId) return false;
-  const segmentMessages = extractSegmentMessages(messages, activeSegmentId);
-  if (!segmentMessages.length) return false;
-  const lastTs = findLastTimestamp(segmentMessages);
-  if (lastTs !== undefined && Math.max(0, nowMs - lastTs) >= GENERAL_SEGMENT_TIMEOUT_MS) {
-    return true;
-  }
-  if (options.reopened) {
-    for (let i = segmentMessages.length - 1; i >= 0; i -= 1) {
-      const role = segmentMessages[i]?.role;
-      if (role === "assistant") return true;
-      if (role === "user") return false;
-    }
-  }
-  return false;
-}
-
 export interface GeneralSegmentCard {
   segmentId: string;
   title: string;
@@ -375,7 +352,10 @@ function extractCardTitle(msg: ChatSessionUserMessage | undefined, anchor: Gener
   const raw = (msg?.userInput ?? msg?.content ?? "").trim();
   const firstLine = raw.split(/\r?\n/, 1)[0] ?? "";
   const cleaned = cleanSnippetText(firstLine);
-  if (cleaned) return cleaned.slice(0, 48);
+  if (cleaned) {
+    const end = cleaned.search(/[。！？]|[.?!](?=\s|$)/);
+    return cleaned.slice(0, end < 0 ? 48 : Math.min(end + 1, 48));
+  }
   if (anchor?.title?.trim()) return anchor.title.trim().slice(0, 48);
   return "通用对话";
 }

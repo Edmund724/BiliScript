@@ -6,7 +6,6 @@
 
 :is(#biliscript-reading-view, .biliscript-quote-share-host) .biliscript-subpage-nav-bar::before,
 #biliscript-reading-view .provider-editor-head::after,
-#biliscript-reading-view .chat-general-detail-header::before,
 .onboarding-page .onboarding-topbar::before,
 .onboarding-page .key-guide-top::after {
   --biliscript-subpage-scrim-gradient: linear-gradient(

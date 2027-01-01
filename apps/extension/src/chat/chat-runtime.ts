@@ -378,7 +378,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   let activeTurnState: ActiveTurnState | null = null;
   let generalSession: ReturnType<typeof createGeneralSession> | undefined;
-  let pendingManualGeneralSegment = false;
   deps.browserControl?.listen(enabled => {
     setGeneralBrowserLocked(enabled);
     if (generalSession) generalSession.setBrowser(enabled);
@@ -539,7 +538,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
       deps.input.value = "";
       deps.ui.autosizeInput();
-      startGeneralNewSegment({ reason: "manual" });
+      startGeneralNewSegment();
       deps.input.focus({ preventScroll: true });
       return "accepted";
     }
@@ -818,32 +817,20 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           setGeneralBrowserLocked(enabled);
           deps.browserControl?.sync(enabled);
         },
+        isSegmentVisible: id => !deps.generalStreamView?.pending && id === generalPanel()?.activeSegmentId,
         onHistoryChange: () => deps.onGeneralHistoryChange?.()
       });
     }
     await generalSession.bind();
   }
 
-  function startGeneralNewSegment(opts: { reason?: "manual" | "reopen"; keepPreviousExpanded?: boolean } = {}): void {
+  function startGeneralNewSegment(): void {
     if (!isGeneralChat()) return;
-    const panel = generalPanel();
-    const prevSegId = panel?.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory);
-    if (deps.generalStreamView?.getSelectedSegmentId()) {
-      deps.generalStreamView.selectSegment(null);
+    if (isTurnActive()) {
+      deps.ui.inputNotice.show("请等回复完成或停止生成后再开始新聊天。", 4000);
+      return;
     }
-    if (opts.keepPreviousExpanded !== false && prevSegId) {
-      deps.generalStreamView?.markSegmentExpanded(prevSegId);
-    }
-    const label = opts.reason === "reopen" ? "新话题 · 独立上下文" : "新起一段 · 独立上下文";
-    if (!pendingManualGeneralSegment) {
-      pendingManualGeneralSegment = true;
-      const nextSegId = `seg_${crypto.randomUUID().slice(0, 12)}`;
-      panel?.segmentChanged(nextSegId, false);
-      deps.generalStreamView?.markSegmentExpanded(nextSegId);
-    }
-    deps.generalStreamView?.setPendingDivider(label);
-    messageArea.setPendingSegmentDivider?.(label);
-    scrollToBottom(true, { instant: true });
+    deps.generalStreamView?.newSegment();
   }
 
   function dispatchChatPortMessage(current: ActiveTurnState, msg: ChatPortMessage, port: ChatRuntimePort): void {
@@ -1700,7 +1687,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       let generalSegmentId: string | undefined;
       let generalSegmentBoundary: GeneralSegmentBoundary | undefined;
       let generalActiveHistory: ChatSessionMessage[] | undefined;
-      const focusedSegmentId = isMainGeneralStream ? deps.generalStreamView?.getSelectedSegmentId() ?? null : null;
+      const focusedSegmentId = isMainGeneralStream ? deps.generalStreamView?.selectedId ?? null : null;
       if (isMainGeneralStream && generalEdit) {
         generalSegmentId = generalEdit.segmentId;
         generalSegmentBoundary = generalEdit.boundary;
@@ -1708,11 +1695,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       } else if (isMainGeneralStream && focusedSegmentId && !branched) {
         generalSegmentId = focusedSegmentId;
         generalActiveHistory = snapshotGeneralSegment(focusedSegmentId);
-        pendingManualGeneralSegment = false;
       } else if (isMainGeneralStream && !branched) {
         const currentSegId = panelLink?.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory);
         const currentSegMessages = snapshotGeneralSegment(currentSegId);
-        const forceNewReason = pendingManualGeneralSegment
+        const forceNewReason = deps.generalStreamView?.pending
           ? "manual"
           : panelLink?.isParallelWindow && currentSegMessages.length === 0
             ? "parallel-window"
@@ -1730,19 +1716,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         generalSegmentId = decision.segmentId;
         generalSegmentBoundary = decision.boundary;
         generalActiveHistory = decision.activeHistory;
-        pendingManualGeneralSegment = false;
-        panelLink?.segmentChanged(decision.segmentId, false);
-        deps.generalStreamView?.markSegmentExpanded(decision.segmentId);
       } else if (isMainGeneralStream && branch) {
         const targetMsg = branch.originalHistory[branch.userIndex];
         generalSegmentId = getMessageSegmentId(targetMsg);
       }
-      if (isMainGeneralStream) {
-        deps.generalStreamView?.setPendingDivider(null);
-      }
-      if (generalSegmentId && (generalEdit || branch)) {
-        pendingManualGeneralSegment = false;
-        panelLink?.segmentChanged(generalSegmentId, false);
+      if (generalSegmentId && deps.generalStreamView?.beginTurn(generalSegmentId) && !branched) {
+        messageArea.clear();
       }
       const prefix = batch.slice(0, -1).map(item => ({
         role: "user" as const,
@@ -1764,8 +1743,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           images: imageSnapshot,
           ...(attachmentSnapshot.length ? { attachments: attachmentSnapshot } : {}),
           ...(effectiveSlashSkill ? { slashSkill: effectiveSlashSkill, userInput: effectiveUserInput } : {}),
-          ...(effectiveQuote ? { quote: effectiveQuote } : {}),
-          ...(generalSegmentBoundary ? { segmentBoundary: generalSegmentBoundary } : {})
+          ...(effectiveQuote ? { quote: effectiveQuote } : {})
         });
         userNode = isTagElement(appendedUserNode, "div") ? appendedUserNode : null;
         if (preserveInputDraft) {
@@ -1896,6 +1874,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         toolCalls: new Set()
       };
       activeTurnState = current;
+      if (generalSegmentId && !branched) {
+        deps.generalStreamView?.refresh([...chatSessionState.chatHistory, ...prefix, userMessageForHistory(current)]);
+      }
       deps.ui.messagesNotice.clear(STREAM_SLOW_NOTICE_TAG);
       armStreamSlowNoticeTimer(current);
       if (preserveSnapshotNotice) {
@@ -2319,6 +2300,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       if (assistantMsg.id && current.assistant.node) {
         bindQuizProgress(current.assistant.node, current.conversationId, assistantMsg.id, { committed: persistPromise });
       }
+      if (segId) deps.generalStreamView?.refresh(chatSessionState.chatHistory);
       deps.onTurnCommitted?.({
         raw: assistantMsg.content,
         historyIndex: committedIndex,

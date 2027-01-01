@@ -42,6 +42,7 @@ interface GeneralClientOptions {
   setStreaming: (active: boolean) => void;
   replay: () => void;
   onHistoryChange: () => void;
+  isSegmentVisible?: (segmentId: string) => boolean;
   onBrowserChange: (enabled: boolean) => void;
 }
 
@@ -185,6 +186,8 @@ export function createGeneralSession(options: GeneralClientOptions) {
   }
 
   function startRemote(turnId: string, view: GeneralTurnView, events: ChatPortMessage[]): void {
+    const segmentId = view.questions.at(-1)?.segmentId;
+    if (segmentId && options.isSegmentVisible && !options.isSegmentVisible(segmentId)) return;
     ui.removeCenteredState();
     ui.removeSuggestions();
     if (view.replaceFrom !== undefined) {
