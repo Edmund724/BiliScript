@@ -217,6 +217,25 @@ async function run(ctx) {
       const doc = document.querySelector("#conversation iframe").contentDocument;
       return (${expression});
     })()`;
+    await cdp.evaluate('chrome.storage.sync.set({ readerContentWidth: "fill" })');
+    await expect("工作台对话随内容宽度铺满且不受 800px 限制", chat(`(() => {
+      const view = doc.querySelector("#biliscript-reading-view");
+      const body = doc.querySelector("#biliscript-reading-tabbody-chat");
+      const root = doc.querySelector(".biliscript-reading-chat");
+      const card = doc.querySelector(".chat-input-card");
+      const cs = doc.defaultView.getComputedStyle(body);
+      const b = body.getBoundingClientRect();
+      const left = b.left + parseFloat(cs.paddingLeft);
+      const right = b.right - parseFloat(cs.paddingRight);
+      const r = root.getBoundingClientRect(), c = card.getBoundingClientRect();
+      return view?.dataset.biliscriptContentWidth === "fill" && r.width > 800 &&
+        Math.abs(r.left - left) <= 1 && Math.abs(r.right - right) <= 1 &&
+        Math.abs(c.left - r.left) <= 1 && Math.abs(c.right - r.right) <= 1;
+    })()`));
+    await cdp.evaluate('chrome.storage.sync.set({ readerContentWidth: "standard" })');
+    await expect("工作台对话恢复标准内容宽度", chat(`
+      doc.querySelector("#biliscript-reading-view")?.dataset.biliscriptContentWidth === "standard"
+    `));
     const firstTitle = "这两份资料有什么联系？";
     await click(cdp, "#biliscript-reading-chat-more-btn", true);
     await expect("上方操作全部隐藏时菜单从行高开始，仅保留下方分隔线", chat(`(() => {

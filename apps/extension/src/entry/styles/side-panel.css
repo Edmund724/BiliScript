@@ -68,7 +68,7 @@ html:is([data-general-chat], [data-workbench-video]) #biliscript-reading-view {
 
   .biliscript-reading-chat {
     width: 100%;
-    max-width: 800px;
+    max-width: var(--biliscript-content-measure, none);
     margin-inline: auto;
   }
 

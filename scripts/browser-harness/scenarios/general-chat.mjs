@@ -456,6 +456,26 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
       getComputedStyle(start).backgroundColor === "oklch(1 0 0)";
   })()`));
   await screenshot(panel, path.join(out, "wide.png"));
+  await panel.evaluate('chrome.storage.sync.set({ readerContentWidth: "fill" })');
+  await waitFor("侧边栏对话切换铺满", () => panel.evaluate(child(`
+    d.querySelector("#biliscript-reading-view")?.dataset.biliscriptContentWidth === "fill"
+  `)));
+  check("侧边栏对话随内容宽度铺满且不受 800px 限制", await panel.evaluate(child(`(() => {
+    const root = d.querySelector(".biliscript-reading-chat");
+    const body = d.querySelector("#biliscript-reading-tabbody-chat");
+    const card = d.querySelector(".chat-input-card");
+    const bodyStyle = d.defaultView.getComputedStyle(body);
+    const content = body.getBoundingClientRect();
+    const left = content.left + parseFloat(bodyStyle.paddingLeft);
+    const right = content.right - parseFloat(bodyStyle.paddingRight);
+    const r = root.getBoundingClientRect(), c = card.getBoundingClientRect();
+    return r.width > 800 && Math.abs(r.left - left) <= 1 && Math.abs(r.right - right) <= 1 &&
+      Math.abs(c.left - r.left) <= 1 && Math.abs(c.right - r.right) <= 1;
+  })()`)));
+  await panel.evaluate('chrome.storage.sync.set({ readerContentWidth: "standard" })');
+  await waitFor("侧边栏对话恢复标准", () => panel.evaluate(child(`
+    d.querySelector("#biliscript-reading-view")?.dataset.biliscriptContentWidth === "standard"
+  `)));
   await clickHost(panel, "#collapse");
   check("宽屏收起侧栏", await panel.evaluate('document.body.dataset.sidebarCollapsed === "1"'));
   await clickHost(panel, "#collapse");
