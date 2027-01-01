@@ -71,19 +71,25 @@ private fun JsonObject.segmentId() = optRawString("segmentId")?.trim()?.ifEmpty 
 private fun ArkVideoArchive.generalRecords(key: String): List<JsonElement> =
     readChatAsset(key)?.let { Json.parseToJsonElement(it).jsonObject.getValue("turns").jsonArray }.orEmpty()
 
-internal fun ArkVideoArchive.chatTurns(id: HarmonyThreadId): List<MobileChatTurn> {
+internal fun ArkVideoArchive.chatTurns(
+    id: HarmonyThreadId, onAnchor: (JsonObject) -> Unit = {}
+): List<MobileChatTurn> {
     if (id.clip == null) {
         return generalRecords(id.key).filter { id.segmentId == null || it.jsonObject.segmentId() == id.segmentId }
             .map { it.jsonObject.turn() }
     }
     val raw = read(id.clip, id.thread) ?: return emptyList()
-    return Json.parseToJsonElement(raw).jsonObject.getValue("turns").jsonArray.map { it.jsonObject.turn() }
+    val records = Json.parseToJsonElement(raw).jsonObject.getValue("turns").jsonArray
+    (records.firstOrNull()?.jsonObject?.get("summaryAnchor") as? JsonObject)?.let(onAnchor)
+    return records.map { it.jsonObject.turn() }
 }
 
 internal fun ArkVideoArchive.generalSegments(
+    onStream: ((JsonArray) -> Unit)? = null,
     onAnchor: (HarmonyThreadId, JsonObject) -> Unit = { _, _ -> }
 ): Map<HarmonyThreadId, List<MobileChatTurn>> {
     val segments = mutableMapOf<HarmonyThreadId, MutableList<MobileChatTurn>>()
+    val stream = mutableListOf<MobileChatTurn>()
     for (key in Json.decodeFromString<List<String>>(chatAssetKeys())) {
         if (!key.startsWith(GENERAL_PREFIX)) continue
         val thread = key.removePrefix(GENERAL_PREFIX)
@@ -94,11 +100,12 @@ internal fun ArkVideoArchive.generalSegments(
             val id = HarmonyThreadId(null, thread, if (thread == GENERAL_MAIN_STREAM_ID) record.segmentId() else null)
             (record["summaryAnchor"] as? JsonObject)?.let { onAnchor(id, it) }
             val turn = record.turn()
-            segments.getOrPut(id) { mutableListOf() }.add(turn.copy(
-                createdAtMs = turn.createdAtMs ?: updated, segmentId = id.entryId
-            ))
+            val timed = turn.copy(createdAtMs = turn.createdAtMs ?: updated, segmentId = id.entryId)
+            segments.getOrPut(id) { mutableListOf() }.add(timed)
+            if (id.segmentId != null && onStream != null) stream.add(timed)
         }
     }
+    onStream?.invoke(stream.questions(textOnly = true))
     return segments
 }
 
@@ -134,15 +141,15 @@ private fun ArkVideoArchive.replaceSegment(
 }
 
 internal fun ArkVideoArchive.saveChat(
-    id: HarmonyThreadId, turns: List<MobileChatTurn>, anchor: JsonObject? = null
+    id: HarmonyThreadId, turns: List<MobileChatTurn>, anchor: JsonObject? = null, conversationChanged: Boolean = true
 ): Boolean {
     if (id.clip != null) {
-        val records = JsonArray(turns.map { it.record() })
+        val records = JsonArray(turns.mapIndexed { index, turn -> turn.record(if (index == 0) anchor else null) })
         // 回答期间高亮可能已变，写入前重新读取同轨记录。
         val current = read(id.clip, id.thread)?.let { Json.parseToJsonElement(it).jsonObject }.orEmpty()
         val updated = JsonObject(current + ("turns" to records))
         val last = turns.last()
-        return save(id.clip, id.thread, updated.toString(), last.answer.ifBlank { last.question }.take(120), true)
+        return save(id.clip, id.thread, updated.toString(), last.answer.ifBlank { last.question }.take(120), conversationChanged)
     }
     val records = replaceSegment(id, turns, anchor)
     if (records.isEmpty()) return removeChatAssets(Json.encodeToString(listOf(id.key)))
@@ -179,7 +186,10 @@ internal fun List<MobileChatTurn>.questions(
         message(turn, index, "user", turn.question)
         turn.followUpQuestions.forEachIndexed { part, text -> message(turn, index, "user", text, part + 1) }
     }
-    for ((index, turn) in this@questions.withIndex()) {
+    val positions = mutableMapOf<String?, Int>()
+    for (turn in this@questions) {
+        val index = positions[turn.segmentId] ?: 0
+        positions[turn.segmentId] = index + 1
         if (turn.stopped) continue
         question(turn, index)
         message(turn, index, "assistant", turn.answer)
