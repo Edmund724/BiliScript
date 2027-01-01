@@ -238,8 +238,7 @@ await withBrowser({ loadExtension: false }, async ctx => {
     })()`);
     check("悬停节点仅显示当前节点预览且不展开全部列表",
       !firstPreview.open &&
-      firstPreview.text.includes('01') &&
-      !firstPreview.text.includes('上海大学') &&
+      firstPreview.text === '中国大学的 QS 排名前三' &&
       firstPreview.right <= firstPreview.chatRight &&
       await run("chat.scrollTop === idleTop"),
       firstPreview);
@@ -306,7 +305,13 @@ await withBrowser({ loadExtension: false }, async ctx => {
     check("长会话悬停仅显示单个节点且保持命中", await run(`!nav.hasAttribute('data-open') && hitAt(turns.children[39],${hoverPoint.x},${hoverPoint.y})`));
     await run("nav.focus()");
     await until("展开全部轮次面板", "nav.hasAttribute('data-open')");
-    check("节点导轨无底部三点按钮且无 1/n 顶栏", await run("!nav.querySelector('.chat-turn-toggle') && !nav.querySelector('.chat-turn-header') && !nav.textContent.includes('紧凑索引')"));
+    check("节点导轨无底部三点按钮、无 1/n 顶栏且无数字序号", await run(`(() => {
+      const labelStyle = getComputedStyle(turns.querySelector('button span'), '::before');
+      return !nav.querySelector('.chat-turn-toggle') &&
+        !nav.querySelector('.chat-turn-header') &&
+        !nav.textContent.includes('紧凑索引') &&
+        (labelStyle.content === 'none' || labelStyle.content === '');
+    })()`));
     await pointer("mouseMoved", 2, 2);
     await run("window.__emitSync({ chatTimelineCompact: { newValue: true } })");
     await until("显示紧凑索引刻度", "nav.querySelector('.chat-turn-ticks').offsetHeight > 0 && !nav.hasAttribute('data-open')");

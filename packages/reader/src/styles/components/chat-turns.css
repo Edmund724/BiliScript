@@ -23,7 +23,6 @@
     translate: 0 -50%;
     pointer-events: none;
     font-size: var(--biliscript-font-size-sm);
-    font-variant-numeric: tabular-nums;
     color: var(--biliscript-reader-muted);
   }
 
@@ -89,7 +88,6 @@
     translate: 0 -50%;
     display: flex;
     align-items: flex-start;
-    gap: var(--bs-gap-related);
     width: max-content;
     box-sizing: border-box;
     padding: var(--bs-gap-related) var(--bs-gap-item);
@@ -110,12 +108,6 @@
   .chat-turns[data-right] .chat-turn-preview {
     left: auto;
     right: calc(100% + var(--bs-gap-related));
-  }
-
-  .chat-turn-preview-index {
-    flex: none;
-    color: var(--biliscript-reader-muted);
-    font-variant-numeric: tabular-nums;
   }
 
   .chat-turn-preview-text {
@@ -143,7 +135,6 @@
   .chat-turn-list {
     position: relative;
     overflow: hidden;
-    counter-reset: turn;
   }
 
   .chat-turns[data-open] .chat-turn-list {
@@ -182,7 +173,6 @@
     position: relative;
     width: 100%;
     height: 36px;
-    counter-increment: turn;
     direction: ltr;
   }
 
@@ -244,12 +234,6 @@
     padding-inline: var(--bs-gap-group) var(--bs-gap-detail);
   }
 
-  .chat-turns:not([data-compact]) .chat-turn-list span::before {
-    content: counter(turn, decimal-leading-zero);
-    margin-right: var(--bs-gap-related);
-    color: var(--biliscript-reader-muted);
-  }
-
   .chat-turns:not([data-open]) .chat-turn-list button {
     border-radius: var(--biliscript-radius-pill);
   }
@@ -274,8 +258,7 @@
   }
 
   .chat-turns:not([data-compact]) button[aria-current],
-  .chat-turns:not([data-compact]) .chat-turn-list button[aria-current] span,
-  .chat-turns:not([data-compact]) .chat-turn-list button[aria-current] span::before {
+  .chat-turns:not([data-compact]) .chat-turn-list button[aria-current] span {
     color: var(--biliscript-reader-accent);
     font-weight: 600;
   }

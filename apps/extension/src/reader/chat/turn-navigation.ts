@@ -40,11 +40,9 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
   preview.className = "chat-turn-preview";
   preview.setAttribute("aria-hidden", "true");
   preview.hidden = true;
-  const previewIndex = doc.createElement("span");
-  previewIndex.className = "chat-turn-preview-index";
   const previewText = doc.createElement("span");
   previewText.className = "chat-turn-preview-text";
-  preview.append(previewIndex, previewText);
+  preview.append(previewText);
   nav.append(list, ticks, preview);
   messages.after(nav);
 
@@ -91,7 +89,6 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
     }
     const maxWidth = Math.min(PREVIEW_MAX_WIDTH, Math.max(120, container.clientWidth - 48));
     preview.style.maxWidth = `${maxWidth}px`;
-    previewIndex.textContent = String(index + 1).padStart(2, "0");
     previewText.textContent = title;
     previewScrollTop = messages.scrollTop;
     preview.hidden = false;
