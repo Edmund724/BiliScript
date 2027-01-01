@@ -584,6 +584,7 @@ class ReaderShellAndShareTest {
 
         // Default resting height is 70% of 800dp = 560dp
         composeRule.onNodeWithTag("companion_sheet_handle").assertHeightIsAtLeast(44.dp)
+            .assertPressTintAndCancel(x = 0.5f, y = 0.5f)
         val halfBounds = composeRule.onNodeWithTag("companion_sheet_surface").getUnclippedBoundsInRoot()
         assertEquals(560f, halfBounds.height.value, 24f)
 

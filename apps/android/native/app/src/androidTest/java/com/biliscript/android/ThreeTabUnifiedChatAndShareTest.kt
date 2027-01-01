@@ -1152,6 +1152,8 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onNodeWithTag("chat_quick_prompts_column").assertDoesNotExist()
             composeRule.onNodeWithTag("chat_quick_prompts_row").assertDoesNotExist()
 
+            composeRule.onNodeWithTag("main_tab_me").assertPressTintAndCancel(x = 0.16f, y = 0.5f)
+            composeRule.onNodeWithTag("unified_chat_screen").assertIsDisplayed()
             composeRule.onNodeWithTag("main_bottom_nav_pill").performTouchInput {
                 swipeRight(startX = width / 6f, endX = centerX, durationMillis = 500)
             }

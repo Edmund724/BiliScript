@@ -884,6 +884,8 @@ class DomainAndThemeTest {
             .assertIsDisplayed()
             .assertHeightIsAtLeast(44.dp)
 
+        composeRule.onNodeWithText("概览").assertPressTintAndCancel(x = 0.16f, y = 0.5f)
+        assertEquals("subtitles", selectedTab)
         composeRule.onNodeWithTag("liquid_glass_segmented").performTouchInput {
             swipeRight(startX = width * 0.16f, endX = width * 0.84f, durationMillis = 180L)
         }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -346,6 +347,8 @@ internal fun DraggableCompanionSheet(
                     content(requestFullSheet, requestDismiss)
                 }
 
+                val handleInteraction = remember { MutableInteractionSource() }
+                val handlePressed by handleInteraction.collectIsPressedAsState()
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -380,7 +383,7 @@ internal fun DraggableCompanionSheet(
                             )
                         }
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = handleInteraction,
                             indication = null,
                             role = Role.Button,
                             onClickLabel = if (detent == CompanionSheetDetent.Full) "收起到 70%" else "展开全屏"
@@ -407,7 +410,7 @@ internal fun DraggableCompanionSheet(
                             .width(36.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(colors.textFaint.copy(alpha = 0.45f))
+                            .background(if (handlePressed || dragging) colors.textSecondary else colors.textFaint.copy(alpha = 0.45f))
                     )
                 }
             }

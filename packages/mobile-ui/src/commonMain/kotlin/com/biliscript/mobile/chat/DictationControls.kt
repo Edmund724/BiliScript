@@ -23,7 +23,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -81,6 +84,7 @@ internal fun ChatComposerEditor(
     val empty = editor.text.isEmpty()
     val dictating = voice?.active == true
     val holdEnabled = voice != null && empty && !imeVisible
+    var holding by remember(voice) { mutableStateOf(false) }
     val placeholderText = when {
         voice?.promptAgain == true && imeVisible -> "请再次点麦克风说话"
         voice?.promptAgain == true -> "请再次按住输入框说话"
@@ -91,7 +95,8 @@ internal fun ChatComposerEditor(
         voice?.start(byTap = true) { haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
     }
 
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+    val holdTint = if (holding) Modifier.background(colors.hoverFill, RoundedCornerShape(BiliScriptRadius.md)) else Modifier
+    Box(Modifier.fillMaxWidth().then(holdTint), contentAlignment = Alignment.CenterStart) {
         // 保留同一个编辑器和输入连接，点按录音时键盘才不会收起。
         Row(
             modifier = if (dictating) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
@@ -133,7 +138,7 @@ internal fun ChatComposerEditor(
             }
         }
         if (voice != null && (holdEnabled || dictating)) {
-            Box(Modifier.matchParentSize().dictationGestures(voice, haptic) {
+            Box(Modifier.matchParentSize().dictationGestures(voice, haptic, onHold = { holding = it }) {
                 focusRequester.requestFocus()
                 keyboard?.show()
             })
@@ -203,6 +208,7 @@ private fun DictationControls(voice: ChatDictation) {
 private fun Modifier.dictationGestures(
     voice: ChatDictation,
     haptic: HapticFeedback,
+    onHold: (Boolean) -> Unit,
     onTap: () -> Unit
 ): Modifier = pointerInput(voice) {
     val threshold = BiliScriptTouchMin.toPx()
@@ -210,10 +216,15 @@ private fun Modifier.dictationGestures(
         val down = awaitFirstDown()
         down.consume()
         if (voice.active) return@awaitEachGesture
-        val tapped = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-            val up = waitForUpOrCancellation()
-            up?.consume()
-            up != null
+        onHold(true)
+        val tapped = try {
+            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                val up = waitForUpOrCancellation()
+                up?.consume()
+                up != null
+            }
+        } finally {
+            onHold(false)
         }
         if (tapped != null) {
             if (tapped) onTap()

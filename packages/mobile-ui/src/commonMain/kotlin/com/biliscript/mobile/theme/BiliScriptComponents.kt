@@ -620,6 +620,27 @@ internal val readerPaletteOptions = listOf(
 )
 
 @Composable
+internal fun Modifier.pillOption(
+    selected: Boolean,
+    enabled: Boolean,
+    role: Role,
+    onClick: () -> Unit
+): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val tint = interaction.buttonContainerColor(Color.Transparent, enabled && !selected)
+    return clip(CircleShape)
+        .background(tint)
+        .selectable(
+            selected = selected,
+            enabled = enabled,
+            interactionSource = interaction,
+            indication = null,
+            role = role,
+            onClick = onClick
+        )
+}
+
+@Composable
 internal fun <T> BiliSegmentedControl(
     options: List<BiliSegmentOption<T>>,
     selected: T,
@@ -635,7 +656,6 @@ internal fun <T> BiliSegmentedControl(
     val colors = BiliScriptTheme.colors
     if (options.isEmpty()) return
     val selectedIndex = options.indexOfFirst { it.value == selected }.coerceAtLeast(0)
-    val itemShape = CircleShape
 
     BiliLiquidGlassPillTrack(
         count = options.size,
@@ -667,16 +687,8 @@ internal fun <T> BiliSegmentedControl(
             modifier = Modifier
                 .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .heightIn(min = if (compact) 38.dp else 36.dp)
-                .clip(itemShape)
                 .then(if (option.testTag != null) Modifier.testTag(option.testTag) else Modifier)
-                .selectable(
-                    selected = isSelected,
-                    enabled = enabled,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    role = role,
-                    onClick = onTap
-                )
+                .pillOption(isSelected, enabled, role, onTap)
                 .padding(horizontal = if (compact) BiliScriptSpacing.item else BiliScriptSpacing.related)
         ) {
             Text(

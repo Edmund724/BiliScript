@@ -170,6 +170,16 @@ class ChatDictationTest {
     }
 
     @Test
+    fun cancellingBeforeLongPressRestoresInputWithoutRecording() {
+        val haptics = open()
+        input.assertPressTintAndCancel(x = 0.85f, y = 0.5f)
+        input.assertIsNotFocused()
+        assertTrue(haptics.isEmpty())
+        assertEquals(0, captures)
+        assertTrue(!expanded)
+    }
+
+    @Test
     fun holdAndSlideCancelsThenReleaseFillsDraftWithoutOpeningKeyboard() {
         val haptics = openAndAuthorizeHold()
         val before = haptics.size

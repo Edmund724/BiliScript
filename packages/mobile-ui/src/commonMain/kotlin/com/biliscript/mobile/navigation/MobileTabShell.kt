@@ -7,7 +7,6 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -71,6 +69,7 @@ import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliScriptTouchMin
 import com.biliscript.mobile.theme.LiquidGlassTrackVariant
+import com.biliscript.mobile.theme.pillOption
 import kotlin.math.abs
 
 internal enum class MainTab(val label: String) {
@@ -300,14 +299,7 @@ private fun FloatingBottomNavItem(
         modifier = modifier
             .heightIn(min = BiliScriptTouchMin + 6.dp)
             .pointerHoverIcon(PointerIcon.Hand)
-            .clip(CircleShape)
-            .semantics { this.selected = selected }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick
-            )
+            .pillOption(selected, enabled = true, role = Role.Tab, onClick = onClick)
             .padding(vertical = BiliScriptSpacing.detail, horizontal = BiliScriptSpacing.detail)
             .testTag(tab.tab.testTagName()),
         horizontalAlignment = Alignment.CenterHorizontally,
