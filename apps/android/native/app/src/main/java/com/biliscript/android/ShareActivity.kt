@@ -137,7 +137,7 @@ class ShareActivity : ComponentActivity() {
 
         val restored = ReaderSessionState.fromBundle(savedInstanceState) ?: QuickCompanion.resumeSession(intent)
         val initialSession = if (restored != null && restored.clipKey.isNotBlank()) {
-            restored.resolveWithActiveTask(app.reader.activeTask(restored.clipKey))
+            restored.resolveWithActiveTask(app.reader.activeTask(restored.clipKey, restored.conversationId.ifBlank { null }))
         } else {
             restored ?: sharedReadingInput(intent)?.let(::chatSession)
         }

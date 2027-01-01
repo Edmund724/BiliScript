@@ -33,7 +33,7 @@ internal val ActiveTaskItem.taskKind: TaskKind?
 internal data class ChatTaskFilter(val isNewConversation: Boolean, val conversationId: String) {
     fun matches(task: ActiveTaskItem): Boolean =
         task.kind == TaskKind.Chat.wire && !isNewConversation &&
-            (task.conversationId.isNullOrBlank() || task.conversationId == conversationId)
+            conversationId.isNotBlank() && task.conversationId == conversationId
 }
 
 internal data class TaskStarted(val task: ActiveTaskItem, val subtitleLatestChanged: Boolean = false)
@@ -77,9 +77,9 @@ internal class ReaderTaskLedger {
         val task = ActiveTaskItem(requestId = requestId, kind = kind.wire, progress = progress)
         val subtitleLatestChanged = if (kind.subtitleKind != null) trackSubtitleTask(task) else false
         _activeTasks = when (kind) {
-            TaskKind.Overview, TaskKind.Translation, TaskKind.Chat ->
+            TaskKind.Overview, TaskKind.Translation ->
                 _activeTasks.filterNot { it.kind == kind.wire } + task
-            TaskKind.Asr -> _activeTasks + task
+            TaskKind.Asr, TaskKind.Chat -> _activeTasks + task
         }
         when (kind) {
             TaskKind.Overview -> latestOverview = requestId
@@ -89,8 +89,12 @@ internal class ReaderTaskLedger {
         return TaskStarted(task = task, subtitleLatestChanged = subtitleLatestChanged)
     }
 
+    private fun ActiveTaskItem.replaces(other: ActiveTaskItem): Boolean =
+        requestId == other.requestId ||
+            taskKind == TaskKind.Chat && other.taskKind == TaskKind.Chat && conversationId == other.conversationId
+
     fun adoptChat(task: ActiveTaskItem) {
-        _activeTasks = _activeTasks.filterNot { it.kind == TaskKind.Chat.wire } + task
+        _activeTasks = _activeTasks.filterNot { task.replaces(it) } + task
     }
 
     fun applyMatchedSnapshot(
@@ -104,7 +108,7 @@ internal class ReaderTaskLedger {
             emptyList()
         } else {
             _activeTasks.filter { existing ->
-                existing.subtitleKind == null && tasks.none { incoming -> incoming.requestId == existing.requestId }
+                existing.subtitleKind == null && tasks.none { it.replaces(existing) }
             }
         }
         _activeTasks = tasks + preserved
@@ -121,18 +125,27 @@ internal class ReaderTaskLedger {
         return SnapshotAdoption(chat = adoptedChat, overview = adoptedOverview, subtitleChange = subtitleChange)
     }
 
-    fun applyEventSnapshot(tasks: List<ActiveTaskItem>, chat: ChatTaskFilter): SnapshotAdoption {
+    fun applyEventSnapshot(
+        tasks: List<ActiveTaskItem>,
+        chat: ChatTaskFilter,
+        chatRequestId: String? = null
+    ): SnapshotAdoption {
         // 首次订阅的快照可能早于自动概览注册，缺少任务不代表生成已结束。
         val overview = tasks.firstOrNull { it.kind == TaskKind.Overview.wire }
         val localOverview = _activeTasks.firstOrNull { it.kind == TaskKind.Overview.wire }
+        val localChat = _activeTasks.firstOrNull { it.requestId == chatRequestId }
+        val incomingChat = tasks.firstOrNull(chat::matches)?.takeIf {
+            chatRequestId == null || it.requestId == chatRequestId
+        }
         _activeTasks = if (overview == null && localOverview != null) tasks + localOverview else tasks
+        if (incomingChat == null && localChat != null) adoptChat(localChat)
         val subtitleChange = tasks.firstOrNull { it.subtitleKind != null }?.takeIf(::trackSubtitleTask)
         tasks.firstOrNull { it.kind == TaskKind.Translation.wire }?.let { translation ->
             if (latestTranslation == null) latestTranslation = translation.requestId
         }
         if (overview != null) latestOverview = overview.requestId
         return SnapshotAdoption(
-            chat = tasks.firstOrNull(chat::matches),
+            chat = incomingChat,
             overview = overview,
             subtitleChange = subtitleChange
         )
@@ -163,17 +176,13 @@ internal class ReaderTaskLedger {
     }
 
     fun complete(kind: TaskKind, requestId: String) {
-        _activeTasks = _activeTasks.filterNot { it.requestId == requestId || it.kind == kind.wire }
+        _activeTasks = _activeTasks.filterNot { it.requestId == requestId || kind != TaskKind.Chat && it.kind == kind.wire }
     }
 
     fun remove(requestId: String): ActiveTaskItem? {
         val removed = _activeTasks.firstOrNull { it.requestId == requestId }
         _activeTasks = _activeTasks.filterNot { it.requestId == requestId }
         return removed
-    }
-
-    fun removeKind(kind: TaskKind) {
-        _activeTasks = _activeTasks.filterNot { it.kind == kind.wire }
     }
 
     fun finishTerminal(requestId: String, chatRequestId: String?): TaskTerminal {
