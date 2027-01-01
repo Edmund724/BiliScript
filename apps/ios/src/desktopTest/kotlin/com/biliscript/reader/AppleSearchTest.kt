@@ -44,7 +44,7 @@ class AppleSearchTest {
             val device = SearchDevice()
             var updates = 0
             val panel = runBlocking { host.reader.searchPanel(device) { updates++ } }
-            assertEquals(setOf("tavily", "firecrawl"), panel.providers.map { it.type }.toSet())
+            assertEquals(setOf("keenable", "tavily", "firecrawl"), panel.providers.map { it.type }.toSet())
             assertTrue(panel.providers.none { it.requiresKey || it.hasSavedKey })
             assertEquals(0, updates)
             assertTrue(checkNotNull(panel.saved.search).workerConfig().getValue("providers").jsonArray.isEmpty())

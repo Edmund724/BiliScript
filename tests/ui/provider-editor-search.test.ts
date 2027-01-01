@@ -120,7 +120,7 @@ describe("搜索 Modal：Key 输入三态（spec §6.3 / §10 第 31 行）", ()
     const dialog = await openSearchEditor(host);
 
     const key = apiKeyInput(dialog);
-    expect(dialog.querySelector<HTMLSelectElement>(".provider-editor-preset")!.value).toBe("tavily");
+    expect(dialog.querySelector<HTMLSelectElement>(".provider-editor-preset")!.value).toBe("keenable");
     expect(key.placeholder).toBe("API Key（可选）");
     expect(key.required).toBe(false);
     const testrow = dialog.querySelector<HTMLElement>(".provider-editor-testrow")!;
@@ -228,17 +228,17 @@ describe("搜索 Modal：测试动作五态与前置校验（spec §6.6 / §10 �
     expect(sentTypes(sent)).not.toContain("save-settings");
   });
 
-  it("额度类（429）→「额度已用尽」；鉴权类（401）→「Key 无效或无权限」", async () => {
+  it("额度类（429）→ 免 Key 限流提示；带 Key 鉴权失败 →「Key 无效或无权限」", async () => {
     const { host } = await mountPanel();
     const dialog = await openSearchEditor(host);
     await fillBaseUrl(dialog);
 
     executeWebSearchMock.mockRejectedValueOnce(Object.assign(new Error("HTTP 429"), { status: 429 }));
     await clickTest(dialog);
-    expect(statusNode(dialog).textContent).toBe("额度已用尽");
+    expect(statusNode(dialog).textContent).toBe("免 Key 搜索已限流或额度用尽，请稍后重试或换用其他平台");
     expect(statusNode(dialog).dataset.error).toBe("true");
 
-    setFieldValue(apiKeyInput(dialog), "");
+    setFieldValue(apiKeyInput(dialog), "keen-key");
     executeWebSearchMock.mockRejectedValueOnce(Object.assign(new Error("HTTP 401"), { status: 401 }));
     await clickTest(dialog);
     expect(statusNode(dialog).textContent).toBe("Key 无效或无权限");
@@ -383,7 +383,7 @@ describe("搜索 Modal：测试动作五态与前置校验（spec §6.6 / §10 �
 
     expect(sent).toContainEqual({
       type: "request-provider-origins",
-      baseUrls: ["https://api.tavily.com"]
+      baseUrls: ["https://api.keenable.ai"]
     });
     expect(executeWebSearchMock).not.toHaveBeenCalled();
     expect(statusNode(dialog).dataset.error).toBe("true");

@@ -1714,7 +1714,7 @@ async function phaseB() {
   await shot(page.cdp, "06-granted-saves.png");
 }
 
-async function probePublicSearch(cdp, preset) {
+async function probePublicSearch(cdp, preset, { optionalKey = false } = {}) {
   await clickCenter(cdp, ".provider-editor-preset-wrapper .custom-select-trigger");
   await clickCenter(cdp, `.custom-select-option[data-value="${preset}"]`);
   const editor = await readEditor(cdp);
@@ -1723,7 +1723,10 @@ async function probePublicSearch(cdp, preset) {
     const state = await readEditor(cdp);
     return state?.status && !state.status.includes("正在测试") ? state.status : null;
   }, { timeoutMs: 35000 });
-  check(`${editor.name} 免 Key 联网测试`, editor.keyHidden && /^连接成功 · [1-5] 条结果/.test(status), status);
+  const keyState = optionalKey
+    ? editor.keyHidden === false && editor.keyRequired === false
+    : editor.keyHidden;
+  check(`${editor.name} 免 Key 联网测试`, keyState && /^连接成功 · [1-5] 条结果/.test(status), status);
   await shot(cdp, `${preset}.png`);
 }
 
@@ -1767,7 +1770,7 @@ async function verifyProviderFallback() {
     await waitEditor(cdp);
     if (keylessOnline) {
       await probePublicSearch(cdp, "contextdev");
-      await probePublicSearch(cdp, "keenable");
+      await probePublicSearch(cdp, "keenable", { optionalKey: true });
       await probePublicSearch(cdp, "you");
     }
     await clickCenter(cdp, ".provider-editor-preset-wrapper .custom-select-trigger");

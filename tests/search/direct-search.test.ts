@@ -12,7 +12,7 @@ const page = { title: "文档", url: "https://example.org/doc" };
 const query = "中文 & MDN+";
 const result = (payload: unknown) => ({ ok: true, status: 200, body: JSON.stringify(payload) });
 
-function installSearch(order: string[], options: { activeId?: string; allowPaid?: boolean; key?: string } = {}) {
+function installSearch(order: string[], options: { activeId?: string; allowPaid?: boolean; key?: string; keys?: Record<string, string> } = {}) {
   const providers = order.map(id => {
     const preset = EXTENSION_HTTP_SEARCH_PRESETS.find(item => item.id === id)!;
     return normalizeExtensionSearchProvider({
@@ -24,7 +24,7 @@ function installSearch(order: string[], options: { activeId?: string; allowPaid?
       enableAgentBridge: false, activeSearchProviderId: options.activeId ?? "",
       allowPaidSearchProviders: options.allowPaid === true, webSearchMaxToolCalls: 1
     }),
-    getSearchStore: async () => ({ providers, keys: { volcengine: options.key ?? "" } }),
+    getSearchStore: async () => ({ providers, keys: { volcengine: options.key ?? "", ...options.keys } }),
     getOrder: async () => order,
     getHealth: async () => ({})
   });
@@ -55,7 +55,22 @@ it("未开启 Bridge 和付费回退时跳过豆包，排序的免 Key 搜索可
   expect(keenable.url).toBe("https://api.keenable.ai/v1/search/public");
   expect(keenable.headers).toMatchObject({ "x-keenable-title": "BiliScript" });
   expect(JSON.parse(String(keenable.body))).toMatchObject({ query, max_results: 5 });
+  expect(keenable.headers?.["x-api-key"]).toBeUndefined();
   expect(http.mock.calls.map(([msg]) => msg.headers?.authorization)).toEqual([undefined, undefined, undefined]);
+});
+
+it("Keenable 填写 Key 后改走带 Key 搜索接口", async () => {
+  const key = crypto.randomUUID();
+  const { http } = installSearch(["keenable"], { keys: { keenable: key } });
+  http.mockReturnValueOnce(result({ results: [{ ...page, snippet: "结果" }] }));
+  const { runtime } = await resolveWebSearchRuntime();
+  await expect(runtime!.executeSearch(query)).resolves.toEqual({
+    platform: "Keenable", results: [{ ...page, snippet: "结果" }]
+  });
+  const [keenable] = http.mock.calls.map(([msg]) => msg);
+  expect(keenable.url).toBe("https://api.keenable.ai/v1/search");
+  expect(keenable.headers).toMatchObject({ "x-keenable-title": "BiliScript", "x-api-key": key });
+  expect(JSON.parse(String(keenable.body))).toMatchObject({ query, max_results: 5 });
 });
 
 it("豆包额度错误即使在 HTTP 200 中也应触发回退，返回 Context.dev 摘要", async () => {

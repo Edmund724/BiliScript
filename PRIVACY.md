@@ -113,7 +113,7 @@ Magpie 预设连接你指定的网关，由网关根据你的设置转发请求�
 
 联网搜索默认开启，可以在对话工具菜单中关闭。支持原生联网的官方模型（OpenAI / Anthropic / Gemini / DeepSeek）优先使用原生搜索，单选 MCP 时跳过原生搜索。需要第三方搜索时，扩展把模型生成的查询词交给所选平台。划词解释的搜索词可能包含选中的字幕文本及其上下文。智能模式按设置里的平台顺序回退。可以更改顺序、单选或删除平台，关闭联网搜索会清空本地搜索缓存。
 
-默认的免 Key 搜索服务是 Tavily 和 Firecrawl。You.com、Context.dev 和 Keenable 需手动添加。测试连接会发送固定查询词并消耗平台额度。免 Key 服务可见请求来源 IP 和查询词，Keenable 还会收到应用名 BiliScript。服务方按各自的隐私政策和留存策略处理请求。
+默认的免 Key 搜索服务是 Keenable、Tavily 和 Firecrawl。You.com 和 Context.dev 需手动添加。Keenable 和 Tavily 可另填自有 API Key，填写后请求携带该 Key 并按账号额度计费。测试连接会发送固定查询词并消耗平台额度。免 Key 服务可见请求来源 IP 和查询词，Keenable 还会收到应用名 BiliScript。服务方按各自的隐私政策和留存策略处理请求。
 
 ### 你配置的搜索平台（可选）
 

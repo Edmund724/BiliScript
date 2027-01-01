@@ -40,8 +40,10 @@ const speech = {
 it("首次读取自动预置免 Key 搜索平台并默认智能调度", async () => {
   const { settings } = worker();
   const rows = await settings.listProviders("search");
-  expect(rows.map(item => item.id)).toEqual(["search_tavily", "search_firecrawl"]);
+  expect(rows.map(item => item.id)).toEqual(["search_keenable", "search_tavily", "search_firecrawl"]);
   expect(rows).toMatchObject([
+    { presetId: "keenable", type: "keenable", baseUrl: "https://api.keenable.ai", enabled: true,
+      requiresKey: false, hasSavedKey: false },
     { presetId: "tavily", type: "tavily", baseUrl: "https://api.tavily.com", enabled: true,
       requiresKey: false, hasSavedKey: false },
     { presetId: "firecrawl", type: "firecrawl", baseUrl: "https://api.firecrawl.dev", enabled: true,
@@ -51,6 +53,7 @@ it("首次读取自动预置免 Key 搜索平台并默认智能调度", async ()
   await settings.saveProviders("ai", [ai]);
   expect(await generationConfig(task)).toMatchObject({
     searchProviders: [
+      { id: "search_keenable", presetId: "keenable", type: "keenable", apiKey: "" },
       { id: "search_tavily", presetId: "tavily", type: "tavily", apiKey: "" },
       { id: "search_firecrawl", presetId: "firecrawl", type: "firecrawl", apiKey: "" }
     ]
@@ -67,10 +70,10 @@ it("自动预置保留已有搜索平台和选择，删除预置平台后不再�
     }]
   });
   expect((await settings.listProviders("search")).map(item => item.id)).toEqual([
-    "mine", "search_tavily", "search_firecrawl"
+    "mine", "search_keenable", "search_tavily", "search_firecrawl"
   ]);
   expect((await settings.getSettings()).activeSearchProviderId).toBe("mine");
-  for (const id of ["mine", "search_tavily", "search_firecrawl"]) {
+  for (const id of ["mine", "search_keenable", "search_tavily", "search_firecrawl"]) {
     await settings.deleteProvider("search", id);
   }
   expect(await settings.listProviders("search")).toEqual([]);
@@ -275,7 +278,7 @@ it("混合备份只跳过扩展专属搜索行，保留移动平台、账号标�
       ]
     }
   }));
-  expect(result).toEqual({ skippedSearchProviders: 6 });
+  expect(result).toEqual({ skippedSearchProviders: 5 });
   expect(await settings.getSettings()).toMatchObject({
     readerTheme: "dark", enableCostGuard: true, activeSearchProviderId: local.id,
     webSearchEnabled: false, allowPaidSearchProviders: false
@@ -283,8 +286,9 @@ it("混合备份只跳过扩展专属搜索行，保留移动平台、账号标�
   expect((await settings.listProviders("ai")).map(row => row.id)).toEqual([ai.id]);
   expect((await settings.listProviders("asr")).map(row => row.id)).toEqual([speech.id]);
   const retained = await settings.listProviders("search");
-  expect(retained).toHaveLength(2);
+  expect(retained).toHaveLength(3);
   expect(retained).toContainEqual(expect.objectContaining(portable));
+  expect(retained).toContainEqual(expect.objectContaining({ id: "keen", presetId: "keenable", type: "keenable", baseUrl: "https://api.keenable.ai" }));
   expect(retained).toContainEqual(expect.objectContaining({ id: local.id, baseUrl: local.baseUrl, hasSavedKey: true }));
   expect(JSON.stringify(config.read())).not.toContain("ignored-fixture");
   expect(requests).toHaveLength(0);
@@ -694,7 +698,7 @@ it("exportSettings 严格剥离全部密钥且无明文凭据，导出结果可�
     chatHistoryMaxCount: 100
   });
   expect((await target.settings.listProviders("search")).map(item => item.id)).toEqual([
-    "web-b", "web-a", "search_tavily", "search_firecrawl"
+    "web-b", "web-a", "search_keenable", "search_tavily", "search_firecrawl"
   ]);
   expect((await target.settings.listProviders("ai"))[0]).toMatchObject({ id: "one", hasSavedKey: false });
   await expect(target.settings.importSettings("x".repeat(1024 * 1024 + 1))).rejects.toThrow("1 MB");
@@ -705,5 +709,5 @@ it("同一 worker 在宿主清除设置后重新按当前配置初始化搜索�
   await settings.getSettings();
   config.seed(undefined);
   const presets = await settings.listProviders("search");
-  expect(presets.map(row => row.id)).toEqual(["search_tavily", "search_firecrawl"]);
+  expect(presets.map(row => row.id)).toEqual(["search_keenable", "search_tavily", "search_firecrawl"]);
 });

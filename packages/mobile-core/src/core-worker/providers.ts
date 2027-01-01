@@ -78,6 +78,7 @@ const presetKeyUrls: Record<Family, Record<string, string>> = {
   },
   asr: { ...ASR_PRESET_API_KEY_URLS, [DEEPSEEK_ASR_PRESET_ID]: DEEPSEEK_API_KEY_URL },
   search: {
+    keenable: "https://app.keenable.ai/console/api-keys",
     tavily: "https://app.tavily.com/",
     exa: "https://dashboard.exa.ai/api-keys",
     firecrawl: "https://www.firecrawl.dev/app/api-keys"
@@ -125,7 +126,7 @@ function validateProviderUrl(baseUrl: string) {
   }
 }
 
-const extensionSearchTypes = ["you", "contextdev", "keenable", "searxng", "volcengine"] satisfies SearchProviderType[];
+const extensionSearchTypes = ["you", "contextdev", "searxng", "volcengine"] satisfies SearchProviderType[];
 
 export function isExtensionSearchBackup(item: unknown): boolean {
   if (!isRecord(item) || !clean(item.id)) return false;
