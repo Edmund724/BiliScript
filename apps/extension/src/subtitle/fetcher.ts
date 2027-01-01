@@ -285,6 +285,7 @@ export function resetClipState({ keepFetchState = false }: { keepFetchState?: bo
   clipState.setVideoDuration(0);
   clipState.setDescription("");
   clipState.setTitle("");
+  clipState.setCoverUrl("");
   clipState.setAuthor("");
   clipState.setAuthorMid("");
   clipState.setUploadDate("");
@@ -516,6 +517,7 @@ async function refreshYoutubeClip({
   clipState.setPageCount(1);
   clipState.setPageTitle("");
   clipState.setTitle(ytBundle.meta.title || readVideoTitle());
+  clipState.setCoverUrl("");
   clipState.setAuthor(ytBundle.meta.author || readVideoAuthor());
   clipState.setAuthorMid("");
   clipState.setUploadDate(ytBundle.meta.publishDate || readUploadDate());
@@ -994,6 +996,7 @@ async function resolveClipMeta(
 
   clipState.setAid(unit.aid);
   clipState.setTitle(meta.title || readVideoTitle());
+  clipState.setCoverUrl(meta.coverUrl || "");
   clipState.setAuthor(meta.author || readVideoAuthor());
   clipState.setAuthorMid(meta.authorMid || "");
   clipState.setUploadDate(meta.uploadDate || readUploadDate());

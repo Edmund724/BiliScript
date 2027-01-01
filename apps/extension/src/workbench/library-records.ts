@@ -2,7 +2,7 @@ import { messageText } from "@biliscript/core/ai/conversation-search";
 import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
 import { getMessageSegmentId } from "@biliscript/core/ai/general-stream";
 import { buildCanonicalVideoUrl, extractBvid, extractPageIndex } from "@biliscript/core/bilibili/video-id-shared";
-import { parseBiliStorageId } from "@biliscript/core/shared/brand";
+import { parseBiliStorageId, parseBvid } from "@biliscript/core/shared/brand";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { isRecord } from "@biliscript/core/shared/record";
 import { formatBiliStorageDisplayId, isBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
@@ -19,6 +19,7 @@ import {
 export interface SavedVideo {
   ref: VideoRef;
   title: string;
+  coverUrl?: string;
   pageIndex?: number;
   updatedAt: number;
 }
@@ -30,10 +31,11 @@ interface LibraryEntry {
   updatedAt: number;
   available: boolean;
   url?: string;
+  coverUrl?: string;
 }
 
 export type LibraryItem = LibraryEntry & (
-  | { kind: "video"; source: SavedVideo }
+  | { kind: "video"; source: SavedVideo; metaMissing?: boolean }
   | { kind: "note"; draftKey: string }
   | { kind: "highlight"; videoKey: string; highlightId: string }
   | { kind: "chat"; conversationId: string; segmentId?: string }
@@ -63,14 +65,39 @@ function conversationSource(meta: ConversationMetaRecord): SavedVideo | undefine
   };
 }
 
+function needsVideoMeta(source: Pick<SavedVideo, "ref" | "title" | "coverUrl">): boolean {
+  const { ref, title, coverUrl } = source;
+  return ref.site === "bilibili" && Boolean(parseBvid(ref.bvid)) &&
+    (!coverUrl || title === displayTitle("", ref));
+}
+
 function videoItem(source: SavedVideo, available: boolean): LibraryItem {
-  const { ref, title, updatedAt, pageIndex } = source;
+  const { ref, title, coverUrl, updatedAt, pageIndex } = source;
   const label = ref.site === "youtube" ? "YouTube" : isBiliEpisodeStorageKey(ref.bvid) ? "B 站" :
     pageIndex ? "B 站 · P" + pageIndex : "B 站 · 分 P 编号未记录";
   return {
     kind: "video", id: videoId(ref), source, title, updatedAt, available,
-    detail: label, url: buildCanonicalVideoUrl(ref, pageIndex)
+    metaMissing: needsVideoMeta(source),
+    detail: label, url: buildCanonicalVideoUrl(ref, pageIndex),
+    ...(coverUrl ? { coverUrl } : {})
   };
+}
+
+export function applyVideoMeta(item: LibraryItem, meta: { title?: string; coverUrl?: string }): void {
+  if (item.kind !== "video") return;
+  const ref = item.source.ref;
+  const metaTitle = meta.title?.trim();
+  if (metaTitle) {
+    const title = displayTitle(metaTitle, ref);
+    item.title = title;
+    item.source.title = title;
+  }
+  const coverUrl = meta.coverUrl?.trim();
+  if (coverUrl) {
+    item.coverUrl = coverUrl;
+    item.source.coverUrl = coverUrl;
+  }
+  item.metaMissing = false;
 }
 
 function stamp(seconds: number | null) {
@@ -134,8 +161,15 @@ export function collectVideos(headers: SubtitlePageHeaderRecord[], conversations
     const ref = fromLegacyVideoStoragePair(header);
     if (!ref || !hasSubtitleTrackTier(header, "raw")) continue;
     const id = videoId(ref);
-    const source = sources.get(id) ?? { ref, title: displayTitle("", ref) };
-    videos.set(id, videoItem({ ...source, updatedAt: Math.max(header.updatedAt, header.lastUsed) }, true));
+    const source: SavedVideo = sources.get(id) ?? { ref, title: displayTitle("", ref), updatedAt: header.updatedAt };
+    const headerTitle = header.title ? displayTitle(header.title, ref) : "";
+    const title = headerTitle || source.title;
+    const coverUrl = header.coverUrl || source.coverUrl;
+    const merged = { ...source, title, ...(coverUrl ? { coverUrl } : {}), updatedAt: source.updatedAt };
+    sources.set(id, merged);
+    videos.set(id, videoItem({
+      ...merged, updatedAt: Math.max(header.updatedAt, header.lastUsed)
+    }, true));
   }
   return { sources, videos };
 }
@@ -160,11 +194,14 @@ export async function collectLibraryItems(store: SubtitleIdbStore, saved: SavedV
     }
     const video = conversationSource(meta);
     if (!video && !meta.isVideoContext) continue;
+    const source = video ? sources.get(videoId(video.ref)) : undefined;
+    const coverUrl = source?.coverUrl || video?.coverUrl;
     items.push({
       kind: "chat", id: "chat:" + meta.id, conversationId: meta.id, available: true,
       title: video ? displayTitle(meta.title || video.title, video.ref) : meta.title || "视频对话",
-      detail: [video?.title, meta.messageCount + " 条消息"].filter(Boolean).join(" · "),
-      updatedAt: meta.updatedAt, ...(video ? { url: buildCanonicalVideoUrl(video.ref, video.pageIndex) } : {})
+      detail: [(source?.title || video?.title), meta.messageCount + " 条消息"].filter(Boolean).join(" · "),
+      updatedAt: meta.updatedAt, ...(video ? { url: buildCanonicalVideoUrl(video.ref, video.pageIndex) } : {}),
+      ...(coverUrl ? { coverUrl } : {})
     });
   }
   for (const note of notes) {
@@ -177,7 +214,8 @@ export async function collectLibraryItems(store: SubtitleIdbStore, saved: SavedV
       kind: "note", id: "note:" + note.draftKey, draftKey: note.draftKey, available: true,
       title: title || "笔记草稿", updatedAt: note.updatedAt,
       detail: source?.title || (ref ? displayTitle("", ref) : "笔记草稿"),
-      ...(ref ? { url: buildCanonicalVideoUrl(ref, source?.pageIndex) } : {})
+      ...(ref ? { url: buildCanonicalVideoUrl(ref, source?.pageIndex) } : {}),
+      ...(source?.coverUrl ? { coverUrl: source.coverUrl } : {})
     });
   }
   for (const bucket of highlights) {

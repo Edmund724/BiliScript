@@ -18,6 +18,7 @@ import { buildSegmentationSignature, saveSegmentedSubtitleTrack } from "./cache.
 import { subtitleSourceKey, trackIdentity } from "@biliscript/core/subtitle/source-key";
 import { refreshHotComments, invalidateDerived } from "./core.js";
 import { slot } from "./slot.js";
+import { resolveActiveSubtitleStore } from "./store-client.js";
 import { notifyReaderPresenter } from "../reader/event-bus.js";
 import { publishSubtitleStatusPhase } from "@biliscript/core/shared/subtitle-status-bus";
 import { ensureRunActive } from "@biliscript/core/shared/error-helpers";
@@ -149,6 +150,22 @@ async function persistSegmentedTrackIfNeeded(
   }
 }
 
+function syncCurrentPageMeta(): void {
+  const { bvid, cid, site, title, coverUrl } = state.clip;
+  const cleanTitle = title.trim();
+  const cleanCoverUrl = coverUrl.trim();
+  if (!bvid || !cid || (!cleanTitle && !cleanCoverUrl)) return;
+  void resolveActiveSubtitleStore().updatePageMeta({
+    bvid,
+    cid,
+    site,
+    ...(cleanTitle ? { title: cleanTitle } : {}),
+    ...(cleanCoverUrl ? { coverUrl: cleanCoverUrl } : {})
+  }).catch((error: unknown) => {
+    logWarn("[BILISCRIPT] failed to save page video meta", error);
+  });
+}
+
 export async function acceptSubtitle({
   body,
   selectedSubtitleId,
@@ -194,6 +211,7 @@ export async function acceptSubtitle({
     reading.body,
     { rawBody, aiBody, isManual }
   );
+  syncCurrentPageMeta();
   if (!skipHotComments) {
     await refreshHotComments();
   }

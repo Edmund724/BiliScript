@@ -138,6 +138,7 @@ import {
   type SubtitleTrackStorageKind,
   type SubtitleTrackTier,
   type TranslatedSubtitleTrackRecord,
+  type UpdatePageMetaInput,
   type TranslatedSubtitleTrackRow,
   type UpsertConversationAtomicInput,
   type UpsertConversationAtomicResult,
@@ -249,11 +250,15 @@ function normalizePageHeader(raw: unknown): SubtitlePageHeaderRecord | null {
       if (k && Number.isFinite(n) && n >= 0) trackIndex[k] = n;
     }
   }
+  const title = typeof raw.title === "string" ? raw.title.trim().slice(0, 500) : "";
+  const coverUrl = typeof raw.coverUrl === "string" ? raw.coverUrl.trim().slice(0, 2048) : "";
   const header: SubtitlePageHeaderRecord = {
     id,
     bvid,
     cid,
     ...(typeof raw.preferredTrackId === "string" && raw.preferredTrackId ? { preferredTrackId: raw.preferredTrackId } : {}),
+    ...(title ? { title } : {}),
+    ...(coverUrl ? { coverUrl } : {}),
     trackIndex,
     estimatedBytes: Math.max(0, Number(raw.estimatedBytes) || 0),
     createdAt: Number(raw.createdAt) || 0,
@@ -2104,6 +2109,69 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     });
   }
 
+  async function updatePageMetaInStore(input: UpdatePageMetaInput): Promise<boolean> {
+    const resolved = input.videoRef
+      ? toVideoStorageIdentity(input.videoRef)
+      : resolveVideoStorageIdentity(input.bvid, input.cid, input.site);
+    const pageId = buildSubtitlePageId(resolved.bvid, resolved.cid);
+    if (!pageId) return false;
+    const cleanTitle = typeof input.title === "string" ? input.title.trim().slice(0, 500) : "";
+    const cleanCoverUrl = typeof input.coverUrl === "string" ? input.coverUrl.trim().slice(0, 2048) : "";
+    if (!cleanTitle && !cleanCoverUrl) return false;
+    return enqueue(async () => {
+      const ts = now();
+      const result = await withTx([...PAGE_STORES, STORE_META_IDB_STORE], "readwrite", async (tx) => {
+        const pagesStore = tx.objectStore(SUBTITLE_IDB_STORE);
+        const userPagesStore = tx.objectStore(USER_SUBTITLE_PAGES_IDB_STORE);
+        const metaStore = tx.objectStore(STORE_META_IDB_STORE);
+        const [rawCached, rawSaved] = await Promise.all([
+          idbReq(pagesStore.get(pageId)),
+          idbReq(userPagesStore.get(pageId))
+        ]);
+        const cached = normalizePageHeader(rawCached);
+        const saved = normalizePageHeader(rawSaved);
+        if (!cached && !saved) return { updated: false, needsEviction: false };
+        const apply = (header: SubtitlePageHeaderRecord): boolean => {
+          let changed = false;
+          if (cleanTitle && header.title !== cleanTitle) {
+            header.title = cleanTitle;
+            changed = true;
+          }
+          if (cleanCoverUrl && header.coverUrl !== cleanCoverUrl) {
+            header.coverUrl = cleanCoverUrl;
+            changed = true;
+          }
+          if (changed) header.estimatedBytes = estimatePageHeaderBytes(header);
+          return changed;
+        };
+        let subtitleDelta = 0;
+        let updated = false;
+        if (cached) {
+          const prevBytes = cached.estimatedBytes;
+          if (apply(cached)) {
+            pagesStore.put(cached);
+            subtitleDelta = cached.estimatedBytes - prevBytes;
+            updated = true;
+          }
+        }
+        if (saved && apply(saved)) {
+          userPagesStore.put(saved);
+          updated = true;
+        }
+        let needsEviction = false;
+        if (subtitleDelta !== 0) {
+          const ledger = await readLedgerInTx(metaStore, ts);
+          const next = applyLedgerDelta(ledger, { subtitleBytes: subtitleDelta }, ts);
+          metaStore.put(next);
+          needsEviction = next.totalBytes > currentMaxBytes || next.pageCount > maxEntries;
+        }
+        return { updated, needsEviction };
+      }, true);
+      if (result.needsEviction) await evictVideoCacheByCursors({ pageId }, ts);
+      return result.updated;
+    });
+  }
+
   async function deleteTracksForPage(pageId: string, predicate: (row: SubtitleTrackRow) => boolean): Promise<string[]> {
     const ts = now();
     return withTx(
@@ -2250,6 +2318,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       }),
 
     listPageHeaders: () => enqueue(() => withTx(PAGE_STORES, "readonly", listPageHeadersInTx)),
+    updatePageMeta: (input) => updatePageMetaInStore(input),
 
     listPageRecords: () =>
       enqueue(() =>

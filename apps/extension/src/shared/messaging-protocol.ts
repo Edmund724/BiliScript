@@ -747,6 +747,13 @@ export type SubtitleCacheRequestPayloadMap = {
   "remember-track": { bvid: string; cid: string; trackId: string };
   "list-page-headers": Record<never, never>;
   "list-pages": Record<never, never>;
+  "update-page-meta": {
+    bvid: string;
+    cid: string;
+    site?: SiteId;
+    title?: string;
+    coverUrl?: string;
+  };
   "get-raw": { bvid: string; cid: string; trackKey: string };
   "put-raw": {
     bvid: string;
@@ -891,6 +898,7 @@ export type SubtitleCacheResponsePayloadMap = {
   "remember-track": Record<never, never>;
   "list-page-headers": { headers: SubtitlePageHeaderRecord[] };
   "list-pages": { pages: SubtitlePageRecord[] };
+  "update-page-meta": { updated: boolean };
   "get-raw": { items: SubtitleBodyItem[] | null };
   "put-raw": { evictedIds: string[]; estimatedBytes?: number };
   "get-segmented": { items: SubtitleBodyItem[] | null };

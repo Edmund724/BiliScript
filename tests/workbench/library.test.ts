@@ -8,6 +8,7 @@ import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/su
 import {
   createLibraryReader, createTopic, deleteTopic, loadLibrary, readLibraryItem, searchLibrary, toggleFavorite, updateTopicItems
 } from "../../apps/extension/src/workbench/library.js";
+import { parseBiliVideoSummary } from "../../apps/extension/src/workbench/video-meta.js";
 
 const bvid = "BV1draft0001";
 const cid = "702";
@@ -135,6 +136,30 @@ describe("工作台本地资料", () => {
     await store.deleteNoteDraft(draft.draftKey);
     await expect(readLibraryItem(note)).rejects.toThrow("资料已移除");
     expect(await loadLibrary()).toMatchObject({ topics: [{ itemIds: [] }], favorites: [], items: [discussion] });
+  });
+
+  it("页面元数据写入标题和封面，资料库展示封面并在清空字幕缓存后保留收藏标题", async () => {
+    await store.putRawTrack(video);
+    const coverUrl = "https://i0.hdslb.com/bfs/archive/cover.jpg";
+    await expect(store.updatePageMeta({ bvid, cid, title: "线性代数 第一讲", coverUrl })).resolves.toBe(true);
+    const { items } = await loadLibrary();
+    const target = items.find(item => item.id === "video:" + bvid + ":" + cid);
+    expect(target).toMatchObject({ title: "线性代数 第一讲", coverUrl, metaMissing: false });
+    await toggleFavorite(target!);
+    await store.clearVideoCache();
+    const { items: retained } = await loadLibrary();
+    expect(retained).toContainEqual(expect.objectContaining({
+      id: target!.id, title: "线性代数 第一讲", coverUrl, available: false
+    }));
+  });
+
+  it("从 B 站视频信息中提取标题和 https 封面", () => {
+    expect(parseBiliVideoSummary({
+      code: 0,
+      data: { title: "  标题  ", pic: "//i1.hdslb.com/bfs/archive/pic.png" }
+    })).toEqual({ title: "标题", coverUrl: "https://i1.hdslb.com/bfs/archive/pic.png" });
+    expect(parseBiliVideoSummary({ code: -404, data: { title: "标题" } })).toBeNull();
+    expect(parseBiliVideoSummary({ code: 0, data: { title: "", pic: "https://i0.hdslb.com/a.jpg" } })).toBeNull();
   });
 
   it("YouTube 和课程的内部存储键不进入可见标题、链接和检索文本", async () => {

@@ -1,9 +1,9 @@
 import { isRecord } from "@biliscript/core/shared/record";
-import { isVideoRef } from "@biliscript/core/shared/video-ref";
+import { isVideoRef, toLegacyVideoStoragePair } from "@biliscript/core/shared/video-ref";
 import type { SubtitleIdbStore } from "../subtitle/idb-leaf.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
 import {
-  collectLibraryItems, collectVideos, createBodyReader, videoId, type LibraryItem, type SavedVideo
+  applyVideoMeta, collectLibraryItems, collectVideos, createBodyReader, videoId, type LibraryItem, type SavedVideo
 } from "./library-records.js";
 
 export type { LibraryItem };
@@ -38,7 +38,8 @@ function isState(value: unknown): value is LibraryState {
     Array.isArray(value.topics) && value.topics.every(topic => isRecord(topic) &&
       typeof topic.id === "string" && typeof topic.name === "string" && isIdList(topic.itemIds)) &&
     Array.isArray(value.videos) && value.videos.every(video => isRecord(video) && isVideoRef(video.ref) &&
-      typeof video.title === "string" && Number.isFinite(video.updatedAt) &&
+      typeof video.title === "string" && (video.coverUrl === undefined || typeof video.coverUrl === "string") &&
+      Number.isFinite(video.updatedAt) &&
       (video.pageIndex === undefined || Number.isSafeInteger(video.pageIndex)));
 }
 
@@ -107,24 +108,41 @@ export function readLibraryItem(item: LibraryItem): Promise<string> {
   return createLibraryReader()(item);
 }
 
+export async function updateVideoMeta(item: LibraryItem, meta: { title?: string; coverUrl?: string }): Promise<void> {
+  if (item.kind !== "video") return;
+  applyVideoMeta(item, meta);
+  const ref = item.source.ref;
+  const pair = toLegacyVideoStoragePair(ref);
+  const title = meta.title?.trim();
+  const coverUrl = meta.coverUrl?.trim();
+  await resolveActiveSubtitleStore().updatePageMeta({
+    videoRef: ref,
+    bvid: pair.bvid,
+    cid: pair.cid,
+    site: ref.site,
+    ...(title ? { title } : {}),
+    ...(coverUrl ? { coverUrl } : {})
+  });
+}
+
 function editLibrary(edit: (state: LibraryState) => void): Promise<void> {
   return navigator.locks.request(LIBRARY_KEY, async () => {
     const store = resolveActiveSubtitleStore();
     const state = await readState(store);
     edit(state);
     const linked = new Set([...state.favorites, ...state.topics.flatMap(topic => topic.itemIds)]);
-    const videos = new Map(state.videos.map(video => [videoId(video.ref), video]));
-    const missing = [...linked].filter(id => id.startsWith("video:") && !videos.has(id));
-    if (missing.length) {
+    const linkedVideoIds = [...linked].filter(id => id.startsWith("video:"));
+    if (linkedVideoIds.length) {
       const [headers, conversations] = await Promise.all([store.listPageHeaders(), store.listConversationMetas()]);
       const indexed = collectVideos(headers, conversations, state.videos);
-      for (const id of missing) {
+      state.videos = linkedVideoIds.map(id => {
         const item = indexed.videos.get(id);
         if (item?.kind !== "video") throw new Error("部分视频已不在本机，请刷新资料库后重新选择。");
-        videos.set(id, item.source);
-      }
+        return item.source;
+      });
+    } else {
+      state.videos = [];
     }
-    state.videos = [...videos.values()].filter(video => linked.has(videoId(video.ref)));
     await store.putStoreMeta(LIBRARY_KEY, state);
   });
 }

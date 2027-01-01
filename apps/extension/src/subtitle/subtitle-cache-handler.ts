@@ -168,6 +168,15 @@ export function createSubtitleCacheHandler(
       },
       "list-page-headers": async () => ok({ headers: await store.listPageHeaders() }),
       "list-pages": async () => ok({ pages: await store.listPageRecords() }),
+      "update-page-meta": async (m) => ok({
+        updated: await store.updatePageMeta({
+          bvid: str(m.bvid),
+          cid: str(m.cid),
+          ...(m.site ? { site: m.site } : {}),
+          ...(typeof m.title === "string" ? { title: m.title } : {}),
+          ...(typeof m.coverUrl === "string" ? { coverUrl: m.coverUrl } : {})
+        })
+      }),
       "get-raw": async (m) => ok({ items: await store.getRawTrack(str(m.bvid), str(m.cid), str(m.trackKey)) }),
       "put-raw": async (m) => {
         await ensureVideoCacheMaxBytesSynced();

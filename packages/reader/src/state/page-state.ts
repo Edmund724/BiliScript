@@ -222,6 +222,7 @@ type ClipBusinessState = {
   videoDuration: number;
   description: string;
   title: string;
+  coverUrl: string;
   author: string;
   authorMid: string;
   uploadDate: string;
@@ -279,6 +280,7 @@ type ClipSetters = {
   setVideoDuration(value: number): void;
   setDescription(value: string): void;
   setTitle(value: string): void;
+  setCoverUrl(value: string): void;
   setAuthor(value: string): void;
   setAuthorMid(value: string): void;
   setUploadDate(value: string): void;
@@ -351,6 +353,7 @@ const localClipTarget = {
   videoDuration: 0,
   description: "",
   title: "",
+  coverUrl: "",
   author: "",
   authorMid: "",
   uploadDate: "",

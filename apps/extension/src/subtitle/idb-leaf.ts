@@ -253,6 +253,8 @@ export type SubtitleTrackRow =
 
 export interface SubtitlePageHeaderRecord {
   preferredTrackId?: string;
+  title?: string;
+  coverUrl?: string;
   id: string;
   bvid: string;
   cid: string;
@@ -453,6 +455,15 @@ export type AiArtifactWriteResult =
 export interface ClearVideoResult {
   removedPageIds: string[];
   removedArtifactKeys: string[];
+}
+
+export interface UpdatePageMetaInput {
+  videoRef?: VideoRef;
+  bvid: string;
+  cid: string;
+  site?: SiteId;
+  title?: string;
+  coverUrl?: string;
 }
 
 export interface SubtitleStoreWriteContext {
@@ -710,6 +721,7 @@ export interface SubtitleIdbStore extends QuizProgressStore {
   rememberTrack(bvid: string, cid: string, trackId: string): Promise<void>;
   listPageHeaders(): Promise<SubtitlePageHeaderRecord[]>;
   listPageRecords(): Promise<SubtitlePageRecord[]>;
+  updatePageMeta(input: UpdatePageMetaInput): Promise<boolean>;
   getRawTrack(bvid: string, cid: string, trackKey: string, site?: SiteId): Promise<SubtitleBodyItem[] | null>;
   putRawTrack(input: PutRawTrackInput): Promise<SubtitleStoreWriteResult>;
   getSegmentedTrack(bvid: string, cid: string, trackKey: string, segmentationSig: string, site?: SiteId): Promise<SubtitleBodyItem[] | null>;

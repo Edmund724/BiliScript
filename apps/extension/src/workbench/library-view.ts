@@ -1,11 +1,13 @@
+import { parseBvid } from "@biliscript/core/shared/brand";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { initTextSelect, rebuildCustomSelectOptions, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
 import { button, element } from "./controls.js";
 import {
   createTopic, deleteTopic, loadLibrary, readLibraryItem, searchLibrary, toggleFavorite, updateTopicItems,
-  type LibraryItem, type LibrarySnapshot
+  updateVideoMeta, type LibraryItem, type LibrarySnapshot
 } from "./library.js";
 import { buildMaterialFile } from "./materials.js";
+import { fetchBiliVideoSummary, type BiliVideoSummary } from "./video-meta.js";
 
 interface LibraryActions {
   show(): void;
@@ -40,6 +42,11 @@ export function mountLibrary(actions: LibraryActions) {
   const removeTopic = element<HTMLButtonElement>("remove-topic");
   const ungroup = element<HTMLButtonElement>("ungroup");
   const selected = new Set<string>();
+  const renderedRows = new Map<string, () => void>();
+  const pendingMeta = new Map<string, Promise<void>>();
+  const requestedMeta = new Set<string>();
+  const metaQueue: Array<() => void> = [];
+  let activeMetaRequests = 0;
   let data: LibrarySnapshot = { items: [], topics: [], favorites: [] };
   let matches: LibraryItem[] = [];
   let loading = 0;
@@ -101,11 +108,55 @@ export function mountLibrary(actions: LibraryActions) {
     });
   }
 
+  function pumpMetaQueue() {
+    while (activeMetaRequests < 3 && metaQueue.length) {
+      activeMetaRequests += 1;
+      metaQueue.shift()?.();
+    }
+  }
+
+  function requestVideoMeta(bvid: string): Promise<void> {
+    const pending = pendingMeta.get(bvid);
+    if (pending) return pending;
+    if (requestedMeta.has(bvid)) return Promise.resolve();
+    requestedMeta.add(bvid);
+    const task = new Promise<void>(resolve => {
+      metaQueue.push(() => {
+        void fetchBiliVideoSummary(bvid).then(meta => {
+          if (!meta) return;
+          for (const item of data.items) {
+            if (item.kind !== "video" || item.source.ref.site !== "bilibili" || item.source.ref.bvid !== bvid) continue;
+            if (!item.metaMissing && item.coverUrl) continue;
+            void updateVideoMeta(item, meta).then(() => renderedRows.get(item.id)?.(), () => {});
+          }
+        }).finally(() => {
+          activeMetaRequests -= 1;
+          pendingMeta.delete(bvid);
+          resolve();
+          pumpMetaQueue();
+        });
+      });
+      pumpMetaQueue();
+    });
+    pendingMeta.set(bvid, task);
+    return task;
+  }
+
+  function fillMissingMeta(items: LibraryItem[]) {
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (item.kind !== "video" || !item.metaMissing || item.source.ref.site !== "bilibili") continue;
+      const bvid = parseBvid(item.source.ref.bvid);
+      if (!bvid || seen.has(bvid)) continue;
+      seen.add(bvid);
+      void requestVideoMeta(bvid);
+    }
+  }
+
   function row(item: LibraryItem, saved: boolean) {
     const li = document.createElement("li");
     const check = document.createElement("input");
     check.type = "checkbox";
-    check.setAttribute("aria-label", "选择 " + item.title);
     check.checked = selected.has(item.id);
     check.onchange = () => {
       if (check.checked) selected.add(item.id);
@@ -114,14 +165,19 @@ export function mountLibrary(actions: LibraryActions) {
     };
     const title = button("", () => openDetail(item));
     title.className = "item";
+    const cover = document.createElement("img");
+    cover.className = "item-cover";
+    cover.alt = "";
+    cover.loading = "lazy";
+    cover.decoding = "async";
+    cover.referrerPolicy = "no-referrer";
+    cover.addEventListener("error", () => { cover.hidden = true; });
+    const body = document.createElement("span");
+    body.className = "item-text";
     const heading = document.createElement("strong");
-    heading.textContent = item.title;
     const caption = document.createElement("span");
-    caption.textContent = [
-      labels[item.kind], item.detail, item.available ? "" : "本机无正文",
-      item.updatedAt ? new Date(item.updatedAt).toLocaleDateString() : ""
-    ].filter(Boolean).join(" · ");
-    title.append(heading, caption);
+    body.append(heading, caption);
+    title.append(cover, body);
     const save = button(saved ? "已收藏" : "收藏", () => {
       save.disabled = true;
       void toggleFavorite(item).then(refresh, error => {
@@ -130,7 +186,24 @@ export function mountLibrary(actions: LibraryActions) {
       });
     });
     save.setAttribute("aria-pressed", String(saved));
-    save.setAttribute("aria-label", (saved ? "取消收藏 " : "收藏 ") + item.title);
+    const paint = () => {
+      heading.textContent = item.title;
+      caption.textContent = [
+        labels[item.kind], item.detail, item.available ? "" : "本机无正文",
+        item.updatedAt ? new Date(item.updatedAt).toLocaleDateString() : ""
+      ].filter(Boolean).join(" · ");
+      check.setAttribute("aria-label", "选择 " + item.title);
+      save.setAttribute("aria-label", (saved ? "取消收藏 " : "收藏 ") + item.title);
+      if (item.coverUrl) {
+        if (cover.getAttribute("src") !== item.coverUrl) cover.src = item.coverUrl;
+        cover.hidden = false;
+      } else {
+        cover.hidden = true;
+        cover.removeAttribute("src");
+      }
+    };
+    paint();
+    renderedRows.set(item.id, paint);
     li.append(check, title, save);
     return li;
   }
@@ -138,8 +211,10 @@ export function mountLibrary(actions: LibraryActions) {
   function appendRows() {
     const saved = new Set(data.favorites);
     const from = list.childElementCount;
-    for (const item of matches.slice(from, from + pageSize)) list.append(row(item, saved.has(item.id)));
+    const next = matches.slice(from, from + pageSize);
+    for (const item of next) list.append(row(item, saved.has(item.id)));
     more.hidden = list.childElementCount >= matches.length;
+    fillMissingMeta(next);
   }
 
   function render() {
@@ -163,6 +238,7 @@ export function mountLibrary(actions: LibraryActions) {
     });
     matches = [];
     updateSelection();
+    renderedRows.clear();
     list.replaceChildren();
     more.hidden = true;
     summary.textContent = "正在查找…";

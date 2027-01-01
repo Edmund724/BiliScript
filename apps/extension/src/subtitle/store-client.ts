@@ -336,6 +336,21 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
         (fallbackStore) => fallbackStore.listPageRecords(),
         "读取已缓存视频列表失败"
       ),
+    updatePageMeta: (input) =>
+      callSubtitleStoreRpcOrFallback(
+        {
+          type: "subtitle-cache",
+          op: "update-page-meta",
+          bvid: input.bvid,
+          cid: input.cid,
+          ...(input.site ? { site: input.site } : {}),
+          ...(input.title ? { title: input.title } : {}),
+          ...(input.coverUrl ? { coverUrl: input.coverUrl } : {})
+        },
+        (response) => Boolean(response.updated),
+        (fallbackStore) => fallbackStore.updatePageMeta(input),
+        "保存视频标题与封面失败"
+      ),
     getRawTrack: (bvid, cid, trackKey) =>
       callSubtitleStoreRpcOrFallback(
         { type: "subtitle-cache", op: "get-raw", bvid, cid, trackKey },

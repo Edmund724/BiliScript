@@ -257,15 +257,32 @@ main > section { margin: auto; height: 100%; }
 #entries input { width: 18px; height: 18px; flex: none; margin: var(--biliscript-space-sm); cursor: pointer; }
 #entries button { border: 0; flex: none; }
 #entries .item {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  gap: var(--bs-gap-related);
+}
+.item-cover {
+  width: 76px;
+  aspect-ratio: 16 / 9;
+  flex: none;
+  object-fit: cover;
+  border-radius: var(--biliscript-radius-sm);
+  border: 1px solid var(--biliscript-reader-border);
+  background: var(--biliscript-reader-card);
+}
+.item-text {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   flex: 1;
-  text-align: start;
+  min-width: 0;
   gap: var(--bs-gap-detail);
 }
 .item strong { font-size: var(--biliscript-font-size-md); font-weight: 550; }
-.item span { color: var(--biliscript-reader-muted); }
-.item > * { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.item-text > span { color: var(--biliscript-reader-muted); }
+.item-text > * { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 #clear { margin-inline-end: auto; border: 0; }
 #notice {
   position: absolute;
