@@ -759,7 +759,7 @@ try {
       check("抽屉图标和控件高度受限", await panel.evaluate(`(() => {
         const sidebar = document.querySelector("#sidebar-drawer #sidebar");
         if (!sidebar) return false;
-        const small = [...sidebar.querySelectorAll("svg")].every(icon => {
+        const small = [...sidebar.querySelectorAll("svg")].filter(icon => !icon.closest("[hidden]")).every(icon => {
           const r = icon.getBoundingClientRect();
           return r.width >= 14 && r.width <= 28 && r.height >= 14 && r.height <= 28;
         });
@@ -784,8 +784,13 @@ try {
           !/LATEST_SAMPLE|page-secret|UNSENT_POST/.test(raw);
       })()`);
       check("历史只保存来源与对话", saved);
+      check("主对话与视频共享消息时间线", await panel.evaluate(child('!!d.querySelector(".chat-turns")')));
       await clickHost(panel, "#search");
-      await waitFor("搜索打开我的资料并聚焦输入框", () => panel.evaluate('!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")'));
+      await waitFor("历史搜索聚焦输入框", () => panel.evaluate('document.activeElement === document.querySelector("#history-search-input")'));
+      await panel.send("Input.insertText", { text: "已收到问题 2" });
+      await waitFor("按回复正文搜索最近对话", () => panel.evaluate('document.querySelector("#recent .chat-history-excerpt")?.innerText.includes("已收到问题 2")'));
+      await clickHost(panel, "#library");
+      await waitFor("打开我的资料并聚焦输入框", () => panel.evaluate('!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")'));
       await panel.send("Input.insertText", { text: "已收到问题 2" });
       await waitFor("按回复正文搜索我的资料", () => panel.evaluate('document.querySelectorAll("#entries li").length === 1'));
       await screenshot(panel, path.join(out, "history-search.png"));

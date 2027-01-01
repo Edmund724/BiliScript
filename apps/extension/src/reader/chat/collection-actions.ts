@@ -16,7 +16,6 @@ type Source = "folders" | "watchlater";
 
 interface Options {
   input: HTMLTextAreaElement;
-  general: boolean;
   batch: ReturnType<typeof createBackgroundBatchClient>;
   models(): ReaderChatModelPanel;
   mentions: ChatAtMentionsUi;
@@ -38,7 +37,7 @@ function mention(part: BackgroundBatchPart): AtMentionItem {
   };
 }
 
-export function createCollectionActions({ input, general, batch, models, mentions, defaultPrompt, notice }: Options) {
+export function createCollectionActions({ input, batch, models, mentions, defaultPrompt, notice }: Options) {
   let session: AbortController | undefined;
 
   async function open(selection: Source | CollectionIntent, query?: ActiveAtMentionQuery | null, initial: CollectionIntent["action"] = "summary") {
@@ -64,21 +63,12 @@ export function createCollectionActions({ input, general, batch, models, mention
         root, intent: { bvids, action }, batch, models: models(), defaultPrompt: defaultPrompt(), signal,
         ask(parts) {
           const items = parts.map(mention);
-          if (general) {
-            const existing = new Set(input.value.split(/\s+/));
-            const links = items.map(item => item.url).filter(url => url && !existing.has(url));
-            if (links.length) {
-              input.value = [input.value, ...links].filter(Boolean).join("\n") + "\n";
-              input.dispatchEvent(new Event("input", { bubbles: true }));
-            }
-          } else {
-            const existing = mentions.getAttachedMentions();
-            const additions = items.filter(item => !existing.some(old => old.target === item.target || old.url === item.url));
-            if (additions.length + existing.length > MAX_ATTACHED_AT_MENTIONS) {
-              throw new Error(`已有 ${existing.length} 项引用，最多再添加 ${MAX_ATTACHED_AT_MENTIONS - existing.length} 项。`);
-            }
-            mentions.restoreAttachedMentions(additions);
+          const existing = mentions.getAttachedMentions();
+          const additions = items.filter(item => !existing.some(old => old.target === item.target || old.url === item.url));
+          if (additions.length + existing.length > MAX_ATTACHED_AT_MENTIONS) {
+            throw new Error(`已有 ${existing.length} 项引用，最多再添加 ${MAX_ATTACHED_AT_MENTIONS - existing.length} 项。`);
           }
+          mentions.restoreAttachedMentions(additions);
           queueMicrotask(() => input.focus({ preventScroll: true }));
         }
       });

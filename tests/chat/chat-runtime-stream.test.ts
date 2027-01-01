@@ -149,11 +149,32 @@ describe("生成中提交后续消息", () => {
       action: "steer-result", requestId: "batch", prompts: ["补充一", "补充二"]
     });
     expect(deps.ports).toHaveLength(1);
+    expect(deps.messages.querySelectorAll(".chat-msg-user")).toHaveLength(1);
+    const accepted = {
+      type: "steer-accepted", requestId: "batch",
+      messages: [{ id: "a", content: "补充一", createdAt: 100 }, { id: "b", content: "补充二", createdAt: 101 }]
+    } as const;
+    feed(runtime, { ...accepted, requestId: "stale", messages: [...accepted.messages] });
+    expect(deps.messages.querySelectorAll(".chat-msg-user")).toHaveLength(1);
+    feed(runtime, { ...accepted, messages: [...accepted.messages] });
+    feed(runtime, { ...accepted, messages: [...accepted.messages] });
+    expect(deps.messages.querySelectorAll(".chat-msg-user")).toHaveLength(3);
+    feed(runtime, { type: "stream-reset" });
     feed(runtime, { type: "token", data: "回答" });
     feed(runtime, { type: "done" });
     await vi.waitFor(() => expect(deps.ports).toHaveLength(2));
     expect(chatSessionState.chatHistory.map(message => message.content)).toEqual(["原问题", "补充一", "补充二", "回答"]);
     expect(deps.ports[1].port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ prompt: "稍后回答" }));
+  });
+
+  it("未确认接收的补充在本轮结束后继续排队", async () => {
+    const { deps, runtime } = await makeRuntime("原问题");
+    await runtime.sendManualTurn("未确认追问", undefined, true);
+    feed(runtime, { type: "steer-request", requestId: "expired", expiresAt: Date.now() + 5000 });
+    feed(runtime, { type: "token", data: "初次回答" });
+    feed(runtime, { type: "done" });
+    await vi.waitFor(() => expect(deps.ports).toHaveLength(2));
+    expect(deps.ports[1].port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ prompt: "未确认追问" }));
   });
 
   it("普通回复完成后把连续补充交给同一次请求，保留各条气泡和当前草稿", async () => {

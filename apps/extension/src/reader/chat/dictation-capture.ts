@@ -1,5 +1,5 @@
 import { getSiteRuntimeVideoElement } from "../../core/site-video-probe.js";
-import { generalPanel } from "../../general/panel-link.js";
+import { getRuntimeCapabilities } from "../../shared/runtime-capabilities.js";
 import { computeCurrentClipSignature } from "../../bilibili/video-id-shared.js";
 import { getCurrentClipScope } from "../../shared/content-event-bus.js";
 import { createDisposableContext } from "../../shared/disposable-context.js";
@@ -43,7 +43,7 @@ function captureError(error: unknown): string {
   switch (error instanceof DOMException ? error.name : "") {
     case "NotAllowedError":
     case "SecurityError":
-      if (generalPanel()) return "无法使用麦克风，请检查 BiliScript 的麦克风权限和系统录音设置后重试";
+      if (!getRuntimeCapabilities().hasEmbeddedPlayer) return "无法使用麦克风，请检查 BiliScript 的麦克风权限和系统录音设置后重试";
       return "未获得麦克风权限，请在浏览器地址栏的网站设置中允许后重试";
     case "NotFoundError":
       return "没有可用麦克风，请连接设备后重试";

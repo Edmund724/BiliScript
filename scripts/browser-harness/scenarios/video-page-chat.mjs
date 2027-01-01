@@ -22,7 +22,10 @@ const sent = new Map();
 const proxy = await startMockBilibiliProxy({
   onChatRequest({ messages }) {
     const question = JSON.stringify(messages.at(-1)).match(/PERF_QUESTION_\d+/)?.[0];
-    if (question) sent.set(question, JSON.stringify(messages).includes("冒烟字幕第一句"));
+    if (question) sent.set(question, {
+      subtitles: JSON.stringify(messages).includes("冒烟字幕第一句"),
+      page: JSON.stringify(messages.at(-1)).includes("PAGE_REFERENCE_SAMPLE")
+    });
   }
 });
 try {
@@ -43,6 +46,11 @@ try {
     })`);
     await cdp.send("Page.navigate", { url: TEST_VIDEO_URL });
     await click(cdp, "#biliscript-script-button");
+    await cdp.evaluate(`(() => {
+      const article = document.createElement("article");
+      article.textContent = "PAGE_REFERENCE_SAMPLE " + "网页正文".repeat(100);
+      document.body.append(article);
+    })()`);
     await clickReader(cdp, "#biliscript-reading-chat-history-btn");
     await clickReader(cdp, "#biliscript-reading-chat-history-main-btn");
     const target = await waitFor("主对话侧栏", async () => {
@@ -61,13 +69,14 @@ try {
     const input = "#biliscript-reading-chat-input";
     const tabs = 'd.querySelector(".biliscript-reading-tabs")?.offsetWidth > 0';
     const attached = 'd.querySelector(".chat-video-context")?.getAttribute("aria-pressed") === "true"';
-    const send = async (index, withSubtitle) => {
+    const send = async (index, withSubtitle, withPage) => {
       const question = "PERF_QUESTION_" + index;
       await click(panel, input, "video-chat");
       await panel.send("Input.insertText", { text: question });
       await click(panel, "#biliscript-reading-chat-send-btn", "video-chat");
       await check("收到模拟回复 " + index, "video-chat", `d.body.innerText.includes("测试回复 ${index}")`);
-      if (sent.get(question) !== withSubtitle) throw new Error("模型请求中的字幕状态不符 " + index);
+      if (sent.get(question)?.subtitles !== withSubtitle) throw new Error("模型请求中的字幕状态不符 " + index);
+      if (sent.get(question)?.page !== withPage) throw new Error("模型请求中的网页引用不符 " + index);
     };
     try {
       await check("视频页主对话显示阅读入口", "conversation", tabs);
@@ -81,16 +90,33 @@ try {
       await check("返回原对话保留草稿", "conversation", `d.querySelector("${input}")?.value === "保留这段草稿"`);
       await click(panel, "#biliscript-reading-chat-new-btn", "conversation");
       await check("视频页新聊天附上字幕", "video-chat", tabs + " && " + attached);
-      await send(1, true);
+      await check("视频会话使用共用时间线和网页入口", "video-chat",
+        '!!d.querySelector(".chat-turns") && !!d.querySelector(".general-page-add") && !d.querySelector(".general-page-chip")');
+      await click(panel, ".chat-tools-btn", "video-chat");
+      await check("工具菜单就绪", "video-chat", '!d.querySelector(".chat-tools-menu").getAnimations().length');
+      await click(panel, ".general-page-add", "video-chat");
+      await check("视频按需共享网页", "video-chat",
+        '!!d.querySelector(".general-page-dialog[open] .general-page-row") && !d.querySelector(".general-page-option")');
+      await click(panel, ".general-page-row", "video-chat");
+      await click(panel, ".general-page-dialog .confirm-dialog-confirm", "video-chat");
+      await check("手动选择后同时保留字幕和网页引用", "video-chat",
+        attached + ' && !!d.querySelector(".general-page-chip")');
+      await send(1, true, true);
+      await click(panel, ".general-page-remove", "video-chat");
       await click(panel, ".chat-video-context", "video-chat");
       await check("移除字幕保留阅读入口", "video-chat", tabs + " && !(" + attached + ")");
-      await send(2, false);
+      await click(panel, input, "video-chat");
+      await panel.send("Input.insertText", { text: "/" });
+      await check("移除字幕仍可调用通用技能", "video-chat",
+        `!!d.querySelector('[data-slash-command="generative_ui"]') && !d.querySelector('[data-slash-command="note"]')`);
+      await panel.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", windowsVirtualKeyCode: 8 });
+      await send(2, false, false);
       await click(panel, ".chat-video-context", "video-chat");
-      await send(3, true);
+      await send(3, true, false);
       await click(panel, ".workspace-sidebar-toggle", "video-chat");
       await click(panel, "#start");
       await check("抽屉新聊天重新附上字幕", "video-chat", attached +
-        ' && d.querySelector(".chat-history-popover").hidden && !d.querySelector(".chat-msg")');
+        ' && !d.querySelector(".chat-history-popover") && !d.querySelector(".chat-msg")');
       await click(panel, ".chat-video-context", "video-chat");
       await click(panel, input, "video-chat");
       await panel.send("Input.insertText", { text: "/new" });

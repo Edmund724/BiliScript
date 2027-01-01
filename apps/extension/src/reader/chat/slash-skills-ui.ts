@@ -40,6 +40,7 @@ export interface ChatSlashSkillsUi {
   getCustomSkills: () => CustomSlashSkill[];
   getAllSkills: () => SlashSkillDefinition[];
   getAttachedSkill: () => SlashSkillDefinition | null;
+  requiresVideo(): boolean;
   hasAttachedSkill: () => boolean;
   extractSupplement: (rawText?: string) => string;
   syncFromInput: () => void;
@@ -78,11 +79,12 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
   let dismissedValue: string | null = null;
 
   function getAllSkills(): SlashSkillDefinition[] {
-    return listAllSlashSkills(customSkills);
+    const skills = listAllSlashSkills(customSkills);
+    return deps.isVideoContextAvailable?.() === false ? skills.filter(skill => !requiresVideo(skill)) : skills;
   }
 
-  function isVideoContextAvailable(): boolean {
-    return deps.isVideoContextAvailable ? deps.isVideoContextAvailable() : true;
+  function requiresVideo(skill = getAttachedSkill()): boolean {
+    return skill?.source === "builtin" && skill.command !== "generative_ui";
   }
 
   function optionIdFor(index: number): string {
@@ -306,9 +308,6 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
   }
 
   function invokeSkillPicker(): void {
-    if (!isVideoContextAvailable()) {
-      return;
-    }
     dismissedValue = null;
     const raw = input.value;
     if (!raw.trim()) {
@@ -380,7 +379,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
   }
 
   function syncMenuFromInput(): void {
-    if (!menu || !isVideoContextAvailable()) {
+    if (!menu) {
       closeMenu();
       syncAttachedFromInput();
       return;
@@ -612,6 +611,7 @@ export function createChatSlashSkillsUi(deps: CreateChatSlashSkillsUiDeps): Chat
     getCustomSkills: () => customSkills.map((item) => ({ ...item })),
     getAllSkills,
     getAttachedSkill,
+    requiresVideo,
     hasAttachedSkill: () => getAttachedSkill() !== null,
     extractSupplement,
     syncFromInput,

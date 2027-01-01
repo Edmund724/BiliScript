@@ -119,6 +119,8 @@ await withBrowser({ loadExtension: false }, async ctx => {
     await click(".chat-follow-ups li:first-child button:last-child");
     await run(`receive({ type: "steer-request", requestId: "batch", expiresAt: Date.now() + 5000 })`);
     await check("临时切换只追加指定消息", "posted[1]?.prompts.join('') === '补充一条要求'");
+    await run(`receive({ type: "steer-accepted", requestId: "batch",
+      messages: [{ id: "follow-up", content: posted[1].prompts[0], createdAt: Date.now() }] })`);
     await run('receive({ type: "done" })');
     await check("回答完成后自动发送并收起队列",
       "posted[2]?.prompt.startsWith('请按时间顺序') && find('.chat-follow-ups').hidden");

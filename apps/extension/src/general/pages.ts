@@ -18,11 +18,12 @@ import {
 export type { GeneralPage };
 
 export interface GeneralPageOptions {
+  manualOnly?: boolean;
   pickCollection?: (source: "folders" | "watchlater", token: ReturnType<typeof detectActiveAtMentionQuery>) => void;
   root: HTMLElement;
   input: HTMLTextAreaElement;
   notice: (message: string) => void;
-  onChange: (pages: GeneralPage[]) => void;
+  onChange?: (pages: GeneralPage[]) => void;
   addImage: (file: File) => void;
 }
 
@@ -54,7 +55,7 @@ function articleBody(article: BiliArticle): PageText {
   return { text, length: text.length };
 }
 
-export function createGeneralPages({ root, input, notice, onChange, addImage, pickCollection }: GeneralPageOptions) {
+export function createGeneralPages({ root, input, notice, onChange, addImage, pickCollection, manualOnly }: GeneralPageOptions) {
   let pages: GeneralPage[] = [];
   const paused = new Map<number, string>();
   let localPaths = new Map<number, string>();
@@ -141,7 +142,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage, pi
       pages[i]?.tabId !== p.tabId || pages[i]?.title !== p.title || pages[i]?.url !== p.url ||
       pages[i]?.paused !== p.paused);
     setPages(next, true);
-    if (changed) onChange([...pages]);
+    if (changed) onChange?.([...pages]);
   }
 
   function update(tabId: number, tab?: chrome.tabs.Tab) {
@@ -174,14 +175,14 @@ export function createGeneralPages({ root, input, notice, onChange, addImage, pi
       paused.set(tabId, tab ? CHANGED : CLOSED);
       pages = pages.map(item => item === page ? { ...page, paused: tab ? "changed" : "closed" } : item);
       draw();
-      onChange([...pages]);
+      onChange?.([...pages]);
       return;
     }
     const latest = pageFromTab(tab);
     if (latest && (latest.title !== page.title || latest.url !== page.url)) {
       pages = pages.map(item => item === page ? latest : item);
       draw();
-      onChange([...pages]);
+      onChange?.([...pages]);
     }
   }
 
@@ -281,7 +282,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage, pi
         collections: !!pickCollection,
         chosen: pages.filter(p => !paused.has(p.tabId)),
         query: token?.query ?? "",
-        automatic: await sharingMode() !== "manual",
+        automatic: manualOnly ? undefined : await sharingMode() !== "manual",
         async setAutomatic(active) {
           if (active) return askSharing(signal, false);
           await chrome.storage.local.set({ [SHARING_KEY]: "manual" });
@@ -294,7 +295,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage, pi
         return;
       }
       const next = picked.pages;
-      if (next.length && await sharingMode() === "prompt" && !await askSharing(signal, true)) return;
+      if (!manualOnly && next.length && await sharingMode() === "prompt" && !await askSharing(signal, true)) return;
       const available = await Promise.all(next.map(page => chrome.tabs.get(page.tabId).catch(() => null)));
       if (signal.aborted) return;
       const material: GeneralPage[] = [];
@@ -458,7 +459,7 @@ export function createGeneralPages({ root, input, notice, onChange, addImage, pi
     const token = detectActiveAtMentionQuery(input.value, input.selectionStart);
     if (token) void pick(token);
   };
-  input.addEventListener("input", onInput);
+  if (!manualOnly) input.addEventListener("input", onInput);
   chrome.tabs.onUpdated.addListener(onUpdated);
   chrome.tabs.onRemoved.addListener(onRemoved);
   draw();

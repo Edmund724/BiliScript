@@ -14,7 +14,7 @@ import { bindWorkspaceNavigation, openWorkbench } from "../../workbench/navigati
 import { createReaderWorkspace } from "./workspace.js";
 import type { GeneralChatTarget } from "../../shared/general-panel.js";
 import {
-  initGeneralComposer, connectGeneralComposer, captureGeneralScreenshot, generalDraftChanged
+  initGeneralComposer, initChatPages, clearSharedPages, connectGeneralComposer, captureGeneralScreenshot, generalDraftChanged
 } from "../../general/composer.js";
 import { toPermissionMatchPattern } from "../../core/host-permissions.js";
 import { normalizeSettingField } from "@biliscript/core/settings/schema";
@@ -83,7 +83,7 @@ import { createChatBatchUi } from "@biliscript/reader/views/chat-batch-ui";
 import { createBackgroundBatchClient } from "./background-batch-client.js";
 import { DEFAULT_PLAYER_AI_QUICK_PROMPT } from "@biliscript/core/settings/current-default-prompts";
 import { createExplainIntentController } from "../explain-intent.js";
-import { createReaderChatLists } from "./lists.js";
+import { createHistoryDeletion, createReaderChatLists, type HistoryDeletionDeps } from "./lists.js";
 import { createReaderChatFeedback } from "@biliscript/reader/views/chat-notices";
 import { createChatNoteBar } from "./note-bar.js";
 import { createChatNoteDraftDrawer } from "./note-draft-drawer.js";
@@ -234,13 +234,10 @@ function collectChatTabElements() {
     paraSpacingSlider: activeById(ids.readingChatParagraphSpacing, "input"),
     paraSpacingValue: activeById(ids.readingChatParagraphSpacingValue),
     paraSpacingResetBtn: activeById(ids.readingChatParagraphSpacingResetBtn, "button"),
-    historyPopover: requireChatElement(ids.readingChatHistoryPopover),
-    historyList: requireChatElement(ids.readingChatHistoryList),
+    historyPopover: activeById(ids.readingChatHistoryPopover),
+    historyList: activeById(ids.readingChatHistoryList),
     historyClearBtn: activeById(ids.readingChatHistoryClearBtn, "button"),
     historyBackBtn: activeById(ids.readingChatHistoryBackBtn, "button"),
-    historySearchBtn: activeById(ids.readingChatHistorySearchBtn, "button"),
-    historySearchPanel: activeById(ids.readingChatHistorySearchPanel),
-    historySearchInput: activeById(ids.readingChatHistorySearchInput, "input"),
     historyMainBtn: activeById(ids.readingChatHistoryMainBtn, "button"),
     historyLibraryBtn: activeById(ids.readingChatHistoryLibraryBtn, "button"),
     historyTasksBtn: activeById(ids.readingChatHistoryTasksBtn, "button"),
@@ -291,6 +288,7 @@ const general = generalPanel();
 const videoContextButton = els.root.querySelector<HTMLButtonElement>(".chat-video-context");
 const videoInputPlaceholder = els.input.placeholder;
 const videoPanel = general ? undefined : pageReader();
+const workspacePanel = general ?? videoPanel;
 const workbenchVideo = isWorkbenchVideoReader();
 const surfaceStack = createChatSurfaceStack();
 
@@ -371,11 +369,10 @@ const suggestionsSlot = createChatSuggestionsSlot({
 });
 
 function hasVideoContext(): boolean {
-  return !chatSessionState.videoContextRemoved && chatSessionState.contextData?.isVideoContext !== false;
+  return !general && !chatSessionState.videoContextRemoved && chatSessionState.contextData?.isVideoContext !== false;
 }
 
 function syncToolsVideoContextItems(): void {
-  const isVideo = Boolean(chatSessionState.contextData && hasVideoContext());
   if (videoContextButton) {
     const removed = chatSessionState.videoContextRemoved;
     const label = removed ? "附上视频字幕" : "移除视频字幕";
@@ -385,9 +382,6 @@ function syncToolsVideoContextItems(): void {
     requireChatChild(videoContextButton, "span").textContent = removed ? label : "视频字幕";
     els.input.placeholder = removed ? "输入问题" : videoInputPlaceholder;
     syncChatNativeVideoUi();
-  }
-  if (els.slashSkillBtn) {
-    els.slashSkillBtn.hidden = !isVideo;
   }
   noteBar.refresh();
 }
@@ -571,7 +565,7 @@ const chatQuoteUi = createChatQuoteUi({
   input: els.input,
   isSelectionAllowed: () =>
     !state.reader.readingSettingsExpanded &&
-    Boolean(els.historyPopover.hidden) &&
+    els.historyPopover?.hidden !== false &&
     (!els.noteDraftDrawer || Boolean(els.noteDraftDrawer.hidden)),
   onQuoteChange: () => { composer.updateSendBtnState(); generalDraftChanged(); }
 });
@@ -754,10 +748,10 @@ const setupFlow = createChatSetupFlow({
   showNotice: messagesNotice.show
 });
 
-const generalRoot = general || videoPanel ? activeById(ids.readingView) : null;
+const workspaceRoot = workspacePanel ? activeById(ids.readingView) : null;
 const workbenchVideoSourceLink = (() => {
-  if (!workbenchVideo || !generalRoot) return null;
-  const copy = generalRoot.querySelector(".biliscript-reading-header-copy");
+  if (!workbenchVideo || !workspaceRoot) return null;
+  const copy = workspaceRoot.querySelector(".biliscript-reading-header-copy");
   if (!copy) return null;
   const link = document.createElement("a");
   link.className = "workbench-video-source-link";
@@ -793,7 +787,7 @@ function syncWorkbenchVideoHeader(): void {
   if (!workbenchVideo) return;
   const meta = chatSessionState.currentConversationMeta;
   const titleText = String(meta?.title || meta?.contextTitle || "视频会话").trim();
-  const title = generalRoot?.querySelector<HTMLElement>(".general-chat-title");
+  const title = workspaceRoot?.querySelector<HTMLElement>(".general-chat-title");
   if (title) {
     title.textContent = titleText;
     title.title = titleText;
@@ -820,10 +814,10 @@ function openWorkbenchVideoAt(seconds: number): number | null {
 }
 
 function updateVideoContext(removed: boolean) {
+  if (removed && slashSkillsUi.requiresVideo()) slashSkillsUi.clearAttachedSkill();
   setVideoContextRemoved(removed);
   clearPendingQuickActionRetry();
   if (removed) {
-    slashSkillsUi.clearAttachedSkill();
     explainIntentController.hide();
     inputNotice.clear();
   }
@@ -835,8 +829,16 @@ function updateVideoContext(removed: boolean) {
 const videoDrafts = new Map<string, { content: ComposerDraft; removed: boolean }>();
 
 async function openVideoConversation(id: string): Promise<boolean> {
-  if (!canChangeSegment()) return false;
-  await chatDomain.loadConversations();
+  if (general) {
+    general.open(id);
+    return true;
+  }
+  if (sessionClosed || !canChangeSegment()) return false;
+  const generation = sessionGeneration;
+  if (!chatSessionState.savedConversations.some(item => item.id === id)) {
+    await chatDomain.loadConversations().catch(() => {});
+    if (sessionClosed || generation !== sessionGeneration || !canChangeSegment()) return false;
+  }
   if (id !== chatSessionState.currentConversationId) {
     const previous = chatSessionState.currentConversationId;
     const content = composerDraft.capture();
@@ -845,10 +847,11 @@ async function openVideoConversation(id: string): Promise<boolean> {
         message: "当前新聊天还没有保存。切换会话会清空未发送的草稿和附件。",
         confirmText: "切换会话"
       });
-      if (!discard) return false;
+      if (!discard || sessionClosed || generation !== sessionGeneration) return false;
     }
     const removed = chatSessionState.videoContextRemoved;
     const opened = await chatDomain.openConversation(id, { silentContextNotice: false });
+    if (sessionClosed || generation !== sessionGeneration) return false;
     if (!opened) {
       messagesNotice.show("没有找到对应的视频会话，请在侧栏刷新后重试。", 5000);
       return false;
@@ -856,8 +859,8 @@ async function openVideoConversation(id: string): Promise<boolean> {
     if (previous) videoDrafts.set(previous, { content, removed });
     const next = videoDrafts.get(id);
     videoDrafts.delete(id);
-    composerDraft.restore(next?.content);
     updateVideoContext(next?.removed ?? false);
+    composerDraft.restore(next?.content);
   }
   videoPanel?.stayInChat();
   if (getReaderActiveScriptTab() !== "chat") {
@@ -869,11 +872,10 @@ async function openVideoConversation(id: string): Promise<boolean> {
   return true;
 }
 
-const sidebarToggle = generalRoot?.querySelector<HTMLButtonElement>(".workspace-sidebar-toggle");
+const sidebarToggle = workspaceRoot?.querySelector<HTMLButtonElement>(".workspace-sidebar-toggle");
 if (sidebarToggle) {
   sidebarToggle.onclick = () => {
-    general?.openSidebar?.();
-    videoPanel?.openSidebar();
+    workspacePanel?.openSidebar?.();
   };
 }
 const generalStreamView = general
@@ -883,7 +885,7 @@ const generalStreamView = general
       onRequestReplay: () => chatDomain.renderConversationReplay(),
       onSegmentChanged: id => general.segmentChanged(id),
       onHistoryChanged(cards, currentId, pending) {
-        const title = generalRoot?.querySelector<HTMLElement>(".general-chat-title");
+        const title = workspaceRoot?.querySelector<HTMLElement>(".general-chat-title");
         if (title) {
           title.title = title.textContent = cards.find(card => card.segmentId === currentId)?.title
             ?? (pending ? "新聊天" : "通用对话");
@@ -922,7 +924,7 @@ async function deleteVideo(raw: string) {
   const id = parseConversationId(raw);
   if (!id) return;
   await chatDomain.loadConversations();
-  await lists.deleteConversation(id);
+  await historyDeletion.deleteConversation(id);
 }
 
 function deleteSegment(id: string) {
@@ -999,6 +1001,7 @@ const chatDomain = createChatTabDomain({
       surfaceStack.closeAll("new-chat");
       lastObservedConversationId = "";
       chatDomain.cancelUserMessageEdit();
+      clearSharedPages();
       slashSkillsUi.clearAttachedSkill();
       atMentionsUi.clearAttachedMentions();
       pendingQuote = null;
@@ -1015,7 +1018,10 @@ const chatDomain = createChatTabDomain({
       (lastObservedConversationId !== "" && currentId !== lastObservedConversationId);
     lastObservedConversationId = currentId;
     if (switchedAway) {
-      if (!general) browserControl.sync(false);
+      if (!general) {
+        browserControl.sync(false);
+        clearSharedPages();
+      }
       dictation.close();
       pendingQuote = null;
       chatQuoteUi.hidePop({ immediate: true });
@@ -1023,14 +1029,14 @@ const chatDomain = createChatTabDomain({
     }
     if (change.historyCleared) {
       videoDrafts.clear();
-      lists.settlePendingDeletion();
+      historyDeletion.settlePendingDeletion();
     }
-    if (els.historyBtn) lists.renderHistoryList();
+    lists?.renderHistoryList();
     syncWorkbenchVideoHeader();
     syncToolsVideoContextItems();
     void noteDraftDrawer.refresh();
     if (change.historyCleared) {
-      els.historyList.querySelector<HTMLButtonElement>(".chat-history-start-new")?.focus({ preventScroll: true });
+      els.historyList?.querySelector<HTMLButtonElement>(".chat-history-start-new")?.focus({ preventScroll: true });
     }
   },
   onContextNotice: (notice) => {
@@ -1042,7 +1048,7 @@ const chatDomain = createChatTabDomain({
       showConversationContextError(notice.message);
     }
   },
-  renderHistoryList: () => { if (els.historyBtn) lists.renderHistoryList(); },
+  renderHistoryList: () => lists?.renderHistoryList(),
   storage: chrome.storage.local,
   ...(general ? {
     fetchContext: async () => ({
@@ -1192,33 +1198,6 @@ const chatDomain = createChatTabDomain({
   }
 });
 
-async function openBatchSummaryConversation(
-  conversationId: string,
-  verify: () => boolean
-): Promise<boolean> {
-  if (!verify()) {
-    return false;
-  }
-  if (chatSessionState.currentConversationId === conversationId) {
-    return true;
-  }
-  if (!chatSessionState.savedConversations.some((item) => item.id === conversationId)) {
-    await chatDomain.loadConversations().catch(() => {});
-  }
-  if (!verify()) {
-    return false;
-  }
-  dictation.close();
-  const opened = await chatDomain.openConversation(conversationId);
-  if (opened) {
-    pendingQuote = null;
-    lastObservedConversationId = chatSessionState.currentConversationId;
-    chatQuoteUi.hidePop({ immediate: true });
-    chatQuoteUi.clearQuote();
-  }
-  return opened;
-}
-
 function getBatchVideo() {
   const clip = state.clip;
   if (general || clip.site !== "bilibili" || clip.contentKind === "bangumi") return null;
@@ -1258,7 +1237,6 @@ const defaultBatchPrompt = () =>
 
 const collectionActions = createCollectionActions({
   input: els.input,
-  general: Boolean(general),
   batch: backgroundBatch,
   models: () => modelPanel,
   mentions: atMentionsUi,
@@ -1292,19 +1270,7 @@ const batchUi = createChatBatchUi({
   onStop: () => backgroundBatch.control("stop"),
   onDismissSummary: () => backgroundBatch.control("dismiss"),
   onSelectItem: (item) => {
-    if (!item.conversationId) return;
-    if (general) {
-      general.open(item.conversationId);
-      return;
-    }
-    if (chatDomain.isTurnActive()) {
-      messagesNotice.show("前台对话正在生成，请等回复完成后再查看总结。", 4000);
-      return;
-    }
-    void openBatchSummaryConversation(item.conversationId, () => !sessionClosed && !chatDomain.isTurnActive())
-      .then(opened => {
-        if (!opened && !sessionClosed) messagesNotice.show("未能打开总结，请在对话历史中查看。", 4000);
-      });
+    if (item.conversationId) void openVideoConversation(item.conversationId);
   }
 });
 
@@ -1322,43 +1288,40 @@ async function openGeneralChat(target?: GeneralChatTarget): Promise<void> {
   }
 }
 
-const lists = createReaderChatLists({
-  historyPopover: els.historyPopover,
+const deletionDeps: HistoryDeletionDeps = {
+  deleteById: (id) => chatDomain.deleteConversation(id),
+  isTurnActive: () => chatDomain.isTurnActive(),
+  confirmDeleteCurrent: (message) => confirmDialog({ message, confirmText: "删除", danger: true })
+};
+const historyPopover = els.historyPopover;
+const lists = historyPopover && els.historyList ? createReaderChatLists({
+  ...deletionDeps,
+  historyPopover,
   historyList: els.historyList,
   historyClearBtn: els.historyClearBtn,
   historyBackBtn: els.historyBackBtn,
   openGeneralSegment: segmentId => openGeneralChat({ segmentId }),
   applyById: async (id) => {
     const item = chatSessionState.savedConversations.find(entry => entry.id === id);
-    if (!general && item?.isVideoContext === false) {
+    if (item?.isVideoContext === false) {
       await openGeneralChat();
-      return true;
-    }
-    if (general) {
-      general.open(id);
       return true;
     }
     return openVideoConversation(id);
   },
-  settleTurn: () => (!general && chatDomain.isTurnActive() ? chatDomain.settleTurn() : undefined),
-  deleteById: (id) => chatDomain.deleteConversation(id),
-  isTurnActive: () => chatDomain.isTurnActive(),
-  confirmDeleteCurrent: (message) => confirmDialog({ message, confirmText: "删除", danger: true }),
+  settleTurn: () => (chatDomain.isTurnActive() ? chatDomain.settleTurn() : undefined),
   startNewConversation: startFreshConversation,
   hideHistoryPopover: () => surfaceStack.close("history", { focus: "input" })
-});
+}) : null;
+const historyDeletion = lists ?? createHistoryDeletion(deletionDeps);
 
-const historyHost = els.historyPopover.closest<HTMLElement>(".chat-history-host");
+const historyHost = historyPopover?.closest<HTMLElement>(".chat-history-host");
 const historyScrim = historyHost?.querySelector<HTMLElement>(".chat-history-scrim") ?? null;
-function setHistorySearchPanelExpanded(expanded: boolean): void {
-  if (els.historySearchPanel) els.historySearchPanel.hidden = !expanded;
-  els.historySearchBtn?.setAttribute("aria-expanded", String(expanded));
-}
 let releaseHistoryFocus: (() => void) | undefined;
-if (els.historyBtn) surfaceStack.register({
+if (els.historyBtn && lists && historyPopover) surfaceStack.register({
   id: "history",
   kind: "sheet",
-  element: els.historyPopover,
+  element: historyPopover,
   trigger: els.historyBtn,
   escPriority: 30,
   sheetTitleSelector: ".chat-history-popover-title",
@@ -1372,12 +1335,12 @@ if (els.historyBtn) surfaceStack.register({
   onOpen: () => {
     chatQuoteUi.hidePop({ immediate: true });
     if (els.historyOpenWorkbenchBtn) {
-      els.historyOpenWorkbenchBtn.hidden = Boolean(general?.workbench) || state.settings.generalChatMode === "off";
+      els.historyOpenWorkbenchBtn.hidden = Boolean(workspacePanel?.workbench) || state.settings.generalChatMode === "off";
     }
-    setHistorySearchPanelExpanded(false);
+    lists.resetSearch();
     if (historyHost) {
       const restore = isolateHostSiblings(historyHost);
-      const scope = createFocusScope(els.historyPopover, {
+      const scope = createFocusScope(historyPopover, {
         initialFocus: els.historyBackBtn,
         isActive: () => !historyHost.closest("[inert]")
       });
@@ -1394,9 +1357,8 @@ if (els.historyBtn) surfaceStack.register({
   onClose: () => {
     releaseHistoryFocus?.();
     releaseHistoryFocus = undefined;
-    lists.cancelPendingSwitch();
+    lists?.cancelPendingSwitch();
     lists.resetSearch();
-    setHistorySearchPanelExpanded(false);
     lists.resetScrollState();
     syncReaderUndoCapsuleLayout();
   },
@@ -1424,7 +1386,7 @@ surfaceStack.register({
   syncTriggerPopupAria: true,
   onOpen: () => {
     const workbench = activeById(ids.chatWorkbenchBtn, "button");
-    if (workbench) workbench.hidden = Boolean(general?.workbench || videoPanel?.workbench) || state.settings.generalChatMode === "off";
+    if (workbench) workbench.hidden = Boolean(workspacePanel?.workbench) || state.settings.generalChatMode === "off";
     const popout = els.moreMenu?.querySelector<HTMLButtonElement>(".general-popout");
     if (popout) popout.hidden = !general?.openWindow || state.settings.showReaderDetachButton === false;
   },
@@ -1495,8 +1457,7 @@ const scrollFollow = createScrollFollowController({
   scrollBottomBtn: els.scrollBottomBtn,
   setAutoScroll: (autoScroll) => chatDomain.setAutoScroll(autoScroll),
   scrollToBottom: (smooth) => chatDomain.scrollToBottom(smooth),
-  isProgrammaticFollowActive: () => chatDomain.isScrollFollowActive(),
-  showTurnNavigation: !general
+  isProgrammaticFollowActive: () => chatDomain.isScrollFollowActive()
 });
 
 const noteDraftDrawer = createChatNoteDraftDrawer({
@@ -1578,6 +1539,7 @@ function activateSessionTriggers(): void {
     activeShortsVideoId = nextShortsVideoId;
     quickActionGeneration += 1;
     clearPendingQuickActionRetry();
+    if (!general) clearSharedPages();
     playerController.handleVideoContextChanged(nextSignature);
     setupFlow.invalidate();
     deactivateChatTabOverlays();
@@ -1658,7 +1620,7 @@ function activateSessionTriggers(): void {
                 invalidateReaderUndoAction({ kind: "chat-session", targetKey: signal.summary.id });
               }
             }
-            lists.renderHistoryList();
+            lists?.renderHistoryList();
           }
         })
         .catch(() => {});
@@ -1672,7 +1634,7 @@ function activateSessionTriggers(): void {
       return;
     }
     if (syncSavedConversationsFromStorage(rawNext)) {
-      lists.renderHistoryList();
+      lists?.renderHistoryList();
     }
   }, {
     local: [CONVERSATIONS_SYNC_SIGNAL_KEY, CONVERSATIONS_STORAGE_KEY]
@@ -1738,7 +1700,7 @@ function activateSessionTriggers(): void {
       chatDomain.renderInitialState();
       syncToolsVideoContextItems();
     }
-    lists.renderHistoryList();
+    lists?.renderHistoryList();
   }));
   scope.track(() => {
     unwatchCustomSlashSkills();
@@ -1770,7 +1732,7 @@ function activateSessionTriggers(): void {
       disposeReaderPlayerSession("panel-close");
     }
     void noteDraftDrawer.flushPendingSave();
-    lists.resetLiveHistoryDetail();
+    lists?.resetLiveHistoryDetail();
     detachConversationIdentity();
     if (els.messages) {
       els.messages.innerHTML = "";
@@ -1825,7 +1787,7 @@ const draftEditor: ComposerDraftEditor = {
 };
 const composerDraft = createComposerDraft(draftEditor);
 function openSettings() {
-  if (!state.reader.readingSettingsExpanded) activeById(ids.readingSettingsBtn)?.click();
+  if (!state.reader.readingSettingsExpanded) liveBridge.openChatSettings();
 }
 
 const workspace = createReaderWorkspace({
@@ -1881,8 +1843,29 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   }
   chatDomain.renderInitialState();
   syncToolsVideoContextItems();
+  const view = {
+    deleteVideo,
+    openSettings,
+    attachMaterial: composerDraft.attachMaterial,
+    cancelDictation: () => dictation.close()
+  };
+  const editor = {
+    ...draftEditor,
+    ...view,
+    pickCollection: collectionActions.pickForChat,
+    notice: (text: string) => messagesNotice.show(text, 5000)
+  };
+  const pageButton = els.toolsMenu?.querySelector<HTMLButtonElement>(".general-page-add");
+  function bindPagePicker({ openPagePicker }: ReturnType<typeof initChatPages>) {
+    if (!pageButton) return;
+    pageButton.onclick = event => {
+      event.stopPropagation();
+      surfaceStack.close("tools", { restoreFocus: false });
+      openPagePicker();
+    };
+  }
   if (general) {
-    const popout = generalRoot?.querySelector<HTMLButtonElement>(".general-popout");
+    const popout = workspaceRoot?.querySelector<HTMLButtonElement>(".general-popout");
     if (popout && general.openWindow) {
       const openWindow = general.openWindow;
       popout.onclick = () => {
@@ -1890,7 +1873,8 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
         void openWindow().catch(() => messagesNotice.show("无法弹出独立窗口，请重试。", 4000));
       };
     }
-    const { openPagePicker } = initGeneralComposer(general, {
+    bindPagePicker(initGeneralComposer(general, {
+      ...editor,
       newSegment: () => void startNewChatConversation(),
       followLatest() {
         chatDomain.setAutoScroll(true);
@@ -1899,30 +1883,18 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
       },
       selectSegment,
       deleteSegment,
-      deleteVideo,
-      cancelDictation: () => dictation.close(),
-      openCollection: collectionActions.openCollection,
-      pickCollection: collectionActions.pickForChat,
-      ...draftEditor,
-      openSettings,
-      notice: text => messagesNotice.show(text, 5000)
-    }, composerDraft);
-    els.toolsMenu?.querySelector(".general-page-add")?.addEventListener("click", (event) => {
-      event.stopPropagation();
-      surfaceStack.close("tools", { restoreFocus: false });
-      openPagePicker();
-    });
+      openCollection: collectionActions.openCollection
+    }, composerDraft));
     await chatDomain.bindGeneralSession(general.windowId);
     connectGeneralComposer(general);
+  } else if (pageButton) {
+    bindPagePicker(initChatPages(editor));
   }
   void noteDraftDrawer.refresh();
   refreshChatNativeVideoEligibility();
   initialized = true;
   videoPanel?.connect(window, {
-    deleteVideo,
-    openSettings,
-    attachMaterial: composerDraft.attachMaterial,
-    cancelDictation: () => dictation.close(),
+    ...view,
     async select(action) {
       if (typeof action === "object") {
         await openVideoConversation(action.conversationId);
@@ -2042,6 +2014,7 @@ export function closeChatSession(): void {
   cancelComposerStripMotion(els.quoteBar);
   chatDomain.cancelUserMessageEdit();
   workspace.dispose();
+  if (!general) clearSharedPages();
   videoDrafts.clear();
   chatDomain.closeSession({ resetRuntime: initialized });
   liveBridge.closeSession();
@@ -2050,9 +2023,9 @@ export function closeChatSession(): void {
     return;
   }
   deactivateChatTabOverlays();
-  lists.cancelPendingSwitch();
-  lists.settlePendingDeletion();
-  lists.resetLiveHistoryDetail();
+  lists?.cancelPendingSwitch();
+  historyDeletion.settlePendingDeletion();
+  lists?.resetLiveHistoryDetail();
   clearAllNotices();
   explainIntentController.hide();
   deactivateSessionTriggers();
@@ -2192,8 +2165,7 @@ export async function toggleChatHeaderSurface(kind: "history" | "more", event: M
 
 export async function openChatHistoryPopover(): Promise<void> {
   await ensureChatTabActivated({ consumeIntent: false });
-  if (general) return general.openSidebar?.();
-  if (videoPanel) return videoPanel.openSidebar();
+  if (workspacePanel) return workspacePanel.openSidebar?.();
   chatDomain.stopSpeech();
   dictation.close();
   surfaceStack.open("history");
@@ -2203,7 +2175,7 @@ export async function startChatScreenshot(): Promise<void> {
   await ensureChatTabActivated({ consumeIntent: false });
   surfaceStack.closeAll("all");
   dictation.close();
-  if (general) await captureGeneralScreenshot();
+  if (general || workbenchVideo) await captureGeneralScreenshot();
   else await screenshotSession.start();
 }
 
@@ -2290,10 +2262,10 @@ function bindEvents(): void {
   if (els.historyBtn) els.historyBtn.onclick = event => toggleChatHeaderSurface("history", event);
   historyHost?.addEventListener("click", event => {
     const target = isElementNode(event.target) ? event.target : null;
-    if (target && !els.historyPopover.contains(target)) surfaceStack.close("history", { focus: "trigger" });
+    if (target && !historyPopover?.contains(target)) surfaceStack.close("history", { focus: "trigger" });
   });
   if (els.newChatBtn) els.newChatBtn.onclick = () => void startNewChatConversation();
-  bindWorkspaceNavigation({
+  if (historyPopover) bindWorkspaceNavigation({
     newChat: els.historyNewBtn,
     chat: els.historyMainBtn,
     library: els.historyLibraryBtn,
@@ -2305,16 +2277,6 @@ function bindEvents(): void {
     chat: () => void openGeneralChat({ mainChat: true }),
     open: workspace.open,
     notify: message => messagesNotice.show(message, 5000)
-  });
-  els.historySearchBtn?.addEventListener("click", () => {
-    const expand = Boolean(els.historySearchPanel?.hidden);
-    setHistorySearchPanelExpanded(expand);
-    if (expand) {
-      els.historySearchInput?.focus({ preventScroll: true });
-    } else {
-      lists.resetSearch();
-      lists.renderHistoryList();
-    }
   });
   for (const id of [ids.readingThemeSelect, ids.readingDetachBtn, ids.readingOverviewExportBtn]) {
     activeById(id)?.addEventListener("click", () => surfaceStack.close("more"));
@@ -2346,7 +2308,7 @@ function bindEvents(): void {
     void chatDomain.clearConversations();
   });
   els.historyBackBtn?.addEventListener("click", () => {
-    if (lists.exitLiveHistoryDetail()) {
+    if (lists?.exitLiveHistoryDetail()) {
       return;
     }
     surfaceStack.close("history", { focus: "trigger" });
@@ -2437,7 +2399,7 @@ async function refreshProvidersAfterExternalChange(): Promise<void> {
     modelPanel.renderPanel();
   }
   refreshChatNativeVideoEligibility();
-  lists.renderHistoryList();
+  lists?.renderHistoryList();
   noteBar.refresh();
   const hasModels = modelPanel.hasSelectableModels();
   if (

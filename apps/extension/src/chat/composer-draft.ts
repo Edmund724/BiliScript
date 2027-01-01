@@ -88,3 +88,7 @@ export function createComposerDraft(editor: ComposerDraftEditor) {
     }
   };
 }
+
+export function imagesEqual(a: readonly ImagePart[], b: readonly ImagePart[]): boolean {
+  return a.length === b.length && a.every((item, index) => item.mime === b[index]?.mime && item.data === b[index]?.data);
+}

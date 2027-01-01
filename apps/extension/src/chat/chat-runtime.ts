@@ -1,3 +1,4 @@
+import { imagesEqual } from "./composer-draft.js";
 import { bindQuizProgress } from "@biliscript/reader/ui/native-widget-render";
 import { createFollowUpQueue, type PendingMessage, type RequestSelection } from "./follow-ups.js";
 import type { ChatFollowUpMode, SendTurnOptions, SendVerdict, TurnContextOverride } from "@biliscript/reader/chat/send-options";
@@ -47,9 +48,9 @@ import {
 import type { GeneralStreamViewController } from "@biliscript/reader/chat/general-stream-view";
 import { buildBrowserScope, currentBrowserTarget, type BrowserControl } from "../browser/scope.js";
 import {
-  getGeneralPageSelection,
+  getPageSelection,
   getGeneralPrimaryPageAnchor,
-  prepareGeneralTurn,
+  prepareSharedPages,
   setGeneralBrowserLocked
 } from "../general/composer.js";
 import { generalPanel } from "../general/panel-link.js";
@@ -326,9 +327,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     generalTurnId?: string;
     selection: RequestSelection;
     submitted: PendingMessage[];
+    pendingSteer?: { requestId: string; batch: PendingMessage[] };
     prefix: ChatSessionMessage[];
     earlierNodes: HTMLDivElement[];
-    supplements: Array<{ message: ChatSessionMessage; node: HTMLDivElement }>;
+    supplements: Array<{ message: ChatSessionMessage; node: HTMLDivElement | null }>;
     assistant: ChatAssistantTurn;
     port: ChatRuntimePort | null;
     conversationId: string;
@@ -527,6 +529,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       thinkingLevel: resolveChatThinkingLevel(chatSessionState.chatThinkingLevel),
       webSearchEnabled: forceWebSearch || chatSessionState.webSearchEnabled === true,
       browserEnabled: deps.browserControl?.enabled() === true,
+      pageSelection: getPageSelection(),
       mcpSelection: deps.getMcpSelection?.() ?? null,
       videoContextRemoved: chatSessionState.videoContextRemoved,
       nativeVideo: isGeneralChat() || chatSessionState.videoContextRemoved ? null : deps.getNativeVideoPayload?.() ?? null,
@@ -562,7 +565,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
     const images = deps.getInputImages?.() ?? [];
     const attachments = deps.getInputAttachments?.() ?? [];
-    if (generalSession) snapshot.generalPages = getGeneralPageSelection();
     const detail = [
       options.slashSkill && "/" + options.slashSkill.command,
       options.quote && "引用",
@@ -571,7 +573,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     ].filter(Boolean).join(" · ");
     queue.enqueue({
       conversationId, segmentId: segment(), selection: snapshot, options, detail,
-      ...(generalSession && snapshot.browserEnabled && (!options.turnKind || options.turnKind === "user")
+      ...(snapshot.browserEnabled && (!options.turnKind || options.turnKind === "user")
         ? { browserTarget: currentBrowserTarget() } : {}),
       text: options.followUpEdit?.text ?? text,
       prompt: text.trim(),
@@ -881,21 +883,28 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     switch (msg.type) {
       case "steer-request": {
         if (Date.now() >= msg.expiresAt) return;
-        const batch = !activeBranch && current.kind === "user" && deps.store.isCurrent(current.conversationId)
-          ? queue.steers(current.selection) : [];
+        const batch = !activeBranch && current.kind === "user" && deps.store.isCurrent(current.conversationId) &&
+          current.selection.pageSelection === getPageSelection() ? queue.steers(current.selection) : [];
+        current.pendingSteer = { requestId: msg.requestId, batch };
         port.postMessage({ action: "steer-result", requestId: msg.requestId, prompts: batch.map(item => item.prompt) });
-        if (batch.length) {
-          queue.consume(batch);
-          current.submitted.push(...batch);
-          for (const item of batch) {
-            const message: ChatSessionMessage = { role: "user", content: item.prompt, contextKey: current.contextKey };
-            current.toolMessages.push(message);
-            const node = messageArea.appendUserMessage(item.prompt, { source: "live" });
-            if (node) {
-              current.assistant.node?.before(node);
-              current.supplements.push({ node, message });
-            }
-          }
+        return;
+      }
+      case "steer-accepted": {
+        const pending = current.pendingSteer;
+        if (!pending || pending.requestId !== msg.requestId || pending.batch.length !== msg.messages.length) return;
+        delete current.pendingSteer;
+        const accepted = pending.batch.filter((item, i) => item.prompt === msg.messages[i]?.content);
+        queue.consume(accepted);
+        current.submitted.push(...accepted);
+        for (const item of msg.messages) {
+          const message: ChatSessionMessage = {
+            ...item, role: "user", contextKey: current.contextKey,
+            ...(current.generalSegmentId ? { segmentId: current.generalSegmentId } : {})
+          };
+          current.toolMessages.push(message);
+          const node = messageArea.appendUserMessage(item.content, { messageId: item.id, source: "live" }) ?? null;
+          if (node) current.assistant.node?.before(node);
+          current.supplements.push({ node, message });
         }
         return;
       }
@@ -1133,6 +1142,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           return;
         }
         current.toolGeneration = nextGeneration;
+        delete current.pendingSteer;
         current.toolMessages = current.supplements.map(entry => entry.message);
         current.truncatedNotice = "";
         if (activeBranch) {
@@ -1603,10 +1613,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     return true;
   }
 
-  function imagesEqual(a: readonly ImagePart[], b: readonly ImagePart[]): boolean {
-    return a.length === b.length && a.every((item, index) => item.mime === b[index]?.mime && item.data === b[index]?.data);
-  }
-
   async function runAcceptance(
     text: string,
     { options: sendOptions, batch = [], retryDraft, biliVideos = [], generalEdit }: TurnSubmission
@@ -1685,11 +1691,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
       const queuedTarget = queued?.browserTarget ? await queued.browserTarget : undefined;
       if (epoch !== acceptanceEpoch) return "blocked";
-      const sourcesChanged = () => general && queued && (
-        snapshot.generalPages !== getGeneralPageSelection() ||
+      const sourcesChanged = () => queued && (
+        snapshot.pageSelection !== getPageSelection() ||
         queuedTarget?.tabId !== browserTarget?.tabId || queuedTarget?.url !== browserTarget?.url
       );
-      const page = general && !sourcesChanged() ? await prepareGeneralTurn(Boolean(browserEnabled), biliVideos) : undefined;
+      const page = !sourcesChanged() ? await prepareSharedPages(Boolean(browserEnabled), biliVideos) : undefined;
       if (sourcesChanged()) {
         deps.ui.inputNotice.show("排队期间共享网页或操作目标发生变化，请切回原网页后继续发送，或删除待发消息重新提问。", 6000);
         return "blocked";
@@ -2132,7 +2138,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
       port.postMessage({
         action: "chat",
-        supportsSteering: !general && !branch && current.kind === "user",
+        supportsSteering: !branch && current.kind === "user",
         providerId,
         model: selectedModel,
         conversationId: chatSessionState.currentConversationId,
@@ -2303,7 +2309,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
     const segId = current.generalSegmentId;
     const stampedTools: ChatSessionMessage[] = segId
-      ? current.toolMessages.map(msg => ({ ...msg, segmentId: segId, createdAt: msg.createdAt ?? Date.now() }))
+      ? current.toolMessages.map(msg => msg.segmentId === segId && msg.createdAt !== undefined
+        ? msg : { ...msg, segmentId: segId, createdAt: msg.createdAt ?? Date.now() })
       : current.toolMessages;
 
     const finalizeCommittedAssistant = (
@@ -2406,7 +2413,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
       current.earlierNodes.forEach((node, index) => messageArea.markUserMessageCommitted?.(node, committedUserIndex + index));
       for (const { node, message } of current.supplements) {
-        messageArea.markUserMessageCommitted?.(node, chatSessionState.chatHistory.indexOf(message));
+        if (node) messageArea.markUserMessageCommitted?.(node, chatSessionState.chatHistory.indexOf(message));
       }
       return finalizeCommittedAssistant(
         chatSessionState.chatHistory.length - 1,
@@ -2443,7 +2450,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     queue.pause(current.conversationId);
     queue.restore(current.submitted);
     for (const node of current.earlierNodes) node.dataset.uncommittedFailedTurn = "1";
-    for (const { node } of current.supplements) node.dataset.uncommittedFailedTurn = "1";
+    for (const { node } of current.supplements) {
+      if (node) node.dataset.uncommittedFailedTurn = "1";
+    }
     const isNewTurn =
       !activeBranch &&
       (Boolean(current.userPrompt) || current.images.length > 0 || current.attachments.length > 0);

@@ -1,5 +1,5 @@
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
-import { renderUiIcon } from "../ui/icon-registry.js";
+import { renderBrandMark, renderUiIcon } from "../ui/icon-registry.js";
 
 export interface SidebarTemplateIds {
   root: string;
@@ -57,13 +57,6 @@ export interface SidebarRecentItem {
   removeDisabled?: boolean;
 }
 
-let brandSequence = 0;
-
-function renderBrandMark(): string {
-  const prefix = `biliscript-sidebar-brand-${++brandSequence}-`;
-  return `<svg class="biliscript-sidebar-logo brand-logo" xmlns="http://www.w3.org/2000/svg" width="26" height="22" viewBox="38 51 180 152" aria-hidden="true" focusable="false"><defs><linearGradient id="${prefix}left" x2="0" y2="1"><stop offset="0" stop-color="#80C3FF"/><stop offset="1" stop-color="#53A5FC"/></linearGradient><linearGradient id="${prefix}right" x2="0" y2="1"><stop offset="0" stop-color="#49A3FF"/><stop offset="1" stop-color="#247FF1"/></linearGradient><clipPath id="${prefix}fold"><rect x="128" width="128" height="256"/></clipPath><path id="${prefix}book" fill-rule="evenodd" d="M36.9898 71.8771C36.9898 62.4622 41.6973 56.9702 51.1121 55.4011C78.5721 50.6937 106.032 57.7548 128 73.4462C149.968 57.7548 177.4279 50.6937 204.8879 55.4011C214.3027 56.9702 219.0102 62.4622 219.0102 71.8771V168.3792C219.0102 180.9324 212.7336 187.2089 200.1805 186.4243C175.0742 184.8552 156.2445 188.7781 138.1994 198.9775C130.9814 203.0572 125.0186 203.0572 117.8006 198.9775C99.7555 188.7781 80.9258 184.8552 55.8195 186.4243C43.2664 187.2089 36.9898 180.9324 36.9898 168.3792ZM98.406 104.7349C98.406 91.7424 107.0677 85.968 118.6165 91.7424C138.1053 101.4868 148.9323 107.6221 166.2556 119.171C176.3609 125.9026 176.3609 135.5371 166.2556 142.2687C148.9323 153.8176 138.1053 159.9529 118.6165 169.6973C107.0677 175.4717 98.406 169.6973 98.406 156.7048Z"/></defs><g transform="translate(128 128) scale(0.9375) translate(-128 -128)"><use href="#${prefix}book" fill="url(#${prefix}left)"/><use href="#${prefix}book" fill="url(#${prefix}right)" clip-path="url(#${prefix}fold)"/></g></svg>`;
-}
-
 function navButton(
   id: string,
   icon: "messageSquare" | "bookMarked" | "batchSummary",
@@ -113,7 +106,7 @@ export function buildSidebarTemplateHtml(options: SidebarTemplateOptions): strin
   return `<${rootTag} id="${ids.root}" class="${rootClass}"${options.rootAttributes ? ` ${options.rootAttributes}` : ""}>
     <header class="biliscript-sidebar-header sidebar-header">
       <div class="biliscript-sidebar-brand brand">
-        ${renderBrandMark()}
+        ${renderBrandMark("sidebar")}
         <span class="biliscript-sidebar-brand-name brand-name">BiliScript</span>
       </div>
       <div class="biliscript-sidebar-actions sidebar-actions">

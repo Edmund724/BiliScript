@@ -340,11 +340,16 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     const selected = await sharedParts(ui);
     await ui.screenshot("popup");
     await ui.click(submit);
-    const draft = await waitFor("一起提问预填草稿", () => ui.read(
-      'd.querySelector("#biliscript-reading-chat-input")?.value'));
-    assert.ok(draft.includes(course.bvid + "?p=2") || draft.includes(course.bvid + "/?p=2"));
-    assert.ok(draft.includes(example.bvid));
-    assert.ok(!draft.includes(other.bvid) && !draft.includes(current.bvid));
+    const draft = await waitFor("通用对话以可移除引用预填多 P 草稿", () => ui.read(`(() => {
+      const refs = [...d.querySelectorAll(".chat-mention-pill")];
+      return refs.length === 2 && refs.map(el => el.dataset.mentionId).sort();
+    })()`));
+    assert.deepEqual(draft, ["collection:" + course.bvid + "?p=2", "collection:" + example.bvid + "?p=1"].sort());
+    assert.equal(await ui.read('d.querySelector("#biliscript-reading-chat-input").value'), "");
+    await ui.click(`[data-mention-id="collection:${course.bvid}?p=2"] .chat-mention-pill-remove`);
+    await waitFor("移除一项后保留另一项", () => ui.read(`
+      d.querySelectorAll(".chat-mention-pill").length === 1 &&
+      d.querySelector(".chat-mention-pill")?.dataset.mentionId === "collection:${example.bvid}?p=1"`));
     assert.deepEqual(models, []);
     await browser.send("Target.closeTarget", { targetId: target.id });
     await cdp.send("Page.bringToFront");

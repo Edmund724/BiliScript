@@ -1,3 +1,4 @@
+import { renderBrandMark } from "@biliscript/reader/ui/icon-registry";
 import { normalizeVideoQuestions } from "@biliscript/core/ai/video-questions";
 import { DEFAULT_INITIAL_QUICK_PROMPTS } from "@biliscript/core/settings/current-default-prompts";
 import { extractVideoId, parseBiliUrlTarget } from "../../bilibili/video-id-shared.js";
@@ -49,9 +50,6 @@ function isDocumentClosed(doc: Document | null): boolean {
     return true;
   }
 }
-
-const HERO_ICON_SVG =
-  '<svg viewBox="0 0 256 256" focusable="false" aria-hidden="true"><defs><linearGradient id="biliscript-hero-g" x1="0" y1="0" x2="1" y2="1"><stop class="chat-hero-stop-start" offset="0"/><stop class="chat-hero-stop-mid" offset=".52"/><stop class="chat-hero-stop-end" offset="1"/></linearGradient></defs><path fill="url(#biliscript-hero-g)" fill-rule="evenodd" d="M36.9898 71.8771C36.9898 62.4622 41.6973 56.9702 51.1121 55.4011C78.5721 50.6937 106.032 57.7548 128 73.4462C149.968 57.7548 177.4279 50.6937 204.8879 55.4011C214.3027 56.9702 219.0102 62.4622 219.0102 71.8771V168.3792C219.0102 180.9324 212.7336 187.2089 200.1805 186.4243C175.0742 184.8552 156.2445 188.7781 138.1994 198.9775C130.9814 203.0572 125.0186 203.0572 117.8006 198.9775C99.7555 188.7781 80.9258 184.8552 55.8195 186.4243C43.2664 187.2089 36.9898 180.9324 36.9898 168.3792ZM98.406 104.7349C98.406 91.7424 107.0677 85.968 118.6165 91.7424C138.1053 101.4868 148.9323 107.6221 166.2556 119.171C176.3609 125.9026 176.3609 135.5371 166.2556 142.2687C148.9323 153.8176 138.1053 159.9529 118.6165 169.6973C107.0677 175.4717 98.406 169.6973 98.406 156.7048Z"/></svg>';
 
 function isClipMatchingCurrentLocation(bvid: string): boolean {
   const activeUrl = resolveActiveVideoUrl();
@@ -145,7 +143,7 @@ export function createChatSuggestionsSlot(deps: CreateChatSuggestionsSlotDeps): 
       .join("");
     const html = followUp ? chips :
       `<div class="chat-hero">` +
-      `<span class="chat-hero-icon">${HERO_ICON_SVG}</span>` +
+      `<span class="chat-hero-icon">${renderBrandMark("chat")}</span>` +
       `<p class="chat-hero-title">围绕这期视频，问点什么</p>` +
       `<div class="chat-hero-sugs">${chips}</div></div>`;
     const wrapped = setInnerHtmlPreservingOpenerRealm(target, html);

@@ -145,14 +145,6 @@ html[data-workspace-narrow="1"] #biliscript-reading-view .workspace-sidebar-togg
   display: inline-flex;
 }
 
-html[data-workbench-chat="1"] #biliscript-reading-settings-btn {
-  display: none;
-}
-
-html[data-workbench-video="1"] #biliscript-reading-chat-history-btn {
-  display: none;
-}
-
 html[data-workbench-video="1"] .biliscript-reading-header-copy {
   flex: 1;
 }

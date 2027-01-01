@@ -81,7 +81,7 @@ interface Options {
   signal: AbortSignal;
   chosen: GeneralPage[];
   query: string;
-  automatic: boolean;
+  automatic: boolean | undefined;
   setAutomatic: (active: boolean) => Promise<boolean>;
 }
 
@@ -116,7 +116,7 @@ export async function pickPages({ root, signal, chosen, query, automatic, setAut
     list.className = "general-page-list";
     const count = document.createElement("span");
     count.setAttribute("role", "status");
-    const { label: options, toggle } = automaticSharingOption(automatic);
+    const { label: options, toggle } = automaticSharingOption(automatic ?? false);
     toggle.addEventListener("change", async () => {
       toggle.disabled = true;
       toggle.checked = await setAutomatic(toggle.checked);
@@ -176,6 +176,8 @@ export async function pickPages({ root, signal, chosen, query, automatic, setAut
       commit();
     });
     update();
-    dialog.append(search, list, options, foot);
+    dialog.append(search, list);
+    if (automatic !== undefined) dialog.append(options);
+    dialog.append(foot);
   });
 }

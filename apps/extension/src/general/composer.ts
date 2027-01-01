@@ -1,34 +1,43 @@
 import { createComposerDraft, type ComposerDraft, type ComposerDraftEditor } from "../chat/composer-draft.js";
 import { createGeneralPages } from "./pages.js";
-import type { GeneralChatView, GeneralPanelLink } from "./panel-link.js";
+import type { GeneralChatView, GeneralPanelLink, WorkspaceChatView } from "./panel-link.js";
 import type { GeneralPageOptions } from "./pages.js";
 
-interface GeneralEditor extends ComposerDraftEditor, Pick<GeneralChatView, "followLatest" | "selectSegment" | "deleteSegment" | "deleteVideo"> {
-  newSegment(): void;
-  cancelDictation(): void;
-  openCollection: GeneralChatView["openCollection"];
+interface ChatEditor extends ComposerDraftEditor, Omit<WorkspaceChatView, "attachMaterial"> {
   pickCollection: NonNullable<GeneralPageOptions["pickCollection"]>;
-  openSettings(): void;
   notice(text: string): void;
 }
+
+type GeneralEditor = ChatEditor & Pick<GeneralChatView,
+  "newSegment" | "followLatest" | "selectSegment" | "deleteSegment" | "openCollection">;
 
 let editor: GeneralEditor;
 let pages: ReturnType<typeof createGeneralPages>;
 let draft: ReturnType<typeof createComposerDraft>;
 
-export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor, sharedDraft = createComposerDraft(ui)) {
-  editor = ui;
-  draft = sharedDraft;
+export function initChatPages(ui: ChatEditor, link?: GeneralPanelLink) {
   const root = document.createElement("div");
   ui.input.closest(".chat-input-card")?.prepend(root);
   pages = createGeneralPages({
     root, input: ui.input, notice: ui.notice,
     pickCollection: ui.pickCollection,
-    onChange: link.pagesChanged,
+    manualOnly: !link,
+    ...(link ? { onChange: link.pagesChanged } : {}),
     addImage: file => ui.images.addFiles([file])
   });
-  window.addEventListener("pagehide", () => pages.dispose(), { once: true });
-  return { openPagePicker: pages.openPicker };
+  const current = pages;
+  window.addEventListener("pagehide", current.dispose, { once: true });
+  return { openPagePicker: current.openPicker };
+}
+
+export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor, sharedDraft = createComposerDraft(ui)) {
+  editor = ui;
+  draft = sharedDraft;
+  return initChatPages(ui, link);
+}
+
+export function clearSharedPages() {
+  pages?.setPages([]);
 }
 
 export function connectGeneralComposer(link: GeneralPanelLink): void {
@@ -57,16 +66,16 @@ export function setGeneralBrowserLocked(locked: boolean): void {
   pages?.setBrowserLocked(locked);
 }
 
-export function getGeneralPageSelection(): string {
-  return pages.selectionKey();
+export function getPageSelection(): string | undefined {
+  return pages?.selectionKey();
 }
 
 export function getGeneralPrimaryPageAnchor() {
   return pages?.getPrimaryPageAnchor();
 }
 
-export function prepareGeneralTurn(browser: boolean, links: readonly string[]) {
-  return pages.prepare(browser, links);
+export function prepareSharedPages(browser: boolean, links: readonly string[]) {
+  return pages?.prepare(browser, links);
 }
 
 export function captureGeneralScreenshot() {

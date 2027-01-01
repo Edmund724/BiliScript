@@ -9,6 +9,7 @@ import { ids } from "@biliscript/reader/shared/dom-ids";
 import { READING_CHEVRON_DOWN_ICON } from "@biliscript/reader/ui/reading-icons";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { speechButton } from "@biliscript/reader/ui/speech-button";
+import { isNativeSidePanelHost } from "../../shared/runtime-capabilities.js";
 import type { SiteId } from "@biliscript/reader/shared/site";
 
 export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
@@ -97,7 +98,7 @@ export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
                 <div id="${ids.readingChatFileStrip}" class="chat-file-strip" hidden></div>
               </div>
             </div>
-            ${buildChatEditorHtml(general ? "输入问题，@ 添加网页" : "聊聊这个视频，@ 引用，/ 调用技能")}
+            ${buildChatEditorHtml(general ? "输入问题，@ 添加网页，/ 调用技能" : "聊聊这个视频，@ 引用，/ 调用技能")}
             <div id="${ids.readingChatInputBar}" class="chat-input-bar">
               <div class="chat-tools-anchor">
                 <button id="${ids.readingChatToolsBtn}" type="button" class="chat-tools-btn" title="${toolsLabel}" aria-label="${toolsLabel}" aria-haspopup="true" aria-controls="${ids.readingChatToolsMenu}" aria-expanded="false">
@@ -108,7 +109,7 @@ export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
                     ${renderUiIcon("paperclip")}
                     <span class="chat-tools-item-label">添加文件</span>
                   </button>
-                  ${general ? `
+                  ${isNativeSidePanelHost() ? `
                   <button type="button" class="chat-attach-btn general-page-add" title="选择要共享的标签页" aria-haspopup="dialog">
                     <span>@</span>
                     <span class="chat-tools-item-label">网页</span>
@@ -117,7 +118,7 @@ export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
                     ${renderUiIcon("crop")}
                     <span class="chat-tools-item-label">截图提问</span>
                   </button>
-                  <button id="${ids.readingChatSlashSkillBtn}" type="button" class="chat-tools-skill-btn" title="调用视频技能" aria-label="调用技能">
+                  <button id="${ids.readingChatSlashSkillBtn}" type="button" class="chat-tools-skill-btn" title="调用技能" aria-label="调用技能">
                     ${renderUiIcon("sparkle")}
                     <span class="chat-tools-item-label">调用技能</span>
                   </button>

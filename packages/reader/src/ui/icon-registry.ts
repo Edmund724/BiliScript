@@ -2,7 +2,7 @@ import { CONTROL_ICON_PATHS } from "./control-icons.generated.js";
 import { renderIconSvg, type RenderUiIconOptions } from "./icon-svg.js";
 import { UI_ICON_PATHS, type UiIconName } from "./ui-icons.generated.js";
 
-export { UI_ICON_STROKE_WIDTH, type RenderUiIconOptions } from "./icon-svg.js";
+export { renderBrandMark, UI_ICON_STROKE_WIDTH, type RenderUiIconOptions } from "./icon-svg.js";
 export { CONTROL_ICON_PATHS, UI_ICON_PATHS, type UiIconName };
 
 let iconSequence = 0;

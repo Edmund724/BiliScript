@@ -283,7 +283,9 @@ describe("输入框 /slash 技能浮层与行内高亮交互", () => {
     videoAvailable = false;
     input.value = "保留草稿";
     slashUi.invokeSkillPicker();
-    expect(input.value).toBe("保留草稿");
-    expect(menu.hidden).toBe(true);
+    expect(input.value).toBe("/ 保留草稿");
+    expect(menu.hidden).toBe(false);
+    expect(menu.querySelector('[data-slash-command="generative_ui"]')).not.toBeNull();
+    expect(menu.querySelector('[data-slash-command="note"]')).toBeNull();
   });
 });

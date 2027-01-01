@@ -1655,9 +1655,10 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
 
   it("通用对话空回复重试保留已接收追问，重连视图只回放一次", async () => {
     const { owner, connect, reply, fetchMock, saved } = await generalSteeringTurn();
-    const retry = Promise.withResolvers<ReturnType<typeof sseResponse>>();
+    let finishRetry!: (response: ReturnType<typeof sseResponse>) => void;
+    const retry = new Promise<ReturnType<typeof sseResponse>>(resolve => { finishRetry = resolve; });
     fetchMock.mockResolvedValueOnce(sseResponse(['data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n']));
-    fetchMock.mockReturnValueOnce(retry.promise);
+    fetchMock.mockReturnValueOnce(retry);
     reply(owner, ["补充问题"]);
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     const late = connect();
@@ -1666,7 +1667,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
         expect.objectContaining({ type: "steer-accepted", messages: [expect.objectContaining({ content: "补充问题" })] })
       ])
     });
-    retry.resolve(sseResponse([sseData({ content: "成功" }), "data: [DONE]\n\n"]));
+    finishRetry(sseResponse([sseData({ content: "成功" }), "data: [DONE]\n\n"]));
     expect(await saved()).toMatchObject([
       { role: "user", content: "原问题" },
       { role: "user", content: "补充问题", segmentId: "current" },

@@ -102,6 +102,7 @@ export function buildUiHtml(): string {
   const capabilities = getRuntimeCapabilities();
   const general = !capabilities.hasEmbeddedPlayer;
   const workbenchVideo = document.documentElement.dataset.workbenchVideo === "1";
+  const workspace = general || Boolean(pageReader());
   const headerNewChat = general || capabilities.supportsPanelClose === false;
   const activeSite =
     state.clip.site === "youtube" || detectActiveSite() === "youtube" ? "youtube" : "bilibili";
@@ -118,7 +119,7 @@ export function buildUiHtml(): string {
       <aside id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" data-active-tab="chat" aria-label="${general ? "通用对话" : "文摘面板"}">
             <header class="biliscript-reading-header">
               <div class="biliscript-reading-header-copy">
-                ${general || pageReader()
+                ${workspace
                   ? `<button type="button" class="biliscript-reading-icon-btn workspace-sidebar-toggle" aria-label="展开侧栏" title="展开侧栏" aria-controls="sidebar-drawer">${renderUiIcon("panelLeftOpen")}</button>
                      <strong class="general-chat-title">新聊天</strong>`
                   : `<button id="${ids.readingChatHistoryBtn}" type="button" class="biliscript-reading-icon-btn" title="全部对话" aria-label="全部对话" aria-haspopup="dialog" aria-controls="${ids.readingChatHistoryPopover}" aria-expanded="false">${renderUiIcon("panelLeftOpen")}</button>`}
@@ -204,10 +205,10 @@ export function buildUiHtml(): string {
             ${general ? "" : `<button id="${ids.readingTabChat}" type="button" class="biliscript-reading-return" aria-controls="${ids.readingTabBodyChat}" hidden>
               ${renderUiIcon("messageSquare", { size: 18 })}<span>回到对话</span>${renderUiIcon("chevronRight", { size: 16 })}
             </button>`}
-            <div class="chat-history-host">
+            ${workspace ? "" : `<div class="chat-history-host">
               <div class="chat-history-scrim" aria-hidden="true"></div>
               ${buildChatHistoryHtml(true)}
-            </div>
+            </div>`}
             ${capabilities.supportsHoverExplain ? buildExplainPopHtml() + buildExplainCardHostHtml() : ""}
       </aside>
       ${capabilities.supportsPanelResize ? `<div id="${ids.readingResizeHandle}" class="biliscript-reading-resize-handle" aria-hidden="true"></div>` : ""}

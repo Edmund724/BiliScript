@@ -177,8 +177,12 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
           await chrome.windows.create({ url: url.href, type: "popup", width: 1024, height: 760 });
         }
       } : {}),
-      open() {
+      open(conversationId) {
         if (current !== id) return;
+        if (conversationId && window.biliscriptPageReader) {
+          window.biliscriptPageReader.open({ conversationId });
+          return;
+        }
         void show(tabId).catch(showError);
       }
     };

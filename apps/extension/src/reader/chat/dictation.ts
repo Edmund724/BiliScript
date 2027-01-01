@@ -4,7 +4,7 @@ import { dispatchCrossDocEvent } from "@biliscript/reader/shared/cross-doc";
 import { confirmDialog, dismissConfirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import { prepareDictation, confirmDictation, transcribeDictation } from "../../asr/dictation-client.js";
 import { MICROPHONE_GRANT_PORT_NAME, PERMISSION_GRANT_PAGE_PATH } from "../../core/host-permissions.js";
-import { generalPanel } from "../../general/panel-link.js";
+import { getRuntimeCapabilities } from "../../shared/runtime-capabilities.js";
 import { recordDictation } from "../window/dictation-bridge.js";
 import { LIVE_BUSY, type CaptureUpdate } from "./dictation-capture.js";
 import { stopReadingSpeech } from "../speech.js";
@@ -273,7 +273,7 @@ export function createChatDictation(deps: DictationDeps) {
         }
         await permission;
       }
-      if (generalPanel() && __BILISCRIPT_TARGET__ === "chromium") {
+      if (!getRuntimeCapabilities().hasEmbeddedPlayer && __BILISCRIPT_TARGET__ === "chromium") {
         const permission = await navigator.permissions.query({ name: "microphone" });
         if (!ownsDraft(session)) return;
         if (permission.state !== "granted") {
