@@ -363,10 +363,6 @@
   padding-bottom: var(--biliscript-space-sm);
 }
 
-.biliscript-sidebar-recent-open[aria-current="true"] {
-  background: inherit;
-}
-
 .biliscript-sidebar-recent-item:hover .biliscript-sidebar-recent-open,
 .biliscript-sidebar-recent-open:focus-visible,
 .biliscript-sidebar-recent-item.is-active .biliscript-sidebar-recent-open {

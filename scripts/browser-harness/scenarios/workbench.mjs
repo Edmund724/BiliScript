@@ -376,7 +376,8 @@ async function run(ctx) {
         getComputedStyle(document.querySelector("#sidebar")).backgroundColor === doc.defaultView.getComputedStyle(doc.body).backgroundColor &&
         ("${theme}" !== "light" || getComputedStyle(document.querySelector("#start")).backgroundColor === "oklch(1 0 0)") &&
         doc.querySelector(".chat-input-card").getBoundingClientRect().width >= 640 &&
-        getComputedStyle(document.querySelector("#recent [aria-current]")).backgroundColor !== "rgba(0, 0, 0, 0)" &&
+        getComputedStyle(document.querySelector("#recent .chat-history-item.is-active")).backgroundColor !== "rgba(0, 0, 0, 0)" &&
+        getComputedStyle(document.querySelector("#recent [aria-current]")).backgroundColor === "rgba(0, 0, 0, 0)" &&
         document.querySelector("#settings").getBoundingClientRect().bottom >= innerHeight - 32
       `));
       await screenshot(cdp, path.join(dir, "chat-" + name + ".png"));

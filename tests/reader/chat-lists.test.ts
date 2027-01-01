@@ -851,6 +851,8 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     expect(sidebarCss).toMatch(
       /\.biliscript-sidebar-recent-list\s*\{[^}]*scroll-padding-top:\s*var\(--biliscript-space-xs\);/s
     );
+    expect(sidebarCss).toMatch(/\.biliscript-sidebar-recent-open\s*\{[^}]*background:\s*transparent;/s);
+    expect(sidebarCss).not.toMatch(/\.biliscript-sidebar-recent-open\[aria-current="true"\][^{]*\{[^}]*background:\s*inherit;/s);
     expect(css).toMatch(/@import\s+"\.\/components\/sidebar\.css";/);
     expect(css).toMatch(/\.chat-note-draft-head::before\s*\{[^}]*display:\s*none;/s);
     expect(css).not.toContain(".chat-live-history-back");
