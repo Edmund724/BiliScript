@@ -41,7 +41,7 @@ import { clearSubtitleNotice, showSubtitleNotice } from "./subtitle/notice.js";
 import { cancelAllPanelOverlapTransitions } from "@biliscript/reader/ui/panel-switch-motion";
 
 import { ids } from "@biliscript/reader/shared/dom-ids";
-import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
+import { getReaderActiveScriptTab, type ReaderScriptTab } from "@biliscript/reader/state/tab-state";
 import { persistReaderReloadRestoreState } from "./page-guard.js";
 import {
   beginClosingScriptHost,
@@ -589,7 +589,10 @@ function bindReloadRestoreOnPageHide(): void {
   });
 }
 
-export async function enterReaderMode(mode: "open" | "restore" = "open") {
+export async function enterReaderMode(
+  mode: "open" | "restore" = "open",
+  restoredTab?: ReaderScriptTab
+) {
   if (!isNativeSidePanelHost()) {
     persistReaderReloadRestoreState(false);
     bindReloadRestoreOnPageHide();
@@ -618,7 +621,7 @@ export async function enterReaderMode(mode: "open" | "restore" = "open") {
     await activateScriptTab("chat", { persist: false, consumeIntent: false });
     return;
   }
-  const restoredScriptTab = await loadReaderScriptTab();
+  const restoredScriptTab = restoredTab ?? await loadReaderScriptTab();
   await activateScriptTab(restoredScriptTab, { persist: false });
   await waitForScriptAnchor();
   openScriptHost();

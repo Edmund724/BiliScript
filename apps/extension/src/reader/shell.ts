@@ -9,6 +9,8 @@ import {
   supportsReaderModeUrlSync
 } from "../bilibili/video-id-shared.js";
 import { ensureReaderChatTab } from "./chat/lazy-tab.js";
+import { generalPanel } from "../general/panel-link.js";
+import { loadReaderScriptTab } from "./script-tab-persistence.js";
 import { activateScriptTab } from "./script-tab-activation.js";
 import { createSerialQueue } from "../shared/serial-queue.js";
 import { ensureUiReady } from "../ui/lazy-ui.js";
@@ -208,7 +210,12 @@ function runReaderShellEnterTransaction(
 
 async function runReaderEntrySequence(options: ReaderEntrySequenceOptions): Promise<void> {
   pendingDetachedExitFocusRestore = false;
-  await ensureUiReady();
+  const opening = !isReaderViewOpen();
+  const [restoredTab] = await Promise.all([
+    opening && !generalPanel() ? loadReaderScriptTab() : undefined,
+    opening ? ensureReaderStyles() : undefined,
+    ensureUiReady()
+  ]);
   await options.beforeEntry?.();
   if (isReaderViewOpen() && !options.intent) {
     return;
@@ -219,7 +226,7 @@ async function runReaderEntrySequence(options: ReaderEntrySequenceOptions): Prom
     if (syncUrl && readerUrl) {
       replaceReaderModeUrl(readerUrl);
     }
-    await ensureReaderStyles();
+    if (!opening) await ensureReaderStyles();
     applyPrePaintReaderTheme(state.settings);
     document.documentElement.setAttribute("data-biliscript-reader-mode", "1");
     document.body.setAttribute("data-biliscript-reader-mode", "1");
@@ -230,7 +237,7 @@ async function runReaderEntrySequence(options: ReaderEntrySequenceOptions): Prom
   }
   if (!isReaderViewOpen()) {
     const reader = await ensureReaderDomain();
-    await reader.enterReaderMode(options.intent === "restore" ? "restore" : "open");
+    await reader.enterReaderMode(options.intent === "restore" ? "restore" : "open", restoredTab);
   } else if (options.intent === "open") {
     const reader = await ensureReaderDomain();
     reader.focusReadingView();
