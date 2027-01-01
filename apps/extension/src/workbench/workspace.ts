@@ -99,6 +99,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   openWorkbenchBtn.hidden = options.mode !== "side-panel";
   let view: GeneralChatView | undefined;
   let activeChat: "chat" | "video" = "chat";
+  let visiblePage: keyof typeof sections = "chat";
   let activeVideoId = "";
   let lastGeneralSegmentId: string | null = null;
   let lastGeneralCards: readonly GeneralSegmentCard[] = [];
@@ -192,17 +193,21 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   }
 
   function syncRecent() {
-    const current = activeChat === "video" ? { conversationId: activeVideoId } : { segmentId: lastGeneralSegmentId };
+    const inChat = visiblePage === "chat" || visiblePage === "video";
+    const current = !inChat
+      ? null
+      : activeChat === "video"
+        ? { conversationId: activeVideoId }
+        : { segmentId: lastGeneralSegmentId };
     renderRecent(search.select(videoChats, lastGeneralCards, false), current, {
       select: openGeneralChat,
       selectVideo: openVideoChat,
       removeVideo(id) {
         if (reader.view && id === activeVideoId) show("video");
-        else back();
         currentView()?.deleteVideo(id);
       },
       remove(id) {
-        back();
+        if (activeChat === "chat" && id === lastGeneralSegmentId) show("chat");
         currentView()?.deleteSegment(id);
       }
     });
@@ -215,6 +220,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   function show(page: keyof typeof sections) {
     if (activeChat !== page) currentView()?.cancelDictation();
     if (page === "chat" || page === "video") activeChat = page;
+    visiblePage = page;
     for (const [id, section] of Object.entries(sections)) section.hidden = id !== page;
     const nav = page === "video" ? "chat" : page;
     for (const id of navIds) {
@@ -231,19 +237,19 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     reader.open({ conversationId });
   }
 
-  function back() {
+  function returnToChat() {
     show(activeChat);
     if (activeChat === "video") void reader.flush();
   }
   const pages = mountWorkspacePages(document.body, {
-    back,
+    back: returnToChat,
     openGeneralChat,
     openVideoChat,
     videoChatsChanged(chats) {
       videoChats = chats;
       syncRecent();
     },
-    attach: file => attachToChat(currentView(), file, back),
+    attach: file => attachToChat(currentView(), file, returnToChat),
     taskCount(total) {
       element("task-count").textContent = total > 0 ? String(total) : "";
     }
@@ -270,18 +276,18 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     notify: pages.notify,
     newChat,
     chat() {
-      show("chat");
-      view?.followLatest();
+      returnToChat();
+      if (activeChat === "chat") view?.followLatest();
     }
   });
   settings.onclick = () => {
-    back();
+    returnToChat();
     currentView()?.openSettings();
   };
   const openHashPage = () => {
     const page = location.hash.slice(1);
     if (page === "library" || page === "tasks") open(page);
-    else if (page === "chat") back();
+    else if (page === "chat") returnToChat();
   };
   window.addEventListener("hashchange", openHashPage);
   window.addEventListener("pagehide", () => window.removeEventListener("hashchange", openHashPage), { once: true });

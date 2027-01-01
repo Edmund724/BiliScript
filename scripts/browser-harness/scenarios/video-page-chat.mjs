@@ -125,6 +125,17 @@ try {
         document.querySelector("#video-chat:not([hidden]) iframe")?.contentDocument?.body.innerText.includes("测试回复 3")
       `));
       log("PASS 独立窗口续接视频话题");
+      await click(panel, input, "video-chat");
+      await panel.send("Input.insertText", { text: "PERF_QUESTION_4" });
+      await waitFor("视频草稿跨窗口同步", () => popup.evaluate(`
+        document.querySelector("#video-chat iframe")?.contentDocument?.querySelector("${input}")?.value === "PERF_QUESTION_4"
+      `));
+      await click(popup, ".chat-video-context", "video-chat");
+      await check("独立窗口移除字幕同步到侧栏", "video-chat", "!(" + attached + ")");
+      await click(popup, "#biliscript-reading-chat-send-btn", "video-chat");
+      await check("侧栏同步视频回复并清空已发草稿", "video-chat",
+        `d.querySelector("${input}").value === "" && d.body.innerText.split("测试回复 4").length === 2`);
+      if (sent.get("PERF_QUESTION_4")?.subtitles !== false) throw new Error("独立窗口仍发送了已移除的字幕");
       await popup.send("Page.close");
       await click(panel, ".workspace-sidebar-toggle", "video-chat");
       await click(panel, "#start");
@@ -140,15 +151,17 @@ try {
       await check("换片前移除引用", "video-chat", "!(" + attached + ")");
       await click(panel, input, "video-chat");
       await panel.send("Input.insertText", { text: "视频草稿" });
-      async function visitPage(button, section) {
+      async function visitPage(button) {
         await click(panel, ".workspace-sidebar-toggle", "video-chat");
         await click(panel, button);
-        await click(panel, section + " [data-workspace-back]");
+        await waitFor(button + " 页面不显示返回箭头", () => panel.evaluate('!document.querySelector("[data-workspace-back]")'));
+        await click(panel, ".workspace-drawer-btn");
+        await click(panel, "#chat");
         await check(button + " 返回视频会话保留草稿和移除状态", "video-chat",
           `d.querySelector("${input}")?.value === "视频草稿" && !(${attached})`);
       }
-      await visitPage("#library", "#materials");
-      await visitPage("#tasks", "#jobs");
+      await visitPage("#library");
+      await visitPage("#tasks");
       await click(panel, input, "video-chat");
       await panel.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", modifiers: 2, windowsVirtualKeyCode: 65 });
       await panel.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", windowsVirtualKeyCode: 8 });

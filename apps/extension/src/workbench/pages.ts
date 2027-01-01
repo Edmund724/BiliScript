@@ -19,8 +19,10 @@ export function buildWorkspacePagesHtml(embedded: boolean): string {
   const prefix = embedded ? "biliscript-workspace-" : "";
   const control = (key: string) => `id="${prefix}${key}" data-workspace-id="${key}"`;
   const drawer = embedded ? "" : `<button type="button" class="workspace-drawer-btn" data-open-sidebar aria-controls="sidebar-drawer" aria-haspopup="dialog" aria-label="展开侧栏" title="展开侧栏"></button>`;
-  const navigation = `${drawer}
-        <button type="button" data-workspace-back aria-label="回到对话" title="回到对话">${renderUiIcon("arrowLeft", { size: 18 })}</button>`;
+  const back = embedded
+    ? `<button type="button" data-workspace-back aria-label="回到对话" title="回到对话">${renderUiIcon("arrowLeft", { size: 18 })}</button>`
+    : "";
+  const navigation = [drawer, back].filter(Boolean).join("\n        ");
   return `
     <section ${control("materials")} hidden>
       <header>
@@ -59,7 +61,7 @@ export function buildWorkspacePagesHtml(embedded: boolean): string {
     <section ${control("jobs")} aria-label="任务" hidden>
       <header>
         ${navigation}
-        <h1>任务</h1>
+        <h1 tabindex="-1">任务</h1>
       </header>
       <div ${control("task-list")}></div>
     </section>
@@ -129,7 +131,7 @@ export function mountWorkspacePages(root: HTMLElement, actions: WorkspacePageAct
         element("query").focus();
         void library.refresh();
       } else {
-        jobs.querySelector<HTMLButtonElement>("[data-workspace-back]")?.focus();
+        (jobs.querySelector<HTMLElement>("[data-workspace-back]") ?? jobs.querySelector<HTMLElement>("h1"))?.focus();
       }
     },
     notify,

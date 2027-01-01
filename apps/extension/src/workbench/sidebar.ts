@@ -60,7 +60,7 @@ type ActiveHistory = { segmentId: string | null } | { conversationId: string };
 
 export function renderHistoryRows(
   { items, status, excerpts }: HistorySearchResult,
-  current: ActiveHistory,
+  current: ActiveHistory | null,
   video?: {
     pendingSwitchId: string | null;
     matchesVideo(conversation: ConversationSummaryItem): boolean;
@@ -71,9 +71,11 @@ export function renderHistoryRows(
     const segment = "segmentId" in entry;
     const conversation = segment ? null : entry;
     const live = isLiveTextToolSummary(conversation) ? conversation : null;
-    const active = segment
-      ? "segmentId" in current && current.segmentId === entry.segmentId
-      : !live && "conversationId" in current && current.conversationId === entry.id;
+    const active = current
+      ? segment
+        ? "segmentId" in current && current.segmentId === entry.segmentId
+        : !live && "conversationId" in current && current.conversationId === entry.id
+      : false;
     const switching = Boolean(pending && conversation?.id === video?.pendingSwitchId);
     const timestamp = formatConversationTimestamp(entry.updatedAt || conversation?.createdAt || 0);
     const title = buildConversationTitleDisplay(entry.title, 30);
@@ -101,7 +103,7 @@ export function renderHistoryRows(
     (notice ? `<div class="chat-history-search-status" role="status">${escapeHtml(notice)}</div>` : "");
 }
 
-export function renderRecent(result: HistorySearchResult, current: ActiveHistory, actions: RecentActions): void {
+export function renderRecent(result: HistorySearchResult, current: ActiveHistory | null, actions: RecentActions): void {
   const list = element("recent");
   const hidden = !result.items.length && !result.filtered;
   element("recent-section").hidden = hidden;

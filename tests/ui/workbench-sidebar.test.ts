@@ -4,6 +4,7 @@ import { createHistorySearch } from "../../apps/extension/src/reader/chat/histor
 import { buildGeneralSegmentCards } from "@biliscript/core/ai/general-stream";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { element, initializeControls } from "../../apps/extension/src/workbench/controls.js";
+import { buildWorkspacePagesHtml } from "../../apps/extension/src/workbench/pages.js";
 import { mountSidebar, renderRecent } from "../../apps/extension/src/workbench/sidebar.js";
 import { WORKSPACE_HTML } from "../../apps/extension/src/workbench/workspace.js";
 
@@ -47,6 +48,12 @@ it("折叠按钮切换图标、标签并持久化展开状态", () => {
   restored.click();
   expect(document.body.dataset.sidebarCollapsed).toBeUndefined();
   expect(window.localStorage.getItem("biliscript.workbench.sidebarCollapsed")).toBe("0");
+});
+
+it("工作台资料和任务页不显示返回箭头，内嵌文摘保留返回", () => {
+  expect(document.querySelector("[data-workspace-back]")).toBeNull();
+  document.body.innerHTML = buildWorkspacePagesHtml(true);
+  expect(document.querySelectorAll("[data-workspace-back]")).toHaveLength(2);
 });
 
 it("拖拽分隔条调整侧栏宽度并持久化，键盘调整受最小最大宽度约束", () => {
@@ -101,6 +108,8 @@ it("最近按更新时间混排，区分同名同 ID 的话题和视频，切换
   expect(element("recent").querySelectorAll("[aria-current]")).toHaveLength(1);
   expect(element("recent").querySelector("[aria-current]")?.getAttribute("data-conversation-id")).toBe("second");
   renderRecent(recent, { segmentId: null }, actions);
+  expect(element("recent").querySelector("[aria-current]")).toBeNull();
+  renderRecent(recent, null, actions);
   expect(element("recent").querySelector("[aria-current]")).toBeNull();
   renderRecent(search.select([], [], false), { segmentId: null }, actions);
   expect(element("recent-section").hidden).toBe(true);
