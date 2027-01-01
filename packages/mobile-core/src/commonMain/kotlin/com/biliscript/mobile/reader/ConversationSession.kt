@@ -11,8 +11,6 @@ import kotlinx.coroutines.launch
 internal class ConversationDrafts<T> {
     private val entries = mutableMapOf<Pair<String?, String>, T>()
 
-    operator fun get(clip: String?, thread: String) = entries[clip to thread]
-
     fun getOrPut(clip: String?, thread: String, create: () -> T) = entries.getOrPut(clip to thread, create)
 
     operator fun set(clip: String?, thread: String, draft: T) {

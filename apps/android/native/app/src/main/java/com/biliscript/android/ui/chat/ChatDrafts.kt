@@ -1,6 +1,7 @@
 package com.biliscript.android.ui.chat
 
 import android.os.Bundle
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,7 +15,7 @@ import com.biliscript.android.ui.reader.ReaderSessionState
 
 internal class SegmentDraft {
     val editorId = java.util.UUID.randomUUID().toString()
-    var input = ChatComposerDraft()
+    val input = MutableStateFlow(ChatComposerDraft())
     val queue = ChatFollowUpQueue(AndroidFollowUp::compatibleWith)
 }
 
@@ -24,20 +25,29 @@ internal class ReaderDrafts(private val segments: ConversationDrafts<SegmentDraf
     var session: ReaderSessionState? = null
     var pendingTranscription: PendingTranscription? = null
 
-    operator fun get(key: Pair<String, String>) = segments[key.first, key.second]?.input
+    private var shared: ConversationDrafts<SegmentDraft>? = null
 
-    operator fun set(key: Pair<String, String>, input: ChatComposerDraft) {
-        segments.getOrPut(key.first, key.second, ::SegmentDraft).input = input
+    fun attach(drafts: ConversationDrafts<SegmentDraft>) {
+        shared = drafts
     }
 
-    fun queue(clipKey: String, id: String) = segments.getOrPut(clipKey, id, ::SegmentDraft).queue
+    private fun draft(clip: String, id: String): SegmentDraft {
+        val target = shared
+        if (target == null || id.isBlank()) return segments.getOrPut(clip, id, ::SegmentDraft)
+        val restored = segments.take(clip, id)
+        return target.getOrPut(clip, id) { restored ?: SegmentDraft() }
+    }
+
+    fun input(key: Pair<String, String>) = draft(key.first, key.second).input
+    fun queue(clipKey: String, id: String) = draft(clipKey, id).queue
 
     fun bindConversation(clipKey: String, id: String) {
-        segments.take(clipKey, "")?.let { segments[clipKey, id] = it }
+        segments.take(clipKey, "")?.let { (shared ?: segments)[clipKey, id] = it }
     }
 
     fun forgetConversation(clipKey: String, id: String) {
         segments.take(clipKey, id)
+        shared?.take(clipKey, id)?.input?.value = ChatComposerDraft()
     }
 }
 
@@ -48,8 +58,8 @@ internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
     val generalEditorId get() = active.editorId
     val generalQueue get() = active.queue
     var general: ChatComposerDraft
-        get() = active.input
-        set(value) { active.input = value }
+        get() = active.input.value
+        set(value) { active.input.value = value }
     var selectedSegmentId: String? = null
     var pendingSegmentId: String? = null
     var generalConversationId: String? = null
@@ -59,7 +69,7 @@ internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
     var articleChatOpen by mutableStateOf(false)
 
     fun switchGeneralDraft(from: String?, to: String?, deleted: Boolean = false) {
-        if (!deleted && (active.input != ChatComposerDraft() || active.queue.items.isNotEmpty())) {
+        if (!deleted && (active.input.value != ChatComposerDraft() || active.queue.items.isNotEmpty())) {
             segments[null, from.orEmpty()] = active
         }
         active = segments.take(null, to.orEmpty()) ?: SegmentDraft()
@@ -106,7 +116,7 @@ internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
             conversationSearchQuery = state.getString("conversationSearch").orEmpty()
             state.getString("clipKey")?.let { key ->
                 val id = state.getString("videoConversation").orEmpty()
-                state.getString("video")?.let { reader[key to id] = ChatComposerDraft(text = it) }
+                state.getString("video")?.let { reader.input(key to id).value = ChatComposerDraft(text = it) }
                 state.getString("subtitleSearch")?.let { reader.subtitleQueries[key] = it }
                 if (state.getBoolean("attempted")) reader.attemptedOverviews.add(key)
             }
@@ -122,7 +132,7 @@ internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
                     putString("clipKey", key)
                     val id = reader.session?.conversationId.orEmpty()
                     putString("videoConversation", id)
-                    putShortText("video", reader[key to id]?.text.orEmpty())
+                    putShortText("video", reader.input(key to id).value.text)
                     putShortText("subtitleSearch", reader.subtitleQueries[key].orEmpty())
                     putBoolean("attempted", key in reader.attemptedOverviews)
                 }

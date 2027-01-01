@@ -148,8 +148,12 @@ internal class ChatSessionEngine(
         conversation?.let { queueFor(it.contextKey, it.id).pause() }
     }
 
+    fun detach() {
+        if (pending != null) pauseFollowUps()
+    }
+
     fun reset() {
-        pauseFollowUps()
+        detach()
         conversation = null
         preview.replace(null)
         clearTurnError()
@@ -237,7 +241,7 @@ internal class ChatSessionEngine(
     private fun drain() {
         if (requestId != null || costGuard != null) return
         val record = conversation ?: return
-        if (!isCurrent(record.contextKey, record.id)) return
+        if (!isCurrent(record.contextKey, record.id) || store.chatBusy(record.contextKey)) return
         val queue = queueFor(record.contextKey, record.id)
         val next = queue.next() ?: return
         val context = next.context
@@ -377,7 +381,6 @@ internal class ChatSessionEngine(
 
     fun submitReady(turn: ChatTurn, consume: (ChatComposerDraft) -> Unit) {
         val (target, draft, next, truncate, clearDraft) = turn
-        if (clearDraft) consume(draft.cleared())
         val id = target.conversationId.ifBlank { "conv-${UUID.randomUUID()}" }
         val existing = conversation?.takeIf { it.id == id && it.contextKey == target.key }
         val now = System.currentTimeMillis()
@@ -409,13 +412,19 @@ internal class ChatSessionEngine(
             replaceFromId = if (main && truncate) next.last().id else null,
             previous = existing
         )
-        dispatch(request, confirmed = false)
+        dispatch(request, confirmed = false) { if (clearDraft) consume(draft.cleared()) }
     }
 
-    private fun dispatch(request: Request, confirmed: Boolean) {
+    private fun dispatch(request: Request, confirmed: Boolean, consume: () -> Unit = {}) {
         val record = request.record
-        conversation = record
         val key = record.contextKey
+        if (!store.beginChatStart(key)) {
+            error = "当前对话正在生成，请等待完成后再发送。"
+            publish()
+            return
+        }
+        consume()
+        conversation = record
         val task = ActiveTaskItem(
             requestId = "chat-${UUID.randomUUID()}",
             kind = "chat",
@@ -448,6 +457,6 @@ internal class ChatSessionEngine(
                 }
                 publish()
             }
-        }
+        }.invokeOnCompletion { store.endChatStart(key) }
     }
 }
