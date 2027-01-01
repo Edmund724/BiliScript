@@ -17,6 +17,11 @@ final class VideoConversationTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(row.utf8)) as? [String: Any])
     }
 
+    private func json(_ data: String?) throws -> NSDictionary {
+        let source = try XCTUnwrap(data)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(source.utf8)) as? NSDictionary)
+    }
+
     func testDeletingOneTrackKeepsTheBookAndAllIndependentAssets() throws {
         let store = Library(inMemory: true)
         addVideo(store, clip: "part-1")
@@ -38,7 +43,7 @@ final class VideoConversationTests: XCTestCase {
         let remaining = try XCTUnwrap(store.listVideoConversations())
         XCTAssertEqual(remaining.count, 1)
         XCTAssertEqual(remaining.first?.track, "zh")
-        XCTAssertEqual(store.read(clip: "part-1", track: "zh"), chinese)
+        XCTAssertEqual(try json(store.read(clip: "part-1", track: "zh")), try json(chinese))
         let row = try record(store, clip: "part-1", track: "en")
         XCTAssertEqual(row["marks"] as? [Double], [9.25])
         XCTAssertEqual((row["turns"] as? [Any])?.count, 0)
@@ -61,9 +66,37 @@ final class VideoConversationTests: XCTestCase {
                                              url: "https://example.test/reader", coverUrl: ""))
         let positions = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(data.utf8)) as? [[String: Any]])
         XCTAssertEqual(positions.first?["seconds"] as? Double, 9.25)
+
+        XCTAssertTrue(store.executeChat(sql: """
+            CREATE TEMP TRIGGER reject_delete BEFORE DELETE ON videos
+            BEGIN SELECT RAISE(ABORT, 'blocked'); END
+            """, args: []))
+        store.deleteVideo(clip: "part-1")
+        XCTAssertNotNil(store.error)
+        XCTAssertEqual(store.listVideoConversations()?.map(\.track), ["zh"])
+        XCTAssertEqual(try json(store.read(clip: "part-1", track: "zh")), try json(chinese))
+        XCTAssertEqual(store.readChunks(clip: "part-1"), ["未完成分片"])
+        XCTAssertTrue(store.executeChat(sql: "DROP TRIGGER reject_delete", args: []))
+        store.deleteVideo(clip: "part-1")
+        XCTAssertTrue(store.videos.isEmpty)
+        XCTAssertEqual(store.listVideoConversations()?.count, 0)
+        XCTAssertTrue(store.readChunks(clip: "part-1").isEmpty)
+        XCTAssertEqual(store.readChatAsset(key: "ordinary"), "{}")
     }
 
     func testOldNotesRemainReadableWhenTheConversationIndexCannotBeFilled() throws {
+        try verifyUpgrade(index: "")
+        try verifyUpgrade(index: """
+            ALTER TABLE notes ADD COLUMN message_count INTEGER;
+            UPDATE notes SET message_count=2 WHERE track='zh';
+            CREATE INDEX notes_pending ON notes(message_count) WHERE message_count IS NULL;
+            CREATE INDEX notes_history ON notes(updated DESC,clip,track) WHERE message_count IS NOT 0;
+            CREATE TRIGGER reject_backfill BEFORE UPDATE OF message_count ON notes
+            BEGIN SELECT RAISE(ABORT, 'read only'); END;
+            """)
+    }
+
+    private func verifyUpgrade(index: String) throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -71,12 +104,17 @@ final class VideoConversationTests: XCTestCase {
         XCTAssertEqual(sqlite3_open(folder.appendingPathComponent("Library.sqlite").path, &database), SQLITE_OK)
         defer { sqlite3_close(database) }
         let opened = try XCTUnwrap(database)
+        let general = #"{"id":"lesson","kind":"chat","contextKey":"general","contextTitle":"","contextUrl":"","contextRef":null,"isVideoContext":false,"title":"通用提问","createdAt":1000,"updatedAt":2000,"messages":[{"role":"user","content":"通用提问"},{"role":"assistant","content":"答复📚"}]}"#
+        let key = "androidConversation:general:lesson"
         let old = """
             CREATE TABLE videos (
                 id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, url TEXT NOT NULL,
                 visited REAL NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, recent INTEGER NOT NULL DEFAULT 1
             );
-            INSERT INTO videos VALUES ('video','双语','作者','https://example.test',1,0,1);
+            ALTER TABLE videos ADD COLUMN cover TEXT NOT NULL DEFAULT '';
+            INSERT INTO videos VALUES ('video','双语','作者','https://example.test',1,0,1,'');
+            CREATE TABLE general_chat_assets (id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL);
+            INSERT INTO general_chat_assets VALUES ('\(key)','\(general)');
             CREATE TABLE notes (
                 clip TEXT REFERENCES videos(id) ON DELETE CASCADE, track TEXT NOT NULL,
                 body TEXT NOT NULL, preview TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(clip, track)
@@ -86,23 +124,40 @@ final class VideoConversationTests: XCTestCase {
                 ('video','en','\(english)','',2),
                 ('video','broken','{','损坏',3),
                 ('video','empty','{"marks":[],"turns":[]}','',4),
-                ('video','partial','{"turns":[1,"text",null]}','',5);
-            CREATE TRIGGER reject_backfill BEFORE UPDATE ON notes WHEN NEW.body=OLD.body
-            BEGIN SELECT RAISE(ABORT, 'read only'); END;
+                ('video','partial','{"turns":[1,"text",null]}','',5),
+                ('video','legacy','{"turns":[{"question":"旧问题","answer":"旧回答","at":0}]}','旧问题',0.5);
+            \(index)
             """
         XCTAssertEqual(sqlite3_exec(opened, old, nil, nil, nil), SQLITE_OK)
         let upgraded = Library(directory: folder)
         XCTAssertNil(upgraded.error)
-        let fallback = try XCTUnwrap(upgraded.listVideoConversations())
-        XCTAssertEqual(fallback.map(\.track), ["en", "zh"])
-        XCTAssertEqual(fallback.map(\.messageCount), [3, 2])
+        let migrated = try XCTUnwrap(upgraded.listVideoConversations())
+        XCTAssertEqual(migrated.map(\.track), ["en", "zh", "legacy"])
+        XCTAssertEqual(migrated.map(\.messageCount), [3, 2, 2])
+        XCTAssertEqual(migrated.map(\.updated), [2, 1, 0.5])
+        XCTAssertEqual(try json(upgraded.readChatAsset(key: key)), try json(general))
+        XCTAssertEqual(try json(upgraded.read(clip: "video", track: "en")), try json(english))
+        let legacy = try record(upgraded, clip: "video", track: "legacy")
+        XCTAssertEqual(legacy["marks"] as? [Double], [])
+        XCTAssertEqual((legacy["turns"] as? [[String: Any]])?.first?["question"] as? String, "旧问题")
+        XCTAssertEqual(upgraded.queryChat(sql: """
+            SELECT json_extract(body,'$.marks[0]'), json_type(body,'$.turns')
+            FROM notes WHERE clip=? AND track=?
+            """, args: ["video", "en"]), [["9.25", ""]])
+        XCTAssertEqual(upgraded.queryChat(sql: """
+            SELECT json_extract(body,'$.title'), json_type(body,'$.messages') FROM general_chat_assets WHERE id=?
+            """, args: [key]), [["通用提问", ""]])
+        XCTAssertEqual(upgraded.queryChat(sql: """
+            SELECT name FROM sqlite_master WHERE type='index' AND name IN ('notes_pending','notes_history')
+            """, args: []), [])
         XCTAssertTrue(upgraded.save(clip: "video", track: "zh", data: english, preview: "新问题", conversationChanged: true))
-        XCTAssertEqual(sqlite3_exec(opened, "DROP TRIGGER reject_backfill", nil, nil, nil), SQLITE_OK)
         let reopened = Library(directory: folder)
+        XCTAssertNil(reopened.error)
         let indexed = try XCTUnwrap(reopened.listVideoConversations())
-        XCTAssertEqual(indexed.map(\.track), ["zh", "en"])
-        XCTAssertEqual(indexed.map(\.messageCount), [3, 3])
-        XCTAssertEqual(reopened.read(clip: "video", track: "en"), english)
+        XCTAssertEqual(indexed.map(\.track), ["zh", "en", "legacy"])
+        XCTAssertEqual(indexed.map(\.messageCount), [3, 3, 2])
+        XCTAssertEqual(try json(reopened.readChatAsset(key: key)), try json(general))
+        XCTAssertEqual(try json(reopened.read(clip: "video", track: "en")), try json(english))
         XCTAssertEqual(reopened.read(clip: "video", track: "broken"), "{")
     }
 
@@ -121,7 +176,7 @@ final class VideoConversationTests: XCTestCase {
         XCTAssertFalse(original.save(clip: "first", track: "en", data: english, preview: "迟到", conversationChanged: true))
         XCTAssertFalse(original.save(clip: "first", track: "en", data: english, preview: "旧标记", conversationChanged: false))
         XCTAssertEqual(original.listVideoConversations()?.map(\.clip), ["other"])
-        XCTAssertEqual(original.read(clip: "other", track: "en"), english)
+        XCTAssertEqual(try json(original.read(clip: "other", track: "en")), try json(english))
         let fresh = Library(directory: folder)
         XCTAssertEqual(fresh.videos.first { $0.clip == "first" }?.preview, "")
         var row = try record(fresh, clip: "first", track: "en")
@@ -131,7 +186,7 @@ final class VideoConversationTests: XCTestCase {
         let value = String(decoding: try JSONSerialization.data(withJSONObject: row), as: UTF8.self)
         XCTAssertTrue(fresh.save(clip: "first", track: "en", data: value, preview: "重开", conversationChanged: true))
         XCTAssertFalse(original.save(clip: "first", track: "en", data: english, preview: "迟到", conversationChanged: true))
-        XCTAssertEqual(reopened.read(clip: "first", track: "en"), value)
+        XCTAssertEqual(try json(reopened.read(clip: "first", track: "en")), try json(value))
         XCTAssertEqual(reopened.listVideoConversations()?.first { $0.clip == "first" }?.messageCount, 2)
         XCTAssertTrue(reopened.deleteVideoConversation(clip: "first", track: "en"))
         XCTAssertFalse(fresh.save(clip: "first", track: "en", data: value, preview: "重开", conversationChanged: true))
