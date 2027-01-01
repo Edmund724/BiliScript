@@ -67,8 +67,6 @@ interface HarnessOptions {
   hasSelectableModels?: () => boolean;
   providerId?: () => string;
   selectedModel?: () => string;
-  inputImageCount?: () => number;
-  confirmResult?: boolean;
   isSessionClosed?: () => boolean;
   syncDebounceMs?: number;
   settings?: () => Partial<import("@biliscript/core/settings/defaults").Settings>;
@@ -117,7 +115,6 @@ function makeHarness(options: HarnessOptions = {}) {
     hasSelectableModels: vi.fn(options.hasSelectableModels ?? (() => true)),
     getSetupStateHtml: vi.fn(() => '还没有配置 AI 平台，<a href="#" id="setup-link">前往设置</a>'),
     focusSetupAction: vi.fn(),
-    getInputImageCount: vi.fn(options.inputImageCount ?? (() => 0)),
     clearInputImages: vi.fn(),
     suggestions: {
       refresh: vi.fn(),
@@ -127,7 +124,6 @@ function makeHarness(options: HarnessOptions = {}) {
     resetScrollFollow: vi.fn(),
     prepareForNewConversation: vi.fn(),
     seekReadingTarget: vi.fn((seconds: number) => seconds),
-    confirmDialog: vi.fn(async () => options.confirmResult ?? true)
   };
   const onConversationChanged = vi.fn();
   const onContextNotice = vi.fn();
@@ -272,9 +268,7 @@ describe("createChatTabDomain 任务级接口行为", () => {
   it("startNewConversation：重启时视图重置与流式态退出各仅执行一次，并清空草稿与图片", async () => {
     let snapshot = makeSnapshot();
     const h = makeHarness({
-      fetchOutcome: () => ({ kind: "payload", tabUrl: snapshot.url || "", payload: snapshot }),
-      inputImageCount: () => 2,
-      confirmResult: true
+      fetchOutcome: () => ({ kind: "payload", tabUrl: snapshot.url || "", payload: snapshot })
     });
 
     await h.domain.loadContextState({ silent: true });
@@ -303,12 +297,6 @@ describe("createChatTabDomain 任务级接口行为", () => {
     const started = await h.domain.startNewConversation();
 
     expect(started).toBe(true);
-    expect(h.view.confirmDialog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: "新建会话",
-        message: "新建会话会清空未发送的草稿，移除 2 张已添加的图片。"
-      })
-    );
     expect(h.view.prepareForNewConversation).toHaveBeenCalledTimes(1);
     expect(h.view.clearInputImages).toHaveBeenCalledTimes(1);
     expect(h.input.value).toBe("");
@@ -321,22 +309,6 @@ describe("createChatTabDomain 任务级接口行为", () => {
     expect(h.ui.setStreamingUiState).toHaveBeenCalledWith(false);
     expect(h.ui.autosizeInput).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(h.input);
-  });
-
-  it("startNewConversation：取消确认时不动草稿、会话与视图", async () => {
-    const h = makeHarness({ confirmResult: false });
-    await h.domain.loadContextState({ silent: true });
-    h.input.value = "保留草稿";
-    h.messages.innerHTML = '<div class="chat-msg">保留消息</div>';
-    h.view.suggestions.reset.mockClear();
-
-    const started = await h.domain.startNewConversation();
-
-    expect(started).toBe(false);
-    expect(h.input.value).toBe("保留草稿");
-    expect(h.messages.innerHTML).toContain("保留消息");
-    expect(h.view.prepareForNewConversation).not.toHaveBeenCalled();
-    expect(h.view.suggestions.reset).not.toHaveBeenCalled();
   });
 
   it("上下文切换到新视频：去重后仅执行一次视图重置，并按 preserveInput 控制是否保留草稿与图片", async () => {

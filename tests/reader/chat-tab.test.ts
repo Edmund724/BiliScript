@@ -1465,7 +1465,7 @@ describe("历史内容模式", () => {
   });
 });
 
-describe("新建会话风险确认", () => {
+describe("新建会话时的草稿与生成保护", () => {
   function clickOnce(element: Element): void {
     element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   }
@@ -1486,50 +1486,40 @@ describe("新建会话风险确认", () => {
     return chat;
   }
 
-  it("草稿与图片合并为一次确认；取消零副作用，确认后才清理", async () => {
-    await activateEmptyChat();
+  it("新聊天已有草稿时再次新建，仍保留文字和图片并重新引用字幕", async () => {
+    const chat = await activateEmptyChat();
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
-    const imageStrip = document.getElementById(ids.readingChatImageStrip) as HTMLElement;
-    const newBtn = document.getElementById(ids.readingChatNewBtn) as HTMLButtonElement;
-    const messages = document.getElementById(ids.readingChatMessages) as HTMLElement;
+    const strip = document.getElementById(ids.readingChatImageStrip)!;
     input.value = "不能丢失的草稿";
     pasteImage(input);
-    await waitFor(() => imageStrip.querySelectorAll(".chat-image-item").length === 1);
-    applyConversationIdentity({ id: mustConversationId("conv-keep") });
-    const messagesBefore = messages.innerHTML;
-    const sendMessage = (window.chrome as unknown as { runtime: { sendMessage: Sendstub } }).runtime.sendMessage;
-    await waitFor(() =>
-      sendMessage.mock.calls.some(([msg]) => {
-        const record = msg as { type?: string; op?: string } | undefined;
-        return record?.type === "subtitle-cache" && record?.op === "get-ai-artifact";
-      })
-    );
-    const messageCallsBefore = sendMessage.mock.calls.length;
+    await waitFor(() => strip.querySelectorAll(".chat-image-item").length === 1);
+    clickOnce(document.querySelector(".chat-video-context")!);
+    expect(chatSessionState.videoContextRemoved).toBe(true);
 
-    clickOnce(newBtn);
+    await chat.startNewChatConversation();
 
-    expect(document.querySelectorAll(".confirm-dialog-host")).toHaveLength(1);
-    const message = document.querySelector(".confirm-dialog-message")!.textContent!;
-    expect(message).toContain("清空未发送的草稿");
-    expect(message).toContain("移除 1 张已添加的图片");
-    expect(message).not.toContain("中断正在生成");
-    clickOnce(document.querySelector(".confirm-dialog-cancel")!);
-    await waitFor(() => document.querySelector(".confirm-dialog-host") === null);
-    expect(input.value).toBe("不能丢失的草稿");
-    expect(imageStrip.querySelectorAll(".chat-image-item")).toHaveLength(1);
-    expect(messages.innerHTML).toBe(messagesBefore);
-    expect(chatSessionState.currentConversationId).toBe("conv-keep");
-    expect(sendMessage.mock.calls.length).toBe(messageCallsBefore);
-
-    clickOnce(newBtn);
-    clickOnce(document.querySelector(".confirm-dialog-confirm")!);
-    await waitFor(() => input.value === "" && imageStrip.hidden === true);
-    expect(chatSessionState.currentConversationId).toBe("");
     expect(document.querySelector(".confirm-dialog-host")).toBeNull();
+    expect(input.value).toBe("不能丢失的草稿");
+    expect(strip.querySelectorAll(".chat-image-item")).toHaveLength(1);
+    expect(chatSessionState.videoContextRemoved).toBe(false);
+    expect(document.querySelector(".chat-video-context")?.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("在途回合确认如实说明中断；Esc 取消不断流、不改草稿或会话", async () => {
-    await activateEmptyChat();
+  it("图片处理期间点击新聊天，留在原会话等待图片就绪", async () => {
+    const chat = await activateEmptyChat();
+    const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
+    const strip = document.getElementById(ids.readingChatImageStrip)!;
+    applyConversationIdentity({ id: mustConversationId("conv-keep") });
+    pasteImage(input);
+    expect(strip.getAttribute("aria-busy")).toBe("true");
+    await chat.startNewChatConversation();
+    await waitFor(() => strip.getAttribute("aria-busy") === "false");
+    expect(chatSessionState.currentConversationId).toBe("conv-keep");
+    expect(strip.querySelectorAll(".chat-image-item")).toHaveLength(1);
+  });
+
+  it("生成中点击新聊天保留当前回复和草稿", async () => {
+    const chat = await activateEmptyChat();
     const input = document.getElementById(ids.readingChatInput) as HTMLTextAreaElement;
     input.value = "正在发送的问题";
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
@@ -1537,22 +1527,12 @@ describe("新建会话风险确认", () => {
     const conversationId = chatSessionState.currentConversationId;
     input.value = "流式期间的新草稿";
 
-    clickOnce(document.getElementById(ids.readingChatNewBtn)!);
+    await chat.startNewChatConversation();
 
-    const message = document.querySelector(".confirm-dialog-message")!.textContent!;
-    expect(message).toContain("中断正在生成的回复");
-    expect(message).toContain("清空未发送的草稿");
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    await waitFor(() => document.querySelector(".confirm-dialog-host") === null);
+    expect(document.querySelector(".confirm-dialog-host")).toBeNull();
     expect(ports[0].disconnect).not.toHaveBeenCalled();
     expect(input.value).toBe("流式期间的新草稿");
     expect(chatSessionState.currentConversationId).toBe(conversationId);
-
-    clickOnce(document.getElementById(ids.readingChatNewBtn)!);
-    clickOnce(document.querySelector(".confirm-dialog-confirm")!);
-    await waitFor(() => ports[0].disconnect.mock.calls.length === 1);
-    expect(input.value).toBe("");
-    expect(chatSessionState.currentConversationId).toBe("");
   });
 
   it("无草稿、图片或在途回合时不弹确认，直接新建", async () => {
@@ -2064,7 +2044,7 @@ describe("历史回放分片让出（P2-1：50ms 预算 + scheduler.yield/setTim
   });
 });
 
-describe("在途回合点历史项（C′：先体面停流落盘、再切换）", () => {
+describe("切换历史对话", () => {
   function seedTwoConversations(): void {
     const chromeStub = window.chrome as unknown as {
       storage: { local: { get: ReturnType<typeof vi.fn> } };
@@ -2165,7 +2145,31 @@ describe("在途回合点历史项（C′：先体面停流落盘、再切换）
     return port.postMessage.mock.calls.filter((call) => (call[0] as { action?: unknown })?.action === "stop");
   }
 
-  it("流式中点历史项：先停流、stopped 落定把 partial 写回原会话并落盘，然后才切换回放", async () => {
+  it("新聊天与历史各自保留草稿，历史恢复上次字幕选择", async () => {
+    seedReadyContext();
+    seedTwoConversations();
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+    const { input, historyList } = els();
+    input.value = "A 的草稿";
+    document.querySelector<HTMLButtonElement>(".chat-video-context")!.click();
+    expect(chatSessionState.videoContextRemoved).toBe(true);
+    await chat.startNewChatConversation();
+    expect(input.value).toBe("");
+    expect(chatSessionState.videoContextRemoved).toBe(false);
+
+    input.value = "未发送的新草稿";
+    document.getElementById(ids.readingChatHistoryBtn)!.click();
+    clickHistoryOpen(historyList, "conv-a");
+    await waitFor(() => input.value === "A 的草稿");
+    expect(chatSessionState.videoContextRemoved).toBe(true);
+
+    await chat.startNewChatConversation();
+    expect(input.value).toBe("未发送的新草稿");
+    expect(chatSessionState.videoContextRemoved).toBe(false);
+  });
+
+  it("生成中点击历史不自动停止，手动停止后保存部分回答并允许切换", async () => {
     seedReadyContext();
     seedTwoConversations();
     const chat = await lazyChat.ensureReaderChatTab();
@@ -2190,15 +2194,17 @@ describe("在途回合点历史项（C′：先体面停流落盘、再切换）
     Object.defineProperty(messages, "scrollTo", { configurable: true, value: scrollTo });
 
     clickHistoryOpen(historyList, "conv-b");
-    await waitFor(() => stopRequests(ports[0]).length === 1);
+    await waitFor(() => historyPage.hidden);
+    expect(stopRequests(ports[0])).toHaveLength(0);
     expect(chatSessionState.currentConversationId).toBe("conv-a");
     expect(messages.textContent).toContain("原会话的新问题");
-    expect(historyPage.hidden).toBe(false);
-    expect(historyList.querySelector(".chat-history-item[data-id=conv-b]")?.textContent).toContain("正在保存当前回答…");
-    clickHistoryOpen(historyList, "conv-b");
-    expect(stopRequests(ports[0])).toHaveLength(1);
 
+    document.getElementById(ids.readingChatSendBtn)!.click();
+    await waitFor(() => stopRequests(ports[0]).length === 1);
     firePort(ports[0], { type: "stopped", reason: "已停止生成" });
+    await waitFor(() => chatSessionState.savedConversations.some(item => item.id === "conv-a" && item.kind === "chat" && item.messageCount === 4));
+    document.getElementById(ids.readingChatHistoryBtn)!.click();
+    clickHistoryOpen(historyList, "conv-b");
     await waitFor(() => chatSessionState.currentConversationId === "conv-b");
 
     const saved = chatSessionState.savedConversations;

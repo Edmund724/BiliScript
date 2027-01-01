@@ -9,7 +9,7 @@ import { generalPanel, pageReader, isWorkbenchVideoReader } from "../../general/
 import { getMessageSegmentId } from "@biliscript/core/ai/general-stream";
 import { createFocusScope, isolateHostSiblings } from "@biliscript/reader/ui/focus-scope";
 import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
-import { createComposerDraft, type ComposerDraft, type ComposerDraftEditor } from "../../chat/composer-draft.js";
+import { createComposerDraft, createSegmentDrafts, type ComposerDraftEditor } from "../../chat/composer-draft.js";
 import { bindWorkspaceNavigation, openWorkbench } from "../../workbench/navigation.js";
 import { createReaderWorkspace } from "./workspace.js";
 import type { GeneralChatTarget } from "../../shared/general-panel.js";
@@ -826,41 +826,59 @@ function updateVideoContext(removed: boolean) {
   chatDomain.syncNoSubtitleNotice();
 }
 
-const videoDrafts = new Map<string, { content: ComposerDraft; removed: boolean }>();
+const videoDrafts = createSegmentDrafts({
+  capture: () => ({
+    ...composerDraft.capture(),
+    videoContextRemoved: Boolean(chatSessionState.currentConversationId) && chatSessionState.videoContextRemoved
+  }),
+  restore(draft) {
+    updateVideoContext(Boolean(draft.videoContextRemoved));
+    composerDraft.restore(draft);
+  }
+});
+
+let changingSegment = false;
+
+async function changeVideoSegment(id: string, open: () => Promise<boolean>): Promise<boolean> {
+  const generation = sessionGeneration;
+  const previous = chatSessionState.currentConversationId;
+  const draft = videoDrafts.capture();
+  changingSegment = true;
+  const card = els.input.closest<HTMLElement>(".chat-input-card:not([inert])");
+  if (card) card.inert = true;
+  try {
+    const opened = await open();
+    if (sessionClosed || generation !== sessionGeneration || !opened) return false;
+    videoDrafts.save(previous, draft);
+    videoDrafts.restore(id);
+    videoDrafts.forget(id);
+    syncToolsVideoContextItems();
+    return true;
+  } finally {
+    if (card) card.inert = false;
+    changingSegment = false;
+  }
+}
 
 async function openVideoConversation(id: string): Promise<boolean> {
+  if (sessionClosed || !canChangeSegment()) return false;
   if (general) {
     general.open(id);
     return true;
   }
-  if (sessionClosed || !canChangeSegment()) return false;
   const generation = sessionGeneration;
   if (!chatSessionState.savedConversations.some(item => item.id === id)) {
     await chatDomain.loadConversations().catch(() => {});
     if (sessionClosed || generation !== sessionGeneration || !canChangeSegment()) return false;
   }
   if (id !== chatSessionState.currentConversationId) {
-    const previous = chatSessionState.currentConversationId;
-    const content = composerDraft.capture();
-    if (!previous && (content.text || content.images.length || content.attachments.length || content.mentions.length || content.quote)) {
-      const discard = await confirmDialog({
-        message: "当前新聊天还没有保存。切换会话会清空未发送的草稿和附件。",
-        confirmText: "切换会话"
-      });
-      if (!discard || sessionClosed || generation !== sessionGeneration) return false;
-    }
-    const removed = chatSessionState.videoContextRemoved;
-    const opened = await chatDomain.openConversation(id, { silentContextNotice: false });
-    if (sessionClosed || generation !== sessionGeneration) return false;
+    const opened = await changeVideoSegment(id, () => chatDomain.openConversation(id, { silentContextNotice: false }));
     if (!opened) {
-      messagesNotice.show("没有找到对应的视频会话，请在侧栏刷新后重试。", 5000);
+      if (!sessionClosed && generation === sessionGeneration) {
+        messagesNotice.show("没有找到对应的视频会话，请在侧栏刷新后重试。", 5000);
+      }
       return false;
     }
-    if (previous) videoDrafts.set(previous, { content, removed });
-    const next = videoDrafts.get(id);
-    videoDrafts.delete(id);
-    updateVideoContext(next?.removed ?? false);
-    composerDraft.restore(next?.content);
   }
   videoPanel?.stayInChat();
   if (getReaderActiveScriptTab() !== "chat") {
@@ -897,6 +915,7 @@ const generalStreamView = general
   : undefined;
 
 function canChangeSegment(): boolean {
+  if (changingSegment) return false;
   if (chatDomain.isTurnActive()) {
     inputNotice.show("请等回复完成或停止生成后再切换或删除聊天。", 4000);
     return false;
@@ -975,9 +994,7 @@ const chatDomain = createChatTabDomain({
     hasSelectableModels: () => modelPanel.hasSelectableModels(),
     getSetupStateHtml: () => setupFlow.setupStateHtml(),
     focusSetupAction: () => activeById(ids.readingChatOpenSettings)?.focus({ preventScroll: true }),
-    getInputImageCount: () => inputImages.count(),
     clearInputImages: () => inputImages.clear(),
-    getInputAttachmentCount: () => inputTextFiles.count(),
     clearInputAttachments: () => inputTextFiles.clear(),
     suggestions: {
       refresh: () => {
@@ -1275,6 +1292,7 @@ const batchUi = createChatBatchUi({
 });
 
 async function openGeneralChat(target?: GeneralChatTarget): Promise<void> {
+  if (!canChangeSegment()) return;
   surfaceStack.close("more");
   if (state.settings.generalChatMode === "off") {
     messagesNotice.show("通用对话已关闭，请在「外观与阅读」中开启。", 6000);
@@ -1309,7 +1327,6 @@ const lists = historyPopover && els.historyList ? createReaderChatLists({
     }
     return openVideoConversation(id);
   },
-  settleTurn: () => (chatDomain.isTurnActive() ? chatDomain.settleTurn() : undefined),
   startNewConversation: startFreshConversation,
   hideHistoryPopover: () => surfaceStack.close("history", { focus: "input" })
 }) : null;
@@ -2125,20 +2142,21 @@ export async function runVideoNotePrompt(): Promise<boolean> {
 }
 
 async function startFreshConversation(): Promise<boolean> {
+  if (!canChangeSegment()) return false;
   if (general) {
-    if (!canChangeSegment()) return false;
     chatDomain.startGeneralNewSegment();
     return true;
   }
-  const started = await chatDomain.startNewConversation();
-  if (started) syncToolsVideoContextItems();
-  return started;
+  return changeVideoSegment("", chatDomain.startNewConversation);
 }
 
 export async function startNewChatConversation(): Promise<void> {
   surfaceStack.closeAll("new-chat");
   const reader = pageReader();
-  if (workbenchVideo || (general && reader?.tabId)) return reader?.newChat();
+  if (workbenchVideo || (general && reader?.tabId)) {
+    if (canChangeSegment()) reader?.newChat();
+    return;
+  }
   if (!general && getReaderActiveScriptTab() !== "chat") {
     await activateScriptTab("chat", { consumeIntent: false });
   } else if (!initialized || sessionClosed) {

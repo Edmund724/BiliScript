@@ -108,9 +108,7 @@ export interface ChatTabViewAdapter {
   hasSelectableModels: () => boolean;
   getSetupStateHtml: () => string;
   focusSetupAction?: () => void;
-  getInputImageCount: () => number;
   clearInputImages: () => void;
-  getInputAttachmentCount?: () => number;
   clearInputAttachments?: () => void;
   suggestions: {
     refresh: () => void;
@@ -444,25 +442,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   }
 
   async function startNewConversation(): Promise<boolean> {
-    const turnActive = runtime.isTurnActive();
-    const hasDraft = Boolean(deps.input.value);
-    const imageCount = deps.view.getInputImageCount();
-    const attachmentCount = deps.view.getInputAttachmentCount?.() ?? 0;
-    if (turnActive || hasDraft || imageCount > 0 || attachmentCount > 0) {
-      const risks: string[] = [];
-      if (turnActive) risks.push("中断正在生成的回复");
-      if (hasDraft) risks.push("清空未发送的草稿");
-      if (imageCount > 0) risks.push(`移除 ${imageCount} 张已添加的图片`);
-      if (attachmentCount > 0) risks.push(`移除 ${attachmentCount} 个已添加的文件`);
-      const confirmed = await confirmPrompt({
-        title: "新建会话",
-        message: `新建会话会${risks.join("，")}。`,
-        confirmText: "新建会话"
-      });
-      if (!confirmed) return false;
-    }
     deps.view.prepareForNewConversation();
-    await contextLoad.loadContextState({ forceRefresh: true, silent: true });
+    await contextLoad.loadContextState({ forceRefresh: true, silent: true, deferRestore: true });
     if (chatSessionState.liveContextData) {
       applyLiveContextToMain();
     }

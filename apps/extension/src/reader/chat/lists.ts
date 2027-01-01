@@ -58,7 +58,6 @@ export interface CreateReaderChatListsDeps {
   confirmDeleteCurrent: (message: string) => boolean | Promise<boolean>;
   startNewConversation: () => Promise<boolean> | boolean;
   hideHistoryPopover: () => void;
-  settleTurn?: () => Promise<void> | undefined;
   loadLiveHistoryById?: (id: ConversationId) => Promise<LiveTextToolHistoryEntry | null>;
 }
 
@@ -416,36 +415,9 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       renderHistoryList();
       focusHistoryOpen(id);
     };
-    const isPromiseLike = (v: unknown): v is PromiseLike<unknown> =>
-      Boolean(v && (typeof v === "object" || typeof v === "function") && "then" in v && typeof v.then === "function");
-    const settling = deps.settleTurn?.();
-    if (settling) {
-      renderHistoryList();
-      focusHistoryOpen(id);
-      settling.then(
-        () => {
-          if (seq !== switchSeq || pendingSwitchId !== id) {
-            return;
-          }
-          const switching = deps.applyById(id);
-          if (!isPromiseLike(switching)) {
-            completeSwitch();
-            return;
-          }
-          switching.then(completeSwitch, abortSwitch);
-        },
-        abortSwitch
-      );
-      return;
-    }
     const switching = deps.applyById(id);
-    if (!isPromiseLike(switching)) {
-      pendingSwitchId = null;
-      if (historyClearBtn) {
-        historyClearBtn.disabled = false;
-      }
-      renderHistoryList();
-      deps.hideHistoryPopover();
+    if (typeof switching !== "object") {
+      completeSwitch();
       return;
     }
     renderHistoryList();

@@ -4,19 +4,17 @@ import {
   normalizeConversations,
   retainLatestImage
 } from "@biliscript/core/ai/conversation";
-import { quotesEqual } from "@biliscript/core/ai/chat-protocol";
 import { toConversationSummaryItem, type ChatSessionMessage } from "@biliscript/core/ai/conversation-types";
 import type { ConversationId } from "@biliscript/core/shared/brand";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { isRecord } from "@biliscript/core/shared/record";
-import { textAttachmentsEqual } from "@biliscript/core/shared/text-attachments";
 import { applyConversationIdentity, chatSessionState } from "@biliscript/reader/chat/chat-state";
 import { bindQuizProgress } from "@biliscript/reader/ui/native-widget-render";
 import type { ChatAssistantTurn, ChatMessageArea } from "@biliscript/reader/chat/chat-stream-render";
 import { approveToolForSession } from "@biliscript/reader/chat/tool-approval-state";
 import type { ChatRuntimePort, ChatRuntimeUi } from "../chat/chat-runtime.js";
 import { isSteerResult, type ChatPortMessage } from "../chat/protocol.js";
-import { imagesEqual } from "../chat/composer-draft.js";
+import { createSegmentDrafts } from "../chat/composer-draft.js";
 import { applyConversationSyncSignal } from "../chat/conversation-store.js";
 import {
   CONVERSATIONS_SYNC_SIGNAL_KEY, extractImagesForAtomicWrite, getTabClientId, patchSavedConversationSummaries
@@ -30,7 +28,7 @@ import {
 import { toWirePutChatImageInput } from "../subtitle/store-client.js";
 import { getGeneralDraft, restoreGeneralDraft, watchGeneralDraft } from "./composer.js";
 import {
-  GENERAL_SESSION_PORT, type GeneralClientMessage, type GeneralCommit, type GeneralDraft,
+  GENERAL_SESSION_PORT, type GeneralClientMessage, type GeneralCommit,
   type GeneralServerMessage, type GeneralTurnRecord, type GeneralTurnView
 } from "./session-protocol.js";
 
@@ -82,22 +80,20 @@ function isSessionReply(value: unknown): value is GeneralServerMessage {
     ["browser", "bound", "draft", "started", "event", "reserved", "committed", "closed"].includes(value.type);
 }
 
-function sameDraft(a: GeneralDraft, b: GeneralDraft): boolean {
-  return a.text === b.text && quotesEqual(a.quote, b.quote) && textAttachmentsEqual(a.attachments, b.attachments) &&
-    JSON.stringify(a.mentions) === JSON.stringify(b.mentions) &&
-    imagesEqual(a.images, b.images);
-}
-
 export function createGeneralSession(options: GeneralClientOptions) {
   const { sessionId, windowId, messageArea, ui } = options;
   let port: OffscreenPortConnection | undefined;
   let binding: Promise<void> | undefined;
   let cancelBinding: (() => void) | undefined;
   let watch: (() => void) | undefined;
-  const drafts = new Map<string, GeneralDraft>();
-  const blank: GeneralDraft = { text: "", images: [], attachments: [], mentions: [] };
   let segmentId = options.segmentId;
-  let restoring = false;
+  const drafts = createSegmentDrafts({
+    capture: getGeneralDraft,
+    restore: restoreGeneralDraft,
+    publish(id, draft) {
+      if (port && watch) send({ action: "draft", segmentId: id, draft });
+    }
+  });
   let disposed = false;
   let remote: { turnId: string; turn: ChatAssistantTurn; view: GeneralTurnView } | undefined;
   let reservation: { turnId: string; resolve: (accepted: boolean) => void } | undefined;
@@ -112,33 +108,12 @@ export function createGeneralSession(options: GeneralClientOptions) {
     port.postMessage(message);
   }
 
-  function updateDraft(id: string, draft: GeneralDraft | null): void {
-    if (draft) drafts.set(id, draft);
-    else drafts.delete(id);
-  }
-
-  function writeDraft(id: string, draft: GeneralDraft): void {
-    if (sameDraft(drafts.get(id) ?? blank, draft)) return;
-    const next = sameDraft(draft, blank) ? null : draft;
-    updateDraft(id, next);
-    if (port && watch) send({ action: "draft", segmentId: id, draft: next });
-  }
-
   function publish(): void {
-    if (restoring || disposed || chatSessionState.currentConversationId !== sessionId) return;
-    writeDraft(segmentId, getGeneralDraft());
+    if (!disposed && chatSessionState.currentConversationId === sessionId) drafts.save(segmentId);
   }
 
   function restore(): void {
-    if (chatSessionState.currentConversationId !== sessionId) return;
-    const draft = drafts.get(segmentId) ?? blank;
-    if (sameDraft(getGeneralDraft(), draft)) return;
-    restoring = true;
-    try {
-      restoreGeneralDraft(draft);
-    } finally {
-      restoring = false;
-    }
+    if (chatSessionState.currentConversationId === sessionId) drafts.restore(segmentId);
   }
 
   function selectSegment(next: string): void {
@@ -150,13 +125,9 @@ export function createGeneralSession(options: GeneralClientOptions) {
 
   function beginSegment(next: string): void {
     if (segmentId === next) return;
-    writeDraft(segmentId, blank);
+    drafts.forget(segmentId);
     segmentId = next;
     publish();
-  }
-
-  function forgetSegment(id: string): void {
-    writeDraft(id, blank);
   }
 
   function stopRemote(): void {
@@ -362,7 +333,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
             break;
           }
           case "draft":
-            updateDraft(reply.segmentId, reply.draft);
+            drafts.update(reply.segmentId, reply.draft);
             if (watch && reply.segmentId === segmentId) restore();
             break;
           case "reserved":
@@ -469,7 +440,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
     }
   }
   return {
-    sessionId, windowId, setBrowser, bind, publish, selectSegment, beginSegment, forgetSegment,
+    sessionId, windowId, setBrowser, bind, publish, selectSegment, beginSegment, forgetSegment: drafts.forget,
     reserve, release, turnPort, stopRemote, isRemote: () => Boolean(remote), dispose
   };
 }

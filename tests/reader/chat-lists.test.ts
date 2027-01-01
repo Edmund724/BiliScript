@@ -391,7 +391,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     const row = historyList.querySelector(".chat-history-item[data-id=c1]")!;
 
     clickOnce(row);
-    expect(historyList.textContent).toContain("正在保存当前回答…");
+    expect(historyList.textContent).toContain("正在打开对话…");
     expect(historyList.querySelector(".chat-history-item[data-id=c1]")?.getAttribute("aria-busy")).toBe("true");
     expect(historyList.getAttribute("aria-busy")).toBe("true");
     const busyButton = historyList.querySelector<HTMLButtonElement>(".chat-history-open[data-id=c1]")!;
@@ -405,7 +405,7 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     release();
     await flushPromises();
     expect(deps.hideHistoryPopover).toHaveBeenCalledTimes(1);
-    expect(historyList.textContent).not.toContain("正在保存当前回答…");
+    expect(historyList.textContent).not.toContain("正在打开对话…");
     expect(historyList.getAttribute("aria-busy")).toBeNull();
   });
 
@@ -650,26 +650,20 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     expect(document.activeElement).toBe(historyList.querySelector(".chat-history-open[data-id=c1]"));
   });
 
-  it("settleTurn 未落定前调用 cancelPendingSwitch：作废切换且恢复清空按钮可用", async () => {
+  it("取消待完成的切换后，旧请求完成不会关闭历史列表", async () => {
     seed(["c1", "c2"]);
-    let releaseSettle = () => {};
-    const settleGate = new Promise<void>((resolve) => { releaseSettle = resolve; });
-    const { lists, deps, historyList, historyClearBtn } = makeDeps({
-      settleTurn: vi.fn(() => settleGate)
-    });
+    let resolve = () => {};
+    const promise = new Promise<void>(done => { resolve = done; });
+    const { lists, deps, historyList, historyClearBtn } = makeDeps({ applyById: () => promise });
     lists.renderHistoryList();
-
     clickOnce(historyList.querySelector(".chat-history-item[data-id=c1]")!);
     expect(historyClearBtn.disabled).toBe(true);
-    expect(deps.applyById).not.toHaveBeenCalled();
 
     lists.cancelPendingSwitch();
     expect(historyClearBtn.disabled).toBe(false);
     expect(historyList.getAttribute("aria-busy")).toBeNull();
-
-    releaseSettle();
+    resolve();
     await flushPromises();
-    expect(deps.applyById).not.toHaveBeenCalled();
     expect(deps.hideHistoryPopover).not.toHaveBeenCalled();
   });
 

@@ -161,7 +161,6 @@ function createTestDomain(
     view: {
       hasSelectableModels: () => true,
       getSetupStateHtml: () => "",
-      getInputImageCount: () => 0,
       clearInputImages: () => {},
       suggestions: { refresh: () => {}, clear: () => {}, reset: () => {} },
       resetScrollFollow: () => {},
