@@ -112,7 +112,8 @@ internal class ChatRows(private val db: ChatSql) {
             val raw = item.jsonObject
             val position = start + offset
             val role = raw.getValue("role").jsonPrimitive.content
-            val id = raw.field("id").ifBlank { "${key.segment}-$position" }
+            val id = if (video != null) "${key.segment}-$position"
+                else raw.field("id").ifBlank { "${key.segment}-$position" }
             val page = raw["pageAnchor"] as? JsonObject
             if (page != null) {
                 title = page.field("title")
