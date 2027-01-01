@@ -136,13 +136,17 @@ class NativeStorageTest {
             }))
         """.trimIndent())
         // 唯一消息的长度、词 A 的词频和 BM25 分数均为 1，恰好等于当前末位。
-        val pages = """{"L:0":"AAAAAAAA8D8=","P:0:1":"AUEAAQEB"}"""
+        val pages = """{"L:0":"AAAAAAAA8D8=","P:0:1":"AUEAAUE="}"""
         assertEquals("true", runtime.evaluate("""__bsStorage.writeGeneralIndex('$pages', $token)"""))
         assertEquals("[0]", score("[0]"))
         assertEquals("[]", score("[]"))
         assertEquals("true", runtime.evaluate("""__bsStorage.writeGeneralIndex('{"P:0:1":null}', ${token + 1})"""))
         assertEquals("null", score("[0]"))
         assertEquals("true", runtime.evaluate("""__bsStorage.writeGeneralIndex('{"P:0:1":"AUEA"}', ${token + 2})"""))
+        assertEquals("null", score("[0]"))
+        assertEquals("true", runtime.evaluate("""__bsStorage.writeGeneralIndex('{"P:0:1":"AUEAAQEB"}', ${token + 3})"""))
+        assertEquals("[0]", score("[0]"))
+        assertEquals("true", runtime.evaluate("""__bsStorage.writeGeneralIndex('{"L:0":"AAAA"}', ${token + 4})"""))
         assertEquals("null", score("[0]"))
     }
 
