@@ -247,7 +247,9 @@ internal class UnifiedChatController(
 
     private suspend fun migrateLegacyGeneralConversationsIfNeeded(list: List<ConversationSummaryModel>) {
         if (legacyGeneralMigrationStarted) return
-        val legacy = list.filter { !it.isVideoContext && it.id.isNotBlank() && it.id != GENERAL_MAIN_STREAM_ID }
+        val legacy = list.filter {
+            it.contextKey == contextKey && !it.isVideoContext && it.id.isNotBlank() && it.id != GENERAL_MAIN_STREAM_ID
+        }
         if (legacy.isEmpty()) {
             legacyGeneralMigrationStarted = true
             return
@@ -259,7 +261,7 @@ internal class UnifiedChatController(
         val migratedMessages = mutableListOf<ChatMessageRecord>()
         val migratedIds = mutableListOf<String>()
         for (summary in legacy.sortedBy { it.updatedAtMs }) {
-            val legacyRecord = store.loadConversation(summary.id, summary.contextKey.ifBlank { contextKey })
+            val legacyRecord = store.loadConversation(summary.id, contextKey)
                 .getOrNull()?.let(ChatConversationRecord::fromJson) ?: continue
             migratedIds.add(summary.id)
             if (summary.id in existingSegIds || legacyRecord.messages.isEmpty()) continue
@@ -297,7 +299,7 @@ internal class UnifiedChatController(
             store.deleteConversation(id, contextKey)
         }
         if (migratedIds.isNotEmpty()) {
-            allConversations = allConversations.filterNot { it.id in migratedIds }
+            allConversations = allConversations.filterNot { it.contextKey == contextKey && it.id in migratedIds }
             publishState()
         }
     }
