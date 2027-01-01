@@ -83,7 +83,7 @@ function parseChatSessionGate(sender: chrome.runtime.MessageSender): ChatSession
   } catch {
     return null;
   }
-  if (!params.has("general") && (params.get("workbench-video") === "1" || Number(params.get("tabId")) > 0)) {
+  if (!params.has("general") && (params.toString() === "" || params.get("workbench-video") === "1" || Number(params.get("tabId")) > 0)) {
     return { conversationId: null, history: false, url };
   }
   const conversationId = parseConversationId(params.get("sid"));

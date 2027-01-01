@@ -462,7 +462,7 @@ describe("chat-scroll-follow：清场 reset 与 bind 挂载", () => {
 });
 
 describe("chat-scroll-follow：对话时间线绑定范围", () => {
-  it("对话绑定时间线并在销毁后移除", () => {
+  it("对话绑定时间线、单轮即显示并在销毁后移除", async () => {
     class StubResizeObserver {
       observe(): void {}
       disconnect(): void {}
@@ -486,11 +486,20 @@ describe("chat-scroll-follow：对话时间线绑定范围", () => {
         scrollToBottom: () => {}
       });
       controller.bind();
-      return { container, controller };
+      return { container, messages, controller };
     };
     try {
       const chat = mount();
-      expect(chat.container.querySelector(".chat-turns")).not.toBeNull();
+      const userTurn = document.createElement("div");
+      userTurn.className = "chat-msg-user";
+      chat.messages.appendChild(userTurn);
+      Object.defineProperty(chat.container, "clientWidth", { value: 420, configurable: true });
+      Object.defineProperty(chat.messages, "clientHeight", { value: 400, configurable: true });
+      await Promise.resolve();
+      const nav = chat.container.querySelector<HTMLElement>(".chat-turns");
+      expect(nav).not.toBeNull();
+      expect(nav?.hidden).toBe(false);
+      expect(nav?.querySelectorAll(".chat-turn-tick")).toHaveLength(1);
       chat.controller.destroy();
       expect(chat.container.querySelector(".chat-turns")).toBeNull();
       chat.container.remove();

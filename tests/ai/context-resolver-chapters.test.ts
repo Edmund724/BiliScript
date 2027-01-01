@@ -131,4 +131,52 @@ describe("resolveAiConversationContext chapters 透传与取体健壮性", () =>
     const result = await resolveAiConversationContext(CONTEXT_REF);
     expect(result.chapters).toEqual([]);
   });
+
+  it("原视频无原生字幕时回退读取 IDB rawTracks 中的 ASR 字幕", async () => {
+    vi.mocked(fetchSubtitleBundle).mockResolvedValueOnce({
+      tracks: [],
+      chapters: [{ title: "章节", from: 0, to: 600, source: "player-view-points" }]
+    });
+    const asrItems = [{ from: 0, to: 420, content: "转写字幕" }];
+    const getPageRecord = vi.fn(async () => ({
+      bvid: "BV1chapters",
+      cid: "101",
+      rawTracks: {
+        "asr_p1_m1_zh": {
+          trackKey: "asr_p1_m1_zh",
+          kind: "asr" as const,
+          lang: "zh",
+          items: asrItems,
+          updatedAt: 100
+        }
+      }
+    }));
+    const getRawTrack = vi.fn(async () => asrItems);
+
+    const result = await resolveAiConversationContext(CONTEXT_REF, {
+      resolveSubtitleStore: () => ({
+        getPageRecord,
+        getRawTrack,
+        getSegmentedTrack: vi.fn(async () => null),
+        listAiArtifactsByFamilyBvid: vi.fn(async () => [])
+      })
+    });
+
+    expect(getPageRecord).toHaveBeenCalledWith("BV1chapters", "101");
+    expect(getRawTrack).toHaveBeenCalledWith("BV1chapters", "101", "asr_p1_m1_zh");
+    expect(result.subtitleBody).toEqual(asrItems);
+    expect(result.subtitleLang).toBe("zh");
+    expect(result.subtitleOptions).toEqual([
+      {
+        id: "asr_p1_m1_zh",
+        lan: "zh",
+        lanDoc: "zh",
+        subtitleUrl: "",
+        site: "bilibili",
+        origin: "asr",
+        source: "asr"
+      }
+    ]);
+    expect(result.chapters).toEqual([{ title: "章节", from: 0, to: 600, source: "player-view-points" }]);
+  });
 });

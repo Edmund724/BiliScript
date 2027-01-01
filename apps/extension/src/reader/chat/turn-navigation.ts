@@ -232,7 +232,7 @@ export function bindTurnNavigation(messages: HTMLElement, followThreshold: numbe
 
   function layout(): void {
     const narrow = container.clientWidth < MIN_TIMELINE_CONTAINER_WIDTH;
-    nav.hidden = !state.settings.showChatTimeline || turns.length < 2 || !messages.clientHeight || narrow;
+    nav.hidden = !state.settings.showChatTimeline || !turns.length || !messages.clientHeight || narrow;
     if (nav.hidden) {
       close();
       return;

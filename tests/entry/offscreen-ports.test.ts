@@ -343,12 +343,24 @@ describe("离屏声明式端口描述符", () => {
       history: false,
       url: urlWithHash
     });
+    expect(gate(makeSender({ url: base }), passPort)).toEqual({
+      conversationId: null,
+      history: false,
+      url: base
+    });
+    expect(gate(makeSender({ url: `${base}#panel` }), passPort)).toEqual({
+      conversationId: null,
+      history: false,
+      url: `${base}#panel`
+    });
 
     const invalidUrls = [
       undefined,
       `chrome-extension://other/side-panel.html?general=chat&sid=conv-1`,
       `https://www.bilibili.com/side-panel.html?general=chat&sid=conv-1`,
       `${base}/extra?general=chat&sid=conv-1`,
+      `${base}?general=1`,
+      `${base}?general=inactive`,
       `${base}?general=video&sid=conv-1`,
       `${base}?general=chat`,
       `${base}?general=chat&sid=%20`

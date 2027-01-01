@@ -16,7 +16,13 @@ import {
   loadPreferredNativeSubtitleCore,
   type LoadedNativeSubtitle
 } from "../subtitle/body.js";
-import { buildSubtitleSourceKey, subtitleSourceKey } from "../subtitle/source-key.js";
+import { validateSubtitleByDuration } from "../subtitle/duration-validation.js";
+import { normalizeSubtitleItems } from "../subtitle/signature.js";
+import {
+  buildSubtitleSourceKey,
+  isAsrVariantSourceKey,
+  subtitleSourceKey
+} from "../subtitle/source-key.js";
 import type { SubtitleTrackKind } from "../subtitle/track-selection-core.js";
 import { parseBiliStorageId, type BiliStorageId } from "../shared/brand.js";
 import { decodeBiliEpisodeStorageKey } from "../shared/site.js";
@@ -510,6 +516,73 @@ async function resolveYoutubeCachedContext(
   };
 }
 
+async function loadCachedBiliSubtitle(
+  bvid: string,
+  cid: string,
+  videoDuration: number,
+  ref: AiContext,
+  deps: ResolveAiConversationContextDeps
+): Promise<{
+  body: SubtitleBodyItem[];
+  tracks: SubtitleOption[];
+  selectedSubtitleId: string;
+  selectedSubtitleUrl: string;
+  subtitleLang: string;
+} | null> {
+  const store = deps.resolveSubtitleStore();
+  const pageRecord = await store.getPageRecord(bvid, cid).catch(() => null);
+  const rawTracks = nonEmptyTracks(pageRecord?.rawTracks);
+  if (rawTracks.length === 0) {
+    return null;
+  }
+  const isAsr = (track: ContextResolverRawTrackRecord) =>
+    track.kind === "asr" || isAsrVariantSourceKey(track.trackKey);
+  const sorted = [...rawTracks].sort((a, b) => {
+    const asrDiff = Number(isAsr(b)) - Number(isAsr(a));
+    if (asrDiff !== 0) {
+      return asrDiff;
+    }
+    return Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
+  });
+  for (const track of sorted) {
+    const touchedRaw = await store.getRawTrack(bvid, cid, track.trackKey).catch(() => null);
+    const sourceItems = Array.isArray(touchedRaw) && touchedRaw.length > 0 ? touchedRaw : track.items;
+    const body = normalizeSubtitleItems(sourceItems);
+    if (!validateSubtitleByDuration(body, videoDuration).ok) {
+      continue;
+    }
+    const rawTrackId = track.trackKey.startsWith("id_") ? track.trackKey.slice(3) : "";
+    const subtitleLang = String(track.lang || ref.subtitleLang || "").trim();
+    const selectedSubtitleId = String(rawTrackId || ref.selectedSubtitleId || "").trim();
+    const selectedSubtitleUrl = String(ref.selectedSubtitleUrl || "").trim();
+    const tracks: SubtitleOption[] = rawTracks.map((entry) => {
+      const id = entry.trackKey.startsWith("id_") ? entry.trackKey.slice(3) : entry.trackKey;
+      const lan = String(entry.lang || subtitleLang || "").trim();
+      const kindMeta = isAsr(entry)
+        ? { origin: "asr" as const, source: "asr" }
+        : entry.kind === "bili-ai"
+          ? { origin: "bilibili" as const, source: "bili-ai" }
+          : {};
+      return {
+        id,
+        lan,
+        lanDoc: lan,
+        subtitleUrl: id === selectedSubtitleId ? selectedSubtitleUrl : "",
+        site: "bilibili",
+        ...kindMeta
+      };
+    });
+    return {
+      body,
+      tracks,
+      selectedSubtitleId,
+      selectedSubtitleUrl,
+      subtitleLang
+    };
+  }
+  return null;
+}
+
 export async function resolveAiConversationContext(
   contextRef: unknown,
   deps: ResolveAiConversationContextDeps
@@ -576,7 +649,16 @@ export async function resolveAiConversationContext(
         isPreview: unit.isPreview,
         transport: deps.biliTransport
       });
-      if (!loaded) {
+      const cached = loaded
+        ? null
+        : await loadCachedBiliSubtitle(
+            unit.storageBvid || target.bvid,
+            unit.cid,
+            unit.duration,
+            ref,
+            deps
+          );
+      if (!loaded && !cached) {
         const blocker = resolveBiliSubtitleAccessBlocker(videoMeta, subtitleBundle);
         if (blocker) {
           throw new Error(formatBiliSubtitleAccessBlockerMessage(blocker, "原视频"));
@@ -590,9 +672,15 @@ export async function resolveAiConversationContext(
       const pageTitle = String(unit.pageTitle || ref.pageTitle || "").trim();
       const url =
         buildCanonicalVideoUrl(target.bvid, isEpisodeTarget ? 1 : unit.pageIndex, "bilibili") || ref.url;
-      const selectedSubtitleId = String(loaded.track.id || "").trim();
-      const selectedSubtitleUrl = String(loaded.track.subtitleUrl || "").trim();
-      const subtitleLang = String(loaded.track.lanDoc || loaded.track.lan || "").trim();
+      const selectedSubtitleId = loaded
+        ? String(loaded.track.id || "").trim()
+        : (cached?.selectedSubtitleId ?? "");
+      const selectedSubtitleUrl = loaded
+        ? String(loaded.track.subtitleUrl || "").trim()
+        : (cached?.selectedSubtitleUrl ?? "");
+      const subtitleLang = loaded
+        ? String(loaded.track.lanDoc || loaded.track.lan || "").trim()
+        : (cached?.subtitleLang ?? "");
 
       const payload = createFetchedContextPayload({
         site: "bilibili",
@@ -610,11 +698,11 @@ export async function resolveAiConversationContext(
         pageCount: unit.pageCount,
         pageTitle,
         duration: unit.duration,
-        subtitleBody: loaded.body,
+        subtitleBody: loaded ? loaded.body : (cached?.body ?? []),
         selectedSubtitleId,
         selectedSubtitleUrl,
         subtitleLang,
-        subtitleOptions: loaded.tracks,
+        subtitleOptions: loaded ? loaded.tracks : (cached?.tracks ?? []),
         chapters: subtitleBundle.chapters,
         settings
       });
