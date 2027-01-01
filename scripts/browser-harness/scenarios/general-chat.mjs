@@ -305,9 +305,9 @@ async function checkPopup(ctx, panel, worker) {
 async function clearMain(panel) {
   await resizePanel(panel, 1200);
   await waitFor("宽屏常驻侧栏", () => panel.evaluate('document.querySelector("#sidebar")?.getBoundingClientRect().width > 60 && !document.querySelector("#sidebar-drawer")?.open'));
-  const rows = await panel.evaluate('[...document.querySelectorAll("#recent [data-segment-id]")].map(row => row.dataset.segmentId)');
+  const rows = await panel.evaluate('[...document.querySelectorAll("#recent .chat-history-item[data-segment-id]")].map(row => row.dataset.segmentId)');
   for (const id of rows) {
-    const row = `#recent [data-segment-id="${id}"]`;
+    const row = `#recent .chat-history-item[data-segment-id="${id}"]`;
     await clickHost(panel, row + " .remove-segment");
     await click(panel, ".confirm-dialog-confirm-danger");
     await waitFor("删除所选段", () => panel.evaluate(`!document.querySelector('${row}')`));
@@ -554,7 +554,7 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   await startNewChat(panel);
   await send(panel, "独立段的内容", 13);
   await openDrawer(panel);
-  await clickHost(panel, `#recent [data-segment-id="${initial.messages[2].segmentId}"] button:first-child`);
+  await clickHost(panel, `#recent .chat-history-item[data-segment-id="${initial.messages[2].segmentId}"] button:first-child`);
   await waitFor("切回历史段只显示本段", () => panel.evaluate(child(
     'd.querySelector(".chat-messages").innerText.includes("模拟超限") && !d.querySelector(".chat-messages").innerText.includes("独立段的内容")'
   )));

@@ -11,6 +11,11 @@ export const GENERAL_PANEL_PORT = "general-panel";
 export const GENERAL_PANEL_CLOSE = "general-panel-close";
 
 export type GeneralChatTarget = { segmentId: string } | { newChat: true };
+export type WorkbenchPage = "library" | "tasks";
+
+export function parseWorkbenchPage(value: unknown): WorkbenchPage | undefined {
+  return value === "library" || value === "tasks" ? value : undefined;
+}
 
 export function parseGeneralChatTarget(value: unknown): GeneralChatTarget | undefined {
   if (!value || typeof value !== "object") return undefined;

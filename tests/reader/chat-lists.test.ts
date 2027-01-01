@@ -39,26 +39,26 @@ function makeDeps(overrides: Partial<CreateReaderChatListsDeps> = {}) {
   readingView.classList.add("open");
   const historyPopover = document.createElement("section");
   historyPopover.className = "chat-history-popover";
-  const historyHead = document.createElement("div");
-  historyHead.className = "chat-history-popover-head biliscript-subpage-nav-bar biliscript-subpage-nav-bar--trailing-auto";
   const historyBackBtn = document.createElement("button");
   historyBackBtn.type = "button";
-  historyBackBtn.className = "biliscript-subpage-nav-btn biliscript-subpage-nav-leading";
-  historyBackBtn.title = "返回对话";
-  historyBackBtn.setAttribute("aria-label", "返回对话");
+  historyBackBtn.className = "biliscript-sidebar-action";
+  historyBackBtn.title = "收起侧栏";
+  historyBackBtn.setAttribute("aria-label", "收起侧栏");
   const historyTitle = document.createElement("span");
-  historyTitle.className = "chat-history-popover-title biliscript-subpage-nav-title";
-  historyTitle.textContent = "历史记录";
+  historyTitle.className = "biliscript-sidebar-section-title chat-history-popover-title";
+  historyTitle.textContent = "最近";
   const historyClearBtn = document.createElement("button");
   historyClearBtn.type = "button";
-  historyClearBtn.className = "chat-history-clear-btn";
-  historyHead.append(historyBackBtn, historyTitle, historyClearBtn);
+  historyClearBtn.className = "biliscript-sidebar-clear-btn chat-history-clear-btn";
+  const historyHead = document.createElement("header");
+  historyHead.className = "biliscript-sidebar-section-header";
+  historyHead.append(historyTitle, historyClearBtn);
   const historyList = document.createElement("div");
-  historyList.className = "chat-history-list biliscript-subpage-scroll-host";
+  historyList.className = "biliscript-sidebar-recent-list chat-history-list biliscript-subpage-scroll-host";
   const filters = document.createElement("div");
   filters.className = "chat-history-filters";
   filters.innerHTML = '<input type="search">';
-  historyPopover.append(historyHead, filters, historyList);
+  historyPopover.append(historyBackBtn, historyHead, filters, historyList);
   readingView.append(historyPopover);
   document.body.append(readingView);
 
@@ -250,8 +250,6 @@ describe("renderHistoryList（历史会话）", () => {
     expect(historyList.querySelector(".chat-live-history-back")).toBeNull();
     expect(historyTitle.textContent).toBe("伴看记录");
     expect(historyBackBtn.getAttribute("aria-label")).toBe("返回历史列表");
-    expect(historyHead.classList.contains("biliscript-subpage-nav-bar--s0")).toBe(true);
-    expect(historyHead.classList.contains("biliscript-subpage-nav-bar--trailing-auto")).toBe(false);
     expect(deps.applyById).not.toHaveBeenCalled();
     expect(deps.hideHistoryPopover).not.toHaveBeenCalled();
     expect(chatSessionState.currentConversationId).toBe("ordinary");
@@ -272,9 +270,8 @@ describe("renderHistoryList（历史会话）", () => {
     expect(historyList.querySelector(".chat-live-history-detail")).toBeNull();
     expect(historyList.scrollTop).toBe(120);
     expect(historyPopover.getAttribute("data-biliscript-scrolled")).toBe("1");
-    expect(historyTitle.textContent).toBe("全部对话");
-    expect(historyBackBtn.getAttribute("aria-label")).toBe("返回对话");
-    expect(historyHead.classList.contains("biliscript-subpage-nav-bar--trailing-auto")).toBe(true);
+    expect(historyTitle.textContent).toBe("最近");
+    expect(historyBackBtn.getAttribute("aria-label")).toBe("收起侧栏");
     clickOnce(historyList.querySelector(".chat-history-remove")!);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(deps.deleteById).toHaveBeenCalledWith("live:BV1test000000:1");
@@ -841,19 +838,20 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     detachedLists.dispose();
   });
 
-  it("reader-chat.css 满足左侧抽屉独立导航和滚动余量、窄幅 S2 降级与无叠层契约", () => {
+  it("共享侧栏样式提供最近列表滚动余量、抽屉特有规则与无叠层契约", () => {
     const css = readFileSync(join(process.cwd(), "packages/reader/src/styles/reader-chat.css"), "utf8").replace(
       /\/\*[\s\S]*?\*\//g,
       ""
     );
+    const sidebarCss = readFileSync(
+      join(process.cwd(), "packages/reader/src/styles/components/sidebar.css"),
+      "utf8"
+    ).replace(/\/\*[\s\S]*?\*\//g, "");
 
-    expect(css).toMatch(
-      /\.chat-history-list\s*\{[^}]*scroll-padding-top:\s*var\(--biliscript-space-xs\);/s
+    expect(sidebarCss).toMatch(
+      /\.biliscript-sidebar-recent-list\s*\{[^}]*scroll-padding-top:\s*var\(--biliscript-space-xs\);/s
     );
-    expect(css).toMatch(
-      /@container\s*\(max-width:\s*380px\)\s*\{[^}]*\.chat-history-popover-head\.biliscript-subpage-nav-bar--trailing-auto\s+\.chat-history-popover-title/s
-    );
-    expect(css).toMatch(/\.chat-history-popover-head\s*\{[^}]*position:\s*relative;/s);
+    expect(css).toMatch(/@import\s+"\.\/components\/sidebar\.css";/);
     expect(css).toMatch(/\.chat-note-draft-head::before\s*\{[^}]*display:\s*none;/s);
     expect(css).not.toContain(".chat-live-history-back");
     expect(css).not.toContain("biliscript-top-recede");

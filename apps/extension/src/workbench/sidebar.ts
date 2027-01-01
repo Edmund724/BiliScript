@@ -1,6 +1,8 @@
 import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
+import { formatConversationTimestamp } from "@biliscript/core/ai/conversation";
 import { renderUiIcon, type UiIconName } from "@biliscript/reader/ui/icon-registry";
-import { button, element } from "./controls.js";
+import { renderSidebarRecentItemsHtml, type SidebarRecentItem } from "@biliscript/reader/views/sidebar";
+import { element } from "./controls.js";
 import type { RecentVideoChat } from "./library.js";
 
 const WIDTH_STORAGE_KEY = "biliscript.workbench.sidebarWidth";
@@ -43,33 +45,46 @@ export function renderRecent(
   actions: { select(id: string): void; selectVideo(id: string): void; remove(id: string): void }
 ): void {
   const ordered = [...segments, ...videos].sort((a, b) => b.updatedAt - a.updatedAt);
-  element("recent").replaceChildren(...ordered.map(card => {
+  const items: SidebarRecentItem[] = ordered.map(card => {
     const { title } = card;
-    const row = document.createElement("div");
-    const open = button(title, () => {
-      if ("conversationId" in card) actions.selectVideo(card.conversationId);
-      else actions.select(card.segmentId);
-    });
-    open.title = title;
-    row.append(open);
     if ("conversationId" in card) {
-      open.dataset.conversationId = card.conversationId;
-      if ("conversationId" in current && current.conversationId === card.conversationId) {
-        open.setAttribute("aria-current", "true");
-      }
-      return row;
+      return {
+        kind: "conversation",
+        id: card.conversationId,
+        title,
+        titleMain: title,
+        meta: formatConversationTimestamp(card.updatedAt),
+        active: "conversationId" in current && current.conversationId === card.conversationId,
+        removable: false,
+        removeLabel: `删除「${title}」`
+      };
     }
-    const { segmentId } = card;
-    row.dataset.segmentId = segmentId;
-    if ("segmentId" in current && segmentId === current.segmentId) open.setAttribute("aria-current", "true");
-    const remove = button("", () => actions.remove(segmentId));
-    remove.className = "remove-segment";
-    remove.title = "删除这段对话";
-    remove.setAttribute("aria-label", `删除「${title}」`);
-    remove.insertAdjacentHTML("afterbegin", renderUiIcon("trash", { size: 18 }));
-    row.append(remove);
-    return row;
-  }));
+    return {
+      kind: "segment",
+      id: card.segmentId,
+      title,
+      titleMain: title,
+      meta: formatConversationTimestamp(card.updatedAt),
+      active: "segmentId" in current && current.segmentId === card.segmentId,
+      removeLabel: `删除「${title}」`,
+      removeTitle: "删除这段对话"
+    };
+  });
+  const list = element("recent");
+  list.innerHTML = renderSidebarRecentItemsHtml(items);
+  for (const row of list.querySelectorAll<HTMLElement>(".biliscript-sidebar-recent-item")) {
+    row.addEventListener("click", event => {
+      if (event.target instanceof Element && event.target.closest(".remove-segment")) return;
+      if (row.dataset.segmentId) actions.select(row.dataset.segmentId);
+      else if (row.dataset.id) actions.selectVideo(row.dataset.id);
+    });
+  }
+  for (const remove of list.querySelectorAll<HTMLButtonElement>(".remove-segment")) {
+    remove.addEventListener("click", event => {
+      event.stopPropagation();
+      if (remove.dataset.segmentId) actions.remove(remove.dataset.segmentId);
+    });
+  }
   element("recent-section").hidden = !ordered.length;
 }
 

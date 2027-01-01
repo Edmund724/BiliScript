@@ -1,4 +1,5 @@
 import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
+import { buildSidebarTemplateHtml } from "@biliscript/reader/views/sidebar";
 import { bindOverlayScrollbars } from "@biliscript/reader/ui/overlay-scrollbar";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { syncPageAppearance } from "../shared/page-appearance.js";
@@ -13,31 +14,32 @@ import { mountTasks } from "./tasks.js";
 
 export const WORKSPACE_HTML = `
   <dialog id="sidebar-drawer" aria-label="工作台侧栏"></dialog>
-  <aside id="sidebar" aria-label="工作台侧栏">
-    <header class="sidebar-header">
-      <div class="brand"><img class="brand-logo" src="./icons/brand-mark.svg" alt="" width="26" height="22" /><span class="brand-name">BiliScript</span></div>
-      <div class="sidebar-actions">
-        <button id="search" data-icon="search" aria-label="搜索资料" title="搜索资料"></button>
-        <button id="collapse" data-icon="panelLeftClose" aria-label="收起侧栏" title="收起侧栏" aria-controls="sidebar" aria-expanded="true"></button>
-      </div>
-    </header>
-    <button id="start" class="general-sidebar-new" data-icon="newChat" aria-label="新聊天" title="新聊天" disabled><span class="label">新聊天</span></button>
-    <nav aria-label="工作台">
-      <button id="chat" data-icon="messageSquare" aria-current="page" title="主对话"><span class="label">主对话</span></button>
-      <button id="library" data-icon="bookMarked" title="我的资料"><span class="label">我的资料</span></button>
-      <button id="tasks" data-icon="batchSummary" title="任务"><span class="label">任务</span><span id="task-count"></span></button>
-    </nav>
-    <div class="shortcuts">
-      <section hidden id="recent-section">
-        <header><h2>最近</h2></header>
-        <div id="recent"></div>
-      </section>
-    </div>
-    <div class="sidebar-footer">
-      <button id="open-workbench" data-icon="externalLink" aria-label="在标签页打开" title="在标签页打开" hidden><span class="label">在标签页打开</span></button>
-      <button id="settings" data-icon="settings" aria-label="设置" title="设置" disabled><span class="label">设置</span></button>
-    </div>
-  </aside>
+  ${buildSidebarTemplateHtml({
+    variant: "workbench",
+    ids: {
+      root: "sidebar",
+      collapse: "collapse",
+      search: "search",
+      newChat: "start",
+      chat: "chat",
+      library: "library",
+      tasks: "tasks",
+      taskCount: "task-count",
+      recentSection: "recent-section",
+      recentTitle: "recent-title",
+      recentList: "recent",
+      openWorkbench: "open-workbench",
+      settings: "settings"
+    },
+    rootAttributes: `aria-label="工作台侧栏"`,
+    activeNav: "chat",
+    collapseControls: "sidebar",
+    collapseExpanded: "true",
+    newChatDisabled: true,
+    recentSectionHidden: true,
+    openWorkbenchHidden: true,
+    settingsDisabled: true
+  })}
   <div id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度" aria-valuemin="200" aria-valuemax="420" aria-valuenow="256" tabindex="0"></div>
   <main>
     <section id="conversation" aria-label="对话"></section>
@@ -218,6 +220,11 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
       if (page === id) element(id).setAttribute("aria-current", "page");
       else element(id).removeAttribute("aria-current");
     }
+    if (page === "chat" || page === "library" || page === "tasks") {
+      if (location.hash !== `#${page}`) history.replaceState(null, "", `#${page}`);
+    } else if (location.hash) {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
     notify("");
   }
 
@@ -299,6 +306,14 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   element("tasks").onclick = () => show("tasks");
   element("library").onclick = openLibrarySearch;
   element("search").onclick = openLibrarySearch;
+  const openHashPage = () => {
+    const page = location.hash.slice(1);
+    if (page === "library") openLibrarySearch();
+    else if (page === "chat" || page === "tasks") show(page);
+  };
+  window.addEventListener("hashchange", openHashPage);
+  window.addEventListener("pagehide", () => window.removeEventListener("hashchange", openHashPage), { once: true });
+  openHashPage();
   start.onclick = () => {
     show("chat");
     view?.newSegment();

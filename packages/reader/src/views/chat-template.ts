@@ -3,34 +3,39 @@ import { ids } from "../shared/dom-ids.js";
 import { READING_CHEVRON_DOWN_ICON } from "../ui/reading-icons.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { speechButton } from "../ui/speech-button.js";
+import { buildSidebarTemplateHtml } from "./sidebar.js";
 
 export function buildChatHistoryHtml(showClearAll: boolean): string {
-  const navVariantClass = showClearAll
-    ? "biliscript-subpage-nav-bar--trailing-auto"
-    : "biliscript-subpage-nav-bar--s0";
-  return `
-    <section id="${ids.readingChatHistoryPopover}" class="chat-history-popover" role="dialog" aria-modal="true" aria-label="全部对话" tabindex="-1" hidden>
-      <div class="chat-history-popover-head biliscript-subpage-nav-bar ${navVariantClass}">
-        <button id="${ids.readingChatHistoryBackBtn}" type="button" class="biliscript-subpage-nav-btn biliscript-subpage-nav-leading" title="返回对话" aria-label="返回对话">
-          ${renderUiIcon("arrowLeft")}
-        </button>
-        <span class="chat-history-popover-title biliscript-subpage-nav-title">全部对话</span>
-        ${showClearAll ? `<button id="${ids.readingChatHistoryClearBtn}" type="button" class="chat-history-clear-btn">清空全部</button>` : ""}
-      </div>
-      <button type="button" class="chat-history-new-btn" data-chat-new-general>${renderUiIcon("newChat", { size: 18 })}<span>新聊天</span></button>
-      <div class="chat-history-filters" hidden>
-        <div class="biliscript-reading-search">
-          ${renderUiIcon("search", { size: 16 })}
-          <input class="biliscript-reading-search-input" type="text" role="searchbox" placeholder="搜索标题或正文" aria-label="搜索历史对话" aria-controls="${ids.readingChatHistoryList}" autocomplete="off" spellcheck="false" enterkeyhint="search" />
-          <button class="biliscript-reading-search-clear" type="button" aria-label="清空对话搜索" hidden>${renderUiIcon("close", { size: 14 })}</button>
-        </div>
-      </div>
-      <div id="${ids.readingChatHistoryList}" class="chat-history-list biliscript-subpage-scroll-host"></div>
-      <button id="${ids.readingSettingsBtn}" type="button" class="chat-history-action chat-history-settings" aria-label="设置">
-        ${renderUiIcon("settings", { size: 18 })}<span>设置</span>
-      </button>
-    </section>
-  `;
+  return buildSidebarTemplateHtml({
+    variant: "drawer",
+    ids: {
+      root: ids.readingChatHistoryPopover,
+      collapse: ids.readingChatHistoryBackBtn,
+      search: ids.readingChatHistorySearchBtn,
+      searchPanel: ids.readingChatHistorySearchPanel,
+      searchInput: ids.readingChatHistorySearchInput,
+      searchClear: ids.readingChatHistorySearchClearBtn,
+      newChat: ids.readingChatHistoryNewBtn,
+      chat: ids.readingChatHistoryMainBtn,
+      library: ids.readingChatHistoryLibraryBtn,
+      tasks: ids.readingChatHistoryTasksBtn,
+      recentSection: ids.readingChatHistoryRecentSection,
+      recentTitle: ids.readingChatHistoryRecentTitle,
+      recentList: ids.readingChatHistoryList,
+      clearAll: ids.readingChatHistoryClearBtn,
+      openWorkbench: ids.readingChatHistoryOpenWorkbenchBtn,
+      settings: ids.readingSettingsBtn
+    },
+    rootAttributes: `role="dialog" aria-modal="true" aria-label="全部对话" tabindex="-1" hidden`,
+    collapseLabel: "收起侧栏",
+    collapseControls: ids.readingChatHistoryPopover,
+    searchLabel: "搜索对话",
+    searchControls: ids.readingChatHistorySearchPanel,
+    searchExpanded: "false",
+    newChatAttributes: "data-chat-new-general",
+    recentTitle: "最近",
+    showClearAll
+  });
 }
 
 export function buildNoteDrawerHtml(actions: "clear" | "save"): string {

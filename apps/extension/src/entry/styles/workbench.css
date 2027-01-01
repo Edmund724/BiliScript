@@ -1,4 +1,4 @@
-@import "../../general/sidebar.css";
+@import "@biliscript/reader/styles/components/sidebar.css";
 @import "../../workbench/tasks.css";
 
 * { box-sizing: border-box; }
@@ -22,7 +22,7 @@ body.workbench {
   font: var(--biliscript-font-size-base)/1.55 var(--biliscript-reader-font-sans);
 }
 
-.workbench :is(button, select, input, a) {
+.workbench :is(main, dialog) :is(button, select, input, a) {
   font: inherit;
   color: inherit;
   border: 1px solid var(--biliscript-reader-border);
@@ -34,7 +34,7 @@ body.workbench {
   max-width: 100%;
 }
 
-.workbench :is(button, a) {
+.workbench :is(main, dialog) :is(button, a) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -43,121 +43,44 @@ body.workbench {
   text-decoration: none;
 }
 
-.workbench button:disabled {
+.workbench :is(main, dialog) button:disabled {
   cursor: default;
   color: var(--biliscript-reader-disabled-text);
 }
 
-.workbench :is(button:enabled, a, select):hover { background: var(--biliscript-reader-fill-hover); }
+.workbench :is(main, dialog) :is(button:enabled, a, select):hover { background: var(--biliscript-reader-fill-hover); }
 .workbench :focus-visible { outline: 2px solid var(--biliscript-reader-accent); outline-offset: -2px; }
 .workbench svg { flex: none; }
-.workbench button.primary:enabled {
+.workbench :is(main, dialog) button.primary:enabled {
   background: var(--biliscript-reader-text);
   color: var(--biliscript-reader-card);
   border-color: transparent;
 }
-.workbench button.primary:enabled:hover { opacity: .9; }
-.workbench :is(h1, h2, p) { margin: 0; overflow-wrap: anywhere; }
-.workbench :where(h1) { font-size: var(--biliscript-font-size-xl); }
-.workbench :where(h2) { font-size: var(--biliscript-font-size-md); }
+.workbench :is(main, dialog) button.primary:enabled:hover { opacity: .9; }
+.workbench :is(main, dialog) :is(h1, h2, p) { margin: 0; overflow-wrap: anywhere; }
+.workbench :is(main, dialog) :where(h1) { font-size: var(--biliscript-font-size-xl); }
+.workbench :is(main, dialog) :where(h2) { font-size: var(--biliscript-font-size-md); }
 .workbench :is(main, section, aside, div) { min-width: 0; min-height: 0; }
-.workbench :is(header, footer, .filters) {
+.workbench :is(main, dialog) :is(header, footer, .filters) {
   display: flex;
   align-items: center;
   gap: var(--bs-gap-related);
 }
 
-.workbench header { justify-content: space-between; }
-.workbench footer {
+.workbench :is(main, dialog) header { justify-content: space-between; }
+.workbench :is(main, dialog) footer {
   flex-wrap: wrap;
   justify-content: flex-end;
   padding-top: var(--bs-gap-item);
   border-top: 1px solid var(--biliscript-reader-border);
 }
 
-#sidebar {
-  padding: var(--biliscript-space-lg) var(--biliscript-space-md);
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-gap-item);
-  border-inline-end: 1px solid var(--biliscript-reader-border);
-  background: var(--wb-surface);
-  overflow: hidden;
-}
-
-.sidebar-header { gap: var(--bs-gap-detail); }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: var(--bs-gap-related);
-  padding-inline: var(--biliscript-space-xs);
-  flex: 1;
-  min-width: 0;
-  font-size: var(--biliscript-font-size-lg);
-  font-weight: 650;
-}
-.brand-logo { display: block; width: 26px; height: auto; flex: none; }
-.brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sidebar-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--bs-gap-detail);
-  flex: none;
-}
-.sidebar-actions button { width: 32px; min-height: 32px; padding: 0; border: 0; }
-
-#sidebar nav { display: grid; align-content: start; gap: var(--bs-gap-detail); }
-#sidebar nav button, #start, .sidebar-footer button {
-  min-height: 36px;
-  padding: 0 var(--biliscript-space-md);
-}
-#sidebar nav button, .sidebar-footer button { border: 0; justify-content: start; }
-#sidebar nav button .label, .sidebar-footer button .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-#sidebar nav [aria-current], #recent [aria-current], #entries [aria-pressed="true"] {
+#entries [aria-pressed="true"] {
   font-weight: 600;
   background: var(--biliscript-reader-accent-soft);
 }
 
-#task-count:not(:empty) {
-  margin-inline-start: auto;
-  border-radius: var(--biliscript-radius-pill);
-  padding-inline: var(--biliscript-space-sm);
-  background: var(--biliscript-reader-card);
-}
-
-#start { flex: none; }
-#sidebar .shortcuts { display: flex; flex-direction: column; flex: 1; gap: var(--bs-gap-item); }
-.sidebar-footer { display: grid; align-content: end; gap: var(--bs-gap-detail); flex: none; margin-top: auto; }
-.shortcuts section { position: relative; display: flex; flex-direction: column; }
-.shortcuts section > div { overflow-y: auto; overscroll-behavior: contain; }
-.shortcuts header { padding-inline-start: var(--biliscript-space-md); min-height: 32px; }
-.shortcuts h2, #summary { color: var(--biliscript-reader-muted); font-size: var(--biliscript-font-size-sm); }
-.shortcuts button {
-  border: 0;
-  width: 100%;
-  min-height: 36px;
-  padding: var(--biliscript-space-xs) var(--biliscript-space-md);
-  display: block;
-  text-align: start;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-}
-#recent > div { position: relative; }
-#recent button:first-child { padding-inline-end: 36px; }
-#recent .remove-segment {
-  display: inline-flex;
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: 0;
-  width: 36px;
-  padding: 0;
-}
-#recent .remove-segment:hover { color: var(--biliscript-reader-danger); }
-@media (hover: hover) and (pointer: fine) {
-  #recent > div:not(:hover, :focus-within) .remove-segment { opacity: 0; }
-}
+#summary { color: var(--biliscript-reader-muted); font-size: var(--biliscript-font-size-sm); }
 
 #sidebar-resizer {
   position: absolute;
@@ -590,12 +513,9 @@ body.workbench main > section { position: relative; margin: auto; height: 100%; 
   #materials, #jobs { padding: var(--bs-gutter-compact); gap: var(--bs-gap-related); }
 }
 @media (pointer: coarse) {
-  .workbench :is(button, input, select, a) { min-height: 44px; }
+  .workbench :is(main, dialog) :is(button, input, select, a) { min-height: 44px; }
   .workbench .custom-select-option { min-height: 44px; }
   .workbench .custom-select-search-input { height: 44px; }
-  #sidebar button, #sidebar nav button, .workspace-drawer-btn { min-height: 44px; }
-  #recent button:first-child { padding-inline-end: 44px; }
-  #recent .remove-segment { width: 44px; }
-  .sidebar-actions button { width: 44px; }
+  .workspace-drawer-btn { min-height: 44px; }
   body.workbench[data-sidebar-collapsed="1"] .sidebar-header { min-height: 44px; }
 }

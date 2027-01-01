@@ -359,7 +359,7 @@ async function run(ctx) {
       );
     })()`);
     await screenshot(cdp, path.join(dir, "video-chat.png"));
-    await click(cdp, "#recent [data-segment-id] button:first-child");
+    await click(cdp, "#recent .chat-history-item[data-segment-id] button:first-child");
     await expect("切回主对话时保留原有段并清除视频会话高亮", chat(`
       !document.querySelector("#conversation").hidden &&
       document.querySelector("#video-chat").hidden &&
@@ -385,7 +385,7 @@ async function run(ctx) {
     await sample("editorial", "dark");
     await sample("editorial", "light");
     await sample("flyme", "light");
-    await click(cdp, "#recent [data-segment-id]:not(:has([aria-current])) .remove-segment");
+    await click(cdp, "#recent .chat-history-item[data-segment-id]:not(:has([aria-current])) .remove-segment");
     await click(cdp, ".confirm-dialog-confirm-danger", true);
     await expect("删除另一段后保留当前段和视频会话", chat(`document.querySelector("#recent").childElementCount === 2 &&
       document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}" &&

@@ -30,6 +30,8 @@ import { renderLiveTextToolRecordHtml } from "./live-text-records.js";
 import { createHistorySearch, type HistoryItem } from "./history-search.js";
 import { hydrateMarkdownContent } from "@biliscript/reader/ui/markdown";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
+import { buildSidebarRecentItemHtml } from "@biliscript/reader/views/sidebar";
+import { ids as domIds } from "@biliscript/reader/shared/dom-ids";
 import { generalPanel } from "../../general/panel-link.js";
 import type { ConversationDeletion } from "../../chat/conversation-store.js";
 import {
@@ -42,7 +44,6 @@ const HISTORY_LINK_ARROW_ICON = renderUiIcon("arrowUpRight", {
   size: 11,
   strokeWidth: 2
 });
-const HISTORY_REMOVE_ICON = renderUiIcon("trash", { size: 15 });
 
 function historyKey(item: HistoryItem): string {
   return "segmentId" in item ? "segment:" + item.segmentId : item.id;
@@ -172,14 +173,10 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     return deps.historyPopover ?? historyList.closest<HTMLElement>(".chat-history-popover");
   }
 
-  function resolveHistoryHead(): HTMLElement | null {
-    return resolveHistoryPopover()?.querySelector<HTMLElement>(".chat-history-popover-head") ?? null;
-  }
-
   function resolveHistoryBackBtn(): HTMLButtonElement | null {
     return (
       deps.historyBackBtn ??
-      resolveHistoryPopover()?.querySelector<HTMLButtonElement>(".chat-history-popover-head .biliscript-subpage-nav-btn") ??
+      resolveHistoryPopover()?.querySelector<HTMLButtonElement>(`#${domIds.readingChatHistoryBackBtn}`) ??
       null
     );
   }
@@ -229,21 +226,24 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
   }
 
   function syncHistoryHeaderState(inLiveDetail: boolean): void {
-    const hasClearBtn = Boolean(historyClearBtn && !historyClearBtn.hidden);
     const titleEl = resolveHistoryTitle();
     if (titleEl) {
-      titleEl.textContent = inLiveDetail ? "伴看记录" : "全部对话";
+      titleEl.textContent = inLiveDetail ? "伴看记录" : "最近";
+    }
+    const popover = resolveHistoryPopover();
+    const searchBtn = popover?.querySelector<HTMLButtonElement>(`#${domIds.readingChatHistorySearchBtn}`);
+    if (searchBtn) searchBtn.hidden = inLiveDetail;
+    if (inLiveDetail) {
+      const searchPanel = popover?.querySelector<HTMLElement>(`#${domIds.readingChatHistorySearchPanel}`);
+      if (searchPanel) searchPanel.hidden = true;
+      searchBtn?.setAttribute("aria-expanded", "false");
     }
     const backBtn = resolveHistoryBackBtn();
     if (backBtn) {
-      const label = inLiveDetail ? "返回历史列表" : "返回对话";
+      const label = inLiveDetail ? "返回历史列表" : "收起侧栏";
       backBtn.title = label;
       backBtn.setAttribute("aria-label", label);
-    }
-    const headEl = resolveHistoryHead();
-    if (headEl) {
-      headEl.classList.toggle("biliscript-subpage-nav-bar--trailing-auto", hasClearBtn);
-      headEl.classList.toggle("biliscript-subpage-nav-bar--s0", !hasClearBtn);
+      backBtn.innerHTML = renderUiIcon(inLiveDetail ? "arrowLeft" : "panelLeftClose", { size: 18 });
     }
   }
 
@@ -731,28 +731,24 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
         const siteHtml = conversation?.isVideoContext ? historySiteHtml(conversation) : "";
         const titleDisplay = buildConversationTitleDisplay(entry.title, 30);
         const excerpt = "segmentId" in entry ? entry.excerpt : excerpts?.get(entry.id);
-        const identity = "segmentId" in entry
-          ? `data-segment-id="${escapeHtml(entry.segmentId)}"`
-          : `data-id="${escapeHtml(entry.id)}"`;
-        return `
-          <div class="chat-history-item ${isActive ? "is-active" : ""} ${isLiveMatch ? "is-live-match" : ""} ${isSwitching ? "is-switching" : ""}" ${identity} ${isSwitching ? 'aria-busy="true"' : ""}>
-            <div class="chat-history-main">
-              <button type="button" class="chat-history-open" ${identity} ${isActive ? 'aria-current="true"' : ""} ${pendingSwitchId ? 'aria-disabled="true"' : ""}>
-                <span class="chat-history-title" title="${escapeHtml(entry.title)}">
-                  ${liveEntry ? '<span class="chat-history-kind">伴看记录</span>' : ""}
-                  <span class="chat-history-title-main">${escapeHtml(titleDisplay.main)}</span>
-                  ${titleDisplay.suffix ? `<span class="chat-history-title-suffix">${escapeHtml(titleDisplay.suffix)}</span>` : ""}
-                </span>
-                ${excerpt ? `<span class="chat-history-excerpt">${escapeHtml(excerpt)}</span>` : ""}
-              </button>
-              <div class="chat-history-meta-row">
-                <span class="chat-history-meta" title="${escapeHtml(metaText)}">${escapeHtml(metaText)}</span>
-                ${siteHtml}
-              </div>
-            </div>
-            <button type="button" class="chat-history-remove" ${identity} aria-label="${liveEntry ? "删除伴看记录" : "删除历史对话"}" ${pendingSwitchId ? 'aria-disabled="true"' : ""}>${HISTORY_REMOVE_ICON}</button>
-          </div>
-        `;
+        return buildSidebarRecentItemHtml({
+          kind: "segmentId" in entry ? "segment" : "conversation",
+          id: "segmentId" in entry ? entry.segmentId : entry.id,
+          title: entry.title,
+          titleMain: titleDisplay.main,
+          ...(titleDisplay.suffix ? { titleSuffix: titleDisplay.suffix } : {}),
+          ...(liveEntry ? { kindLabel: "伴看记录" } : {}),
+          meta: metaText,
+          excerpt: excerpt ?? null,
+          ...(siteHtml ? { siteHtml } : {}),
+          active: isActive,
+          liveMatch: isLiveMatch,
+          switching: isSwitching,
+          disabled: Boolean(pendingSwitchId),
+          removeLabel: liveEntry ? "删除伴看记录" : "删除历史对话",
+          removeTitle: liveEntry ? "删除伴看记录" : "删除历史对话",
+          removeDisabled: Boolean(pendingSwitchId)
+        });
       })
       .join("") + (notice ? `<div class="chat-history-search-status" role="status">${escapeHtml(notice)}</div>` : "");
     bindHistoryActions();

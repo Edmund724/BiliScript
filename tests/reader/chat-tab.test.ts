@@ -1264,25 +1264,33 @@ describe("历史内容模式", () => {
     expect(document.activeElement).toBe(historyBtn);
   });
 
-  it("历史与笔记草稿抽屉使用 arrowLeft 浮起返回键、工具栏下沉与单一伴看详情返回流", async () => {
+  it("历史抽屉复用工作台侧栏模板：普通态为收起侧栏，伴看详情切换为 arrowLeft 返回列表，笔记草稿保留浮起返回键", async () => {
     const { renderUiIcon } = await import("@biliscript/reader/ui/icon-registry");
     seedReadyContext();
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
 
-    const expectedArrowLeft = renderUiIcon("arrowLeft");
+    const expectedArrowLeft = renderUiIcon("arrowLeft", { size: 18 });
+    const expectedPanelLeftClose = renderUiIcon("panelLeftClose", { size: 18 });
     const historyPage = document.getElementById(ids.readingChatHistoryPopover) as HTMLElement;
-    const historyHead = historyPage.querySelector<HTMLElement>(".chat-history-popover-head")!;
+    const historyHead = historyPage.querySelector<HTMLElement>(".biliscript-sidebar-header")!;
     const historyBackBtn = document.getElementById(ids.readingChatHistoryBackBtn) as HTMLButtonElement;
     const historyTitle = historyPage.querySelector<HTMLElement>(".chat-history-popover-title")!;
     const historyList = document.getElementById(ids.readingChatHistoryList) as HTMLElement;
     const historyBtn = document.getElementById(ids.readingChatHistoryBtn) as HTMLButtonElement;
 
-    expect(historyHead.classList.contains("biliscript-subpage-nav-bar")).toBe(true);
-    expect(historyBackBtn.classList.contains("biliscript-subpage-nav-btn")).toBe(true);
-    expect(historyBackBtn.innerHTML.trim()).toBe(expectedArrowLeft);
-    expect(historyTitle.classList.contains("biliscript-subpage-nav-title")).toBe(true);
-    expect(historyList.classList.contains("biliscript-subpage-scroll-host")).toBe(true);
+    expect(historyPage.classList.contains("biliscript-sidebar")).toBe(true);
+    expect(historyHead.classList.contains("biliscript-sidebar-header")).toBe(true);
+    expect(historyBackBtn.classList.contains("biliscript-sidebar-action")).toBe(true);
+    expect(historyBackBtn.innerHTML.trim()).toBe(expectedPanelLeftClose);
+    expect(historyBackBtn.getAttribute("aria-label")).toBe("收起侧栏");
+    expect(historyTitle.classList.contains("biliscript-sidebar-section-title")).toBe(true);
+    expect(historyList.classList.contains("biliscript-sidebar-recent-list")).toBe(true);
+    expect(document.getElementById(ids.readingChatHistorySearchBtn)).not.toBeNull();
+    expect(document.getElementById(ids.readingChatHistoryMainBtn)).not.toBeNull();
+    expect(document.getElementById(ids.readingChatHistoryLibraryBtn)).not.toBeNull();
+    expect(document.getElementById(ids.readingChatHistoryTasksBtn)).not.toBeNull();
+    expect(document.getElementById(ids.readingChatHistoryOpenWorkbenchBtn)).not.toBeNull();
 
     const noteDrawer = document.getElementById(ids.readingChatNoteDraftDrawer) as HTMLElement;
     const noteHead = noteDrawer.querySelector<HTMLElement>(".chat-note-draft-head")!;
@@ -1294,8 +1302,9 @@ describe("历史内容模式", () => {
 
     expect(noteHead.classList.contains("biliscript-subpage-nav-bar")).toBe(true);
     expect(noteHead.querySelector('button[aria-label="朗读笔记或选中文字"]')).not.toBeNull();
+    const expectedNoteArrowLeft = renderUiIcon("arrowLeft");
     expect(noteBackBtn.classList.contains("biliscript-subpage-nav-btn")).toBe(true);
-    expect(noteBackBtn.innerHTML.trim()).toBe(expectedArrowLeft);
+    expect(noteBackBtn.innerHTML.trim()).toBe(expectedNoteArrowLeft);
     expect(noteTitle.classList.contains("biliscript-subpage-nav-title")).toBe(true);
     expect(noteHead.contains(noteCount)).toBe(false);
     expect(noteHead.contains(noteModeGroup)).toBe(false);
@@ -1321,7 +1330,7 @@ describe("历史内容模式", () => {
     historyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(historyPage.hidden).toBe(false);
     expect(historyPage.hasAttribute("data-biliscript-scrolled")).toBe(false);
-    expect(historyTitle.textContent).toBe("全部对话");
+    expect(historyTitle.textContent).toBe("最近");
 
     historyList.scrollTop = 96;
     historyList.dispatchEvent(new Event("scroll"));
@@ -1332,14 +1341,16 @@ describe("历史内容模式", () => {
     expect(historyList.querySelector(".chat-live-history-back")).toBeNull();
     expect(historyTitle.textContent).toBe("伴看记录");
     expect(historyBackBtn.getAttribute("aria-label")).toBe("返回历史列表");
+    expect(historyBackBtn.innerHTML.trim()).toBe(expectedArrowLeft);
     expect(historyList.scrollTop).toBe(0);
     expect(historyPage.hasAttribute("data-biliscript-scrolled")).toBe(false);
 
     historyBackBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(historyPage.hidden).toBe(false);
     expect(historyList.querySelector(".chat-live-history-detail")).toBeNull();
-    expect(historyTitle.textContent).toBe("全部对话");
-    expect(historyBackBtn.getAttribute("aria-label")).toBe("返回对话");
+    expect(historyTitle.textContent).toBe("最近");
+    expect(historyBackBtn.getAttribute("aria-label")).toBe("收起侧栏");
+    expect(historyBackBtn.innerHTML.trim()).toBe(expectedPanelLeftClose);
     expect(historyList.scrollTop).toBe(96);
     expect(historyPage.getAttribute("data-biliscript-scrolled")).toBe("1");
 
@@ -1347,6 +1358,78 @@ describe("历史内容模式", () => {
     expect(historyPage.hidden).toBe(true);
     expect(historyPage.hasAttribute("data-biliscript-scrolled")).toBe(false);
     expect(document.activeElement).toBe(historyBtn);
+  });
+
+  it("搜索按钮展开抽屉内搜索并聚焦输入，收起与关闭重置；底部工作台动作按页发送", async () => {
+    seedReadyContext();
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.ensureChatTabActivated();
+    const chromeStub = window.chrome as unknown as { runtime: { sendMessage: Sendstub } };
+    const sent: Array<{ type?: string; page?: string; target?: unknown }> = [];
+    chromeStub.runtime.sendMessage.mockImplementation((message: { type?: string }, callback?: (resp: unknown) => void) => {
+      const type = String(message?.type || "");
+      if (type === "open-general-chat" || type === "open-workbench") {
+        sent.push(message);
+        callback?.({ ok: true });
+        return Promise.resolve({ ok: true });
+      }
+      if (type === "ai-providers-list") callback?.({ ok: true, providers: providerList });
+      else if (type === "get-settings") callback?.({ ok: true, settings: {} });
+      else callback?.({ ok: true });
+      return undefined;
+    });
+
+    const historyBtn = document.getElementById(ids.readingChatHistoryBtn) as HTMLButtonElement;
+    const historyPage = document.getElementById(ids.readingChatHistoryPopover) as HTMLElement;
+    const backBtn = document.getElementById(ids.readingChatHistoryBackBtn) as HTMLButtonElement;
+    const searchBtn = document.getElementById(ids.readingChatHistorySearchBtn) as HTMLButtonElement;
+    const searchPanel = document.getElementById(ids.readingChatHistorySearchPanel) as HTMLElement;
+    const searchInput = document.getElementById(ids.readingChatHistorySearchInput) as HTMLInputElement;
+
+    historyBtn.click();
+    expect(searchPanel.hidden).toBe(true);
+    expect(searchBtn.getAttribute("aria-expanded")).toBe("false");
+
+    searchBtn.click();
+    expect(searchPanel.hidden).toBe(false);
+    expect(searchBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(searchInput);
+    searchInput.value = "筛选词";
+    searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+    searchBtn.click();
+    expect(searchPanel.hidden).toBe(true);
+    expect(searchBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(searchInput.value).toBe("");
+
+    searchBtn.click();
+    expect(searchPanel.hidden).toBe(false);
+    backBtn.click();
+    expect(historyPage.hidden).toBe(true);
+    expect(searchPanel.hidden).toBe(true);
+    expect(searchBtn.getAttribute("aria-expanded")).toBe("false");
+
+    historyBtn.click();
+    document.getElementById(ids.readingChatHistoryMainBtn)!.click();
+    await waitFor(() => sent.some((item) => item.type === "open-general-chat"));
+    expect(historyPage.hidden).toBe(true);
+    expect(sent.find((item) => item.type === "open-general-chat")).toMatchObject({ type: "open-general-chat" });
+    expect(sent.find((item) => item.type === "open-general-chat")?.target).toBeUndefined();
+
+    for (const [id, page] of [
+      [ids.readingChatHistoryLibraryBtn, "library"],
+      [ids.readingChatHistoryTasksBtn, "tasks"],
+      [ids.readingChatHistoryOpenWorkbenchBtn, undefined]
+    ] as const) {
+      const count = sent.filter((item) => item.type === "open-workbench").length;
+      historyBtn.click();
+      document.getElementById(id)!.click();
+      await waitFor(() => sent.filter((item) => item.type === "open-workbench").length === count + 1);
+      if (page) expect(sent.at(-1)?.page).toBe(page);
+      else expect(sent.at(-1)).not.toHaveProperty("page");
+    }
+    expect(sent.filter((item) => item.type === "open-workbench")).toHaveLength(3);
+    expect(historyPage.hidden).toBe(true);
   });
 
   it("设置深链先退出历史，再发既有 open-settings/appearance 壳命令", async () => {

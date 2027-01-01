@@ -74,6 +74,7 @@ async function click(panel, selector, scope = 'body[data-biliscript-reader-mode=
 
 async function searchHistory(panel) {
   await click(panel, "#biliscript-reading-chat-history-btn");
+  await click(panel, "#biliscript-reading-chat-history-search-btn");
   await click(panel, ".chat-history-filters input");
   await panel.send("Input.insertText", { text: "的历史回答" });
   await check("全部对话按回答正文命中三个视频", () => panel.evaluate(`

@@ -89,7 +89,7 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
   function select(inDetail: boolean, showSegments: boolean) {
     const { savedConversations: source } = chatSessionState;
     if (!source.length) reset();
-    if (toolbar) toolbar.hidden = inDetail || !source.length;
+    if (toolbar) toolbar.hidden = inDetail;
     if (clear) clear.hidden = !input?.value;
     const main = showSegments && source.find(item => item.id === GENERAL_MAIN_STREAM_ID);
     if (!main) {

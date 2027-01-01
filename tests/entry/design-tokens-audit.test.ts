@@ -84,7 +84,8 @@ describe("Design Tokens 全局架构与静态审计契约", () => {
       "components/range-slider.css",
       "components/confirm-dialog.css",
       "components/chat-turns.css",
-      "components/overlay-scrollbar.css"
+      "components/overlay-scrollbar.css",
+      "components/sidebar.css"
     ];
 
     it("业务布局的同级间距通过令牌赋值", () => {

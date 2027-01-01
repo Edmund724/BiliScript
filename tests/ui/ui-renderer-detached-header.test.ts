@@ -90,7 +90,7 @@ describe("ui-renderer 顶栏按钮与 Active Host 监听重绑", () => {
       ids.readingCloseBtn
     ]);
     expect(buttons.every((b) => b.classList.contains("biliscript-reading-icon-btn"))).toBe(true);
-    expect(document.querySelector(".chat-history-popover > :last-child")?.id).toBe(ids.readingSettingsBtn);
+    expect(document.querySelector(".chat-history-popover > .sidebar-footer")?.lastElementChild?.id).toBe(ids.readingSettingsBtn);
     expect(buttons.every((b) => !b.hidden)).toBe(true);
     expect(document.getElementById(DETACHED_NOTICE_ID)?.hidden).toBe(true);
   });

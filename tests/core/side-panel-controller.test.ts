@@ -20,7 +20,9 @@ import {
   GENERAL_PANEL_CLOSE,
   GENERAL_PANEL_PATH,
   GENERAL_PANEL_PORT,
-  GENERAL_INTENT_READY
+  GENERAL_INTENT_READY,
+  OPEN_WORKBENCH,
+  WORKBENCH_PATH
 } from "../../apps/extension/src/shared/general-panel.js";
 
 const BILI_VIDEO_A = "https://www.bilibili.com/video/BV1xx411c7mD/";
@@ -1152,6 +1154,40 @@ describe("通用对话入口", () => {
     controller.handleCommand("toggle-reader", { id: 41, windowId: 5, url: BILI_VIDEO_A });
     expect(sidePanel.open).toHaveBeenLastCalledWith({ tabId: 41 });
     dispose();
+  });
+
+  it("请求工作台页时按 hash 直达，已有工作台标签页只切活跃并更新页面 hash", async () => {
+    const { panel, controller } = setupGeneralPanel();
+    await controller.initialize();
+    const base = chrome.runtime.getURL(WORKBENCH_PATH);
+    const queryTabs = vi.fn(async () => [{ id: 7, windowId: 5, url: `${base}#chat` }]);
+    const update = vi.fn(async () => ({}));
+    const create = vi.fn(async () => ({ id: 9 }));
+    (chrome as unknown as { tabs: unknown }).tabs = { query: queryTabs, update, create };
+    const send = (message: unknown) => new Promise(resolve => panel.handleMessage(
+      message,
+      { id: "biliscript", url: BILI_HOME, tab: { id: 41, windowId: 5 } },
+      resolve
+    ));
+
+    await expect(send({ type: OPEN_WORKBENCH, page: "library" })).resolves.toEqual({ ok: true });
+    expect(update).toHaveBeenCalledWith(7, { active: true, url: `${base}#library` });
+    expect(create).not.toHaveBeenCalled();
+
+    update.mockClear();
+    queryTabs.mockResolvedValueOnce([]);
+    await expect(send({ type: OPEN_WORKBENCH, page: "tasks" })).resolves.toEqual({ ok: true });
+    expect(create).toHaveBeenCalledWith({ url: `${base}#tasks` });
+
+    update.mockClear();
+    create.mockClear();
+    queryTabs.mockResolvedValueOnce([{ id: 7, windowId: 5, url: `${base}#tasks` }]);
+    await expect(send({ type: OPEN_WORKBENCH })).resolves.toEqual({ ok: true });
+    expect(update).toHaveBeenCalledWith(7, { active: true });
+
+    queryTabs.mockResolvedValueOnce([]);
+    await expect(send({ type: OPEN_WORKBENCH })).resolves.toEqual({ ok: true });
+    expect(create).toHaveBeenCalledWith({ url: base });
   });
 
   it("无痕标签、输入框选区和其他扩展的请求不能唤起通用对话", async () => {

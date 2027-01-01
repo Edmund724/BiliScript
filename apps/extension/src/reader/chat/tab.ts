@@ -9,7 +9,7 @@ import { generalPanel, workbenchVideoPanel } from "../../general/panel-link.js";
 import { getMessageSegmentId } from "@biliscript/core/ai/general-stream";
 import { createFocusScope, isolateHostSiblings } from "@biliscript/reader/ui/focus-scope";
 import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
-import { OPEN_WORKBENCH, type GeneralChatTarget } from "../../shared/general-panel.js";
+import { OPEN_WORKBENCH, type GeneralChatTarget, type WorkbenchPage } from "../../shared/general-panel.js";
 import {
   initGeneralComposer, connectGeneralComposer, captureGeneralScreenshot, generalDraftChanged
 } from "../../general/composer.js";
@@ -234,6 +234,13 @@ function collectChatTabElements() {
     historyList: requireChatElement(ids.readingChatHistoryList),
     historyClearBtn: activeById(ids.readingChatHistoryClearBtn, "button"),
     historyBackBtn: activeById(ids.readingChatHistoryBackBtn, "button"),
+    historySearchBtn: activeById(ids.readingChatHistorySearchBtn, "button"),
+    historySearchPanel: activeById(ids.readingChatHistorySearchPanel),
+    historySearchInput: activeById(ids.readingChatHistorySearchInput, "input"),
+    historyMainBtn: activeById(ids.readingChatHistoryMainBtn, "button"),
+    historyLibraryBtn: activeById(ids.readingChatHistoryLibraryBtn, "button"),
+    historyTasksBtn: activeById(ids.readingChatHistoryTasksBtn, "button"),
+    historyOpenWorkbenchBtn: activeById(ids.readingChatHistoryOpenWorkbenchBtn, "button"),
     noteDraftBtn: activeById(ids.readingChatNoteDraftBtn, "button"),
     noteDraftBadge: activeById(ids.readingChatNoteDraftBadge),
     noteDraftDrawer: activeById(ids.readingChatNoteDraftDrawer),
@@ -1246,6 +1253,18 @@ const batchUi = createChatBatchUi({
   }
 });
 
+async function openWorkbench(page?: WorkbenchPage): Promise<boolean> {
+  const result = await chrome.runtime.sendMessage({
+    type: OPEN_WORKBENCH,
+    ...(page ? { page } : {})
+  }).catch(() => null);
+  if (!result || typeof result !== "object" || !("ok" in result) || !result.ok) {
+    messagesNotice.show("无法在标签页打开，请从普通窗口的扩展图标右键菜单重试。", 5000);
+    return false;
+  }
+  return true;
+}
+
 async function openGeneralChat(target?: GeneralChatTarget): Promise<void> {
   surfaceStack.close("more");
   if (state.settings.generalChatMode === "off") {
@@ -1301,6 +1320,10 @@ const lists = createReaderChatLists({
 const historyHost = els.historyPopover.closest<HTMLElement>(".chat-history-host");
 const historyScrim = historyHost?.querySelector<HTMLElement>(".chat-history-scrim") ?? null;
 const newGeneral = els.historyPopover.querySelector<HTMLButtonElement>("[data-chat-new-general]");
+function setHistorySearchPanelExpanded(expanded: boolean): void {
+  if (els.historySearchPanel) els.historySearchPanel.hidden = !expanded;
+  els.historySearchBtn?.setAttribute("aria-expanded", String(expanded));
+}
 let releaseHistoryFocus: (() => void) | undefined;
 if (els.historyBtn) surfaceStack.register({
   id: "history",
@@ -1319,6 +1342,10 @@ if (els.historyBtn) surfaceStack.register({
   onOpen: () => {
     chatQuoteUi.hidePop({ immediate: true });
     if (newGeneral) newGeneral.hidden = state.settings.generalChatMode === "off";
+    if (els.historyOpenWorkbenchBtn) {
+      els.historyOpenWorkbenchBtn.hidden = Boolean(general?.workbench) || state.settings.generalChatMode === "off";
+    }
+    setHistorySearchPanelExpanded(false);
     if (historyHost) {
       const restore = isolateHostSiblings(historyHost);
       const scope = createFocusScope(els.historyPopover, {
@@ -1340,6 +1367,7 @@ if (els.historyBtn) surfaceStack.register({
     releaseHistoryFocus = undefined;
     lists.cancelPendingSwitch();
     lists.resetSearch();
+    setHistorySearchPanelExpanded(false);
     lists.resetScrollState();
     syncReaderUndoCapsuleLayout();
   },
@@ -2195,6 +2223,32 @@ function bindEvents(): void {
     surfaceStack.close("history", { focus: "trigger" });
     void openGeneralChat({ newChat: true });
   });
+  els.historyMainBtn?.addEventListener("click", () => {
+    surfaceStack.close("history", { focus: "trigger" });
+    void openGeneralChat();
+  });
+  els.historyLibraryBtn?.addEventListener("click", () => {
+    surfaceStack.close("history", { focus: "trigger" });
+    void openWorkbench("library");
+  });
+  els.historyTasksBtn?.addEventListener("click", () => {
+    surfaceStack.close("history", { focus: "trigger" });
+    void openWorkbench("tasks");
+  });
+  els.historyOpenWorkbenchBtn?.addEventListener("click", () => {
+    surfaceStack.close("history", { focus: "trigger" });
+    void openWorkbench();
+  });
+  els.historySearchBtn?.addEventListener("click", () => {
+    const expand = Boolean(els.historySearchPanel?.hidden);
+    setHistorySearchPanelExpanded(expand);
+    if (expand) {
+      els.historySearchInput?.focus({ preventScroll: true });
+    } else {
+      lists.resetSearch();
+      lists.renderHistoryList();
+    }
+  });
   for (const id of [ids.readingThemeSelect, ids.readingDetachBtn, ids.readingOverviewExportBtn]) {
     activeById(id)?.addEventListener("click", () => surfaceStack.close("more"));
   }
@@ -2211,10 +2265,7 @@ function bindEvents(): void {
   });
   activeById(ids.chatWorkbenchBtn, "button")?.addEventListener("click", async () => {
     surfaceStack.close("more");
-    const result = await chrome.runtime.sendMessage({ type: OPEN_WORKBENCH }).catch(() => null);
-    if (!result || typeof result !== "object" || !("ok" in result) || !result.ok) {
-      messagesNotice.show("无法在标签页打开，请从普通窗口的扩展图标右键菜单重试。", 5000);
-    }
+    await openWorkbench();
   });
   els.nativeVideoToggle?.addEventListener("click", () => {
     nativeVideoState.toggle("chat");
