@@ -893,6 +893,7 @@ function waitForReaderSubtitles(client, label) {
 async function checkVideoPip(client) {
   await client.send("WebDriver:Navigate", { url: `https://www.bilibili.com/video/${PIP_BVID}/` });
   await findAndClick(client, "#biliscript-script-button", "F6-prepare");
+  await findAndClick(client, "#biliscript-reading-tab-subtitle", "F6-open-subtitles");
   await waitForReaderSubtitles(client, "F6 subtitle ready");
   await findAndClick(client, "#biliscript-reading-close-btn", "F6-close-reader");
   await client.executeSync(`
@@ -1085,7 +1086,7 @@ export async function runDetachedReaderSmoke({
         const surface = getComputedStyle(probe).backgroundColor;
         probe.remove();
         if (!surface || surface === "rgba(0, 0, 0, 0)") return null;
-        return { ready: extLinks.length === 0, extLinkCount: extLinks.length, surface, hasDetachBtn: Boolean(detach) };
+        return { ready: extLinks.length === 0 && document.getElementById("biliscript-reading-script-panel")?.dataset.activeTab === "chat", extLinkCount: extLinks.length, surface, hasDetachBtn: Boolean(detach) };
       `)
     );
     const openerHandle = await client.getWindowHandle();
@@ -1094,6 +1095,7 @@ export async function runDetachedReaderSmoke({
     record("fx-content-script-and-reader-open-on-bilibili-scope", Boolean(f1State?.ready), f1State);
 
     stepTag = "F1b-stream-overview";
+    await findAndClick(client, "#biliscript-reading-tab-subtitle", "F1b-open-subtitles");
     await waitForReaderSubtitles(client, "F1b subtitles ready");
     await findAndClick(client, "#biliscript-reading-tab-overview", "F1b-overview-tab");
     const overviewState = await waitFor("F1b overview stream result", async () =>
@@ -1150,6 +1152,7 @@ export async function runDetachedReaderSmoke({
     await checkLocalSrt({ client, findAndClick, waitFor, record, profileDir });
 
     stepTag = "F2-click-detach";
+    await findAndClick(client, "#biliscript-reading-chat-more-btn", "F2-open-more");
     await findAndClick(client, "#biliscript-reading-detach-btn", "F2-detach-btn");
     stepTag = "F2-switch-to-detached";
     const detachedHandle = await switchToSettledNewWindow(client, handlesBeforeF2, "F2 detached window handle", true);
@@ -1207,6 +1210,7 @@ export async function runDetachedReaderSmoke({
         return extLinks.length === 0 && (hasStyleEl || hasAdopted);
       `)
     );
+    await findAndClick(client, "#biliscript-reading-chat-history-btn", "F2-open-history");
     await findAndClick(client, "#biliscript-reading-settings-btn", "F2-settings-btn");
     const lazySettingsCss = await waitFor("F2 lazy settings css mirrored", async () =>
       client.executeSync(`
@@ -1246,12 +1250,7 @@ export async function runDetachedReaderSmoke({
       { documentPip, f2Initial, lazyChatCss, lazySettingsCss, openerMoved }
     );
 
-    await client.executeSync(`
-      const panel = document.getElementById("biliscript-reading-settings-panel");
-      if (panel && !panel.hidden) {
-        document.getElementById("biliscript-reading-settings-btn")?.click();
-      }
-    `);
+    await findAndClick(client, "#biliscript-reading-settings-back-btn", "F2-close-settings");
     await client.send("WebDriver:CloseWindow", {});
     await waitFor("F3 detached handle closed", async () => {
       const now = await client.getWindowHandles();
@@ -1284,6 +1283,7 @@ export async function runDetachedReaderSmoke({
     await client.send("WebDriver:SwitchToWindow", { handle: openerHandle, focus: true });
 
     const handlesBeforeF4 = new Set(await client.getWindowHandles());
+    await findAndClick(client, "#biliscript-reading-chat-more-btn", "F4-open-more");
     await findAndClick(client, "#biliscript-reading-detach-btn", "F4-popup-detach-btn");
     const popupHandle = await switchToSettledNewWindow(client, handlesBeforeF4, "F4 popup window handle", true);
     const f4PopupLoaded = await waitFor("F4 popup stylesheets loaded", async () =>
@@ -1328,6 +1328,7 @@ export async function runDetachedReaderSmoke({
       client.executeSync("return Boolean(document.getElementById('biliscript-reading-view')?.classList.contains('open'));")
     );
     const handlesBeforeF5 = new Set(await client.getWindowHandles());
+    await findAndClick(client, "#biliscript-reading-chat-more-btn", "F5-open-more");
     await findAndClick(client, "#biliscript-reading-detach-btn", "F5-detach-btn");
     const orphanHandle = await switchToSettledNewWindow(client, handlesBeforeF5, "F5 detached handle", true);
     await client.send("WebDriver:SwitchToWindow", { handle: openerHandle, focus: true });

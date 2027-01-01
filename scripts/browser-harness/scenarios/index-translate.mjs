@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { closeReaderSettings, openReaderSettings, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import {
@@ -322,11 +323,7 @@ try {
   );
   await page.cdp.evaluate(`[...document.querySelectorAll("video,audio")].forEach(n => { try { n.pause(); } catch {} })`);
 
-  await clickElement(
-    page.cdp,
-    "open-settings-drawer",
-    `document.getElementById("biliscript-reading-settings-btn")`
-  );
+  await openReaderSettings(page.cdp);
   await waitFor(
     "设置抽屉渲染",
     async () => page.cdp.evaluate(`Boolean(document.querySelector("#openSubtitleSettingsBtn"))`),
@@ -374,12 +371,8 @@ try {
   );
   await screenshot(page.cdp, path.join(OUT_DIR, "01-settings-subtitle-translate.png"));
 
-  await clickElement(
-    page.cdp,
-    "close-settings-drawer",
-    `document.getElementById("biliscript-reading-settings-btn")`
-  );
-  await sleep(250);
+  await closeReaderSettings(page.cdp);
+  await showReaderTab(page.cdp, "subtitle");
 
   let offscreenCdp = null;
   const offscreenTimer = setInterval(() => {

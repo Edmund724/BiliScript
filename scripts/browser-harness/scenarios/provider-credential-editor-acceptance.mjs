@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { closeReaderSettings, openReaderSettings, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import os from "node:os";
 import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -685,7 +686,7 @@ async function openReader(pageCdp) {
       const view = document.getElementById("biliscript-reading-view");
       if (!view?.classList.contains("open") || !document.getElementById("biliscript-reading-chat-input")) return null;
       if (view.getAnimations().some((animation) => animation.playState === "running")) return null;
-      const button = document.getElementById("biliscript-reading-settings-btn");
+      const button = document.getElementById("biliscript-reading-chat-history-btn");
       const rect = button?.getBoundingClientRect();
       if (!rect || !(rect.width > 0 && rect.height > 0)) return null;
       return [Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2)];
@@ -698,19 +699,6 @@ async function openReader(pageCdp) {
     previous = point;
     return false;
   }, { timeoutMs: 45000, intervalMs: 120 });
-}
-
-async function activateTab(pageCdp, tabId) {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    await clickCenter(pageCdp, `#${tabId}`);
-    const active = await waitFor(
-      `激活标签 ${tabId}`,
-      () => pageCdp.evaluate(`document.getElementById(${JSON.stringify(tabId)})?.classList.contains("is-active") === true`),
-      { timeoutMs: 6000 }
-    ).catch(() => false);
-    if (active) return;
-  }
-  throw new Error(`标签激活失败：${tabId}`);
 }
 
 const SECTION_ENTRY_MAP = {
@@ -732,7 +720,7 @@ async function openSettingsSection(pageCdp, section) {
   if (await pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true`)) {
     await closeSettings(pageCdp);
   }
-  await clickCenter(pageCdp, "#biliscript-reading-settings-btn");
+  await openReaderSettings(pageCdp);
   await waitFor("设置抽屉打开", () => pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true && Boolean(document.getElementById("biliscriptSettingsRootView"))`), { timeoutMs: 15000 });
   await waitFor("平台列表刷新", () => pageCdp.evaluate(`Boolean(document.querySelector('#aiProvidersList [data-provider-id="ai-alpha"]'))`), { timeoutMs: 10000 });
   for (let step = 0; step < 3; step += 1) {
@@ -756,7 +744,7 @@ async function openSearchSection() {
 
 async function closeSettings(pageCdp) {
   if (await pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true`)) {
-    await clickCenter(pageCdp, "#biliscript-reading-settings-btn");
+    await closeReaderSettings(pageCdp);
   }
   await waitFor("设置抽屉关闭", () => pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") !== true`), { timeoutMs: 10000 });
 }
@@ -1392,7 +1380,7 @@ async function phaseA() {
     if (await page.cdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true`)) {
       await closeSettings(page.cdp);
     }
-    await activateTab(page.cdp, "biliscript-reading-tab-chat");
+    await showReaderTab(page.cdp, "chat");
     await waitFor("对话输入就绪", () => page.cdp.evaluate(`Boolean(document.getElementById("biliscript-reading-chat-input"))`), { timeoutMs: 20000 });
     await page.cdp.evaluate(`(() => {
       window.__sawSearchConfirm = false;
@@ -1545,7 +1533,7 @@ async function phaseA() {
       activeSearchProviderId: "",
       allowPaidSearchProviders: false
     });
-    await activateTab(page.cdp, "biliscript-reading-tab-subtitle");
+    await showReaderTab(page.cdp, "subtitle");
     await waitFor("字幕列表就绪", () => page.cdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length > 0`), { timeoutMs: 45000 });
     const completionsBase = requestLog.filter((entry) => entry.kind === "completion").length;
     const searchesBase = requestLog.filter((entry) => entry.kind === "search").length;
@@ -1742,7 +1730,7 @@ async function verifyProviderFallback() {
     await waitFor("视频页扩展按钮", () => cdp.evaluate('Boolean(document.getElementById("biliscript-player-ai-quick-action"))'));
     await cdp.evaluate("document.querySelector('video')?.pause()");
     await openReader(cdp);
-    await activateTab(cdp, "biliscript-reading-tab-chat");
+    await showReaderTab(cdp, "chat");
     await waitFor("初始回答完成", () => cdp.evaluate('Boolean(document.querySelector(".chat-msg-assistant .chat-msg-actions"))'));
     await openSettingsSection(cdp, "llm");
     check("备用模型默认关闭", await cdp.evaluate('document.getElementById("aiRateLimitFallback").checked === false'));
@@ -1867,7 +1855,7 @@ async function verifyChatSources() {
     await waitFor("视频页扩展按钮", () => page.cdp.evaluate('Boolean(document.getElementById("biliscript-player-ai-quick-action"))'), { timeoutMs: 45000 });
     await page.cdp.evaluate("document.querySelector('video')?.pause()");
     await openReader(page.cdp);
-    await activateTab(page.cdp, "biliscript-reading-tab-chat");
+    await showReaderTab(page.cdp, "chat");
     await waitFor("自动总结完成", () => page.cdp.evaluate('Boolean(document.querySelector(".chat-msg-assistant .chat-msg-actions"))'));
     toolCallBudget = 1;
     await fillField(page.cdp, "#biliscript-reading-chat-input", "请联网核对视频中的信息");

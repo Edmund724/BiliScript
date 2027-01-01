@@ -1,3 +1,4 @@
+import { clickReader, openReaderSettings } from "../reader-actions.mjs";
 import assert from "node:assert/strict";
 import { attachPage, createWorkerSession, waitFor, withBrowser } from "../harness.mjs";
 import { startMockBilibiliProxy, TEST_VIDEO_URL } from "../../firefox-smoke/detached-reader-smoke.mjs";
@@ -17,6 +18,64 @@ async function click(cdp, selector) {
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...pos });
   await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...pos, button: "left", clickCount: 1 });
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...pos, button: "left", clickCount: 1 });
+}
+
+async function checkReadingMode(cdp, name) {
+  const state = await waitFor("当前内容为" + name, () => cdp.evaluate(`(() => {
+    const panel = document.getElementById("biliscript-reading-script-panel");
+    const body = panel.querySelector("#biliscript-reading-tabbody-${name}");
+    const back = panel.querySelector("#biliscript-reading-tab-chat");
+    if (panel.dataset.activeTab !== "${name}" || !body.offsetHeight) return null;
+    const tabs = [...panel.querySelectorAll(".biliscript-reading-header .biliscript-reading-tabs button")];
+    return {
+      labels: tabs.map(b => b.innerText.trim()),
+      icons: tabs.some(b => b.querySelector("svg, img")),
+      pressed: tabs.map(b => b.getAttribute("aria-pressed")),
+      backVisible: !!back.offsetWidth,
+      backBelow: !back.offsetWidth || back.getBoundingClientRect().top >= body.getBoundingClientRect().bottom - 1
+    };
+  })()`));
+  assert.deepEqual(state.labels, ["字幕", "概览"]);
+  assert.equal(state.icons, false);
+  assert.deepEqual(state.pressed, [String(name === "subtitle"), String(name === "overview")]);
+  assert.equal(state.backVisible, name !== "chat");
+  assert.equal(state.backBelow, true);
+}
+
+async function checkReaderNavigation(cdp) {
+  await checkReadingMode(cdp, "chat");
+  const input = "#biliscript-reading-chat-input";
+  await clickReader(cdp, input);
+  const draft = "切换时保留这段草稿";
+  await cdp.send("Input.insertText", { text: draft });
+  await clickReader(cdp, "#biliscript-reading-tab-subtitle");
+  await checkReadingMode(cdp, "subtitle");
+  await clickReader(cdp, "#biliscript-reading-tab-overview");
+  await checkReadingMode(cdp, "overview");
+  await clickReader(cdp, "#biliscript-reading-tab-overview");
+  await checkReadingMode(cdp, "chat");
+  await clickReader(cdp, "#biliscript-reading-tab-subtitle");
+  await checkReadingMode(cdp, "subtitle");
+  await clickReader(cdp, "#biliscript-reading-tab-chat");
+  await checkReadingMode(cdp, "chat");
+  assert.equal(await cdp.evaluate(`document.querySelector("${input}").value`), draft);
+  const more = "#biliscript-reading-chat-more-btn";
+  await clickReader(cdp, more);
+  const controls = await waitFor("更多菜单展开", () => cdp.evaluate(`(() => {
+    const menu = document.querySelector("#biliscript-reading-chat-more-menu");
+    if (!menu?.offsetWidth) return null;
+    const drawer = document.querySelector("#biliscript-reading-chat-history-popover");
+    return {
+      more: ["chat-new-btn", "theme-select", "detach-btn", "chat-note-draft-btn"].every(id =>
+        menu.querySelector("#biliscript-reading-" + id)?.offsetWidth > 0),
+      settings: !!drawer.querySelector("#biliscript-reading-settings-btn"),
+      newChat: !!drawer.querySelector("[data-chat-new-general]"),
+      close: !!document.querySelector(".biliscript-reading-header .biliscript-reading-actions #biliscript-reading-close-btn")?.offsetWidth
+    };
+  })()`));
+  assert.deepEqual(controls, { more: true, settings: true, newChat: true, close: true });
+  await clickReader(cdp, more);
+  console.log("PASS 视频默认对话，字幕和概览可切换、再按返回，底部返回保留草稿，操作入口归位");
 }
 
 const proxy = await startMockBilibiliProxy();
@@ -43,19 +102,22 @@ try {
     })()`);
     await cdp.send("Page.navigate", { url: TEST_VIDEO_URL });
     await click(cdp, "#biliscript-script-button");
-    const settings = 'body[data-biliscript-reader-mode="1"] #biliscript-reading-settings-btn';
+    const back = 'body[data-biliscript-reader-mode="1"] #biliscript-reading-settings-back-btn';
     await waitFor("打开阅读器", () => cdp.evaluate(`!!document.querySelector('#biliscript-reading-view.open[data-biliscript-reader-ready="1"]')`));
+    await checkReaderNavigation(cdp);
     assert.equal(await worker.evaluate("settingsProbe.attempts"), 0);
-    await click(cdp, settings);
+    await openReaderSettings(cdp);
     await waitFor("注入失败后返回原页并显示重试提示", () => cdp.evaluate(`
       document.querySelector('#biliscript-panel-toast')?.textContent.includes("设置面板加载失败") &&
       !document.querySelector("#biliscript-reading-script-panel").hasAttribute("data-biliscript-settings-open")`));
     await worker.evaluate("settingsProbe.blocked = false");
-    await click(cdp, settings);
+    await openReaderSettings(cdp);
     await click(cdp, "body[data-biliscript-reader-mode='1'] #openAiProvidersBtn");
     assert.equal(await worker.evaluate("settingsProbe.successes"), 1);
     console.log("PASS 阅读器首次打开不注入设置，注入失败后重新打开可操作");
-    await cdp.evaluate(`document.querySelector(${JSON.stringify(settings)}).addEventListener("click", () => {
+    await click(cdp, back);
+    await waitFor("返回设置主页", () => cdp.evaluate(`!document.getElementById("biliscriptSettingsRootView").hidden`));
+    await cdp.evaluate(`document.querySelector(${JSON.stringify(back)}).addEventListener("click", () => {
       requestAnimationFrame(() => {
         const panel = document.querySelector("[data-biliscript-settings-leaving]");
         const tab = document.querySelector(".biliscript-reading-tab-body.is-active");
@@ -66,7 +128,7 @@ try {
         } });
       });
     }, { once: true, capture: true })`);
-    await click(cdp, settings);
+    await click(cdp, back);
     const exit = await waitFor("设置退场首帧", () => cdp.evaluate('performance.getEntriesByName("settings-exit").at(-1)?.detail'));
     await waitFor("设置退场结束", () => cdp.evaluate('!document.querySelector("[data-biliscript-settings-motion]")'));
     const height = await cdp.evaluate('document.querySelector(".biliscript-reading-tab-body.is-active").getBoundingClientRect().height');

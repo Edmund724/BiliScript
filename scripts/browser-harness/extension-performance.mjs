@@ -17,6 +17,7 @@ const dist = path.resolve(directory || (target === "firefox" ? "dist-firefox" : 
 const rows = [];
 const appearance = {};
 const reader = '#biliscript-reading-view.open[data-biliscript-reader-ready="1"]';
+const historyButton = "#biliscript-reading-chat-history-btn";
 const settings = "#biliscript-reading-settings-btn";
 const input = "#biliscript-reading-chat-input";
 
@@ -96,13 +97,16 @@ async function measure({ evaluate, click, navigate, enter, base, version }, prox
     const row = {};
     await navigate(TEST_VIDEO_URL);
     row.button = await sample("button", null, "#biliscript-script-button");
-    row.reader = await sample("reader", "#biliscript-script-button", reader + " " + settings);
-    await waitFor("字幕正文", () => evaluate(`document.querySelector('#biliscript-reading-view')?.textContent.includes('Firefox独立窗口冒烟字幕第一句')`));
+    row.reader = await sample("reader", "#biliscript-script-button", reader + " " + historyButton);
+    await hit(input);
+    await click(historyButton, await hit(historyButton));
     row.settings = await sample("settings", settings, "#openAiProvidersBtn");
-    if (i === 0) await capture([settings, "#openAiProvidersBtn", "#biliscript-reading-view"]);
-    await click(settings, await hit(settings));
+    if (i === 0) await capture([historyButton, "#openAiProvidersBtn", "#biliscript-reading-view"]);
+    const back = "#biliscript-reading-settings-back-btn";
+    await click(back, await hit(back));
     const subtitle = "#biliscript-reading-tab-subtitle";
     await click(subtitle, await hit(subtitle));
+    await waitFor("字幕正文", () => evaluate(`document.querySelector('#biliscript-reading-subtitle')?.innerText.includes('Firefox独立窗口冒烟字幕第一句')`));
     row.chat = await sample("chat", "#biliscript-reading-tab-chat", input);
     await enter(input, await hit(input), "简述这段视频 PERF_QUESTION_" + i);
     const calls = proxy.getDeepseekRequestCount();

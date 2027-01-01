@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { clickReader, closeReaderSettings, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import {
@@ -360,6 +361,7 @@ async function main() {
   check("enter-reading-mode", scriptBtn.ok === true, scriptBtn);
   await waitFor("阅读视图打开", async () =>
     pageCdp.evaluate(`(() => { const v = document.getElementById('biliscript-reading-view'); return !!v && v.classList.contains('open') && v.getAttribute('data-biliscript-reader-ready') !== '0'; })()`), { timeoutMs: 30000, intervalMs: 250 });
+  await showReaderTab(pageCdp, "subtitle");
   await waitFor("fixture 字幕上屏", async () =>
     pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length`), { timeoutMs: 45000, intervalMs: 400 });
   await pausePageMedia();
@@ -457,6 +459,7 @@ async function main() {
 
     {
       const f5 = {};
+      await clickReader(pageCdp, "#biliscript-reading-chat-more-btn");
       const themeBtn = await mustClick(pageCdp, "F5.theme-toggle-hittable", "主题切换", `document.getElementById('biliscript-reading-theme-select')`);
       f5.themeClick = themeBtn;
       try {
@@ -481,12 +484,14 @@ async function main() {
 
     {
       const f6 = {};
+      await clickReader(pageCdp, "#biliscript-reading-chat-more-btn");
       await mustClick(pageCdp, "F6.theme-toggle-hittable", "主题切换", `document.getElementById('biliscript-reading-theme-select')`);
       try {
         await waitFor("F6：面板切回浅色档", () => pageCdp.evaluate(JS.isLight), { timeoutMs: 15000, intervalMs: 200 });
       } catch (error) {
         check("F6.light-applied", false, { error: error.message });
       }
+      await clickReader(pageCdp, "#biliscript-reading-chat-history-btn");
       await mustClick(pageCdp, "F6.settings-open-hittable", "设置", `document.getElementById('biliscript-reading-settings-btn')`);
       try {
         await waitFor("F6：设置抽屉展开", () => pageCdp.evaluate(JS.settingsPanelOpen), { timeoutMs: 8000, intervalMs: 150 });
@@ -506,7 +511,7 @@ async function main() {
       } catch (error) {
         check("F6.editorial-applied", false, { error: error.message });
       }
-      await mustClick(pageCdp, "F6.settings-close-hittable", "设置", `document.getElementById('biliscript-reading-settings-btn')`);
+      await closeReaderSettings(pageCdp);
       check("F6.manual-reached", await ensureManual("F6"), null);
       f6.probe = await pageCdp.evaluate(JS.probe);
       const s = f6.probe?.style || {};
@@ -525,6 +530,7 @@ async function main() {
 
     {
       const f7 = {};
+      await clickReader(pageCdp, "#biliscript-reading-chat-more-btn");
       await mustClick(pageCdp, "F7.theme-toggle-hittable", "主题切换", `document.getElementById('biliscript-reading-theme-select')`);
       try {
         await waitFor("F7：面板切到暗色档", () => pageCdp.evaluate(JS.isDark), { timeoutMs: 15000, intervalMs: 200 });

@@ -73,7 +73,6 @@ async function click(panel, selector, scope = 'body[data-biliscript-reader-mode=
 }
 
 async function searchHistory(panel) {
-  await click(panel, "#biliscript-reading-chat-more-btn");
   await click(panel, "#biliscript-reading-chat-history-btn");
   await click(panel, ".chat-history-filters input");
   await panel.send("Input.insertText", { text: "的历史回答" });
@@ -178,7 +177,6 @@ try {
     await click(page, "#fullscreen", "");
     await check("播放器退出全屏", () => page.evaluate("!document.fullscreenElement"));
     const original = await attach("退出全屏展开文摘", t => t.url === panelUrl);
-    await click(original.cdp, "#biliscript-reading-tab-chat");
     await check("退出全屏后文摘仍显示视频甲的对话", () => showsChat(original.cdp, first));
     await searchHistory(original.cdp);
     await page.send("Page.bringToFront");
@@ -195,8 +193,8 @@ try {
     await loadVideo(next, other, worker);
     await click(next, "#biliscript-script-button", "");
     const extra = await attach("第二个文摘", t => t.url === panelUrl && t.id !== original.id);
-    await click(extra.cdp, "#biliscript-reading-tab-chat");
     await check("第二个标签页独立显示视频丙的对话", () => showsChat(extra.cdp, other));
+    await click(extra.cdp, "#biliscript-reading-chat-history-btn");
     await click(extra.cdp, "#biliscript-reading-settings-btn");
     await click(extra.cdp, "#openAppearanceBtn");
     await check("通用对话默认仅当前标签页", () => extra.cdp.evaluate(`

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { clickReader, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import {
@@ -638,6 +639,7 @@ async function main() {
       "script-button",
       "#biliscript-script-button"
     );
+    await showReaderTab(page.cdp, "subtitle");
     await waitFor("reader open & subtitles ready", async () =>
       page.cdp.evaluate(`(() => {
         const v = document.getElementById("biliscript-reading-view");
@@ -649,6 +651,7 @@ async function main() {
 
     const beforeDetach = tracker.snapshotActiveIds();
     await page.cdp.send("Page.bringToFront").catch(() => {});
+    await clickReader(page.cdp, "#biliscript-reading-chat-more-btn");
     const detachClick = await clickInTarget(
       page.cdp,
       "detach-btn-pip",
@@ -683,6 +686,7 @@ async function main() {
     }, pipChild.sessionId);
     const clickInPip = (label, selector) => clickInTarget(browserCdp, label, selector, pipChild.sessionId, executionContextId);
 
+    await clickInPip("history-open", "#biliscript-reading-chat-history-btn");
     await clickInPip("settings-open", "#biliscript-reading-settings-btn");
     await waitForDomVisibleBox(browserCdp, pipChild.sessionId, "appearance entry visible", "#openAppearanceBtn", 6000);
     await waitForDomAbsent(browserCdp, pipChild.sessionId, "settings open motion settled", "[data-biliscript-settings-motion]", 4000).catch(() => {});
@@ -703,7 +707,9 @@ async function main() {
       4000
     ).catch(() => null);
     await clickInPip("custom-select-close", "#biliscriptSettingsSubpageAppearance .custom-select-trigger").catch(() => {});
-    await clickInPip("settings-close", "#biliscript-reading-settings-btn");
+    await clickInPip("settings-back", "#biliscript-reading-settings-back-btn");
+    await waitForDomVisibleBox(browserCdp, pipChild.sessionId, "settings root", "#openAppearanceBtn", 6000);
+    await clickInPip("settings-close", "#biliscript-reading-settings-back-btn");
     await waitForDomAbsent(
       browserCdp,
       pipChild.sessionId,

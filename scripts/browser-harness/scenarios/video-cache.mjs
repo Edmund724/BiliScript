@@ -1,3 +1,4 @@
+import { openReaderSettings } from "../reader-actions.mjs";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { artifactDir, attachPage, createWorkerSession, screenshot, waitFor, withBrowser, writeEvidence } from "../harness.mjs";
@@ -71,7 +72,7 @@ await withBrowser({}, async ctx => {
     .map(id => document.getElementById(id)?.textContent)`);
   try {
     await cdp.send("Page.navigate", { url: video });
-    await click(cdp, "#biliscript-reading-settings-btn");
+    await openReaderSettings(cdp);
     await click(cdp, "#openSystemHubBtn");
     await waitFor("读取占用", async () => (await usage())[1] === "3.0 KB");
     const before = await usage();

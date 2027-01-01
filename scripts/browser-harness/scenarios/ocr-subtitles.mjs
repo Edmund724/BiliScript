@@ -1,3 +1,4 @@
+import { showReaderTab } from "../reader-actions.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { seedModel } from "../seed-offline-model.mjs";
 import path from "node:path";
@@ -305,7 +306,7 @@ async function run(ctx) {
     await cdp.send("Page.bringToFront");
     await cdp.send("Page.navigate", { url: "https://www.bilibili.com/video/" + evidence.video + "/" });
     await click(cdp, "#biliscript-script-button");
-    await click(cdp, "#biliscript-reading-tab-subtitle");
+    await showReaderTab(cdp, "subtitle");
     const first = await waitFor("字幕或自动检测", async () => {
       const s = await status();
       return (s.lines || s.stage || await cdp.evaluate('!!document.querySelector("#biliscript-reading-ocr-empty button")')) && s;

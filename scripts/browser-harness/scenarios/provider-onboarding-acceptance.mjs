@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { closeReaderSettings, openReaderSettings, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
@@ -617,19 +618,6 @@ async function hoverPlayer(pageCdp) {
   await waitFor("AI 快捷动作显形", () => pageCdp.evaluate(`document.getElementById("biliscript-player-ai-quick-action")?.closest(".biliscript-player-ai-wrap")?.classList.contains("is-active") === true`), { timeoutMs: 8000 });
 }
 
-async function activateTab(pageCdp, tabId) {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    await clickCenter(pageCdp, `#${tabId}`);
-    const active = await waitFor(
-      `激活标签 ${tabId}`,
-      () => pageCdp.evaluate(`document.getElementById(${JSON.stringify(tabId)})?.classList.contains("is-active") === true`),
-      { timeoutMs: 6000 }
-    ).catch(() => false);
-    if (active) return;
-  }
-  throw new Error(`标签激活失败：${tabId}`);
-}
-
 async function openReader(pageCdp) {
   await waitForAiButton(pageCdp, "播放器 AI 快捷按钮就绪");
   await hoverPlayer(pageCdp);
@@ -792,7 +780,7 @@ try {
   await waitForAiButton(page.cdp, "视频页扩展按钮");
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
   await openReader(page.cdp);
-  await activateTab(page.cdp, "biliscript-reading-tab-overview");
+  await showReaderTab(page.cdp, "overview");
   const overviewError = await waitOverviewError(page.cdp);
   results.overviewError = overviewError;
   check("A1.1-概览无平台显示配置类设置动作", overviewError?.setupClass === "no-provider" && overviewError.text.includes("还没有配置 AI 平台"), overviewError);
@@ -831,7 +819,7 @@ try {
   const overviewShell = await page.cdp.evaluate(`(() => ({
     settingsExpanded: document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open"),
     editor: Boolean(document.querySelector(".provider-editor-dialog")),
-    activeTab: document.getElementById("biliscript-reading-tab-overview")?.classList.contains("is-active"),
+    activeTab: document.getElementById("biliscript-reading-tab-overview")?.getAttribute("aria-pressed") === "true",
     chatInputExists: Boolean(document.getElementById("biliscript-reading-chat-input"))
   }))()`);
   results.overviewShell = overviewShell;
@@ -842,7 +830,7 @@ try {
   check("A1.5-续跑只发生一次", completions().length - completionsBeforeOverviewSave === 1, { delta: completions().length - completionsBeforeOverviewSave });
 
   const completionsBeforeNormalEdit = completions().length;
-  await clickCenter(page.cdp, "#biliscript-reading-settings-btn");
+  await openReaderSettings(page.cdp);
   await waitFor("设置抽屉打开", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") && Boolean(document.getElementById("openAiProvidersBtn"))`));
   await clickCenter(page.cdp, "#openAiProvidersBtn");
   await waitFor("AI 平台子页打开", () => page.cdp.evaluate(`document.getElementById("biliscriptSettingsSubpageAiProviders")?.hidden === false && document.querySelectorAll("#aiProvidersList .ai-provider-row").length === 1`));
@@ -867,11 +855,11 @@ try {
     results.normalEdit
   );
   await screenshot(page.cdp, path.join(OUT_DIR, "03-normal-edit.png"));
-  await clickCenter(page.cdp, "#biliscript-reading-settings-btn");
+  await closeReaderSettings(page.cdp);
   await sleep(300);
 
   await worker.evaluate(`chrome.storage.sync.set({ aiProviders: [] })`);
-  await activateTab(page.cdp, "biliscript-reading-tab-chat");
+  await showReaderTab(page.cdp, "chat");
   const chatNoProvider = await waitFor("对话无平台状态屏", () => page.cdp.evaluate(`(() => {
     const link = document.getElementById("biliscript-reading-chat-open-settings");
     const input = document.getElementById("biliscript-reading-chat-input");
@@ -953,7 +941,7 @@ try {
   await screenshot(page.cdp, path.join(OUT_DIR, "05-chat-sent.png"));
 
   await worker.evaluate(`chrome.storage.sync.set({ aiProviders: [], defaultModel: "" })`);
-  await activateTab(page.cdp, "biliscript-reading-tab-subtitle");
+  await showReaderTab(page.cdp, "subtitle");
   await waitFor("字幕列表就绪", () => page.cdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length > 0`), { timeoutMs: 45000 });
   const selection = await selectExplainText(page.cdp);
   results.explainSelection = selection;
@@ -1005,7 +993,7 @@ try {
   await waitForAiButton(page.cdp, "回到有字幕视频");
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
   await openReader(page.cdp);
-  await activateTab(page.cdp, "biliscript-reading-tab-overview");
+  await showReaderTab(page.cdp, "overview");
   await waitOverviewError(page.cdp);
 
   const completionsBeforeCancel = completions().length;
@@ -1032,7 +1020,7 @@ try {
   );
   await screenshot(page.cdp, path.join(OUT_DIR, "10-overview-cancel.png"));
   if (await page.cdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true`)) {
-    await clickCenter(page.cdp, "#biliscript-reading-settings-btn").catch(() => {});
+    await closeReaderSettings(page.cdp);
   }
   await sleep(300);
 
@@ -1095,7 +1083,7 @@ try {
   await waitForAiButton(page.cdp, "刷新后视频页扩展按钮");
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
   await openReader(page.cdp);
-  await activateTab(page.cdp, "biliscript-reading-tab-overview");
+  await showReaderTab(page.cdp, "overview");
   await waitOverviewError(page.cdp);
   await clickCenter(page.cdp, '[data-overview-action="setup"]');
   await waitProviderEditor(page.cdp);
@@ -1129,7 +1117,7 @@ try {
   await screenshot(page.cdp, path.join(OUT_DIR, "13-overview-part-switch.png"));
 
   await worker.evaluate(`chrome.storage.sync.set({ aiProviders: [] })`);
-  await activateTab(page.cdp, "biliscript-reading-tab-subtitle");
+  await showReaderTab(page.cdp, "subtitle");
   await waitFor("P2 字幕就绪", () => page.cdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length > 0`), { timeoutMs: 60000 });
   const selection2 = await selectExplainText(page.cdp);
   await waitFor("解释浮层显形", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-explain-pop")?.hidden === false`), { timeoutMs: 8000 });
@@ -1169,7 +1157,7 @@ try {
   await waitForAiButton(page.cdp, "无字幕视频页");
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
   await openReader(page.cdp);
-  await activateTab(page.cdp, "biliscript-reading-tab-subtitle");
+  await showReaderTab(page.cdp, "subtitle");
   const asrEmpty = await waitFor("无字幕配置类空态", () => page.cdp.evaluate(`(() => {
     const button = document.querySelector('[data-subtitle-action="asr-setup"]');
     if (!button) return null;
@@ -1290,14 +1278,14 @@ try {
   await pressKey(page.cdp, "Enter", "Enter", 13);
   const keyboardOpen = await waitFor("M1-C 键盘打开与焦点", () => page.cdp.evaluate(`(() => {
     const view = document.getElementById("biliscript-reading-view");
-    const activeTab = document.querySelector("#biliscript-reading-view [role='tab'].is-active");
+    const activeTab = document.getElementById("biliscript-reading-script-panel")?.dataset.activeTab;
     if (!view?.classList.contains("open") || !activeTab) return null;
-    return { activeId: document.activeElement?.id || "", tabId: activeTab.id };
+    return { activeId: document.activeElement?.id || "", activeTab };
   })()`), { timeoutMs: 45000 });
   results.m1Focus = { keyboardOpen };
-  check("M1-C1-Enter打开并聚焦当前Tab", keyboardOpen.activeId === keyboardOpen.tabId, keyboardOpen);
+  check("M1-C1-Enter打开对话并聚焦历史按钮", keyboardOpen.activeTab === "chat" && keyboardOpen.activeId === "biliscript-reading-chat-history-btn", keyboardOpen);
 
-  await activateTab(page.cdp, "biliscript-reading-tab-overview");
+  await showReaderTab(page.cdp, "overview");
   await waitFor("M1-C 概览加载完成", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-overview-body")?.innerText.includes("受控概览摘要")`));
   await clickCenter(page.cdp, "#biliscript-reading-close-btn");
   await waitReaderClosed(page.cdp);
@@ -1316,7 +1304,7 @@ try {
     return view?.classList.contains("open") ? { activeId: document.activeElement?.id || "" } : null;
   })()`), { timeoutMs: 45000 });
   results.m1Focus.reopenFocus = reopenFocus;
-  check("M1-C3-重开聚焦概览Tab", reopenFocus.activeId === "biliscript-reading-tab-overview", reopenFocus);
+  check("M1-C3-重开聚焦历史按钮", reopenFocus.activeId === "biliscript-reading-chat-history-btn", reopenFocus);
 
   await page.cdp.evaluate(`(() => {
     const outside = document.createElement("button");
@@ -1340,7 +1328,7 @@ try {
   await page.cdp.evaluate(`document.getElementById("biliscript-script-button")?.focus()`);
   await pressKey(page.cdp, "Enter", "Enter", 13);
   await waitFor("M1-D 页内按钮打开", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") === true`), { timeoutMs: 45000 });
-  await activateTab(page.cdp, "biliscript-reading-tab-chat");
+  await showReaderTab(page.cdp, "chat");
   await waitFor("M1-D 对话输入就绪", () => page.cdp.evaluate(`Boolean(document.getElementById("biliscript-reading-chat-input"))`), { timeoutMs: 45000 });
   const textDraft = "M1 未发送文字草稿";
   await fillField(page.cdp, "#biliscript-reading-chat-input", textDraft);
@@ -1415,7 +1403,7 @@ try {
   );
   await screenshot(page.cdp, path.join(OUT_DIR, "19-m1-image-draft-preserved.png"));
 
-  await clickCenter(page.cdp, "#biliscript-reading-settings-btn");
+  await openReaderSettings(page.cdp);
   await waitFor("M1-F 设置打开", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open")`));
   await pressKey(page.cdp, "Escape", "Escape", 27);
   await waitSettingsClosed(page.cdp);
@@ -1424,9 +1412,9 @@ try {
     activeId: document.activeElement?.id || ""
   }))()`);
   results.m1SettingsEscape = settingsEscape;
-  check("M1-F1-Esc只关设置并还焦齿轮", settingsEscape.readerOpen && settingsEscape.activeId === "biliscript-reading-settings-btn", settingsEscape);
+  check("M1-F1-Esc只关设置并还焦历史按钮", settingsEscape.readerOpen && settingsEscape.activeId === "biliscript-reading-chat-history-btn", settingsEscape);
 
-  await clickCenter(page.cdp, "#biliscript-reading-settings-btn");
+  await openReaderSettings(page.cdp);
   await waitFor("M1-F 设置再次打开", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open")`));
   await clickCenter(page.cdp, "#m1-outside");
   await waitSettingsClosed(page.cdp);

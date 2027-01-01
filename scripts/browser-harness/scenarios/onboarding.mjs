@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { openReaderSettings, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import {
@@ -373,7 +374,7 @@ try {
     { timeoutMs: 15000 }
   );
 
-  await clickCenter(videoPage.cdp, "#biliscript-reading-tab-chat");
+  await showReaderTab(videoPage.cdp, "chat");
   const chatSync = await waitFor(
     "AI 对话同步新配置",
     async () =>
@@ -389,7 +390,7 @@ try {
   check("reader-panel-synced-onboarding-config", Boolean(chatSync), chatSync);
   await screenshot(videoPage.cdp, path.join(OUT_DIR, "03-reader-panel-synced.png"));
 
-  await clickCenter(videoPage.cdp, "#biliscript-reading-settings-btn");
+  await openReaderSettings(videoPage.cdp);
   await waitFor(
     "设置抽屉中的新手引导入口渲染",
     async () =>

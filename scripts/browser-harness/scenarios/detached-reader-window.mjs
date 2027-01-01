@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { clickReader, closeReaderSettings, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import {
@@ -656,6 +657,7 @@ async function main() {
     );
     check("boot-open-reader", openClick.ok, openClick);
 
+    await showReaderTab(page.cdp, "subtitle");
     await waitFor("reader open & subtitles ready", async () =>
       page.cdp.evaluate(`(() => {
         const v = document.getElementById("biliscript-reading-view");
@@ -670,6 +672,7 @@ async function main() {
 
     const beforeD1 = tracker.snapshotActiveIds();
     await page.cdp.send("Page.bringToFront").catch(() => {});
+    await clickReader(page.cdp, "#biliscript-reading-chat-more-btn");
     const detachClick = await clickInTarget(
       page.cdp,
       null,
@@ -707,7 +710,8 @@ async function main() {
     const childD1 = await browserCdp.evaluate(
       `(() => {
         const view = document.getElementById("biliscript-reading-view");
-        const actions = Array.from(document.querySelectorAll(".biliscript-reading-actions > button")).map((b) => b.id);
+        const actions = Array.from(document.querySelectorAll(".biliscript-reading-header button")).filter(b => b.offsetWidth).map(b => b.id);
+        const menu = document.getElementById("biliscript-reading-chat-more-menu");
         const detachBtn = document.getElementById("biliscript-reading-detach-btn");
         const closeBtn = document.getElementById("biliscript-reading-close-btn");
         const themeBtn = document.getElementById("biliscript-reading-theme-select");
@@ -726,6 +730,8 @@ async function main() {
         return {
           open: Boolean(view && view.classList.contains("open") && !view.hidden),
           actions,
+          menuControls: menu?.contains(detachBtn) && menu.contains(themeBtn) && menu.contains(document.getElementById("biliscript-reading-chat-note-draft-btn")),
+          drawerSettings: document.getElementById("biliscript-reading-chat-history-popover")?.contains(settingsBtn),
           detachHidden,
           closeHidden,
           themeHidden,
@@ -759,8 +765,9 @@ async function main() {
         !openerAfterD1.viewStillInOpener &&
         openerAfterD1.readerModeAttr === "1" &&
         childD1.open &&
-        childD1.actions.length === 5 &&
-        childD1.actions[0] === "biliscript-reading-chat-note-draft-btn" &&
+        childD1.actions.includes("biliscript-reading-chat-history-btn") &&
+        childD1.actions.includes("biliscript-reading-chat-more-btn") &&
+        childD1.menuControls && childD1.drawerSettings &&
         childD1.detachHidden &&
         childD1.closeHidden &&
         !childD1.themeHidden &&
@@ -801,15 +808,8 @@ async function main() {
     await worker.evaluate("chrome.storage.sync.remove('showChatTimeline')");
     await waitFor("恢复默认显示并保留右侧索引", () => inPip("document.querySelector('.chat-turns[data-right] .chat-turn-ticks')?.offsetHeight > 0"));
     check("D1-pip-timeline", openChat.ok && opened.ok && cleanHeader);
-    await clickInPip("字幕", "#biliscript-reading-tab-subtitle");
-
     await browserCdp.evaluate("window.focus()", { sessionId: pipChild.sessionId });
-    const focusClick = await clickInTarget(
-      browserCdp,
-      pipChild.sessionId,
-      "focus-detached-header",
-      "document.querySelector('.biliscript-reading-header')"
-    );
+    const focusClick = await clickInPip("字幕", "#biliscript-reading-tab-subtitle");
     await waitFor(
       "child window hasFocus",
       async () => browserCdp.evaluate("document.hasFocus()", { sessionId: pipChild.sessionId }),
@@ -852,6 +852,7 @@ async function main() {
     })();
 
     const openSettingsTry = await (async () => {
+      await clickReader(browserCdp, "#biliscript-reading-chat-history-btn", pipChild.sessionId);
       const btn = await clickInTarget(
         browserCdp,
         pipChild.sessionId,
@@ -875,7 +876,7 @@ async function main() {
         browserCdp,
         pipChild.sessionId,
         "settings-close",
-        "document.getElementById('biliscript-reading-settings-btn')"
+        "document.getElementById('biliscript-reading-settings-back-btn')"
       );
       await waitFor(
         "settings panel hidden in D2",
@@ -1035,6 +1036,7 @@ async function main() {
 
     let activeDetached = pipChild;
     const beforeD3 = tracker.snapshotActiveIds();
+    await clickReader(browserCdp, "#biliscript-reading-chat-history-btn", activeDetached.sessionId);
     await clickInTarget(
       browserCdp,
       activeDetached.sessionId,
@@ -1120,15 +1122,7 @@ async function main() {
     check("D3-cross-window-mode-switch-pip-to-popup", modeSwitchedOrNoticed && Boolean(syncedModeD3), d3Outcome);
     await captureTargetPng(browserCdp, activeDetached.sessionId, "02-d3-mode-switch.png").catch(() => {});
 
-    await browserCdp.evaluate(
-      `(() => {
-        const panel = document.getElementById("biliscript-reading-settings-panel");
-        if (panel && !panel.hidden) {
-          document.getElementById("biliscript-reading-settings-btn")?.click();
-        }
-      })()`,
-      { sessionId: activeDetached.sessionId }
-    );
+    await closeReaderSettings(browserCdp, activeDetached.sessionId);
     await waitFor(
       "settings panel closed before redock",
       async () =>
@@ -1143,6 +1137,7 @@ async function main() {
     let redockTriggered = false;
     let redockClick = { ok: false, mode: d3Outcome.switchedInPlace ? "popup-header-btn" : "pip-external-close" };
     if (d3Outcome.switchedInPlace) {
+      await clickReader(browserCdp, "#biliscript-reading-chat-more-btn", activeDetached.sessionId);
       redockClick = await clickInTarget(
         browserCdp,
         activeDetached.sessionId,
@@ -1168,6 +1163,7 @@ async function main() {
     );
 
     const beforePopupRepop = tracker.snapshotActiveIds();
+    await clickReader(page.cdp, "#biliscript-reading-chat-more-btn");
     const repopClick = await clickInTarget(
       page.cdp,
       null,
@@ -1347,6 +1343,7 @@ async function main() {
       page.cdp.evaluate("Boolean(document.getElementById('biliscript-reading-view')?.classList.contains('open'))")
     );
     const beforeD7Popup = tracker.snapshotActiveIds();
+    await clickReader(page.cdp, "#biliscript-reading-chat-more-btn");
     await clickInTarget(
       page.cdp,
       null,
@@ -1371,6 +1368,7 @@ async function main() {
       { sessionId: d7Popup.sessionId }
     );
     await page.cdp.evaluate("document.pictureInPictureElement ? document.exitPictureInPicture().catch(() => {}) : null");
+    await clickReader(browserCdp, "#biliscript-reading-chat-more-btn", d7Popup.sessionId);
     await clickInTarget(
       browserCdp,
       d7Popup.sessionId,
@@ -1389,6 +1387,7 @@ async function main() {
       { timeoutMs: 4000, intervalMs: 100 }
     );
     const beforeD7Pip = tracker.snapshotActiveIds();
+    await clickReader(page.cdp, "#biliscript-reading-chat-more-btn");
     await clickInTarget(
       page.cdp,
       null,
@@ -1442,6 +1441,7 @@ async function main() {
       );
       await page.cdp.send("Page.bringToFront").catch(() => {});
       const beforeD8 = tracker.snapshotActiveIds();
+      await clickReader(page.cdp, "#biliscript-reading-chat-more-btn");
       await clickInTarget(page.cdp, null, "detach-for-d8-close", "document.getElementById('biliscript-reading-detach-btn')");
       activeBeforeClose = await tracker.waitForNewDetachedTarget(beforeD8, "D8 child target");
     }
@@ -1479,6 +1479,7 @@ async function main() {
     const motionBeforeResetSettings = await page.cdp.evaluate(
       "document.querySelector('[data-biliscript-settings-motion]')?.getAttribute('data-biliscript-settings-motion') ?? null"
     );
+    await clickReader(page.cdp, "#biliscript-reading-chat-history-btn");
     const openSettingsResetClick = await clickInTarget(
       page.cdp,
       null,

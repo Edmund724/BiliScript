@@ -919,6 +919,7 @@ export async function runYoutubeSmoke({
     diag.timedtextHitsBeforeClick = proxy.getTimedtextHits();
 
     await findAndClick(client, "#biliscript-script-button", "Y1-open-youtube-reader");
+    await findAndClick(client, "#biliscript-reading-tab-subtitle", "Y1-open-subtitles");
     const readerOpenState = await waitFor("Y1 YouTube reader opened with snapshot metadata", async () =>
       client.executeSync(
         `
@@ -1174,6 +1175,7 @@ export async function runYoutubeSmoke({
 
     stepTag = "Y4-detached-popup-open-and-close";
     const handlesBeforeDetach = new Set(await client.getWindowHandles());
+    await findAndClick(client, "#biliscript-reading-chat-more-btn", "Y4-open-more");
     await findAndClick(client, "#biliscript-reading-detach-btn", "Y4-detach-btn");
     const popupHandle = await switchToSettledNewWindow(client, handlesBeforeDetach, "Y4 YouTube popup window", true);
     const detachedState = await waitFor("Y4 YouTube detached popup ready", async () =>
@@ -1334,6 +1336,7 @@ export async function runYoutubeSmoke({
     record("fx-youtube-widget-state", Boolean(toolState.srcdoc && toolState.sandbox === "allow-scripts" &&
       toolState.text?.includes("踏频") && toolState.text.includes("91")), toolState);
     await findAndClick(client, ".chat-quote-bar-remove", "Y5-remove-tool-quote");
+    await findAndClick(client, "#biliscript-reading-chat-history-btn", "Y5-open-history");
     await findAndClick(client, "#biliscript-reading-settings-btn", "Y5-open-settings");
     const rootGatingState = await waitFor("Y5 root settings gating", async () =>
       client.executeSync(
@@ -1432,7 +1435,7 @@ export async function runYoutubeSmoke({
       )
     );
     await findAndClick(client, "#biliscript-reading-settings-back-btn", "Y5-back-from-subtitle");
-    await findAndClick(client, "#biliscript-reading-settings-btn", "Y5-close-settings");
+    await findAndClick(client, "#biliscript-reading-settings-back-btn", "Y5-close-settings");
 
     const pagePlayerGating = await client.executeSync(
       `
@@ -1712,6 +1715,7 @@ export async function runYoutubeLiveProbe({
     }
 
     await findAndClick(client, "#biliscript-script-button", "live-script-btn");
+    await findAndClick(client, "#biliscript-reading-tab-subtitle", "live-open-subtitles");
     const readerLive = await waitFor("live YouTube reader open", async () =>
       client.executeSync(
         `

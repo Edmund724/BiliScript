@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { clickReader, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import {
@@ -947,6 +948,7 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
   );
 
   await hitAndClick(page.cdp, null, `${site}-script-button`, "#biliscript-script-button");
+  await showReaderTab(page.cdp, "subtitle");
   const panelState = await waitFor(
     `${site} 面板打开与样式生效`,
     async () => {
@@ -995,7 +997,7 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
   check(`${site}.panel-open-and-styled`, styleOk, panelState);
   await screenshot(page.cdp, path.join(OUT_DIR, `${site}-01-panel-open.png`));
 
-  await hitAndClick(page.cdp, null, `${site}-chat-tab`, "#biliscript-reading-tab-chat");
+  await showReaderTab(page.cdp, "chat");
   await waitFor(
     `${site} 对话输入框就绪`,
     () => page.cdp.evaluate(`Boolean(document.getElementById("biliscript-reading-chat-input"))`),
@@ -1053,6 +1055,7 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
   );
   await screenshot(page.cdp, path.join(OUT_DIR, `${site}-02-mermaid-katex.png`));
 
+  await clickReader(page.cdp, "#biliscript-reading-chat-more-btn");
   await hitAndClick(page.cdp, null, `${site}-theme`, "#biliscript-reading-theme-select");
   const nextTheme = lazyRenderState.theme === "dark" ? "light" : "dark";
   const themed = await waitFor(
@@ -1070,6 +1073,7 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
   await verifyMermaidCopy(page.cdp, site, "error", INVALID_MERMAID_SOURCE);
 
   const prevChildIds = tracker.snapshotActiveIds();
+  await clickReader(page.cdp, "#biliscript-reading-chat-more-btn");
   await hitAndClick(page.cdp, null, `${site}-detach-btn`, "#biliscript-reading-detach-btn");
   const detachedChild = await tracker.waitForNewDetachedTarget(prevChildIds, `${site} 独立窗口出现`);
   const childSnap = await browserCdp.evaluate(
@@ -1105,6 +1109,7 @@ async function verifySiteUnderAllowlist({ site, seedUrl, targetUrl, preinjectMod
     { sessionId: detachedChild.sessionId }
   );
   if (!childSnap.detachHidden) {
+    await clickReader(browserCdp, "#biliscript-reading-chat-more-btn", detachedChild.sessionId);
     await hitAndClick(browserCdp, detachedChild.sessionId, `${site}-redock-btn`, "#biliscript-reading-detach-btn");
   } else {
     await browserCdp.send("Target.closeTarget", { targetId: detachedChild.targetId });
