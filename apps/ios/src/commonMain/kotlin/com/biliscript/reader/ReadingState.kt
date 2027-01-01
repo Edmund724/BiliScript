@@ -3,6 +3,7 @@ package com.biliscript.reader
 import androidx.compose.runtime.*
 import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.mobile.reader.ReadingArchive
+import com.biliscript.mobile.reader.StoredChats
 import com.biliscript.mobile.reader.TrackPositionTracker
 import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.reader.indexSubtitleHighlights
@@ -112,8 +113,31 @@ internal class TrackNotes(
 
     fun save(turns: TurnHistory) {
         if (!readable) return
-        history = turns
-        persist(conversationChanged = true)
+        val store = (archive as? StoredChats)?.conversationStore
+        if (store == null || turns.isEmpty()) {
+            history = turns
+            persist(conversationChanged = true)
+            return
+        }
+        // 编辑时先写待重试的问题，回答完成后原位替换。写失败时仍按最后成功落盘的前缀补齐。
+        var first = 0
+        var position = 0
+        while (first < turns.lastIndex && first < history.size && history.rows[first] == turns.rows[first]) {
+            position += 2 + turns.rows[first].toolMessages.size
+            first++
+        }
+        val changed = buildJsonArray {
+            for (index in first..turns.lastIndex) add(turns.rows[index].record())
+        }
+        val context = buildJsonObject {
+            conversationEpoch?.let { put("conversationEpoch", it) }
+            turns.context.transcriptMode?.let { put("transcriptMode", it) }
+            turns.context.danmakuDigest?.let { put("danmakuDigest", it) }
+            putJsonArray("marks") { marks.forEach { add(it) } }
+        }
+        failed = !store.saveTurnSuffix(topic.id, null, position, changed,
+            Clock.System.now().toEpochMilliseconds(), turns.context.summaryAnchor, context)
+        if (!failed) history = turns
     }
 
     fun saveOverview(value: Overview) {
@@ -127,7 +151,9 @@ internal class TrackNotes(
             history.context.transcriptMode?.let { put("transcriptMode", it) }
             history.context.danmakuDigest?.let { put("danmakuDigest", it) }
             putJsonArray("marks") { marks.forEach { add(it) } }
-            putJsonArray("turns") { history.rows.forEach { add(it.record()) } }
+            if (conversationChanged || archive !is StoredChats) {
+                putJsonArray("turns") { history.rows.forEach { add(it.record()) } }
+            }
         }
         val preview = history.lastOrNull()?.question.orEmpty().take(80)
         failed = !archive.save(clip, topic.storageTrack, data.toString(), preview, conversationChanged)

@@ -48,7 +48,7 @@ class ChatStore(private val sql: ChatSql) : GeneralChatArchive {
         topic.clip, topic.storageTrack).singleOrNull()?.single()
 
     private fun saveNotes(
-        topic: VideoTopic, data: JsonObject, messages: JsonArray, preview: String, updated: Double, existing: Boolean
+        topic: VideoTopic, data: JsonObject, messages: JsonArray, preview: String, updated: Double, existing: Boolean, start: Int = 0
     ) {
         val contextKeys = setOf("transcriptMode", "danmakuDigest")
         val context = JsonObject(data.filterKeys { it in contextKeys })
@@ -64,7 +64,7 @@ class ChatStore(private val sql: ChatSql) : GeneralChatArchive {
                 topic.clip, topic.storageTrack, note.toString(), preview, updated.toString())
         }
         rows.write(TopicKey(topic), messages, (updated * 1000).toLong(),
-            data["summaryAnchor"] as? JsonObject, preview = preview, context = context)
+            data["summaryAnchor"] as? JsonObject, start, preview, context)
     }
 
     fun readVideo(clip: String, track: String): String? = runCatching {
@@ -151,18 +151,28 @@ class ChatStore(private val sql: ChatSql) : GeneralChatArchive {
         ChatMessages.decode(rows.messages(key.asset, key.segment), rows.anchor(key))
     }
 
-    internal fun saveTurns(id: String, segment: String?, turns: JsonArray, updated: Long) = write {
+    internal fun saveTurnSuffix(
+        id: String, segment: String?, firstPosition: Int, changed: JsonArray, updated: Long,
+        anchor: JsonObject?, videoData: JsonObject? = null
+    ) = write {
         val key = TopicKey.of(id, segment)
+        val messages = ChatMessages.encode(changed)
+        require(messages.isNotEmpty())
+        val last = changed.last().jsonObject
         val topic = key.video
-        val anchor = turns.firstOrNull()?.jsonObject?.get("summaryAnchor") as? JsonObject
-        val messages = ChatMessages.encode(turns)
-        if (topic == null) rows.write(key, messages, updated, anchor)
-        else {
+        if (topic == null) {
+            rows.write(key, messages, updated, anchor, firstPosition)
+            general.updateHeader(id, segment, updated)
+        } else {
             val current = notes(topic)?.let { Json.parseToJsonElement(it).jsonObject }
-            val data = if (anchor == null) current ?: buildJsonObject {} else JsonObject(current.orEmpty() + ("summaryAnchor" to anchor))
-            val last = turns.lastOrNull()?.jsonObject
-            val preview = last?.field("answer").orEmpty().ifBlank { last?.field("question").orEmpty() }.take(120)
-            saveNotes(topic, data, messages, preview, updated / 1000.0, current != null)
+            if (videoData != null) check(current?.get("conversationEpoch") == videoData["conversationEpoch"])
+            val data = buildJsonObject {
+                for ((name, value) in current.orEmpty()) put(name, value)
+                for ((name, value) in videoData.orEmpty()) if (name != "marks" || current == null) put(name, value)
+                if (anchor != null) put("summaryAnchor", anchor)
+            }
+            val preview = last.field("answer").ifBlank { last.field("question") }.take(120)
+            saveNotes(topic, data, messages, preview, updated / 1000.0, current != null, firstPosition)
         }
     }
 

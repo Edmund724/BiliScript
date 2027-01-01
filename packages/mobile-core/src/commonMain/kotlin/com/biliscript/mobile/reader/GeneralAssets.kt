@@ -117,6 +117,22 @@ internal class GeneralAssets(private val db: ChatSql, private val rows: ChatRows
         put(key, JsonObject(header + ("lastSegmentId" to JsonPrimitive(owner))).toString())
     }
 
+    fun updateHeader(id: String, segment: String?, updated: Long) {
+        val key = GENERAL_PREFIX + id
+        val previous = body(key)?.let { Json.parseToJsonElement(it).jsonObject }
+        val header = buildJsonObject {
+            for ((name, item) in previous.orEmpty()) put(name, item)
+            put("id", id)
+            put("kind", "chat")
+            put("contextKey", "general")
+            put("isVideoContext", false)
+            if (previous == null) put("createdAt", updated)
+            put("updatedAt", updated)
+            if (segment != null) put("lastSegmentId", segment)
+        }
+        put(key, header.toString())
+    }
+
     fun deleteSegment(segmentId: String) {
         rows.remove(GENERAL_MAIN_KEY, segmentId)
         val previous = body(GENERAL_MAIN_KEY) ?: return

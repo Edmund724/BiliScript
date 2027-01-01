@@ -95,7 +95,11 @@ internal class ChatRows(private val db: ChatSql) {
         if (messages.isEmpty()) return remove(key.asset, key.segment)
         val video = key.video
         val size = start + messages.size
-        if (start == 0) db.exec("DELETE FROM general_messages WHERE assetKey=? AND segmentId=? AND position>=?",
+        if (start > 0) {
+            check(db.query("SELECT 1 FROM general_messages WHERE assetKey=? AND segmentId=? AND position=?",
+                key.asset, key.segment, (start - 1).toString()).isNotEmpty()) { "前序消息已删除，请重新打开话题。" }
+        }
+        db.exec("DELETE FROM general_messages WHERE assetKey=? AND segmentId=? AND position>=?",
             key.asset, key.segment, size.toString())
         val prior = if (start == 0) null else db.query(
             "SELECT metadata FROM general_topics WHERE assetKey=? AND segmentId=?", key.asset, key.segment
