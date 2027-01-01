@@ -76,12 +76,14 @@
 - [ConversationHistory](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ConversationHistory.kt) 按对话上下文管理查询、摘要更新、删除与裁剪。保存时保留当前对话和设置允许的最近记录。删除或裁剪后，同一存储实例中的在途任务不能把已删对话写回。
 - [MobileArtifacts](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MobileArtifacts.kt) 按缓存类型、分 P 与内容键查找字幕、译文、弹幕摘要、AI 分段和索引。TypeScript 负责站点解析、业务校验与模型编排。QuickJS 与 JSVM 调用专用接口，不持有书架和设置表。
 - 主应用按公开视频的规范链接保存分 P 目录，正文按字幕轨缓存。只有匿名访问公开投稿、视频元数据请求无法连接且目录与字幕仍可用时，才从本机恢复。离线切轨重新核对分 P 和缓存。站点拒绝整稿访问时撤销同一 BV 的目录，单集受限或换片时撤销对应分 P。登录字幕不进入匿名缓存。离线恢复不自动启动概览和转写。
+- 移动端用 [ChatSchema](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ChatSchema.kt) 定义会话表。普通段和视频段共用 `general_messages` 和 `general_topics`。目录按段记录预览、消息数、摘要锚点和视频上下文。读取话题时按段分页取消息，编辑时只截断目标段。数据库触发器将变更写入 `general_pending`，索引页存放在 `general_index`。
+- Android 通过原生 SQLite 读写，保留大消息分块读取。iOS 的 SQLite 和鸿蒙的 ArkData 实现 [ChatSql](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ChatSql.kt)，由 [ChatStore](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ChatStore.kt) 在建表事务中拆分旧消息。`general_chat_assets` 保留会话头及其他资产，`notes` 保留高亮、删除代次和书架预览。无法解析的旧记录保留原文。迁移写入失败时回滚，重新打开数据库时重试。
 - Android 的 [NativeStorage](../../apps/android/native/app/src/main/java/com/biliscript/android/NativeStorage.kt) 通过 SQLite 和 Keystore 提供持久化。最近记录、字幕与概览属于派生缓存。移除某一分 P 的历史会同时清除该分 P 的缓存，保留高亮与对话。
 - iOS 和鸿蒙的 [MemoryStorage](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MemoryStorage.kt) 通过 [DerivedCacheArchive](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/DerivedCacheArchive.kt) 读写主应用派生缓存。阅读建档前暂存新内容，进入后提交写入和淘汰。正式宿主按视频代次拒绝删除前的旧会话写入。独立样本和 iOS 分享扩展不接入主应用书架。
 - 鸿蒙的 [ArkVideoArchive](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/ArkVideoArchive.kt) 通过 ArkData 保存视频、分轨位置、标记、概览、译文和转写。回放使用独立数据库，服务配置不写入正式设置。
 - Android 由 `ReaderHost` 按 `clipKey` 和 `requestId` 持有任务。普通话题按主流分段 ID、视频话题按视频内的对话 ID 防止重复发送。`ReaderStore` 在准备上下文时占用相同话题，已建立话题的草稿和追问队列在进程内共享。历史列表合并同一视频和主流的在途提问，任务各自保存结果、释放缓存占用。切换话题或重建 Activity 时按目标话题恢复预览，跳过快照已包含的增量。
 - iOS 在控制器根组合中持有 `VideoFlow` 和独立的普通对话会话。返回首页或调整窗口保留当前视频会话。切换分 P 时先准备目标，取消或请求失败时保留原页。关闭视频会停止在途请求并释放引擎。
 - `ReaderDrafts` 在窗口内按分 P 保存检索词，按分 P 和字幕轨保存草稿与引用。普通对话按会话标识保留草稿。清除记录时同步移除对应草稿。系统终止进程后只恢复已写入的内容，内存草稿和未完成的流式请求不会自动重建。已归档的译文按字幕修订值和翻译参数匹配。
-- iOS 主应用的 [Library.swift](../../apps/ios/iosApp/Library.swift) 用 SQLite 保存书架、分轨时间、标记、视频对话和概览。概览还要匹配字幕修订值。从最近移除只隐藏入口，删除视频会一并清理关联内容。普通对话通过独立的 `general_chat_assets` 表存放核心生成的用户资产。
+- iOS 主应用的 [Library.swift](../../apps/ios/iosApp/Library.swift) 用 SQLite 保存书架、分轨时间、标记、视频对话和概览。概览还要匹配字幕修订值。从最近移除只隐藏入口，删除视频会一并清理关联内容。
 - 普通对话和视频对话按本轮用户输入解析 B 站视频，优先复用同一分 P 的转写成稿。确认没有字幕且可完整访问时按需转写，模型自行查询的其他视频只读已有内容。
 - iOS 转写按音频与平台配置复用分片。启动时清除超过七天的分片，已保存的完整转写随视频管理。直接转发和分享扩展不建立书架记录。聊天与转写模型各用一组钥匙串记录，主题和阅读偏好由各宿主的 `UserDefaults` 维护。
