@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import com.biliscript.mobile.chat.ConversationDraft
 import com.biliscript.mobile.chat.GeneralSegmentMessage
 import com.biliscript.mobile.chat.generalSegmentEntries
+import com.biliscript.mobile.chat.isGeneralNewChatCommand
 import com.biliscript.mobile.reader.ConversationDrafts
 import kotlinx.coroutines.*
 import kotlin.time.Clock
@@ -78,10 +79,20 @@ internal class GeneralChatState(
         val last = history.last()
         // 首次请求在出字前被取消或拒绝计费时，只保留本地重试入口。
         if (!saved && last.stopped && last.answer.isEmpty() && last.thinking == null && last.toolSteps.isEmpty()) return
-        val pruned = runtime.saveGeneral(id, history)
+        val (pruned, canCompact) = runtime.saveGeneral(id, history)
         saved = true
         if (activeSegmentId != null) onSaved(history)
         if (pruned.isNotEmpty()) onPruned(pruned)
+        if (!canCompact || last.stopped || activeSegmentId == null || queue.hasItems) return
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                runtime.compactAfterReply(history)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // 压缩失败仍可用原文续聊，下一轮再按共享预算检查。
+            }
+        }
     }
 }
 
@@ -94,6 +105,7 @@ internal class GeneralConversations(
         val initial = TurnHistory(stream.filter { it.turn.generalSegment == segment })
         return GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, initial, ::forget, { saved ->
             stream = stream.filterNot { it.turn.generalSegment == saved.last().generalSegment } + saved.rows
+            updateIndex()
         }, selected)
     }
 
@@ -108,11 +120,13 @@ internal class GeneralConversations(
     var listing by mutableStateOf(false)
         private set
     private var lookup: Job? = null
+    private var indexing: Job? = null
     private var resumeLatest = true
     private val loading = scope.launch {
         try {
             val loaded = reader.loadGeneral(GENERAL_MAIN_STREAM_ID) ?: return@launch
             stream = loaded.rows
+            updateIndex()
             if (resumeLatest && current.turns.isEmpty() && !current.input.hasPayload && !current.generating && loaded.isNotEmpty()) {
                 switch(main(loaded.last().generalSegment))
             }
@@ -124,6 +138,19 @@ internal class GeneralConversations(
     }
 
     suspend fun ensureMainStreamLoaded() = loading.join()
+
+    private fun updateIndex() {
+        if (indexing?.isActive == true) return
+        indexing = scope.launch {
+            try {
+                reader.backfillGeneralIndex()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // 待处理项由存储层保留，下一次消息变动时继续。
+            }
+        }
+    }
 
     fun entries(localDate: (Long) -> String) = generalSegmentEntries(buildList {
         for ((turn) in stream) {
@@ -175,8 +202,22 @@ internal class GeneralConversations(
         return true
     }
 
+    fun submit(raw: String) {
+        if (!current.input.copy(text = raw).isGeneralNewChatCommand()) {
+            current.ask(raw)
+            return
+        }
+        if (!canSwitch()) return
+        current.draft = ""
+        startNew()
+    }
+
     fun newConversation() {
         if (!canSwitch()) return
+        startNew()
+    }
+
+    private fun startNew() {
         resumeLatest = false
         if (current.turns.isNotEmpty()) switch(main())
     }
@@ -240,6 +281,7 @@ internal class GeneralConversations(
             } else {
                 reader.deleteGeneralSegment(entryId)
                 stream = stream.filterNot { it.turn.generalSegment == entryId }
+                updateIndex()
                 if (stream.isEmpty()) forget(setOf(GENERAL_MAIN_STREAM_ID))
             }
             return true

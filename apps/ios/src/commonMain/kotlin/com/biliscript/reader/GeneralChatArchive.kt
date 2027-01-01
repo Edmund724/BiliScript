@@ -1,6 +1,7 @@
 package com.biliscript.reader
 
 import com.biliscript.mobile.core.encodeChatQuote
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.*
 
 internal data class GeneralChatSummary(
@@ -41,11 +42,19 @@ internal suspend fun CoreReader.loadGeneral(id: String): TurnHistory? {
     return if (result == "null") null else Json.parseToJsonElement(result).jsonArray.generalTurns()
 }
 
-internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory): Set<String> {
+internal suspend fun CoreReader.backfillGeneralIndex() {
+    val payload = buildJsonObject {}
+    val script = "return String(await biliscriptCore.reader.history.backfillGeneralIndex());"
+    while (!evaluateWorker(payload, script).toBooleanStrict()) yield()
+}
+
+internal data class GeneralSaveResult(val removed: Set<String>, val canCompact: Boolean)
+
+internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory): GeneralSaveResult {
     require(id.isNotBlank() && turns.isNotEmpty())
     // 当前状态只含选中段。保留其他段原文，工具和回答一起交给 finish，以免把工具结果当成问题。
     val segment = if (id == GENERAL_MAIN_STREAM_ID) turns.last().segmentId else null
-    val removed = generalHistory(buildJsonObject {
+    val result = generalHistory(buildJsonObject {
         put("id", id)
         segment?.let { put("segment", it) }
         put("messages", turns.generalMessages(segment ?: id))
@@ -62,10 +71,13 @@ internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory): Set
             kind:"chat", requestId:__winterUuid(), clipKey:key,
             conversationId:input.id, messages:input.messages
         }, {isVideoContext:false});
-        await history.finish(key, "chat", response, undefined, undefined, keys => { removed = keys; });
-        return JSON.stringify(removed);
-    """)
-    return Json.decodeFromString<Set<String>>(removed)
+        const canCompact = await history.finish(key, "chat", response, undefined, undefined, keys => { removed = keys; });
+        return JSON.stringify({removed, canCompact});
+    """).asObject()
+    return GeneralSaveResult(
+        result.getValue("removed").jsonArray.mapTo(mutableSetOf()) { it.jsonPrimitive.content },
+        result.getValue("canCompact").jsonPrimitive.boolean
+    )
 }
 
 internal suspend fun CoreReader.deleteGeneral(id: String) {

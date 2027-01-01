@@ -29,13 +29,14 @@ private fun conversations(
     fun date(seconds: Double) = formatter.stringFromDate(NSDate.dateWithTimeIntervalSince1970(seconds))
     return threads.mapNotNull { (id, thread) ->
         val item = videos[thread.clip] ?: return@mapNotNull null
-        thread.updated to ConversationEntry(
+        ConversationEntry(
             id = id, title = item.title, excerpt = thread.preview,
             contextTitle = listOf(item.author, thread.track).filter(String::isNotBlank).joinToString(" · "),
-            updatedLabel = date(thread.updated), url = item.url, messageCount = thread.messageCount,
+            updatedAtMs = (thread.updated * 1000).toLong(), updatedLabel = date(thread.updated),
+            url = item.url, messageCount = thread.messageCount,
             videoKey = thread.clip, matchedQuery = thread.matchedQuery
         )
-    }.sortedByDescending { it.first }.map { it.second }
+    }
 }
 
 @Composable
@@ -50,7 +51,7 @@ internal fun AppleConversations(
     val keyword = query.trim()
     val videoKey = page?.video?.clipKey
     val drawer = rememberConversationDrawerState(videoKey)
-    val chats = if (page == null) general.value.conversations else null
+    val chats = if (page == null || drawer.open) general.value.conversations else null
     val date = remember { NSDateFormatter().apply { dateFormat = "yyyy-MM-dd" } }
     fun localDate(ms: Long) = date.stringFromDate(NSDate.dateWithTimeIntervalSince1970(ms / 1000.0))
     val segments by remember(chats) { derivedStateOf { chats?.entries(::localDate).orEmpty() } }
@@ -58,7 +59,7 @@ internal fun AppleConversations(
         if (revision > 0) chats?.refresh(keyword)
     }
     var clips by remember { mutableStateOf(emptyMap<String, LibraryItem>()) }
-    val results = if (revision == 0 || page == null) null else rememberConversationSearch(
+    val results = if (revision == 0) null else rememberConversationSearch(
         archive, revision, keyword, drawer.videoScope
     ) { term, scope ->
         val storage = archive as? VideoConversationArchive ?: return@rememberConversationSearch null
@@ -68,19 +69,16 @@ internal fun AppleConversations(
     val problem = if (results?.failed == true) "无法读取视频对话，请重新打开历史记录。" else null
     val byVideo = remember(results) { results?.items.orEmpty().associateBy { it.id } }
     val items = remember(clips, byVideo, segments, chats?.history, keyword) {
-        if (chats == null) conversations(clips, byVideo)
-        else {
-            val summaries = chats.history.filter { it.matchedQuery.orEmpty() == keyword }.associateBy { "chat:" + it.id }
-            val independent = generalSegmentEntries(summaries.flatMap { (id, item) ->
-                listOf(
-                    GeneralSegmentMessage(id, "user", item.title, item.updatedAtMs),
-                    GeneralSegmentMessage(id, "assistant", item.excerpt, item.updatedAtMs)
-                )
-            }, ::localDate).map {
-                it.copy(messageCount = summaries.getValue(it.id).messageCount, matchedQuery = keyword)
-            }
-            (segments + independent).sortedByDescending { it.createdAtMs }
+        val summaries = chats?.history.orEmpty().filter { it.matchedQuery.orEmpty() == keyword }.associateBy { "chat:" + it.id }
+        val independent = generalSegmentEntries(summaries.flatMap { (id, item) ->
+            listOf(
+                GeneralSegmentMessage(id, "user", item.title, item.updatedAtMs),
+                GeneralSegmentMessage(id, "assistant", item.excerpt, item.updatedAtMs)
+            )
+        }, ::localDate).map {
+            it.copy(messageCount = summaries.getValue(it.id).messageCount, matchedQuery = keyword)
         }
+        segments + independent + conversations(clips, byVideo)
     }
     val currentId = if (page == null) chats?.current?.entryId else {
         byVideo.values.firstOrNull { it.clip == page.video.clipKey && it.track == page.tracks[page.active].code }?.id
@@ -116,10 +114,8 @@ internal fun AppleConversations(
         query = query,
         onQueryChange = { query = it },
         onOpenHistory = {
-            if (page != null) {
-                archive.refresh()
-                clips = archive.videos.associateBy { it.clip }
-            }
+            archive.refresh()
+            clips = archive.videos.associateBy { it.clip }
             revision++
         },
         onCloseHistory = { revision = 0 },
@@ -130,19 +126,23 @@ internal fun AppleConversations(
         },
         onOpen = { item ->
             focus.clearFocus()
-            when {
-                item.videoKey != null -> byVideo[item.id]?.let(::openVideo)
-                item.id.startsWith("chat:") -> general.value.open(item.id.removePrefix("chat:"))
-                else -> chats?.selectSegment(item.id)
+            if (item.videoKey != null) {
+                byVideo[item.id]?.let(::openVideo)
+            } else {
+                if (item.id.startsWith("chat:")) general.value.open(item.id.removePrefix("chat:"))
+                else general.value.conversations.selectSegment(item.id)
+                showChat()
             }
         },
         modifier = modifier,
         handleBack = { enabled, close -> AppleBack(enabled, close) },
-        historyBusy = if (chats != null) chats.listing || chats.changing
-            else results?.loading == true || flow.loading || flow.deleting,
-        historyError = if (chats != null) chats.error else problem ?: archive.error ?: flow.error,
+        historyBusy = chats?.listing == true || chats?.changing == true ||
+            results?.loading == true || flow.loading || flow.deleting,
+        historyError = chats?.error ?: problem ?: archive.error ?: flow.error,
         itemActions = { item ->
-            byVideo[item.id]?.let { record ->
+            if (item.videoKey == null) {
+                ConversationDeleteButton(item) { general.value.delete(item.id) }
+            } else byVideo[item.id]?.let { record ->
                 ConversationDeleteButton(item) {
                     flow.deleteConversation(record) {
                         if (revision > 0) {
@@ -152,7 +152,6 @@ internal fun AppleConversations(
                     }
                 }
             }
-            if (chats != null) ConversationDeleteButton(item) { general.value.delete(item.id) }
         }
     ) { content() }
 }

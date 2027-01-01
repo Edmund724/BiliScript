@@ -649,6 +649,63 @@ class GeneralChatTest {
         }
     }
 
+    @Test fun newCommandStartsAnEmptyDraftButQuotedTextRemainsAQuestion() = runBlocking {
+        val source = Replay(::asset) { yield() }
+        withEngine(source) { reader ->
+            val chats = GeneralConversations(reader, this) { 20L }
+            chats.ensureMainStreamLoaded()
+            chats.submit("首问")
+            chats.current.awaitReply()
+            val first = chats.current.entryId
+            chats.current.draft = "  /NEW "
+            chats.submit(chats.current.draft)
+            assertNotEquals(first, chats.current.entryId)
+            assertTrue(chats.current.turns.isEmpty())
+            assertEquals("", chats.current.draft)
+            assertEquals("首问", reader.loadGeneral(GENERAL_MAIN_STREAM_ID)?.single()?.question)
+            chats.current.quote = ChatQuoteAttachment("引用内容", sourceRole = "assistant")
+            chats.submit("/new")
+            chats.current.awaitReply()
+            assertEquals("/new", chats.current.turns.single().question)
+            assertTrue(source.messages.last().jsonObject.string("content").contains("引用内容"))
+            chats.selectSegment(first)
+            assertEquals("", chats.current.draft)
+        }
+    }
+
+    @Test fun automaticCompressionRetainsOtherSegmentsForRecallAndPreservesOriginalText() = runBlocking {
+        val source = Replay(::asset) { yield() }
+        withEngine(source) { reader ->
+            val old = Turn("介绍 Rust Tokio 调度器", answer = "Tokio 使用 work-stealing 调度器", segmentId = "A")
+            reader.saveGeneral(GENERAL_MAIN_STREAM_ID, TurnHistory(old))
+            val first = Turn("归档材料", answer = "文".repeat(16000), segmentId = "B")
+            val second = Turn("下一步", answer = "准备演示", segmentId = "B")
+            reader.saveGeneral(GENERAL_MAIN_STREAM_ID, TurnHistory(first, second))
+            coroutineScope {
+                val chats = GeneralConversations(reader, this) { 20L }
+                chats.ensureMainStreamLoaded()
+                chats.selectSegment("B")
+                chats.submit("继续")
+                chats.current.awaitReply()
+                assertNull(chats.current.error)
+            }
+            val summary = source.messages.toString()
+            assertTrue(summary.contains("【新增待归档对话】"))
+            assertFalse(summary.contains("Tokio"))
+            val chats = GeneralConversations(reader, this) { 30L }
+            chats.ensureMainStreamLoaded()
+            assertEquals(first.answer, chats.current.turns.first().answer)
+            chats.submit("之前你说过的 Tokio 调度器是什么？")
+            chats.current.awaitReply()
+            assertNull(chats.current.error)
+            val request = source.messages.toString()
+            assertTrue(request.contains("离线样本的前序讨论已归档。"))
+            assertTrue(request.contains("准备演示"))
+            assertTrue(request.contains("A-assistant-0"))
+            assertFalse(request.contains(first.answer))
+        }
+    }
+
     @Test fun automaticTimeoutKeepsTheOldSegmentAvailableForExplicitFollowUp() = runBlocking {
         val source = Replay(::asset) { yield() }
         withEngine(source) { reader ->

@@ -48,6 +48,7 @@ internal class AppleChatSession(
 
     fun close() {
         conversations.current.stop()
+        reader.stop()
         scope.cancel()
         if (source is PublicVideo) source.close()
         CoroutineScope(Dispatchers.Default).launch {

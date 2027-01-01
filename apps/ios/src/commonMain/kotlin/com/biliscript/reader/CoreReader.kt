@@ -27,6 +27,7 @@ import com.biliscript.mobile.reader.formatNoSubtitleReason
 import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -132,7 +133,7 @@ internal class CoreReader(
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
     private class Generation(
         val model: ChatModel, val takeSteers: TakeSteers? = null, val library: BiliAccountLibrary? = null,
-        val playbackConfirmed: Boolean = false
+        val playbackConfirmed: Boolean = false, val background: Boolean = false
     ) {
         val stop = CompletableDeferred<Boolean>()
         var transcriptMode: String? = null
@@ -726,6 +727,7 @@ internal class CoreReader(
 
     internal suspend fun generalHistory(payload: JsonObject, script: String): String {
         check(generalChat)
+        interruptBackgroundCompaction()
         val config = WorkerSettings(buildJsonObject {
             putJsonObject("settings") { put("chatHistoryMaxCount", chatHistoryLimit) }
         })
@@ -738,16 +740,33 @@ internal class CoreReader(
 
     override suspend fun canCompact(id: String?, history: TurnHistory): Boolean {
         check(generalChat == (id != null))
-        return evaluateWorker(history.compactionInput(id, null), COMPACT_HISTORY) == "true"
+        interruptBackgroundCompaction()
+        return evaluateWorker(history.compactionInput(id, null, background = false), COMPACT_HISTORY) == "true"
     }
 
-    override suspend fun compact(id: String?, history: TurnHistory): JsonObject? {
+    // iOS 的 QuickJS 和网络绑定按会话串行复用。前台请求先撤销后台 HTTP，再接管引擎。
+    private suspend fun interruptBackgroundCompaction() {
+        val pending = active.value?.takeIf { it.background } ?: return
+        pending.stop.complete(true)
+        active.first { it !== pending }
+    }
+
+    override suspend fun compact(id: String?, history: TurnHistory): JsonObject? =
+        compact(id, history, background = false)
+
+    suspend fun compactAfterReply(history: TurnHistory) {
+        if (history.lastOrNull()?.segmentId == null || source.model == null) return
+        compact(GENERAL_MAIN_STREAM_ID, history, background = true)
+    }
+
+    private suspend fun compact(id: String?, history: TurnHistory, background: Boolean): JsonObject? {
         check(generalChat == (id != null))
+        if (!background) interruptBackgroundCompaction()
         val model = checkNotNull(source.model)
-        val generation = Generation(model)
-        check(active.compareAndSet(null, generation))
+        val generation = Generation(model, background = background)
+        if (!active.compareAndSet(null, generation)) return null
         try {
-            val value = evaluateWorker(history.compactionInput(id, model), COMPACT_HISTORY)
+            val value = evaluateWorker(history.compactionInput(id, model, background), COMPACT_HISTORY)
             return value.takeUnless { it == "null" }?.asObject()
         } finally {
             active.value = null
@@ -811,6 +830,7 @@ internal class CoreReader(
         track: Transcript?, task: JsonObjectBuilder.(ChatModel) -> Unit,
         takeSteers: TakeSteers? = null, videoHistory: TurnHistory? = null, onEvent: (JsonObject) -> Unit
     ): Boolean {
+        interruptBackgroundCompaction()
         val model = checkNotNull(source.model)
         val generation = Generation(model, takeSteers, accountLibrary?.invoke())
         val preferences = chatSettings
