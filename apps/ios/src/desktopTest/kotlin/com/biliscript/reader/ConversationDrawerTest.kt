@@ -8,6 +8,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.GeneralChatWorkspace
+import com.biliscript.mobile.chat.GeneralSegmentMessage
+import com.biliscript.mobile.chat.generalSegmentEntries
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.ReaderThemeMode
 import kotlinx.coroutines.runBlocking
@@ -19,25 +21,31 @@ class ConversationDrawerTest {
     private val ComposeUiTest.search get() = onNodeWithTag("unified_chat_drawer_search")
     private fun ComposeUiTest.history() = onNodeWithTag("unified_chat_drawer_button").performClick()
 
-    @Test fun aRepeatedConversationIdStaysDistinctAcrossOrdinaryAndVideoHistories() =
+    @Test fun generalDrawerSearchesTheFullSegmentAndSelectsOnlyTheActiveRow() =
         runDesktopComposeUiTest(width = 390, height = 800) {
-            val ordinary = ConversationEntry("same", "普通对话", "一般提问")
-            val video = ConversationEntry("same", "片中原文", "笔记", videoKey = "part:1")
+            val items = generalSegmentEntries(listOf(
+                GeneralSegmentMessage("one", "user", "第一段", 1L),
+                GeneralSegmentMessage("one", "assistant", "第一轮", 2L),
+                GeneralSegmentMessage("one", "user", "第二轮提问", 3L),
+                GeneralSegmentMessage("two", "user", "第二段", 4L)
+            )) { "2027-01-01" }
             var selected: ConversationEntry? = null
             setContent {
                 SampleTheme(ReaderThemeMode.LIGHT) {
+                    var query by remember { mutableStateOf("") }
                     GeneralChatWorkspace(
-                        title = ordinary.title, items = listOf(ordinary, video), currentId = ordinary.id,
-                        query = "", onQueryChange = {}, onNew = {}, onOpen = { selected = it }, itemActions = {}
+                        title = "第二段", items = items, currentId = "two",
+                        query = query, onQueryChange = { query = it }, onNew = {},
+                        onOpen = { selected = it }, itemActions = {}
                     ) { Text("正文") }
                 }
             }
             history()
-            val rows = onAllNodesWithTag("unified_chat_item_same")
-            rows.assertCountEquals(2)
-            rows[0].assertIsSelected().assertTextContains(ordinary.title)
-            rows[1].assertIsNotSelected().assertTextContains(video.title).performClick()
-            runOnIdle { assertEquals(video, selected) }
+            onNodeWithTag("unified_chat_item_two").assertIsSelected()
+            search.performTextInput("第二轮")
+            onNodeWithTag("unified_chat_item_two").assertDoesNotExist()
+            onNodeWithTag("unified_chat_item_one").assertIsNotSelected().assertTextContains("第一段").performClick()
+            runOnIdle { assertEquals("one", selected?.id) }
         }
 
     @Test fun leavingForANewConversationAndReopeningTheSameVideoDoesNotRestoreAnOpenDrawer() {
@@ -54,7 +62,7 @@ class ConversationDrawerTest {
                         pages.SaveableStateProvider(if (reader) "reader" else "home") {
                             var query by rememberSaveable { mutableStateOf("") }
                             GeneralChatWorkspace(
-                                title = active?.title.orEmpty(), items = listOf(video, ordinary),
+                                title = active?.title.orEmpty(), items = if (reader) listOf(video) else listOf(ordinary),
                                 currentId = active?.id, videoKey = active?.videoKey,
                                 query = query, onQueryChange = { query = it }, itemActions = {},
                                 onNew = { active = null }, onOpen = { active = it }
@@ -71,17 +79,15 @@ class ConversationDrawerTest {
                 onNodeWithTag("drawer_new_conversation").performClick()
                 onNodeWithText("普通对话").assertIsDisplayed()
                 history()
-                search.performTextInput("比较")
-                onNodeWithTag("unified_chat_item_video").performClick()
+                onNodeWithTag("unified_chat_item_video").assertDoesNotExist()
+                onNodeWithTag("unified_chat_item_chat").performClick()
+                onNodeWithTag("unified_chat_top_title").assertTextEquals("普通记录").assertIsDisplayed()
+                runOnIdle { active = video }
                 onNodeWithTag("reader-back").assertIsDisplayed()
                 search.assertIsNotDisplayed()
                 history()
                 onNodeWithText("全部").assertIsSelected()
-                onNodeWithTag("unified_chat_item_chat").assertIsDisplayed().performClick()
-                onNodeWithTag("unified_chat_top_title").assertTextEquals("普通记录").assertIsDisplayed()
-                search.assertIsNotDisplayed()
-                history()
-                onNodeWithTag("unified_chat_item_chat").assertIsDisplayed()
+                onNodeWithTag("unified_chat_item_chat").assertDoesNotExist()
                 onNodeWithTag("unified_chat_item_video").assertIsDisplayed()
             }
         }

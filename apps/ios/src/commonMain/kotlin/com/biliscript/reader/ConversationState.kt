@@ -29,7 +29,7 @@ internal abstract class ConversationState(
     private val ordinaryId: String?
 ) {
     private val video get() = ordinaryId == null
-    private val rows = mutableStateListOf<StoredTurn>().apply { addAll(initial.rows) }
+    protected val rows = mutableStateListOf<StoredTurn>().apply { addAll(initial.rows) }
     val turns = TurnHistory(rows, initial.context)
     var input by mutableStateOf(ChatComposerDraft())
     var draft: String
@@ -42,9 +42,9 @@ internal abstract class ConversationState(
     var attachmentError by mutableStateOf<String?>(null)
     val scroll = LazyListState()
     var error by mutableStateOf<String?>(null)
-        private set
+        protected set
     var busy by mutableStateOf(false)
-        private set
+        protected set
     protected val stream = GenerationStream(scope)
     val frames = stream.state
     val completedReplies = MutableSharedFlow<Pair<Int, Turn>>(

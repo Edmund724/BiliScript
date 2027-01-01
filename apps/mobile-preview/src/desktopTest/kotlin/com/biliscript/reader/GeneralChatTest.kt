@@ -609,12 +609,12 @@ class GeneralChatTest {
                 first.quote = quote
                 sessions.newConversation()
                 val next = sessions.current
-                assertNotEquals(first.id, next.id)
+                assertNotEquals(first.entryId, next.entryId)
                 assertEquals("", next.draft)
                 assertNull(next.quote)
                 assertEquals(1, reader.generalConversations().size)
                 next.draft = "未发送的新问题"
-                sessions.open(first.id)
+                sessions.selectSegment(first.entryId)
                 assertEquals("未发出的追问", sessions.current.draft)
                 assertEquals(quote, sessions.current.quote)
                 sessions.current.ask("")
@@ -623,14 +623,53 @@ class GeneralChatTest {
                 assertEquals(quote, reader.loadGeneral(first.id)?.last()?.quote)
                 assertEquals(quote.toPromptPrefix() + "请解析这段引用内容。", source.messages.last().jsonObject.string("content"))
                 sessions.newConversation()
-                assertEquals(next.id, sessions.current.id)
-                assertEquals("未发送的新问题", sessions.current.draft)
-                next.ask(next.draft)
-                next.awaitReply()
+                val second = sessions.current
+                assertEquals("未发送的新问题", second.draft)
+                second.ask(second.draft)
+                second.awaitReply()
                 assertFalse(source.messages.toString().contains("修改提问"))
-                assertEquals(2, reader.generalConversations().size)
+                assertEquals(GENERAL_MAIN_STREAM_ID, reader.generalConversations().single().id)
+                val reopened = GeneralConversations(reader, this) { 20L }
+                reopened.ensureMainStreamLoaded()
+                assertEquals(second.entryId, reopened.current.entryId)
+                assertEquals("未发送的新问题", reopened.current.turns.single().question)
+                assertEquals(2, reopened.entries { "2027-01-01" }.size)
+                reopened.selectSegment(first.entryId)
+                assertEquals(2, reopened.current.turns.size)
+                reopened.current.ask("继续第一段")
+                reopened.current.awaitReply()
+                assertTrue(source.messages.toString().contains("修改提问"))
+                assertFalse(source.messages.toString().contains("未发送的新问题"))
+                reopened.delete(first.entryId)
+                assertEquals(second.entryId, reopened.current.entryId)
+                assertEquals(second.turns, reader.loadGeneral(GENERAL_MAIN_STREAM_ID))
                 assertTrue(source.idle)
             }
+        }
+    }
+
+    @Test fun automaticTimeoutKeepsTheOldSegmentAvailableForExplicitFollowUp() = runBlocking {
+        val source = Replay(::asset) { yield() }
+        withEngine(source) { reader ->
+            val old = Turn("早先的问题", answer = "此前的回答", segmentId = "first", createdAtMs = 1L)
+            reader.saveGeneral(GENERAL_MAIN_STREAM_ID, TurnHistory(old))
+            val sessions = GeneralConversations(reader, this) { 20L }
+            sessions.ensureMainStreamLoaded()
+            assertEquals("first", sessions.current.entryId)
+            sessions.current.ask("另一个话题")
+            sessions.current.awaitReply()
+            assertNull(sessions.current.error)
+            val recent = sessions.current.entryId
+            assertNotEquals("first", recent)
+            assertEquals("另一个话题", sessions.current.turns.single().question)
+            sessions.selectSegment("first")
+            sessions.current.ask("新的问题")
+            sessions.current.awaitReply()
+            assertEquals("first", sessions.current.entryId)
+            assertEquals(2, sessions.current.turns.size)
+            assertTrue(source.messages.toString().contains("此前的回答"))
+            sessions.delete(recent)
+            assertEquals(sessions.current.turns, reader.loadGeneral(GENERAL_MAIN_STREAM_ID))
         }
     }
 
@@ -646,8 +685,8 @@ class GeneralChatTest {
                 assertEquals(first.id, reader.generalConversations().single().id)
                 first.ask("追问")
                 pause.ready.await()
-                sessions.delete(first.id)
-                assertNotEquals(first.id, sessions.current.id)
+                sessions.delete(first.entryId)
+                assertNotEquals(first.entryId, sessions.current.entryId)
                 assertFalse(first.busy)
                 assertTrue(reader.generalConversations().isEmpty())
                 assertNull(reader.loadGeneral(first.id))

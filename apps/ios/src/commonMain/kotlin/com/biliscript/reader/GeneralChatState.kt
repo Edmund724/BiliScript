@@ -2,11 +2,16 @@ package com.biliscript.reader
 
 import androidx.compose.runtime.*
 import com.biliscript.mobile.chat.ConversationDraft
+import com.biliscript.mobile.chat.GeneralSegmentMessage
+import com.biliscript.mobile.chat.generalSegmentEntries
 import com.biliscript.mobile.reader.ConversationDrafts
 import kotlinx.coroutines.*
+import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
 internal const val GENERAL_MAIN_STREAM_ID = "general-main-stream"
+
+private val Turn.generalSegment get() = segmentId?.trim()?.takeIf { it.isNotEmpty() } ?: "legacy"
 
 internal class GeneralChatState(
     private val runtime: CoreReader,
@@ -14,39 +19,58 @@ internal class GeneralChatState(
     elapsed: () -> Long,
     val id: String,
     initial: TurnHistory,
-    private val onPruned: (Set<String>) -> Unit = {}
+    private val onPruned: (Set<String>) -> Unit = {},
+    private val onSaved: (TurnHistory) -> Unit = {},
+    var selected: Boolean = false
 ) : ConversationState(runtime, scope, initial, elapsed, ordinaryId = id) {
     var saved by mutableStateOf(initial.isNotEmpty())
         private set
-    val isReadOnlyArchive: Boolean get() = id != GENERAL_MAIN_STREAM_ID
-    var activeSegmentId by mutableStateOf<String?>(null)
+    var activeSegmentId by mutableStateOf(
+        if (id == GENERAL_MAIN_STREAM_ID) initial.lastOrNull()?.generalSegment ?: "seg_${Uuid.random()}" else null
+    )
         private set
-    var pendingManualSegment by mutableStateOf(false)
-        private set
+    val entryId get() = activeSegmentId ?: "chat:$id"
 
     override val replyTarget get() = if (saved) TaskTarget(TaskKind.GENERAL_CHAT, id) else null
 
-    fun startNewSegment() {
-        if (isReadOnlyArchive) return
-        activeSegmentId = "seg_${Uuid.random().toString().take(12)}"
-        pendingManualSegment = true
-    }
-
     fun ask(raw: String) {
-        if (isReadOnlyArchive) return
         val turn = submittedTurn(raw, 0.0) ?: return
-        pendingManualSegment = false
-        send(turn, turns.size, clearDraft = true)
+        if (generating || selectingAttachments || !reader.configured || !session.available || reader.taskHost?.canStart == false) return
+        val previous = turns.lastOrNull()
+        if (previous == null || selected || activeSegmentId == null) {
+            send(turn, turns.size, clearDraft = true)
+            return
+        }
+        busy = true
+        session.launchReply {
+            val next = try {
+                runtime.nextGeneralSegment(previous, turn)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "无法读取对话上下文，请重试。"
+                return@launchReply
+            } finally {
+                busy = false
+            }
+            if (session.stopping || !session.available) return@launchReply
+            if (next != activeSegmentId) {
+                rows.clear()
+                activeSegmentId = next
+                saved = false
+            }
+            send(turn, turns.size, clearDraft = true)
+        }
     }
 
-    override fun retry(turn: Turn, row: Int) {
-        if (isReadOnlyArchive) return
-        send(turn, row, clearDraft = false)
-    }
+    override fun retry(turn: Turn, row: Int) = send(turn, row, clearDraft = false)
 
     private fun send(turn: Turn, row: Int, clearDraft: Boolean) {
-        submit(turn, row, clearDraft) { previous, tools, steers, emit ->
-            runtime.askGeneral(id, turn, previous, tools, steers, emit)
+        val message = activeSegmentId?.let {
+            turn.copy(segmentId = it, createdAtMs = Clock.System.now().toEpochMilliseconds())
+        } ?: turn
+        submit(message, row, clearDraft) { previous, tools, steers, emit ->
+            runtime.askGeneral(id, message, previous, tools, steers, emit)
         }
     }
 
@@ -56,6 +80,7 @@ internal class GeneralChatState(
         if (!saved && last.stopped && last.answer.isEmpty() && last.thinking == null && last.toolSteps.isEmpty()) return
         val pruned = runtime.saveGeneral(id, history)
         saved = true
+        if (activeSegmentId != null) onSaved(history)
         if (pruned.isNotEmpty()) onPruned(pruned)
     }
 }
@@ -64,9 +89,15 @@ internal class GeneralConversations(
     val reader: CoreReader, private val scope: CoroutineScope, private val elapsed: () -> Long
 ) {
     private val drafts = ConversationDrafts<ConversationDraft>()
-    private fun blankMain() = GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, TurnHistory(), ::forget)
-    private var mainStreamLoaded = false
-    var current by mutableStateOf(blankMain())
+    private var stream by mutableStateOf<List<StoredTurn>>(emptyList())
+    private fun main(segment: String? = null, selected: Boolean = false): GeneralChatState {
+        val initial = TurnHistory(stream.filter { it.turn.generalSegment == segment })
+        return GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, initial, ::forget, { saved ->
+            stream = stream.filterNot { it.turn.generalSegment == saved.last().generalSegment } + saved.rows
+        }, selected)
+    }
+
+    var current by mutableStateOf(main())
         private set
     var history by mutableStateOf<List<GeneralChatSummary>>(emptyList())
         private set
@@ -77,21 +108,32 @@ internal class GeneralConversations(
     var listing by mutableStateOf(false)
         private set
     private var lookup: Job? = null
-
-    init {
-        scope.launch { ensureMainStreamLoaded() }
-    }
-
-    suspend fun ensureMainStreamLoaded() {
-        if (mainStreamLoaded) return
-        mainStreamLoaded = true
-        val loaded = runCatching { reader.loadGeneral(GENERAL_MAIN_STREAM_ID) }.getOrNull() ?: return
-        if (current.id == GENERAL_MAIN_STREAM_ID && current.turns.isEmpty() && loaded.isNotEmpty()) {
-            current.session.detach()
-            current = GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, loaded, ::forget)
-            current.session.attach()
+    private var resumeLatest = true
+    private val loading = scope.launch {
+        try {
+            val loaded = reader.loadGeneral(GENERAL_MAIN_STREAM_ID) ?: return@launch
+            stream = loaded.rows
+            if (resumeLatest && current.turns.isEmpty() && !current.input.hasPayload && !current.generating && loaded.isNotEmpty()) {
+                switch(main(loaded.last().generalSegment))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            error = "无法读取通用对话，请重新打开历史记录。"
         }
     }
+
+    suspend fun ensureMainStreamLoaded() = loading.join()
+
+    fun entries(localDate: (Long) -> String) = generalSegmentEntries(buildList {
+        for ((turn) in stream) {
+            val segment = turn.generalSegment
+            val createdAt = turn.createdAtMs ?: 0L
+            add(GeneralSegmentMessage(segment, "user", turn.question, createdAt))
+            for (extra in turn.followUpQuestions) add(GeneralSegmentMessage(segment, "user", extra, createdAt))
+            add(GeneralSegmentMessage(segment, "assistant", turn.answer, createdAt))
+        }
+    }, localDate)
 
     suspend fun refresh(query: String) = coroutineScope {
         lookup?.cancel()
@@ -101,7 +143,7 @@ internal class GeneralConversations(
         try {
             val rows = reader.generalConversations(query)
             ensureActive()
-            history = rows
+            history = rows.filterNot { it.id == GENERAL_MAIN_STREAM_ID }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -115,16 +157,18 @@ internal class GeneralConversations(
         }
     }
 
-    private fun leaveCurrent() {
-        val chat = current
-        if (!chat.saved) return
-        drafts[null, chat.id] = chat.captureDraft()
+    private fun switch(next: GeneralChatState, deleted: Boolean = false) {
+        val previous = current
+        previous.session.detach()
+        if (!deleted) drafts[null, if (previous.saved) previous.entryId else ""] = previous.captureDraft()
+        drafts.take(null, if (next.saved) next.entryId else "")?.let(next::restoreDraft)
+        current = next
     }
 
     private fun canSwitch(): Boolean {
         if (changing) return false
-        if (current.generating) {
-            error = "请先停止当前任务，再切换普通对话。"
+        if (current.generating || current.selectingAttachments) {
+            error = "请先完成当前操作，再切换对话。"
             return false
         }
         error = null
@@ -133,40 +177,34 @@ internal class GeneralConversations(
 
     fun newConversation() {
         if (!canSwitch()) return
-        if (current.isReadOnlyArchive) {
-            scope.launch { open(GENERAL_MAIN_STREAM_ID) }
-            return
-        }
-        current.startNewSegment()
+        resumeLatest = false
+        if (current.turns.isNotEmpty()) switch(main())
     }
 
-    private fun returnToMain() {
-        current = blankMain()
-        current.session.attach()
-        scope.launch {
-            val loaded = runCatching { reader.loadGeneral(GENERAL_MAIN_STREAM_ID) }.getOrNull() ?: return@launch
-            if (current.id == GENERAL_MAIN_STREAM_ID && current.turns.isEmpty() && loaded.isNotEmpty()) {
-                current.session.detach()
-                current = GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, loaded, ::forget)
-                current.session.attach()
-            }
-        }
+    fun selectSegment(segment: String) {
+        if (!canSwitch() || stream.none { it.turn.generalSegment == segment }) return
+        if (current.activeSegmentId == segment) current.selected = true
+        else switch(main(segment, selected = true))
     }
 
     suspend fun open(id: String) {
-        if (id == current.id || !canSwitch()) return
+        ensureMainStreamLoaded()
+        if (!canSwitch()) return
+        if (id == GENERAL_MAIN_STREAM_ID) {
+            val latest = stream.lastOrNull()?.turn?.generalSegment
+            if (latest != current.activeSegmentId) switch(main(latest))
+            return
+        }
+        if (id == current.id) return
         changing = true
         current.session.detach()
         try {
             val history = reader.loadGeneral(id)
-            if (history == null && id != GENERAL_MAIN_STREAM_ID) {
+            if (history == null) {
                 error = "未找到这条普通对话，请刷新历史记录。"
                 return
             }
-            leaveCurrent()
-            current = GeneralChatState(reader, scope, elapsed, id, history ?: TurnHistory(), ::forget).also { next ->
-                drafts.take(null, id)?.let(next::restoreDraft)
-            }
+            switch(GeneralChatState(reader, scope, elapsed, id, history, ::forget))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -183,24 +221,35 @@ internal class GeneralConversations(
         listing = false
         history = history.filterNot { it.id in ids }
         for (id in ids) {
-            drafts.take(null, id)
+            drafts.take(null, "chat:$id")
             reader.taskHost?.forgetTask(id)
         }
     }
 
-    suspend fun delete(id: String) {
+    suspend fun delete(entryId: String) {
+        ensureMainStreamLoaded()
         if (changing) return
         changing = true
         error = null
+        val active = current.entryId == entryId
+        suspend fun remove(): Boolean {
+            if (entryId.startsWith("chat:")) {
+                val id = entryId.removePrefix("chat:")
+                reader.deleteGeneral(id)
+                forget(setOf(id))
+            } else {
+                reader.deleteGeneralSegment(entryId)
+                stream = stream.filterNot { it.turn.generalSegment == entryId }
+                if (stream.isEmpty()) forget(setOf(GENERAL_MAIN_STREAM_ID))
+            }
+            return true
+        }
         try {
-            if (current.id == id) {
-                current.session.delete {
-                    reader.deleteGeneral(id)
-                    true
-                }
-            } else reader.deleteGeneral(id)
-            forget(setOf(id))
-            if (current.id == id) returnToMain()
+            if (active) {
+                current.session.delete(::remove)
+                switch(main(stream.lastOrNull()?.turn?.generalSegment), deleted = true)
+            } else remove()
+            drafts.take(null, entryId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
