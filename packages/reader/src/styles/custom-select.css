@@ -318,6 +318,19 @@
   padding: 0 var(--biliscript-space-sm);
 }
 
+#biliscript-reading-view .biliscript-reading-sub-actions .custom-select-trigger {
+  height: var(--sub-control-size);
+}
+
+#biliscript-reading-view .biliscript-reading-track-picker > .custom-select-trigger > .custom-select-value {
+  margin-inline: auto;
+}
+
+#biliscript-reading-view .biliscript-reading-track-picker[data-bilingual="true"] > .custom-select-trigger > .custom-select-value {
+  min-width: min(2em, 40%);
+  margin-inline-end: 0;
+}
+
 #biliscript-reading-view .biliscript-reading-settings-host .biliscript-set-row.is-disabled .custom-select-trigger:not([aria-busy="true"]) {
   cursor: not-allowed;
 }

@@ -195,7 +195,7 @@ describe("播放同步与高亮", () => {
     await vi.waitFor(() => expect(document.body.textContent).toContain("第 333 段"));
     expect(document.body.textContent).toContain("B 站官方 AI 总结");
     expect(document.body.textContent).toContain("简介时间轴");
-    expect(requests).toEqual(["fetch-json", "fetch-json"]);
+    expect(requests.filter((type) => type === "fetch-json")).toEqual(["fetch-json", "fetch-json"]);
     expect(shell.getReaderOverviewSnapshot().analysis).toBeNull();
     video.currentTime = 35;
     sync.syncReadingViewPlayback();

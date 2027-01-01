@@ -4659,6 +4659,12 @@
     flex-basis: 164px;
   }
 
+  .chat-history-filters .biliscript-reading-search-clear::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
+
   .chat-history-scope {
     display: flex;
     background: var(--biliscript-reader-fill-hover);

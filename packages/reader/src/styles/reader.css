@@ -929,19 +929,6 @@
     width: max-content;
   }
 
-  .biliscript-reading-sub-actions .custom-select-trigger {
-    height: var(--sub-control-size);
-  }
-
-  .biliscript-reading-track-picker > .custom-select-trigger > .custom-select-value {
-    margin-inline: auto;
-  }
-
-  :scope#biliscript-reading-view .biliscript-reading-track-picker[data-bilingual="true"] > .custom-select-trigger > .custom-select-value {
-    min-width: min(2em, 40%);
-    margin-inline-end: 0;
-  }
-
   .biliscript-reading-sub-actions .biliscript-reading-icon-btn,
   .biliscript-reading-sub-toolbar :is(.biliscript-reading-search-clear, .biliscript-reading-search-nav) {
     box-sizing: border-box;
@@ -1082,12 +1069,6 @@
     transition-property: background, color;
     transition-duration: var(--bs-tr-fast);
     transition-timing-function: var(--bs-tr-out);
-  }
-
-  .chat-history-filters .biliscript-reading-search-clear::after {
-    content: "";
-    position: absolute;
-    inset: -4px;
   }
 
   .biliscript-reading-search-clear:is(:hover, :focus-visible):not(:disabled) {
