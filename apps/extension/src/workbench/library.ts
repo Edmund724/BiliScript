@@ -39,6 +39,7 @@ interface LibraryOrganization {
 }
 
 export interface LibrarySnapshot extends LibraryOrganization {
+  videoChats: RecentVideoChat[];
   items: LibraryItem[];
 }
 
@@ -70,10 +71,10 @@ async function readState(store: SubtitleIdbStore): Promise<LibraryState> {
 export async function loadLibrary(): Promise<LibrarySnapshot> {
   const store = resolveActiveSubtitleStore();
   const { favorites, topics, videos } = await readState(store);
-  const items = await collectLibraryItems(store, videos);
+  const { items, videoChats } = await collectLibraryItems(store, videos);
   const ids = new Set(items.map(item => item.id));
   return {
-    items, favorites: favorites.filter(id => ids.has(id)),
+    items, videoChats, favorites: favorites.filter(id => ids.has(id)),
     topics: topics.map(topic => ({ ...topic, itemIds: topic.itemIds.filter(id => ids.has(id)) }))
   };
 }

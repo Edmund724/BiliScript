@@ -2,8 +2,7 @@ import { bindRecentActions } from "../../workbench/navigation.js";
 import {
   doesConversationMatchCurrentContext,
   doesTabMatchContextUrl,
-  formatConversationTimestamp,
-  buildConversationTitleDisplay
+  formatConversationTimestamp
 } from "@biliscript/core/ai/conversation";
 import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
@@ -22,28 +21,21 @@ import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { chatSessionState } from "@biliscript/reader/chat/chat-state";
 import { state } from "@biliscript/reader/state/page-state";
 import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
-import { deleteGeneralSegmentEntry, readConversationById, resolveBiliHistoryUrl } from "../../chat/conversation-storage.js";
-import { isLiveTextToolSummary, type ConversationSummaryItem } from "@biliscript/reader/chat/conversation-types";
-import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
+import { deleteGeneralSegmentEntry, readConversationById } from "../../chat/conversation-storage.js";
+import { isLiveTextToolSummary } from "@biliscript/reader/chat/conversation-types";
 import { isLiveTextToolHistoryEntry, type LiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
 import type { LiveTextToolRecord } from "../../live/live-text-tool-records.js";
 import { renderLiveTextToolRecordHtml } from "./live-text-records.js";
 import { createHistorySearch, type HistoryItem } from "./history-search.js";
 import { hydrateMarkdownContent } from "@biliscript/reader/ui/markdown";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
-import { buildSidebarRecentItemHtml } from "@biliscript/reader/views/sidebar";
+import { renderHistoryRows } from "../../workbench/sidebar.js";
 import { ids as domIds } from "@biliscript/reader/shared/dom-ids";
 import type { ConversationDeletion } from "../../chat/conversation-store.js";
 import {
   invalidateReaderUndoAction,
   pushReaderUndoAction
 } from "../undo-controller.js";
-
-const HISTORY_LINK_ARROW_ICON = renderUiIcon("arrowUpRight", {
-  className: "chat-history-site-arrow",
-  size: 11,
-  strokeWidth: 2
-});
 
 function historyKey(item: HistoryItem): string {
   return "segmentId" in item ? "segment:" + item.segmentId : item.id;
@@ -91,69 +83,6 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       const full = await readConversationById(id);
       return full && isLiveTextToolHistoryEntry(full) ? full : null;
     });
-
-  function resolveConversationSite(conversation: ConversationSummaryItem): SiteId {
-    if (conversation.site) {
-      return normalizeSiteId(conversation.site);
-    }
-    if (!isLiveTextToolSummary(conversation) && conversation.contextRef?.site) {
-      return normalizeSiteId(conversation.contextRef.site);
-    }
-    const contextKey = String(conversation.contextKey || "").trim();
-    if (contextKey.startsWith("video:youtube:")) {
-      return "youtube";
-    }
-    const rawUrl =
-      (!isLiveTextToolSummary(conversation) ? conversation.contextRef?.url : "") ||
-      conversation.contextUrl;
-    return normalizeSiteId(detectSiteFromUrl(rawUrl));
-  }
-
-  function formatSiteBadgeLabel(site: SiteId): string {
-    return site === "youtube" ? "YouTube" : "B 站";
-  }
-
-  function resolveConversationVideoUrl(conversation: ConversationSummaryItem, site: SiteId): string {
-    if (!conversation.isVideoContext) {
-      return "";
-    }
-    if (site === "bilibili") {
-      const directUrl = resolveBiliHistoryUrl(conversation);
-      if (directUrl) return directUrl;
-    }
-    const candidates: string[] = [
-      String(conversation.contextUrl || "").trim(),
-      String(conversation.contextRef?.url || "").trim()
-    ];
-    const contextKey = String(conversation.contextKey || "").trim();
-    if (contextKey.startsWith("video:youtube:")) {
-      const videoId = contextKey.slice("video:youtube:".length).split("|")[0]?.trim() || "";
-      if (videoId) {
-        candidates.push(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`);
-      }
-    }
-    for (const raw of candidates) {
-      if (!raw) continue;
-      try {
-        const parsed = new URL(raw);
-        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-          return parsed.href;
-        }
-      } catch {
-        continue;
-      }
-    }
-    return "";
-  }
-
-  function historySiteHtml(conversation: ConversationSummaryItem): string {
-    const site = resolveConversationSite(conversation);
-    const siteLabel = formatSiteBadgeLabel(site);
-    const videoUrl = resolveConversationVideoUrl(conversation, site);
-    return videoUrl
-      ? `<a class="chat-history-site chat-history-site-link" data-site="${escapeHtml(site)}" href="${escapeHtml(videoUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(`在新标签页打开原视频：${videoUrl}`)}" aria-label="${escapeHtml(`在新标签页打开 ${siteLabel} 原视频`)}">${escapeHtml(siteLabel)}${HISTORY_LINK_ARROW_ICON}</a>`
-      : `<span class="chat-history-site" data-site="${escapeHtml(site)}">${escapeHtml(siteLabel)}</span>`;
-  }
 
   let openLiveHistoryId: ConversationId | null = null;
   let openLiveHistoryRecords: LiveTextToolRecord[] | null = null;
@@ -231,14 +160,6 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     if (titleEl) {
       titleEl.textContent = inLiveDetail ? "伴看记录" : "最近";
     }
-    const popover = resolveHistoryPopover();
-    const searchBtn = popover?.querySelector<HTMLButtonElement>(`#${domIds.readingChatHistorySearchBtn}`);
-    if (searchBtn) searchBtn.hidden = inLiveDetail;
-    if (inLiveDetail) {
-      const searchPanel = popover?.querySelector<HTMLElement>(`#${domIds.readingChatHistorySearchPanel}`);
-      if (searchPanel) searchPanel.hidden = true;
-      searchBtn?.setAttribute("aria-expanded", "false");
-    }
     const backBtn = resolveHistoryBackBtn();
     if (backBtn) {
       const label = inLiveDetail ? "返回历史列表" : "收起侧栏";
@@ -249,7 +170,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
   }
 
   mountScrollState();
-  const search = createHistorySearch(resolveHistoryPopover()?.querySelector(".chat-history-filters") ?? null, () => {
+  const search = createHistorySearch(resolveHistoryPopover(), () => {
     historyList.scrollTop = 0;
     renderHistoryList();
   }, () => renderHistoryList({ revealCurrent: !historyList.scrollTop }));
@@ -582,7 +503,8 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     const inLiveDetail = isLiveTextToolSummary(selected);
     const showSegments = !!deps.openGeneralSegment && !resolveHistoryPopover()?.hidden &&
       state.settings?.generalChatMode !== "off";
-    const { items, filtered, status, excerpts } = search.select(inLiveDetail, showSegments);
+    const result = search.select(chatSessionState.savedConversations, showSegments ? "stored" : null, inLiveDetail);
+    const { items, filtered } = result;
     if (historyClearBtn) {
       historyClearBtn.hidden = !items.length || inLiveDetail || filtered;
       historyClearBtn.disabled = Boolean(pendingSwitchId);
@@ -691,45 +613,11 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
       }
     }
 
-    const notice = status || (!items.length ? "没有匹配的历史对话" : "");
-    historyList.innerHTML = items
-      .map((entry) => {
-        const conversation = "segmentId" in entry ? null : entry;
-        const liveEntry = isLiveTextToolSummary(conversation) ? conversation : null;
-        const isActive = !liveEntry && conversation?.id === chatSessionState.currentConversationId;
-        const isLiveMatch = Boolean(
-          conversation &&
-          !liveEntry &&
-          !isActive &&
-          canHighlightLiveMatches &&
-          doesConversationMatchCurrentContext(conversation, liveVideoRef, chatSessionState.liveContextKey)
-        );
-        const isSwitching = conversation?.id === pendingSwitchId;
-        const timestamp = formatConversationTimestamp(entry.updatedAt || conversation?.createdAt || 0);
-        const metaText = isSwitching ? "正在保存当前回答…" : liveEntry ? `${timestamp} · ${liveEntry.recordCount} 条记录` : timestamp;
-        const siteHtml = conversation?.isVideoContext ? historySiteHtml(conversation) : "";
-        const titleDisplay = buildConversationTitleDisplay(entry.title, 30);
-        const excerpt = "segmentId" in entry ? entry.excerpt : excerpts?.get(entry.id);
-        return buildSidebarRecentItemHtml({
-          kind: "segmentId" in entry ? "segment" : "conversation",
-          id: "segmentId" in entry ? entry.segmentId : entry.id,
-          title: entry.title,
-          titleMain: titleDisplay.main,
-          ...(titleDisplay.suffix ? { titleSuffix: titleDisplay.suffix } : {}),
-          ...(liveEntry ? { kindLabel: "伴看记录" } : {}),
-          meta: metaText,
-          excerpt: excerpt ?? null,
-          ...(siteHtml ? { siteHtml } : {}),
-          active: isActive,
-          liveMatch: isLiveMatch,
-          switching: isSwitching,
-          disabled: Boolean(pendingSwitchId),
-          removeLabel: liveEntry ? "删除伴看记录" : "删除历史对话",
-          removeTitle: liveEntry ? "删除伴看记录" : "删除历史对话",
-          removeDisabled: Boolean(pendingSwitchId)
-        });
-      })
-      .join("") + (notice ? `<div class="chat-history-search-status" role="status">${escapeHtml(notice)}</div>` : "");
+    historyList.innerHTML = renderHistoryRows(result, { conversationId: currentId }, {
+      pendingSwitchId,
+      matchesVideo: conversation => canHighlightLiveMatches &&
+        doesConversationMatchCurrentContext(conversation, liveVideoRef, chatSessionState.liveContextKey)
+    });
     bindHistoryActions();
     const nextItems = Array.from(historyList.querySelectorAll<HTMLElement>(".chat-history-item"));
     if (snapshot) {

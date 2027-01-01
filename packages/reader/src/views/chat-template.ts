@@ -29,9 +29,6 @@ export function buildChatHistoryHtml(showClearAll: boolean): string {
     rootAttributes: `role="dialog" aria-modal="true" aria-label="全部对话" tabindex="-1" hidden`,
     collapseLabel: "收起侧栏",
     collapseControls: ids.readingChatHistoryPopover,
-    searchLabel: "搜索对话",
-    searchControls: ids.readingChatHistorySearchPanel,
-    searchExpanded: "false",
     recentTitle: "最近",
     showClearAll
   });

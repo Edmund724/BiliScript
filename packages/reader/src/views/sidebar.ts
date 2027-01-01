@@ -29,9 +29,6 @@ export interface SidebarTemplateOptions {
   collapseLabel?: string;
   collapseControls?: string;
   collapseExpanded?: string;
-  searchLabel?: string;
-  searchControls?: string;
-  searchExpanded?: string;
   newChatDisabled?: boolean;
   recentTitle?: string;
   recentSectionHidden?: boolean;
@@ -83,12 +80,10 @@ export function buildSidebarTemplateHtml(options: SidebarTemplateOptions): strin
   const rootClass = variant === "drawer"
     ? "biliscript-sidebar biliscript-sidebar-drawer chat-history-popover"
     : "biliscript-sidebar";
-  const collapseLabel = options.collapseLabel ?? (variant === "drawer" ? "收起侧栏" : "收起侧栏");
-  const searchLabel = options.searchLabel ?? "搜索资料";
+  const collapseLabel = options.collapseLabel ?? "收起侧栏";
   const collapseExpanded = options.collapseExpanded !== undefined ? ` aria-expanded="${options.collapseExpanded}"` : "";
   const collapseControls = options.collapseControls ? ` aria-controls="${options.collapseControls}"` : "";
-  const searchExpanded = options.searchExpanded !== undefined ? ` aria-expanded="${options.searchExpanded}"` : "";
-  const searchControls = options.searchControls ? ` aria-controls="${options.searchControls}"` : "";
+  const searchControls = ids.searchPanel ? ` data-history-search aria-controls="${ids.searchPanel}" aria-expanded="false"` : "";
   const collapseIcon = options.collapseExpanded === "false" ? "panelLeftOpen" : "panelLeftClose";
   const searchPanel = ids.searchPanel
     ? `<div id="${ids.searchPanel}" class="biliscript-sidebar-search" hidden>
@@ -122,7 +117,7 @@ export function buildSidebarTemplateHtml(options: SidebarTemplateOptions): strin
         <span class="biliscript-sidebar-brand-name brand-name">BiliScript</span>
       </div>
       <div class="biliscript-sidebar-actions sidebar-actions">
-        <button id="${ids.search}" type="button" class="biliscript-sidebar-action" aria-label="${escapeHtml(searchLabel)}" title="${escapeHtml(searchLabel)}"${searchControls}${searchExpanded}>${renderUiIcon("search", { size: 18 })}</button>
+        <button id="${ids.search}" type="button" class="biliscript-sidebar-action" aria-label="搜索对话" title="搜索对话"${searchControls}>${renderUiIcon("search", { size: 18 })}</button>
         <button id="${ids.collapse}" type="button" class="biliscript-sidebar-action" aria-label="${escapeHtml(collapseLabel)}" title="${escapeHtml(collapseLabel)}"${collapseControls}${collapseExpanded}>${renderUiIcon(collapseIcon, { size: 18 })}</button>
       </div>
     </header>

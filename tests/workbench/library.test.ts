@@ -86,8 +86,8 @@ describe("工作台本地资料", () => {
       messages: [{ role: "user", segmentId: "topic", content: "课程笔记" }] });
     await store.putConversation(chat);
     await store.putConversation({ ...chat, updatedAt: 30, messages: [...chat.messages, { role: "user", content: "继续" }] });
-    await expect(loadRecentVideoChats()).resolves.toEqual([
-      { conversationId: chat.id, title: chat.title, updatedAt: 30 }
+    await expect(loadRecentVideoChats()).resolves.toMatchObject([
+      { id: chat.id, title: chat.title, contextTitle: chat.contextTitle, updatedAt: 30 }
     ]);
   });
 

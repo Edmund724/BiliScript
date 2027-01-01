@@ -308,6 +308,13 @@ async function run(ctx) {
     assert.equal(requests.length, 2);
     assert.ok(!requests[1].includes(firstTitle));
     await click(cdp, "#search");
+    await expect("侧栏搜索保持当前对话并聚焦输入框", '!document.querySelector("#conversation").hidden && document.activeElement === document.querySelector("#history-search-input")');
+    await cdp.send("Input.insertText", { text: firstTitle });
+    await expect("侧栏按分段正文显示命中片段", `document.querySelectorAll("#recent .chat-history-item").length === 1 &&
+      document.querySelector("#recent .chat-history-excerpt")?.textContent.includes("${firstTitle}")`);
+    await click(cdp, "#history-search-clear");
+    await expect("清空搜索后恢复历史", 'document.querySelectorAll("#recent .chat-history-item").length === 2');
+    await click(cdp, "#library");
     await click(cdp, "#query");
     await cdp.send("Input.insertText", { text: firstTitle });
     await expect("搜索命中通用对话旧段", `document.querySelectorAll("#entries li").length === 1 &&
@@ -358,6 +365,11 @@ async function run(ctx) {
       document.querySelectorAll("#recent > div").length === 3 &&
       document.querySelector('#recent > :last-child button[data-conversation-id="video-chat"]')?.textContent.includes("课程回顾") &&
       !document.querySelector("#video-section")`);
+    await click(cdp, "#search");
+    await cdp.send("Input.insertText", { text: "页表负责维护" });
+    await expect("侧栏按视频回答筛选且保留资料页", `!document.querySelector("#materials").hidden &&
+      document.querySelectorAll("#recent .chat-history-item").length === 1 &&
+      document.querySelector("#recent .chat-history-excerpt")?.textContent.includes("页表负责维护")`);
     await click(cdp, "#recent button[data-conversation-id]");
     await expect("视频会话在右侧主区打开并复用聊天界面渲染 Markdown", `(() => {
       const section = document.querySelector("#video-chat");
@@ -440,8 +452,8 @@ async function run(ctx) {
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: handle.x + 48, y: handle.y, button: "left", buttons: 0, clickCount: 1 });
     await expect("拖动侧栏分隔条调整宽度", `Math.abs(document.querySelector("#sidebar").getBoundingClientRect().width - (${sidebarWidth} + 48)) < 2 && Boolean(localStorage.getItem("biliscript.workbench.sidebarWidth"))`);
     await checkSidebarMotion(cdp);
-    await click(cdp, "#search");
-    await expect("侧栏搜索按钮打开我的资料并聚焦搜索框", '!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")');
+    await click(cdp, "#library");
+    await expect("我的资料打开并聚焦资料搜索框", '!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")');
     await expect("工作台浅色统一柔和底色", `(() => {
       const probe = document.createElement("canvas");
       probe.width = probe.height = 1;

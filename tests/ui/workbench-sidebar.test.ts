@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { toConversationSummaryItem } from "@biliscript/core/ai/conversation-types";
+import { createHistorySearch } from "../../apps/extension/src/reader/chat/history-search.js";
 import { buildGeneralSegmentCards } from "@biliscript/core/ai/general-stream";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { element, initializeControls } from "../../apps/extension/src/workbench/controls.js";
@@ -75,14 +77,16 @@ it("最近按更新时间混排，区分同名同 ID 的话题和视频，切换
     { role: "user", content: "操作系统", segmentId: "second", createdAt: 2000 }
   ]);
   const events: string[] = [];
-  const videos = [{ conversationId: "second", title: "操作系统", updatedAt: 1500 }];
+  const video = toConversationSummaryItem({ id: "second", title: "操作系统", updatedAt: 1500, isVideoContext: true })!;
+  const search = createHistorySearch(element("sidebar"), () => {}, () => {});
+  const recent = search.select([video], cards, false);
   const actions = {
     select(id: string) { events.push("选择 " + id); },
     selectVideo(id: string) { events.push("视频 " + id); },
     remove(id: string) { events.push("删除 " + id); },
     removeVideo(id: string) { events.push("删除视频 " + id); }
   };
-  renderRecent(cards, videos, { segmentId: "second" }, actions);
+  renderRecent(recent, { segmentId: "second" }, actions);
   expect(element("recent-section").hidden).toBe(false);
   expect(element("recent").firstElementChild?.getAttribute("data-segment-id")).toBe("second");
   expect(element("recent").lastElementChild?.getAttribute("data-segment-id")).toBe("first");
@@ -93,12 +97,12 @@ it("最近按更新时间混排，区分同名同 ID 的话题和视频，切换
   element("recent").querySelector<HTMLButtonElement>('[data-conversation-id="second"]')!.click();
   element("recent").querySelector<HTMLButtonElement>('[data-id="second"] .remove-segment')!.click();
   expect(events).toEqual(["选择 first", "删除 second", "视频 second", "删除视频 second"]);
-  renderRecent(cards, videos, { conversationId: "second" }, actions);
+  renderRecent(recent, { conversationId: "second" }, actions);
   expect(element("recent").querySelectorAll("[aria-current]")).toHaveLength(1);
   expect(element("recent").querySelector("[aria-current]")?.getAttribute("data-conversation-id")).toBe("second");
-  renderRecent(cards, videos, { segmentId: null }, actions);
+  renderRecent(recent, { segmentId: null }, actions);
   expect(element("recent").querySelector("[aria-current]")).toBeNull();
-  renderRecent([], [], { segmentId: null }, actions);
+  renderRecent(search.select([], [], false), { segmentId: null }, actions);
   expect(element("recent-section").hidden).toBe(true);
   expect(element("recent").childElementCount).toBe(0);
 });

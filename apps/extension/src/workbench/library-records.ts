@@ -1,6 +1,6 @@
 import { messageText } from "@biliscript/core/ai/conversation-search";
-import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
-import { generalSegmentTitle, getMessageSegmentId } from "@biliscript/core/ai/general-stream";
+import { GENERAL_MAIN_STREAM_ID, toConversationSummaryItem, type ConversationSummaryItem } from "@biliscript/core/ai/conversation-types";
+import { readGeneralSegments } from "../reader/chat/history-search.js";
 import { buildCanonicalVideoUrl, extractBvid, extractPageIndex } from "@biliscript/core/bilibili/video-id-shared";
 import { parseBiliStorageId, parseBvid } from "@biliscript/core/shared/brand";
 import { formatClock } from "@biliscript/core/shared/clock-text";
@@ -41,7 +41,7 @@ export type LibraryItem = LibraryEntry & (
   | { kind: "chat"; conversationId: string; segmentId?: string }
 );
 
-export type RecentVideoChat = Pick<Extract<LibraryItem, { kind: "chat" }>, "conversationId" | "title" | "updatedAt">;
+export type RecentVideoChat = ConversationSummaryItem;
 
 export function videoId(ref: VideoRef): string {
   return "video:" + toVideoStorageKey(ref);
@@ -132,31 +132,8 @@ function formatChatLine(entry: LibraryChatMessage): string {
   return (entry.role === "user" ? "用户" : "助手") + "\n" + entry.text;
 }
 
-interface GeneralSegment {
-  title: string;
-  updatedAt: number;
-  messages: LibraryChatMessage[];
-}
-
-async function readGeneralSegments(store: SubtitleIdbStore) {
-  const result = new Map<string, GeneralSegment>();
-  const stream = await store.getConversation(GENERAL_MAIN_STREAM_ID);
-  for (const message of stream?.messages ?? []) {
-    const entry = chatEntry(message);
-    if (!entry) continue;
-    const id = getMessageSegmentId("segmentId" in message && typeof message.segmentId === "string"
-      ? { segmentId: message.segmentId } : undefined);
-    const segment = result.get(id) ?? { title: "", updatedAt: 0, messages: [] };
-    if (!segment.title && message.role === "user") {
-      segment.title = generalSegmentTitle(entry.text, message.pageAnchor);
-    }
-    if ("createdAt" in message && typeof message.createdAt === "number") {
-      segment.updatedAt = Math.max(segment.updatedAt, message.createdAt);
-    }
-    segment.messages.push(entry);
-    result.set(id, segment);
-  }
-  return result;
+function chatMessages(messages: readonly PersistedConversationMessage[]): LibraryChatMessage[] {
+  return messages.map(chatEntry).filter((entry): entry is LibraryChatMessage => Boolean(entry));
 }
 
 export function collectVideos(headers: SubtitlePageHeaderRecord[], conversations: ConversationMetaRecord[], saved: SavedVideo[]) {
@@ -186,29 +163,26 @@ export function collectVideos(headers: SubtitlePageHeaderRecord[], conversations
   return { sources, videos };
 }
 
-function recentVideoChat(meta: ConversationMetaRecord, video: SavedVideo | undefined): RecentVideoChat {
-  return {
-    conversationId: meta.id,
-    title: video ? displayTitle(meta.title || video.title, video.ref) : meta.title || "视频对话",
-    updatedAt: meta.updatedAt
-  };
+function recentVideoChat(meta: ConversationMetaRecord): RecentVideoChat | null {
+  if (meta.kind !== "chat" || !meta.messageCount || !meta.isVideoContext || meta.id === GENERAL_MAIN_STREAM_ID) return null;
+  const summary = toConversationSummaryItem(meta);
+  if (!summary) return null;
+  const video = conversationSource(meta);
+  summary.title = video ? displayTitle(meta.title || video.title, video.ref) : meta.title || "视频对话";
+  return summary;
 }
 
 export async function collectRecentVideoChats(store: SubtitleIdbStore): Promise<RecentVideoChat[]> {
-  const chats: RecentVideoChat[] = [];
-  for (const meta of await store.listConversationMetas()) {
-    if (meta.kind !== "chat" || !meta.messageCount || !meta.isVideoContext || meta.id === GENERAL_MAIN_STREAM_ID) continue;
-    chats.push(recentVideoChat(meta, conversationSource(meta)));
-  }
-  return chats;
+  return (await store.listConversationMetas()).map(recentVideoChat).filter((chat): chat is RecentVideoChat => chat !== null);
 }
 
-export async function collectLibraryItems(store: SubtitleIdbStore, saved: SavedVideo[]): Promise<LibraryItem[]> {
+export async function collectLibraryItems(store: SubtitleIdbStore, saved: SavedVideo[]) {
   const [headers, conversations, notes, highlights] = await Promise.all([
     store.listPageHeaders(), store.listConversationMetas(), store.listNoteDrafts(), store.listNoteHighlights()
   ]);
   const { sources, videos } = collectVideos(headers, conversations, saved);
   const items = [...videos.values()];
+  const videoChats: RecentVideoChat[] = [];
   for (const meta of conversations) {
     if (meta.kind !== "chat" || !meta.messageCount) continue;
     if (meta.id === GENERAL_MAIN_STREAM_ID) {
@@ -221,12 +195,14 @@ export async function collectLibraryItems(store: SubtitleIdbStore, saved: SavedV
       }
       continue;
     }
-    if (!meta.isVideoContext) continue;
+    const chat = recentVideoChat(meta);
+    if (!chat) continue;
+    videoChats.push(chat);
     const video = conversationSource(meta);
     const source = video ? sources.get(videoId(video.ref)) : undefined;
     const coverUrl = source?.coverUrl || video?.coverUrl;
     items.push({
-      kind: "chat", id: "chat:" + meta.id, available: true, ...recentVideoChat(meta, video),
+      kind: "chat", id: "chat:" + meta.id, available: true, conversationId: meta.id, title: chat.title, updatedAt: chat.updatedAt,
       detail: [(source?.title || video?.title), meta.messageCount + " 条消息"].filter(Boolean).join(" · "),
       ...(video ? { url: buildCanonicalVideoUrl(video.ref, video.pageIndex) } : {}),
       ...(coverUrl ? { coverUrl } : {})
@@ -256,7 +232,8 @@ export async function collectLibraryItems(store: SubtitleIdbStore, saved: SavedV
       });
     }
   }
-  return items.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+  items.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+  return { items, videoChats };
 }
 
 async function readSubtitles(store: SubtitleIdbStore, ref: VideoRef) {
@@ -287,10 +264,10 @@ export function createBodyReader(store: SubtitleIdbStore) {
       case "chat": {
         if (item.segmentId) {
           segments ??= readGeneralSegments(store);
-          return ((await segments).get(item.segmentId)?.messages ?? []).map(formatChatLine).join("\n\n");
+          return chatMessages((await segments).get(item.segmentId)?.messages ?? []).map(formatChatLine).join("\n\n");
         }
         const record = await store.getConversation(item.conversationId);
-        return (record?.messages ?? []).map(chatEntry).filter((entry): entry is LibraryChatMessage => Boolean(entry))
+        return chatMessages(record?.messages ?? [])
           .map(formatChatLine).join("\n\n");
       }
       case "video":
@@ -306,8 +283,8 @@ export async function readChatMessages(
   item: Extract<LibraryItem, { kind: "chat" }>
 ): Promise<LibraryChatMessage[]> {
   if (item.segmentId) {
-    return (await readGeneralSegments(store)).get(item.segmentId)?.messages ?? [];
+    return chatMessages((await readGeneralSegments(store)).get(item.segmentId)?.messages ?? []);
   }
   const record = await store.getConversation(item.conversationId);
-  return (record?.messages ?? []).map(chatEntry).filter((entry): entry is LibraryChatMessage => Boolean(entry));
+  return chatMessages(record?.messages ?? []);
 }

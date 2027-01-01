@@ -10,6 +10,7 @@ import { attachToChat, bindWorkspaceNavigation } from "./navigation.js";
 import { element, initializeControls } from "./controls.js";
 import type { RecentVideoChat } from "./library.js";
 import { buildWorkspacePagesHtml, mountWorkspacePages } from "./pages.js";
+import { createHistorySearch } from "../reader/chat/history-search.js";
 import { mountSidebar, renderRecent } from "./sidebar.js";
 import { mountPageReader } from "./page-reader.js";
 
@@ -21,6 +22,7 @@ export const WORKSPACE_HTML = `
       root: "sidebar",
       collapse: "collapse",
       search: "search",
+      searchPanel: "history-search",
       newChat: "start",
       chat: "chat",
       library: "library",
@@ -62,6 +64,15 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   syncPageAppearance();
   initializeControls();
   const sidebar = mountSidebar();
+  const search = createHistorySearch(element("sidebar"), () => {
+    element("recent").scrollTop = 0;
+    syncRecent();
+  }, syncRecent);
+  window.addEventListener("pagehide", search.dispose, { once: true });
+  element("sidebar-drawer").addEventListener("close", () => {
+    search.reset();
+    syncRecent();
+  });
   const narrow = window.matchMedia?.("(width < 720px)");
   const isNarrow = () => Boolean(narrow?.matches);
   const compactScrollAreas = ".custom-select-dropdown";
@@ -171,7 +182,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
 
   function syncRecent() {
     const current = activeChat === "video" ? { conversationId: activeVideoId } : { segmentId: lastGeneralSegmentId };
-    renderRecent(lastGeneralCards, videoChats, current, {
+    renderRecent(search.select(videoChats, lastGeneralCards, false), current, {
       select: openGeneralChat,
       selectVideo: openVideoChat,
       removeVideo(id) {
@@ -201,6 +212,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     }
     if (location.hash !== `#${nav}`) history.replaceState(null, "", `#${nav}`);
     pages.notify("");
+    search.reset();
     syncRecent();
   }
 
@@ -255,7 +267,6 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     back();
     currentView()?.openSettings();
   };
-  element("search").onclick = () => open("library");
   const openHashPage = () => {
     const page = location.hash.slice(1);
     if (page === "library" || page === "tasks") open(page);

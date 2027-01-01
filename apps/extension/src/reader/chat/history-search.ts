@@ -1,9 +1,8 @@
 import { findConversationExcerpt, matchConversationMetadata, messageText } from "@biliscript/core/ai/conversation-search";
 import { GENERAL_MAIN_STREAM_ID, type ConversationSummaryItem } from "@biliscript/core/ai/conversation-types";
-import { generalSegmentTitle, getMessageSegmentId } from "@biliscript/core/ai/general-stream";
+import { generalSegmentTitle, getMessageSegmentId, type GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
 import type { ConversationId } from "@biliscript/core/shared/brand";
-import { chatSessionState } from "@biliscript/reader/chat/chat-state";
-import type { PersistedConversationMessage } from "../../subtitle/idb-leaf.js";
+import type { PersistedConversationMessage, SubtitleIdbStore } from "../../subtitle/idb-leaf.js";
 import { resolveActiveSubtitleStore } from "../../subtitle/store-client.js";
 
 const SEARCH_BATCH_SIZE = 64;
@@ -17,14 +16,21 @@ interface SegmentHistory {
 
 export type HistoryItem = ConversationSummaryItem | Omit<SegmentHistory, "messages"> & { excerpt: string | null };
 
+export interface HistorySearchResult {
+  items: HistoryItem[];
+  status: string;
+  filtered: boolean;
+  excerpts: ReadonlyMap<ConversationId, string> | null;
+}
+
 interface SegmentSnapshot {
-  updatedAt: number;
-  rows: SegmentHistory[];
+  revision: number | readonly GeneralSegmentCard[];
+  rows: Map<string, SegmentHistory>;
   status: string;
 }
 
-async function readSegments(fallbackTime: number): Promise<SegmentHistory[]> {
-  const stream = await resolveActiveSubtitleStore().getConversation(GENERAL_MAIN_STREAM_ID);
+export async function readGeneralSegments(store: SubtitleIdbStore) {
+  const stream = await store.getConversation(GENERAL_MAIN_STREAM_ID);
   const segments = new Map<string, SegmentHistory>();
   for (const message of stream?.messages ?? []) {
     if (message.role !== "user" && message.role !== "assistant") continue;
@@ -40,9 +46,7 @@ async function readSegments(fallbackTime: number): Promise<SegmentHistory[]> {
     segment.updatedAt = Math.max(segment.updatedAt, message.createdAt ?? 0);
     segment.messages.push(message);
   }
-  return Array.from(segments.values(), item => ({
-    ...item, title: item.title || "新聊天", updatedAt: item.updatedAt || fallbackTime
-  }));
+  return segments;
 }
 
 interface SearchRequest {
@@ -52,7 +56,10 @@ interface SearchRequest {
   status: "pending" | "ready" | "error";
 }
 
-export function createHistorySearch(toolbar: HTMLElement | null, render: () => void, onSegmentsLoaded: () => void) {
+export function createHistorySearch(root: HTMLElement | null, render: () => void, onSegmentsLoaded: () => void) {
+  const toolbar = root?.querySelector<HTMLElement>(".chat-history-filters");
+  const panel = root?.querySelector<HTMLElement>(".biliscript-sidebar-search");
+  const toggle = root?.querySelector<HTMLButtonElement>("[data-history-search]");
   const input = toolbar?.querySelector<HTMLInputElement>("input");
   const clear = toolbar?.querySelector<HTMLButtonElement>(".biliscript-reading-search-clear");
   let request: SearchRequest | null = null;
@@ -64,10 +71,27 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
     request = null;
   }
 
+  function setExpanded(expanded: boolean) {
+    if (panel) panel.hidden = !expanded;
+    toggle?.setAttribute("aria-expanded", String(expanded));
+  }
+
   function reset() {
+    setExpanded(false);
     cancel();
     segments = undefined;
     if (input) input.value = "";
+    if (clear) clear.hidden = true;
+  }
+
+  function toggleSearch() {
+    if (panel?.hidden) {
+      setExpanded(true);
+      input?.focus({ preventScroll: true });
+      return;
+    }
+    reset();
+    render();
   }
 
   async function searchMessages(current: SearchRequest, ids: ConversationId[]) {
@@ -86,18 +110,25 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
     render();
   }
 
-  function select(inDetail: boolean, showSegments: boolean) {
-    const { savedConversations: source } = chatSessionState;
-    if (!source.length) reset();
+  function select(
+    source: readonly ConversationSummaryItem[],
+    general: readonly GeneralSegmentCard[] | "stored" | null,
+    inDetail: boolean
+  ): HistorySearchResult {
+    if (toggle) toggle.hidden = inDetail;
     if (toolbar) toolbar.hidden = inDetail;
+    if (inDetail) reset();
     if (clear) clear.hidden = !input?.value;
-    const main = showSegments && source.find(item => item.id === GENERAL_MAIN_STREAM_ID);
-    if (!main) {
+    const query = input?.value.trim() ?? "";
+    const main = source.find(item => item.id === GENERAL_MAIN_STREAM_ID);
+    const cards = general === "stored" ? null : general;
+    const revision = general === "stored" ? main?.updatedAt : query && cards?.length ? cards : undefined;
+    if (revision === undefined) {
       segments = undefined;
-    } else if (!inDetail && segments?.updatedAt !== main.updatedAt) {
-      const current: SegmentSnapshot = { updatedAt: main.updatedAt, rows: [], status: "正在读取聊天记录…" };
+    } else if (!inDetail && segments?.revision !== revision) {
+      const current: SegmentSnapshot = { revision, rows: new Map(), status: "正在读取聊天记录…" };
       segments = current;
-      void readSegments(main.createdAt).then(rows => {
+      void readGeneralSegments(resolveActiveSubtitleStore()).then(rows => {
         if (segments !== current) return;
         current.rows = rows;
         current.status = "";
@@ -109,13 +140,15 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
       });
     }
     const items = source.filter(item => item.id !== GENERAL_MAIN_STREAM_ID);
-    const query = input?.value.trim() ?? "";
     function mergeSegments(conversations: ConversationSummaryItem[]): HistoryItem[] {
-      if (!segments?.rows.length) return conversations;
       const rows: HistoryItem[] = [...conversations];
       const needle = query.toLowerCase();
-      for (const { segmentId, title, updatedAt, messages } of segments.rows) {
-        const excerpt = query ? findConversationExcerpt(messages, query) : null;
+      const entries = cards ?? segments?.rows.values() ?? [];
+      for (const entry of entries) {
+        const { segmentId } = entry;
+        const title = entry.title || "新聊天";
+        const updatedAt = entry.updatedAt || main?.createdAt || 0;
+        const excerpt = query ? findConversationExcerpt(segments?.rows.get(segmentId)?.messages, query) : null;
         if (needle && !excerpt && !title.toLowerCase().includes(needle)) continue;
         rows.push({ segmentId, title, updatedAt, excerpt });
       }
@@ -150,6 +183,7 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
     render();
   }
 
+  toggle?.addEventListener("click", toggleSearch);
   input?.addEventListener("input", render);
   clear?.addEventListener("click", clearQuery);
   return {
@@ -157,6 +191,7 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
     reset,
     dispose() {
       reset();
+      toggle?.removeEventListener("click", toggleSearch);
       input?.removeEventListener("input", render);
       clear?.removeEventListener("click", clearQuery);
     }

@@ -1,10 +1,12 @@
 import { bindRecentActions, type RecentActions } from "./navigation.js";
-import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
-import { formatConversationTimestamp } from "@biliscript/core/ai/conversation";
+import type { HistorySearchResult } from "../reader/chat/history-search.js";
+import { resolveConversationSite, resolveConversationVideoUrl } from "../chat/history-video.js";
+import { isLiveTextToolSummary, type ConversationSummaryItem } from "@biliscript/core/ai/conversation-types";
+import { escapeHtml } from "@biliscript/core/shared/string-utils";
+import { buildConversationTitleDisplay, formatConversationTimestamp } from "@biliscript/core/ai/conversation";
 import { renderUiIcon, type UiIconName } from "@biliscript/reader/ui/icon-registry";
 import { renderSidebarRecentItemsHtml, type SidebarRecentItem } from "@biliscript/reader/views/sidebar";
 import { element } from "./controls.js";
-import type { RecentVideoChat } from "./library.js";
 
 const WIDTH_STORAGE_KEY = "biliscript.workbench.sidebarWidth";
 const COLLAPSED_STORAGE_KEY = "biliscript.workbench.sidebarCollapsed";
@@ -39,41 +41,72 @@ function renderToggleIcon(button: HTMLButtonElement, collapsed: boolean): void {
   button.insertAdjacentHTML("afterbegin", renderUiIcon(icon, { size: 18 }));
 }
 
-export function renderRecent(
-  segments: readonly GeneralSegmentCard[],
-  videos: readonly RecentVideoChat[],
-  current: { segmentId: string | null } | { conversationId: string },
-  actions: RecentActions
-): void {
-  const ordered = [...segments, ...videos].sort((a, b) => b.updatedAt - a.updatedAt);
-  const items: SidebarRecentItem[] = ordered.map(card => {
-    const { title } = card;
-    if ("conversationId" in card) {
-      return {
-        kind: "conversation",
-        id: card.conversationId,
-        title,
-        titleMain: title,
-        meta: formatConversationTimestamp(card.updatedAt),
-        active: "conversationId" in current && current.conversationId === card.conversationId,
-        removeLabel: `删除「${title}」`
-      };
-    }
+const HISTORY_LINK_ARROW_ICON = renderUiIcon("arrowUpRight", {
+  className: "chat-history-site-arrow",
+  size: 11,
+  strokeWidth: 2
+});
+
+function historySiteHtml(conversation: ConversationSummaryItem): string {
+  const site = resolveConversationSite(conversation);
+  const siteLabel = site === "youtube" ? "YouTube" : "B 站";
+  const videoUrl = resolveConversationVideoUrl(conversation, site);
+  return videoUrl
+    ? `<a class="chat-history-site chat-history-site-link" data-site="${escapeHtml(site)}" href="${escapeHtml(videoUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(`在新标签页打开原视频：${videoUrl}`)}" aria-label="${escapeHtml(`在新标签页打开 ${siteLabel} 原视频`)}">${escapeHtml(siteLabel)}${HISTORY_LINK_ARROW_ICON}</a>`
+    : `<span class="chat-history-site" data-site="${escapeHtml(site)}">${escapeHtml(siteLabel)}</span>`;
+}
+
+type ActiveHistory = { segmentId: string | null } | { conversationId: string };
+
+export function renderHistoryRows(
+  { items, status, excerpts }: HistorySearchResult,
+  current: ActiveHistory,
+  video?: {
+    pendingSwitchId: string | null;
+    matchesVideo(conversation: ConversationSummaryItem): boolean;
+  }
+): string {
+  const pending = Boolean(video?.pendingSwitchId);
+  const rows: SidebarRecentItem[] = items.map(entry => {
+    const segment = "segmentId" in entry;
+    const conversation = segment ? null : entry;
+    const live = isLiveTextToolSummary(conversation) ? conversation : null;
+    const active = segment
+      ? "segmentId" in current && current.segmentId === entry.segmentId
+      : !live && "conversationId" in current && current.conversationId === entry.id;
+    const switching = Boolean(pending && conversation?.id === video?.pendingSwitchId);
+    const timestamp = formatConversationTimestamp(entry.updatedAt || conversation?.createdAt || 0);
+    const title = buildConversationTitleDisplay(entry.title, 30);
     return {
-      kind: "segment",
-      id: card.segmentId,
-      title,
-      titleMain: title,
-      meta: formatConversationTimestamp(card.updatedAt),
-      active: "segmentId" in current && current.segmentId === card.segmentId,
-      removeLabel: `删除「${title}」`,
-      removeTitle: "删除这段对话"
+      kind: segment ? "segment" : "conversation",
+      id: segment ? entry.segmentId : entry.id,
+      title: entry.title,
+      titleMain: title.main,
+      ...(title.suffix ? { titleSuffix: title.suffix } : {}),
+      ...(live ? { kindLabel: "伴看记录" } : {}),
+      meta: switching ? "正在保存当前回答…" : live ? `${timestamp} · ${live.recordCount} 条记录` : timestamp,
+      excerpt: segment ? entry.excerpt : excerpts?.get(entry.id) ?? null,
+      ...(conversation?.isVideoContext ? { siteHtml: historySiteHtml(conversation) } : {}),
+      active,
+      liveMatch: Boolean(conversation && !live && !active && video?.matchesVideo(conversation)),
+      switching,
+      disabled: pending,
+      removeLabel: `删除「${entry.title}」`,
+      removeTitle: live ? "删除伴看记录" : segment ? "删除这段对话" : "删除历史对话",
+      removeDisabled: pending
     };
   });
+  const notice = status || (!items.length ? "没有匹配的历史对话" : "");
+  return renderSidebarRecentItemsHtml(rows) +
+    (notice ? `<div class="chat-history-search-status" role="status">${escapeHtml(notice)}</div>` : "");
+}
+
+export function renderRecent(result: HistorySearchResult, current: ActiveHistory, actions: RecentActions): void {
   const list = element("recent");
-  list.innerHTML = renderSidebarRecentItemsHtml(items);
+  const hidden = !result.items.length && !result.filtered;
+  element("recent-section").hidden = hidden;
+  list.innerHTML = hidden ? "" : renderHistoryRows(result, current);
   bindRecentActions(list, actions);
-  element("recent-section").hidden = !ordered.length;
 }
 
 export function mountSidebar() {
@@ -211,7 +244,9 @@ export function mountSidebar() {
     });
   };
   drawer.addEventListener("click", event => {
-    if (event.target === drawer || (event.target instanceof Element && event.target.closest("button"))) drawer.close();
+    if (event.target === drawer) return drawer.close();
+    if (!(event.target instanceof Element) || event.target.closest("[data-history-search], .biliscript-sidebar-search")) return;
+    if (event.target.closest("button")) drawer.close();
   }, true);
   narrow?.addEventListener("change", () => {
     restoreToken++;

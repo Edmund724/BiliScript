@@ -53,7 +53,7 @@ export function mountLibrary(root: HTMLElement, actions: LibraryActions) {
   const requestedMeta = new Set<string>();
   const metaQueue: Array<() => void> = [];
   let activeMetaRequests = 0;
-  let data: LibrarySnapshot = { items: [], topics: [], favorites: [] };
+  let data: LibrarySnapshot = { items: [], videoChats: [], topics: [], favorites: [] };
   let matches: LibraryItem[] = [];
   let loading = 0;
   let videoRevision = 0;
@@ -348,10 +348,7 @@ export function mountLibrary(root: HTMLElement, actions: LibraryActions) {
         ...data.topics.map(topic => new Option(topic.name, topic.id)));
       if (previous === "saved" || data.topics.some(topic => topic.id === previous)) scope.value = previous;
       rebuildCustomSelectOptions(scope);
-      const videoSessions = data.items.filter(
-        (item): item is Extract<LibraryItem, { kind: "chat" }> => item.kind === "chat" && !item.segmentId
-      );
-      if (revision === videoRevision) actions.videoChatsChanged?.(videoSessions);
+      if (revision === videoRevision) actions.videoChatsChanged?.(snapshot.videoChats);
       render();
     } catch (error) {
       if (id !== loading) return;
@@ -450,7 +447,7 @@ export function mountLibrary(root: HTMLElement, actions: LibraryActions) {
     async openConversation(conversationId: string) {
       const chats = await refreshChats();
       if (disposed || !chats) return;
-      if (chats.some(chat => chat.conversationId === conversationId)) actions.openVideoChat(conversationId);
+      if (chats.some(chat => chat.id === conversationId)) actions.openVideoChat(conversationId);
       else actions.notify("没有找到对应的总结，请在我的资料中检查对话记录。");
     }
   };
