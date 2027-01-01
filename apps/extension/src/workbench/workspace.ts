@@ -1,6 +1,6 @@
 import { bindOverlayScrollbars } from "@biliscript/reader/ui/overlay-scrollbar";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
-import { syncPageAppearance } from "../entry/page-appearance.js";
+import { syncPageAppearance } from "../shared/page-appearance.js";
 import { startGeneralPanel } from "../general/host.js";
 import type { GeneralChatView, WorkbenchVideoView } from "../general/panel-link.js";
 import { element, initializeControls } from "./controls.js";

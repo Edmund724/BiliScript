@@ -220,7 +220,9 @@ describe("Component Tokens: 组件层契约测试", () => {
       expect(ovH).not.toBeNull();
       expect(ovH![0]).toContain("text-wrap: pretty;");
 
-      expect(mdThemeCss).toMatch(/#biliscript-reading-view \.markdown-body :is\(h1, h2, h3\)\s*\{[^}]*text-wrap:\s*pretty;/);
+      expect(mdThemeCss).toMatch(
+        /#biliscript-reading-view \.markdown-body :is\(h1, h2, h3\),\s*body\.workbench \.markdown-body :is\(h1, h2, h3\)\s*\{[^}]*text-wrap:\s*pretty;/
+      );
     });
 
     it("对话顶部状态条共享 Flyme 玻璃卡面令牌、空态图标与光晕收敛至冷蓝单色系，且 tab-body 零冗余水平外边距", () => {

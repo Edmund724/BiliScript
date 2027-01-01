@@ -2,7 +2,7 @@ import { receiverFingerprint } from "../credential-transfer/protocol.js";
 import { encryptSelected, listTransferRows, type TransferRow } from "../credential-transfer/providers.js";
 import { drawTransferQr } from "../credential-transfer/qr.js";
 import { CREDENTIAL_TRANSFER_PATH } from "../shared/support-paths.js";
-import { syncPageAppearance } from "./page-appearance.js";
+import { syncPageAppearance } from "../shared/page-appearance.js";
 
 const groups = {
   ai: "AI 模型",

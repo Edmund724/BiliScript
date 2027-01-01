@@ -14,7 +14,7 @@ import {
   type PermissionGrantParams
 } from "../core/host-permissions.js";
 import { isHtmlButton } from "@biliscript/reader/shared/cross-doc";
-import { syncPageAppearance } from "./page-appearance.js";
+import { syncPageAppearance } from "../shared/page-appearance.js";
 import { consumeRuntimeLastError, sendRuntimeMessage } from "../shared/messaging.js";
 
 export { parsePermissionGrantParams, PERMISSION_GRANT_KEEPALIVE_PORT_NAME, type PermissionGrantParams };

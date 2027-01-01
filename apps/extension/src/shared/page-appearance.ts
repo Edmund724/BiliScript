@@ -5,7 +5,7 @@ import {
   resolveEffectiveTheme,
   resolveReaderThemeMode,
   writeThemeSnapshot
-} from "../shared/host-theme.js";
+} from "./host-theme.js";
 
 function applyAppearance(settings: Partial<Settings>, doc: Document = document): void {
   const root = doc.documentElement;

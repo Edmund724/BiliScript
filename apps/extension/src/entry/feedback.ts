@@ -3,7 +3,7 @@ import { changeDiagnosticLog, DIAGNOSTIC_CHANNEL, readDiagnosticLog, type Diagno
 import { formatExtensionDiagnosticInfo } from "../shared/extension-info.js";
 import { SUPPORT_PATHS } from "../shared/support-paths.js";
 import { isFirefoxRuntime } from "../shared/runtime-capabilities.js";
-import { syncPageAppearance } from "./page-appearance.js";
+import { syncPageAppearance } from "../shared/page-appearance.js";
 
 function element<T extends HTMLElement>(id: string): T {
   const node = document.querySelector<T>("#" + id);
