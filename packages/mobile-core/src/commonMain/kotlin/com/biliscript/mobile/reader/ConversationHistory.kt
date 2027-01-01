@@ -184,34 +184,46 @@ internal class ConversationHistory(private val store: MobileStorage) {
         JsonArray(sorted).toString()
     }
 
+    private data class Turn(val row: JsonObject, val segment: String?, val replaced: String?)
+
+    private fun activeTurns(clip: String?) = store.activeChatTasks(clip).mapNotNull { raw ->
+        val task = Json.parseToJsonElement(raw).jsonObject
+        val row = task["conversation"] as? JsonObject ?: return@mapNotNull null
+        Turn(row, task.stringOrNull("segmentId"), task.stringOrNull("replaceFromId"))
+    }.groupBy { it.row.key() }
+
+    private fun projected(key: String, turns: List<Turn>, includeBody: Boolean): JsonObject {
+        val latest = turns.last()
+        val row = latest.row - "messageCount" - "hasImages"
+        if (key != GENERAL_MAIN_KEY || latest.segment == null) return JsonObject(row)
+        if (!includeBody && turns.none { it.replaced != null }) {
+            val header = header(key)
+            val added = turns.flatMap { it.row.getValue("messages").jsonArray }
+            val count = header?.get("messageCount")?.jsonPrimitive?.intOrNull ?: 0
+            val images = header?.get("hasImages")?.jsonPrimitive?.booleanOrNull == true ||
+                added.any { !(it.jsonObject["images"] as? JsonArray).isNullOrEmpty() }
+            return JsonObject(row - "messages" + mapOf(
+                "messageCount" to JsonPrimitive(count + added.size), "hasImages" to JsonPrimitive(images)
+            ))
+        }
+        val saved = record(key)?.get("messages") as? JsonArray
+        val messages = saved.orEmpty().toMutableList()
+        for (turn in turns) {
+            if (turn.replaced != null) {
+                val start = messages.indexOfFirst { it.jsonObject.text("id") == turn.replaced }
+                if (start >= 0) messages.subList(start, messages.size).removeAll { it.jsonObject.text("segmentId") == turn.segment }
+            }
+            val ids = messages.mapTo(mutableSetOf()) { it.jsonObject.text("id") }
+            messages.addAll(turn.row.getValue("messages").jsonArray.filter { it.jsonObject.text("id") !in ids })
+        }
+        return JsonObject(row + ("messages" to JsonArray(messages)))
+    }
+
     fun load(clip: String, id: String): String? {
         validateId(id)
         return store.serialized {
-            val task = store.activeChatTask(clip)?.let { Json.parseToJsonElement(it).jsonObject }
-            val inflight = task?.get("conversation") as? JsonObject
-            if (inflight != null && inflight.text("id") == id) {
-                if (clip == "general" && id == GENERAL_MAIN_STREAM_ID &&
-                    task["incremental"]?.jsonPrimitive?.booleanOrNull == true) {
-                    val saved = record(GENERAL_MAIN_KEY)?.get("messages") as? JsonArray
-                    val replaced = task.stringOrNull("replaceFromId")
-                    val messages = saved.orEmpty().toMutableList()
-                    val turn = inflight.getValue("messages").jsonArray
-                    if (replaced != null) {
-                        val start = messages.indexOfFirst { it.jsonObject.text("id") == replaced }
-                        if (start >= 0) {
-                            val segment = messages[start].jsonObject.text("segmentId")
-                            messages.subList(start, messages.size).removeAll { it.jsonObject.text("segmentId") == segment }
-                        }
-                        messages.addAll(turn)
-                    } else {
-                        val ids = messages.mapTo(mutableSetOf()) { it.jsonObject.text("id") }
-                        messages.addAll(turn.filter { it.jsonObject.text("id") !in ids })
-                    }
-                    JsonObject(inflight + ("messages" to JsonArray(messages))).toString()
-                } else inflight.toString()
-            } else {
-                record(prefix(clip) + id)?.toString()
-            }
+            val key = prefix(clip) + id
+            (activeTurns(clip)[key]?.let { projected(key, it, includeBody = true) } ?: record(key))?.toString()
         }
     }
 
@@ -237,8 +249,9 @@ internal class ConversationHistory(private val store: MobileStorage) {
 
     private fun records(clip: String?, includeBody: Boolean = false): Sequence<JsonObject> {
         val start = clip?.let(::prefix) ?: CONVERSATION_PREFIX
-        return store.keys(ASSETS).asSequence().filter { it.startsWith(start) }.mapNotNull { key ->
-            if (includeBody) record(key) else header(key)
+        val active = activeTurns(clip)
+        return (store.keys(ASSETS).asSequence() + active.keys).distinct().filter { it.startsWith(start) }.mapNotNull { key ->
+            active[key]?.let { projected(key, it, includeBody) } ?: if (includeBody) record(key) else header(key)
         }
             .filter { it.text("kind") != "live-text-tool" && (clip == null || it.text("contextKey") == clip) }
     }
@@ -283,7 +296,7 @@ internal class ConversationHistory(private val store: MobileStorage) {
         // 首次写入可能与删除对话竞速，流式回答完成前则只有在途记录。
         if (previous == null) {
             if (value == null) return@serialized
-            if (!store.contains(ASSETS, key) && store.activeChatTask(clip)?.let(::pending)?.key() != key) return@serialized
+            if (!store.contains(ASSETS, key) && key !in activeTurns(clip)) return@serialized
         }
         val cards = previous.orEmpty().toMutableMap()
         if (value == null) cards.remove(card) else cards[card] = value
@@ -302,17 +315,20 @@ internal class ConversationHistory(private val store: MobileStorage) {
         store.remove(ASSETS, keys + keys.map(::quizKey) + summaries)
         if (GENERAL_MAIN_KEY in keys) store.generalMessagesSaved(JsonArray(emptyList()))
         // 保留生成任务占位到 finish，阻止迟到的回答写回已删记录。
-        store.updateChatTasks { raw -> if (pending(raw)?.key() in keys) "{}" else raw }
+        store.updateChatTasks { raw ->
+            val task = Json.parseToJsonElement(raw).jsonObject
+            if ((task["conversation"] as? JsonObject)?.key() in keys) JsonObject(task - "conversation").toString() else raw
+        }
     }
 
     private fun save(
         owner: Any, clip: String, data: String, taskClip: String?, summaries: String?,
-        append: Boolean = false, replaceFromId: String? = null
+        requestId: String?, append: Boolean = false, replaceFromId: String? = null
     ): List<String> {
         val row = Json.parseToJsonElement(data).jsonObject
         require(row.text("id").isNotBlank() && row.text("contextKey") == clip && row.text("kind") == "chat")
         val key = row.key()
-        if (taskClip != null && store.chatTask(owner, taskClip)?.let(::pending)?.key() != key) return emptyList()
+        if (taskClip != null && store.chatTask(owner, taskClip, requestId)?.let(::pending)?.key() != key) return emptyList()
         val stream = store.generalStream
         require(!append || stream != null && key == GENERAL_MAIN_KEY)
         if (stream != null) {
@@ -323,7 +339,10 @@ internal class ConversationHistory(private val store: MobileStorage) {
         }
         val limit = store.historyLimit()
         if (limit <= 0) return emptyList()
-        val others = store.keys(ASSETS).filter { it != key && it != GENERAL_MAIN_KEY && it.startsWith(CONVERSATION_PREFIX) }
+        val active = activeTurns(null)
+        val others = store.keys(ASSETS).filter {
+            it != key && it != GENERAL_MAIN_KEY && it.startsWith(CONVERSATION_PREFIX) && it !in active
+        }
         if (others.size < limit) return emptyList()
         val removed = others.map { name ->
             name to ((header(name)?.get("updatedAt") as? JsonPrimitive)?.longOrNull ?: 0L)
@@ -368,10 +387,11 @@ internal class ConversationHistory(private val store: MobileStorage) {
             return JsonObject(row + ("summaryAnchor" to anchor))
         }
         patch["active"]?.jsonObject?.let { target ->
-            val task = store.chatTask(owner, clip) ?: return@let
+            val requestId = patch.stringOrNull("requestId") ?: return@let
+            val task = store.chatTask(owner, clip, requestId) ?: return@let
             val updated = apply(pending(task), target) ?: return@let
-            val next = buildJsonObject { put("conversation", updated) }.toString()
-            store.updateChatTasks { if (it == task) next else it }
+            val next = JsonObject(Json.parseToJsonElement(task).jsonObject + ("conversation" to updated))
+            store.updateChatTask(owner, clip, requestId, next.toString())
         }
         val target = patch["saved"]?.jsonObject ?: return false
         val updated = apply(record(key), target) ?: return false
@@ -394,7 +414,7 @@ internal class ConversationHistory(private val store: MobileStorage) {
             command("readGeneralSegment") { args -> stream.readSegment(args.firstOrNull() as? String)?.toString() }
             command("appendGeneralTurn") { args ->
                 Json.encodeToString(save(owner, "general", args[0] as String, args[1] as String?, args.getOrNull(3) as? String,
-                    append = true, replaceFromId = args[2] as String?))
+                    requestId = args.getOrNull(4) as? String, append = true, replaceFromId = args[2] as String?))
             }
         }
         command("readConversation") { args ->
@@ -404,7 +424,8 @@ internal class ConversationHistory(private val store: MobileStorage) {
         }
         command("listConversations") { args -> summaries(args[0] as String?, args[1] as Boolean).toString() }
         command("saveConversation") { args ->
-            Json.encodeToString(save(owner, args[0] as String, args[1] as String, args[2] as String?, args.getOrNull(3) as String?))
+            Json.encodeToString(save(owner, args[0] as String, args[1] as String, args[2] as String?,
+                args.getOrNull(3) as String?, requestId = args.getOrNull(4) as? String))
         }
         command("deleteConversation") { args ->
             delete(listOf(prefix(args[0] as String) + (args[1] as String)))

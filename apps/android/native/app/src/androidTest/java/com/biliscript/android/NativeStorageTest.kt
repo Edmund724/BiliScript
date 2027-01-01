@@ -630,8 +630,61 @@ class NativeStorageTest {
 
             history.deleteConversation("clip-a", "conv-think")
             assertEquals(null, history.loadConversation("clip-a", "conv-think"))
-            assertEquals(1, JSONArray(history.listConversations("clip-a", "")).length())
+            assertEquals(2, JSONArray(history.listConversations("clip-a", "")).length())
         }
+    }
+
+    @Test
+    fun activeTopicsAreListedAndFinishingOneKeepsTheOtherClipLease() = withStorage { runtime ->
+        runtime.evaluate("""(async () => {
+            const begin = (id, content) => biliscriptCore.reader.history.beginGeneration({
+                clipKey: "video", kind: "chat", requestId: id, conversationId: id,
+                messages: [{id:"question", role:"user", content}]
+            }, { isVideoContext: true, title: "测试视频" });
+            await begin("topic-1", "第一个问题");
+            await begin("topic-2", "第二个问题");
+            return "";
+        })()""")
+        assertEquals(2, JSONArray(history.listConversations("video")).length())
+        assertEquals("topic-2", JSONArray(history.listConversations("video", "第二个问题")).getJSONObject(0).getString("id"))
+        history.deleteConversation("video", "topic-1")
+        val result = runtime.evaluate("""biliscriptCore.reader.history.finish("video", "chat",
+            {id:"reply", role:"assistant", content:"迟到的答案"}, undefined, undefined, "topic-1").then(JSON.stringify)""")
+        assertEquals("null", result)
+        assertEquals(null, history.loadConversation("video", "topic-1"))
+        assertEquals(setOf("video"), active())
+        runtime.evaluate("""biliscriptCore.reader.history.finish("video", "chat",
+            {id:"reply", role:"assistant", content:"第二个答案"}, undefined, undefined, "topic-2").then(JSON.stringify)""")
+        assertIdle()
+        val saved = JSONObject(checkNotNull(history.loadConversation("video", "topic-2")))
+        assertEquals("第二个答案", saved.getJSONArray("messages").getJSONObject(1).getString("content"))
+    }
+
+    @Test
+    fun simultaneousGeneralQuestionsAppearOnceAndSurviveReverseCompletion() = withStorage { runtime ->
+        runtime.evaluate("""(async () => {
+            const begin = id => biliscriptCore.reader.history.beginGeneration({
+                clipKey: "general", kind: "chat", requestId: id, conversationId: "general-main-stream", incremental: true,
+                messages: [{id, segmentId:id, role:"user", content:id}]
+            }, { isVideoContext: false });
+            await begin("seg-a");
+            await begin("seg-b");
+            return "";
+        })()""")
+        fun contents(): List<String> {
+            val row = JSONObject(checkNotNull(history.loadConversation("general", "general-main-stream")))
+            val messages = row.getJSONArray("messages")
+            return List(messages.length()) { messages.getJSONObject(it).getString("content") }
+        }
+        assertEquals(listOf("seg-a", "seg-b"), contents())
+        assertEquals(2, JSONArray(history.listConversations("general")).getJSONObject(0).getInt("messageCount"))
+        runtime.evaluate("""biliscriptCore.reader.history.finish("general", "chat",
+            {id:"reply-b", role:"assistant", content:"B"}, undefined, undefined, "seg-b").then(JSON.stringify)""")
+        assertEquals(listOf("seg-b", "B", "seg-a"), contents())
+        runtime.evaluate("""biliscriptCore.reader.history.finish("general", "chat",
+            {id:"reply-a", role:"assistant", content:"A"}, undefined, undefined, "seg-a").then(JSON.stringify)""")
+        assertIdle()
+        assertEquals(listOf("seg-b", "B", "seg-a", "A"), contents())
     }
 
     @Test

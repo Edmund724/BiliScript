@@ -14,8 +14,9 @@ type Family = typeof families[number];
 
 declare const __bsStorage: {
   pending(kind: PendingKind, key: string): string | null;
-  stage(kind: PendingKind, key: string, data: string): void;
-  finish(kind: PendingKind, key: string): void;
+  pendingChats(clipKey: string): string;
+  stage(kind: PendingKind, key: string, data: string, requestId?: string): void;
+  finish(kind: PendingKind, key: string, requestId?: string): void;
   configure(defaultMb: number, choices: string, historyLimits: string, families: string): void;
   acquireClip(clipKey: string): void;
   releaseClip(clipKey: string): void;
@@ -44,12 +45,16 @@ export function pendingTask<T>(kind: PendingKind, key: string): T | undefined {
   return data == null ? undefined : JSON.parse(data);
 }
 
-export function stageTask(kind: PendingKind, key: string, data: unknown): void {
-  __bsStorage.stage(kind, key, JSON.stringify(data));
+export function pendingChats<T>(clipKey: string): T[] {
+  return JSON.parse(__bsStorage.pendingChats(clipKey));
 }
 
-export function finishTask(kind: PendingKind, key: string): void {
-  __bsStorage.finish(kind, key);
+export function stageTask(kind: PendingKind, key: string, data: unknown, requestId?: string): void {
+  __bsStorage.stage(kind, key, JSON.stringify(data), requestId);
+}
+
+export function finishTask(kind: PendingKind, key: string, requestId?: string): void {
+  __bsStorage.finish(kind, key, requestId);
 }
 
 export const clipLocks = {

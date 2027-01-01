@@ -51,6 +51,7 @@ export function installWorkerStorage() {
   const speech = settingsSlot(local, "androidSpeech");
   const activeClips: string[] = [];
   const jobs = new Map<string, string>();
+  const chats = new Map<string, Map<string, string>>();
   const assets = new Map<string, string>();
   const generalIndex = new Map<string, string>();
   const fullReads: number[] = [];
@@ -102,8 +103,17 @@ export function installWorkerStorage() {
       activeClips.splice(index, 1);
     },
     pending: (kind: string, key: string) => jobs.get(kind + ":" + key) ?? null,
-    stage: (kind: string, key: string, data: string) => { jobs.set(kind + ":" + key, data); },
-    finish: (kind: string, key: string) => { jobs.delete(kind + ":" + key); },
+    pendingChats: (key: string) => "[" + [...chats.get(key)?.values() ?? []].join(",") + "]",
+    stage(kind: string, key: string, data: string, requestId: string) {
+      if (kind !== "chat") return void jobs.set(kind + ":" + key, data);
+      const pending = chats.get(key) ?? new Map<string, string>();
+      pending.set(requestId, data);
+      chats.set(key, pending);
+    },
+    finish(kind: string, key: string, requestId: string) {
+      if (kind === "chat") chats.get(key)?.delete(requestId);
+      else jobs.delete(kind + ":" + key);
+    },
     readConversation(clip: string, id: string) {
       const raw = assets.get(conversationKey(clip, id));
       if (raw && id === GENERAL_MAIN_STREAM_ID) fullReads.push(raw.length);

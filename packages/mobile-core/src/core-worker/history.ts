@@ -23,7 +23,7 @@ import { isConversationId, type ConversationId } from "@biliscript/core/shared/b
 import { compactDanmakuDigest } from "@biliscript/core/shared/danmaku-digest";
 import { isRecord } from "@biliscript/core/shared/record";
 import type { ReaderTask } from "./host-contracts";
-import { finishTask, pendingTask, stageTask } from "./storage";
+import { finishTask, pendingChats, stageTask } from "./storage";
 
 export const GENERAL_CHAT_CONTEXT_KEY = "general";
 export { GENERAL_MAIN_STREAM_ID, isGeneralMainStreamId };
@@ -32,8 +32,8 @@ declare const __bsStorage: {
   readConversation(clip: string, id: ConversationId, summaryOnly: boolean): string | null;
   listConversations(clip: string | null, search: boolean): string;
   patchConversationSummary(clip: string, id: ConversationId, patch: string): string;
-  saveConversation(clip: string, data: string, taskClip: string | null, summaries: string | null): string;
-  appendGeneralTurn(data: string, taskClip: string, replaceFromId: string | null, summaries: string | null): string;
+  saveConversation(clip: string, data: string, taskClip: string | null, summaries: string | null, requestId?: string): string;
+  appendGeneralTurn(data: string, taskClip: string, replaceFromId: string | null, summaries: string | null, requestId: string): string;
   deleteConversation(clip: string, id: ConversationId): string;
 };
 
@@ -81,18 +81,26 @@ export function latestSummary(
 }
 
 export function createHistory() {
-  type Generation = { conversation?: OrdinaryConversation; incremental?: boolean; replaceFromId?: string };
+  interface Generation {
+    requestId: string;
+    conversation?: OrdinaryConversation;
+    segmentId?: string;
+    replaceFromId?: string;
+  }
 
   async function loadConversation(clipKey: string, id: ConversationId) {
-    const pending = pendingTask<Generation>("chat", clipKey);
-    const inflight = pending?.conversation;
-    if (pending && inflight?.id === id) {
-      if (!pending.incremental) return inflight;
-      const messages = appendGeneralTurnMessages(savedConversation(clipKey, id)?.messages ?? [], inflight.messages,
-        pending.replaceFromId ? { replaceMessageId: pending.replaceFromId } : {});
-      return { ...inflight, messages };
+    const jobs = pendingChats<Generation>(clipKey);
+    let row: OrdinaryConversation | undefined;
+    for (const job of jobs) {
+      const inflight = job.conversation;
+      if (inflight?.id !== id) continue;
+      if (!job.segmentId) return inflight;
+      const previous = row ?? savedConversation(clipKey, id);
+      const messages = appendGeneralTurnMessages(previous?.messages ?? [], inflight.messages,
+        job.replaceFromId ? { replaceMessageId: job.replaceFromId } : {});
+      row = { ...inflight, messages };
     }
-    return savedConversation(clipKey, id) ?? null;
+    return row ?? savedConversation(clipKey, id) ?? null;
   }
 
   async function conversationSummaries(clipKey: string | null, keyword: string) {
@@ -145,13 +153,16 @@ export function createHistory() {
       return { updatedAt: row.updatedAt, count: row.messages.length, summaryAnchor: row.summaryAnchor };
     }
     const saved = target(savedConversation(clipKey, id));
-    const active = target(pendingTask<Generation>("chat", clipKey)?.conversation);
+    const job = pendingChats<Generation>(clipKey).find(item => item.conversation?.id === id);
+    const active = target(job?.conversation);
     if (!saved && !active) return false;
-    const patch = JSON.stringify({ anchor, saved, active });
+    const patch = JSON.stringify({ anchor, saved, active, requestId: job?.requestId });
     return rows<boolean>(__bsStorage.patchConversationSummary(clipKey, id, patch))[0];
   }
 
-  async function saveConversation(clipKey: string, value: OrdinaryConversation, taskClip: string | null = null) {
+  async function saveConversation(
+    clipKey: string, value: OrdinaryConversation, taskClip: string | null = null, requestId?: string
+  ) {
     if (value.kind !== "chat" || value.contextKey !== clipKey || !Array.isArray(value.messages)) {
       throw new Error("对话与当前视频不匹配，请重新打开视频。");
     }
@@ -167,7 +178,7 @@ export function createHistory() {
       ...(validAnchor ? { summaryAnchor: validAnchor } : {}),
       ...(danmakuDigest ? { danmakuDigest } : {})
     });
-    return rows<string>(__bsStorage.saveConversation(clipKey, data, taskClip, changes ? JSON.stringify(changes) : null));
+    return rows<string>(__bsStorage.saveConversation(clipKey, data, taskClip, changes ? JSON.stringify(changes) : null, requestId));
   }
 
   async function deleteConversation(clipKey: string, id: ConversationId) {
@@ -180,15 +191,17 @@ export function createHistory() {
   }
 
   async function beginGeneration(task: Extract<ReaderTask, { kind: "chat" }>, clip: AiContext) {
-    const { clipKey } = task;
-    if (pendingTask(task.kind, clipKey)) throw new Error("当前任务正在生成，请先停止。");
-    const { conversationId: id } = task;
+    const { clipKey, conversationId: id, requestId } = task;
     const isGeneral = clipKey === GENERAL_CHAT_CONTEXT_KEY || clip.isVideoContext === false;
     const effectiveClipKey = isGeneral ? GENERAL_CHAT_CONTEXT_KEY : clipKey;
     const now = Date.now();
     const main = isMainStream(effectiveClipKey, id);
     const turn = main && task.incremental ? prepareGeneralTurn(task, now) : undefined;
-    const previous = turn ? turn.previous : await loadConversation(effectiveClipKey, id);
+    const conflict = pendingChats<Generation>(clipKey).some(job =>
+      job.requestId === requestId || (job.conversation?.id === id &&
+        (!turn || !job.segmentId || job.segmentId === turn.segmentId)));
+    if (conflict) throw new Error("当前任务正在生成，请先停止。");
+    const previous = turn ? turn.previous : savedConversation(effectiveClipKey, id);
     const general = turn ?? (main ? prepareGeneralMessages(task.messages, now) : undefined);
     const messages = turn?.questions ?? general?.messages ?? task.messages;
     const previousDanmaku = isGeneral ? null : compactDanmakuDigest(previous?.danmakuDigest);
@@ -225,7 +238,7 @@ export function createHistory() {
           contextUrl: clip.url ?? "",
           ...(previousDanmaku ? { danmakuDigest: previousDanmaku } : {})
         };
-    stageTask(task.kind, clipKey, turn ? { conversation, incremental: true, replaceFromId: task.replaceFromId } : { conversation });
+    stageTask(task.kind, clipKey, { requestId, conversation, segmentId: turn?.segmentId, replaceFromId: task.replaceFromId }, requestId);
     return { transcriptMode: conversation.transcriptMode, activeSegmentId: general?.segmentId };
   }
 
@@ -235,9 +248,12 @@ export function createHistory() {
     result: ChatSessionMessage | ChatSessionMessage[] | null,
     transcriptMode?: ChatTranscriptMode,
     danmakuDigest?: unknown,
-    onPruned?: (ids: string[]) => void
+    requestOrPruned?: string | ((ids: string[]) => void)
   ) {
-    const job = pendingTask<Generation>(kind, clipKey);
+    const jobs = pendingChats<Generation>(clipKey);
+    const onPruned = typeof requestOrPruned === "function" ? requestOrPruned : undefined;
+    if (typeof requestOrPruned !== "string" && jobs.length > 1) throw new Error("存在多个生成任务，请指定请求。");
+    const job = typeof requestOrPruned === "string" ? jobs.find(row => row.requestId === requestOrPruned) : jobs[0];
     if (!job && result === null) return false;
     if (!job) throw new Error("生成任务已失效，请重试。");
     try {
@@ -263,26 +279,26 @@ export function createHistory() {
           messages,
           updatedAt: Date.now()
         };
-        if (segmentId && job.incremental) {
+        if (segmentId && job.segmentId) {
           const previous = readGeneralSegment(segmentId);
           const merged = appendGeneralTurnMessages(previous?.messages ?? [], messages,
             job.replaceFromId ? { replaceMessageId: job.replaceFromId } : {});
           const summaries = job.replaceFromId ? JSON.stringify(generalSummaryChanges(merged, previous)) : null;
           const removed = rows<string>(__bsStorage.appendGeneralTurn(
-            JSON.stringify(next), clipKey, job.replaceFromId ?? null, summaries
+            JSON.stringify(next), clipKey, job.replaceFromId ?? null, summaries, job.requestId
           ));
           onPruned?.(removed);
           const { history, summaryAnchor } = generalHistory(merged, segmentId);
           return canCompactHistory(history, summaryAnchor);
         }
-        const removed = await saveConversation(conversation.contextKey, next, clipKey);
+        const removed = await saveConversation(conversation.contextKey, next, clipKey, job.requestId);
         onPruned?.(removed);
         const { history, summaryAnchor } = historyForMessages(messages, segmentId, conversation.summaryAnchor);
         return canCompactHistory(history, summaryAnchor);
       }
       return false;
     } finally {
-      finishTask(kind, clipKey);
+      finishTask(kind, clipKey, job.requestId);
     }
   }
 

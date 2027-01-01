@@ -915,6 +915,48 @@ describe("Android 通用主流分段压缩与召回", () => {
     expect(loaded?.messages.map(item => item.id)).toEqual(["u1", "r1", "u2", "r2"]);
   });
 
+  it("不同话题并发，拒绝同段重复，倒序完成和迟到取消不会覆盖其他段", async () => {
+    const { history, save } = session();
+    await save(old);
+    const first = { ...task, requestId: "first", incremental: true,
+      messages: [{ id: "a1", role: "user" as const, segmentId: "A", content: "重问 A" }], replaceFromId: "a1" };
+    const second = { ...task, requestId: "second", incremental: true,
+      messages: [{ id: "b1", role: "user" as const, segmentId: "B", content: "问 B" }] };
+    await history.beginGeneration(first, clip);
+    await history.beginGeneration(second, clip);
+    await expect(history.beginGeneration({ ...first, requestId: "duplicate" }, clip)).rejects.toThrow("当前任务正在生成");
+    const load = async () => (await history.loadConversation(task.clipKey, task.conversationId))?.messages.map(m => m.content);
+    expect(await load()).toEqual(["重问 A", "问 B"]);
+    const finish = (request: string, reply: ChatSessionMessage | null) =>
+      history.finish(task.clipKey, "chat", reply, undefined, undefined, request);
+    await finish("second", { role: "assistant", id: "b2", content: "答 B" });
+    expect(await load()).toEqual(["问 B", "答 B", "重问 A"]);
+    await finish("second", null);
+    await finish("first", { role: "assistant", id: "a3", content: "答 A" });
+    expect(await load()).toEqual(["问 B", "答 B", "重问 A", "答 A"]);
+  });
+
+  it("同一视频不同对话可独立完成和取消，无请求号时不得误释放", async () => {
+    const { history } = session();
+    const key = "bilibili|BV17x411w7KC|101";
+    const video = { title: "视频", isVideoContext: true };
+    const first = { ...task, clipKey: key, requestId: "first", conversationId: generateConversationId(),
+      messages: [{ id: "u", role: "user" as const, content: "视频问题一" }] };
+    const other = { ...first, conversationId: generateConversationId(), requestId: "second",
+      messages: [{ id: "u", role: "user" as const, content: "视频问题二" }] };
+    await history.beginGeneration(first, video);
+    await history.beginGeneration(other, video);
+    await expect(history.beginGeneration({ ...other, requestId: "duplicate" }, video)).rejects.toThrow("当前任务正在生成");
+    await expect(history.finish(key, "chat", null)).rejects.toThrow("请求");
+    await history.finish(key, "chat", null, undefined, undefined, "first");
+    expect(await history.loadConversation(key, first.conversationId)).toBeNull();
+    expect((await history.loadConversation(key, other.conversationId))?.messages).toEqual(other.messages);
+    await history.finish(key, "chat", { id: "a", role: "assistant", content: "视频回答二" }, undefined, undefined, "second");
+    expect((await history.loadConversation(key, other.conversationId))?.messages.map(m => m.content)).toEqual(["视频问题二", "视频回答二"]);
+    await history.beginGeneration(first, video);
+    await history.finish(key, "chat", null, undefined, undefined, "first");
+  });
+
   it("连续两批补建期间可续传，索引损坏后仍能从旧段召回原文", async () => {
     const { worker, history, save } = session();
     const padding = Array.from({ length: 100 }, (_, index) => ({
