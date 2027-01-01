@@ -11,6 +11,7 @@ declare const __bsStorage: {
   readGeneralSummary(segmentId: string): string | null;
   readGeneralSegment?(segmentId: string | null): string | null;
   readGeneralIndex(keys: string): string;
+  scoreGeneralBlocks?(request: string): string;
   readGeneralMessages(query: string): string;
   repairGeneralIndex(sequences: string): string;
   prepareGeneralIndex(version: string): string;
@@ -33,6 +34,16 @@ export const generalSource: GeneralHistorySource = {
     const result = __bsStorage.readGeneralIndex(JSON.stringify(keys));
     if (!result?.startsWith("{")) throw new Error("无法读取对话索引。");
     return JSON.parse(result);
+  },
+  scoreBlocks(request) {
+    if (!__bsStorage.scoreGeneralBlocks) return;
+    try {
+      const blocks: unknown = JSON.parse(__bsStorage.scoreGeneralBlocks(JSON.stringify(request)));
+      if (Array.isArray(blocks) && blocks.every(Number.isSafeInteger)) return blocks;
+    } catch {
+      return undefined;
+    }
+    return undefined;
   },
   async messages(query) {
     const result = __bsStorage.readGeneralMessages(JSON.stringify(query));

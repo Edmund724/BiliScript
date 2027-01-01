@@ -61,18 +61,24 @@ private fun ByteBuffer.accumulate(term: QueryTerm, average: Double, lengths: Dou
     val domain = term.key.startsWith("host:")
     while (hasRemaining()) {
         val units = unsigned()
-        require(units in 1L..(remaining() / 2).toLong())
-        val key = CharArray(units.toInt()) { char }.concatToString()
+        require(units <= remaining() / 2)
+        val key = if (units == 0L) "bg:" + char + char else CharArray(units.toInt()) { char }.concatToString()
         require(words.add(key))
         val matches = key == term.key
         val count = unsigned()
         require(count in 1L..BLOCK_SIZE.toLong())
         var offset = -1
         repeat(count.toInt()) {
-            val delta = unsigned()
-            require(delta > 0 && offset + delta < BLOCK_SIZE)
-            offset += delta.toInt()
-            val tf = frequency()
+            val entry = (get().toInt() and 255) - 1
+            require(entry >= 0)
+            offset += (entry and 63) + 1
+            require(offset < BLOCK_SIZE)
+            val tf = when (entry ushr 6) {
+                0 -> frequency()
+                1 -> 1.0
+                2 -> 0.45
+                else -> 0.9
+            }
             if (matches) {
                 val length = lengths[offset]
                 require(length > 0)

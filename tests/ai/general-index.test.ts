@@ -3,6 +3,7 @@ import {
   applyGeneralIndexChanges, DamagedIndex, queryGeneralIndex,
   type GeneralHistoryScope, type GeneralIndexChange, type GeneralIndexStore
 } from "@biliscript/core/ai/general-index";
+import { pageKey, shardOf } from "@biliscript/core/ai/general-index-directory";
 import type { ChatSessionMessage } from "@biliscript/core/ai/conversation-types";
 import {
   createGeneralHistoryTools, precheckGeneralHistory, readGeneralHistoryContext
@@ -52,12 +53,6 @@ function change(seq: number, content: string, id = "m" + seq): GeneralIndexChang
   return { id, seq, segmentPosition: seq - 1, message: { id, role: "user", content, segmentId: "a" } };
 }
 
-function dropPosting(store: ReturnType<typeof storage>, term: string) {
-  const posting = [...store.values].find(([key, value]) => key.startsWith("p:") && value.includes(term));
-  if (!posting) throw new Error("缺少测试词项 " + term);
-  store.values.delete(posting[0]);
-}
-
 function captionHistory() {
   return [
     { ...change(1, "字幕 字幕 字幕 字幕 字幕"), pageOrigin: "https://old.example.org" },
@@ -90,6 +85,7 @@ async function compareRankings(
   return {
     seqs: fast.candidates.map(row => row.seq),
     metadataReads: ranked.reads.flat().filter(key => key.startsWith("b:")).length,
+    scoreReads: ranked.reads.flat().filter(key => /^[pPlL]:/.test(key)).length,
     reads: ranked.reads.flat().length, fullReads: full.reads.flat().length
   };
 }
@@ -149,11 +145,29 @@ describe("通用历史全局排序", () => {
     const result = await compareRankings(store, "rust sqlite", 5);
     expect(result.seqs).toEqual([1, 4096, 4095, 4094, 4093]);
     expect(result.metadataReads).toBeLessThan(32);
+    expect(result.scoreReads).toBeLessThan(64 * 3 / 2);
     await applyGeneralIndexChanges(store, [
       timed(1, 11, "rust sqlite " + "cache ".repeat(50)), { id: "m4096", seq: 4096, segmentPosition: 4095 }
     ]);
     const filtered = await compareRankings(store, "rust sqlite", 3, { excludeIds: new Set(["m4095"]) });
     expect(filtered.seqs).toEqual([4094, 4093, 4092]);
+  });
+
+  it("宿主无法为宽查询评分时继续检索旧块，排名与完整评分一致", async () => {
+    const store = storage();
+    const history = Array.from({ length: 160 }, (_, block) => [
+      change(block * 64 + 1, "rust rust"), change(block * 64 + 2, "sqlite sqlite")
+    ]).flat();
+    await applyGeneralIndexChanges(store, [change(64, "rust sqlite"), ...history]);
+    let unavailable = 0;
+    const host = { ...store, scoreBlocks() { unavailable++; return undefined; } };
+    const full = await queryGeneralIndex(host, {}, "rust sqlite", { limit: 5, exhaustive: true });
+    await queryGeneralIndex(host, {}, "rust", { limit: 5 });
+    expect(unavailable).toBe(0);
+    const result = await queryGeneralIndex(host, {}, "rust sqlite", { limit: 5 });
+    expect(unavailable).toBeGreaterThan(0);
+    expect(result).toEqual(full);
+    expect(result.candidates[0].seq).toBe(64);
   });
 
   it("单个中文词在每块各命中一次时，首批取齐前五名，同分旧块无需回读", async () => {
@@ -206,14 +220,20 @@ describe("通用历史全局排序", () => {
 });
 
 describe("通用主流召回", () => {
-  it("补建后只读命中块，追加高频词不重写旧块，稀有词仍能命中较早的消息", async () => {
+  it("追加第 1025 条时合并旧组，继续追加只写新组，稀有词仍能命中较早的消息", async () => {
     const store = storage();
     const history = Array.from({ length: 1024 }, (_, i) => change(i + 1, i === 2 ? "rust tokio" : "rust"));
     await applyGeneralIndexChanges(store, history);
     const reopened = storage(store.values);
     await applyGeneralIndexChanges(reopened, [change(1025, "rust")]);
-    expect(reopened.writes.flat().filter(key => key.startsWith("p:"))).toHaveLength(1);
+    expect([...reopened.values.keys()].filter(key => /^[pl]:/.test(key)).sort())
+      .toEqual(["l:16", pageKey(16, shardOf("rust"))]);
+    expect(reopened.values.get("L:0")?.split("\n")).toHaveLength(16);
+    expect(reopened.values.get("P:0:" + shardOf("rust"))?.split("\n")).toHaveLength(16);
     expect(reopened.writes.flat()).not.toContain("b:0");
+    reopened.writes.length = 0;
+    await applyGeneralIndexChanges(reopened, [change(1026, "rust")]);
+    expect(reopened.writes.flat().filter(key => /^[PL]:/.test(key))).toEqual([]);
     reopened.reads.length = 0;
     const result = await queryGeneralIndex(reopened, {}, "rust tokio");
     expect(result.candidates).toHaveLength(24);
@@ -222,6 +242,25 @@ describe("通用主流召回", () => {
     expect(result.candidates[0]).toMatchObject({ msgId: "m3", rareCount: 1 });
     expect(reopened.reads.flat().some(key => key.startsWith("d:"))).toBe(false);
     expect(reopened.reads.flat().filter(key => key.startsWith("b:")).length).toBeLessThanOrEqual(5);
+  });
+
+  it("倒序补建并重放相同批次后，跨组编辑和删除只移除失效词项及空块", async () => {
+    const store = storage();
+    const history = [2049, 1025, 1024, 65, 1].map(seq => change(seq, "rust"));
+    await applyGeneralIndexChanges(store, history.slice(0, 2));
+    await applyGeneralIndexChanges(store, history.slice(2));
+    await applyGeneralIndexChanges(store, history.slice(2));
+    expect((await compareRankings(store, "rust", 5)).seqs).toEqual([2049, 1025, 1024, 65, 1]);
+    await applyGeneralIndexChanges(store, [
+      change(2050, "sqlite", "m1024"), { id: "m1025", seq: 1025, segmentPosition: 1024 }
+    ]);
+    expect((await compareRankings(store, "rust", 3)).seqs).toEqual([2049, 65, 1]);
+    expect((await compareRankings(store, "sqlite", 1)).seqs).toEqual([2050]);
+    expect(store.values.get("P:0:" + shardOf("rust"))?.split("\n")).toHaveLength(2);
+    expect(store.values.get("L:0")?.split("\n")).toHaveLength(2);
+    expect(store.values.has("L:1")).toBe(false);
+    expect(store.values.has("P:1:" + shardOf("rust"))).toBe(false);
+    expect(JSON.parse(store.values.get("meta") ?? "{}").count).toBe(4);
   });
 
   it("按 id 合并同批变更，跨块换序号后删除旧词，不影响同词其他消息", async () => {
@@ -289,7 +328,7 @@ describe("通用主流召回", () => {
   it("缺词频块时按序号定位修复，单条重写可还原同块其他消息", async () => {
     const store = storage();
     await applyGeneralIndexChanges(store, [change(1, "rust"), change(2, "rust"), change(65, "rust")]);
-    dropPosting(store, "rust");
+    expect(store.values.delete(pageKey(0, shardOf("rust")))).toBe(true);
     const broken = await queryGeneralIndex(store, {}, "rust");
     expect(broken.partial).toBe(true);
     expect(broken.repair).toEqual(Array.from({ length: 64 }, (_, i) => i + 1));
@@ -313,6 +352,23 @@ describe("通用主流召回", () => {
     expect(await queryGeneralIndex(store, {}, "rust 字幕")).toEqual(expected);
   });
 
+  it.each(["L:0", "P:0:" + shardOf("rust")])("历史组 %s 中一行损坏时只修复该块，保留前后命中", async key => {
+    const store = storage();
+    const history = [1, 65, 128, 1024, 1025].map(seq => change(seq, "rust"));
+    await applyGeneralIndexChanges(store, history);
+    const expected = await queryGeneralIndex(store, {}, "rust", { exhaustive: true });
+    const rows = store.values.get(key)?.split("\n") ?? [];
+    expect(rows).toHaveLength(16);
+    rows[1] = "!";
+    store.values.set(key, rows.join("\n"));
+    const broken = await queryGeneralIndex(store, {}, "rust");
+    expect(broken.partial).toBe(true);
+    expect(broken.repair).toEqual(Array.from({ length: 64 }, (_, i) => i + 65));
+    expect(broken.candidates.map(row => row.seq)).toEqual([1025, 1024, 1]);
+    await applyGeneralIndexChanges(store, [change(65, "rust")]);
+    expect(await queryGeneralIndex(store, {}, "rust")).toEqual(expected);
+  });
+
   it("消息位置块损坏后跨块编辑，未编辑消息仍可检索", async () => {
     const store = storage();
     await applyGeneralIndexChanges(store, [change(1, "rust"), change(2, "tokio")]);
@@ -327,8 +383,7 @@ describe("通用主流召回", () => {
   it("空词频块和位置块按损坏处理，增量写入时恢复未编辑消息", async () => {
     const store = storage();
     await applyGeneralIndexChanges(store, [change(1, "rust"), change(2, "rust")]);
-    const key = [...store.values.keys()].find(key => key.startsWith("p:"));
-    store.values.set(key ?? "", "[]");
+    store.values.set(pageKey(0, shardOf("rust")), "");
     store.values.set("b:0", "[]");
     expect((await queryGeneralIndex(store, {}, "rust")).repair).toContain(2);
     await applyGeneralIndexChanges(store, [change(1, "sqlite")]);
