@@ -23,12 +23,12 @@ private const val GENERATE = """
     try {
         const {task, context, provider, settings} = input;
         const config = {provider, settings, searchProviders: []};
-        $STAGE_GENERAL_HISTORY
-        if (task.activeSegmentId && input.anchor) {
+        $STAGE_CHAT_HISTORY
+        if (input.anchor) {
             if (!await stage(task.messages.slice(0, -1))) __aiSummary(null);
         }
         const generate = request => biliscriptCore.generate(request, context, config,
-            undefined, undefined, task.activeSegmentId ? async raw => __aiSummary(raw) : undefined);
+            undefined, undefined, task.kind === "chat" ? async raw => __aiSummary(raw) : undefined);
         try {
             await generate(task);
         } catch (error) {

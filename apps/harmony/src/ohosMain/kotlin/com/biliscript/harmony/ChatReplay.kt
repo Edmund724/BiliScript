@@ -2,6 +2,7 @@ package com.biliscript.harmony
 
 import com.biliscript.mobile.chat.CHAT_IMAGE_MAX_BYTES
 import com.biliscript.mobile.chat.ChatComposerDraft
+import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.core.ReadingInput
 import com.biliscript.mobile.core.decodeReadingInput
 import com.biliscript.mobile.reader.buildSubtitleQuoteDraft
@@ -103,8 +104,27 @@ private suspend fun verifyArticle(chat: HarmonyChat, archive: ArkVideoArchive) {
     check(chat.general.value?.state?.value?.turns?.single()?.answer == "普通完成")
 }
 
+private suspend fun verifyCompressionGuard(chat: HarmonyChat) = coroutineScope {
+    val turns = listOf(
+        MobileChatTurn("第一问", answer = "此前对话内容".repeat(160)),
+        MobileChatTurn("第二问", answer = "第二答"),
+        MobileChatTurn("第三问", answer = "第三答")
+    )
+    val thread = HarmonyChatThread(HarmonyThreadId(sampleClip, "en"), this, turns)
+    val compression = chat.compaction(thread, thread.state.value)
+    check(compression.available() && thread.state.value.cost == null)
+    compression.onCompact()
+    val prompt = withTimeout(20000) { thread.state.first { it.cost != null }.cost }
+    checkNotNull(prompt).answer.complete(false)
+    thread.compactJob?.join()
+    val state = thread.state.value
+    check(state.cost == null && !state.compacting && state.error == null && state.turns == turns)
+    thread.release()
+}
+
 private suspend fun seedChat(chat: HarmonyChat, archive: ArkVideoArchive, store: HarmonyModelStore): String {
     seedHarmonyChatModel(store)
+    verifyCompressionGuard(chat)
     val page = replayPage()
     archive.deleteVideo(sampleClip)
     check(archive.removeChatAssets(archive.chatAssetKeys()))

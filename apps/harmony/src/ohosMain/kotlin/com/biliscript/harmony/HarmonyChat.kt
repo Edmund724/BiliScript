@@ -79,7 +79,7 @@ internal class HarmonyChatThread(
         return try {
             decision.answer.await()
         } finally {
-            state.value = state.value.copy(cost = null)
+            state.update { if (it.cost === decision) it.copy(cost = null) else it }
         }
     }
 
@@ -106,9 +106,8 @@ internal class HarmonyChat(
     private var indexing: Job? = null
     private val anchors = mutableMapOf<HarmonyThreadId, JsonObject>()
     private val segments by lazy {
-        archive.generalSegments { id, anchor -> anchors[id] = anchor }.toMutableMap().also { loaded ->
+        archive.generalSegments(recall::replaceStream) { id, anchor -> anchors[id] = anchor }.toMutableMap().also { loaded ->
             entries.value = loaded.segmentEntries()
-            for ((id, turns) in loaded) indexSegment(id, turns)
             if (loaded.isNotEmpty()) workerSource()?.let { worker ->
                 indexing = scope.launch { backfillGeneralIndex(worker, recall) }
             }
@@ -128,7 +127,8 @@ internal class HarmonyChat(
     val historyError = MutableStateFlow<String?>(null)
 
     private fun thread(id: HarmonyThreadId) = sessions.getOrPut(id) {
-        HarmonyChatThread(id, scope, if (id.clip == null) segments[id].orEmpty() else archive.chatTurns(id))
+        val turns = if (id.clip == null) segments[id].orEmpty() else archive.chatTurns(id) { anchors[id] = it }
+        HarmonyChatThread(id, scope, turns)
     }
 
     suspend fun video(page: ReaderPage) = withContext(reader) {
@@ -148,6 +148,7 @@ internal class HarmonyChat(
 
     private fun select(id: HarmonyThreadId, explicit: Boolean = false) {
         val previous = general.value
+        if (previous?.id != id) previous?.compactJob?.cancel()
         general.value = thread(id)
         selectedSegment = explicit
         if (previous != null && previous.id != id && previous.id !in segments) {
@@ -229,13 +230,17 @@ internal class HarmonyChat(
         suspend fun remove() = archive.removeVideoChat(id)
         if (!(active?.session?.delete(::remove) ?: remove())) return@withContext false
         sessions.remove(id)?.release()
+        anchors.remove(id)
         historyError.value = null
         videoRevision.value++
         true
     }
 
     fun forgetVideo(clip: String) {
-        sessions.keys.filter { it.clip == clip }.forEach { sessions.remove(it)?.release() }
+        sessions.keys.filter { it.clip == clip }.forEach {
+            sessions.remove(it)?.release()
+            anchors.remove(it)
+        }
     }
 
     fun quote(page: ReaderPage, draft: SubtitleQuoteDraft) = scope.launch {
@@ -324,7 +329,7 @@ internal class HarmonyChat(
         available = {
             val worker = workerSource()
             if (worker == null || state.turns.isEmpty()) false else try {
-                compactGeneral(worker, thread, anchors[thread.id], null, loopbackRoutes, manual = true) != null
+                compactHarmonyChat(worker, thread, anchors[thread.id], null, loopbackRoutes, manual = true, confirm = false) != null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -346,12 +351,15 @@ internal class HarmonyChat(
                 val lastAnchor = anchors[thread.id]
                 previous?.join()
                 if (anchors[thread.id] !== lastAnchor || thread.state.value.turns !== turns) return@launch
-                val authority = checkNotNull(store.readSnapshot().selected?.let { store.authorityForSaved(it.id) })
-                val anchor = compactGeneral(worker, thread, anchors[thread.id], authority, loopbackRoutes, manual)
+                val snapshot = store.readSnapshot()
+                val authority = checkNotNull(snapshot.selected?.let { store.authorityForSaved(it.id) })
+                val anchor = compactHarmonyChat(
+                    worker, thread, anchors[thread.id], authority, loopbackRoutes, manual, snapshot.enableCostGuard
+                )
                 ensureActive()
                 if (!thread.session.available || thread.state.value.turns !== turns) return@launch
                 if (anchor != null) {
-                    check(archive.saveChat(thread.id, turns, anchor))
+                    check(archive.saveChat(thread.id, turns, anchor, conversationChanged = false))
                     anchors[thread.id] = anchor
                 } else if (manual) thread.state.update { it.copy(error = "本段没有可进一步压缩的消息。") }
             } catch (cancelled: CancellationException) {
@@ -451,6 +459,7 @@ internal class HarmonyChat(
                 else "模型不可用，请检查平台和密钥设置。")
             return
         }
+        thread.compactJob?.cancel()
         val requestId = Uuid.random().toString()
         val prior = state.turns.take(index)
         val later = if (page == null) emptyList() else state.turns.drop(index + 1)
