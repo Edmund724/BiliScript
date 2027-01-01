@@ -381,6 +381,7 @@ body.workbench main > section { position: relative; margin: auto; height: 100%; 
   align-items: center;
   gap: var(--bs-gap-related);
   padding-block: var(--biliscript-space-xs);
+  padding-inline-end: var(--biliscript-space-lg);
   border-bottom: 1px solid var(--biliscript-reader-border);
 }
 #entries input { width: 18px; height: 18px; flex: none; margin: var(--biliscript-space-sm); cursor: pointer; }
