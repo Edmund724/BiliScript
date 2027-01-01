@@ -519,7 +519,7 @@ body.workbench main > section { position: relative; margin: auto; height: 100%; 
 #topic-dialog { width: min(420px, calc(100% - 2 * var(--bs-gutter))); }
 #topic-description:empty { display: none; }
 
-.workspace-drawer-btn { display: none; border: 0; width: 36px; min-height: 36px; padding: 0; flex: none; }
+.workbench .workspace-drawer-btn { display: none; border: 0; width: 36px; min-height: 36px; padding: 0; flex: none; }
 #materials > header, #jobs > header { justify-content: flex-start; }
 #materials > header h1, #jobs > header h1 { flex: 1; min-width: 0; }
 #sidebar-drawer {
@@ -581,7 +581,7 @@ body.workbench main > section { position: relative; margin: auto; height: 100%; 
 @media (width < 720px) {
   body.workbench { grid-template-columns: minmax(0, 1fr); }
   body > #sidebar, #sidebar-resizer { display: none; }
-  .workspace-drawer-btn { display: inline-flex; }
+  .workbench .workspace-drawer-btn { display: inline-flex; }
   #entries li { gap: 0; }
   #entries button { padding-inline: var(--biliscript-space-sm); }
 }
