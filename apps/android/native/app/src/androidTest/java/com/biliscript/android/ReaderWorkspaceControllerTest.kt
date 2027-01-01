@@ -249,6 +249,7 @@ class ReaderWorkspaceControllerTest {
             assertTrue(questions.isEmpty())
             server.denyUpload = false
             reader.sendChatMessage()
+            reader.confirmResume(checkNotNull(reader.state.value.resumeTranscription))
             reader.sendChatMessage()
             assertEquals(draft.text, reader.state.value.chatMessages.single().content)
             val next = ChatComposerDraft(text = "我还想问第二个问题")
@@ -302,6 +303,7 @@ class ReaderWorkspaceControllerTest {
             assertTrue(stopped.chatMessages.isEmpty())
             server.pauseHost = null
             reader.sendChatMessage()
+            reader.confirmResume(checkNotNull(reader.state.value.resumeTranscription))
             reader.startNewConversation()
             val ready = withTimeout(20_000) { reader.state.first { it.effectiveSubtitles.isNotEmpty() } }
             assertTrue(ready.chatMessages.isEmpty())
