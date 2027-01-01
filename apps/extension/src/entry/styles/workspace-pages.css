@@ -1,0 +1,9 @@
+@import "../../workbench/pages.css";
+
+#biliscript-reading-view .biliscript-workspace-pages {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: var(--biliscript-reader-surface);
+  overflow: hidden;
+}

@@ -4,21 +4,19 @@ import { safePostMessage } from "../shared/messaging.js";
 export const LIBRARY_KEY = "workbench-library-v1";
 const EDIT_PORT = "biliscript-workbench-library-edit";
 
-// Web Locks 按源隔离。网页通过端口借用扩展源的锁，页面卸载时断开端口也会释放锁。
-export function bindLibraryEdits(): void {
-  chrome.runtime.onConnect.addListener(port => {
-    if (port.name !== EDIT_PORT) return;
-    const sender = port.sender;
-    if (sender?.id !== chrome.runtime.id || sender.frameId !== 0 || !isSupportedPage(sender.url)) {
-      port.disconnect();
-      return;
-    }
-    const released = new Promise<void>(resolve => port.onDisconnect.addListener(() => resolve()));
-    void navigator.locks.request(LIBRARY_KEY, () => {
-      safePostMessage(port, "locked");
-      return released;
-    }).catch(() => port.disconnect());
-  });
+export function attachLibraryEditPort(port: chrome.runtime.Port): boolean {
+  if (port.name !== EDIT_PORT) return false;
+  const sender = port.sender;
+  if (sender?.frameId !== 0 || !isSupportedPage(sender.url)) {
+    port.disconnect();
+    return true;
+  }
+  const released = new Promise<void>(resolve => port.onDisconnect.addListener(() => resolve()));
+  void navigator.locks.request(LIBRARY_KEY, () => {
+    safePostMessage(port, "locked");
+    return released;
+  }).catch(() => port.disconnect());
+  return true;
 }
 
 export async function editUnderLibraryLock(edit: () => Promise<void>): Promise<void> {

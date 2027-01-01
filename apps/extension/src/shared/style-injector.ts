@@ -539,6 +539,11 @@ export async function ensureLiveRoomSettingsStyles(): Promise<void> {
 
 const CUSTOM_SELECT_STYLE_PATH = "entry/styles/custom-select.css";
 
+export function ensureWorkspaceStyles(): void {
+  ensureMirrorRuntime();
+  void mountStyles([CUSTOM_SELECT_STYLE_PATH, "entry/styles/workspace-pages.css"]);
+}
+
 export function ensureCustomSelectStyles(): void {
   ensureMirrorRuntime();
   void mountStyles([CUSTOM_SELECT_STYLE_PATH]);

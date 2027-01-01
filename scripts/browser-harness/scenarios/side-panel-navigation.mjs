@@ -61,10 +61,13 @@ async function loadVideo(page, record, worker) {
 }
 
 async function click(panel, selector, scope = 'body[data-biliscript-reader-mode="1"] ') {
-  const point = await waitFor("可点击 " + selector, () => panel.evaluate(`(() => {
+  const point = await waitFor("可点击 " + selector, () => panel.evaluate(`(async () => {
     const el = document.querySelector(${JSON.stringify(scope + selector)});
     if (!el) return null;
+    const before = el.getBoundingClientRect();
+    await new Promise(requestAnimationFrame);
     const rect = el.getBoundingClientRect();
+    if (before.x !== rect.x || before.y !== rect.y) return null;
     const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
     return rect.width && rect.height && el.contains(document.elementFromPoint(x, y)) && { x, y };
   })()`), timeout);
@@ -164,6 +167,21 @@ try {
     await click(page, "#biliscript-script-button", "");
     const initial = await attach("打开文摘", t => t.url === panelUrl);
     await check("文摘已打开", () => initial.cdp.evaluate('!!document.querySelector("#biliscript-reading-view.open")'));
+    async function visitPage(button, section) {
+      await click(initial.cdp, "#biliscript-reading-chat-history-btn");
+      await click(initial.cdp, "#biliscript-reading-chat-history-" + button + "-btn");
+      await click(initial.cdp, `[data-workspace-id="${section}"] [data-workspace-back]`);
+      await check(button + " 返回原侧栏", async () => !(await targets()).some(t => t.url.includes("/workbench.html")));
+    }
+    await visitPage("library", "materials");
+    await visitPage("tasks", "jobs");
+    await click(initial.cdp, "#biliscript-reading-chat-history-btn");
+    await click(initial.cdp, "#biliscript-reading-chat-history-library-btn");
+    await click(initial.cdp, '[data-workspace-id="entries"] input[type="checkbox"]');
+    await click(initial.cdp, '[data-workspace-id="ask"]');
+    await check("引用资料回到视频输入框", () => initial.cdp.evaluate(
+      'document.querySelector(".chat-file-chip")?.offsetWidth > 0 && document.querySelector(".biliscript-workspace-pages").hidden'
+    ));
     await page.send("Page.bringToFront");
     await click(page, "#fullscreen", "");
     await check("播放器进入全屏", () => page.evaluate('!!document.fullscreenElement && document.querySelector("#fullscreen").textContent === "退出全屏"'));

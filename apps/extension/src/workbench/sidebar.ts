@@ -1,3 +1,4 @@
+import { bindRecentActions, type RecentActions } from "./navigation.js";
 import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
 import { formatConversationTimestamp } from "@biliscript/core/ai/conversation";
 import { renderUiIcon, type UiIconName } from "@biliscript/reader/ui/icon-registry";
@@ -42,7 +43,7 @@ export function renderRecent(
   segments: readonly GeneralSegmentCard[],
   videos: readonly RecentVideoChat[],
   current: { segmentId: string | null } | { conversationId: string },
-  actions: { select(id: string): void; selectVideo(id: string): void; remove(id: string): void }
+  actions: RecentActions
 ): void {
   const ordered = [...segments, ...videos].sort((a, b) => b.updatedAt - a.updatedAt);
   const items: SidebarRecentItem[] = ordered.map(card => {
@@ -55,7 +56,6 @@ export function renderRecent(
         titleMain: title,
         meta: formatConversationTimestamp(card.updatedAt),
         active: "conversationId" in current && current.conversationId === card.conversationId,
-        removable: false,
         removeLabel: `删除「${title}」`
       };
     }
@@ -72,19 +72,7 @@ export function renderRecent(
   });
   const list = element("recent");
   list.innerHTML = renderSidebarRecentItemsHtml(items);
-  for (const row of list.querySelectorAll<HTMLElement>(".biliscript-sidebar-recent-item")) {
-    row.addEventListener("click", event => {
-      if (event.target instanceof Element && event.target.closest(".remove-segment")) return;
-      if (row.dataset.segmentId) actions.select(row.dataset.segmentId);
-      else if (row.dataset.id) actions.selectVideo(row.dataset.id);
-    });
-  }
-  for (const remove of list.querySelectorAll<HTMLButtonElement>(".remove-segment")) {
-    remove.addEventListener("click", event => {
-      event.stopPropagation();
-      if (remove.dataset.segmentId) actions.remove(remove.dataset.segmentId);
-    });
-  }
+  bindRecentActions(list, actions);
   element("recent-section").hidden = !ordered.length;
 }
 

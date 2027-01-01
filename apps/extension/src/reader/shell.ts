@@ -573,15 +573,6 @@ async function dispatchOverviewEntryIntent(): Promise<void> {
   void reader.triggerReaderOverviewGeneration({ manual: true });
 }
 
-export async function selectPageReaderView(action: import("../general/panel-link.js").PageReaderAction): Promise<void> {
-  if (action === "new") {
-    const chat = await ensureReaderChatTab();
-    await chat.startNewChatConversation();
-    return;
-  }
-  await activateScriptTab(action, { consumeIntent: false, persist: false });
-}
-
 export function enterReaderShell(options: EnterReaderShellOptions): Promise<void> {
   const { intent, chatMode, chatTurnKind } = options;
   const readerUrl = String(options.readerUrl || "").trim();

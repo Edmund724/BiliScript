@@ -3,7 +3,7 @@ import { createGeneralPages } from "./pages.js";
 import type { GeneralChatView, GeneralPanelLink } from "./panel-link.js";
 import type { GeneralPageOptions } from "./pages.js";
 
-interface GeneralEditor extends ComposerDraftEditor, Pick<GeneralChatView, "followLatest" | "selectSegment" | "deleteSegment"> {
+interface GeneralEditor extends ComposerDraftEditor, Pick<GeneralChatView, "followLatest" | "selectSegment" | "deleteSegment" | "deleteVideo"> {
   newSegment(): void;
   cancelDictation(): void;
   openCollection: GeneralChatView["openCollection"];
@@ -16,9 +16,9 @@ let editor: GeneralEditor;
 let pages: ReturnType<typeof createGeneralPages>;
 let draft: ReturnType<typeof createComposerDraft>;
 
-export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor) {
+export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor, sharedDraft = createComposerDraft(ui)) {
   editor = ui;
-  draft = createComposerDraft(ui);
+  draft = sharedDraft;
   const root = document.createElement("div");
   ui.input.closest(".chat-input-card")?.prepend(root);
   pages = createGeneralPages({
@@ -37,6 +37,7 @@ export function connectGeneralComposer(link: GeneralPanelLink): void {
     followLatest: editor.followLatest,
     selectSegment: editor.selectSegment,
     deleteSegment: editor.deleteSegment,
+    deleteVideo: editor.deleteVideo,
     cancelDictation: editor.cancelDictation,
     openCollection: editor.openCollection,
     setPages: next => pages.setPages(next),

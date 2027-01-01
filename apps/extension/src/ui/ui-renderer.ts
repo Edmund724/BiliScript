@@ -102,7 +102,7 @@ export function buildUiHtml(): string {
   const capabilities = getRuntimeCapabilities();
   const general = !capabilities.hasEmbeddedPlayer;
   const workbenchVideo = document.documentElement.dataset.workbenchVideo === "1";
-  const headerNewChat = (general && !workbenchVideo) || (!general && capabilities.supportsPanelClose === false);
+  const headerNewChat = general || capabilities.supportsPanelClose === false;
   const activeSite =
     state.clip.site === "youtube" || detectActiveSite() === "youtube" ? "youtube" : "bilibili";
   const siteCaps = getSiteCapabilities(activeSite);
@@ -118,7 +118,7 @@ export function buildUiHtml(): string {
       <aside id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" data-active-tab="chat" aria-label="${general ? "通用对话" : "文摘面板"}">
             <header class="biliscript-reading-header">
               <div class="biliscript-reading-header-copy">
-                ${general
+                ${general || pageReader()
                   ? `<button type="button" class="biliscript-reading-icon-btn workspace-sidebar-toggle" aria-label="展开侧栏" title="展开侧栏" aria-controls="sidebar-drawer">${renderUiIcon("panelLeftOpen")}</button>
                      <strong class="general-chat-title">新聊天</strong>`
                   : `<button id="${ids.readingChatHistoryBtn}" type="button" class="biliscript-reading-icon-btn" title="全部对话" aria-label="全部对话" aria-haspopup="dialog" aria-controls="${ids.readingChatHistoryPopover}" aria-expanded="false">${renderUiIcon("panelLeftOpen")}</button>`}

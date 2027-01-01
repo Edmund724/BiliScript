@@ -82,6 +82,16 @@ async function checkReaderNavigation(cdp) {
   await clickReader(cdp, "#biliscript-reading-tab-chat");
   await checkReadingMode(cdp, "chat");
   assert.equal(await cdp.evaluate(`document.querySelector("${input}").value`), draft);
+  async function visitPage(button, section) {
+    await clickReader(cdp, "#biliscript-reading-chat-history-btn");
+    await clickReader(cdp, "#biliscript-reading-chat-history-" + button + "-btn");
+    await clickReader(cdp, `[data-workspace-id="${section}"] [data-workspace-back]`);
+    await checkReadingMode(cdp, "chat");
+    assert.equal(await cdp.evaluate(`document.querySelector("${input}").value`), draft);
+  }
+  await visitPage("library", "materials");
+  await visitPage("tasks", "jobs");
+  console.log("PASS 视频面板内打开资料和任务，返回保留草稿");
   const more = "#biliscript-reading-chat-more-btn";
   await clickReader(cdp, more);
   const controls = await waitFor("更多菜单展开", () => cdp.evaluate(`(() => {

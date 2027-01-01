@@ -1,17 +1,25 @@
 import { isSupportedPage } from "../bilibili/video-id-shared.js";
-import type { PageReaderAction, PageReaderLink, SelectPageReaderView } from "../general/panel-link.js";
+import type { PageReaderAction, PageReaderLink, VideoChatView } from "../general/panel-link.js";
 
 export function mountPageReader(
   root: HTMLElement,
-  show: () => void,
-  restore: () => void,
-  notify: (message: string) => void
+  host: {
+    workbench: boolean;
+    newChat(): void;
+    show(): void;
+    restore(): void;
+    openSidebar(): void;
+    changed(id: string): void;
+    watchFrame(frame: HTMLIFrameElement): void;
+    notify(message: string): void;
+    followVideo: boolean;
+  }
 ) {
   let followed = 0;
   let revision = 0;
   let tabId = 0;
   let frame: HTMLIFrameElement | undefined;
-  let select: SelectPageReaderView | undefined;
+  let view: VideoChatView | undefined;
   let pending: PageReaderAction | undefined;
   let reading = false;
 
@@ -23,11 +31,11 @@ export function mountPageReader(
     if (tabId === next) return;
     tabId = next;
     pending = undefined;
-    select = undefined;
+    view = undefined;
     reading = false;
     frame?.remove();
     frame = undefined;
-    if (!root.hidden) restore();
+    host.restore();
     document.querySelectorAll<HTMLIFrameElement>("#conversation iframe, #video-chat iframe").forEach(syncHeader);
   }
 
@@ -46,52 +54,73 @@ export function mountPageReader(
     revision++;
     bind(isSupportedPage(info.url ?? tab.url) ? id : 0);
   };
-  chrome.tabs.onUpdated.addListener(updated);
-  window.addEventListener("pagehide", () => chrome.tabs.onUpdated.removeListener(updated), { once: true });
+  if (host.followVideo) {
+    chrome.tabs.onUpdated.addListener(updated);
+    window.addEventListener("pagehide", () => chrome.tabs.onUpdated.removeListener(updated), { once: true });
+  }
 
-  function flush() {
-    if (!select || !pending || root.hidden) return;
+  let selecting: VideoChatView | undefined;
+  async function flush() {
+    if (!view || selecting === view || !pending || root.hidden) return;
     const action = pending;
-    const current = select;
+    const current = view;
     pending = undefined;
-    void current(action).catch(() => {
-      if (current !== select) return;
-      restore();
-      notify("无法打开视频文摘，请刷新视频页后重试。");
-    });
+    selecting = current;
+    try {
+      await current.select(action);
+    } catch {
+      if (current !== view) return;
+      host.restore();
+      host.notify("无法打开视频会话，请刷新后重试。");
+    } finally {
+      if (selecting === current) {
+        selecting = undefined;
+        void flush();
+      }
+    }
   }
 
   const link: PageReaderLink = {
+    workbench: host.workbench,
+    newChat: host.newChat,
     get tabId() { return tabId; },
     open(action) {
-      if (!tabId) return;
-      reading = action !== "new";
+      if (!tabId && typeof action === "string") return;
+      reading = action === "subtitle" || action === "overview";
       pending = action;
-      show();
+      host.show();
       if (!frame) {
         frame = document.createElement("iframe");
         frame.className = "general-chat-frame";
-        frame.title = "当前视频";
-        frame.src = chrome.runtime.getURL("side-panel.html?page-reader=1&tabId=" + tabId);
+        frame.title = "视频会话";
+        const url = new URL(chrome.runtime.getURL("side-panel.html"));
+        url.searchParams.set("workbench-video", "1");
+        if (tabId) url.searchParams.set("tabId", String(tabId));
+        frame.src = url.href;
         root.append(frame);
+        host.watchFrame(frame);
       }
-      flush();
+      void flush();
     },
     back() {
       if (!reading || root.hidden) return false;
       reading = false;
-      restore();
+      host.restore();
       return true;
     },
     stayInChat() {
       reading = false;
     },
+    openSidebar: host.openSidebar,
+    conversationChanged(source, id) {
+      if (frame?.contentWindow === source) host.changed(id);
+    },
     connect(source, next) {
       if (frame?.contentWindow !== source) return;
-      select = next;
-      flush();
+      view = next;
+      void flush();
     }
   };
   window.biliscriptPageReader = link;
-  return { follow, syncHeader };
+  return { follow, syncHeader, flush, open: link.open, get view() { return view; }, get tabId() { return tabId; } };
 }

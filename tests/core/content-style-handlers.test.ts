@@ -49,7 +49,7 @@ describe("content-style-handlers 安全白名单与发起方锁定", () => {
       ["__proto__"],
       ["constructor"],
       ["entry/styles/reader.css", "../manifest.json"],
-      Array.from({ length: 40 }, () => "entry/styles/reader.css")
+      Array.from({ length: ALLOWED_CONTENT_STYLE_PATHS.length * 2 + 1 }, () => "entry/styles/reader.css")
     ];
     for (const input of invalidInputs) {
       expect(validateContentStyleFiles(input), JSON.stringify(input)).toBeNull();

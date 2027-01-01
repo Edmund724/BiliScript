@@ -79,7 +79,8 @@ it("最近按更新时间混排，区分同名同 ID 的话题和视频，切换
   const actions = {
     select(id: string) { events.push("选择 " + id); },
     selectVideo(id: string) { events.push("视频 " + id); },
-    remove(id: string) { events.push("删除 " + id); }
+    remove(id: string) { events.push("删除 " + id); },
+    removeVideo(id: string) { events.push("删除视频 " + id); }
   };
   renderRecent(cards, videos, { segmentId: "second" }, actions);
   expect(element("recent-section").hidden).toBe(false);
@@ -90,7 +91,8 @@ it("最近按更新时间混排，区分同名同 ID 的话题和视频，切换
   element("recent").querySelector<HTMLButtonElement>('[data-segment-id="first"] button')!.click();
   element("recent").querySelector<HTMLButtonElement>('[data-segment-id="second"] .remove-segment')!.click();
   element("recent").querySelector<HTMLButtonElement>('[data-conversation-id="second"]')!.click();
-  expect(events).toEqual(["选择 first", "删除 second", "视频 second"]);
+  element("recent").querySelector<HTMLButtonElement>('[data-id="second"] .remove-segment')!.click();
+  expect(events).toEqual(["选择 first", "删除 second", "视频 second", "删除视频 second"]);
   renderRecent(cards, videos, { conversationId: "second" }, actions);
   expect(element("recent").querySelectorAll("[aria-current]")).toHaveLength(1);
   expect(element("recent").querySelector("[aria-current]")?.getAttribute("data-conversation-id")).toBe("second");

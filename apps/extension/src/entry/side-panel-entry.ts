@@ -1,13 +1,11 @@
 import { installSidePanelChunkLoader } from "../side-panel/chunk-loader.js";
 import {
   renderSidePanelStatus,
-  startGeneralReader,
-  startSidePanelRuntime,
-  startWorkbenchVideoReader
+  startChatReader,
+  startSidePanelRuntime
 } from "../side-panel/side-panel-runtime.js";
 import { mountWorkspace } from "../workbench/workspace.js";
 import { pageReader } from "../general/panel-link.js";
-import { ensureReaderShell } from "../reader/lazy-shell.js";
 import { PAGE_READER_PORT } from "../shared/side-panel-protocol.js";
 
 installSidePanelChunkLoader();
@@ -22,8 +20,6 @@ async function startPageReader(tabId: number) {
       notifyTabClosed: () => {}
     }
   });
-  const shell = await ensureReaderShell();
-  link.connect(window, shell.selectPageReaderView);
 }
 
 function launchSidePanel(root: HTMLElement): void {
@@ -34,12 +30,12 @@ function launchSidePanel(root: HTMLElement): void {
     return;
   }
   const isGeneral = general === "1" || (__BILISCRIPT_TARGET__ === "firefox" && !query.has("tabId"));
-  const start = query.has("page-reader") && window.parent !== window
+  const start = query.has("workbench-video") && query.has("tabId") && window.parent !== window
     ? startPageReader(Number(query.get("tabId")))
     : general === "chat" && window.parent !== window
-      ? startGeneralReader()
+      ? startChatReader("general")
       : query.get("workbench-video") === "1" && window.parent !== window
-        ? startWorkbenchVideoReader()
+        ? startChatReader("video")
         : isGeneral
           ? mountWorkspace({ mode: "side-panel", followActiveTab: true })
           : startSidePanelRuntime();

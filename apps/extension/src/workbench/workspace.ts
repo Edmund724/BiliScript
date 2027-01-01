@@ -1,16 +1,16 @@
+import type { WorkbenchPage } from "../shared/general-panel.js";
 import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
 import { buildSidebarTemplateHtml } from "@biliscript/reader/views/sidebar";
 import { bindOverlayScrollbars } from "@biliscript/reader/ui/overlay-scrollbar";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { syncPageAppearance } from "../shared/page-appearance.js";
 import { startGeneralPanel } from "../general/host.js";
-import type { GeneralChatView, WorkbenchVideoView } from "../general/panel-link.js";
-import { OPEN_WORKBENCH } from "../shared/general-panel.js";
+import type { GeneralChatView } from "../general/panel-link.js";
+import { attachToChat, bindWorkspaceNavigation } from "./navigation.js";
 import { element, initializeControls } from "./controls.js";
 import type { RecentVideoChat } from "./library.js";
-import { mountLibrary } from "./library-view.js";
+import { buildWorkspacePagesHtml, mountWorkspacePages } from "./pages.js";
 import { mountSidebar, renderRecent } from "./sidebar.js";
-import { mountTasks } from "./tasks.js";
 import { mountPageReader } from "./page-reader.js";
 
 export const WORKSPACE_HTML = `
@@ -45,70 +45,8 @@ export const WORKSPACE_HTML = `
   <main>
     <section id="conversation" aria-label="对话"></section>
     <section id="video-chat" aria-label="视频会话" hidden></section>
-    <section id="page-reader" aria-label="当前视频" hidden></section>
-    <section id="materials" hidden>
-      <header>
-        <button type="button" class="workspace-drawer-btn" data-open-sidebar aria-controls="sidebar-drawer" aria-haspopup="dialog" aria-label="展开侧栏" title="展开侧栏"></button>
-        <h1>我的资料</h1>
-        <button id="refresh" data-icon="reset" title="刷新资料" aria-label="刷新资料"></button>
-      </header>
-      <label class="search" data-icon="search">
-        <input id="query" type="search" aria-label="搜索本机资料" placeholder="搜索标题、字幕、笔记和对话" />
-      </label>
-      <div class="filters">
-        <select id="scope" aria-label="资料范围"></select>
-        <select id="kind" aria-label="资料类型">
-          <option value="">所有类型</option>
-          <option value="video">视频</option>
-          <option value="note">笔记</option>
-          <option value="highlight">高亮</option>
-          <option value="chat">视频对话</option>
-          <option value="general">通用对话</option>
-        </select>
-        <button id="create" data-icon="plus">新建专题</button>
-        <button id="remove-topic" hidden>删除专题</button>
-      </div>
-      <div id="results" aria-label="本机资料" tabindex="0">
-        <p id="summary" role="status"></p>
-        <ul id="entries"></ul>
-        <button id="more" hidden>显示更多</button>
-      </div>
-      <footer id="selection" hidden>
-        <button id="clear"></button>
-        <button id="group">加入专题</button>
-        <button id="ungroup" hidden>移出专题</button>
-        <button id="ask" class="primary">引用到对话</button>
-      </footer>
-    </section>
-    <section id="jobs" aria-label="任务" hidden>
-      <header>
-        <button type="button" class="workspace-drawer-btn" data-open-sidebar aria-controls="sidebar-drawer" aria-haspopup="dialog" aria-label="展开侧栏" title="展开侧栏"></button>
-        <h1>任务</h1>
-      </header>
-      <div id="task-list"></div>
-    </section>
-    <p id="notice" role="status" hidden></p>
+    ${buildWorkspacePagesHtml(false)}
   </main>
-  <dialog id="detail" aria-labelledby="detail-title">
-    <header><h2 id="detail-title"></h2><button data-close data-icon="close" aria-label="关闭"></button></header>
-    <div id="text"></div>
-    <footer>
-      <a id="source" target="_blank" rel="noreferrer noopener">打开原视频</a>
-      <button id="cite" class="primary">引用到对话</button>
-    </footer>
-  </dialog>
-  <dialog id="topic-dialog" aria-labelledby="topic-title">
-    <form id="topic-form">
-      <header><h2 id="topic-title"></h2><button type="button" data-close data-icon="close" aria-label="关闭"></button></header>
-      <div id="destination-field"><select id="destination" aria-label="选择专题"></select></div>
-      <input id="topic-name" required maxlength="60" placeholder="专题名称" aria-label="专题名称" />
-      <p id="topic-description"></p>
-      <footer>
-        <button type="button" data-close>取消</button>
-        <button id="submit-topic" class="primary" type="submit">确定</button>
-      </footer>
-    </form>
-  </dialog>
 `;
 
 export interface MountWorkspaceOptions {
@@ -142,32 +80,45 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
 
   const conversation = element("conversation");
   const videoChat = element("video-chat");
-  const page = element("page-reader");
-  const sections = { chat: conversation, video: videoChat, reader: page, library: element("materials"), tasks: element("jobs") };
+  const sections = { chat: conversation, video: videoChat, library: element("materials"), tasks: element("jobs") };
   const navIds = ["chat", "library", "tasks"] as const;
   const start = element<HTMLButtonElement>("start");
   const openWorkbenchBtn = element<HTMLButtonElement>("open-workbench");
   const settings = element<HTMLButtonElement>("settings");
   openWorkbenchBtn.hidden = options.mode !== "side-panel";
-  const notice = element("notice");
-  const count = element("task-count");
-  let timer: number;
   let view: GeneralChatView | undefined;
-  let videoView: WorkbenchVideoView | undefined;
-  let activeVideoId: string | null = null;
-  let pendingVideoId: string | null = null;
+  let activeChat: "chat" | "video" = "chat";
+  let activeVideoId = "";
   let lastGeneralSegmentId: string | null = null;
   let lastGeneralCards: readonly GeneralSegmentCard[] = [];
   let videoChats: readonly RecentVideoChat[] = [];
   const params = new URLSearchParams(location.search);
-  const reader = options.mode === "side-panel" && !params.has("popup") && !params.has("collection")
-    ? mountPageReader(page, () => show("reader"), () => show(activeVideoId ? "video" : "chat"), notify)
-    : undefined;
+  const followVideo = options.mode === "side-panel" && !params.has("popup") && !params.has("collection");
+  const reader = mountPageReader(videoChat, {
+    followVideo,
+    workbench: options.mode === "workbench",
+    newChat,
+    show: () => show("video"),
+    restore() {
+      activeVideoId = "";
+      if (activeChat !== "video") return;
+      activeChat = "chat";
+      if (!videoChat.hidden) show("chat");
+      else syncRecent();
+    },
+    changed(id) {
+      activeVideoId = id;
+      syncRecent();
+    },
+    openSidebar: sidebar.openDrawer,
+    watchFrame: watchFrameViewport,
+    notify: message => pages.notify(message)
+  });
 
   function syncFrameViewport(frame: HTMLIFrameElement | null): void {
     const doc = frame?.contentDocument;
     if (!frame || !doc?.documentElement) return;
-    reader?.syncHeader(frame);
+    reader.syncHeader(frame);
     if (isNarrow()) doc.documentElement.dataset.workspaceNarrow = "1";
     else delete doc.documentElement.dataset.workspaceNarrow;
   }
@@ -179,6 +130,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
       frameId = 0;
     };
     const tick = () => {
+      if (!frame.isConnected) return;
       const doc = frame.contentDocument;
       if (doc?.documentElement) {
         syncFrameViewport(frame);
@@ -207,17 +159,10 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     btn.onclick = () => sidebar.openDrawer();
   }
 
-  function notify(message: string) {
-    clearTimeout(timer);
-    notice.textContent = message;
-    notice.hidden = !message;
-    if (message) timer = window.setTimeout(() => { notice.hidden = true; }, 6000);
-  }
-
   function openGeneralChat(id: string) {
-    if (!view) return notify("通用对话正在加载，请稍后重试。");
+    if (!view) return pages.notify("通用对话正在加载，请稍后重试。");
     if (!lastGeneralCards.some(card => card.segmentId === id)) {
-      notify("当前窗口没有这段对话，请重新打开通用对话刷新记录。");
+      pages.notify("当前窗口没有这段对话，请重新打开通用对话刷新记录。");
       return;
     }
     show("chat");
@@ -225,10 +170,15 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   }
 
   function syncRecent() {
-    const current = activeVideoId ? { conversationId: activeVideoId } : { segmentId: lastGeneralSegmentId };
+    const current = activeChat === "video" ? { conversationId: activeVideoId } : { segmentId: lastGeneralSegmentId };
     renderRecent(lastGeneralCards, videoChats, current, {
       select: openGeneralChat,
-      selectVideo: id => void openVideoChat(id),
+      selectVideo: openVideoChat,
+      removeVideo(id) {
+        if (reader.view && id === activeVideoId) show("video");
+        else back();
+        currentView()?.deleteVideo(id);
+      },
       remove(id) {
         show("chat");
         view?.deleteSegment(id);
@@ -236,143 +186,84 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     });
   }
 
+  function currentView() {
+    return activeChat === "video" ? reader.view : view;
+  }
+
   function show(page: keyof typeof sections) {
-    if (page !== "chat") view?.cancelDictation();
-    if (page !== "video") {
-      videoView?.cancelDictation();
-      if (activeVideoId && page !== "reader") {
-        activeVideoId = null;
-        syncRecent();
-      }
-    }
-    for (const [id, section] of Object.entries(sections)) {
-      section.hidden = id !== page;
-    }
+    if (activeChat !== page) currentView()?.cancelDictation();
+    if (page === "chat" || page === "video") activeChat = page;
+    for (const [id, section] of Object.entries(sections)) section.hidden = id !== page;
+    const nav = page === "video" ? "chat" : page;
     for (const id of navIds) {
-      if (page === id) element(id).setAttribute("aria-current", "page");
+      if (id === nav) element(id).setAttribute("aria-current", "page");
       else element(id).removeAttribute("aria-current");
     }
-    if (page === "chat" || page === "library" || page === "tasks") {
-      if (location.hash !== `#${page}`) history.replaceState(null, "", `#${page}`);
-    } else if (location.hash) {
-      history.replaceState(null, "", location.pathname + location.search);
-    }
-    notify("");
-  }
-
-  async function openVideoChat(conversationId: string) {
-    if (!conversationId) return;
-    if (videoView && activeVideoId === conversationId && !videoChat.hidden) return;
-    if (videoView) {
-      const opened = await videoView.openConversation(conversationId);
-      if (!opened) return;
-      activeVideoId = conversationId;
-      show("video");
-      syncRecent();
-      return;
-    }
-    activeVideoId = conversationId;
-    pendingVideoId = conversationId;
-    show("video");
+    if (location.hash !== `#${nav}`) history.replaceState(null, "", `#${nav}`);
+    pages.notify("");
     syncRecent();
-    window.biliscriptWorkbenchVideo = {
-      newChat,
-      get conversationId() {
-        return pendingVideoId || activeVideoId || conversationId;
-      },
-      openSidebar: () => sidebar.openDrawer(),
-      isNarrow,
-      connect(next) {
-        videoView = next;
-        syncFrameViewport(videoChat.querySelector("iframe"));
-        const target = pendingVideoId;
-        pendingVideoId = null;
-        if (target && target !== activeVideoId) {
-          void openVideoChat(target);
-        }
-      },
-      onConversationChanged({ id }) {
-        if (!id || videoChat.hidden) return;
-        activeVideoId = id;
-        syncRecent();
-      }
-    };
-    let frame = videoChat.querySelector<HTMLIFrameElement>("iframe");
-    if (!frame) {
-      const url = new URL(chrome.runtime.getURL("side-panel.html"));
-      url.searchParams.set("workbench-video", "1");
-      url.searchParams.set("conversation", conversationId);
-      frame = document.createElement("iframe");
-      frame.className = "general-chat-frame";
-      frame.title = "视频会话";
-      frame.src = url.href;
-      videoChat.replaceChildren(frame);
-      watchFrameViewport(frame);
-    }
   }
 
-  const library = mountLibrary({
-    show: () => show("library"),
+  function openVideoChat(conversationId: string) {
+    reader.open({ conversationId });
+  }
+
+  function back() {
+    show(activeChat);
+    if (activeChat === "video") void reader.flush();
+  }
+  const pages = mountWorkspacePages(document.body, {
+    back,
     openGeneralChat,
-    openVideoChat: conversationId => void openVideoChat(conversationId),
+    openVideoChat,
     videoChatsChanged(chats) {
       videoChats = chats;
       syncRecent();
     },
-    attach(file) {
-      if (!view) throw new Error("请先回到对话，等待通用对话加载完成再引用资料。");
-      show("chat");
-      if (!view.attachMaterial(file)) {
-        throw new Error("对话中的附件已满，请移除部分附件后重新引用。");
-      }
-    },
-    notify
+    attach: file => attachToChat(currentView(), file, back),
+    taskCount(total) {
+      element("task-count").textContent = total > 0 ? String(total) : "";
+    }
   });
+  window.addEventListener("pagehide", pages.dispose, { once: true });
 
-  function openLibrarySearch() {
-    show("library");
-    library.refresh();
-    element("query").focus();
+  function open(page: WorkbenchPage) {
+    show(page);
+    pages.open(page);
   }
 
-  element("chat").onclick = () => {
+  function newChat() {
+    if (reader.tabId) return reader.open("new");
     show("chat");
-    view?.followLatest();
+    view?.newSegment();
+  }
+
+  bindWorkspaceNavigation({
+    chat: element("chat"), newChat: start, library: element("library"),
+    tasks: element("tasks"), openWorkbench: openWorkbenchBtn
+  }, {
+    closeDrawer: sidebar.closeDrawer,
+    open,
+    notify: pages.notify,
+    newChat,
+    chat() {
+      show("chat");
+      view?.followLatest();
+    }
+  });
+  settings.onclick = () => {
+    back();
+    currentView()?.openSettings();
   };
-  element("tasks").onclick = () => show("tasks");
-  element("library").onclick = openLibrarySearch;
-  element("search").onclick = openLibrarySearch;
+  element("search").onclick = () => open("library");
   const openHashPage = () => {
     const page = location.hash.slice(1);
-    if (page === "library") openLibrarySearch();
-    else if (page === "chat" || page === "tasks") show(page);
+    if (page === "library" || page === "tasks") open(page);
+    else if (page === "chat") back();
   };
   window.addEventListener("hashchange", openHashPage);
   window.addEventListener("pagehide", () => window.removeEventListener("hashchange", openHashPage), { once: true });
   openHashPage();
-  function newChat() {
-    show("chat");
-    view?.newSegment();
-  }
-  start.onclick = newChat;
-  settings.onclick = () => {
-    show("chat");
-    view?.openSettings();
-  };
-  openWorkbenchBtn.onclick = async () => {
-    const result = await chrome.runtime.sendMessage({ type: OPEN_WORKBENCH }).catch(() => null);
-    if (!result || typeof result !== "object" || !("ok" in result) || !result.ok) {
-      notify("无法在标签页打开，请从普通窗口的扩展图标右键菜单重试。");
-    }
-  };
-  const dispose = mountTasks(element("task-list"), total => {
-    count.textContent = total > 0 ? String(total) : "";
-  }, library.openConversation);
-  window.addEventListener("pagehide", dispose, { once: true });
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) library.refresh();
-  });
-
   await startGeneralPanel(conversation, {
     mode: options.mode,
     followActiveTab: options.followActiveTab,
@@ -381,7 +272,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     openSidebar: () => sidebar.openDrawer(),
     isNarrow,
     onFrame: watchFrameViewport,
-    ...(reader ? { followPage: reader.follow } : {}),
+    ...(followVideo ? { followPage: reader.follow } : {}),
     setView(next) {
       view = next;
       settings.disabled = start.disabled = !next;

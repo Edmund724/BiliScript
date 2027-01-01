@@ -12,7 +12,6 @@ import type {
 export type { ExitReaderShellOptions, ReaderShellIntent };
 
 interface ReaderShellDomain {
-  selectPageReaderView(action: import("../general/panel-link.js").PageReaderAction): Promise<void>;
   enterReaderShell(options: EnterReaderShellOptions): Promise<void>;
   enterReaderShellOnUrlNavigation(options: EnterReaderShellOnUrlNavigationOptions): Promise<void>;
   exitReaderShell(options?: ExitReaderShellOptions): Promise<void>;

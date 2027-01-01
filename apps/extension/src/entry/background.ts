@@ -92,6 +92,7 @@ import {
 import { SILICONFLOW_TRANSLATE_KEY_STORAGE } from "../ai/subtitle-translate-config.js";
 import { createSegmentCacheHandler } from "../ai/segment-cache-handler.js";
 import { attachSubtitleLibraryPort, createSubtitleCacheHandler } from "../subtitle/subtitle-cache-handler.js";
+import { attachLibraryEditPort } from "../workbench/library-edits.js";
 import { createTaskBroker } from "../workbench/tasks-broker.js";
 import { defaultSubtitleIdbStore } from "../subtitle/idb-store.js";
 import { migrateLegacyLocalStorageToIdb } from "../subtitle/storage-migration.js";
@@ -1088,7 +1089,7 @@ chrome.runtime.onConnect.addListener((port) => {
     port.disconnect?.();
     return;
   }
-  if (attachTaskPort(port)) return;
+  if (attachTaskPort(port) || attachLibraryEditPort(port)) return;
   if (attachSubtitleLibraryPort(port, defaultSubtitleIdbStore)) return;
   if (port.name === READING_FONT_PROGRESS_PORT) {
     readingFontProgressPorts.add(port);

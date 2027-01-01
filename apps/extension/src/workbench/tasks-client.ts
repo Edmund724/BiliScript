@@ -22,7 +22,6 @@ export function connectTaskPort(
       consumeRuntimeLastError();
       if (port !== current) return;
       current = undefined;
-      // 后台休眠后重建已获准的订阅，拒绝的连接不重试。
       if (!ready) return;
       ready = false;
       reset?.();

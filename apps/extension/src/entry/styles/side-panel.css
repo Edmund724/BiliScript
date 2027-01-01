@@ -87,11 +87,6 @@ html:is([data-general-chat], [data-workbench-video]) #biliscript-reading-view {
     }
   }
 
-  .workspace-sidebar-toggle {
-    display: none;
-    flex: none;
-  }
-
   .chat-center-error {
     font-size: var(--biliscript-font-size-lg);
     color: var(--biliscript-reader-text);
@@ -139,6 +134,11 @@ html[data-biliscript-side-panel="1"][data-workbench-chat="1"] #biliscript-readin
   --biliscript-reader-settings-nav-bg: var(--wb-chat-surface);
   --biliscript-subpage-nav-scrim-bg: var(--wb-chat-surface);
   background: var(--wb-chat-surface);
+}
+
+#biliscript-reading-view .workspace-sidebar-toggle {
+  display: none;
+  flex: none;
 }
 
 html[data-workspace-narrow="1"] #biliscript-reading-view .workspace-sidebar-toggle {

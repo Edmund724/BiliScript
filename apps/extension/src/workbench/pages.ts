@@ -1,3 +1,4 @@
+import type { WorkbenchPage } from "../shared/general-panel.js";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { bindOverlayScrollbars } from "@biliscript/reader/ui/overlay-scrollbar";
 import { initializeControls, pageLookup } from "./controls.js";
@@ -10,8 +11,8 @@ interface WorkspacePageActions {
   openGeneralChat(id: string): void;
   openVideoChat(id: string): void;
   attach(file: File): void;
-  videoChatsChanged(chats: readonly RecentVideoChat[]): void;
-  taskCount(total: number): void;
+  videoChatsChanged?(chats: readonly RecentVideoChat[]): void;
+  taskCount?(total: number): void;
 }
 
 export function buildWorkspacePagesHtml(embedded: boolean): string {
@@ -105,7 +106,7 @@ export function mountWorkspacePages(root: HTMLElement, actions: WorkspacePageAct
   }
 
   const library = mountLibrary(root, { ...actions, notify });
-  const disposeTasks = mountTasks(element("task-list"), actions.taskCount, library.openConversation);
+  const disposeTasks = mountTasks(element("task-list"), actions.taskCount ?? (() => {}), library.openConversation);
   const disposeScrollbars = embedded ? bindOverlayScrollbars(root, [
     ".custom-select-dropdown", '[data-workspace-id="materials"]', '[data-workspace-id="jobs"]',
     '[data-workspace-id="results"]', '[data-workspace-id="text"]', "pre", ".biliscript-md-table-scroll"
@@ -119,7 +120,7 @@ export function mountWorkspacePages(root: HTMLElement, actions: WorkspacePageAct
     button.onclick = () => actions.back();
   }
   return {
-    open(page: "library" | "tasks") {
+    open(page: WorkbenchPage) {
       if (disposed) return;
       notify("");
       materials.hidden = page !== "library";

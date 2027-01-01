@@ -1360,7 +1360,7 @@ describe("历史内容模式", () => {
     expect(document.activeElement).toBe(historyBtn);
   });
 
-  it("搜索按钮展开抽屉内搜索并聚焦输入，收起与关闭重置；底部工作台动作按页发送", async () => {
+  it("搜索按钮展开抽屉内搜索并聚焦输入，收起与关闭重置；仅显式打开标签页时请求工作台", async () => {
     seedReadyContext();
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
@@ -1415,19 +1415,9 @@ describe("历史内容模式", () => {
     expect(historyPage.hidden).toBe(true);
     expect(sent).toContainEqual(expect.objectContaining({ type: "open-general-chat", target: { mainChat: true } }));
 
-    for (const [id, page] of [
-      [ids.readingChatHistoryLibraryBtn, "library"],
-      [ids.readingChatHistoryTasksBtn, "tasks"],
-      [ids.readingChatHistoryOpenWorkbenchBtn, undefined]
-    ] as const) {
-      const count = sent.filter((item) => item.type === "open-workbench").length;
-      historyBtn.click();
-      document.getElementById(id)!.click();
-      await waitFor(() => sent.filter((item) => item.type === "open-workbench").length === count + 1);
-      if (page) expect(sent.at(-1)?.page).toBe(page);
-      else expect(sent.at(-1)).not.toHaveProperty("page");
-    }
-    expect(sent.filter((item) => item.type === "open-workbench")).toHaveLength(3);
+    historyBtn.click();
+    document.getElementById(ids.readingChatHistoryOpenWorkbenchBtn)!.click();
+    expect(sent.filter(item => item.type === "open-workbench")).toEqual([{ type: "open-workbench" }]);
     expect(historyPage.hidden).toBe(true);
   });
 

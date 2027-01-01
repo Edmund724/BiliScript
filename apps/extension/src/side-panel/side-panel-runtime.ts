@@ -418,22 +418,12 @@ function initializePanel(options: StartSidePanelRuntimeOptions) {
   ensureContentCapabilitiesRegistered(saveSettingsImpl);
 }
 
-export async function startGeneralReader(): Promise<void> {
-  document.documentElement.dataset.generalChat = "1";
-  if (new URLSearchParams(location.search).get("workbench") === "1") {
+export async function startChatReader(kind: "general" | "video"): Promise<void> {
+  if (kind === "general") document.documentElement.dataset.generalChat = "1";
+  else document.documentElement.dataset.workbenchVideo = "1";
+  if (kind === "video" || new URLSearchParams(location.search).get("workbench") === "1") {
     document.documentElement.dataset.workbenchChat = "1";
   }
-  initializePanel({});
-  state.setSettings(await getSettings());
-  bindSettingsWatcher();
-  await applyPrePaintReaderTheme(state.settings);
-  const shell = await ensureReaderShell();
-  await shell.enterReaderShell({ readerUrl: "", intent: "open" });
-}
-
-export async function startWorkbenchVideoReader(): Promise<void> {
-  document.documentElement.dataset.workbenchChat = "1";
-  document.documentElement.dataset.workbenchVideo = "1";
   initializePanel({});
   state.setSettings(await getSettings());
   bindSettingsWatcher();

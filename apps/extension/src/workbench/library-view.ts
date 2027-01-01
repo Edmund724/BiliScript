@@ -14,7 +14,7 @@ import { fetchBiliVideoSummary } from "./video-meta.js";
 interface LibraryActions {
   openGeneralChat(segmentId: string): void;
   openVideoChat(conversationId: string): void;
-  videoChatsChanged(chats: readonly RecentVideoChat[]): void;
+  videoChatsChanged?(chats: readonly RecentVideoChat[]): void;
   attach(file: File): void;
   notify(message: string): void;
 }
@@ -351,7 +351,7 @@ export function mountLibrary(root: HTMLElement, actions: LibraryActions) {
       const videoSessions = data.items.filter(
         (item): item is Extract<LibraryItem, { kind: "chat" }> => item.kind === "chat" && !item.segmentId
       );
-      if (revision === videoRevision) actions.videoChatsChanged(videoSessions);
+      if (revision === videoRevision) actions.videoChatsChanged?.(videoSessions);
       render();
     } catch (error) {
       if (id !== loading) return;
@@ -423,15 +423,15 @@ export function mountLibrary(root: HTMLElement, actions: LibraryActions) {
     const revision = ++videoRevision;
     try {
       const chats = await loadRecentVideoChats();
-      if (revision === videoRevision) actions.videoChatsChanged(chats);
+      if (revision === videoRevision) actions.videoChatsChanged?.(chats);
       return chats;
     } catch (error) {
       if (revision === videoRevision) actions.notify(errorText(error));
       return undefined;
     }
   }
-  const stopWatching = watchVideoChats(refreshChats);
-  if (root === document.body) void refreshChats();
+  const stopWatching = actions.videoChatsChanged && watchVideoChats(refreshChats);
+  if (actions.videoChatsChanged) void refreshChats();
   return {
     refresh,
     dispose() {
@@ -439,7 +439,7 @@ export function mountLibrary(root: HTMLElement, actions: LibraryActions) {
       loading++;
       videoRevision++;
       preview++;
-      stopWatching();
+      stopWatching?.();
       clearTimeout(debounce);
       search?.abort();
       metaQueue.length = 0;

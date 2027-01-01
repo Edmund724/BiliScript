@@ -25,6 +25,7 @@ export const ALLOWED_CONTENT_STYLE_PATHS = [
   "entry/styles/github-markdown.css",
   "entry/styles/github-markdown-theme.css",
   "entry/styles/reader-chat.css",
+  "entry/styles/workspace-pages.css",
   "entry/styles/screenshot-overlay.css",
   "entry/styles/offline-asr.css"
 ] as const;

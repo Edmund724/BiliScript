@@ -2,15 +2,28 @@ import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
 import type { CollectionIntent } from "../shared/collection-actions.js";
 import type { GeneralPage } from "./pages.js";
 
-export type PageReaderAction = "subtitle" | "overview" | "new";
-export type SelectPageReaderView = (action: PageReaderAction) => Promise<void>;
+export type PageReaderAction = "subtitle" | "overview" | "new" | { conversationId: string };
+export interface WorkspaceChatView {
+  deleteVideo(id: string): void;
+  cancelDictation(): void;
+  attachMaterial(file: File): boolean;
+  openSettings(): void;
+}
+
+export interface VideoChatView extends WorkspaceChatView {
+  select(action: PageReaderAction): Promise<void>;
+}
 
 export interface PageReaderLink {
   readonly tabId: number;
+  readonly workbench: boolean;
+  newChat(): void;
   open(action: PageReaderAction): void;
+  openSidebar(): void;
   back(): boolean;
   stayInChat(): void;
-  connect(source: Window, select: SelectPageReaderView): void;
+  connect(source: Window, view: VideoChatView): void;
+  conversationChanged(source: Window, id: string): void;
 }
 
 export function pageReader(): PageReaderLink | undefined {
@@ -19,18 +32,15 @@ export function pageReader(): PageReaderLink | undefined {
   return window.parent.biliscriptPageReader;
 }
 
-export interface GeneralChatView {
+export interface GeneralChatView extends WorkspaceChatView {
   newSegment(): void;
   followLatest(): void;
   selectSegment(id: string): void;
   deleteSegment(id: string): void;
-  cancelDictation(): void;
   openCollection(intent: CollectionIntent): void;
   setPages(pages: GeneralPage[]): void;
   onActiveTabChanged(tabId: number): void;
   quote(text: string): void;
-  attachMaterial(file: File): boolean;
-  openSettings(): void;
 }
 
 export interface GeneralPanelLink {
@@ -52,25 +62,10 @@ export interface GeneralPanelLink {
   open(id?: string): void;
 }
 
-export interface WorkbenchVideoView {
-  openConversation(id: string): Promise<boolean>;
-  cancelDictation(): void;
-}
-
-export interface WorkbenchVideoLink {
-  conversationId: string;
-  newChat(): void;
-  openSidebar?(): void;
-  isNarrow?(): boolean;
-  connect(view: WorkbenchVideoView): void;
-  onConversationChanged(info: { id: string; title: string; url: string }): void;
-}
-
 declare global {
   interface Window {
     biliscriptPageReader?: PageReaderLink;
     biliscriptGeneralPanel?: GeneralPanelLink;
-    biliscriptWorkbenchVideo?: WorkbenchVideoLink;
   }
 }
 
@@ -85,10 +80,4 @@ export function generalPanel(): GeneralPanelLink | undefined {
   if (location.protocol !== "chrome-extension:" && location.protocol !== "moz-extension:") return;
   const panel = window.parent.biliscriptGeneralPanel;
   return panel?.id === new URLSearchParams(location.search).get("sid") ? panel : undefined;
-}
-
-export function workbenchVideoPanel(): WorkbenchVideoLink | undefined {
-  if (!isWorkbenchVideoReader()) return;
-  if (location.protocol !== "chrome-extension:" && location.protocol !== "moz-extension:") return;
-  return window.parent.biliscriptWorkbenchVideo;
 }

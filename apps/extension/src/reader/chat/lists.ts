@@ -1,3 +1,4 @@
+import { bindRecentActions } from "../../workbench/navigation.js";
 import {
   doesConversationMatchCurrentContext,
   doesTabMatchContextUrl,
@@ -6,7 +7,7 @@ import {
 } from "@biliscript/core/ai/conversation";
 import { onActiveHostChange } from "@biliscript/reader/shared/active-host";
 import { parseConversationId, type ConversationId } from "@biliscript/core/shared/brand";
-import { isElementNode, isHtmlButton, prefersActiveReducedMotion, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
+import { isHtmlButton, prefersActiveReducedMotion, resolveNodeDocument } from "@biliscript/reader/shared/cross-doc";
 import {
   animateFlipEnter,
   animateFlipExit,
@@ -32,7 +33,6 @@ import { hydrateMarkdownContent } from "@biliscript/reader/ui/markdown";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { buildSidebarRecentItemHtml } from "@biliscript/reader/views/sidebar";
 import { ids as domIds } from "@biliscript/reader/shared/dom-ids";
-import { generalPanel } from "../../general/panel-link.js";
 import type { ConversationDeletion } from "../../chat/conversation-store.js";
 import {
   invalidateReaderUndoAction,
@@ -71,6 +71,7 @@ export interface CreateReaderChatListsDeps {
 }
 
 export interface ReaderChatLists {
+  deleteConversation(id: ConversationId): Promise<void>;
   renderHistoryList: (options?: { revealCurrent?: boolean }) => void;
   settlePendingDeletion: () => void;
   cancelPendingSwitch: () => void;
@@ -394,11 +395,6 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     if (!conversation) {
       return;
     }
-    if (generalPanel() && conversation.isVideoContext) {
-      const url = resolveConversationVideoUrl(conversation, resolveConversationSite(conversation));
-      if (url) window.open(url, "_blank", "noopener,noreferrer");
-      return;
-    }
     clearOpenLiveHistoryState();
     pendingSwitchId = id;
     const seq = ++switchSeq;
@@ -543,40 +539,23 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
   }
 
   function bindHistoryActions(): void {
-    historyList.querySelectorAll<HTMLElement>(".chat-history-item").forEach((item) => {
-      item.addEventListener("click", (event) => {
-        if (isElementNode(event.target) && event.target.closest(".chat-history-remove, .chat-history-site-link")) return;
-        event.stopPropagation();
-        if (item.dataset.segmentId) {
-          if (!pendingSwitchId && deps.openGeneralSegment) {
-            void deps.openGeneralSegment(item.dataset.segmentId);
-            deps.hideHistoryPopover();
-          }
-          return;
-        }
-        const id = parseConversationId(item.dataset.id);
-        if (id) {
-          openConversation(id);
-        }
-      });
-    });
-    historyList.querySelectorAll<HTMLAnchorElement>(".chat-history-site-link").forEach((link) => {
-      link.addEventListener("click", (event) => {
-        event.stopPropagation();
-      });
-    });
-    historyList.querySelectorAll<HTMLElement>(".chat-history-remove").forEach((button) => {
-      button.addEventListener("click", (event) => {
-        event.stopPropagation();
-        if (button.dataset.segmentId) {
-          if (!pendingSwitchId) void deleteSegment(button.dataset.segmentId);
-          return;
-        }
-        const id = parseConversationId(button.dataset.id);
-        if (id) {
-          void deleteConversation(id);
-        }
-      });
+    bindRecentActions(historyList, {
+      select(id) {
+        if (pendingSwitchId || !deps.openGeneralSegment) return;
+        void deps.openGeneralSegment(id);
+        deps.hideHistoryPopover();
+      },
+      selectVideo(raw) {
+        const id = parseConversationId(raw);
+        if (id) openConversation(id);
+      },
+      remove(id) {
+        if (!pendingSwitchId) void deleteSegment(id);
+      },
+      removeVideo(raw) {
+        const id = parseConversationId(raw);
+        if (id) void deleteConversation(id);
+      }
     });
     historyList.querySelector<HTMLButtonElement>(".chat-history-start-new")?.addEventListener("click", async (event) => {
       event.stopPropagation();
@@ -776,6 +755,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
   }
 
   return {
+    deleteConversation,
     renderHistoryList,
     settlePendingDeletion,
     cancelPendingSwitch,
