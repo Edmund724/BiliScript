@@ -224,10 +224,11 @@ describe("组合根装配与懒加载边界", () => {
       ids.chatGeneralBtn,
       ids.readingChatNewBtn,
       ids.readingChatHistoryBtn,
-      ids.readingChatCompactBtn,
       ids.readingChatMoreNoteDraftBtn,
       ids.readingChatBatchBtn
     ]);
+    expect(document.querySelectorAll(`#${ids.readingChatCompactBtn}`)).toHaveLength(1);
+    expect(document.querySelector(`#${ids.readingChatToolsMenu} #${ids.readingChatCompactBtn}`)).toBeTruthy();
     expect(moreMenu.querySelector(`#${ids.chatWorkbenchBtn}`)?.textContent).toContain("打开工作台");
     expect(moreMenu.querySelector(`#${ids.chatGeneralBtn}`)?.textContent).toContain("打开通用对话");
     expect(moreMenu.querySelector(`#${ids.readingChatNewBtn}`)?.textContent).toContain("开启新会话");

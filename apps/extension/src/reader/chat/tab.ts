@@ -1338,12 +1338,6 @@ surfaceStack.register({
     if (workbench) workbench.hidden = !!general?.workbench || state.settings.generalChatMode === "off";
     const popout = els.moreMenu?.querySelector<HTMLButtonElement>(".general-popout");
     if (popout) popout.hidden = !general?.openWindow || state.settings.showReaderDetachButton === false;
-    const compact = els.compactChatBtn;
-    if (compact) {
-      const enabled = chatDomain.canCompactConversation();
-      compact.disabled = enabled !== true;
-      if (typeof enabled !== "boolean") void enabled.then(ready => { compact.disabled = !ready; });
-    }
   },
   triggerActiveClass: "is-active",
   fallbackOrigin: "top right",
@@ -1364,6 +1358,12 @@ surfaceStack.register({
   escPriority: 15,
   onOpen: () => {
     syncToolsVideoContextItems();
+    const compact = els.compactChatBtn;
+    if (compact) {
+      const enabled = chatDomain.canCompactConversation();
+      compact.disabled = enabled !== true;
+      if (typeof enabled !== "boolean") void enabled.then(ready => { compact.disabled = !ready; });
+    }
     void chatMcpMenu.refresh({ discoverTools: true });
   }
 });
@@ -2157,7 +2157,7 @@ function bindEvents(): void {
     surfaceStack.toggle("more", event);
   });
   els.compactChatBtn?.addEventListener("click", () => {
-    surfaceStack.close("more");
+    surfaceStack.close("tools");
     chatDomain.compactConversation();
   });
   els.newChatBtn?.addEventListener("click", () => {

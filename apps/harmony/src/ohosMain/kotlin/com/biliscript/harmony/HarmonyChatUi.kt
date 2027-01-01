@@ -338,7 +338,7 @@ private fun ChatPanel(
     MobileChat(
         turns = state.displaying(frame), busy = busy, blocked = picking || state.compacting,
         followUps = if (page == null) chat.followUps(thread) else null,
-        compaction = if (page == null) chat.compaction(thread, state) else null,
+        compaction = chat.compaction(thread, state),
         onEditFollowUp = { row, questionIndex, replacement -> chat.editFollowUp(thread, row, questionIndex, replacement) },
         draft = draft, error = attachmentError ?: state.error,
         conversationKey = thread.id.entryId, video = video, modifier = Modifier.fillMaxSize(),

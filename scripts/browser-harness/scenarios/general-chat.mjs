@@ -214,12 +214,14 @@ async function openChatMenu(panel, file) {
     return menu?.offsetWidth && !menu.getAnimations().length;
   })()`)));
   await screenshot(panel, path.join(out, file));
-  check("更多菜单保留工作台、压缩和显示设置", await panel.evaluate(child(`(() => {
+  check("更多菜单保留工作台和显示设置，压缩仅在加号菜单", await panel.evaluate(child(`(() => {
     const menu = d.querySelector(".biliscript-reading-chat-more-menu");
     const r = menu.getBoundingClientRect();
     const actions = [...menu.querySelectorAll(".biliscript-reading-chat-more-actions button")];
     return r.left >= 0 && r.right <= d.documentElement.clientWidth && r.bottom <= d.documentElement.clientHeight &&
-      actions.map(b => b.innerText.trim()).join() === "打开工作台,切换主题,弹出独立窗口,压缩对话" && menu.innerText.includes("显示设置");
+      actions.map(b => b.innerText.trim()).join() === "打开工作台,切换主题,弹出独立窗口" && menu.innerText.includes("显示设置") &&
+      d.querySelectorAll("#biliscript-reading-chat-compact-btn").length === 1 &&
+      !!d.querySelector(".chat-tools-menu #biliscript-reading-chat-compact-btn");
   })()`)));
 }
 
@@ -438,7 +440,7 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   const nextAnchor = name => waitFor(name, () => panel.evaluate(`chrome.runtime.sendMessage({
     type:"subtitle-cache",op:"get-general-segment-anchor",segmentId:window.biliscriptGeneralPanel.activeSegmentId
   }).then(r => r.summaryAnchor?.text === ${JSON.stringify(name)} && r.summaryAnchor)`), { timeoutMs: 12000 });
-  const menu = "#biliscript-reading-chat-more-btn";
+  const menu = "#biliscript-reading-chat-tools-btn";
   const compact = "#biliscript-reading-chat-compact-btn";
   await resizePanel(panel, 1200);
   await waitFor("宽屏显示左栏", () => panel.evaluate('document.querySelector("#sidebar")?.getBoundingClientRect().width === 256 && !document.querySelector("#sidebar-drawer")?.open'));

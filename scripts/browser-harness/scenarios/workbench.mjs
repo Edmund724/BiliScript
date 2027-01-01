@@ -87,7 +87,7 @@ async function run(ctx) {
   });
   await worker.ensureAlive();
   const url = await worker.evaluate('chrome.runtime.getURL("workbench.html")');
-  await worker.evaluate(`chrome.storage.sync.set({webSearchEnabled:false,aiProviders:[{
+  await worker.evaluate(`chrome.storage.sync.set({webSearchEnabled:false,showReaderThemeButton:false,showReaderDetachButton:false,aiProviders:[{
     id:"workbench-test",presetId:"custom",name:"本地测试",baseUrl:"https://api.openai.com/v1",
     enabled:true,requiresKey:false,protocol:"openai",models:["library-test"]
   }],defaultAiModel:"workbench-test::library-test"})`);
@@ -205,6 +205,16 @@ async function run(ctx) {
       return (${expression});
     })()`;
     const firstTitle = "这两份资料有什么联系？";
+    await click(cdp, "#biliscript-reading-chat-more-btn", true);
+    await expect("上方操作全部隐藏时菜单从行高开始，仅保留下方分隔线", chat(`(() => {
+      const menu = doc.querySelector(".biliscript-reading-chat-more-menu");
+      const sliders = menu.querySelector(".biliscript-reading-chat-more-typography");
+      return menu.offsetWidth && !menu.getAnimations().length &&
+        !menu.querySelector(".biliscript-reading-chat-more-actions").getClientRects().length &&
+        getComputedStyle(sliders).borderTopWidth === "0px" && getComputedStyle(sliders).borderBottomWidth === "1px";
+    })()`));
+    await screenshot(cdp, path.join(dir, "display-only.png"));
+    await click(cdp, "#biliscript-reading-chat-more-btn", true);
     await expect("主对话同步最近标题和当前段，内嵌页只使用工作台侧栏", chat(`
       document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}" &&
       doc.querySelector(".general-chat-title")?.textContent === "${firstTitle}" &&

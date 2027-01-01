@@ -177,10 +177,6 @@ export function buildUiHtml(): string {
                     </button>`}
                     ${general ? `${themeButton}
                     <button type="button" class="biliscript-reading-chat-more-item general-popout" hidden>${READING_HEADER_ICONS.detach}<span>弹出独立窗口</span></button>` : ""}
-                    <button id="${ids.readingChatCompactBtn}" type="button" class="biliscript-reading-chat-more-item" disabled>
-                      ${renderUiIcon("fileText")}
-                      <span>压缩对话</span>
-                    </button>
                     ${general ? "" : `<button id="${ids.readingChatMoreNoteDraftBtn}" type="button" class="biliscript-reading-chat-more-item">
                       ${renderUiIcon("notebookPen")}
                       <span>笔记草稿</span>

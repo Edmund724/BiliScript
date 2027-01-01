@@ -13,7 +13,7 @@ import { speechButton } from "@biliscript/reader/ui/speech-button";
 import type { SiteId } from "@biliscript/reader/shared/site";
 
 export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
-  const toolsLabel = general ? "添加文件、网页、截图、联网与浏览器操作" : "添加文件、技能、笔记、联网与浏览器操作";
+  const toolsLabel = "对话工具";
   return `
       <div id="${ids.readingChatRoot}" class="biliscript-reading-chat">
         ${buildChatHistoryHtml(true)}
@@ -121,6 +121,10 @@ export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
                     <span class="chat-tools-item-label">调用技能</span>
                   </button>
                   <div id="${ids.readingChatNoteBar}" class="chat-tools-note-section" hidden></div>
+                  <button id="${ids.readingChatCompactBtn}" type="button" class="chat-tools-compact-btn" disabled>
+                    ${renderUiIcon("fileText")}
+                    <span class="chat-tools-item-label">压缩对话</span>
+                  </button>
                   <div class="chat-tools-divider" role="separator"></div>
                   <button id="${ids.readingChatWebSearchPill}" type="button" class="chat-web-search-pill" title="联网搜索" aria-label="联网搜索" aria-pressed="false">
                     <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">

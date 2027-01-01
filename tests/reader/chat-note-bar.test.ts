@@ -45,8 +45,8 @@ describe("+ 菜单工具聚合与菜单内视频笔记手风琴", () => {
     expect(inputBar.querySelector(".chat-note-bar")).toBeNull();
     expect(inputBar.querySelector(".chat-note-split-pill")).toBeNull();
     expect(input.placeholder).toBe("聊聊这个视频，@ 引用，/ 调用技能");
-    expect(toolsBtn.title).toBe("添加文件、技能、笔记、联网与浏览器操作");
-    expect(toolsBtn.getAttribute("aria-label")).toBe("添加文件、技能、笔记、联网与浏览器操作");
+    expect(toolsBtn.title).toBe("对话工具");
+    expect(toolsBtn.getAttribute("aria-label")).toBe("对话工具");
 
     const orderedChildren = [...toolsMenu.children];
     expect(orderedChildren.map((el) => el.id || el.className)).toEqual([
@@ -54,6 +54,7 @@ describe("+ 菜单工具聚合与菜单内视频笔记手风琴", () => {
       ids.readingChatScreenshotBtn,
       ids.readingChatSlashSkillBtn,
       ids.readingChatNoteBar,
+      ids.readingChatCompactBtn,
       "chat-tools-divider",
       ids.readingChatWebSearchPill,
       ids.readingChatBrowserPill,
