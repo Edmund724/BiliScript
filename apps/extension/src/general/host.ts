@@ -144,6 +144,7 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     const url = new URL(chrome.runtime.getURL("side-panel.html"));
     url.searchParams.set("general", "chat");
     url.searchParams.set("sid", id);
+    if (workbench) url.searchParams.set("workbench", "1");
     if (isReadOnlyArchive) url.searchParams.set("history", "1");
     if (session.created && !collection && !selection && !isReadOnlyArchive && !workbench) url.searchParams.set("share", String(target));
     const frame = document.createElement("iframe");

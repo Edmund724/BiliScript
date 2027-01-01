@@ -1657,6 +1657,9 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
       files: inputTextFiles,
       getQuote: chatQuoteUi.getQuote,
       setQuote: quote => quote ? chatQuoteUi.restoreQuote(quote) : chatQuoteUi.clearQuote(),
+      openSettings: () => {
+        if (!state.reader.readingSettingsExpanded) activeById(ids.readingSettingsBtn)?.click();
+      },
       resize: () => { composer.autosizeInput(); composer.updateSendBtnState(); },
       notice: text => messagesNotice.show(text, 5000)
     });

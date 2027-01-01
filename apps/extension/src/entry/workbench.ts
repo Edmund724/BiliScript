@@ -18,6 +18,7 @@ async function mount() {
   const conversation = element("conversation");
   const sections = { chat: conversation, library: element("materials"), tasks: element("jobs") };
   const start = element<HTMLButtonElement>("start");
+  const settings = element<HTMLButtonElement>("settings");
   const notice = element("notice");
   const count = element("task-count");
   let timer: number;
@@ -61,6 +62,10 @@ async function mount() {
     show("chat");
     view?.newSegment();
   };
+  settings.onclick = () => {
+    show("chat");
+    view?.openSettings();
+  };
   const dispose = mountTasks(element("task-list"), total => {
     count.textContent = total > 0 ? String(total) : "";
   }, library.openConversation);
@@ -73,6 +78,7 @@ async function mount() {
     setView(next) {
       view = next;
       start.disabled = !next;
+      settings.disabled = !next;
     }
   });
 }

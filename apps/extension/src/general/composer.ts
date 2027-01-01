@@ -24,6 +24,7 @@ interface GeneralEditor {
   files: ChatInputTextAttachments;
   getQuote(): ChatMessageQuote | null;
   setQuote(quote: ChatMessageQuote | undefined): void;
+  openSettings(): void;
   resize(): void;
   notice(text: string): void;
 }
@@ -66,7 +67,8 @@ export function connectGeneralComposer(link: GeneralPanelLink): void {
     quote(text) {
       editor.files.addFiles([new File([text], "网页选区.txt", { type: "text/plain" })]);
       editor.input.focus();
-    }
+    },
+    openSettings: editor.openSettings
   });
   const share = Number(new URLSearchParams(location.search).get("share"));
   const tabId = link.currentTab();

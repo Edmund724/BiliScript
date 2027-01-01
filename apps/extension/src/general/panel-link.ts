@@ -9,6 +9,7 @@ export interface GeneralChatView {
   onActiveTabChanged(tabId: number): void;
   quote(text: string): void;
   attachMaterial(file: File): boolean;
+  openSettings(): void;
 }
 
 export interface GeneralPanelLink {

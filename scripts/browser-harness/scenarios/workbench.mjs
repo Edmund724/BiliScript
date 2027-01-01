@@ -183,15 +183,35 @@ async function run(ctx) {
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...handle });
     await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...handle, button: "left", buttons: 1, clickCount: 1 });
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: handle.x + 48, y: handle.y, button: "left", buttons: 1 });
+    const resizeLine = await cdp.evaluate('getComputedStyle(document.querySelector("#sidebar-resizer"), "::after").backgroundColor');
+    assert.ok(resizeLine === "rgba(0, 0, 0, 0)" || resizeLine === "transparent", `拖动时出现分隔线高亮: ${resizeLine}`);
+    checks.push("拖动侧栏时不显示蓝色分隔线");
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: handle.x + 48, y: handle.y, button: "left", buttons: 0, clickCount: 1 });
     await expect("拖动侧栏分隔条调整宽度", `Math.abs(document.querySelector("#sidebar").getBoundingClientRect().width - (${sidebarWidth} + 48)) < 2 && Boolean(localStorage.getItem("biliscript.workbench.sidebarWidth"))`);
     await click(cdp, "#search");
     await expect("侧栏搜索按钮打开资料库并聚焦搜索框", '!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")');
+    await expect("工作台浅色统一柔和底色", '(() => { const bg = getComputedStyle(document.querySelector("#sidebar")).backgroundColor; return bg === getComputedStyle(document.body).backgroundColor && bg !== "rgb(255, 255, 255)"; })()');
     await click(cdp, "#collapse");
     await expect("折叠侧栏只保留图标栏", 'document.body.dataset.sidebarCollapsed === "1" && Math.round(document.querySelector("#sidebar").getBoundingClientRect().width) === 60 && getComputedStyle(document.querySelector(".shortcuts")).display === "none" && document.querySelector("#collapse").getAttribute("aria-label") === "展开侧栏"');
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 800, y: 400 });
+    await expect("折叠后静止时显示 logo", 'getComputedStyle(document.querySelector("#collapse")).opacity === "0" && getComputedStyle(document.querySelector(".brand-logo")).visibility === "visible"');
+    const logo = await cdp.evaluate(`(() => {
+      const rect = document.querySelector("#sidebar").getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + 18 };
+    })()`);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...logo });
+    await expect("折叠后悬停 logo 显示展开按钮", 'getComputedStyle(document.querySelector("#collapse")).opacity === "1" && getComputedStyle(document.querySelector(".brand-logo")).visibility === "hidden"');
     await screenshot(cdp, path.join(dir, "collapsed.png"));
     await click(cdp, "#collapse");
     await expect("展开侧栏恢复拖动宽度", `!document.body.dataset.sidebarCollapsed && Math.abs(document.querySelector("#sidebar").getBoundingClientRect().width - (${sidebarWidth} + 48)) < 2 && document.querySelector("#collapse").getAttribute("aria-expanded") === "true"`);
+    await click(cdp, "#settings");
+    await expect("左下角设置打开通用对话设置面板并隐藏顶栏齿轮", `(() => {
+      const doc = document.querySelector("#conversation iframe").contentDocument;
+      return !document.querySelector("#conversation").hidden &&
+        doc.querySelector("#biliscript-reading-settings-panel")?.hidden === false &&
+        getComputedStyle(doc.querySelector("#biliscript-reading-settings-btn")).display === "none";
+    })()`);
+    await screenshot(cdp, path.join(dir, "settings.png"));
     assert.deepEqual(errors, []);
   } catch (error) {
     await screenshot(cdp, path.join(dir, "failure.png")).catch(() => {});

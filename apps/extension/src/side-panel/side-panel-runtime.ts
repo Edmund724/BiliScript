@@ -420,6 +420,9 @@ function initializePanel(options: StartSidePanelRuntimeOptions) {
 
 export async function startGeneralReader(): Promise<void> {
   document.documentElement.dataset.generalChat = "1";
+  if (new URLSearchParams(location.search).get("workbench") === "1") {
+    document.documentElement.dataset.workbenchChat = "1";
+  }
   initializePanel({});
   state.setSettings(await getSettings());
   bindSettingsWatcher();

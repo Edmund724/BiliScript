@@ -98,6 +98,26 @@ body.biliscript-side-panel-body {
   color: var(--biliscript-reader-text, var(--biliscript-primitive-color-gray-950));
 }
 
+html[data-biliscript-side-panel="1"][data-workbench-chat="1"] {
+  --wb-chat-surface: color-mix(in srgb, var(--biliscript-reader-card) 55%, var(--biliscript-reader-surface));
+  background: var(--wb-chat-surface);
+}
+
+html[data-biliscript-side-panel="1"][data-workbench-chat="1"] body.biliscript-side-panel-body {
+  background: var(--wb-chat-surface);
+}
+
+html[data-biliscript-side-panel="1"][data-workbench-chat="1"] #biliscript-reading-view#biliscript-reading-view {
+  --biliscript-reader-mist-surface: var(--wb-chat-surface);
+  --biliscript-reader-settings-nav-bg: var(--wb-chat-surface);
+  --biliscript-subpage-nav-scrim-bg: var(--wb-chat-surface);
+  background: var(--wb-chat-surface);
+}
+
+html[data-workbench-chat="1"] #biliscript-reading-settings-btn {
+  display: none;
+}
+
 .biliscript-side-panel-root {
   position: relative;
   display: flex;
