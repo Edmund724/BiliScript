@@ -4521,7 +4521,7 @@
 
   .chat-history-popover {
     inset: 0 auto 0 0;
-    width: min(88%, 360px);
+    width: min(320px, 86%);
     border-right: 1px solid var(--biliscript-reader-border);
     background: var(--biliscript-reader-surface);
     box-shadow: none;
