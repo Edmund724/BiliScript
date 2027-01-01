@@ -144,15 +144,16 @@ class NativeStorageTest {
             storage.read("user-asset", MAIN_STREAM_KEY)
         }
         withStorage { runtime ->
-            val batch = JSONObject(runtime.evaluate("__bsStorage.prepareGeneralIndex('2-fallback')"))
+            val batch = JSONObject(runtime.evaluate("__bsStorage.prepareGeneralIndex('3-fallback')"))
             val token = batch.getLong("token")
             val old = """{"old-key":"旧分块","meta":"旧统计"}"""
             assertEquals("true", runtime.evaluate("""__bsStorage.writeGeneralIndex('$old', $token)"""))
             assertEquals("[]", runtime.evaluate("""__bsStorage.readGeneralMessages('{"dirty":10}')"""))
             val original = runtime.evaluate(all)
             assertEquals("true", runtime.evaluate("biliscriptCore.reader.history.backfillGeneralIndex().then(JSON.stringify)"))
-            val entries = JSONObject(runtime.evaluate("""__bsStorage.readGeneralIndex('["old-key","meta"]')"""))
+            val entries = JSONObject(runtime.evaluate("""__bsStorage.readGeneralIndex('["old-key","meta","l:0"]')"""))
             assertFalse(entries.has("old-key"))
+            assertEquals(6, JSONArray(entries.getString("l:0")).length())
             assertEquals(6, JSONObject(entries.getString("meta")).getInt("count"))
             assertEquals(original, runtime.evaluate(all))
             assertEquals("[]", runtime.evaluate("""__bsStorage.readGeneralMessages('{"dirty":10}')"""))
