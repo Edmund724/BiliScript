@@ -13,7 +13,7 @@ internal const val VIDEO_MEMORY = """
     }
 """
 
-internal fun TurnHistory.compactionInput(id: String?, model: ChatModel?) = buildJsonObject {
+internal fun TurnHistory.compactionInput(id: String?, model: ChatModel?, background: Boolean) = buildJsonObject {
     if (id != null) {
         put("id", id)
         lastOrNull()?.segmentId?.let { put("activeSegmentId", it) }
@@ -24,6 +24,7 @@ internal fun TurnHistory.compactionInput(id: String?, model: ChatModel?) = build
     if (model != null) {
         put("provider", model.workerProvider())
         put("confirm", model.enableCostGuard)
+        put("mode", if (background) "background" else "manual")
     }
 }
 
@@ -37,20 +38,25 @@ internal const val COMPACT_HISTORY = VIDEO_MEMORY + """
     if (!checkOnly) __aiWaitStop().then(cancel => { if (cancel) controller.abort(); });
     try {
         if (!general) await stageVideo(key, id, input.messages, input.anchor);
-        const available = await history.canCompactConversation(key, id, input.activeSegmentId);
+        const available = input.mode === "background" || await history.canCompactConversation(key, id, input.activeSegmentId);
         if (checkOnly) return String(available);
         if (!available || signal.aborted) return "null";
-        if (input.confirm && !await __aiConfirmCost(
-            "使用 " + input.provider.model + " 压缩对话，可能产生模型调用费用。原始记录会保留。"
-        )) return "null";
-        signal.throwIfAborted();
+        let confirm = input.confirm;
         const http = {
             supportsStreaming:true,
-            request:options => biliscriptCore.http.request({...options, signal})
+            async request(options) {
+                signal.throwIfAborted();
+                if (confirm && !await __aiConfirmCost(
+                    "使用 " + input.provider.model + " 压缩对话，可能产生模型调用费用。原始记录会保留。"
+                )) controller.abort();
+                confirm = false;
+                signal.throwIfAborted();
+                return biliscriptCore.http.request({...options, signal});
+            }
         };
         const anchor = await biliscriptCore.compactConversation.call(
             {http}, {clipKey:key, conversationId:id, activeSegmentId:input.activeSegmentId},
-            {provider:input.provider}, "manual"
+            {provider:input.provider}, input.mode
         );
         if (!anchor || signal.aborted || !__aiComplete()) return "null";
         return await history.patchSummaryAnchor(key, id, anchor, input.activeSegmentId) ? JSON.stringify(anchor) : "null";

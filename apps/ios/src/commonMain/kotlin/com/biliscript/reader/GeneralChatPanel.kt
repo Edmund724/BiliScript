@@ -38,7 +38,7 @@ internal fun GeneralConversations.ChatPanel(
             error = error ?: chat.attachmentError ?: chat.error,
             conversationKey = chat.entryId,
             onDraft = { chat.input = it },
-            onSubmit = chat::ask,
+            onSubmit = ::submit,
             onEdit = { row, text -> chat.resend(row, text) },
             onStop = chat::stop,
             onRetry = { row ->
