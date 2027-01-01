@@ -843,7 +843,13 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     ).replace(/\/\*[\s\S]*?\*\//g, "");
 
     expect(sidebarCss).toMatch(
-      /\.biliscript-sidebar-recent-list\s*\{[^}]*scroll-padding-top:\s*var\(--biliscript-space-xs\);/s
+      /\.biliscript-sidebar-recent-list\s*\{[^}]*margin-inline:\s*calc\(-1 \* var\(--biliscript-space-md\)\);[^}]*padding:\s*var\(--biliscript-space-xs\) var\(--biliscript-space-md\);[^}]*scroll-padding-top:\s*var\(--biliscript-space-xs\);/s
+    );
+    expect(sidebarCss).not.toMatch(
+      /\.biliscript-sidebar-recent-item\.is-live-match\s*\{[^}]*background:\s*var\(--biliscript-reader-accent-soft\)/s
+    );
+    expect(sidebarCss).toMatch(
+      /\.biliscript-sidebar-recent-item\.is-live-match\s+\.biliscript-sidebar-recent-meta::before\s*\{[^}]*width:\s*6px;[^}]*height:\s*6px;/s
     );
     expect(sidebarCss).toMatch(/\.biliscript-sidebar-recent-open\s*\{[^}]*background:\s*transparent;/s);
     expect(sidebarCss).not.toMatch(/\.biliscript-sidebar-recent-open\[aria-current="true"\][^{]*\{[^}]*background:\s*inherit;/s);

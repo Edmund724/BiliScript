@@ -10,22 +10,27 @@ import com.biliscript.mobile.theme.BiliConfirmDialog
 import kotlinx.coroutines.Job
 
 private val ChatState.operation: Job? get() = when {
+    busy || compacting -> reply
     summarizing -> summaryJob
     translation.running -> translation.job
-    busy || compacting -> reply
     else -> null
 }
 
 internal fun ReaderSessionState.activeSessionTask(): ActiveSessionTask? {
-    val chat = chats.values.firstOrNull { it.generating } ?: return null
-    val task = chat.operation
+    val active = chats.values.filter { it.generating }.distinctBy { it.operation }
+    if (active.isEmpty()) return null
+    val tasks = active.map { it.operation }
+    // 确认切换期间可能有其他话题启动或队列推进，只有任务集合未变才能停止。
+    if (switchingTasks != tasks) switchingTasks = tasks
     return object : ActiveSessionTask {
-        override val identity: Any? = task
+        override val identity: Any? = switchingTasks.takeUnless { null in tasks }
         override fun stop() {
-            if (chat.translation.running) chat.translation.stop() else chat.stop()
+            for (chat in active) {
+                if (chat.translation.running && !chat.busy && !chat.compacting) chat.translation.stop() else chat.stop()
+            }
         }
         override suspend fun join() {
-            task?.join()
+            for (task in tasks) task?.join()
         }
     }
 }

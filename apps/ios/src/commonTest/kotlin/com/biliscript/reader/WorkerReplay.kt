@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.reader.PartSearchRequest
 import kotlinx.coroutines.*
@@ -89,7 +90,7 @@ internal suspend fun verifyStreamReplay(
             try {
                 sample.firstDelta.await()
                 sample.nextRead.await()
-                reader.stop()
+                reader.stop(VideoTopic(reader.clipKey, track.code).id)
                 sample.cancelledRead.await()
             } finally {
                 sample.lateCallback.complete(Unit)

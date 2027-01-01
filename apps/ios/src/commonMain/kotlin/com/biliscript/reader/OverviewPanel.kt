@@ -37,7 +37,7 @@ internal fun ChatState.ChatOverview(
         OverviewPanel(
             overview = current,
             activeOverviewTask = active,
-            overviewStream = frames,
+            overviewStream = overviewFrames,
             errorMessage = summaryError ?: if (current?.incomplete == true) "部分内容未生成，可重新生成。" else null,
             onGenerateOverview = { expanded = true; summarize() },
             onDeepGenerate = { expanded = true; summarize(deep = true) },

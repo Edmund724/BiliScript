@@ -100,8 +100,12 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
             writeDocument(file, action == AnkiAction.SAVE)
         }
         val account = remember(archive) { archive?.let { AppleBiliAccount() } }
-        val flow = remember(account) {
-            VideoFlow(entry, archive, scope, account, copySummary = { text ->
+        val history = remember(archive) { VideoHistory() }
+        LaunchedEffect(history) {
+            if (archive != null) history.load(archive)
+        }
+        val flow = remember(account, history) {
+            VideoFlow(entry, archive, scope, account, history, copySummary = { text ->
                 UIPasteboard.generalPasteboard.string = text
                 showNotice("已复制字幕和总结要求")
             }, share = share)
@@ -110,7 +114,7 @@ fun readerViewController(entry: VideoEntry, archive: VideoArchive?, sharedLink: 
         val offlineChat = remember { offline && "-GeneralChat" in NSProcessInfo.processInfo.arguments }
         val elapsed = LocalElapsedRealtime.current
         val general = remember(archive) {
-            archive?.let { lazy { AppleChatSession(entry, it, scope, elapsed, offlineChat, account, flow::chatTranscript) } }
+            archive?.let { lazy { AppleChatSession(entry, it, scope, elapsed, offlineChat, account, flow::chatTranscript, history.index) } }
         }
         fun activeChat() = general?.takeIf { it.isInitialized() }?.value
         fun refreshModels() {

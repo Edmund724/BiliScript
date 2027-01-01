@@ -40,6 +40,7 @@ internal class GeneralRecallIndex {
     }
 
     fun loadStream(archive: GeneralChatArchive) {
+        if (locked { streamLoaded }) return
         val data = archive.readChatAsset(GENERAL_MAIN_KEY)
         val messages = data?.let { Json.parseToJsonElement(it).jsonObject["messages"] as? JsonArray }
         locked {

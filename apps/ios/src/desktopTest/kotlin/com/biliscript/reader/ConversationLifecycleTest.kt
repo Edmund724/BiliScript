@@ -136,6 +136,92 @@ class ConversationLifecycleTest {
         }
     }
 
+    @Test fun unsentTopicSurvivesLeavingTheVideoAndDoesNotReplaceTheOriginalDraft() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val video = host.reader.open()
+            val track = video.tracks.first()
+            val drafts = ReaderDrafts()
+            val reading = ReadingState(shelf, video)
+            reading.notes(track).save(TurnHistory(Turn("原话题", answer = "回答")))
+            val page = ReaderSessionState(video, reading, this, drafts)
+            val original = page.chat(host.reader) { 0L }
+            original.draft = "原话题的追问"
+            page.newConversation()
+            val fresh = checkNotNull(page.pendingVisit?.topic)
+            page.selectTopic(fresh)
+            page.chat(host.reader) { 0L }.draft = "新话题的首问"
+            page.selectTopic(original.topic)
+            drafts.leave(page)
+            val returned = ReaderSessionState(video, ReadingState(shelf, video), this, drafts)
+            assertEquals("原话题的追问", returned.chat(host.reader) { 0L }.draft)
+            returned.newConversation()
+            val requested = checkNotNull(returned.pendingVisit?.topic)
+            assertEquals(fresh, requested)
+            returned.selectTopic(requested)
+            assertEquals("新话题的首问", returned.chat(host.reader) { 0L }.draft)
+        }
+    }
+
+    @Test fun newCommandCanSendAnotherTopicOnTheSameTrackWhileTheFirstStreams() {
+        DesktopSession(pauseAfterFirstEvent()).use { host ->
+            val video = runBlocking { host.reader.open() }
+            val track = video.tracks.first()
+            val reading = ReadingState(shelf, video)
+            val drafts = ReaderDrafts()
+            runDesktopComposeUiTest(width = 390, height = 844) {
+                lateinit var page: ReaderSessionState
+                setContent {
+                    val scope = rememberCoroutineScope()
+                    page = remember { ReaderSessionState(video, reading, scope, drafts) }
+                    ReaderApp(reader = host.reader, copy = {}, retained = page)
+                }
+                onNodeWithTag("chat-tab").performClick()
+                val first = runOnIdle {
+                    reading.notes(track).toggle(listOf(0))
+                    page.chat(host.reader) { 0L }.also { it.ask("AI", 0) }
+                }
+                waitUntil(timeoutMillis = 15_000) { first.turns.single().answer.isNotBlank() }
+                onNodeWithTag("question").performTextInput("/new")
+                onNodeWithTag("send").performClick()
+                waitUntil(timeoutMillis = 15_000) { page.activeTopic != first.topic }
+                val second = runOnIdle { page.chat(host.reader) { 0L } }
+                assertSame(track, second.track)
+                assertSame(first.translation, second.translation)
+                assertTrue(second.turns.isEmpty())
+                assertTrue(first.busy)
+                onNodeWithTag("question").performTextInput("幻觉")
+                onNodeWithTag("send").performClick()
+                waitUntil(timeoutMillis = 15_000) { second.turns.isNotEmpty() && !second.busy }
+                assertFalse(second.turns.single().stopped)
+                assertTrue(first.busy)
+                onNodeWithTag("question").performTextInput("第二个话题的草稿")
+                runOnIdle {
+                    assertEquals(setOf(first.topic.id, second.topic.id), page.liveConversations().map { it.id }.toSet())
+                    page.visit(first.topic.visit())
+                }
+                onNodeWithTag("question").assert(!hasText("第二个话题的草稿"))
+                runOnIdle {
+                    assertSame(first, page.chat(host.reader) { 0L })
+                    first.stop()
+                }
+                waitUntil(timeoutMillis = 15_000) { !first.busy }
+                assertTrue(first.turns.single().stopped)
+                val target = TaskTarget(TaskKind.VIDEO_CHAT, video.clipKey, second.topic.storageTrack)
+                runOnIdle { page.visit(checkNotNull(target.readerVisit())) }
+                onNodeWithTag("question").assertTextContains("第二个话题的草稿")
+                val stored = ReadingState(shelf, video)
+                assertEquals("AI", stored.notes(track).history.single().question)
+                assertEquals("幻觉", stored.notes(track, second.topic).history.single().question)
+                assertEquals(listOf(track.cues.first().from), stored.notes(track).marks)
+                val record = shelf.listVideoConversations().single { it.id == second.topic.id }
+                assertTrue(runBlocking { record.deleteFrom(shelf, page, drafts) })
+                assertEquals(first.topic.id, page.activeTopic.id)
+                assertEquals("AI", reading.notes(track).history.single().question)
+                assertEquals(listOf(track.cues.first().from), reading.notes(track).marks)
+            }
+        }
+    }
+
     @Test fun forgottenVideoTrackRejectsDelayedQueueAndRetryCallbacks() = runBlocking {
         withTimeout(30_000) {
             DesktopSession(pauseAfterFirstEvent()).use { host ->
@@ -169,6 +255,37 @@ class ConversationLifecycleTest {
                 }
             }
         }
+    }
+
+    @Test fun mainSegmentsCanFinishInReverseOrderAndReturnToTheOriginalStream() = withGeneral { reader ->
+        val sessions = GeneralConversations(reader, this) { 0L }
+        sessions.ensureMainStreamLoaded()
+        val first = sessions.current
+        sessions.submit("第一段")
+        first.frames.first { !it?.partialText.isNullOrEmpty() }
+        first.draft = "第一段的草稿"
+        sessions.newConversation()
+        val second = sessions.current
+        assertNotEquals(first.entryId, second.entryId)
+        sessions.submit("第二段")
+        second.awaitReply()
+        assertFalse(second.turns.single().stopped)
+        assertTrue(first.busy)
+        assertEquals(setOf(first.entryId, second.entryId), sessions.entries { "2027-01-01" }.map { it.id }.toSet())
+        second.draft = "第二段的草稿"
+        sessions.selectSegment(first.entryId)
+        assertSame(first, sessions.current)
+        assertEquals("第一段的草稿", sessions.current.draft)
+        first.stop()
+        first.awaitReply()
+        assertTrue(first.turns.single().stopped)
+        sessions.selectSegment(second.entryId)
+        assertEquals("第二段的草稿", sessions.current.draft)
+        assertEquals(second.turns, sessions.current.turns)
+        val restored = checkNotNull(reader.loadGeneral(GENERAL_MAIN_STREAM_ID))
+        assertEquals(setOf(first.entryId, second.entryId), restored.map { it.segmentId }.toSet())
+        sessions.delete(first.entryId)
+        assertEquals(second.turns, reader.loadGeneral(GENERAL_MAIN_STREAM_ID))
     }
 
     @Test fun forgottenGeneralConversationRejectsDelayedQueueAndRetryCallbacks() = withGeneral { reader ->

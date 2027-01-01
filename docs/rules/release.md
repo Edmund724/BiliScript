@@ -25,7 +25,7 @@
   - 面向普通扩展用户的平实中文，基于上一版本标签以来的真实提交整理。
   - 将技术改进转译为用户可感知的变化（新增功能、使用入口与体验改善），禁止照抄提交日志或暴露内部工程术语。
   - 省略纯重构、测试、文档杂项与构建预算调整；底层性能与稳定性改进精简为简短条目。
-  - 末尾固定包含「升级方式」区块：Chrome 应用商店、Edge 应用商店与 Firefox Add-ons（AMO）仅说明商店安装或自动更新；手动安装统一说明桌面三份归档用途，本次附带 Android 安装包时补充说明 `BiliScript-v<version>-Android.apk` 下载、同签名覆盖安装方式与 APK SHA-256 校验值；附带 iOS 实验版时补充说明 `BiliScript-v<version>-iOS-unsigned.ipa` 未签名、需自签安装、iOS 18.5+ 限制、不提供 App Store / TestFlight 及 IPA SHA-256 校验值；附带 HarmonyOS 安装包时补充说明 `BiliScript-v<version>-HarmonyOS-unsigned.hap` 未签名、需自签安装、HarmonyOS 5.0.5(17)+ 兼容限制、不提供官方签名或华为应用市场正式上架包及 HAP SHA-256 校验值。CNB 说明使用同一校验值。
+  - 末尾固定包含「升级方式」区块：Chrome 应用商店、Edge 应用商店与 Firefox Add-ons（AMO）仅说明商店安装或自动更新；手动安装统一说明桌面三份归档用途，本次附带 Android 安装包时补充说明 `BiliScript-v<version>-Android.apk` 下载、同签名覆盖安装方式与 APK SHA-256 校验值；附带 iOS 实验版时补充说明 `BiliScript-v<version>-iOS-unsigned.ipa` 未签名、需自签安装（可使用 AltStore / SideStore / Sideloadly 或 Xcode，步骤与分享扩展限制见 `apps/ios/README.md`）、iOS 18.5+ 限制、不提供 App Store / TestFlight 及 IPA SHA-256 校验值；附带 HarmonyOS 安装包时补充说明 `BiliScript-v<version>-HarmonyOS-unsigned.hap` 未签名、需自签安装、HarmonyOS 5.0.5(17)+ 兼容限制、不提供官方签名或华为应用市场正式上架包及 HAP SHA-256 校验值。CNB 说明使用同一校验值。
 - **CNB 移动端 Release**：
   - 面向移动端用户，从已批准的 GitHub 发行说明派生：保留移动端适用变更、对应下载、安装说明与同一 SHA-256 校验值，移除桌面扩展商店、桌面归档等内容。
   - 标题、说明与附件文件名使用审批时确认的内容；附件为已核验的同一份 `BiliScript-v<version>-Android.apk`（及当次附带的 `BiliScript-v<version>-iOS-unsigned.ipa`、`BiliScript-v<version>-HarmonyOS-unsigned.hap`），以公开仓库无凭据直链可正常下载并通过校验为完成标准。

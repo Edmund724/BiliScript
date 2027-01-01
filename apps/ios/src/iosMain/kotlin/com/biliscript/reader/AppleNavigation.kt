@@ -64,8 +64,13 @@ internal fun rememberAppleNavigation(
                     val visit = target.readerVisit()
                     if (visit == null) {
                         val conversations = checkNotNull(general).value.conversations
-                        conversations.open(target.id)
-                        if (conversations.current.id != target.id) {
+                        val segment = target.track
+                        if (segment != null) {
+                            conversations.ensureMainStreamLoaded()
+                            conversations.selectSegment(segment)
+                        } else conversations.open(target.id)
+                        if (conversations.current.id != target.id ||
+                            segment != null && conversations.current.activeSegmentId != segment) {
                             notice(conversations.error ?: "无法切换对话，请稍后从历史记录打开。")
                             return@LaunchedEffect
                         }
@@ -74,12 +79,6 @@ internal fun rememberAppleNavigation(
                     } else {
                         val current = flow.session
                         val page = current?.page
-                        val active = page?.let { it.chats[it.tracks[it.active].code] }
-                        if (page != null && active?.generating == true && (page.video.clipKey != target.id ||
-                                target.track != null && active.track.code != target.track)) {
-                            notice("另一个视频任务仍在进行，请稍后从历史记录打开。")
-                            return@LaunchedEffect
-                        }
                         if (target.kind == TaskKind.TRANSCRIPTION && current?.reader?.clipKey == target.id &&
                             flow.canTranscribe) {
                             flow.back()

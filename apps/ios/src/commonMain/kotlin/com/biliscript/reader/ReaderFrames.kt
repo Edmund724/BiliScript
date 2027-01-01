@@ -38,6 +38,8 @@ internal fun JsonObject.turn() = reply(this, string("question"), getValue("at").
 
 private fun JsonObject.reply(user: JsonObject, question: String, seconds: Double, answer: String) = Turn(
     question = question,
+    segmentId = user.label("segmentId"),
+    createdAtMs = user["createdAt"]?.jsonPrimitive?.longOrNull,
     quote = decodeChatQuote(user["quote"]),
     images = user["images"]?.jsonArray.orEmpty().mapIndexed { index, value ->
         checkNotNull(decodeChatImage(value.jsonObject, fallbackIndex = index))
@@ -54,6 +56,7 @@ private fun JsonObject.reply(user: JsonObject, question: String, seconds: Double
 
 internal fun StoredTurn.record(): JsonObject = buildJsonObject {
     put("question", turn.question)
+    writeSegment(turn)
     writeAttachments(turn)
     put("at", turn.seconds)
     put("answer", turn.answer)
@@ -203,9 +206,6 @@ internal fun JsonArray.generalTurns(): TurnHistory {
         val assistant = this[index++].jsonObject
         val turn = assistant.reply(
             user, user.label("userInput") ?: user.string("content"), 0.0, assistant.string("content")
-        ).copy(
-            segmentId = user.label("segmentId"),
-            createdAtMs = user["createdAt"]?.jsonPrimitive?.longOrNull
         )
         rows += turn.withMessages(tools)
     }

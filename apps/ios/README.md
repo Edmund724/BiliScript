@@ -7,8 +7,10 @@ Kotlin Multiplatform 2.5.0、Compose Multiplatform 1.13.0，最低 iOS 18.5，�
 ## 未签名 IPA 自签安装与限制
 
 - **获取与校验**：附带 iOS 产物的版本可在 GitHub Releases 或 CNB Releases 下载 `BiliScript-v<version>-iOS-unsigned.ipa`，并核对发行说明中的 SHA-256。
-- **自签安装**：未签名 IPA 不能直接安装，需通过 Sideloadly、AltStore、轻松签、爱思助手或 Xcode 等工具自行签名后安装到 iOS 18.5+ 设备。免费个人 Apple ID 通常有 7 天有效期与设备数量限制，到期后需重新签名。
-- **已知限制**：无应用内更新；主应用与 `BiliScriptShare.appex` 通过共享钥匙串访问组共享模型凭据，部分自签工具在重写 Bundle ID 或剥离扩展 entitlements 后，可能导致分享扩展无法安装或无法读取主应用模型配置（若遇到问题，可在主应用内使用，或改用 Xcode 自编签名）。
+- **自签安装**：未签名 IPA 不能直接安装，需通过 AltStore、SideStore、Sideloadly、轻松签、爱思助手或 Xcode 等工具使用自己的 Apple ID 重签后安装到 iOS 18.5+ 设备。免费个人 Apple ID 通常有 7 天有效期与设备数量限制，到期后需重新签名；付费开发者账号有效期更长。
+- **AltStore 安装步骤**：在电脑安装 AltServer 与配套的 iTunes / iCloud（Windows）或运行 AltServer（macOS），用数据线连接设备并通过 AltServer 将 AltStore 安装到设备；在设备「设置 → 通用 → VPN 与设备管理」信任开发者证书并开启开发者模式。打开 AltStore，进入 My Apps，点左上角 `+` 选择下载的 `BiliScript-v<version>-iOS-unsigned.ipa`，按提示输入 Apple ID 与密码，由 AltStore 重签主应用与分享扩展并安装。免费账号需在 7 天内通过同一局域网或 USB 连接的 AltServer 刷新；付费开发者账号可延长有效期。
+- **SideStore 安装步骤**：SideStore 在设备本机完成签名与刷新，不需要电脑常驻；首次安装仍需按 SideStore 官方文档在电脑准备配对文件，并通过 AltServer 将 SideStore 安装到设备，再在设备配置 WireGuard 本地 VPN 后登录 Apple ID。打开 SideStore 的 My Apps，点 `+` 选择未签名 IPA，等待本机重签与安装完成；7 天到期前在 SideStore 内手动或自动刷新。配对文件、VPN 配置与刷新入口以 SideStore 官方文档为准。
+- **已知限制**：无应用内更新；主应用与 `BiliScriptShare.appex` 通过共享钥匙串访问组（`Model.entitlements` 的 `keychain-access-groups`）共享模型凭据。AltStore、SideStore 等自签工具会按当前 Apple ID 的 Team ID 重写 Bundle ID 与 entitlements，免费 Personal Team 往往无法注册自定义共享钥匙串组，可能导致分享扩展无法安装或无法读取主应用模型配置。遇到分享扩展异常时，可仅在主应用内使用，或按下方说明用 Xcode 自行编译签名安装；使用付费开发者账号并按下方「在 Mac 上编译」的签名与共享钥匙串组说明配置团队可减少该问题。
 
 ## 在 Mac 上编译
 

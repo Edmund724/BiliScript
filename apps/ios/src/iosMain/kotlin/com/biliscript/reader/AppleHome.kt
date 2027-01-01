@@ -56,8 +56,7 @@ internal fun AppleHome(
     val preferences = NSUserDefaults.standardUserDefaults
     var bookshelf by remember { mutableStateOf(preferences.objectForKey("homeBookshelfView") == null ||
         preferences.boolForKey("homeBookshelfView")) }
-    val task = flow.session?.page?.let { it.chats[it.tracks[it.active].code] }
-    val generating = task?.generating == true
+    val generating = flow.session?.page?.chats?.values?.any { it.generating } == true
     fun syncShelf() {
         videos = archive?.videos.orEmpty()
         failure = archive?.error
