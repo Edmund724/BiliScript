@@ -22,7 +22,9 @@ internal object ChatMessages {
                 turn["stopped"]?.let { put("stopped", it) }
             }
             for (tool in turn["toolMessages"]?.jsonArray.orEmpty()) {
-                add(JsonObject(tool.jsonObject + ("part" to JsonPrimitive("tool"))))
+                val message = tool.jsonObject
+                require(message.field("role") in setOf("user", "assistant", "tool"))
+                add(JsonObject(message + ("part" to JsonPrimitive("tool"))))
             }
             for (text in turn["followUps"]?.jsonArray.orEmpty()) {
                 addJsonObject {
