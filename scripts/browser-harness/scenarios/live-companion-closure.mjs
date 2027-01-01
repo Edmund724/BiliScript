@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { clickReader, closeReaderSettings, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import os from "node:os";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -389,7 +390,7 @@ async function openReader(page, url) {
     return { __biliscriptContentScriptLoaded: true };
   })()`);
   await waitFor("对话输入框就绪", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") && Boolean(document.getElementById("biliscript-reading-chat-input"))`), { timeoutMs: 45000 });
-  await clickCenter(page, "#biliscript-reading-tab-chat");
+  await showReaderTab(page.cdp, "chat");
 }
 
 async function liveHistory(page) {
@@ -746,14 +747,13 @@ try {
   await fillField(page, ".provider-editor-apikey", "fixture-moss-key");
   await clickCenter(page, ".provider-editor-save");
   await waitFor("MOSS Key 保存", () => worker.evaluate(`chrome.storage.local.get("liveProviderKeys").then((value) => value.liveProviderKeys?.["moss-fixture"] === "fixture-moss-key")`));
-  await clickCenter(page, "#biliscript-reading-settings-btn");
-  await waitFor("退出设置视图", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-tab-chat")?.getBoundingClientRect().width > 0`));
-  await clickCenter(page, "#biliscript-reading-tab-chat");
+  await closeReaderSettings(page.cdp);
+  await showReaderTab(page.cdp, "chat");
   await waitFor("伴看状态条重试", () => page.cdp.evaluate(`document.querySelector('[data-live-status-action="retry"]')?.hidden === false`));
   await clickCenter(page, '[data-live-status-action="retry"]');
   await waitConnected(page);
   results.settingsReconnect = await page.cdp.evaluate(`(() => ({
-    chatOpen: document.getElementById("biliscript-reading-tab-chat")?.classList.contains("is-active"),
+    chatOpen: document.getElementById("biliscript-reading-script-panel")?.dataset.activeTab === "chat",
     liveState: document.querySelector(".chat-live-status")?.dataset.state,
     inputExists: Boolean(document.getElementById("biliscript-reading-chat-input"))
   }))()`);
@@ -809,7 +809,7 @@ try {
   check("V4a-fullscreen-open-settings", !results.fullscreenSettings.fullscreen && results.fullscreenSettings.settingsVisible, results.fullscreenSettings);
   await screenshot(page.cdp, path.join(OUT_DIR, "06-fullscreen-settings-exited.png"));
 
-  await clickCenter(page, "#biliscript-reading-settings-btn");
+  await closeReaderSettings(page.cdp);
   await clickCenter(page, "#biliscript-reading-close-btn");
   await clickCenter(page, ".live-overlay-close-btn");
   await page.cdp.send("Browser.setPermission", {
@@ -976,8 +976,8 @@ try {
   await page.cdp.evaluate("document.exitFullscreen()");
   await clickCenter(page, ".live-overlay-header-settings-btn");
   await waitFor("刷新前恢复对话入口", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") && document.querySelector(".live-provider-row")`));
-  await clickCenter(page, "#biliscript-reading-settings-btn");
-  await clickCenter(page, "#biliscript-reading-tab-chat");
+  await closeReaderSettings(page.cdp);
+  await showReaderTab(page.cdp, "chat");
 
   results.persistedLiveHistory = await liveHistory(page);
   const beforeReloadTimeOrigin = await page.cdp.evaluate("performance.timeOrigin");
@@ -988,9 +988,8 @@ try {
     overlayVisible: Boolean(document.getElementById("biliscript-fullscreen-live-overlay") && !document.getElementById("biliscript-fullscreen-live-overlay").hidden),
     readerOpen: document.getElementById("biliscript-reading-view")?.classList.contains("open") === true
   }))()`);
-  await clickCenter(page, "#biliscript-reading-tab-chat");
-  await clickCenter(page, "#biliscript-reading-chat-more-btn");
-  await clickCenter(page, "#biliscript-reading-chat-history-btn");
+  await showReaderTab(page.cdp, "chat");
+  await clickReader(page.cdp, "#biliscript-reading-chat-history-btn");
   await waitFor("伴看历史入口", () => page.cdp.evaluate(`Boolean(document.querySelector(".chat-history-open:has(.chat-history-kind)"))`));
   await clickCenter(page, ".chat-history-open:has(.chat-history-kind)");
   await waitFor("伴看历史完整详情", () => page.cdp.evaluate(`(() => {

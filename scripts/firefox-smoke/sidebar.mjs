@@ -22,6 +22,7 @@ export async function checkFirefoxSidebar({ client, findAndClick, waitFor, recor
   const waitForClosedOverlay = () => waitFor("page overlay closed", () =>
     client.executeSync('return !document.querySelector("#biliscript-reading-view.open");'));
   await openPageReader();
+  await findAndClick(client, "#biliscript-reading-chat-history-btn", "sidebar-open-history");
   await findAndClick(client, "#biliscript-reading-settings-btn", "sidebar-settings");
   await findAndClick(client, "#openAppearanceBtn", "sidebar-appearance");
   const hint = await waitFor("sidebar toggle label", () => client.executeSync(`

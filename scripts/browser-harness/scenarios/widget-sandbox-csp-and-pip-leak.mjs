@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { clickReader } from "../reader-actions.mjs";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import {
@@ -675,13 +676,12 @@ async function main() {
           v.classList.contains("open") &&
           !v.getAnimations().some(animation => animation.playState === "running") &&
           v.getAttribute("data-biliscript-reader-ready") === "1" &&
-          document.getElementById("biliscript-reading-tab-chat")
+          document.getElementById("biliscript-reading-script-panel")?.dataset.activeTab === "chat"
         );
       })()`)
     );
 
     const beforeOpenerFrames = await tracker.snapshotSandboxFrameIds();
-    await clickOpenerSelector(page.cdp, "chat-tab", "#biliscript-reading-tab-chat");
 
     await waitFor("svg and widget done on opener", async () =>
       page.cdp.evaluate(`(() => {
@@ -766,6 +766,7 @@ async function main() {
     const beforePipPages = tracker.snapshotPageIds();
     const beforePipFrames = await tracker.snapshotSandboxFrameIds();
     await page.cdp.send("Page.bringToFront").catch(() => {});
+    await clickReader(page.cdp, "#biliscript-reading-chat-more-btn");
     await clickOpenerSelector(page.cdp, "detach-pip", "#biliscript-reading-detach-btn");
     const pipChild = await tracker.waitForNewPage(beforePipPages, "Document PiP child window");
 

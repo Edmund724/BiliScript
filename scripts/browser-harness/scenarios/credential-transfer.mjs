@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { openReaderSettings } from "../reader-actions.mjs";
 import { createHash, pbkdf2Sync, randomBytes, randomUUID } from "node:crypto";
 import path from "node:path";
 import {
@@ -91,7 +92,7 @@ async function openTransfer() {
     return chrome.runtime.getURL("entry/credential-transfer.html");
   })()`);
   await cdp.send("Page.navigate", { url: video });
-  await click(cdp, "#biliscript-reading-settings-btn");
+  await openReaderSettings(cdp);
   await waitFor("设置总览", () => cdp.evaluate('!!document.querySelector("#openCredentialTransferBtn")'));
   await worker.evaluate(`(async () => {
     await chrome.storage.sync.set({

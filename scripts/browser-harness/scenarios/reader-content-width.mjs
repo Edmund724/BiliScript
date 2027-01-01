@@ -48,7 +48,14 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
         <div id="biliscript-reading-view" class="open" data-palette="flyme" data-theme="light" data-biliscript-content-width="standard"
           style="position:fixed;inset:0;display:block;padding:0;border:0;translate:none;height:960px">
           <div class="biliscript-reading-script-panel" style="height:100%">
-            <div class="biliscript-reading-tabs-row"><div class="biliscript-reading-tabs-slot"></div></div>
+            <header class="biliscript-reading-header">
+              <button class="biliscript-reading-icon-btn" aria-label="全部对话"></button>
+              <div class="biliscript-reading-tabs-slot"></div>
+              <div class="biliscript-reading-actions">
+                <button class="biliscript-reading-icon-btn" aria-label="更多"></button>
+                <button class="biliscript-reading-icon-btn" aria-label="关闭"></button>
+              </div>
+            </header>
             <div id="biliscript-reading-tabbody-subtitle" class="biliscript-reading-tab-body is-active"></div>
             <div id="biliscript-reading-tabbody-overview" class="biliscript-reading-tab-body" hidden></div>
             <div id="biliscript-reading-tabbody-chat" class="biliscript-reading-tab-body" hidden></div>
@@ -147,7 +154,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       view.dataset.biliscriptContentWidth = "${mode}";
       view.style.setProperty("--biliscript-reader-font-scale", "${scale}");
       document.querySelector(".biliscript-reading-settings-host").style.display = "none";
-      document.querySelector(".biliscript-reading-tabs-row").style.display = "";
+      document.querySelector(".biliscript-reading-header").style.display = "";
       const bodies = {
         subtitle: document.getElementById("biliscript-reading-tabbody-subtitle"),
         overview: document.getElementById("biliscript-reading-tabbody-overview"),
@@ -188,7 +195,13 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       }
       document.querySelector(".biliscript-reading-tab-body").classList.add("is-active");
       bodies.subtitle.hidden = false;
-      return { perTab, expectedWidths, capsuleWidths: [...new Set(capsuleWidths)] };
+      const tabs = document.querySelector(".biliscript-reading-tabs");
+      const buttons = [...tabs.querySelectorAll("button")];
+      const fitsHeader = buttons.length === 2 && buttons.every(button =>
+        button.clientWidth > 0 && button.scrollWidth <= button.clientWidth) &&
+        tabs.getBoundingClientRect().left >= tabs.previousElementSibling.getBoundingClientRect().right &&
+        tabs.getBoundingClientRect().right <= tabs.nextElementSibling.getBoundingClientRect().left;
+      return { perTab, expectedWidths, fitsHeader, capsuleWidths: [...new Set(capsuleWidths)] };
     })()`);
 
     const lefts = [];
@@ -212,7 +225,6 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     const crossLeftSpread = +(Math.max(...lefts) - Math.min(...lefts)).toFixed(2);
     const crossRightSpread = +(Math.max(...rights) - Math.min(...rights)).toFixed(2);
     const actualWidths = Object.values(result.perTab).flatMap((rects) => Object.values(rects).filter(Boolean).map((r) => r.width));
-    const expectedCapsule = 480;
     const widthMatches = actualWidths.length === result.expectedWidths.length &&
       actualWidths.every((w, i) => Math.abs(w - result.expectedWidths[i]) <= 0.5);
     const ok = missing.length === 0 &&
@@ -221,11 +233,10 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       crossRightSpread <= 1 &&
       widthMatches &&
       result.capsuleWidths.length === 1 &&
-      result.capsuleWidths[0] <= expectedCapsule + 1 &&
-      result.capsuleWidths[0] >= 200;
+      result.fitsHeader;
     const entry = {
       panelWidth, mode, scale, ok, expectedWidths: result.expectedWidths, crossLeftSpread, crossRightSpread,
-      missing, withinTabMismatch, capsuleWidths: result.capsuleWidths, perTab: result.perTab
+      missing, withinTabMismatch, fitsHeader: result.fitsHeader, capsuleWidths: result.capsuleWidths, perTab: result.perTab
     };
     checks.push(entry);
     log(`${ok ? "PASS" : "FAIL"} ${panelWidth}px ${mode} scale=${scale} spreadL=${crossLeftSpread} spreadR=${crossRightSpread} widths=${JSON.stringify(actualWidths)}`);
@@ -243,7 +254,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       view.style.width = "${panelWidth}px";
       view.style.setProperty("--biliscript-reader-font-scale", "${scale}");
       for (const body of view.querySelectorAll(".biliscript-reading-tab-body")) { body.classList.remove("is-active"); body.hidden = true; }
-      document.querySelector(".biliscript-reading-tabs-row").style.display = "none";
+      document.querySelector(".biliscript-reading-header").style.display = "none";
       const host = document.querySelector(".biliscript-reading-settings-host");
       host.style.display = "grid";
       for (const v of host.querySelectorAll(".biliscript-settings-view")) v.hidden = true;
@@ -347,7 +358,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       view.dataset.biliscriptContentWidth = "${mode}";
       const host = document.querySelector(".biliscript-reading-settings-host");
       host.style.display = "none";
-      document.querySelector(".biliscript-reading-tabs-row").style.display = "";
+      document.querySelector(".biliscript-reading-header").style.display = "";
       document.getElementById("biliscript-reading-tabbody-overview").hidden = false;
       document.getElementById("biliscript-reading-tabbody-overview").classList.add("is-active");
     })()`);

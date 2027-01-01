@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { clickReader, showReaderTab } from "../reader-actions.mjs";
 import os from "node:os";
 import path from "node:path";
 import { readFileSync } from "node:fs";
@@ -345,8 +346,7 @@ async function openChatPage(page, pageUrl) {
   await page.cdp.send("Page.navigate", { url: pageUrl });
   await waitFor("页面视频与扩展按钮", () => page.cdp.evaluate("document.querySelector('video')?.readyState >= 1 && !!document.getElementById('biliscript-script-button')"), { timeoutMs: 60000, intervalMs: 300 });
   await page.cdp.evaluate("document.getElementById('biliscript-script-button').click()");
-  await waitFor("对话标签", () => page.cdp.evaluate("!!document.getElementById('biliscript-reading-tab-chat')"), { timeoutMs: 20000, intervalMs: 200 });
-  await page.cdp.evaluate("document.getElementById('biliscript-reading-tab-chat').click()");
+  await showReaderTab(page.cdp, "chat");
   await waitFor("对话输入框与模型", () => page.cdp.evaluate(`!!document.getElementById('biliscript-reading-chat-input') && document.getElementById('biliscript-reading-chat-model-chip')?.dataset.selectedValue?.includes(${JSON.stringify(providerId)})`), { timeoutMs: 20000, intervalMs: 200 });
   await sleep(1500);
 }
@@ -403,8 +403,7 @@ async function runStubQuestion(page, offscreen, targetTime, mode = "success") {
 async function runRegenerationContextAcceptance(page, offscreen) {
   await openChatPage(page, `https://www.bilibili.com/video/${longSample.bvid}/?p=1`);
   await installPageSubtitleFixtures(page.cdp);
-  await page.cdp.evaluate("document.getElementById('biliscript-reading-chat-more-btn').click()");
-  await page.cdp.evaluate("document.getElementById('biliscript-reading-chat-history-btn').click()");
+  await clickReader(page.cdp, "#biliscript-reading-chat-history-btn");
   await waitFor("历史对话列表", () => page.cdp.evaluate("document.querySelectorAll('.chat-history-open').length > 0"), { timeoutMs: 20000, intervalMs: 200 });
   const historyCount = await page.cdp.evaluate("document.querySelectorAll('.chat-history-open').length");
   check("历史列表可回到原视频会话", historyCount === 1, { historyCount });
@@ -585,8 +584,7 @@ if (liveGemini && !geminiApiKey) {
       })()`);
 
       await page.cdp.evaluate("document.getElementById('biliscript-script-button').click()");
-      await waitFor("对话标签", () => page.cdp.evaluate("!!document.getElementById('biliscript-reading-tab-chat')"), { timeoutMs: 20000, intervalMs: 200 });
-      await page.cdp.evaluate("document.getElementById('biliscript-reading-tab-chat').click()");
+      await showReaderTab(page.cdp, "chat");
       await waitFor("对话输入框", () => page.cdp.evaluate("!!document.getElementById('biliscript-reading-chat-input')"), { timeoutMs: 20000, intervalMs: 200 });
       await waitFor("对话模型选项", () => page.cdp.evaluate(`document.getElementById('biliscript-reading-chat-model-chip')?.dataset.selectedValue?.includes(${JSON.stringify(providerId)})`), { timeoutMs: 20000, intervalMs: 200 });
       await sleep(1500);

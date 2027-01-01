@@ -37,12 +37,11 @@ function watchOpen(hit, history) {
         const css = getComputedStyle(get("#biliscript-reading-script-panel"));
         if (rect.width && rect.height && rect.left < innerWidth && rect.right > 0 && rect.top < innerHeight &&
           rect.bottom > 0 && css.visibility === "visible" && Number(css.opacity) > 0) row.visible ??= elapsed();
-        if (hit("#biliscript-reading-settings-btn")) row.interactive ??= elapsed();
+        if (hit("#biliscript-reading-chat-history-btn")) row.interactive ??= elapsed();
         const active = get("#biliscript-reading-script-panel")?.dataset.activeTab;
-        const body = get(history ? "#biliscript-reading-chat-messages" : "#biliscript-reading-subtitle");
-        if (row.visible != null && active === (history ? "chat" : "subtitle") && body?.offsetHeight &&
-          body.textContent.includes(history || "Firefox独立窗口冒烟字幕第一句") &&
-          (!history || hit("#biliscript-reading-chat-input"))) row.content ??= elapsed();
+        const body = get("#biliscript-reading-chat-messages");
+        if (row.visible != null && active === "chat" && body?.offsetHeight &&
+          (!history || body.textContent.includes(history)) && hit("#biliscript-reading-chat-input")) row.content ??= elapsed();
         if (row.content != null && row.visible != null && row.interactive != null) {
           observer.disconnect();
           performance.mark("open-result", { detail: row });
@@ -113,7 +112,6 @@ function watchSwitch(hit) {
 
 async function setHistory(url, size) {
   const api = globalThis.browser ?? chrome;
-  await api.storage.local.set({ readerActiveScriptTab: size ? "chat" : "subtitle" });
   if (!size) return true;
   const bvid = "BV1test000000";
   const title = "Firefox 独立窗口冒烟测试";
@@ -170,7 +168,7 @@ async function measureReader(driver, mode, count, point, record, seed) {
   }
   async function switchBack(name) {
     await press(subtitle);
-    await ready("字幕标签选中", 'document.querySelector("#biliscript-reading-tab-subtitle").ariaSelected === "true"');
+    await ready("字幕标签选中", 'document.querySelector("#biliscript-reading-tab-subtitle").ariaPressed === "true"');
     const position = await hit(chat);
     await evaluate(`(${watchSwitch})(${point})`);
     await click(chat, position);
@@ -200,9 +198,10 @@ async function measureReader(driver, mode, count, point, record, seed) {
     await prepare(2);
     await video(TEST_VIDEO_URL);
     await open("history", "历史消息 1 / 2");
+    await press("#biliscript-reading-chat-history-btn");
     await press(settings);
     await hit("#openAiProvidersBtn");
-    await press(settings);
+    await press("#biliscript-reading-settings-back-btn");
     await switchBack("settingsChat");
     await switchBack("repeatChat");
     await close();

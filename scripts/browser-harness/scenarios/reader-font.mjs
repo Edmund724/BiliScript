@@ -1,3 +1,4 @@
+import { clickReaderAction, closeReaderSettings, openReaderSettings, showReaderTab } from "../reader-actions.mjs";
 import assert from "node:assert/strict";
 import { cp, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -11,7 +12,6 @@ const { url: fontUrl } = JSON.parse(await readFile(path.join(REPO_ROOT, "package
 const origin = new URL(fontUrl).origin;
 const permission = origin + "/*";
 const host = 'body[data-biliscript-reader-mode="1"] #biliscript-reading-view.open';
-const settings = "#biliscript-reading-settings-btn";
 const system = '#readerFontFamily [data-value="system"]';
 const misans = '#readerFontFamily [data-value="misans"]';
 const active = host + '[data-biliscript-reading-font="misans"]';
@@ -86,7 +86,7 @@ async function click(cdp, selector) {
 }
 
 async function appearance(cdp) {
-  await click(cdp, settings);
+  await openReaderSettings(cdp);
   await click(cdp, "#openAppearanceBtn");
 }
 
@@ -136,7 +136,7 @@ async function openSubtitles(cdp) {
     video.removeAttribute("src");
     video.load();
   })()`);
-  await click(cdp, "#biliscript-reading-tab-subtitle");
+  await showReaderTab(cdp, "subtitle");
 }
 
 async function renderedFonts(cdp) {
@@ -277,7 +277,7 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   assert.deepEqual(settingsEnabled.latin, settingsBaseline.latin);
   traffic.live = false;
   assert.ok(traffic.responses.includes(206));
-  await click(cdp, settings);
+  await closeReaderSettings(cdp);
   const enabled = await fonts(cdp);
   assertMiSans(enabled.chinese);
   assert.deepEqual(enabled.latin, baseline.latin);
@@ -292,7 +292,7 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   assert.deepEqual(restored, enabled);
   assert.equal(traffic.requests.length, 2);
   const theme = await cdp.evaluate(`document.querySelector('${host}').dataset.theme`);
-  await click(cdp, "#biliscript-reading-theme-select");
+  await clickReaderAction(cdp, "#biliscript-reading-theme-select");
   await waitFor("切换明暗", () => cdp.evaluate(`document.querySelector('${active}').dataset.theme !== '${theme}'`));
   await appearance(cdp);
   await click(cdp, '#readerPalette [data-value="editorial"]');
@@ -302,14 +302,14 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   await assertSelectedFont(cdp, "system");
   assert.deepEqual(await settingsFonts(cdp), settingsBaseline);
   await screenshot(cdp, path.join(output, "settings-system.png"));
-  await click(cdp, settings);
+  await closeReaderSettings(cdp);
   assert.deepEqual(await fonts(cdp), baseline);
   await appearance(cdp);
   await click(cdp, misans);
   await state(session, "misans");
   assert.deepEqual(await settingsFonts(cdp), settingsEnabled);
   await screenshot(cdp, path.join(output, "settings-misans.png"));
-  await click(cdp, settings);
+  await closeReaderSettings(cdp);
   assert.deepEqual(await fonts(cdp), enabled);
   await screenshot(cdp, path.join(output, "editorial.png"));
   await appearance(cdp);
@@ -319,7 +319,7 @@ const granted = await withBrowser({ distDir: copy.path }, async ctx => {
   assert.deepEqual(await settingsFonts(cdp), settingsBaseline);
   await click(cdp, misans);
   await waitFor("移除后重新显示下载", () => cdp.evaluate(`document.querySelector('#readerFontDownload')?.offsetWidth > 0`));
-  await click(cdp, settings);
+  await closeReaderSettings(cdp);
   assert.deepEqual(await fonts(cdp), baseline);
   assert.equal(traffic.requests.length, 2);
   assert.deepEqual(traffic.requests[0], traffic.requests[1]);

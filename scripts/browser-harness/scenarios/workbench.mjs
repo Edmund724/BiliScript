@@ -300,8 +300,11 @@ async function run(ctx) {
     } })`);
     assert.equal(video.ok, true);
     await click(cdp, "#library");
-    await expect("视频会话独立列出", 'document.querySelector("#video-sessions")?.textContent.includes("课程回顾")');
-    await click(cdp, "#video-sessions button");
+    await expect("视频会话与通用话题按时间混排在最近列表", `
+      document.querySelectorAll("#recent > div").length === 3 &&
+      document.querySelector('#recent > :last-child button[data-conversation-id="video-chat"]')?.textContent.includes("课程回顾") &&
+      !document.querySelector("#video-section")`);
+    await click(cdp, "#recent button[data-conversation-id]");
     await expect("视频会话在右侧主区打开并复用聊天界面渲染 Markdown", `(() => {
       const section = document.querySelector("#video-chat");
       const frame = section?.querySelector("iframe");
@@ -309,7 +312,7 @@ async function run(ctx) {
       if (!section || section.hidden || !document.querySelector("#conversation")?.hidden) return false;
       if (!doc || doc.body?.dataset.biliscriptReaderMode !== "1") return false;
       if (doc.documentElement.dataset.workbenchVideo !== "1") return false;
-      const sideBtn = document.querySelector("#video-sessions button");
+      const sideBtn = document.querySelector("#recent button[data-conversation-id]");
       const title = doc.querySelector(".general-chat-title");
       const sourceLink = doc.querySelector(".workbench-video-source-link");
       const messages = doc.querySelector("#biliscript-reading-chat-messages");
@@ -320,7 +323,7 @@ async function run(ctx) {
       const settingsBtn = doc.querySelector("#biliscript-reading-settings-btn");
       return Boolean(
         sideBtn?.getAttribute("aria-current") === "true" &&
-        !document.querySelector("#recent [aria-current]") &&
+        document.querySelectorAll("#recent [aria-current]").length === 1 &&
         !document.querySelector("#library")?.hasAttribute("aria-current") &&
         title?.textContent?.includes("操作系统") &&
         sourceLink && !sourceLink.hidden && sourceLink.getAttribute("href")?.includes("BV1draft0001") &&
@@ -331,16 +334,17 @@ async function run(ctx) {
         getComputedStyle(messages).scrollbarWidth === "none" &&
         rail && rail.getBoundingClientRect().height > 0 &&
         (!historyBtn || getComputedStyle(historyBtn).display === "none") &&
-        (!settingsBtn || getComputedStyle(settingsBtn).display === "none") &&
+        !settingsBtn?.getClientRects().length &&
+        !doc.querySelector(".biliscript-reading-tabs")?.getClientRects().length &&
         !document.querySelector("#detail")?.open
       );
     })()`);
     await screenshot(cdp, path.join(dir, "video-chat.png"));
-    await click(cdp, "#recent > :first-child button:first-child");
+    await click(cdp, "#recent [data-segment-id] button:first-child");
     await expect("切回主对话时保留原有段并清除视频会话高亮", chat(`
       !document.querySelector("#conversation").hidden &&
       document.querySelector("#video-chat").hidden &&
-      !document.querySelector("#video-sessions [aria-current]") &&
+      !document.querySelector("#recent button[data-conversation-id][aria-current]") &&
       doc.querySelector(".general-chat-title")?.textContent === "${firstTitle}" &&
       document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}"
     `));
@@ -362,11 +366,11 @@ async function run(ctx) {
     await sample("editorial", "dark");
     await sample("editorial", "light");
     await sample("flyme", "light");
-    await click(cdp, "#recent > :not(:has([aria-current])) .remove-segment");
+    await click(cdp, "#recent [data-segment-id]:not(:has([aria-current])) .remove-segment");
     await click(cdp, ".confirm-dialog-confirm-danger", true);
-    await expect("删除另一段后保留当前段和视频会话", chat(`document.querySelector("#recent").childElementCount === 1 &&
+    await expect("删除另一段后保留当前段和视频会话", chat(`document.querySelector("#recent").childElementCount === 2 &&
       document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}" &&
-      document.querySelector("#video-sessions")?.textContent.includes("课程回顾") && doc.body.innerText.includes("已对照两份课程资料")`));
+      document.querySelector("#recent button[data-conversation-id]")?.textContent.includes("课程回顾") && doc.body.innerText.includes("已对照两份课程资料")`));
     const sidebarWidth = await cdp.evaluate('document.querySelector("#sidebar").getBoundingClientRect().width');
     const handle = await cdp.evaluate(`(() => {
       const rect = document.querySelector("#sidebar-resizer").getBoundingClientRect();
@@ -416,9 +420,9 @@ async function run(ctx) {
       const doc = document.querySelector("#conversation iframe").contentDocument;
       return !document.querySelector("#conversation").hidden &&
         doc.querySelector("#biliscript-reading-settings-panel")?.hidden === false &&
-        getComputedStyle(doc.querySelector("#biliscript-reading-settings-btn")).display === "none";
+        !doc.querySelector("#biliscript-reading-settings-btn")?.getClientRects().length;
     })()`);
-    await expect("工作台右上角菜单隐藏历史对话", `(() => {
+    await expect("工作台内嵌对话由外层侧栏提供历史列表", `(() => {
       const doc = document.querySelector("#conversation iframe").contentDocument;
       return !doc.querySelector("#biliscript-reading-chat-history-btn")?.getClientRects().length;
     })()`);

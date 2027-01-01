@@ -350,7 +350,7 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     await cdp.send("Page.bringToFront");
     await cdp.send("Page.navigate", { url: videoUrl });
     ui = surface(cdp, "reader");
-    await ui.click("#biliscript-reading-tab-chat");
+    await waitFor("视频页默认打开对话", () => ui.read('d.querySelector("#biliscript-reading-script-panel")?.dataset.activeTab === "chat"'));
     assert.deepEqual(await chooseFolder(ui), selected);
     await ui.click(review + ' [data-collection-action="summary"]');
     assert.equal(await ui.read(`d.querySelector('${review} [data-subtitles]').getClientRects().length`), 0);

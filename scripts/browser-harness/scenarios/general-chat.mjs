@@ -197,8 +197,8 @@ async function checkLayout(panel, width) {
     const tools = buttons.map(el => el.getBoundingClientRect());
     return card.width >= width - 48 && Math.abs(card.x * 2 + card.width - width) < 4 &&
       d.querySelector("#biliscript-reading-chat-more-btn").getAttribute("aria-label") === "更多" &&
-      buttons.length === 2 && buttons[0].matches(".workspace-sidebar-toggle") &&
-      buttons[1].matches("#biliscript-reading-chat-more-btn") &&
+      buttons.length === 3 && buttons[0].matches(".workspace-sidebar-toggle") &&
+      buttons[1].matches("#biliscript-reading-chat-new-btn") && buttons[2].matches("#biliscript-reading-chat-more-btn") &&
       tools.every((r, i) => r.x >= 0 && r.right <= width && tools.slice(0,i).every(t =>
         r.x >= t.right || r.y >= t.bottom || r.bottom <= t.y)) &&
       input.clientWidth > width * .72 && Math.abs(heading.x * 2 + heading.width - width) < 4 &&
@@ -645,7 +645,7 @@ try {
       await click(panel, ".general-page-option", "新对话自动共享当前页");
       await click(panel, ".general-page-dialog button", "允许共享");
       await waitFor("网页共享", () => panel.evaluate(child('d.querySelector(".general-page-chip")?.textContent.includes("海洋观察")')));
-      check("原生侧栏宿主直接打开通用对话", await panel.evaluate(child('input && !d.querySelector(".biliscript-reading-tabs").getClientRects().length')));
+      check("原生侧栏宿主直接打开通用对话", await panel.evaluate(child('input && !d.querySelector(".biliscript-reading-tabs")?.getClientRects().length')));
       await screenshot(panel, path.join(out, "ready.png"));
       if (!segmentsOnly) {
         await checkMicrophone(ctx, panel);
@@ -805,8 +805,8 @@ try {
       await resizePanel(panel, 216);
       await openChatMenu(panel, "compact-menu.png");
       await click(panel, "#biliscript-reading-chat-more-btn");
-      await startNewChat(panel);
-      await waitFor("新聊天显示空白欢迎态", () => panel.evaluate(child('!d.querySelector(".chat-msg") && !!d.querySelector(".chat-center-error")')));
+      await click(panel, "#biliscript-reading-chat-new-btn");
+      await waitFor("顶栏新聊天显示空白欢迎态", () => panel.evaluate(child('!d.querySelector(".chat-msg") && !!d.querySelector(".chat-center-error")')));
       await clearMain(panel);
       check("未选网页时不占用输入框上方空间", await panel.evaluate(child('d.querySelector(".general-page-bar").offsetHeight === 0')));
       await screenshot(panel, path.join(out, "new-chat.png"));

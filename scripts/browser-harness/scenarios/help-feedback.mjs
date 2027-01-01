@@ -1,3 +1,4 @@
+import { openReaderSettings } from "../reader-actions.mjs";
 import assert from "node:assert/strict";
 import { readFile, mkdtemp } from "node:fs/promises";
 import path from "node:path";
@@ -68,7 +69,7 @@ await withBrowser({}, async ctx => {
     return chrome.runtime.getURL("");
   })()`);
   await cdp.send("Page.navigate", { url: video });
-  await click(cdp, host + "#biliscript-reading-settings-btn");
+  await openReaderSettings(cdp);
   await click(cdp, host + "#openAboutSettingsBtn");
   await click(cdp, host + "#aboutCheckUpdateBtn");
   await waitFor("更新检查失败", () => cdp.evaluate('!document.querySelector("#aboutUpdateFeedback").hidden && !document.querySelector("#aboutCheckUpdateBtn").disabled'));

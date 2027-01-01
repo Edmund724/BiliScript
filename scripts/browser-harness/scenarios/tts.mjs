@@ -1,3 +1,4 @@
+import { openReaderSettings, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
@@ -80,7 +81,7 @@ try {
     await worker.evaluate('chrome.storage.sync.set({autoGenerateOverview:false,asrAutoFallback:"manual"})');
     await cdp.send("Page.navigate", { url: video });
     const enter = async () => {
-      await click(cdp, "#biliscript-reading-settings-btn");
+      await openReaderSettings(cdp);
       await click(cdp, "#openAppearanceBtn");
       await waitFor("朗读平台", () => cdp.evaluate(`(() => {
         const add = document.querySelector("#ttsAddProviderBtn");
@@ -129,9 +130,9 @@ try {
       ));
       await screenshot(cdp, path.join(out, "panel.png"));
       await cdp.send("Page.reload");
-      await click(cdp, "#biliscript-reading-tab-chat");
+      await showReaderTab(cdp, "chat");
       await click(cdp, "#biliscript-reading-chat-more-btn");
-      await click(cdp, "#biliscript-reading-chat-more-note-draft-btn");
+      await click(cdp, "#biliscript-reading-chat-note-draft-btn");
       await click(cdp, ".chat-note-draft-mode-btn:last-child");
       await click(cdp, "#biliscript-reading-chat-note-draft-editor");
       const sentence = "这是需要朗读的笔记。";

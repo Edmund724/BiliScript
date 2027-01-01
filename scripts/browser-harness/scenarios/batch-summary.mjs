@@ -1,3 +1,4 @@
+import { showReaderTab } from "../reader-actions.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -197,7 +198,7 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
       defaultAiModel: "batch::batch-test"
     })`);
     await cdp.send("Page.navigate", { url });
-    await click(cdp, "#biliscript-reading-tab-chat");
+    await showReaderTab(cdp, "chat");
     await click(cdp, "#biliscript-reading-chat-more-btn");
     await click(cdp, "#biliscript-reading-chat-batch-btn");
     await waitFor("当前分 P 默认选中", () => cdp.evaluate('document.querySelector("[data-batch-part]")?.checked'));
@@ -252,7 +253,7 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     visible = reopened.cdp;
     ctx.cdps.push(visible);
     await visible.send("Page.navigate", { url });
-    await click(visible, "#biliscript-reading-tab-subtitle");
+    await showReaderTab(visible, "subtitle");
     const resumeRow = "#biliscript-reading-asr-recovery [data-current=true]";
     await waitFor("重开后提示未完成的转写", () =>
       visible.evaluate(`document.querySelector("${resumeRow}")?.innerText.includes("已保存 1 片")`));
@@ -262,7 +263,7 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     await click(visible, resumeRow + " button:not(.is-primary)");
     await click(visible, ".confirm-dialog-confirm");
     await waitFor("删除后转写入口消失", () => visible.evaluate('document.querySelector("#biliscript-reading-asr-recovery").hidden'));
-    await click(visible, "#biliscript-reading-tab-chat");
+    await showReaderTab(visible, "chat");
     await waitFor("重新打开视频页后可见已完成批次", () => hasState(visible, "completed"));
     assert.deepEqual(api.requests, [
       { sources: [2], front: false }, { sources: [1], front: true }, { sources: [3], front: false }
@@ -286,7 +287,7 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     await verifyPlayback(visible);
     await visible.evaluate("disposeVideo()");
     await visible.send("Page.navigate", { url: "https://www.bilibili.com/cheese/play/ep852?biliscript_reader=1" });
-    await click(visible, "#biliscript-reading-tab-chat");
+    await showReaderTab(visible, "chat");
     await click(visible, "#biliscript-reading-chat-more-btn");
     await click(visible, "#biliscript-reading-chat-batch-btn");
     await waitFor("课程默认选中第二课，第三课试看不可选", () => visible.evaluate(`

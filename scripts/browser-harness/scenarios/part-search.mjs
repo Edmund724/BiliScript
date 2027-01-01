@@ -1,3 +1,4 @@
+import { showReaderTab } from "../reader-actions.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -110,7 +111,7 @@ async function search(cdp, bvid, text) {
   await waitFor("当集原文上屏", () => cdp.evaluate(
     `document.querySelector("#biliscript-reading-subtitle")?.textContent.includes(${JSON.stringify(text)})`
   ));
-  await click(cdp, "#biliscript-reading-tab-subtitle");
+  await showReaderTab(cdp, "subtitle");
   await click(cdp, "#biliscript-reading-search-input");
   await cdp.send("Input.insertText", { text: keyword });
   await waitFor("当前字幕命中", () => cdp.evaluate('!!document.querySelector(".biliscript-reading-search-hit.search-current")'));
@@ -146,7 +147,7 @@ function modelResponse(request) {
 }
 
 async function ask(ctx, cdp, worker) {
-  await click(cdp, "#biliscript-reading-tab-chat");
+  await showReaderTab(cdp, "chat");
   const offscreenUrl = new URL("/entry/offscreen.html", worker.handle.url).href;
   const target = await waitFor("扩展离屏文档", async () => {
     const targets = await (await fetch(`http://127.0.0.1:${ctx.browser.port}/json/list`)).json();

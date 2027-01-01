@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import {
@@ -68,8 +69,7 @@ try {
     })()`);
 
     await page.cdp.evaluate("document.getElementById('biliscript-script-button').click()");
-    await waitFor("对话标签", async () => page.cdp.evaluate("!!document.getElementById('biliscript-reading-tab-chat')"), { timeoutMs: 15000, intervalMs: 200 });
-    await page.cdp.evaluate("document.getElementById('biliscript-reading-tab-chat').click()");
+    await showReaderTab(page.cdp, "chat");
     await waitFor("历史对话", async () => page.cdp.evaluate("!!document.querySelector('.chat-history-open')"), { timeoutMs: 15000, intervalMs: 200 });
     await page.cdp.evaluate("document.querySelector('.chat-history-open').click()");
     await waitFor("朗读按钮", async () => page.cdp.evaluate("!!document.querySelector('.chat-msg-speak-btn:not([disabled])')"), { timeoutMs: 15000, intervalMs: 200 });

@@ -179,9 +179,8 @@ try {
       <button id="biliscript-script-button" type="button">文摘面板</button>
       <div id="biliscript-reading-view" class="open" data-theme="dark" data-palette="flyme">
         <div class="biliscript-reading-nav" style="display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.08);">
-          <button id="biliscript-reading-tab-subtitle" class="biliscript-reading-tab">字幕</button>
-          <button id="biliscript-reading-tab-overview" class="biliscript-reading-tab">概览</button>
-          <button id="biliscript-reading-tab-chat" class="biliscript-reading-tab is-active">对话</button>
+          <button id="biliscript-reading-tab-subtitle" class="biliscript-reading-tab" aria-pressed="false">字幕</button>
+          <button id="biliscript-reading-tab-overview" class="biliscript-reading-tab" aria-pressed="false">概览</button>
         </div>
         <div id="biliscript-reading-tabbody-chat" class="biliscript-reading-tabbody is-active" style="display:flex;flex-direction:column;flex:1;overflow:hidden;">
           <div id="biliscript-reading-chat" class="biliscript-reading-chat" style="display:flex;flex-direction:column;height:100%;">

@@ -33,7 +33,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     html: `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>${css}</style></head>
       <body style="margin:0"><div id="biliscript-reading-view" class="open" data-palette="flyme" data-theme="light"
         style="position:static;display:block;padding:0;border:0;translate:none;height:auto">
-        <div class="biliscript-reading-tabs-row"></div>
+        <div class="biliscript-reading-header"></div>
         <div class="biliscript-reading-tab-body is-active">
           <div class="biliscript-reading-overview"></div>
         </div>
@@ -49,14 +49,13 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
   });
   await cdp.evaluate(outputFiles[0].text);
   await cdp.evaluate(`(() => {
-    const row = document.querySelector(".biliscript-reading-tabs-row");
+    const row = document.querySelector(".biliscript-reading-header");
     row.innerHTML = ReaderSpacing.buildReaderTabsHtml();
-    const tabs = row.querySelector("[role=tablist]");
+    const tabs = row.querySelector(".biliscript-reading-tabs");
     tabs.dataset.activeTab = "overview";
-    tabs.dataset.activeIndex = "1";
-    tabs.querySelectorAll("[role=tab]").forEach((tab, index) => {
+    tabs.querySelectorAll("button").forEach((tab, index) => {
       tab.classList.toggle("is-active", index === 1);
-      tab.setAttribute("aria-selected", String(index === 1));
+      tab.setAttribute("aria-pressed", String(index === 1));
     });
     document.querySelector(".biliscript-reading-overview").innerHTML = ReaderSpacing.buildResultSectionsHtml({
       phase: "ready", aiChapters: true,

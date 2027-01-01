@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { closeReaderSettings, openReaderSettings, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
@@ -650,19 +651,6 @@ async function openReader(pageCdp) {
   await waitFor("阅读视图打开", () => pageCdp.evaluate(`document.getElementById("biliscript-reading-view")?.classList.contains("open") === true && Boolean(document.getElementById("biliscript-reading-chat-input"))`), { timeoutMs: 45000 });
 }
 
-async function activateTab(pageCdp, tabId) {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    await clickCenter(pageCdp, `#${tabId}`);
-    const active = await waitFor(
-      `激活标签 ${tabId}`,
-      () => pageCdp.evaluate(`document.getElementById(${JSON.stringify(tabId)})?.classList.contains("is-active") === true`),
-      { timeoutMs: 6000 }
-    ).catch(() => false);
-    if (active) return;
-  }
-  throw new Error(`标签激活失败：${tabId}`);
-}
-
 const SECTION_ENTRY_MAP = {
   llm: { entry: "#openAiProvidersBtn", subpage: "#biliscriptSettingsSubpageAiProviders" },
   live: { entry: "#openLiveSettingsBtn", subpage: "#biliscriptSettingsSubpageLive" },
@@ -677,7 +665,7 @@ async function openSettingsSection(pageCdp, section) {
   const target = SECTION_ENTRY_MAP[section];
   if (!target) throw new Error(`未知设置子页：${section}`);
   if (!(await pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true`))) {
-    await clickCenter(pageCdp, "#biliscript-reading-settings-btn");
+    await openReaderSettings(pageCdp);
     await waitFor("设置抽屉打开", () => pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true && Boolean(document.getElementById("biliscriptSettingsRootView"))`), { timeoutMs: 15000 });
   }
   for (let step = 0; step < 3; step += 1) {
@@ -694,7 +682,7 @@ async function openSettingsSection(pageCdp, section) {
 
 async function closeSettings(pageCdp) {
   if (await pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") === true`)) {
-    await clickCenter(pageCdp, "#biliscript-reading-settings-btn");
+    await closeReaderSettings(pageCdp);
   }
   await waitFor("设置抽屉关闭", () => pageCdp.evaluate(`document.getElementById("biliscript-reading-script-panel")?.hasAttribute("data-biliscript-settings-open") !== true`), { timeoutMs: 10000 });
 }
@@ -725,7 +713,7 @@ async function runExplainWithSearch(pageCdp, workerSession, answerNeedle = "受�
   searchRunId += 1;
   searchRound = 0;
   await workerSession.evaluate(`chrome.storage.local.remove("biliscript_search_health")`).catch(() => {});
-  await activateTab(pageCdp, "biliscript-reading-tab-subtitle");
+  await showReaderTab(pageCdp, "subtitle");
   await waitFor("字幕列表就绪", () => pageCdp.evaluate(`document.querySelectorAll('#biliscript-reading-subtitle .biliscript-reading-item').length > 0`), { timeoutMs: 45000 });
   await selectExplainText(pageCdp);
   await clickCenter(pageCdp, ".biliscript-reading-explain-btn");
@@ -870,7 +858,7 @@ try {
   await seedAiProviders(worker);
   await openReader(page.cdp);
   results.keepAlive = await ensureOffscreenKeepAlive(page.cdp, contentScriptContexts);
-  await activateTab(page.cdp, "biliscript-reading-tab-chat");
+  await showReaderTab(page.cdp, "chat");
   await openSettingsSection(page.cdp, "llm");
   const aiProjection = await waitFor("AI 生效投影", () => page.cdp.evaluate(`(() => {
     const summary = document.getElementById("aiActiveDefaultSummary")?.textContent?.trim() || "";
@@ -922,7 +910,7 @@ try {
   await screenshot(page.cdp, path.join(OUT_DIR, "01-ai-projection.png"));
 
   await closeSettings(page.cdp);
-  await activateTab(page.cdp, "biliscript-reading-tab-overview");
+  await showReaderTab(page.cdp, "overview");
   await waitFor("概览生成完成", () => page.cdp.evaluate(`(() => {
     const summary = document.querySelector("#biliscript-reading-overview-body .biliscript-reading-ov-summary")?.textContent?.trim() || "";
     return summary.includes("受控概览摘要");
@@ -935,7 +923,7 @@ try {
     overviewCompletion
   );
 
-  await activateTab(page.cdp, "biliscript-reading-tab-chat");
+  await showReaderTab(page.cdp, "chat");
   await waitFor("对话输入可用", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-input") && !document.getElementById("biliscript-reading-chat-input").disabled`), { timeoutMs: 30000 });
   await fillField(page.cdp, "#biliscript-reading-chat-input", "投影验收：另选平台问答");
   await waitFor("发送键可用", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-chat-send-btn")?.disabled === false`));
@@ -987,7 +975,7 @@ try {
   await waitFor("刷新后视频页扩展按钮", () => page.cdp.evaluate(`Boolean(document.getElementById("biliscript-player-ai-quick-action"))`), { timeoutMs: 45000 });
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
   await openReader(page.cdp);
-  await activateTab(page.cdp, "biliscript-reading-tab-overview");
+  await showReaderTab(page.cdp, "overview");
   const unavailableOverview = await waitFor("概览不可用错误条", () => page.cdp.evaluate(`(() => {
     const strip = document.querySelector("#biliscript-reading-overview-body .biliscript-reading-ov-strip.is-error");
     return strip?.innerText?.includes("还没有配置 AI 平台") ? { text: strip.innerText } : null;
@@ -1270,7 +1258,7 @@ try {
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
   await openReader(page.cdp);
   await ensureOffscreenKeepAlive(page.cdp, contentScriptContexts);
-  await activateTab(page.cdp, "biliscript-reading-tab-subtitle");
+  await showReaderTab(page.cdp, "subtitle");
   await waitFor("主动转写完成（Alpha）", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-subtitle")?.innerText.includes("离线验收语音字幕内容")`), { timeoutMs: 90000 });
   const alphaTranscription = transcriptions().at(-1);
   results.alphaTranscription = alphaTranscription;
@@ -1303,7 +1291,7 @@ try {
   await page.cdp.evaluate("document.querySelector('video')?.pause()");
   await openReader(page.cdp);
   await ensureOffscreenKeepAlive(page.cdp, contentScriptContexts);
-  await activateTab(page.cdp, "biliscript-reading-tab-subtitle");
+  await showReaderTab(page.cdp, "subtitle");
   await waitFor("主动转写完成（Beta）", () => page.cdp.evaluate(`document.getElementById("biliscript-reading-subtitle")?.innerText.includes("离线验收语音字幕内容")`), { timeoutMs: 90000 });
   const betaTranscription = transcriptions().slice(transcriptionsBeforeBeta).at(-1);
   results.betaTranscription = betaTranscription;

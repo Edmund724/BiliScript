@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { clickReader, closeReaderSettings, showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import {
@@ -786,6 +787,7 @@ async function runOfflineSuite({ page, browserCdp, tracker, worker, evidence }) 
   const openClick = await clickInTarget(page.cdp, null, "yt-script-button", "document.getElementById('biliscript-script-button')");
   check("offline.open-reader-click", openClick.ok, openClick);
 
+  await showReaderTab(page.cdp, "subtitle");
   await waitFor("offline reader open & subtitles ready", async () => {
     return page.cdp.evaluate(`(() => {
       const v = document.getElementById("biliscript-reading-view");
@@ -932,6 +934,7 @@ async function runOfflineSuite({ page, browserCdp, tracker, worker, evidence }) 
   );
 
   const beforeDetachIds = tracker.snapshotActiveIds();
+  await clickReader(page.cdp, "#biliscript-reading-chat-more-btn");
   const detachClick = await clickInTarget(page.cdp, null, "detach-btn", "document.getElementById('biliscript-reading-detach-btn')");
   const detachedChild = await tracker.waitForNewDetachedTarget(beforeDetachIds, "detached YouTube window");
   const childSnap = await browserCdp.evaluate(
@@ -956,6 +959,7 @@ async function runOfflineSuite({ page, browserCdp, tracker, worker, evidence }) 
     { sessionId: detachedChild.sessionId }
   );
   const openerHasViewWhileDetached = await page.cdp.evaluate(`Boolean(document.getElementById("biliscript-reading-view"))`);
+  await clickReader(browserCdp, "#biliscript-reading-chat-more-btn", detachedChild.sessionId);
   const redockClick = await clickInTarget(
     browserCdp,
     detachedChild.sessionId,
@@ -1006,6 +1010,7 @@ async function runOfflineSuite({ page, browserCdp, tracker, worker, evidence }) 
       { timeoutMs: 8000, intervalMs: 100 }
     );
 
+  await clickReader(page.cdp, "#biliscript-reading-chat-history-btn");
   const openSettingsClick = await clickInTarget(page.cdp, null, "settings-open", "document.getElementById('biliscript-reading-settings-btn')");
   await waitForSettingsSettled(
     "settings panel open",
@@ -1108,7 +1113,7 @@ async function runOfflineSuite({ page, browserCdp, tracker, worker, evidence }) 
     { rootGating, playerAiSection, extraRatesRow, indexTranslateState }
   );
 
-  await clickInTarget(page.cdp, null, "settings-close", "document.getElementById('biliscript-reading-settings-btn')");
+  await closeReaderSettings(page.cdp);
   await waitForSettingsSettled(
     "settings panel hidden",
     'document.getElementById("biliscript-reading-settings-panel")?.hidden'
@@ -1309,9 +1314,7 @@ async function runOfflineSuite({ page, browserCdp, tracker, worker, evidence }) 
   const playerAiOpenedChat = await waitFor("player-ai click opens reader chat tab", async () => {
     return page.cdp.evaluate(`(() => {
       const v = document.getElementById("biliscript-reading-view");
-      const chatTab = document.getElementById("biliscript-reading-tab-chat");
-      if (!v || !v.classList.contains("open") || !chatTab) return false;
-      const selected = chatTab.getAttribute("aria-selected") === "true" || chatTab.classList.contains("active");
+      const selected = v?.classList.contains("open") && document.getElementById("biliscript-reading-script-panel")?.dataset.activeTab === "chat";
       return selected ? { open: true, chatSelected: true } : false;
     })()`);
   }, { timeoutMs: 10000, intervalMs: 150 });
@@ -1494,6 +1497,7 @@ async function runLiveSuite({ page, worker, evidence }) {
   }
   check("live.open-reader-click", openLiveClick.ok, openLiveClick);
 
+  await showReaderTab(page.cdp, "subtitle");
   const subtitleSettledA = await waitFor("live subtitle fetch settled", async () => {
     return page.cdp.evaluate(`(() => {
       const view = document.getElementById("biliscript-reading-view");

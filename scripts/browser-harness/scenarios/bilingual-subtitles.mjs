@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { showReaderTab } from "../reader-actions.mjs";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import {
@@ -793,6 +794,7 @@ async function enterReadingMode(label) {
   const clicked = await clickElement(pageCdp, "进入阅读模式", SEL.scriptButton);
   if (!clicked.ok) log(`进入阅读模式的真指针点击未成功：${JSON.stringify(clicked)}`);
   await waitReadingViewOpen(label);
+  await showReaderTab(pageCdp, "subtitle");
 }
 
 async function waitSubtextState(state, timeoutMs = 20000, rows = 1) {
@@ -1568,7 +1570,7 @@ async function main() {
           hidden: card?.hidden ?? null,
           quote: card?.querySelector('.biliscript-reading-chat-intent-quote')?.textContent ?? null,
           time: card?.querySelector('.biliscript-reading-chat-intent-time')?.textContent ?? null,
-          activeTab: document.querySelector('.biliscript-reading-tab.is-active')?.textContent?.trim() ?? null
+          activeTab: document.querySelector('.biliscript-reading-script-panel')?.dataset.activeTab ?? null
         };
       })()`);
       const selectedFragment = s9.selectionBeforeClick?.selectedText ?? s9.selection?.selectedText ?? "";
@@ -1577,7 +1579,7 @@ async function main() {
       const expectedQuote = `「${selectedFragment}」｜${mainLine}（${subText}）`;
       check(
         "S9.intent-quote-includes-bilingual-context",
-        !!mainLine && !!subText && mainLine !== subText && !s9.intentCard.hidden && s9.intentCard.quote === expectedQuote,
+        s9.intentCard.activeTab === "chat" && !!mainLine && !!subText && mainLine !== subText && !s9.intentCard.hidden && s9.intentCard.quote === expectedQuote,
         { quote: s9.intentCard?.quote, expectedQuote, mainLine, subText }
       );
       await shot("12-explain-intent-quote", "「去对话追问」的引用卡：content = card.line（解释卡引用句）");

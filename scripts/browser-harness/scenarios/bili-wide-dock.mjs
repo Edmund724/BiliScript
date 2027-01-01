@@ -1,3 +1,4 @@
+import { openReaderSettings } from "../reader-actions.mjs";
 import path from "node:path";
 import { CDP, artifactDir, attachPage, createWorkerSession, log, screenshot, waitFor, withBrowser, writeEvidence } from "../harness.mjs";
 
@@ -178,7 +179,7 @@ await withBrowser({}, async (ctx) => {
     await scroll(0);
     await capture("side-normal-back", fittedNormal);
     const reader = 'body[data-biliscript-reader-mode="1"] ';
-    await click(side, reader + "#biliscript-reading-settings-btn");
+    await openReaderSettings(side);
     await click(side, reader + "#openAppearanceBtn");
     const toggle = reader + '[data-setting-key="appearance.biliSidePanelReduceMargins"] .biliscript-toggle-switch';
     await waitFor("外观设置已展开，默认减少留白", () => side.evaluate(`(() => {
