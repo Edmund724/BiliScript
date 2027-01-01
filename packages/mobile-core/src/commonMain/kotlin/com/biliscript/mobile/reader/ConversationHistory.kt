@@ -192,7 +192,9 @@ internal class ConversationHistory(private val store: MobileStorage) {
         Turn(row, task.stringOrNull("segmentId"), task.stringOrNull("replaceFromId"))
     }.groupBy { it.row.key() }
 
-    private fun projected(key: String, turns: List<Turn>, includeBody: Boolean): JsonObject {
+    private fun projected(
+        key: String, turns: List<Turn>, includeBody: Boolean, segment: String? = null
+    ): JsonObject {
         val latest = turns.last()
         val row = latest.row - "messageCount" - "hasImages"
         if (key != GENERAL_MAIN_KEY || latest.segment == null) return JsonObject(row)
@@ -206,8 +208,8 @@ internal class ConversationHistory(private val store: MobileStorage) {
                 "messageCount" to JsonPrimitive(count + added.size), "hasImages" to JsonPrimitive(images)
             ))
         }
-        val saved = record(key)?.get("messages") as? JsonArray
-        val messages = saved.orEmpty().toMutableList()
+        val saved = if (segment == null) record(key) else store.generalStream?.readSegment(segment)
+        val messages = (saved?.get("messages") as? JsonArray).orEmpty().toMutableList()
         for (turn in turns) {
             if (turn.replaced != null) {
                 val start = messages.indexOfFirst { it.jsonObject.text("id") == turn.replaced }
@@ -217,6 +219,14 @@ internal class ConversationHistory(private val store: MobileStorage) {
             messages.addAll(turn.row.getValue("messages").jsonArray.filter { it.jsonObject.text("id") !in ids })
         }
         return JsonObject(row + ("messages" to JsonArray(messages)))
+    }
+
+    fun loadGeneralSegment(segmentId: String?): String? = store.serialized {
+        val pending = activeTurns("general")[GENERAL_MAIN_KEY].orEmpty()
+        val selected = segmentId ?: pending.lastOrNull()?.segment
+        val active = pending.filter { it.segment == selected && selected != null }
+        if (active.isEmpty()) store.generalStream?.readSegment(selected)?.toString()
+        else projected(GENERAL_MAIN_KEY, active, includeBody = true, segment = selected).toString()
     }
 
     fun load(clip: String, id: String): String? {

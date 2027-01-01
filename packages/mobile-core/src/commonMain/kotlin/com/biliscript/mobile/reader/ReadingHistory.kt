@@ -43,6 +43,8 @@ internal class ReadingHistory(private val store: MobileStorage) {
 
     fun listConversations(clip: String?, keyword: String = "") = conversations.list(clip, keyword)
 
+    fun loadGeneralSegment(segmentId: String?) = conversations.loadGeneralSegment(segmentId)
+
     fun loadConversation(clip: String, id: String) = conversations.load(clip, id)
 
     fun conversationText(clip: String, id: String) = conversations.transcript(clip, id)
