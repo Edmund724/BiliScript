@@ -203,7 +203,8 @@
   .biliscript-set-card > :not([hidden], .biliscript-collapsible-trigger, .biliscript-about-brand-row, .biliscript-about-actions):has(~ :not([hidden])) {
     border-bottom: 1px solid var(--biliscript-reader-border);
 
-    &:has(+ .biliscript-shortcut-row-error:not([hidden])) {
+    &:has(+ .biliscript-shortcut-row-error:not([hidden])),
+    &:has(+ .biliscript-set-hint:not([hidden])) {
       border-bottom: none;
     }
   }
@@ -212,6 +213,10 @@
   .biliscript-set-card > .biliscript-toggle-row,
   .biliscript-set-card > .biliscript-set-hint {
     padding: var(--biliscript-space-md) var(--biliscript-space-lg);
+  }
+
+  .biliscript-set-card > :is(.biliscript-set-row, .biliscript-toggle-row, .biliscript-entry-row, .biliscript-action-entry-row) + .biliscript-set-hint {
+    padding-top: 0;
   }
 
   .biliscript-set-card > .biliscript-set-row {
