@@ -1,3 +1,4 @@
+import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
 import { bindOverlayScrollbars } from "@biliscript/reader/ui/overlay-scrollbar";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { syncPageAppearance } from "../shared/page-appearance.js";
@@ -5,6 +6,7 @@ import { startGeneralPanel } from "../general/host.js";
 import type { GeneralChatView, WorkbenchVideoView } from "../general/panel-link.js";
 import { OPEN_WORKBENCH } from "../shared/general-panel.js";
 import { element, initializeControls } from "./controls.js";
+import type { RecentVideoChat } from "./library.js";
 import { mountLibrary } from "./library-view.js";
 import { mountSidebar, renderRecent } from "./sidebar.js";
 import { mountTasks } from "./tasks.js";
@@ -29,10 +31,6 @@ export const WORKSPACE_HTML = `
       <section hidden id="recent-section">
         <header><h2>最近</h2></header>
         <div id="recent"></div>
-      </section>
-      <section hidden id="video-section">
-        <header><h2>视频会话</h2></header>
-        <div id="video-sessions"></div>
       </section>
     </div>
     <div class="sidebar-footer">
@@ -154,7 +152,8 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   let activeVideoId: string | null = null;
   let pendingVideoId: string | null = null;
   let lastGeneralSegmentId: string | null = null;
-  let lastGeneralCards: Parameters<typeof renderRecent>[0] = [];
+  let lastGeneralCards: readonly GeneralSegmentCard[] = [];
+  let videoChats: readonly RecentVideoChat[] = [];
 
   function syncFrameViewport(frame: HTMLIFrameElement | null): void {
     const doc = frame?.contentDocument;
@@ -192,20 +191,15 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   }
 
   function syncRecent() {
-    renderRecent(lastGeneralCards, activeVideoId ? null : lastGeneralSegmentId, {
+    const current = activeVideoId ? { conversationId: activeVideoId } : { segmentId: lastGeneralSegmentId };
+    renderRecent(lastGeneralCards, videoChats, current, {
       select: openGeneralChat,
+      selectVideo: id => void openVideoChat(id),
       remove(id) {
         show("chat");
         view?.deleteSegment(id);
       }
     });
-  }
-
-  function syncVideoSelection() {
-    for (const button of element("video-sessions").querySelectorAll<HTMLButtonElement>("button[data-conversation-id]")) {
-      if (button.dataset.conversationId === activeVideoId) button.setAttribute("aria-current", "true");
-      else button.removeAttribute("aria-current");
-    }
   }
 
   function show(page: keyof typeof sections) {
@@ -214,7 +208,6 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
       videoView?.cancelDictation();
       if (activeVideoId) {
         activeVideoId = null;
-        syncVideoSelection();
         syncRecent();
       }
     }
@@ -236,14 +229,12 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
       if (!opened) return;
       activeVideoId = conversationId;
       show("video");
-      syncVideoSelection();
       syncRecent();
       return;
     }
     activeVideoId = conversationId;
     pendingVideoId = conversationId;
     show("video");
-    syncVideoSelection();
     syncRecent();
     window.biliscriptWorkbenchVideo = {
       get conversationId() {
@@ -261,12 +252,9 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
         }
       },
       onConversationChanged({ id }) {
-        if (!id) return;
+        if (!id || videoChat.hidden) return;
         activeVideoId = id;
-        if (!videoChat.hidden) {
-          syncVideoSelection();
-          syncRecent();
-        }
+        syncRecent();
       }
     };
     let frame = videoChat.querySelector<HTMLIFrameElement>("iframe");
@@ -287,7 +275,10 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     show: () => show("library"),
     openGeneralChat,
     openVideoChat: conversationId => void openVideoChat(conversationId),
-    getActiveVideoChatId: () => activeVideoId,
+    videoChatsChanged(chats) {
+      videoChats = chats;
+      syncRecent();
+    },
     attach(file) {
       if (!view) throw new Error("请先回到对话，等待通用对话加载完成再引用资料。");
       show("chat");
@@ -334,6 +325,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     mode: options.mode,
     followActiveTab: options.followActiveTab,
     ...(options.tabId !== undefined ? { tabId: options.tabId } : {}),
+    showChat: () => show("chat"),
     openSidebar: () => sidebar.openDrawer(),
     isNarrow,
     setView(next) {

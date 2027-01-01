@@ -1,6 +1,7 @@
 import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
 import { renderUiIcon, type UiIconName } from "@biliscript/reader/ui/icon-registry";
 import { button, element } from "./controls.js";
+import type { RecentVideoChat } from "./library.js";
 
 const WIDTH_STORAGE_KEY = "biliscript.workbench.sidebarWidth";
 const COLLAPSED_STORAGE_KEY = "biliscript.workbench.sidebarCollapsed";
@@ -36,25 +37,40 @@ function renderToggleIcon(button: HTMLButtonElement, collapsed: boolean): void {
 }
 
 export function renderRecent(
-  cards: readonly GeneralSegmentCard[],
-  currentId: string | null,
-  actions: { select(id: string): void; remove(id: string): void }
+  segments: readonly GeneralSegmentCard[],
+  videos: readonly RecentVideoChat[],
+  current: { segmentId: string | null } | { conversationId: string },
+  actions: { select(id: string): void; selectVideo(id: string): void; remove(id: string): void }
 ): void {
-  element("recent").replaceChildren(...cards.map(({ segmentId, title }) => {
+  const ordered = [...segments, ...videos].sort((a, b) => b.updatedAt - a.updatedAt);
+  element("recent").replaceChildren(...ordered.map(card => {
+    const { title } = card;
     const row = document.createElement("div");
-    row.dataset.segmentId = segmentId;
-    const open = button(title, () => actions.select(segmentId));
+    const open = button(title, () => {
+      if ("conversationId" in card) actions.selectVideo(card.conversationId);
+      else actions.select(card.segmentId);
+    });
     open.title = title;
-    if (segmentId === currentId) open.setAttribute("aria-current", "true");
+    row.append(open);
+    if ("conversationId" in card) {
+      open.dataset.conversationId = card.conversationId;
+      if ("conversationId" in current && current.conversationId === card.conversationId) {
+        open.setAttribute("aria-current", "true");
+      }
+      return row;
+    }
+    const { segmentId } = card;
+    row.dataset.segmentId = segmentId;
+    if ("segmentId" in current && segmentId === current.segmentId) open.setAttribute("aria-current", "true");
     const remove = button("", () => actions.remove(segmentId));
     remove.className = "remove-segment";
     remove.title = "删除这段对话";
     remove.setAttribute("aria-label", `删除「${title}」`);
     remove.insertAdjacentHTML("afterbegin", renderUiIcon("trash", { size: 18 }));
-    row.append(open, remove);
+    row.append(remove);
     return row;
   }));
-  element("recent-section").hidden = !cards.length;
+  element("recent-section").hidden = !ordered.length;
 }
 
 export function mountSidebar() {

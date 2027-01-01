@@ -41,6 +41,8 @@ export type LibraryItem = LibraryEntry & (
   | { kind: "chat"; conversationId: string; segmentId?: string }
 );
 
+export type RecentVideoChat = Pick<Extract<LibraryItem, { kind: "chat" }>, "conversationId" | "title" | "updatedAt">;
+
 export function videoId(ref: VideoRef): string {
   return "video:" + toVideoStorageKey(ref);
 }
@@ -184,6 +186,23 @@ export function collectVideos(headers: SubtitlePageHeaderRecord[], conversations
   return { sources, videos };
 }
 
+function recentVideoChat(meta: ConversationMetaRecord, video: SavedVideo | undefined): RecentVideoChat {
+  return {
+    conversationId: meta.id,
+    title: video ? displayTitle(meta.title || video.title, video.ref) : meta.title || "视频对话",
+    updatedAt: meta.updatedAt
+  };
+}
+
+export async function collectRecentVideoChats(store: SubtitleIdbStore): Promise<RecentVideoChat[]> {
+  const chats: RecentVideoChat[] = [];
+  for (const meta of await store.listConversationMetas()) {
+    if (meta.kind !== "chat" || !meta.messageCount || !meta.isVideoContext || meta.id === GENERAL_MAIN_STREAM_ID) continue;
+    chats.push(recentVideoChat(meta, conversationSource(meta)));
+  }
+  return chats;
+}
+
 export async function collectLibraryItems(store: SubtitleIdbStore, saved: SavedVideo[]): Promise<LibraryItem[]> {
   const [headers, conversations, notes, highlights] = await Promise.all([
     store.listPageHeaders(), store.listConversationMetas(), store.listNoteDrafts(), store.listNoteHighlights()
@@ -202,15 +221,14 @@ export async function collectLibraryItems(store: SubtitleIdbStore, saved: SavedV
       }
       continue;
     }
+    if (!meta.isVideoContext) continue;
     const video = conversationSource(meta);
-    if (!video && !meta.isVideoContext) continue;
     const source = video ? sources.get(videoId(video.ref)) : undefined;
     const coverUrl = source?.coverUrl || video?.coverUrl;
     items.push({
-      kind: "chat", id: "chat:" + meta.id, conversationId: meta.id, available: true,
-      title: video ? displayTitle(meta.title || video.title, video.ref) : meta.title || "视频对话",
+      kind: "chat", id: "chat:" + meta.id, available: true, ...recentVideoChat(meta, video),
       detail: [(source?.title || video?.title), meta.messageCount + " 条消息"].filter(Boolean).join(" · "),
-      updatedAt: meta.updatedAt, ...(video ? { url: buildCanonicalVideoUrl(video.ref, video.pageIndex) } : {}),
+      ...(video ? { url: buildCanonicalVideoUrl(video.ref, video.pageIndex) } : {}),
       ...(coverUrl ? { coverUrl } : {})
     });
   }
