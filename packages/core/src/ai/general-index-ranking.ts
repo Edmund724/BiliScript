@@ -1,4 +1,5 @@
-import type { GeneralIndexStore } from "./general-history-port.js";
+import { groupOf, indexPages } from "./general-index-pages.js";
+import type { GeneralIndexReader, GeneralScoreRequest } from "./general-history-port.js";
 import type { GeneralHistoryScope } from "./general-index.js";
 import {
   DamagedIndex, lengths, locations, PAGE_SIZE, postingGroups, visitPostings, type Location, type PostingGroup
@@ -204,8 +205,36 @@ function collectHits(
   }
 }
 
+function competitiveBlocks(
+  store: GeneralIndexReader, plans: Plan[], threshold: GeneralIndexCandidate, average: number, tail: number
+) {
+  if (!store.scoreBlocks || plans.length < 32) return plans;
+  const request: GeneralScoreRequest = { average, threshold: threshold.score, terms: [], plans: [], tieBlocks: [] };
+  const indices = new Map<Term, number>();
+  for (const plan of plans) {
+    if (groupOf(plan.block) >= tail) continue;
+    if (compare({ ...plan, score: threshold.score }, threshold) < 0) request.tieBlocks.push(plan.block);
+    const row = [plan.block];
+    for (const term of plan.terms) {
+      let index = indices.get(term);
+      if (index === undefined) {
+        index = request.terms.length;
+        indices.set(term, index);
+        request.terms.push({ key: term.key, shard: term.shard, factor: term.factor });
+      }
+      row.push(index);
+    }
+    request.plans.push(row);
+  }
+  if (!request.plans.length) return plans;
+  const blocks = store.scoreBlocks(request);
+  if (!blocks) return plans;
+  const keep = new Set(blocks);
+  return plans.filter(plan => groupOf(plan.block) >= tail || keep.has(plan.block));
+}
+
 export async function rankGeneralIndex(
-  store: Pick<GeneralIndexStore, "read">, scope: GeneralHistoryScope, weights: Map<string, number>, filter: Filter
+  store: GeneralIndexReader, scope: GeneralHistoryScope, weights: Map<string, number>, filter: Filter
 ): Promise<SearchResult> {
   if (!weights.size) return { candidates: [], partial: true };
   const keys = [...weights.keys()].slice(0, DIRECTORY_LIMIT);
@@ -225,42 +254,49 @@ export async function rankGeneralIndex(
     }
   }
   const limit = Math.min(64, Math.max(1, Math.floor(filter.limit ?? 24)));
+  const pages = indexPages(store, meta.tail);
   let scores = new Float64Array(PAGE_SIZE);
   const maxBatch = Math.min(256, Math.floor(BATCH_KEY_BUDGET / (Math.min(keys.length, TERM_LIMIT) + 2)));
   let batch = singleWord ? Math.min(8, limit) : SMALL_BATCH;
   for (let start = 0; start < ranked.length;) {
     const threshold = filter.exhaustive ? undefined : candidates[limit - 1];
-    const active = ranked.slice(start, start + batch).filter(plan => !threshold || compare(plan, threshold) < 0);
-    if (!active.length) break;
-    const defer = threshold && active.length > SMALL_BATCH;
-    const needed = new Set<string>();
-    for (const { block, terms } of active) {
-      needed.add("l:" + block);
-      if (!defer) needed.add("b:" + block);
-      for (const term of terms) needed.add(pageKey(block, term.shard));
-    }
-    const raw = await store.read([...needed]);
-    const scored: ScoredBlock[] = [];
-    for (const plan of active) {
-      try {
-        const block = scoreBlock(plan, raw, average, threshold, scores);
-        if (block) {
-          scored.push(block);
-          scores = new Float64Array(PAGE_SIZE);
+    const native = !singleWord && threshold && store.scoreBlocks && batch >= 32;
+    const width = native ? maxBatch * 8 : batch;
+    const window = ranked.slice(start, start + width).filter(plan => !threshold || compare(plan, threshold) < 0);
+    if (!window.length) break;
+    start += window.length;
+    const remaining = native ? competitiveBlocks(store, window, threshold, average, meta.tail) : window;
+    for (let offset = 0; offset < remaining.length; offset += maxBatch) {
+      const active = remaining.slice(offset, offset + maxBatch);
+      const defer = threshold && active.length > SMALL_BATCH;
+      const needed = new Set<string>();
+      for (const { block, terms } of active) {
+        needed.add("l:" + block);
+        if (!defer) needed.add("b:" + block);
+        for (const term of terms) needed.add(pageKey(block, term.shard));
+      }
+      const raw = await pages.read(needed);
+      const scored: ScoredBlock[] = [];
+      for (const plan of active) {
+        try {
+          const block = scoreBlock(plan, raw, average, threshold, scores);
+          if (block) {
+            scored.push(block);
+            scores = new Float64Array(PAGE_SIZE);
+          }
+        } catch (error) {
+          damaged(error, plan.block);
         }
-      } catch (error) {
-        damaged(error, plan.block);
+      }
+      const metadata = defer && scored.length ? await store.read(scored.map(row => "b:" + row.plan.block)) : raw;
+      for (const block of scored) {
+        try {
+          collectHits(block, metadata["b:" + block.plan.block], scope, filter, candidates, limit);
+        } catch (error) {
+          damaged(error, block.plan.block);
+        }
       }
     }
-    const metadata = defer && scored.length ? await store.read(scored.map(row => "b:" + row.plan.block)) : raw;
-    for (const block of scored) {
-      try {
-        collectHits(block, metadata["b:" + block.plan.block], scope, filter, candidates, limit);
-      } catch (error) {
-        damaged(error, block.plan.block);
-      }
-    }
-    start += active.length;
     batch = Math.min(maxBatch, batch * 4);
   }
   return { candidates, partial, ...(repair.length ? { repair } : {}) };

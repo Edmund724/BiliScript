@@ -12,6 +12,16 @@ const last: Location = {
   ...first, seq: 100032, msgId: "m尾", role: "assistant", segmentPosition: 63, pageTitle: "", pageOrigin: ""
 };
 
+function encodedBytes(...bytes: number[]) {
+  return btoa(String.fromCharCode(...bytes));
+}
+
+function doubles(...values: number[]) {
+  const data = new DataView(new ArrayBuffer(values.length * 8));
+  values.forEach((value, i) => data.setFloat64(i * 8, value, true));
+  return new Uint8Array(data.buffer);
+}
+
 describe("通用对话索引持久化", () => {
   it("恢复十万条附近的段位置、词频、特殊词项和无词消息", () => {
     const record: Reverse = {
@@ -33,7 +43,35 @@ describe("通用对话索引持久化", () => {
     expect(locations(encoded, 1562, sizes)).toEqual(rows);
   });
 
-  it.each([undefined, "[]", "[0]", "[1,0]", "[null]", "[-1]", "[0.45]", '["1"]', JSON.stringify(Array(65).fill(1))])(
+  it("长度和倒排与宿主共用小端字节序、无符号变长整数和标准 Base64 填充", () => {
+    const rows: Posting[] = [["A", 1, 128], ["A", 64, 0.5]];
+    expect(encodePostings(rows, 0)).toBe("AUEAAgGAAT8AAAAAAAAA4D8=");
+    expect(postings("AUEAAgGAAT8AAAAAAAAA4D8=", 0)).toEqual(rows);
+    expect(encodeLengths([{ ...first, docLen: 1 }], 1562)).toBe("AAAAAAAA8D8=");
+    expect(lengths("AAAAAAAA8D8=")).toEqual([1]);
+  });
+
+  it("序号差达到 64 时仍能区分单字节词频和完整浮点词频", () => {
+    const rows: Posting[] = [
+      ["a", 64, 1], ["b", 64, 0.45], ["c", 63, 0.9], ["d", 64, 0.9], ["e", 64, 0.9000000000000001]
+    ];
+    expect(postings(encodePostings(rows, 0), 0)).toEqual(rows);
+  });
+
+  it("长词名、未配对代理码元和多字节词频精确往返", () => {
+    const rows: Posting[] = [
+      ["字".repeat(128), 1, 16384], ["\ud800a\udc00", 32, Number.MAX_SAFE_INTEGER],
+      ["😀", 64, 0.45000000000000007]
+    ];
+    expect(postings(encodePostings(rows, 0), 0)).toEqual(rows);
+  });
+
+  it.each([
+    undefined, "", "[1,0]", "AAAAAAAA8D9=", "AAAAAAAA8D8", "AAAAAA A8D8=", "AAAAA中AA8D8=", "AAAA=AAA8D8=",
+    encodedBytes(1), encodedBytes(...doubles(0)), encodedBytes(...doubles(1, 0)), encodedBytes(...doubles(-1)),
+    encodedBytes(...doubles(0.45)), encodedBytes(...doubles(NaN)), encodedBytes(...doubles(Infinity)),
+    encodedBytes(...doubles(...Array(65).fill(1)))
+  ])(
     "拒绝缺失或损坏的长度块 %s", raw => {
       expect(() => lengths(raw)).toThrow(DamagedIndex);
     }
@@ -77,8 +115,12 @@ describe("通用对话索引持久化", () => {
   });
 
   it.each([
-    "[]", '[["字幕",1]]', '[["字幕",0,1]]', '[["字幕",1.5,1]]', '[["字幕",64,1,1,1]]',
-    '[["字幕",1,0]]', '[["字幕",1,1],["字幕",2,1]]'
+    undefined, '[["字幕",1,1]]', encodedBytes(0), encodedBytes(2, 65, 0), encodedBytes(1, 65, 0, 0),
+    encodedBytes(1, 65, 0, 1, 0, 1), encodedBytes(1, 65, 0, 2, 64, 1, 1, 1),
+    encodedBytes(1, 65, 0, 1, 1, 1, 1, 65, 0, 1, 2, 1), encodedBytes(1, 65, 0, 1, 1, 128),
+    encodedBytes(1, 65, 0, 1, 1, 129, 0), encodedBytes(1, 65, 0, 1, 1, 128, 128, 128, 128, 128, 128, 128, 16),
+    encodedBytes(1, 65, 0, 1, 1, 0, 1), encodedBytes(1, 65, 0, 1, 1, 0, ...doubles(1)),
+    encodedBytes(1, 65, 0, 1, 1, 0, ...doubles(-0.5)), encodedBytes(1, 65, 0, 1, 1, 0, ...doubles(NaN))
   ])("拒绝损坏的倒排块 %s", raw => {
     expect(() => postings(raw, 0)).toThrow(DamagedIndex);
   });

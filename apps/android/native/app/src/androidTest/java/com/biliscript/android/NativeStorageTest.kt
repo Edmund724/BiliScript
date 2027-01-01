@@ -1,6 +1,7 @@
 package com.biliscript.android
 
 import android.database.sqlite.SQLiteDatabase
+import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.biliscript.mobile.reader.CacheMetadata
@@ -125,6 +126,47 @@ class NativeStorageTest {
     }
 
     @Test
+    fun nativeIndexScoringHonorsTiesAndReportsMissingOrDamagedPages() = withStorage { runtime ->
+        val batch = JSONObject(runtime.evaluate("__bsStorage.prepareGeneralIndex('probe')"))
+        var token = batch.getLong("token")
+        suspend fun write(changes: String) {
+            val payload = JSONObject.quote(changes)
+            assertEquals("true", runtime.evaluate("__bsStorage.writeGeneralIndex($payload, $token)"))
+            token++
+        }
+        suspend fun score(ties: String, block: Int = 0) = runtime.evaluate("""
+            __bsStorage.scoreGeneralBlocks(JSON.stringify({
+                average: 1, threshold: 1, terms: [{key: "A", shard: 1, factor: 1}],
+                plans: [[$block, 0]], tieBlocks: $ties
+            }))
+        """.trimIndent())
+        // 唯一消息的长度、词 A 的词频和 BM25 分数均为 1，恰好等于当前末位。
+        write("""{"L:0":"AAAAAAAA8D8=","P:0:1":"AUEAAUE="}""")
+        assertEquals("[0]", score("[0]"))
+        assertEquals("[]", score("[]"))
+        assertEquals("null", score("[1]", 1))
+        write("""{"P:0:1":null}""")
+        assertEquals("null", score("[0]"))
+        write("""{"P:0:1":"AUEA"}""")
+        assertEquals("null", score("[0]"))
+        write("""{"P:0:1":"AUEAAQEB"}""")
+        assertEquals("[0]", score("[0]"))
+        write("""{"L:0":"AAAA"}""")
+        assertEquals("null", score("[0]"))
+        write("""{"L:0":"AAAAAAAA8D8=\nAAAAAAAA8D8=","P:0:1":"\nAUEAAUE="}""")
+        assertEquals("null", score("[0]"))
+        assertEquals("[1]", score("[1]", 1))
+        write("""{"P:0:1":"AUEAAUE=\n"}""")
+        assertEquals("null", score("[0]"))
+        write(JSONObject().put("P:0:1", "AUEAAUE=" + "\n".repeat(16) + "AUEAAUE=").toString())
+        assertEquals("null", score("[0]"))
+        write("""{"P:0:1":"AUEAAUF="}""")
+        assertEquals("null", score("[0]"))
+        write("""{"P:0:1":"AUEAAUE=","L:0":"AAAAAAAA8D8AAAAAAADwPx=="}""")
+        assertEquals("null", score("[0]"))
+    }
+
+    @Test
     fun replacingOldSearchIndexLeavesSourceRowsAndSummariesIntact() {
         val main = compactionRecord("general", "旧段").put("id", "general-main-stream")
         val rows = main.getJSONArray("messages")
@@ -144,7 +186,7 @@ class NativeStorageTest {
             storage.read("user-asset", MAIN_STREAM_KEY)
         }
         withStorage { runtime ->
-            val batch = JSONObject(runtime.evaluate("__bsStorage.prepareGeneralIndex('3-fallback')"))
+            val batch = JSONObject(runtime.evaluate("__bsStorage.prepareGeneralIndex('4-fallback')"))
             val token = batch.getLong("token")
             val old = """{"old-key":"旧分块","meta":"旧统计"}"""
             assertEquals("true", runtime.evaluate("""__bsStorage.writeGeneralIndex('$old', $token)"""))
@@ -153,7 +195,7 @@ class NativeStorageTest {
             assertEquals("true", runtime.evaluate("biliscriptCore.reader.history.backfillGeneralIndex().then(JSON.stringify)"))
             val entries = JSONObject(runtime.evaluate("""__bsStorage.readGeneralIndex('["old-key","meta","l:0"]')"""))
             assertFalse(entries.has("old-key"))
-            assertEquals(6, JSONArray(entries.getString("l:0")).length())
+            assertEquals(6 * Double.SIZE_BYTES, Base64.decode(entries.getString("l:0"), Base64.DEFAULT).size)
             assertEquals(6, JSONObject(entries.getString("meta")).getInt("count"))
             assertEquals(original, runtime.evaluate(all))
             assertEquals("[]", runtime.evaluate("""__bsStorage.readGeneralMessages('{"dirty":10}')"""))
