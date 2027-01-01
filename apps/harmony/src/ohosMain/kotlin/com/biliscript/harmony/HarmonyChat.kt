@@ -7,12 +7,12 @@ import com.biliscript.mobile.core.optRawString
 import com.biliscript.mobile.reader.ActiveTaskItem
 import com.biliscript.mobile.reader.ContactSheetMode
 import com.biliscript.mobile.reader.ConversationSession
-import com.biliscript.mobile.reader.GeneralRecallIndex
+import com.biliscript.mobile.reader.GENERAL_MAIN_STREAM_ID
+import com.biliscript.mobile.reader.GENERAL_PREFIX
 import com.biliscript.mobile.reader.MemoryStorage
 import com.biliscript.mobile.reader.SubtitleIndexCache
 import com.biliscript.mobile.reader.SubtitleQuoteDraft
 import com.biliscript.mobile.reader.VideoTopic
-import com.biliscript.mobile.reader.videoRecallMessages
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +58,7 @@ internal class HarmonyChatThread(
     val stream = GenerationStream(scope)
     var signal: CompletableDeferred<Boolean>? = null
     var pendingSegmentLabel: String? = null
+    var unsavedFrom: Int? = null
     val queue = ChatFollowUpQueue<Unit> { _, _ -> true }
     val session = ConversationSession(scope, { signal?.complete(true) }, queue::pause)
     var compactJob: Job? = null
@@ -109,31 +110,16 @@ internal class HarmonyChat(
 ) : AutoCloseable {
     private val reader = scope.coroutineContext.minusKey(Job)
     private val sessions = mutableMapOf<HarmonyThreadId, HarmonyChatThread>()
-    private val recall = GeneralRecallIndex()
+    private val chatStore = archive.conversationStore
     private var indexing: Job? = null
     private val anchors = mutableMapOf<HarmonyThreadId, JsonObject>()
     private val segments by lazy {
-        archive.generalSegments(recall::replaceStream) { id, anchor -> anchors[id] = anchor }.toMutableMap().also { loaded ->
-            entries.value = loaded.segmentEntries()
-            val videos = archive.videoChatRows()
-            for (row in videos) {
-                val topic = checkNotNull(row.id.topic)
-                val raw = archive.read(topic.clip, topic.storageTrack) ?: continue
-                recall.replaceVideo(topic, videoRecallMessages(raw))
-            }
-            if (loaded.isNotEmpty() || videos.isNotEmpty()) workerSource()?.let { worker ->
-                indexing = scope.launch { backfillGeneralIndex(worker, recall) }
-            }
-        }
+        val topics = chatStore.generalTopics()
+        entries.value = topics.map { it.entry() }
+        topics.associate { (id, segment) -> (segment ?: id) to HarmonyThreadId(null, id, segment) }.toMutableMap()
     }
     private var selectedSegment = false
     private var pendingDraft: HarmonyThreadId? = null
-
-    private fun indexSegment(id: HarmonyThreadId, turns: List<MobileChatTurn>) {
-        val messages = turns.questions(textOnly = true)
-        id.topic?.let { recall.replaceVideo(it, messages) }
-            ?: id.segmentId?.let { recall.replaceSegment(it, messages) }
-    }
 
     private val subtitleIndex = SubtitleIndexCache()
     private val pendingVideos = mutableMapOf<HarmonyThreadId, HarmonyVideoChatRow>()
@@ -144,11 +130,18 @@ internal class HarmonyChat(
     val historyError = MutableStateFlow<String?>(null)
 
     init {
-        scope.launch { updateHistory { segments } }
+        scope.launch {
+            updateHistory {
+                segments
+                if (chatStore.hasPendingIndex()) workerSource()?.let { worker ->
+                    indexing = scope.launch { backfillGeneralIndex(worker, chatStore.recall) }
+                }
+            }
+        }
     }
 
     private fun thread(id: HarmonyThreadId) = sessions.getOrPut(id) {
-        val turns = if (id.clip == null) segments[id].orEmpty() else archive.chatTurns(id) { anchors[id] = it }
+        val turns = archive.chatTurns(id) { anchors[id] = it }
         HarmonyChatThread(id, scope, turns)
     }
 
@@ -185,20 +178,15 @@ internal class HarmonyChat(
 
     fun videoRows() = (pendingVideos.values + archive.videoChatRows()).distinctBy { it.id }
 
-    fun videoNotes(topic: VideoTopic): String? {
-        val id = HarmonyThreadId(topic)
-        val active = sessions[id]?.takeIf { id in pendingVideos } ?: return archive.read(topic.clip, topic.storageTrack)
-        return buildJsonObject {
-            putJsonArray("turns") {
-                active.state.value.displaying(active.stream.state.value).forEach { turn ->
-                    addJsonObject {
-                        put("question", turn.question)
-                        put("answer", turn.answer)
-                        put("followUps", Json.encodeToJsonElement(turn.followUpQuestions))
-                    }
-                }
-            }
-        }.toString()
+    fun searchMessages(entry: ConversationEntry): JsonArray {
+        val id = if (entry.videoKey != null) HarmonyThreadId(entry.videoTopic())
+            else segments[entry.id] ?: return JsonArray(emptyList())
+        val thread = sessions[id]
+        val state = thread?.state?.value
+        if (thread != null && state != null && (state.requestId != null || thread.unsavedFrom != null)) {
+            return state.displaying(thread.stream.state.value).questions(textOnly = true)
+        }
+        return chatStore.searchMessages(id.conversationId, id.segmentId)
     }
 
     private fun updateHistory(action: () -> Unit) {
@@ -217,7 +205,7 @@ internal class HarmonyChat(
         if (previous?.id != id) previous?.queue?.pause()
         general.value = thread(id)
         selectedSegment = explicit
-        if (previous != null && previous.id != id && previous.id !in segments) {
+        if (previous != null && previous.id != id && previous.id.entryId !in segments) {
             if (previous.draft.value.hasPayload) {
                 pendingDraft?.takeUnless { it == id }?.let { sessions.remove(it)?.release() }
                 pendingDraft = previous.id
@@ -227,14 +215,21 @@ internal class HarmonyChat(
     }
 
     private fun selectRecent() {
-        val keys = segments.keys
+        val keys = segments
         val recent = entries.value.maxByOrNull { it.updatedAtMs }
-        select(keys.firstOrNull { it.entryId == recent?.id } ?: newSegment())
+        select(recent?.let { keys[it.id] } ?: newSegment())
     }
 
     private fun updateSegment(id: HarmonyThreadId, turns: List<MobileChatTurn>) {
-        if (turns.isEmpty()) segments.remove(id) else segments[id] = turns
-        entries.value = segments.segmentEntries()
+        val keys = segments
+        val others = entries.value.filterNot { it.id == id.entryId }
+        if (turns.isEmpty()) {
+            keys.remove(id.entryId)
+            entries.value = others
+        } else {
+            keys[id.entryId] = id
+            entries.value = (others + id.pendingEntry(turns)).sortedByDescending { it.updatedAtMs }
+        }
     }
 
     fun openGeneral(id: String? = null) = scope.launch {
@@ -242,7 +237,7 @@ internal class HarmonyChat(
             if (id == null) {
                 if (general.value == null) selectRecent()
             } else {
-                segments.keys.firstOrNull { it.entryId == id }?.let { select(it, explicit = true) }
+                segments[id]?.let { select(it, explicit = true) }
             }
         }
     }
@@ -265,13 +260,13 @@ internal class HarmonyChat(
 
     fun deleteGeneral(id: String) = scope.launch {
         try {
-            val key = segments.keys.firstOrNull { it.entryId == id } ?: return@launch
+            val key = segments[id] ?: return@launch
             val active = sessions[key]
-            fun remove() = archive.saveChat(key, emptyList())
+            fun remove() = key.segmentId?.let(chatStore::deleteSegment)
+                ?: archive.removeChatAssets(Json.encodeToString(listOf(GENERAL_PREFIX + key.conversationId)))
             check(active?.session?.delete { remove() } ?: remove())
             sessions.remove(key)?.release()
             anchors.remove(key)
-            indexSegment(key, emptyList())
             updateSegment(key, emptyList())
             if (general.value?.id == key) selectRecent()
             historyError.value = null
@@ -284,12 +279,11 @@ internal class HarmonyChat(
 
     suspend fun deleteVideoConversation(id: HarmonyThreadId): Boolean = withContext(reader) {
         val active = sessions[id]
-        suspend fun remove() = archive.removeVideoChat(id)
+        suspend fun remove() = archive.removeVideoChat(id, pending = id in pendingVideos)
         if (!(active?.session?.delete(::remove) ?: remove())) return@withContext false
         sessions.remove(id)?.release()
         anchors.remove(id)
         val topic = checkNotNull(id.topic)
-        recall.removeVideo(topic)
         pendingVideos.remove(id)
         val base = VideoTopic(topic.clip, topic.track)
         if ((selectedTopics.value[base] ?: base) == topic) {
@@ -304,7 +298,6 @@ internal class HarmonyChat(
         pendingVideos.keys.removeAll { it.clip == clip }
         selectedTopics.update { selected -> selected.filterKeys { it.clip != clip } }
         anchors.keys.removeAll { it.clip == clip }
-        recall.removeClip(clip)
         videoRevision.value++
         sessions.keys.filter { it.clip == clip }.forEach {
             sessions.remove(it)?.release()
@@ -396,7 +389,7 @@ internal class HarmonyChat(
         compacting = state.compacting,
         available = {
             val worker = workerSource()
-            if (worker == null || state.turns.isEmpty()) false else try {
+            if (worker == null || state.turns.isEmpty() || thread.unsavedFrom != null) false else try {
                 compactHarmonyChat(worker, thread, anchors[thread.id], null, loopbackRoutes, manual = true, confirm = false) != null
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -409,7 +402,7 @@ internal class HarmonyChat(
 
     private fun compact(thread: HarmonyChatThread, manual: Boolean) {
         val state = thread.state.value
-        if (!thread.session.available || state.requestId != null || state.compacting) return
+        if (!thread.session.available || state.requestId != null || state.compacting || thread.unsavedFrom != null) return
         val worker = workerSource() ?: return
         val turns = state.turns
         val previous = thread.compactJob
@@ -427,7 +420,9 @@ internal class HarmonyChat(
                 ensureActive()
                 if (!thread.session.available || thread.state.value.turns !== turns) return@launch
                 if (anchor != null) {
-                    check(archive.saveChat(thread.id, turns, anchor, conversationChanged = false))
+                    check(archive.writeChat(thread.id) {
+                        saveAnchor(thread.id.conversationId, thread.id.segmentId, anchor)
+                    })
                     anchors[thread.id] = anchor
                 } else if (manual) thread.state.update { it.copy(error = "本段没有可进一步压缩的消息。") }
             } catch (cancelled: CancellationException) {
@@ -571,7 +566,7 @@ internal class HarmonyChat(
                 val finished = runHarmonyGeneration(
                     worker, authority, loopbackRoutes,
                     task, context, settings, stop, thread::confirm, onVideoTranscript, subtitleIndex,
-                    storage = MemoryStorage(recall = recall),
+                    storage = MemoryStorage(recall = chatStore.recall),
                     anchor = anchors[thread.id],
                     onAnchor = { if (it == null) anchors.remove(thread.id) else anchors[thread.id] = it },
                     takeSteers = thread::takeSteers
@@ -616,11 +611,16 @@ internal class HarmonyChat(
             }
             val updated = prior + result
             if (thread.session.available) {
-                if (!runCatching { archive.saveChat(thread.id, updated, anchors[thread.id]) }.getOrDefault(false)) {
-                    error = "对话保存失败，请检查设备存储后重试。"
-                } else {
-                    indexSegment(thread.id, updated)
+                val first = minOf(index, thread.unsavedFrom ?: index)
+                val saved = runCatching {
+                    archive.saveChat(thread.id, updated, first, anchors[thread.id])
+                }.getOrDefault(false)
+                if (saved) {
+                    thread.unsavedFrom = null
                     pendingVideos.remove(thread.id)
+                } else {
+                    thread.unsavedFrom = first
+                    error = "对话保存失败，请检查设备存储后重试。"
                 }
                 if (page == null) updateSegment(thread.id, updated) else videoRevision.value++
             }

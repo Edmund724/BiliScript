@@ -5,7 +5,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.*
 
-// iOS 和鸿蒙使用整条归档。跨 JS 运行时保留文本和索引页，附件只留在原始会话中。
+// 无原生数据库时，跨 JS 运行时保留文本和索引页，附件只留在原始会话中。
 internal class GeneralRecallIndex : RecallIndex {
     private data class Row(val id: String, val seq: Int, val position: Int, val message: JsonObject?) {
         fun encode() = buildJsonObject {
@@ -58,18 +58,6 @@ internal class GeneralRecallIndex : RecallIndex {
     }
 
     fun removeVideo(topic: VideoTopic) = replaceVideo(topic, JsonArray(emptyList()))
-
-    fun removeClip(clip: String) = locked {
-        for ((id, topic) in videos.toMap()) {
-            if (topic.clip != clip) continue
-            replace(JsonArray(emptyList()), id)
-            videos.remove(id)
-        }
-    }
-
-    fun replaceSegment(segmentId: String, messages: JsonArray) = locked {
-        replace(messages, segmentId)
-    }
 
     fun replaceStream(messages: JsonArray) = locked {
         replace(messages, null)

@@ -1,6 +1,8 @@
 package com.biliscript.harmony
 
+import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.reader.CacheMetadata
+import com.biliscript.mobile.reader.HISTORY_PAGE
 import com.biliscript.mobile.reader.TrackPositionTracker
 import com.biliscript.mobile.reader.VideoArchive
 import kotlin.experimental.ExperimentalNativeApi
@@ -22,17 +24,64 @@ private fun VideoArchive.openPart(clip: String) = TrackPositionTracker(
     this, clip, "两节课 📚", "O'Connor", "https://www.bilibili.com/video/BV1archive", ""
 )
 
+private fun ArkDatabase.verifyChatBindings() {
+    val text = "检索 🐳 ' ? ; --"
+    val name = "replay:binding"
+    val ordinal = Long.MAX_VALUE.toString()
+    val args = listOf(name, "blob")
+    val sql = """SELECT name, CAST(value AS TEXT), CAST('$ordinal' AS INTEGER), NULL
+        FROM general_index WHERE name=? AND typeof(value)=?"""
+    val expected = listOf(name, text, ordinal, "")
+    val before = checkNotNull(queryChat(sql, args)) { "书架 读取索引初始值" }
+    var observed: List<List<String>>? = null
+    var legacy: List<List<String>>? = null
+    var inserted = false
+    var present = false
+    val rolledBack = chatTransaction {
+        inserted = chatTransaction {
+            executeChat("INSERT OR REPLACE INTO general_index VALUES (?,CAST(? AS BLOB))", listOf(name, text))
+        }
+        present = queryChat("SELECT name FROM general_index WHERE name=?", listOf(name)) == listOf(listOf(name))
+        observed = queryChat(sql, args)
+        legacy = query(legacyChatSql(sql, args))
+        false
+    }
+    check(inserted && present) { "书架 写入索引页 $inserted / $present" }
+    fun verify(source: String, rows: List<List<String>>?) {
+        val row = checkNotNull(rows?.singleOrNull()) { "书架 $source 索引页行数 ${rows?.size}" }
+        check(row == expected) { "书架 $source 索引页不匹配列 ${expected.indices.filter { row.getOrNull(it) != expected[it] }}" }
+    }
+    verify("兼容", legacy)
+    verify("绑定", observed)
+    check(!rolledBack && queryChat(sql, args) == before) { "书架 嵌套事务回滚" }
+}
+
+private fun ArkVideoArchive.verifyPagedChat() {
+    val key = HarmonyThreadId(first, "zh-page")
+    val turns = List(HISTORY_PAGE / 2 + 1) { MobileChatTurn("问题 $it", answer = "原回答 $it") }
+    check(saveChat(key, turns, firstTurn = 0, anchor = null)) { "书架 保存跨页对话" }
+    val changed = turns.dropLast(1) + turns.last().copy(answer = "新回答")
+    check(saveChat(key, changed, firstTurn = turns.lastIndex, anchor = null)) { "书架 更新跨页末轮" }
+    check(chatTurns(key) == changed) { "书架 跨页顺序与前文" }
+    val messages = conversationStore.searchMessages(key.conversationId, null)
+    check(messages.size == changed.size * 2 && messages.last().jsonObject.getValue("content").jsonPrimitive.content == "新回答") {
+        "书架 正文检索分页"
+    }
+    check(removeVideoChat(key) && chatTurns(key).isEmpty()) { "书架 删除跨页话题" }
+}
+
 private fun ArkVideoArchive.seedArchive() {
     deleteVideo(first)
     deleteVideo(second)
     openPart(first)
+    verifyPagedChat()
     select(first, "zh", 1.5)
     select(first, "en", 9.0)
     select(first, "zh", 22.25)
     toggleFavorite(first)
     check(save(first, "zh", notes, "原文？", true)) { "书架 写入视频对话" }
     check(save(first, "en", englishNotes, "", false)) { "书架 英文标记" }
-    check(save(first, "zh", notes, "", false)) { "书架 仅更新高亮" }
+    check(save(first, "zh", noteMetadata(first, "zh").toString(), "", false)) { "书架 仅更新高亮" }
     check(cacheOverview(first, "zh", "r1", "旧概览")) { "书架 保存概览" }
     check(cacheOverview(first, "zh", "r2", "概览")) { "书架 替换概览" }
     check(saveTranslation(first, "zh", "en", "reading")) { "书架 保存译文" }
@@ -77,7 +126,9 @@ private fun ArkVideoArchive.restoreArchive() {
     check(item.hasOverview && item.conversationTrack == "zh" && item.preview == "原文？" && item.updated > 0) { "书架 对话预览" }
     val tracker = openPart(first)
     check(tracker.preferredTrack == "zh" && tracker.savedTime("zh") == 22.25 && tracker.savedTime("en") == 9.0) { "书架 分轨恢复" }
-    check(read(first, "zh") == notes && read(first, "en") == englishNotes) { "书架 标记与对话" }
+    check(noteMetadata(first, "zh")["turns"]?.jsonArray.isNullOrEmpty()) { "书架 标记行不保存对话正文" }
+    check(Json.parseToJsonElement(checkNotNull(read(first, "zh"))) == Json.parseToJsonElement(notes) &&
+        Json.parseToJsonElement(checkNotNull(read(first, "en"))) == Json.parseToJsonElement(englishNotes)) { "书架 标记与对话" }
     val chinese = videoChatRows().single()
     check(chinese.id == HarmonyThreadId(first, "zh") && chinese.updatedAtMs > 0) { "书架 排除仅含标记的轨道" }
     check(save(first, "en", notes, "英文会话", true)) { "书架 追加同视频会话" }
@@ -124,6 +175,7 @@ fun replayArchive(directory: String, bundle: String, phase: String): String {
             stage = phase
             when (phase) {
                 "seed" -> {
+                    db.verifyChatBindings()
                     archive.seedArchive()
                     "ok seed"
                 }

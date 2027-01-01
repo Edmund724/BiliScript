@@ -3,7 +3,7 @@ package com.biliscript.harmony
 import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.core.encodeChatQuote
-import com.biliscript.mobile.reader.GeneralRecallIndex
+import com.biliscript.mobile.reader.RecallIndex
 import com.biliscript.mobile.reader.MemoryStorage
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -99,7 +99,7 @@ internal suspend fun compactHarmonyChat(
     }
 }
 
-internal suspend fun backfillGeneralIndex(worker: String, recall: GeneralRecallIndex) {
+internal suspend fun backfillGeneralIndex(worker: String, recall: RecallIndex) {
     try {
         withIsolatedJsvm(worker, "BiliScript-ChatIndex", storage = MemoryStorage(recall = recall)) { js ->
             val input = buildJsonObject {}

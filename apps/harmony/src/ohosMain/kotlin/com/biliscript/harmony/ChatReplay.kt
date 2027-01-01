@@ -81,7 +81,7 @@ private suspend fun seedArticle(chat: HarmonyChat, ordinary: HarmonyChatThread) 
     chat.submit(thread, null, 0, thread.draft.value).join()
     thread.session.awaitReply()
     check(!thread.draft.value.hasPayload && thread.state.value.turns.single().answer == "图文完成")
-    check(chat.entries.value.size == 2 && thread.id.key == ordinary.id.key)
+    check(chat.entries.value.size == 2 && thread.id.conversationId == ordinary.id.conversationId)
     chat.openGeneral(ordinary.id.entryId).join()
     check(chat.general.value?.draft?.value == ChatComposerDraft("保留草稿"))
     chat.openGeneral(thread.id.entryId).join()
@@ -89,7 +89,7 @@ private suspend fun seedArticle(chat: HarmonyChat, ordinary: HarmonyChatThread) 
 }
 
 private suspend fun verifyArticle(chat: HarmonyChat, archive: ArkVideoArchive) {
-    val saved = archive.generalSegments().segmentEntries().single { it.title == "article-request" }
+    val saved = archive.conversationStore.generalTopics().single { it.preview == "图文完成" }.entry()
     chat.openGeneral().join()
     check(chat.general.value?.id?.entryId == saved.id && saved.messageCount == 2)
     chat.openGeneral(saved.id).join()
@@ -205,7 +205,7 @@ private suspend fun seedChat(chat: HarmonyChat, archive: ArkVideoArchive, store:
     chat.newGeneral().join()
     check(chat.general.value === obsolete && obsolete.draft.value.text == "空白页草稿")
     check(obsolete.state.value.turns.isEmpty() && chat.entries.value.single().id == ordinary.id.entryId)
-    check(archive.generalSegments().keys.single() == ordinary.id)
+    check(archive.conversationStore.generalTopics().single().segment == ordinary.id.segmentId)
     val draft = ChatComposerDraft("delete-request")
     obsolete.draft.value = draft
     chat.submit(obsolete, null, 0, draft).join()
@@ -227,7 +227,7 @@ private suspend fun seedChat(chat: HarmonyChat, archive: ArkVideoArchive, store:
     chat.deleteGeneral(otherGeneral.id.entryId).join()
     chat.deleteGeneral(obsolete.id.entryId).join()
     check(!obsolete.session.available && archive.chatTurns(obsolete.id).isEmpty() && chat.general.value === ordinary)
-    check(archive.generalSegments().segmentEntries().single().id == ordinary.id.entryId)
+    check(archive.conversationStore.generalTopics().single().entry().id == ordinary.id.entryId)
     seedArticle(chat, ordinary)
     return "ok seed first=$first retry=$second stopped=1 completed=7 video_messages=4 general_messages=2 article_messages=2"
 }
@@ -289,14 +289,17 @@ private suspend fun verifyChat(worker: String, chat: HarmonyChat, archive: ArkVi
     check(restored.size == 2 && restored.first().quote?.text?.contains(chinese.first().content) == true)
     check(restored.first().answer == "视频完成" && restored.last().answer == "追问完成")
     val parallel = archive.videoChatRows().single { it.id != video.id }.id
+    verifyChatStep("video-search", archive.conversationStore.searchMessages(parallel.conversationId, null)
+        .lastOrNull()?.jsonObject?.get("content")?.jsonPrimitive?.content == "独立追问完成")
     chat.selectVideo(checkNotNull(parallel.topic))
     check(chat.video(page).state.value.turns.last().answer == "独立追问完成")
     check(chat.deleteVideoConversation(parallel))
+    verifyChatStep("video-delete", archive.conversationStore.searchMessages(parallel.conversationId, null).isEmpty())
     check(chat.video(page) === video && archive.videoChatRows().single().id == video.id)
     check(Json.parseToJsonElement(checkNotNull(archive.read(sampleClip, "zh"))).jsonObject
         .getValue("marks").jsonArray.single().jsonPrimitive.int == 9)
     verifyArticle(chat, archive)
-    chat.openGeneral(archive.generalSegments().segmentEntries().single().id).join()
+    chat.openGeneral(archive.conversationStore.generalTopics().single().entry().id).join()
     val ordinary = checkNotNull(chat.general.value)
     check(ordinary.state.value.turns.single().answer == "普通完成")
     chat.ask(page, 0, "reopen-request").join()
@@ -310,7 +313,7 @@ private suspend fun verifyChat(worker: String, chat: HarmonyChat, archive: ArkVi
     check(chat.video(page).state.value.turns.isEmpty())
     check(archive.chatTurns(ordinary.id).single().answer == "普通完成")
     chat.deleteGeneral(ordinary.id.entryId).join()
-    check(archive.generalSegments().isEmpty() && archive.readChatAsset(ordinary.id.key) == null)
+    check(archive.conversationStore.generalTopics().isEmpty() && archive.chatTurns(ordinary.id).isEmpty())
     verifyAttachments(worker, chat, archive, page)
     archive.deleteVideo(sampleClip)
     return "ok verify video_messages=4 general_messages=2 article_messages=4 isolated=1 deleted=1"
