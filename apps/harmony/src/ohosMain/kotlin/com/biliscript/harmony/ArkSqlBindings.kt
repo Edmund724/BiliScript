@@ -12,6 +12,7 @@ import platform.posix.dlsym
 private typealias CreateValues = CFunction<() -> COpaquePointer?>
 private typealias DestroyValue = CFunction<(COpaquePointer) -> Int>
 private typealias PutText = CFunction<(COpaquePointer, CPointer<ByteVar>) -> Int>
+private typealias Begin = CFunction<(COpaquePointer, COpaquePointer, CPointer<COpaquePointerVar>) -> Int>
 private typealias Query = CFunction<(COpaquePointer, CPointer<ByteVar>, COpaquePointer) -> CPointer<OH_Cursor>?>
 private typealias Execute = CFunction<(COpaquePointer, CPointer<ByteVar>, COpaquePointer, CPointer<COpaquePointerVar>) -> Int>
 
@@ -24,6 +25,40 @@ internal class ArkSqlBindings private constructor(private val library: COpaquePo
     private val release = symbol("OH_Value_Destroy").reinterpret<DestroyValue>()
     private val querySql = symbol("OH_Rdb_ExecuteQueryV2").reinterpret<Query>()
     private val executeSql = symbol("OH_Rdb_ExecuteV2").reinterpret<Execute>()
+
+    private val options = symbol("OH_RdbTrans_CreateOptions").reinterpret<CreateValues>()
+    private val freeOptions = symbol("OH_RdbTrans_DestroyOptions").reinterpret<DestroyValue>()
+    private val begin = symbol("OH_Rdb_CreateTransaction").reinterpret<Begin>()
+    private val commit = symbol("OH_RdbTrans_Commit").reinterpret<DestroyValue>()
+    private val rollback = symbol("OH_RdbTrans_Rollback").reinterpret<DestroyValue>()
+    private val freeTransaction = symbol("OH_RdbTrans_Destroy").reinterpret<DestroyValue>()
+    private val queryTransaction = symbol("OH_RdbTrans_QuerySql").reinterpret<Query>()
+    private val executeTransaction = symbol("OH_RdbTrans_Execute").reinterpret<Execute>()
+    private var transaction: COpaquePointer? = null
+    val active get() = transaction != null
+
+    // 通过 store 查询可能使用另一条只读连接。事务中的查询必须看到本次未提交的写入。
+    fun transaction(store: COpaquePointer, operation: () -> Boolean): Boolean = memScoped {
+        val config = checkNotNull(options())
+        defer { freeOptions(config) }
+        val output = alloc<COpaquePointerVar>()
+        output.value = null
+        begin(store, config, output.ptr).checkRdb()
+        val handle = checkNotNull(output.value)
+        defer { freeTransaction(handle) }
+        transaction = handle
+        var committed = false
+        try {
+            if (operation()) {
+                commit(handle).checkRdb()
+                committed = true
+            }
+            committed
+        } finally {
+            transaction = null
+            if (!committed) rollback(handle).checkRdb()
+        }
+    }
 
     private fun MemScope.values(args: List<String>): COpaquePointer {
         val values = checkNotNull(create())
@@ -38,14 +73,18 @@ internal class ArkSqlBindings private constructor(private val library: COpaquePo
     fun query(
         store: COpaquePointer, sql: String, args: List<String>, read: (CPointer<OH_Cursor>) -> List<List<String>>
     ) = memScoped {
-        read(checkNotNull(querySql(store, sql.cstr.ptr, values(args))))
+        val handle = transaction
+        val query = if (handle == null) querySql else queryTransaction
+        read(checkNotNull(query(handle ?: store, sql.cstr.ptr, values(args))))
     }
 
     fun execute(store: COpaquePointer, sql: String, args: List<String>) = memScoped {
         val result = alloc<COpaquePointerVar>()
         result.value = null
         defer { result.value?.let { release(it) } }
-        executeSql(store, sql.cstr.ptr, values(args), result.ptr).checkRdb()
+        val handle = transaction
+        val execute = if (handle == null) executeSql else executeTransaction
+        execute(handle ?: store, sql.cstr.ptr, values(args), result.ptr).checkRdb()
     }
 
     override fun close() {

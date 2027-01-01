@@ -28,22 +28,31 @@ private fun ArkDatabase.verifyChatBindings() {
     val text = "检索 🐳 ' ? ; --"
     val name = "replay:binding"
     val ordinal = Long.MAX_VALUE.toString()
-    val args = listOf(ordinal, name)
-    val sql = "SELECT name, CAST(? AS INTEGER), CAST(value AS TEXT), NULL FROM general_index WHERE name=?"
-    val expected = listOf(listOf(name, ordinal, text, ""))
+    val args = listOf(name, "blob")
+    val sql = """SELECT name, CAST(value AS TEXT), CAST('$ordinal' AS INTEGER), NULL
+        FROM general_index WHERE name=? AND typeof(value)=?"""
+    val expected = listOf(name, text, ordinal, "")
     val before = checkNotNull(queryChat(sql, args)) { "书架 读取索引初始值" }
     var observed: List<List<String>>? = null
     var legacy: List<List<String>>? = null
+    var inserted = false
+    var present = false
     val rolledBack = chatTransaction {
-        check(chatTransaction {
-            executeChat("INSERT OR REPLACE INTO general_index(name,value) VALUES (?,CAST(? AS BLOB))", listOf(name, text))
-        }) { "书架 写入索引页" }
+        inserted = chatTransaction {
+            executeChat("INSERT OR REPLACE INTO general_index VALUES (?,CAST(? AS BLOB))", listOf(name, text))
+        }
+        present = queryChat("SELECT name FROM general_index WHERE name=?", listOf(name)) == listOf(listOf(name))
         observed = queryChat(sql, args)
         legacy = query(legacyChatSql(sql, args))
         false
     }
-    check(observed == expected) { "书架 读取有序参数" }
-    check(legacy == expected) { "书架 兼容读取有序参数" }
+    check(inserted && present) { "书架 写入索引页 $inserted / $present" }
+    fun verify(source: String, rows: List<List<String>>?) {
+        val row = checkNotNull(rows?.singleOrNull()) { "书架 $source 索引页行数 ${rows?.size}" }
+        check(row == expected) { "书架 $source 索引页不匹配列 ${expected.indices.filter { row.getOrNull(it) != expected[it] }}" }
+    }
+    verify("兼容", legacy)
+    verify("绑定", observed)
     check(!rolledBack && queryChat(sql, args) == before) { "书架 嵌套事务回滚" }
 }
 

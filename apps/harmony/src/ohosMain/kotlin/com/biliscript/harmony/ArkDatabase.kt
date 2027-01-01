@@ -74,13 +74,23 @@ internal class ArkDatabase(directory: String, bundle: String, name: String) : Au
     }
 
     override fun chatTransaction(operation: () -> Boolean) = runCatching {
-        transaction { check(operation()) }
+        locked {
+            if (bindings == null || inTransaction) {
+                transaction { check(operation()) }
+            } else {
+                inTransaction = true
+                try {
+                    check(bindings.transaction(store, operation))
+                } finally {
+                    inTransaction = false
+                }
+            }
+        }
     }.isSuccess
 
     override fun queryChat(sql: String, args: List<String>) = runCatching {
         locked {
             when {
-                args.isEmpty() -> query(sql)
                 bindings != null -> bindings.query(store, sql, args, ::read)
                 else -> query(legacyChatSql(sql, args))
             }
@@ -90,7 +100,7 @@ internal class ArkDatabase(directory: String, bundle: String, name: String) : Au
     override fun executeChat(sql: String, args: List<String>) = runCatching {
         locked {
             when {
-                args.isEmpty() -> execute(sql)
+                args.isEmpty() && bindings?.active != true -> execute(sql)
                 bindings != null -> bindings.execute(store, sql, args)
                 else -> execute(legacyChatSql(sql, args))
             }
@@ -142,7 +152,10 @@ internal class ArkDatabase(directory: String, bundle: String, name: String) : Au
         }
     }
 
-    fun query(sql: String): List<List<String>> = locked { read(checkNotNull(OH_Rdb_ExecuteQuery(store, sql))) }
+    fun query(sql: String): List<List<String>> = locked {
+        if (bindings?.active == true) bindings.query(store, sql, emptyList(), ::read)
+        else read(checkNotNull(OH_Rdb_ExecuteQuery(store, sql)))
+    }
 
     fun rows(table: String, columns: List<String>, vararg filters: Pair<String, String>, newest: Boolean = false) = locked {
         memScoped {
