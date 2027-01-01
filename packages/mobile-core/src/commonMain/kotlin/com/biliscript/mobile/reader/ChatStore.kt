@@ -94,6 +94,7 @@ class ChatStore(private val sql: ChatSql) : GeneralChatArchive {
         val topic = VideoTopic.fromStorage(clip, track)
         val input = Json.parseToJsonElement(data).jsonObject
         val current = notes(topic)?.let { Json.parseToJsonElement(it).jsonObject }
+        check(current?.get("conversationEpoch") == input["conversationEpoch"])
         if (!conversationChanged) {
             val marks = input.getValue("marks").jsonArray
             val note = JsonObject(current.orEmpty() + ("marks" to marks))
@@ -101,7 +102,6 @@ class ChatStore(private val sql: ChatSql) : GeneralChatArchive {
                 clip, track, note.toString(), updated.toString())
             else sql.exec("UPDATE notes SET body=? WHERE clip=? AND track=?", note.toString(), clip, track)
         } else {
-            check(current?.get("conversationEpoch") == input["conversationEpoch"])
             val merged = JsonObject(current.orEmpty() + input)
             saveNotes(topic, merged, ChatMessages.encode(input.getValue("turns").jsonArray), preview, updated, current != null)
         }
