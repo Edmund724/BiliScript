@@ -117,7 +117,7 @@ jobs:
             echo "- 文件：\`$IPA_NAME\`"
             echo "- 大小：\`$BYTES\` bytes"
             echo "- SHA-256：\`$SHA256\`"
-            echo "- 说明：实验版未签名 IPA（iOS 18.5+），需通过 Sideloadly / AltStore / 轻松签 / Xcode 等工具自行签名安装。同时上传 workflow artifact；推送 v* 标签且对应 GitHub Release 已创建时自动挂载。"
+            echo "- 说明：实验版未签名 IPA（iOS 18.5+），需通过 AltStore / SideStore / Sideloadly / 轻松签 / Xcode 等工具自行签名安装，步骤与分享扩展限制见 apps/ios/README.md。同时上传 workflow artifact；推送 v* 标签且对应 GitHub Release 已创建时自动挂载。"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload unsigned IPA artifact

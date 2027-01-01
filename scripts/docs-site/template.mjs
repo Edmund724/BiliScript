@@ -689,7 +689,7 @@ export function renderLandingBody({ siteUrl, basePath, androidRelease, iosReleas
     <section id="ios" class="workflow-section" aria-labelledby="ios-heading">
       <div class="section-header">
         <h2 id="ios-heading" class="section-title">iOS 实验版（未签名 IPA）</h2>
-        <p class="section-desc">iPhone / iPad（iOS 18.5+）使用与安卓同源的阅读和对话内核，支持系统分享扩展、离线公式与图表渲染。暂不上架 App Store、不提供官方签名或 TestFlight，下载未签名包后需自行签名安装（或用 Xcode 从源码编译）。</p>
+        <p class="section-desc">iPhone / iPad（iOS 18.5+）使用与安卓同源的阅读和对话内核，支持系统分享扩展、离线公式与图表渲染。暂不上架 App Store、不提供官方签名或 TestFlight，下载未签名包后需用 AltStore / SideStore / Sideloadly 等工具自签安装（或用 Xcode 从源码编译），步骤与分享扩展限制见下方说明。</p>
         ${renderIosDownloadBlock(iosRelease)}
         <a class="text-link" href="${escapeAttr(`${REPO_BLOB_BASE}apps/ios/README.md`)}" target="_blank" rel="noopener noreferrer">查看自签安装、限制与源码编译说明 ${ICONS.arrowRight}</a>
       </div>
