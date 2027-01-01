@@ -9,10 +9,11 @@ import {
   blockBounds, directory, domainOf, DOMAIN_PREFIX, encodeDirectory, ENTITY_PREFIX, GENERAL_INDEX_VERSION,
   header, pageKey, recordedInBlock, shardOf, updateTerm, type Directory, type Header
 } from "./general-index-directory.js";
+import { groupOf, indexPages, sealKeys } from "./general-index-pages.js";
 import { rankGeneralIndex, type Filter } from "./general-index-ranking.js";
 export { GENERAL_INDEX_VERSION, DamagedIndex };
 export { trustedMatch, type GeneralIndexCandidate } from "./general-index-ranking.js";
-import type { GeneralIndexChange, GeneralIndexStore } from "./general-history-port.js";
+import type { GeneralIndexChange, GeneralIndexReader, GeneralIndexStore } from "./general-history-port.js";
 export type { GeneralIndexChange, GeneralIndexStore } from "./general-history-port.js";
 export interface GeneralHistoryScope {
   activeSegmentId?: string;
@@ -235,7 +236,7 @@ export async function applyGeneralIndexChanges(
   const unique = new Map(changes.map(change => [change.id, change]));
   const initial = await store.read(["meta", ...Array.from(unique.keys(), id => "d:" + id)]);
   const meta: Header = initial.meta === undefined
-    ? { version: GENERAL_INDEX_VERSION, count: 0, length: 0, shards: [], blocks: {} }
+    ? { version: GENERAL_INDEX_VERSION, count: 0, length: 0, shards: [], blocks: {}, tail: 0, open: {} }
     : header(initial.meta);
   const blocks = new Map<number, BlockDelta>();
   const writes: Record<string, string | null> = {};
@@ -264,7 +265,10 @@ export async function applyGeneralIndexChanges(
   if (!blocks.size) return;
   const shards = new Set(meta.shards);
   const touched = new Set<number>();
-  const keys: string[] = [];
+  let nextTail = meta.tail;
+  for (const block of blocks.keys()) nextTail = Math.max(nextTail, groupOf(block));
+  const sealing = nextTail > meta.tail ? sealKeys(meta) : [];
+  const keys = [...sealing];
   for (const [block, delta] of blocks) {
     keys.push("b:" + block, "l:" + block, "i:" + block);
     for (const shard of delta.pages.keys()) {
@@ -275,7 +279,17 @@ export async function applyGeneralIndexChanges(
   for (const shard of touched) {
     if (shards.has(shard)) keys.push("t:" + shard);
   }
-  const raw = await store.read(keys);
+  const pages = indexPages(store, meta.tail);
+  const raw = await pages.read(keys);
+  for (const key of sealing) {
+    const value = raw[key];
+    if (!value) throw new DamagedIndex();
+    writes[key] = value;
+  }
+  if (nextTail > meta.tail) {
+    meta.tail = nextTail;
+    meta.open = {};
+  }
   const directories = new Map<number, Directory>();
   for (const shard of touched) {
     directories.set(shard, shards.has(shard) ? directory(raw["t:" + shard]) : new Map());
@@ -294,6 +308,15 @@ export async function applyGeneralIndexChanges(
     if (next.length) {
       meta.blocks[block] = [Math.max(...next.map(doc => doc.createdAt)), next.some(doc => doc.pageOrigin || doc.pageTitle)];
     } else delete meta.blocks[block];
+    if (groupOf(block) === meta.tail) {
+      const open = new Set(meta.open[block]);
+      for (const [shard, rows] of delta.pages) {
+        if (rows.length) open.add(shard);
+        else open.delete(shard);
+      }
+      if (next.length) meta.open[block] = [...open];
+      else delete meta.open[block];
+    }
     const bounds = blockBounds(next, delta.pages);
     for (const [shard, rows] of delta.pages) {
       writes[pageKey(block, shard)] = rows.length ? encodePostings(rows, block) : null;
@@ -307,6 +330,7 @@ export async function applyGeneralIndexChanges(
     if (dir.size) shards.add(shard);
     else shards.delete(shard);
   }
+  pages.pack(writes, nextTail);
   writes.meta = meta.count ? JSON.stringify({ ...meta, shards: [...shards] }) : null;
   await store.write(writes);
 }
@@ -320,7 +344,7 @@ function queryWeights(query: string, domain: string) {
 }
 
 export function queryGeneralIndex(
-  store: Pick<GeneralIndexStore, "read">, scope: GeneralHistoryScope, query: string, filter: Filter = {}
+  store: GeneralIndexReader, scope: GeneralHistoryScope, query: string, filter: Filter = {}
 ) {
   const domain = filter.domain?.trim().toLowerCase() ?? "";
   return rankGeneralIndex(store, scope, queryWeights(query, domain), { ...filter, domain });

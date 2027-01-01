@@ -86,7 +86,6 @@ const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 const sextet = new Uint8Array(128).fill(255);
 for (let i = 0; i < ALPHABET.length; i++) sextet[ALPHABET.charCodeAt(i)] = i;
 
-// QuickJS 的 atob/btoa 需跨宿主调用。每次查询可能解码数千个短块。
 function base64(bytes: Uint8Array): string {
   let result = "";
   let bits = 0;
@@ -186,18 +185,25 @@ export function encodePostings(rows: Posting[], block: number): string {
   const bytes: number[] = [];
   let fraction: DataView | undefined;
   for (const [term, group] of groups) {
-    writeUint(bytes, term.length);
-    for (let i = 0; i < term.length; i++) {
+    const bigram = term.length === 5 && term.startsWith("bg:");
+    if (bigram) bytes.push(0);
+    else writeUint(bytes, term.length);
+    for (let i = bigram ? 3 : 0; i < term.length; i++) {
       const code = term.charCodeAt(i);
       bytes.push(code & 255, code >>> 8);
     }
-    // 每块最多 64 条，命中数和序号差都是单字节 ULEB128。
     bytes.push(group.length);
     let previous = block * PAGE_SIZE;
     group.sort((a, b) => a[1] - b[1]);
     for (const [, seq, tf] of group) {
       if (!Number.isSafeInteger(seq) || seq <= previous || seq > (block + 1) * PAGE_SIZE) throw new DamagedIndex();
-      bytes.push(seq - previous);
+      const delta = seq - previous;
+      previous = seq;
+      if (tf === 1 || tf === 0.45 || (tf === 0.9 && delta < PAGE_SIZE)) {
+        bytes.push(delta + PAGE_SIZE * (tf === 1 ? 1 : tf === 0.45 ? 2 : 3));
+        continue;
+      }
+      bytes.push(delta);
       if (Number.isInteger(tf)) {
         writeUint(bytes, tf);
       } else {
@@ -207,7 +213,6 @@ export function encodePostings(rows: Posting[], block: number): string {
         bytes.push(0);
         for (let i = 0; i < 8; i++) bytes.push(fraction.getUint8(i));
       }
-      previous = seq;
     }
   }
   return base64(new Uint8Array(bytes));
@@ -236,9 +241,9 @@ export function postingGroups(raw: string | undefined): PostingGroup[] {
   let seen: Set<string> | undefined;
   while (cursor < data.byteLength) {
     const size = readUint();
-    const end = cursor + size * 2;
-    if (!size || end >= data.byteLength) throw new DamagedIndex();
-    let term = "";
+    const end = cursor + (size || 2) * 2;
+    if (end >= data.byteLength) throw new DamagedIndex();
+    let term = size ? "" : "bg:";
     for (; cursor < end; cursor += 2) term += String.fromCharCode(data.getUint16(cursor, true));
     const count = data.getUint8(cursor++);
     if (!count || count > PAGE_SIZE) throw new DamagedIndex();
@@ -246,10 +251,12 @@ export function postingGroups(raw: string | undefined): PostingGroup[] {
     let seq = 0;
     for (let i = 0; i < count; i++) {
       if (cursor >= data.byteLength) throw new DamagedIndex();
-      const delta = data.getUint8(cursor++);
+      const entry = data.getUint8(cursor++) - 1;
+      const delta = (entry & 63) + 1;
       seq += delta;
-      if (!delta || seq > PAGE_SIZE) throw new DamagedIndex();
-      let tf = readUint();
+      if (entry < 0 || seq > PAGE_SIZE) throw new DamagedIndex();
+      const tag = entry >>> 6;
+      let tf = tag === 0 ? readUint() : tag === 1 ? 1 : tag === 2 ? 0.45 : 0.9;
       if (!tf) {
         if (cursor + 8 > data.byteLength) throw new DamagedIndex();
         tf = data.getFloat64(cursor, true);
