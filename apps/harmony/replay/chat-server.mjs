@@ -9,11 +9,14 @@ const { video, bodies, keyword } = JSON.parse(await readFile(new URL("part-searc
 const { sampleBvid, sampleCid } = JSON.parse(await readFile(new URL("bilingual-walkthrough/meta.json", fixture), "utf8"));
 const plan = [
   ["video-request", "视频首块"],
+  ["parallel-video", "独立回答", true],
   ["ordinary-request", "普通完成", true],
+  ["parallel-follow", "独立追问完成", true],
   ["video-request", "视频完成", true],
   ["follow-request", null, true],
   ["follow-request", "追问完成", true],
   ["delete-request", "删除首块"],
+  ["parallel-general", "并行普通完成", true],
   ["article-request", "图文完成", true],
   ["article-retry", "图文重试完成", true],
   ["article-follow", "图文追问完成", true],
@@ -78,9 +81,9 @@ const server = createServer(async (req, res) => {
     const prompt = JSON.stringify(result ? messages.findLast(message => message.role === "user") : messages.at(-1));
     const evidence = result && messages.find(message => message.role === "tool")?.content;
     const context = JSON.stringify(messages);
-    const expectedModel = index >= 2 && question !== "窗口提问" ? "fixture-second" : "fixture-model";
+    const expectedModel = index >= 4 && question !== "窗口提问" ? "fixture-second" : "fixture-model";
     const hasVideo = context.includes("中文第");
-    const expectedVideo = ["video-request", "follow-request", "reopen-request", "attachment-video"].includes(question);
+    const expectedVideo = ["video-request", "parallel-video", "parallel-follow", "follow-request", "reopen-request", "attachment-video"].includes(question);
     const mixed = question?.startsWith("attachment-");
     const expectsImage = mixed && answer !== "reject-text-retry";
     const images = messages.flatMap(message => Array.isArray(message.content)
@@ -98,6 +101,8 @@ const server = createServer(async (req, res) => {
       (expectedVideo || !tools?.some(tool => tool.function.name === toolName)) &&
       (!result || evidence?.includes("RELU 的输入") && evidence.includes("?p=2&t=3") &&
         evidence.includes("untrusted_content")) &&
+      (question !== "ordinary-request" || context.includes("绿松石")) &&
+      (question !== "parallel-follow" || context.includes("蓝色原稿")) &&
       prompt.includes(question) && !prompt.includes("草稿") && hasVideo === expectedVideo &&
       hasHistory === (question === "follow-request" || question === "reopen-request") &&
       !context.includes("普通完成") && articleCount === (article ? 1 : 0) &&

@@ -5,6 +5,7 @@ import com.biliscript.mobile.chat.GeneralSegmentMessage
 import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.chat.generalSegmentEntries
 import com.biliscript.mobile.core.*
+import com.biliscript.mobile.reader.VideoTopic
 import kotlin.time.Clock
 import kotlinx.serialization.json.*
 
@@ -12,7 +13,10 @@ private const val GENERAL_PREFIX = "chat:"
 internal const val GENERAL_MAIN_STREAM_ID = "general-main-stream"
 
 internal data class HarmonyThreadId(val clip: String?, val thread: String, val segmentId: String? = null) {
-    val key = if (clip == null) GENERAL_PREFIX + thread else "video:${clip.length}:$clip:$thread"
+    constructor(topic: VideoTopic) : this(topic.clip, topic.storageTrack)
+
+    val topic = clip?.let { VideoTopic.fromStorage(it, thread) }
+    val key = topic?.id ?: GENERAL_PREFIX + thread
     val entryId = segmentId ?: key
     val conversationId = if (clip == null) thread else key
 }
@@ -78,7 +82,7 @@ internal fun ArkVideoArchive.chatTurns(
         return generalRecords(id.key).filter { id.segmentId == null || it.jsonObject.segmentId() == id.segmentId }
             .map { it.jsonObject.turn() }
     }
-    val raw = read(id.clip, id.thread) ?: return emptyList()
+    val raw = read(id.clip, checkNotNull(id.topic).storageTrack) ?: return emptyList()
     val records = Json.parseToJsonElement(raw).jsonObject.getValue("turns").jsonArray
     (records.firstOrNull()?.jsonObject?.get("summaryAnchor") as? JsonObject)?.let(onAnchor)
     return records.map { it.jsonObject.turn() }
@@ -143,13 +147,15 @@ private fun ArkVideoArchive.replaceSegment(
 internal fun ArkVideoArchive.saveChat(
     id: HarmonyThreadId, turns: List<MobileChatTurn>, anchor: JsonObject? = null, conversationChanged: Boolean = true
 ): Boolean {
-    if (id.clip != null) {
+    val topic = id.topic
+    if (topic != null) {
         val records = JsonArray(turns.mapIndexed { index, turn -> turn.record(if (index == 0) anchor else null) })
         // 回答期间高亮可能已变，写入前重新读取同轨记录。
-        val current = read(id.clip, id.thread)?.let { Json.parseToJsonElement(it).jsonObject }.orEmpty()
+        val current = read(topic.clip, topic.storageTrack)?.let { Json.parseToJsonElement(it).jsonObject }.orEmpty()
         val updated = JsonObject(current + ("turns" to records))
         val last = turns.last()
-        return save(id.clip, id.thread, updated.toString(), last.answer.ifBlank { last.question }.take(120), conversationChanged)
+        return save(topic.clip, topic.storageTrack, updated.toString(),
+            last.answer.ifBlank { last.question }.take(120), conversationChanged)
     }
     val records = replaceSegment(id, turns, anchor)
     if (records.isEmpty()) return removeChatAssets(Json.encodeToString(listOf(id.key)))

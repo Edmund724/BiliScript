@@ -132,7 +132,7 @@ function Invoke-Chat {
         $seed = Start-Sample '--ps chat seed'
         $log = "$reports\chat-seed.log"
         Wait-SampleLog $seed 'Chat' $log
-        $pattern = 'Chat end ok seed first=([\da-f-]+) retry=([\da-f-]+) stopped=1 completed=4 video_messages=4 general_messages=2 article_messages=2$'
+        $pattern = 'Chat end ok seed first=([\da-f-]+) retry=([\da-f-]+) stopped=1 completed=7 video_messages=4 general_messages=2 article_messages=2$'
         if ((Get-Content -Raw -LiteralPath $log).Trim() -notmatch $pattern -or $Matches[1] -eq $Matches[2]) {
             throw '对话首块停止、重试或隔离失败，请检查 chat-seed.log。'
         }

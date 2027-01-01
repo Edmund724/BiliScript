@@ -81,7 +81,8 @@ internal fun HarmonyChatWorkspace(
     val drawer = rememberConversationDrawerState()
     var deleting by remember { mutableStateOf<ConversationEntry?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    val currentId = page?.track?.id ?: current?.id?.entryId
+    val topics by chat.selectedTopics.collectAsState()
+    val currentId = if (page == null) current?.id?.entryId else topics.topicFor(page).id
     val videos = if (!drawer.open) null else rememberConversationSearch(reader, revision, query, null) { keyword, _ ->
         reader.videoConversations(keyword)
     }
@@ -89,9 +90,8 @@ internal fun HarmonyChatWorkspace(
         if (current == null && (page == null || drawer.open)) chat.openGeneral()
     }
     fun navigate(target: ConversationEntry?) {
-        val active = current?.state?.value
-        if (active?.requestId != null || active?.compacting == true) {
-            chat.historyError.value = "请等待当前回答完成或停止生成后再切换对话。"
+        if (target == null && page != null) {
+            reader.newVideoConversation()
             return
         }
         if (target?.videoKey != null) {
@@ -130,7 +130,7 @@ internal fun HarmonyChatWorkspace(
                 deleting = null
                 if (target.videoKey == null) chat.deleteGeneral(target.id)
                 else scope.launch {
-                    val removed = chat.deleteVideoConversation(HarmonyThreadId(target.videoKey, target.id))
+                    val removed = chat.deleteVideoConversation(HarmonyThreadId(target.videoTopic()))
                     if (!removed) chat.historyError.value = "删除视频对话失败，请检查设备存储后重试。"
                 }
             },
@@ -154,7 +154,7 @@ internal fun HarmonyVideoChat(
     asrStore: HarmonyAsrStore? = null,
     modelStore: HarmonyModelStore? = null,
     workerSource: String? = null
-) = key(chat, page.clip.clipKey, page.track.id, chat.videoRevision.collectAsState().value) {
+) = key(chat, chat.selectedTopics.collectAsState().value.topicFor(page)) {
     var session by remember { mutableStateOf<HarmonyChatThread?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -272,7 +272,10 @@ private fun ChatPanel(
     val speech = LocalHarmonySpeech.current
     val voice = rememberHarmonyDictation(asrStore, modelStore, workerSource, thread, speech)
     DisposableEffect(thread, speech) {
-        onDispose { if (speech?.active != "quote") speech?.stop() }
+        onDispose {
+            thread.queue.pause()
+            if (speech?.active != "quote") speech?.stop()
+        }
     }
     val frame by thread.stream.state.collectAsState()
     val draft by thread.draft.collectAsState()
@@ -337,9 +340,9 @@ private fun ChatPanel(
     }
     MobileChat(
         turns = state.displaying(frame), busy = busy, blocked = picking || state.compacting,
-        followUps = if (page == null) chat.followUps(thread) else null,
+        followUps = chat.followUps(thread, page, selected),
         compaction = chat.compaction(thread, state),
-        onEditFollowUp = { row, questionIndex, replacement -> chat.editFollowUp(thread, row, questionIndex, replacement) },
+        onEditFollowUp = { row, questionIndex, replacement -> chat.editFollowUp(thread, page, row, questionIndex, replacement) },
         draft = draft, error = attachmentError ?: state.error,
         conversationKey = thread.id.entryId, video = video, modifier = Modifier.fillMaxSize(),
         onDraft = { thread.draft.value = it },

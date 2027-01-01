@@ -16,6 +16,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.*
 
+internal fun ConversationEntry.videoTopic() = checkNotNull(VideoTopic.parse(id)?.takeIf { it.clip == videoKey })
+
 internal class ReaderTabRequest(val tab: String)
 
 internal data class ReaderPage(
@@ -247,11 +249,12 @@ internal class ReadingController(
     suspend fun videoConversations(keyword: String): List<ConversationEntry> {
         val storage = scope.coroutineContext.minusKey(Job)
         val rows = withContext(storage) {
-            archive.videoChatRows().mapNotNull { row ->
+            (chat?.videoRows() ?: archive.videoChatRows()).map { row ->
                 ensureActive()
+                val topic = checkNotNull(row.id.topic)
                 ConversationEntry(
-                    id = row.id.thread, videoKey = row.id.clip, title = row.title, excerpt = row.preview,
-                    contextTitle = listOf(row.author, row.id.thread).filter(String::isNotBlank).joinToString(" · "),
+                    id = topic.id, videoKey = topic.clip, title = row.title, excerpt = row.preview,
+                    contextTitle = listOf(row.author, topic.track).filter(String::isNotBlank).joinToString(" · "),
                     url = row.url, updatedAtMs = row.updatedAtMs, updatedLabel = harmonyLocalDate(row.updatedAtMs)
                 )
             }
@@ -260,7 +263,10 @@ internal class ReadingController(
         return withIsolatedJsvm(checkNotNull(workerSource()), "BiliScript-VideoSearch") { js ->
             searchVideoConversations(
                 rows, keyword,
-                read = { row -> withContext(storage) { archive.read(checkNotNull(row.videoKey), row.id) } },
+                read = { row ->
+                    val topic = row.videoTopic()
+                    withContext(storage) { chat?.videoNotes(topic) ?: archive.read(topic.clip, topic.storageTrack) }
+                },
                 evaluate = js::evaluateWorkerJson
             ) { row, excerpt ->
                 row.copy(excerpt = excerpt, matchedQuery = keyword)
@@ -268,11 +274,19 @@ internal class ReadingController(
         }
     }
 
+    fun newVideoConversation(): Job = scope.launch {
+        val page = state.value.page ?: return@launch
+        chat?.newVideo(page)?.join()
+        if (state.value.page === page) {
+            state.value = state.value.copy(page = page.copy(tabRequest = ReaderTabRequest(READER_TAB_CHAT)))
+        }
+    }
+
     fun openVideoConversation(entry: ConversationEntry): Job {
-        val clip = checkNotNull(entry.videoKey)
-        return load(entry.id, allowAutomatic = false, chatClip = clip) {
-            if (state.value.page?.clip?.clipKey != clip) {
-                flow.open(entry.url, VideoOpenMode.READER, ReadingVisitRequest(entry.id))?.join()
+        val topic = entry.videoTopic()
+        return load(topic.track, allowAutomatic = false, chatTopic = topic) {
+            if (state.value.page?.clip?.clipKey != topic.clip) {
+                flow.open(entry.url, VideoOpenMode.READER, ReadingVisitRequest(topic.track))?.join()
             }
         }
     }
@@ -638,7 +652,7 @@ internal class ReadingController(
         transcribing: Boolean = false,
         allowAutomatic: Boolean = true,
         partHit: Boolean = false,
-        chatClip: String? = null,
+        chatTopic: VideoTopic? = null,
         begin: suspend () -> Unit
     ): Job = scope.launch {
             if (action != null) return@launch
@@ -668,17 +682,18 @@ internal class ReadingController(
                     )
                     return@launch
                 }
-                if (chatClip != null && current.activeClip?.clipKey != chatClip) {
+                if (chatTopic != null && current.activeClip?.clipKey != chatTopic.clip) {
                     state.value = state.value.copy(error = current.error ?: "原视频已变更，请从伴读记录重新打开。")
                     return@launch
                 }
-                enterReaderPage(
+                val opened = enterReaderPage(
                     session = current.session as PublicReadingSession,
                     requested = requested,
                     allowAutomatic = allowAutomatic,
                     partHit = partHit,
-                    openChat = chatClip != null
+                    openChat = chatTopic != null
                 )
+                if (chatTopic != null && opened != null) chat?.selectVideo(chatTopic)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ReadingSubtitleUnavailable) {
