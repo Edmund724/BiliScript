@@ -6,6 +6,8 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.theme.ReaderThemeMode
 import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.ChatComposerDraft
+import com.biliscript.mobile.chat.ChatFollowUp
 import com.biliscript.mobile.chat.ChatImageAttachment
 import com.biliscript.mobile.reader.GeneralChatArchive
 import java.io.File
@@ -714,13 +716,19 @@ class GeneralChatTest {
             val sessions = GeneralConversations(reader, this) { 20L }
             sessions.ensureMainStreamLoaded()
             assertEquals("first", sessions.current.entryId)
+            sessions.current.queue.pending.enqueue(ChatFollowUp(
+                checkNotNull(reader.followUpTarget(0.0)), ChatComposerDraft("先前的追问"), steer = false, paused = true
+            ))
             sessions.current.ask("另一个话题")
             sessions.current.awaitReply()
             assertNull(sessions.current.error)
             val recent = sessions.current.entryId
             assertNotEquals("first", recent)
             assertEquals("另一个话题", sessions.current.turns.single().question)
+            assertTrue(sessions.current.followUps().items.isEmpty())
             sessions.selectSegment("first")
+            assertEquals("先前的追问", sessions.current.followUps().items.single().draft.text)
+            assertTrue(sessions.current.followUps().items.single().paused)
             sessions.current.ask("新的问题")
             sessions.current.awaitReply()
             assertEquals("first", sessions.current.entryId)

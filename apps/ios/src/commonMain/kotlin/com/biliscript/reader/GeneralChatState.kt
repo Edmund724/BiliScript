@@ -22,7 +22,8 @@ internal class GeneralChatState(
     initial: TurnHistory,
     private val onPruned: (Set<String>) -> Unit = {},
     private val onSaved: (TurnHistory) -> Unit = {},
-    var selected: Boolean = false
+    var selected: Boolean = false,
+    private val onSplit: (String, ConversationDraft) -> Unit = { _, _ -> }
 ) : ConversationState(runtime, scope, initial, elapsed, ordinaryId = id) {
     var saved by mutableStateOf(initial.isNotEmpty())
         private set
@@ -42,6 +43,8 @@ internal class GeneralChatState(
             send(turn, turns.size, clearDraft = true)
             return
         }
+        val submitted = input
+        val queued = queue.pending.items
         busy = true
         session.launchReply {
             val next = try {
@@ -56,11 +59,19 @@ internal class GeneralChatState(
             }
             if (session.stopping || !session.available) return@launchReply
             if (next != activeSegmentId) {
+                // 切段判定期间新排入的追问跟随本轮，先前暂停的队列留在原段。
+                val previousIds = queued.mapTo(mutableSetOf()) { it.id }
+                val retained = queue.pending.items.filter { it.id in previousIds }
+                onSplit(entryId, ConversationDraft(
+                    submitted.cleared(), scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset,
+                    retained.map { it.copy(paused = true) }
+                ))
+                retained.forEach { queue.pending.update(it, null) }
                 rows.clear()
                 activeSegmentId = next
                 saved = false
             }
-            send(turn, turns.size, clearDraft = true)
+            send(turn, turns.size, clearDraft = input == submitted)
         }
     }
 
@@ -106,7 +117,7 @@ internal class GeneralConversations(
         return GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, initial, ::forget, { saved ->
             stream = stream.filterNot { it.turn.generalSegment == saved.last().generalSegment } + saved.rows
             updateIndex()
-        }, selected)
+        }, selected) { id, draft -> drafts[null, id] = draft }
     }
 
     var current by mutableStateOf(main())
