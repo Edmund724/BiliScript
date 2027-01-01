@@ -510,24 +510,6 @@ export function groupGeneralSegmentCardsByDate(
   return groups;
 }
 
-export function removeGeneralSegmentMessages<T extends { id?: string; segmentId?: string }>(
-  messages: readonly T[],
-  segmentId: string
-): { messages: T[]; removedIds: string[] } {
-  const target = segmentId.trim();
-  if (!target) return { messages: [...messages], removedIds: [] };
-  const kept: T[] = [];
-  const removedIds: string[] = [];
-  for (const msg of messages) {
-    if (getMessageSegmentId(msg) === target) {
-      if (msg.id) removedIds.push(msg.id);
-    } else {
-      kept.push(msg);
-    }
-  }
-  return { messages: kept, removedIds };
-}
-
 export interface LegacyGeneralConversationInput {
   id: string;
   createdAt?: number;

@@ -2194,7 +2194,7 @@ describe("切换历史对话", () => {
     Object.defineProperty(messages, "scrollTo", { configurable: true, value: scrollTo });
 
     clickHistoryOpen(historyList, "conv-b");
-    await waitFor(() => historyPage.hidden);
+    await waitFor(() => historyPage.hidden === true);
     expect(stopRequests(ports[0])).toHaveLength(0);
     expect(chatSessionState.currentConversationId).toBe("conv-a");
     expect(messages.textContent).toContain("原会话的新问题");

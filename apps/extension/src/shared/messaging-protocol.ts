@@ -857,7 +857,7 @@ export type SubtitleCacheRequestPayloadMap = {
     expectedCoveredMessageIds?: string[];
     expectedBoundaryContent?: string;
   };
-  "delete-conversation-atomic": { ids: string[] };
+  "delete-conversation-atomic": { ids: string[]; segmentId?: string };
   "clear-conversations-atomic": Record<never, never>;
   "migrate-legacy-conversations": {
     conversations: PersistedConversationRecord[];

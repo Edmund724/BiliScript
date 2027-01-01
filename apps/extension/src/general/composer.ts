@@ -9,7 +9,7 @@ interface ChatEditor extends ComposerDraftEditor, Omit<WorkspaceChatView, "attac
 }
 
 type GeneralEditor = ChatEditor & Pick<GeneralChatView,
-  "newSegment" | "followLatest" | "selectSegment" | "deleteSegment" | "openCollection">;
+  "newSegment" | "followLatest" | "selectSegment" | "openCollection">;
 
 let editor: GeneralEditor;
 let pages: ReturnType<typeof createGeneralPages>;

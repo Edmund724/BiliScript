@@ -1,6 +1,6 @@
 import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import { GENERAL_MAIN_STREAM_ID, isGeneralMainStreamId } from "@biliscript/core/ai/conversation-types";
-import { mergeLegacyGeneralConversations, removeGeneralSegmentMessages } from "@biliscript/core/ai/general-stream";
+import { extractSegmentMessages, mergeLegacyGeneralConversations } from "@biliscript/core/ai/general-stream";
 import { CONVERSATIONS_SYNC_SIGNAL_KEY } from "../shared/messaging-protocol.js";
 import { isPlaylistPage } from "@biliscript/core/bilibili/video-id-shared";
 import { resolveBiliHistoryUrl } from "./history-video.js";
@@ -956,30 +956,49 @@ export async function deleteConversationEntry(
   return parseConversationIdList(res.removedIds);
 }
 
-export async function deleteGeneralSegmentEntry(
-  segmentId: string,
-  options: { storage?: StorageArea; clientId?: string } = {}
-): Promise<ChatSessionMessage[] | null> {
-  const current = await readConversationById(GENERAL_MAIN_STREAM_ID, options.storage);
-  if (!current || current.kind !== "chat") return null;
-  const { messages, removedIds } = removeGeneralSegmentMessages(current.messages, segmentId);
-  if (!removedIds.length && messages.length === current.messages.length) {
-    return current.messages;
-  }
-  if (!messages.length) {
-    await deleteConversationEntry(GENERAL_MAIN_STREAM_ID, options);
+export async function deleteGeneralSegmentEntry(segmentId: string) {
+  const id = GENERAL_MAIN_STREAM_ID;
+  const store = resolveActiveSubtitleStore();
+  const current = await readConversationById(id);
+  if (current?.kind !== "chat") return null;
+  const messages = extractSegmentMessages(current.messages, segmentId);
+  if (!messages.length) return null;
+  const ids = new Set(messages.map(message => message.id));
+  const [summaryAnchor, progress] = await Promise.all([
+    store.getGeneralSegmentAnchor(segmentId), store.getQuizProgress(id)
+  ]);
+  const answers = progress.filter(row => ids.has(row.messageId));
+  const { persisted, images } = extractImagesForAtomicWrite([{ ...current, messages }]);
+  const record = persisted[0];
+  if (!record?.messages?.length) return null;
+
+  async function refresh(): Promise<ChatSessionMessage[]> {
+    const latest = await readConversationById(id);
+    const summary = latest && toConversationSummaryItem(latest);
+    const storage = resolveDefaultLocalStorage();
+    if (latest?.kind === "chat" && summary) {
+      patchSavedConversationSummaries(summary);
+      await emitConversationSyncSignal(storage, { op: "upsert", originClientId: TAB_CLIENT_ID, summary });
+      return latest.messages;
+    }
+    setSavedConversations(chatSessionState.savedConversations.filter(item => item.id !== id));
+    await emitConversationSyncSignal(storage, { op: "delete", originClientId: TAB_CLIENT_ID, deletedIds: [id] });
     return [];
   }
-  const next: StoredConversation = {
-    ...current,
-    updatedAt: Date.now(),
-    messages
+
+  await store.deleteConversationAtomic([id], segmentId);
+  const appendTurn = { messages: record.messages };
+  return {
+    messages: await refresh(),
+    async undo() {
+      await store.upsertConversationAtomic({
+        conversation: { ...record, updatedAt: Date.now() }, images, appendTurn, maxCount: 0
+      });
+      if (summaryAnchor) await store.patchConversationSummaryAnchor({ id, segmentId, summaryAnchor });
+      await Promise.all(answers.map(row => store.patchQuizProgress(id, row)));
+      return refresh();
+    }
   };
-  await saveConversationEntry(next, {
-    ...options,
-    clearSummaryAnchor: true
-  });
-  return messages;
 }
 
 export async function clearConversationHistory(

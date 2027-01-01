@@ -113,6 +113,19 @@ try {
       await send(2, false, false);
       await click(panel, ".chat-video-context", "video-chat");
       await send(3, true, false);
+      await click(panel, "#biliscript-reading-chat-more-btn", "video-chat");
+      await click(panel, ".general-popout", "video-chat");
+      const detached = await waitFor("弹出视频话题", async () => {
+        const targets = await (await fetch(`http://127.0.0.1:${ctx.browser.port}/json/list`)).json();
+        return targets.find(item => item.url.includes("side-panel.html?general=1&popup=1&conversation="));
+      });
+      const popup = await CDP.connect(detached.webSocketDebuggerUrl);
+      ctx.cdps.push(popup);
+      await waitFor("独立窗口续接原视频话题", () => popup.evaluate(`
+        document.querySelector("#video-chat:not([hidden]) iframe")?.contentDocument?.body.innerText.includes("测试回复 3")
+      `));
+      log("PASS 独立窗口续接视频话题");
+      await popup.send("Page.close");
       await click(panel, ".workspace-sidebar-toggle", "video-chat");
       await click(panel, "#start");
       await check("抽屉新聊天重新附上字幕", "video-chat", attached +
@@ -146,6 +159,20 @@ try {
       await cdp.send("Page.navigate", { url: TEST_VIDEO_URL });
       await check("回到视频页恢复入口和通用草稿", "conversation", tabs +
         ` && d.querySelector("${input}")?.value === "保留这段草稿"`);
+      await click(panel, input, "conversation");
+      await panel.send("Input.insertText", { text: "PERF_QUESTION_4" });
+      await click(panel, "#biliscript-reading-chat-send-btn", "conversation");
+      await check("普通话题收到回复", "conversation", 'd.body.innerText.includes("测试回复 4")');
+      await click(panel, ".workspace-sidebar-toggle", "conversation");
+      await click(panel, "#recent .chat-history-open[data-id]");
+      await check("从历史返回视频", "video-chat", 'd.body.innerText.includes("测试回复 3")');
+      await click(panel, ".workspace-sidebar-toggle", "video-chat");
+      await click(panel, "#recent .chat-history-remove[data-segment-id]");
+      await check("删除普通话题保留视频问答", "video-chat",
+        'd.body.innerText.includes("测试回复 3") && !document.querySelector("#recent [data-segment-id]")');
+      await click(panel, ".bs-undo-btn", "video-chat");
+      await check("原位撤销恢复普通话题", "video-chat",
+        'd.body.innerText.includes("测试回复 3") && !!document.querySelector("#recent [data-segment-id]")');
     } catch (error) {
       await screenshot(panel, artifactDir("scenarios/video-page-chat/failure.png"));
       throw error;

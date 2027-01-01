@@ -833,14 +833,14 @@ function createSubtitleCacheRpcAdapter(): SubtitleIdbStore {
         (fallbackStore) => fallbackStore.patchConversationSummaryAnchor(input),
         "更新会话摘要锚点失败"
       ),
-    deleteConversationAtomic: (ids) =>
+    deleteConversationAtomic: (ids, segmentId) =>
       callSubtitleStoreRpcOrFallback(
-        { type: "subtitle-cache", op: "delete-conversation-atomic", ids },
+        { type: "subtitle-cache", op: "delete-conversation-atomic", ids, ...(segmentId !== undefined ? { segmentId } : {}) },
         (response) => ({
           removedIds: response.removedIds ?? [],
           removedImageIds: response.removedImageIds ?? []
         }),
-        (fallbackStore) => fallbackStore.deleteConversationAtomic(ids),
+        (fallbackStore) => fallbackStore.deleteConversationAtomic(ids, segmentId),
         "删除历史对话失败"
       ),
     clearConversationsAtomic: () =>

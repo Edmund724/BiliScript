@@ -9,7 +9,6 @@ import {
   isGeneralNewSegmentCommand,
   mergeLegacyGeneralConversations,
   normalizeGeneralPageAnchor,
-  removeGeneralSegmentMessages,
   resolveGeneralSegmentDecision
 } from "@biliscript/core/ai/general-stream";
 import {
@@ -350,7 +349,7 @@ describe("general-stream cards, deletion, and legacy migration", () => {
     expect(isGeneralNewSegmentCommand("/new topic")).toBe(false);
   });
 
-  it("removes a segment cleanly and merges legacy general conversations idempotently", () => {
+  it("merges legacy general conversations idempotently", () => {
     const main: ChatSessionMessage[] = [
       { id: "u2", role: "user", content: "主流提问", segmentId: "seg-main", createdAt: day2 }
     ];
@@ -376,9 +375,5 @@ describe("general-stream cards, deletion, and legacy migration", () => {
       }
     ]);
     expect(again.messages).toHaveLength(3);
-
-    const removed = removeGeneralSegmentMessages(migrated.messages, "legacy-conv-1");
-    expect(removed.messages.map((m) => m.id)).toEqual(["u2"]);
-    expect(removed.removedIds).toHaveLength(2);
   });
 });

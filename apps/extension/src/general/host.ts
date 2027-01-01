@@ -60,7 +60,6 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
   let pages: GeneralPage[] = [];
   let activeSegmentId = "";
   let isParallelWindow = false;
-  let displayedSegment: string | null = null;
   let seq = 0;
   let requestedChat: GeneralChatTarget | undefined;
   const selections = new Map<string, string[]>();
@@ -165,18 +164,8 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
       },
       historyChanged(cards, selected) {
         if (current !== id) return;
-        displayedSegment = selected;
         host?.historyChanged(cards, selected);
       },
-      ...(!popup && !collection ? {
-        async openWindow() {
-          const url = new URL(chrome.runtime.getURL("side-panel.html"));
-          url.searchParams.set("general", "1");
-          url.searchParams.set("popup", "1");
-          if (displayedSegment) url.searchParams.set("segment", displayedSegment);
-          await chrome.windows.create({ url: url.href, type: "popup", width: 1024, height: 760 });
-        }
-      } : {}),
       open(conversationId) {
         if (current !== id) return;
         if (conversationId && window.biliscriptPageReader) {

@@ -451,8 +451,8 @@ export function createSubtitleCacheHandler(
         });
       },
       "delete-conversation-atomic": async (m) => {
-        const res = await store.deleteConversationAtomic(Array.isArray(m.ids) ? m.ids : []);
-        forgetGeneralSessions(res.removedIds);
+        const res = await store.deleteConversationAtomic(Array.isArray(m.ids) ? m.ids : [], m.segmentId);
+        if (m.segmentId === undefined) forgetGeneralSessions(res.removedIds);
         return ok({ removedIds: res.removedIds, removedImageIds: res.removedImageIds });
       },
       "clear-conversations-atomic": async () => {

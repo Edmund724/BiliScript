@@ -343,7 +343,7 @@ describe("粘贴图片（真实压缩管线 + 组合根接线）", () => {
     expect(posted.images).toBeUndefined();
   });
 
-  it("会话已激活时确认新会话：附件随输入框一起清空", async () => {
+  it("未发送的空白话题再次新建时保留草稿和已处理的图片", async () => {
     await activateChat();
     const input = inputEl();
     const strip = imageStrip();
@@ -351,17 +351,15 @@ describe("粘贴图片（真实压缩管线 + 组合根接线）", () => {
     await waitForImageReady(strip);
     input.value = "草稿一句";
 
-    const newChatBtn = document.getElementById(ids.readingChatNewBtn) as HTMLButtonElement;
-    newChatBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    expect(document.querySelectorAll(".confirm-dialog-host")).toHaveLength(1);
+    const chat = await lazyChat.ensureReaderChatTab();
+    await chat.startNewChatConversation();
+    expect(document.querySelectorAll(".confirm-dialog-host")).toHaveLength(0);
     expect(strip.hidden).toBe(false);
+    expect(strip.querySelectorAll(".chat-image-item")).toHaveLength(1);
     expect(input.value).toBe("草稿一句");
-
-    document.querySelector<HTMLButtonElement>(".confirm-dialog-confirm")!.click();
-
-    await waitFor(() => strip.hidden === true);
-    expect(strip.querySelectorAll(".chat-image-item")).toHaveLength(0);
-    expect(input.value).toBe("");
+    sendEnter();
+    await waitFor(() => ports[0]?.postMessage.mock.calls.length === 1);
+    expect(ports[0].postMessage.mock.calls[0][0]).toMatchObject({ prompt: "草稿一句", images: [{ mime: "image/webp" }] });
   });
 });
 

@@ -5,6 +5,7 @@ import type { GeneralPage } from "./pages.js";
 export type PageReaderAction = "subtitle" | "overview" | "new" | { conversationId: string };
 export interface WorkspaceChatView {
   deleteVideo(id: string): void;
+  deleteSegment(id: string): void;
   cancelDictation(): void;
   attachMaterial(file: File): boolean;
   openSettings(): void;
@@ -18,6 +19,7 @@ export interface PageReaderLink {
   readonly tabId: number;
   readonly workbench: boolean;
   newChat(): void;
+  openWindow?(): Promise<void>;
   open(action: PageReaderAction): void;
   openSidebar(): void;
   back(): boolean;
@@ -36,7 +38,6 @@ export interface GeneralChatView extends WorkspaceChatView {
   newSegment(): void;
   followLatest(): void;
   selectSegment(id: string): void;
-  deleteSegment(id: string): void;
   openCollection(intent: CollectionIntent): void;
   setPages(pages: GeneralPage[]): void;
   onActiveTabChanged(tabId: number): void;
@@ -58,7 +59,6 @@ export interface GeneralPanelLink {
   historyChanged(cards: readonly GeneralSegmentCard[], currentId: string | null): void;
   openSidebar?(): void;
   isNarrow?(): boolean;
-  openWindow?(): Promise<void>;
   open(id?: string): void;
 }
 

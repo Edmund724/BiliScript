@@ -778,7 +778,7 @@ export interface SubtitleIdbStore extends QuizProgressStore {
   upsertConversationAtomic(input: UpsertConversationAtomicInput): Promise<UpsertConversationAtomicResult>;
   upsertLiveTextToolItemAtomic(input: UpsertLiveTextToolItemAtomicInput): Promise<UpsertLiveTextToolItemAtomicResult>;
   patchConversationSummaryAnchor(input: PatchConversationSummaryAnchorInput): Promise<PatchConversationSummaryAnchorResult>;
-  deleteConversationAtomic(ids: string[]): Promise<DeleteConversationAtomicResult>;
+  deleteConversationAtomic(ids: string[], segmentId?: string): Promise<DeleteConversationAtomicResult>;
   clearConversationsAtomic(): Promise<DeleteConversationAtomicResult>;
   migrateLegacyConversationsAtomic(input: MigrateLegacyConversationsInput): Promise<MigrateLegacyConversationsResult>;
 

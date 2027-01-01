@@ -33,7 +33,7 @@ import {
   bindCapturedFramesToMessage,
   clearTurnCapturedFrameCache
 } from "@biliscript/reader/notes/turn-frame-cache";
-import { createReaderChatLists } from "../../apps/extension/src/reader/chat/lists.js";
+import { createHistoryDeletion, createReaderChatLists } from "../../apps/extension/src/reader/chat/lists.js";
 import { createChatNoteDraftDrawer } from "../../apps/extension/src/reader/chat/note-draft-drawer.js";
 import {
   addSubtitleItemHighlight,
@@ -217,6 +217,29 @@ describe("Stage 2 (#169): 4 处可逆删除统一接入撤销胶囊、即时持�
     resetSubtitleStoreClientForTests();
     document.body.innerHTML = "";
     vi.restoreAllMocks();
+  });
+
+  it("视频页删除普通话题后可撤销，保留附件和期间新增的其他话题", async () => {
+    mountReadingViewHost();
+    const live = makeConversation("video-active");
+    applyConversationIdentity({ id: live.id, history: live.messages });
+    const base = makeConversation("general-main-stream", { contextKey: "general", withImage: true });
+    const first = base.messages.map((message, index) => ({ ...message, segmentId: "a", id: "a" + index }));
+    const second = { role: "user" as const, content: "另一段", segmentId: "b", id: "b1" };
+    const third = { ...second, segmentId: "c", id: "c1" };
+    const chat = { ...base, contextRef: null, isVideoContext: false, contextUrl: "", messages: [...first, second] };
+    await saveConversationEntry(chat, { maxCount: 0 });
+    const deletion = createHistoryDeletion({
+      deleteById: async () => null, isTurnActive: () => false, confirmDeleteCurrent: () => false
+    });
+    await deletion.deleteSegment("a");
+    expect(await readConversationById(base.id)).toMatchObject({ messages: [second] });
+    expect(getReaderUndoCapsule()?.getActiveAction()?.targetKey).toBe("segment:a");
+    await saveConversationEntry({ ...chat, messages: [second, third] }, { maxCount: 0 });
+    await getReaderUndoCapsule()?.triggerUndo();
+    expect(await readConversationById(base.id)).toMatchObject({ messages: [second, third, ...first] });
+    expect(chatSessionState.currentConversationId).toBe(live.id);
+    expect(chatSessionState.chatHistory).toEqual(live.messages);
   });
 
   it("1a. 对话历史非流式单条删除：即时删库 + 撤销原子写回含附件图片与原排序 + 保留高风险清空确认", async () => {

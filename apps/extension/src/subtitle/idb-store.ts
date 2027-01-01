@@ -118,6 +118,7 @@ import {
   type PatchConversationSummaryAnchorInput,
   type PatchConversationSummaryAnchorResult,
   type PersistedConversationImageEntry,
+  type PersistedConversationMessage,
   type PersistedConversationRecord,
   type PruneConversationsResult,
   type PutAiArtifactInput,
@@ -1729,6 +1730,30 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     return list;
   }
 
+  async function removeMessageAssets(
+    tx: IDBTransaction, id: string, ts: number,
+    change: { removed: Set<string>; stale: string[] } | { messages: PersistedConversationMessage[]; activeImageIds: Set<string> }
+  ) {
+    if ("messages" in change || change.removed.size) {
+      const progress = await readQuizProgress(tx, id);
+      if (progress.length) {
+        const ids = "removed" in change ? change.removed : new Set(change.messages.map(quizMessageId));
+        const retained = progress.filter(row => ids.has(row.messageId) === ("messages" in change));
+        if (retained.length !== progress.length) writeQuizProgress(tx, id, retained);
+      }
+    }
+    const stale = "stale" in change ? change.stale : [];
+    if ("activeImageIds" in change) {
+      const index = tx.objectStore(CHAT_IMAGES_IDB_STORE).index(CHAT_IMAGES_INDEX_CONVERSATION_ID);
+      await walkKeyCursor(index, id, key => {
+        if (!change.activeImageIds.has(String(key))) stale.push(String(key));
+      });
+    }
+    if (stale.length) {
+      await mutateAttachmentsWithLedger(tx, ts, (s, d) => delChatImgIdsWithDelta(s, d, stale, id));
+    }
+  }
+
   async function deleteConvsAndImgsInTx(tx: IDBTransaction, convIds: readonly string[], ts: number): Promise<string[]> {
     const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
     const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
@@ -3114,7 +3139,6 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           CONV_IMG_META_STORES,
           "readwrite",
           async (tx) => {
-            const imgStore = tx.objectStore(CHAT_IMAGES_IDB_STORE);
             const replacement = input.replaceSummaries !== undefined
               ? await planSummaryReplacement(tx, split.meta, split.body, input.replaceSummaries, limit)
               : null;
@@ -3134,24 +3158,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             }
 
             if (split.body.kind === "chat") {
-              if (!delta || delta.removed.size) {
-                const progress = await readQuizProgress(tx, split.meta.id);
-                if (progress.length) {
-                  const active = new Set(split.body.messages.map(quizMessageId));
-                  const retained = progress.filter(row => delta ? !delta.removed.has(row.messageId) : active.has(row.messageId));
-                  if (retained.length !== progress.length) writeQuizProgress(tx, split.meta.id, retained);
-                }
-              }
-              const staleImgIds: string[] = delta?.stale ?? [];
-              if (!delta) {
-                await walkKeyCursor(imgStore.index(CHAT_IMAGES_INDEX_CONVERSATION_ID), split.meta.id, (pk) => {
-                  const key = String(pk);
-                  if (!activeImageIds.has(key)) staleImgIds.push(key);
-                });
-              }
-              if (staleImgIds.length > 0) {
-                await mutateAttachmentsWithLedger(tx, ts, (s, d) => delChatImgIdsWithDelta(s, d, staleImgIds, delta ? split.meta.id : undefined));
-              }
+              await removeMessageAssets(tx, split.meta.id, ts, delta ?? { messages: split.body.messages, activeImageIds });
             }
 
             if (!delta) await putConversationRows(tx, split.meta, split.body, input.conversation.summaryAnchor === null);
@@ -3261,15 +3268,30 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         });
       }),
 
-    deleteConversationAtomic: (ids) =>
+    deleteConversationAtomic: (ids, segmentId) =>
       enqueue(async () => {
         const cleanIds = cleanIdList(ids);
         if (cleanIds.length === 0) return { removedIds: [], removedImageIds: [] };
         const ts = now();
-        return withTx(CONV_IMG_META_STORES, "readwrite", async (tx) => ({
-          removedIds: cleanIds,
-          removedImageIds: await deleteConvsAndImgsInTx(tx, cleanIds, ts)
-        }));
+        return withTx(CONV_IMG_META_STORES, "readwrite", async tx => {
+          if (segmentId !== undefined) {
+            const id = GENERAL_MAIN_STREAM_ID;
+            if (cleanIds.length !== 1 || cleanIds[0] !== id || !segmentId.trim() || isSingleSegment(segmentId)) {
+              throw new Error("聊天分段标识无效");
+            }
+            const meta = normalizeConversationMetaRecord(await idbReq(tx.objectStore(CONVERSATION_META_IDB_STORE).get(id)));
+            const [first] = await segmentPrefix(tx, segmentId, 0);
+            if (!meta || !first?.id) throw new Error("这段聊天已不存在，请刷新历史记录。");
+            meta.updatedAt = ts;
+            const delta = await appendGeneralTurn(tx, { id, kind: "chat", updatedAt: ts, messages: [] }, meta, first.id);
+            await removeMessageAssets(tx, id, ts, delta);
+            scheduleIndexRefresh(true);
+            if (meta.messageCount) return { removedIds: [], removedImageIds: delta.stale };
+            await deleteConvsAndImgsInTx(tx, cleanIds, ts);
+            return { removedIds: cleanIds, removedImageIds: delta.stale };
+          }
+          return { removedIds: cleanIds, removedImageIds: await deleteConvsAndImgsInTx(tx, cleanIds, ts) };
+        });
       }),
 
     clearConversationsAtomic: () =>

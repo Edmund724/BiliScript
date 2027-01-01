@@ -12,7 +12,6 @@ import {
   findSubtitlePreviewAtTime,
   type TimestampNavDeps
 } from "@biliscript/reader/ui/timestamp-nav";
-import { confirmDialog as defaultConfirmDialog, type ConfirmDialogOptions } from "@biliscript/reader/ui/confirm-dialog";
 import type { CaptureCurrentVideoFrame, ImagePart } from "@biliscript/core/ai/types";
 import { buildContextKey } from "@biliscript/core/ai/conversation";
 import { getRenderableSubtitleItems } from "@biliscript/core/settings/reader-transcribing";
@@ -41,7 +40,6 @@ import {
 } from "../core/context-assembly.js";
 import { resolveAiConversationContext, resolveAiConversationPageRef } from "../ai/context-resolver.js";
 import {
-  applyConversationIdentity,
   applyLiveContextToMain,
   chatSessionState,
   defaultProviderMissingKey,
@@ -75,7 +73,6 @@ import { createSendGate, type StartSubtitleFetchOptions } from "./send-gate.js";
 import type { EnsureOnDemandAsrResult } from "../asr/asr-trigger.js";
 import { createConversationReplay } from "@biliscript/reader/chat/replay";
 import type { GeneralStreamViewController } from "@biliscript/reader/chat/general-stream-view";
-import { deleteGeneralSegmentEntry } from "./conversation-storage.js";
 
 export {
   chatSessionState,
@@ -118,7 +115,6 @@ export interface ChatTabViewAdapter {
   resetScrollFollow: () => void;
   prepareForNewConversation: () => void;
   seekReadingTarget: (seconds: number) => number | null;
-  confirmDialog?: (options: ConfirmDialogOptions) => Promise<boolean>;
 }
 
 export interface CreateChatTabDomainDeps {
@@ -242,7 +238,7 @@ export interface ChatTabDomain {
   bindGeneralSession: (windowId: number) => Promise<void>;
   startGeneralNewSegment: () => void;
   syncGeneralSegment: (id: string) => void;
-  deleteGeneralSegment: (segmentId: string) => Promise<boolean>;
+  forgetGeneralSegment: (segmentId: string) => void;
   renderConversationReplay: () => void;
   restoreLatestConversation: () => Promise<boolean>;
   loadContextState: (opts?: LoadContextStateOptions) => Promise<boolean>;
@@ -262,7 +258,6 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
   let suppressInterruptViewResetDepth = 0;
   let contextLoadRenderSeq = 0;
   const syncDebounceMs = deps.syncDebounceMs ?? 120;
-  const confirmPrompt = deps.view.confirmDialog ?? defaultConfirmDialog;
   let clipExit: Animation | null = null;
   let clipEnter: Animation | null = null;
   let pendingClipEnter = false;
@@ -766,21 +761,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     bindGeneralSession: (windowId) => runtime.bindGeneralSession(windowId),
     startGeneralNewSegment: runtime.startGeneralNewSegment,
     syncGeneralSegment: runtime.syncGeneralSegment,
-    async deleteGeneralSegment(segmentId: string) {
-      const confirmed = await confirmPrompt({
-        message: "确定删除这段通用对话吗？删除后无法恢复。",
-        confirmText: "删除",
-        danger: true
-      });
-      if (!confirmed || runtime.isTurnActive()) return false;
-      const updated = await deleteGeneralSegmentEntry(segmentId);
-      if (!updated) return false;
-      applyConversationIdentity({ history: updated });
-      replay.render();
-      runtime.forgetGeneralSegment(segmentId);
-      deps.renderHistoryList();
-      return true;
-    },
+    forgetGeneralSegment: runtime.forgetGeneralSegment,
     renderConversationReplay: () => replay.render(),
     restoreLatestConversation: () => restoreLatestSilently(),
     loadContextState: contextLoad.loadContextState,

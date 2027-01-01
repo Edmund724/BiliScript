@@ -1,7 +1,8 @@
+import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
 import { state } from "@biliscript/reader/state/page-state";
 import { parseConversationId } from "@biliscript/core/shared/brand";
 import { createGeneralStreamView } from "@biliscript/reader/chat/general-stream-view";
-import { ensureConversationId, setVideoContextRemoved } from "@biliscript/reader/chat/chat-state";
+import { applyConversationIdentity, ensureConversationId, setVideoContextRemoved } from "@biliscript/reader/chat/chat-state";
 import { createBrowserControl } from "../../browser/scope.js";
 import { buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
 import { parseVideoRef } from "@biliscript/core/shared/video-ref";
@@ -948,7 +949,7 @@ async function deleteVideo(raw: string) {
 
 function deleteSegment(id: string) {
   if (!canChangeSegment()) return;
-  void chatDomain.deleteGeneralSegment(id).catch(() => messagesNotice.show("删除聊天失败，请重试。", 4000));
+  void historyDeletion.deleteSegment(id);
 }
 
 const chatDomain = createChatTabDomain({
@@ -1307,6 +1308,13 @@ async function openGeneralChat(target?: GeneralChatTarget): Promise<void> {
 }
 
 const deletionDeps: HistoryDeletionDeps = {
+  onDeleteError: () => messagesNotice.show("删除聊天失败，请刷新历史记录后重试。", 4000),
+  onSegmentHistory(messages, removedId) {
+    if (!general || sessionClosed) return;
+    applyConversationIdentity({ history: messages });
+    if (removedId) chatDomain.forgetGeneralSegment(removedId);
+    chatDomain.renderConversationReplay();
+  },
   deleteById: (id) => chatDomain.deleteConversation(id),
   isTurnActive: () => chatDomain.isTurnActive(),
   confirmDeleteCurrent: (message) => confirmDialog({ message, confirmText: "删除", danger: true })
@@ -1405,7 +1413,8 @@ surfaceStack.register({
     const workbench = activeById(ids.chatWorkbenchBtn, "button");
     if (workbench) workbench.hidden = Boolean(workspacePanel?.workbench) || state.settings.generalChatMode === "off";
     const popout = els.moreMenu?.querySelector<HTMLButtonElement>(".general-popout");
-    if (popout) popout.hidden = !general?.openWindow || state.settings.showReaderDetachButton === false;
+    if (popout) popout.hidden = !pageReader()?.openWindow || state.settings.showReaderDetachButton === false ||
+      (!general && !chatSessionState.savedConversations.some(item => item.id === chatSessionState.currentConversationId));
   },
   triggerActiveClass: "is-active",
   fallbackOrigin: "top right",
@@ -1618,6 +1627,7 @@ function activateSessionTriggers(): void {
       void applyConversationSyncSignal(signal, {
         ...(local !== undefined ? { storage: local } : {}),
         onCurrentUpdated: () => {
+          if (general) ensureConversationId(GENERAL_MAIN_STREAM_ID);
           chatDomain.renderInitialState();
         }
       })
@@ -1862,6 +1872,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   syncToolsVideoContextItems();
   const view = {
     deleteVideo,
+    deleteSegment,
     openSettings,
     attachMaterial: composerDraft.attachMaterial,
     cancelDictation: () => dictation.close()
@@ -1881,15 +1892,15 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
       openPagePicker();
     };
   }
+  const popout = workspaceRoot?.querySelector<HTMLButtonElement>(".general-popout");
+  const openWindow = pageReader()?.openWindow;
+  if (popout && openWindow) {
+    popout.onclick = () => {
+      surfaceStack.close("more");
+      void openWindow().catch(() => messagesNotice.show("无法弹出独立窗口，请重试。", 4000));
+    };
+  }
   if (general) {
-    const popout = workspaceRoot?.querySelector<HTMLButtonElement>(".general-popout");
-    if (popout && general.openWindow) {
-      const openWindow = general.openWindow;
-      popout.onclick = () => {
-        surfaceStack.close("more");
-        void openWindow().catch(() => messagesNotice.show("无法弹出独立窗口，请重试。", 4000));
-      };
-    }
     bindPagePicker(initGeneralComposer(general, {
       ...editor,
       newSegment: () => void startNewChatConversation(),
@@ -1899,7 +1910,6 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
         scrollFollow.reset();
       },
       selectSegment,
-      deleteSegment,
       openCollection: collectionActions.openCollection
     }, composerDraft));
     await chatDomain.bindGeneralSession(general.windowId);

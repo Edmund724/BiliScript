@@ -148,8 +148,8 @@ export function buildUiHtml(): string {
                     ${capabilities.supportsDetachedWindow ? `<button id="${DETACH_BTN_ID}" type="button" class="biliscript-reading-chat-more-item" title="弹出独立窗口" aria-label="弹出独立窗口" aria-pressed="false"${detachHiddenAttr}>
                       ${READING_HEADER_ICONS.detach}<span>弹出独立窗口</span>
                     </button>` : ""}
-                    ${general ? `<button type="button" class="biliscript-reading-chat-more-item general-popout" hidden>${READING_HEADER_ICONS.detach}<span>弹出独立窗口</span></button>` : `
-                    <button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-chat-more-item chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false">
+                    ${workspace && !capabilities.supportsDetachedWindow ? `<button type="button" class="biliscript-reading-chat-more-item general-popout" hidden>${READING_HEADER_ICONS.detach}<span>弹出独立窗口</span></button>` : ""}
+                    ${general ? "" : `<button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-chat-more-item chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false">
                       ${renderUiIcon("notebookPen")}<span>笔记草稿</span>
                       <span id="${ids.readingChatNoteDraftBadge}" class="chat-note-draft-badge" aria-hidden="true" hidden></span>
                     </button>

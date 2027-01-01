@@ -105,7 +105,18 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   let videoChats: readonly RecentVideoChat[] = [];
   const params = new URLSearchParams(location.search);
   const followVideo = options.mode === "side-panel" && !params.has("popup") && !params.has("collection");
+  async function openWindow() {
+    const url = new URL(chrome.runtime.getURL("side-panel.html"));
+    url.searchParams.set("general", "1");
+    url.searchParams.set("popup", "1");
+    if (activeChat === "video") {
+      if (!activeVideoId) return;
+      url.searchParams.set("conversation", activeVideoId);
+    } else if (lastGeneralSegmentId) url.searchParams.set("segment", lastGeneralSegmentId);
+    await chrome.windows.create({ url: url.href, type: "popup", width: 1024, height: 760 });
+  }
   const reader = mountPageReader(videoChat, {
+    ...(!params.has("popup") && !params.has("collection") ? { openWindow } : {}),
     followVideo,
     workbench: options.mode === "workbench",
     newChat,
@@ -191,8 +202,8 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
         currentView()?.deleteVideo(id);
       },
       remove(id) {
-        show("chat");
-        view?.deleteSegment(id);
+        back();
+        currentView()?.deleteSegment(id);
       }
     });
   }
@@ -295,4 +306,6 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
       syncRecent();
     }
   });
+  const requestedVideo = params.has("popup") && params.get("conversation");
+  if (requestedVideo) openVideoChat(requestedVideo);
 }

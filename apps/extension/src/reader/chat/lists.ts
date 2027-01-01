@@ -20,7 +20,7 @@ import { bindSubpageScrollState, type SubpageScrollStateController } from "@bili
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { chatSessionState } from "@biliscript/reader/chat/chat-state";
 import { state } from "@biliscript/reader/state/page-state";
-import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
+import { GENERAL_MAIN_STREAM_ID, type ChatSessionMessage } from "@biliscript/core/ai/conversation-types";
 import { deleteGeneralSegmentEntry, readConversationById } from "../../chat/conversation-storage.js";
 import { isLiveTextToolSummary } from "@biliscript/reader/chat/conversation-types";
 import { isLiveTextToolHistoryEntry, type LiveTextToolHistoryEntry } from "@biliscript/core/settings/live-text-tool-history";
@@ -55,6 +55,8 @@ export interface CreateReaderChatListsDeps {
   openGeneralSegment?: (segmentId: string) => Promise<void>;
   deleteById: (id: ConversationId) => Promise<ConversationDeletion | null>;
   isTurnActive: () => boolean;
+  onSegmentHistory?: (messages: ChatSessionMessage[], removedId?: string) => void;
+  onDeleteError?: () => void;
   confirmDeleteCurrent: (message: string) => boolean | Promise<boolean>;
   startNewConversation: () => Promise<boolean> | boolean;
   hideHistoryPopover: () => void;
@@ -63,6 +65,7 @@ export interface CreateReaderChatListsDeps {
 
 export interface ReaderChatLists {
   deleteConversation(id: ConversationId): Promise<void>;
+  deleteSegment(id: string): Promise<void>;
   renderHistoryList: (options?: { revealCurrent?: boolean }) => void;
   settlePendingDeletion: () => void;
   cancelPendingSwitch: () => void;
@@ -74,7 +77,7 @@ export interface ReaderChatLists {
   dispose: () => void;
 }
 
-export type HistoryDeletionDeps = Pick<CreateReaderChatListsDeps, "deleteById" | "isTurnActive" | "confirmDeleteCurrent">;
+export type HistoryDeletionDeps = Pick<CreateReaderChatListsDeps, "deleteById" | "isTurnActive" | "confirmDeleteCurrent" | "onSegmentHistory" | "onDeleteError">;
 
 export function createHistoryDeletion(
   deps: HistoryDeletionDeps,
@@ -87,59 +90,55 @@ export function createHistoryDeletion(
     invalidateReaderUndoAction({ kind: "chat-session" });
   }
 
-  async function deleteConversation(id: ConversationId): Promise<void> {
-    if (drawer?.switching() || id === GENERAL_MAIN_STREAM_ID) {
-      return;
-    }
-    const wasStreamingCurrent = id === chatSessionState.currentConversationId && deps.isTurnActive();
-    if (wasStreamingCurrent) {
-      const confirmed = await deps.confirmDeleteCurrent("正在生成的回答将被丢弃。确定删除当前会话吗？");
-      if (!confirmed) {
-        return;
-      }
-    }
-    const ids = chatSessionState.savedConversations.map((item) => item.id);
-    const index = ids.indexOf(id);
-    if (index < 0) {
-      return;
-    }
-    const summarySnapshot = chatSessionState.savedConversations[index];
-    const nextFocusId = ids[index + 1] ?? ids[index - 1] ?? "";
+  async function remove(target: { id: ConversationId } | { segmentId: string }) {
+    if (drawer?.switching()) return;
+    const segment = "segmentId" in target;
+    const id = segment ? GENERAL_MAIN_STREAM_ID : target.id;
+    if (!segment && id === GENERAL_MAIN_STREAM_ID) return;
+    const streaming = id === chatSessionState.currentConversationId && deps.isTurnActive();
+    if (streaming && !await deps.confirmDeleteCurrent("正在生成的回答将被丢弃。确定删除当前会话吗？")) return;
+    const saved = chatSessionState.savedConversations;
+    const index = saved.findIndex(item => item.id === id);
+    if (!segment && index < 0) return;
+    const summary = saved[index];
+    const nextFocusId = saved[index + 1]?.id ?? saved[index - 1]?.id ?? "";
+    const key = segment ? "segment:" + target.segmentId : id;
     drawer?.clearDetail();
     const seq = ++deletionSeq;
-    const deletion = await deps.deleteById(id);
-    if (!deletion || seq !== deletionSeq) {
-      return;
-    }
-    if (wasStreamingCurrent) {
-      invalidateReaderUndoAction({ kind: "chat-session", targetKey: id });
-    } else {
-      const label = isLiveTextToolSummary(summarySnapshot) ? "已删除伴看记录" : "已删除历史记录";
-      const undoVideoKey =
-        deletion.contextKey ||
-        summarySnapshot?.contextKey ||
-        chatSessionState.liveContextKey ||
-        chatSessionState.currentContextKey ||
-        "";
-      pushReaderUndoAction({
-        label,
-        kind: "chat-session",
-        ...(undoVideoKey ? { videoKey: undoVideoKey } : {}),
-        targetKey: id,
-        onUndo: async () => {
-          if (drawer?.switching()) {
-            return;
+    try {
+      const deletion = segment ? await deleteGeneralSegmentEntry(target.segmentId) : await deps.deleteById(id);
+      if (!deletion) return;
+      if ("messages" in deletion && segment) deps.onSegmentHistory?.(deletion.messages, target.segmentId);
+      if (seq !== deletionSeq) return;
+      if (streaming) {
+        invalidateReaderUndoAction({ kind: "chat-session", targetKey: key });
+      } else {
+        const videoKey = !segment && (summary?.contextKey || chatSessionState.liveContextKey || chatSessionState.currentContextKey);
+        pushReaderUndoAction({
+          label: isLiveTextToolSummary(summary) ? "已删除伴看记录" : "已删除历史记录",
+          kind: "chat-session",
+          ...(videoKey ? { videoKey } : {}),
+          targetKey: key,
+          onUndo: async () => {
+            if (drawer?.switching()) return;
+            drawer?.clearDetail();
+            const restored = await deletion.undo();
+            if (restored) deps.onSegmentHistory?.(restored);
+            drawer?.refresh(key);
           }
-          drawer?.clearDetail();
-          await deletion.undo();
-          drawer?.refresh(id);
-        }
-      });
+        });
+      }
+      drawer?.refresh(nextFocusId);
+    } catch {
+      deps.onDeleteError?.();
     }
-    drawer?.refresh(nextFocusId);
   }
 
-  return { deleteConversation, settlePendingDeletion };
+  return {
+    deleteConversation: (id: ConversationId) => remove({ id }),
+    deleteSegment: (segmentId: string) => remove({ segmentId }),
+    settlePendingDeletion
+  };
 }
 
 export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderChatLists {
@@ -158,7 +157,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
   let liveHistoryReturnScrollTop = 0;
   let pendingSwitchId: ConversationId | null = null;
   let switchSeq = 0;
-  const { deleteConversation, settlePendingDeletion } = createHistoryDeletion(deps, {
+  const { deleteConversation, deleteSegment, settlePendingDeletion } = createHistoryDeletion(deps, {
     switching: () => Boolean(pendingSwitchId),
     clearDetail: clearOpenLiveHistoryState,
     refresh(id) {
@@ -425,24 +424,6 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
     switching.then(completeSwitch, abortSwitch);
   }
 
-  async function deleteSegment(segmentId: string): Promise<void> {
-    if (!await deps.confirmDeleteCurrent("确定删除这段聊天吗？删除后无法恢复。")) return;
-    if (disposed || pendingSwitchId) return;
-    try {
-      await deleteGeneralSegmentEntry(segmentId);
-    } catch {
-      if (!disposed) {
-        const error = historyList.ownerDocument.createElement("div");
-        error.className = "chat-history-search-status";
-        error.setAttribute("role", "alert");
-        error.textContent = "删除聊天失败，请重试。";
-        historyList.prepend(error);
-      }
-      return;
-    }
-    if (!disposed) renderHistoryList();
-  }
-
   function bindHistoryActions(): void {
     bindRecentActions(historyList, {
       select(id) {
@@ -628,6 +609,7 @@ export function createReaderChatLists(deps: CreateReaderChatListsDeps): ReaderCh
 
   return {
     deleteConversation,
+    deleteSegment,
     renderHistoryList,
     settlePendingDeletion,
     cancelPendingSwitch,

@@ -389,6 +389,6 @@ describe("04: 同一标签页内换片/分P会话隔离与底层连接保留", (
 
     expect(chatSessionState.currentContextKey).toBe("video:BV1|101");
     expect(chatSessionState.currentConversationId).toBe("conv-video-1");
-    expect(chatSessionState.chatHistory).toEqual(conv1.messages);
+    expect(chatSessionState.chatHistory).toEqual(conv1.messages.map(item => ({ ...item, segmentId: "video:" + conv1.id })));
   });
 });

@@ -6,6 +6,7 @@ export function mountPageReader(
   host: {
     workbench: boolean;
     newChat(): void;
+    openWindow?(): Promise<void>;
     show(): void;
     restore(): void;
     openSidebar(): void;
@@ -83,6 +84,7 @@ export function mountPageReader(
   const link: PageReaderLink = {
     workbench: host.workbench,
     newChat: host.newChat,
+    ...(host.openWindow ? { openWindow: host.openWindow } : {}),
     get tabId() { return tabId; },
     open(action) {
       if (!tabId && typeof action === "string") return;
