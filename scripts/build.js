@@ -607,7 +607,7 @@ function cssOptions() {
     minify: true,
     sourcemap,
     metafile: true,
-    alias: { "biliscript-logo.svg": path.join(root, "assets/biliscript-logo.svg") },
+    alias: { "brand-mark.svg": path.join(extensionPublicRoot, "icons/brand-mark.svg") },
     loader: { ".woff2": "copy", ".svg": "dataurl" },
     assetNames: "fonts/[name]",
     logLevel: "warning",

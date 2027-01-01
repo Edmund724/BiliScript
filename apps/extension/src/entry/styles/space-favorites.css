@@ -44,7 +44,7 @@
   content: "";
   width: 18px;
   height: 18px;
-  background: url("biliscript-logo.svg") center / contain no-repeat;
+  background: url("brand-mark.svg") center / contain no-repeat;
 }
 
 #biliscript-fav-toggle::after {
