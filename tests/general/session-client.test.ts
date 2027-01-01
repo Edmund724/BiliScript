@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GeneralChatView } from "../../apps/extension/src/general/panel-link.js";
 import type { GeneralClientMessage } from "../../apps/extension/src/general/session-protocol.js";
 import type { ChatFollowUpState } from "@biliscript/reader/chat/send-options";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
@@ -68,7 +69,7 @@ async function openGeneralRuntime() {
   const { createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js");
   const { createChatInputImages } = await import("@biliscript/reader/chat/chat-input-images");
   const { createChatInputTextAttachments } = await import("@biliscript/reader/chat/chat-input-attachments");
-  const { initGeneralComposer, generalDraftChanged } = await import("../../apps/extension/src/general/composer.js");
+  const { initGeneralComposer, generalDraftChanged, connectGeneralComposer } = await import("../../apps/extension/src/general/composer.js");
   const input = document.createElement("textarea");
   const options = { onReject: vi.fn(), strip: null, onChange: generalDraftChanged };
   const images = createChatInputImages(options);
@@ -77,7 +78,13 @@ async function openGeneralRuntime() {
     input, images, files, getQuote: () => null, setQuote: vi.fn(), notice: vi.fn(),
     getMentions: () => [], setMentions: vi.fn(), resize: vi.fn()
   } as never);
+  let setPages!: GeneralChatView["setPages"];
   const id = mustConversationId("general-main-stream");
+  connectGeneralComposer({
+    id, windowId: 1, activeSegmentId: "old", isParallelWindow: false, currentTab: () => 1, followActiveTab: false,
+    connect: panel => { setPages = panel.setPages; },
+    pagesChanged: vi.fn(), segmentChanged: vi.fn(), historyChanged: vi.fn(), open: vi.fn()
+  });
   applyContextToMain({ isVideoContext: false }, "general");
   applyConversationIdentity({ id, history: [
     { role: "user", content: "此前话题", segmentId: "old", createdAt: 10 },
@@ -113,7 +120,7 @@ async function openGeneralRuntime() {
     port.emitMessage({ type: "event", turnId, event: { type: "token", data: "已回答" } });
     port.emitMessage({ type: "event", turnId, event: stopped ? { type: "stopped", reason: "用户停止" } : { type: "done" } });
   }
-  return { input, images, files, view, runtime, starts, finish };
+  return { input, images, files, view, runtime, starts, finish, setPages };
 }
 
 async function createClient(sessionId = "conv-general-test") {
@@ -215,6 +222,26 @@ describe("GENERAL_SESSION 离屏客户端接线", () => {
     runtime.forgetGeneralSegment(current);
     view.selectSegment(current);
     expect([input.value, states.at(-1)?.items]).toEqual(["", []]);
+    runtime.unbindGeneralSession();
+    window.dispatchEvent(new Event("pagehide"));
+  });
+
+  it("排队期间共享网页变化会暂停，恢复原选择后才发送", async () => {
+    const { runtime, starts, finish, setPages } = await openGeneralRuntime();
+    const states: ChatFollowUpState[] = [];
+    runtime.followUps.subscribe(state => states.push(state));
+    await runtime.sendManualTurn("第一轮");
+    await runtime.sendManualTurn("排队提问");
+    setPages([{ tabId: 2, title: "另一网页", origin: "https://example.com", url: "https://example.com/other" }]);
+    finish(0);
+    await vi.waitFor(() => expect(states.at(-1)).toMatchObject({ paused: true, items: [{ text: "排队提问" }] }));
+    expect(starts()).toHaveLength(1);
+    setPages([]);
+    runtime.followUps.resume();
+    await vi.waitFor(() => expect(starts()).toHaveLength(2));
+    expect(starts()[1].request.prompt).toBe("排队提问");
+    finish(1);
+    await vi.waitFor(() => expect(runtime.isTurnActive()).toBe(false));
     runtime.unbindGeneralSession();
     window.dispatchEvent(new Event("pagehide"));
   });
