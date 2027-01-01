@@ -126,6 +126,27 @@ class NativeStorageTest {
     }
 
     @Test
+    fun nativeIndexScoringHonorsTiesAndReportsMissingOrDamagedPages() = withStorage { runtime ->
+        val batch = JSONObject(runtime.evaluate("__bsStorage.prepareGeneralIndex('probe')"))
+        val token = batch.getLong("token")
+        suspend fun score(ties: String) = runtime.evaluate("""
+            __bsStorage.scoreGeneralBlocks(JSON.stringify({
+                average: 1, threshold: 1, terms: [{key: "A", shard: 1, factor: 1}],
+                plans: [[0, 0]], tieBlocks: $ties
+            }))
+        """.trimIndent())
+        // 唯一消息的长度、词 A 的词频和 BM25 分数均为 1，恰好等于当前末位。
+        val pages = """{"L:0":"AAAAAAAA8D8=","P:0:1":"AUEAAQEB"}"""
+        assertEquals("true", runtime.evaluate("""__bsStorage.writeGeneralIndex('$pages', $token)"""))
+        assertEquals("[0]", score("[0]"))
+        assertEquals("[]", score("[]"))
+        assertEquals("true", runtime.evaluate("""__bsStorage.writeGeneralIndex('{"P:0:1":null}', ${token + 1})"""))
+        assertEquals("null", score("[0]"))
+        assertEquals("true", runtime.evaluate("""__bsStorage.writeGeneralIndex('{"P:0:1":"AUEA"}', ${token + 2})"""))
+        assertEquals("null", score("[0]"))
+    }
+
+    @Test
     fun replacingOldSearchIndexLeavesSourceRowsAndSummariesIntact() {
         val main = compactionRecord("general", "旧段").put("id", "general-main-stream")
         val rows = main.getJSONArray("messages")
