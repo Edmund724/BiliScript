@@ -7864,7 +7864,7 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
 
 .chat-general-detail-header {
   position: sticky;
-  top: 0;
+  top: calc(-1 * var(--biliscript-space-md));
   z-index: var(--biliscript-z-header);
   isolation: isolate;
   display: flex;
