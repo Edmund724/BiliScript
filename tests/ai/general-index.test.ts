@@ -77,7 +77,7 @@ function varied(seq: number) {
 
 async function compareRankings(
   store: ReturnType<typeof storage>, query: string, limit: number,
-  filter: { domain?: string; minTs?: number } = {}, scope: GeneralHistoryScope = {}
+  filter: { domain?: string; minTs?: number; excludeIds?: ReadonlySet<string> } = {}, scope: GeneralHistoryScope = {}
 ) {
   const ranked = storage(store.values);
   const full = storage(store.values);
@@ -85,9 +85,11 @@ async function compareRankings(
   const fullFilter = { ...filter, limit, exhaustive: true };
   const all = await queryGeneralIndex(full, scope, query, fullFilter);
   expect(all.candidates).toHaveLength(limit);
+  expect(fast.partial).toBe(false);
   expect(fast.candidates).toEqual(all.candidates);
   return {
     seqs: fast.candidates.map(row => row.seq),
+    metadataReads: ranked.reads.flat().filter(key => key.startsWith("b:")).length,
     reads: ranked.reads.flat().length, fullReads: full.reads.flat().length
   };
 }
@@ -137,6 +139,36 @@ describe("通用历史全局排序", () => {
       domain: "docs2.example.org", minTs: 16
     }, { activeSegmentId: "a", coveredMessageCount: 420 });
     expect(result.seqs.every(seq => seq <= 420 && seq % 5 === 2 && seq % 39 >= 16)).toBe(true);
+  });
+
+  it("高频词各自的最高分来自不同消息时，不必读取每个块的元数据，同分旧消息仍按时间入选", async () => {
+    const store = storage();
+    const history = Array.from({ length: 4096 }, (_, i) => timed(i + 1, 12, i % 2 ? "rust rust" : "sqlite sqlite"));
+    const winners = [4092, 4093, 4094, 4095, 4096].map(seq => timed(seq, 10, "rust sqlite"));
+    await applyGeneralIndexChanges(store, [timed(1, 11, "rust sqlite"), ...history.slice(1, 4091), ...winners]);
+    const result = await compareRankings(store, "rust sqlite", 5);
+    expect(result.seqs).toEqual([1, 4096, 4095, 4094, 4093]);
+    expect(result.metadataReads).toBeLessThan(32);
+    await applyGeneralIndexChanges(store, [
+      timed(1, 11, "rust sqlite " + "cache ".repeat(50)), { id: "m4096", seq: 4096, segmentPosition: 4095 }
+    ]);
+    const filtered = await compareRankings(store, "rust sqlite", 3, { excludeIds: new Set(["m4095"]) });
+    expect(filtered.seqs).toEqual([4094, 4093, 4092]);
+  });
+
+  it("40 个查询词中两个词共用倒排分片时，稀疏块中每个命中词都只计一次", async () => {
+    const store = storage();
+    // token679 与 token712 共用分片，分处查询的前 32 个词和后 8 个词。
+    const terms = Array.from({ length: 40 }, (_, i) => "token" + (673 + i));
+    const query = terms.join(" ");
+    const history = Array.from({ length: 32 }, (_, block) =>
+      terms.map((term, i) => change(block * 64 + i + 1, term))).flat();
+    await applyGeneralIndexChanges(store, [...history, change(64, query), change(2048, query)]);
+    const result = await queryGeneralIndex(store, {}, query, { limit: 2 });
+    const full = await queryGeneralIndex(store, {}, query, { limit: 2, exhaustive: true });
+    expect(result).toEqual(full);
+    expect(result.candidates.map(row => row.seq)).toEqual([2048, 64]);
+    expect(result.candidates[0].matchedTerms).toEqual(terms);
   });
 
   it("查到高分旧消息后跳过不可能超过它的块，结果与完整评分一致", async () => {
@@ -256,6 +288,19 @@ describe("通用主流召回", () => {
     const repaired = await queryGeneralIndex(store, {}, "rust");
     expect(repaired.partial).toBe(false);
     expect(repaired.candidates.map(row => row.seq)).toEqual([65, 2, 1]);
+  });
+
+  it("长度块缺失后只登记受损块，重写同块消息可恢复其他消息的完整分值", async () => {
+    const store = storage();
+    await applyGeneralIndexChanges(store, [change(1, "rust"), change(64, "rust 字幕"), change(65, "rust")]);
+    const expected = await queryGeneralIndex(store, {}, "rust 字幕", { exhaustive: true });
+    store.values.delete("l:0");
+    const broken = await queryGeneralIndex(store, {}, "rust 字幕");
+    expect(broken.partial).toBe(true);
+    expect(broken.repair).toEqual(Array.from({ length: 64 }, (_, i) => i + 1));
+    expect(broken.candidates.map(row => row.seq)).toEqual([65]);
+    await applyGeneralIndexChanges(store, [change(1, "rust")]);
+    expect(await queryGeneralIndex(store, {}, "rust 字幕")).toEqual(expected);
   });
 
   it("消息位置块损坏后跨块编辑，未编辑消息仍可检索", async () => {

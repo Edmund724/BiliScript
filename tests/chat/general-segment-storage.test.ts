@@ -176,16 +176,19 @@ describe("通用主流按段持久化摘要与索引", () => {
     expect(await store.readGeneralIndex(["meta", "d:A1u", "d:B1u"])).toEqual({});
   });
 
-  it("同库切换分词或编码版本时首次读取不返回旧索引，分批重建保留原文和摘要", async () => {
+  it.each(["2-fallback", "3-intl", "3-fallback"])("同库重建 %s 索引时保留原文、摘要和视频会话", async previous => {
     const { store, open, spies, databases } = createStore();
     const messages = [...a, ...Array.from({ length: 51 }, (_, i) => pair("C", i, "其他历史")).flat()];
+    const video = { ...record(b), id: "conv-video", contextKey: "bilibili|BV1mAam6tEL8|101", isVideoContext: true };
+    await store.putConversation(video);
     await store.putConversation(record(messages));
     await store.patchConversationSummaryAnchor({ id, segmentId: "A", summaryAnchor: anchor(a) });
     await vi.waitFor(async () => expect(await store.readGeneralIndex(["d:A1u"])).toHaveProperty("d:A1u"));
     const saved = await store.getConversation(id);
     const index = databases.get(SUBTITLE_IDB_NAME)?.stores.get(GENERAL_SEARCH_INDEX_IDB_STORE)?.records;
-    index?.set("_indexVersion", { key: "_indexVersion", value: "2-fallback" });
-    index?.set("meta", { key: "meta", value: JSON.stringify({ version: "2-fallback", count: 104 }) });
+    index?.clear();
+    index?.set("_indexVersion", { key: "_indexVersion", value: previous });
+    index?.set("meta", { key: "meta", value: JSON.stringify({ version: previous, count: messages.length }) });
     index?.set("obsolete", { key: "obsolete", value: "不应读取旧缓存" });
     spies.reset();
     const reopened = open();
@@ -199,6 +202,7 @@ describe("通用主流按段持久化摘要与索引", () => {
     expect(result.candidates.map(candidate => candidate.msgId)).toContain("A1u");
     expect(await reopened.getGeneralSegmentAnchor("A")).toEqual(anchor(a));
     expect(await reopened.getConversation(id)).toEqual(saved);
+    expect(await reopened.getConversation(video.id)).toMatchObject(video);
     expect(spies.putCalls.filter(call => call.storeName === GENERAL_MESSAGES_IDB_STORE)).toEqual([]);
   });
 
