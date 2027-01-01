@@ -6,6 +6,7 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.VideoChatContext
+import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.reader.formatTimestampSeconds
 import com.biliscript.mobile.sample.SampleTheme
 import java.io.File
@@ -29,7 +30,10 @@ class VideoContextTest {
     @Test fun publicVideoQuotesTheSelectedCueAndOnlySendsAfterExplicitSubmit() {
         val requests = AtomicInteger()
         val replay = observingModelRequests(requests)
-        val source = object : ReaderSource by replay {}
+        val source = object : ReaderSource by replay {
+            var network: ReaderSource = replay
+            override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) = network.bind(js, generationModel)
+        }
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
             val reader = CoreReader(dispatcher, source, ::installPlatform)
             try {
@@ -37,7 +41,7 @@ class VideoContextTest {
                 val track = video.tracks.first()
                 val cue = track.cues[1]
                 val draft = "请解释这句话"
-                replay.prepare(draft, track.copy(code = "zh"), 1)
+                source.network = replay.forQuestion(draft, track.copy(code = "zh"), 1)
                 runDesktopComposeUiTest(width = 320, height = 720) {
                     setContent {
                         ReaderApp(reader, prepared = video, copy = {}, onModels = {}, fontSizeScale = 130)
