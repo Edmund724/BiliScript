@@ -27,7 +27,9 @@ private fun JsonObjectBuilder.writeMaterials(turn: MobileChatTurn) {
     }
 }
 
-private fun MobileChatTurn.record() = buildJsonObject {
+private fun MobileChatTurn.record(anchor: JsonObject? = null) = buildJsonObject {
+    anchor?.let { put("summaryAnchor", it) }
+    if (followUpQuestions.isNotEmpty()) put("followUps", Json.encodeToJsonElement(followUpQuestions))
     put("question", question)
     put("answer", answer)
     put("at", seconds)
@@ -58,6 +60,7 @@ private fun JsonObject.turn() = MobileChatTurn(
     processElapsedMs = optLongFlexible("processElapsedMs"),
     toolSteps = decodeChatToolSteps(get("toolSteps")),
     suggestions = decodeSuggestedQuestions(this),
+    followUpQuestions = get("followUps")?.jsonArray.orEmpty().map { it.jsonPrimitive.content },
     segmentId = optRawString("segmentId"),
     segmentLabel = optRawString("segmentLabel"),
     createdAtMs = optLongFlexible("createdAt")
@@ -77,7 +80,9 @@ internal fun ArkVideoArchive.chatTurns(id: HarmonyThreadId): List<MobileChatTurn
     return Json.parseToJsonElement(raw).jsonObject.getValue("turns").jsonArray.map { it.jsonObject.turn() }
 }
 
-internal fun ArkVideoArchive.generalSegments(): Map<HarmonyThreadId, List<MobileChatTurn>> {
+internal fun ArkVideoArchive.generalSegments(
+    onAnchor: (HarmonyThreadId, JsonObject) -> Unit = { _, _ -> }
+): Map<HarmonyThreadId, List<MobileChatTurn>> {
     val segments = mutableMapOf<HarmonyThreadId, MutableList<MobileChatTurn>>()
     for (key in Json.decodeFromString<List<String>>(chatAssetKeys())) {
         if (!key.startsWith(GENERAL_PREFIX)) continue
@@ -87,6 +92,7 @@ internal fun ArkVideoArchive.generalSegments(): Map<HarmonyThreadId, List<Mobile
         for (item in row.getValue("turns").jsonArray) {
             val record = item.jsonObject
             val id = HarmonyThreadId(null, thread, if (thread == GENERAL_MAIN_STREAM_ID) record.segmentId() else null)
+            (record["summaryAnchor"] as? JsonObject)?.let { onAnchor(id, it) }
             val turn = record.turn()
             segments.getOrPut(id) { mutableListOf() }.add(turn.copy(
                 createdAtMs = turn.createdAtMs ?: updated, segmentId = id.entryId
@@ -102,6 +108,7 @@ internal fun Map<HarmonyThreadId, List<MobileChatTurn>>.segmentEntries(): List<C
             for (turn in turns) {
                 val at = turn.createdAtMs ?: 0L
                 add(GeneralSegmentMessage(id.entryId, "user", turn.question, at))
+                turn.followUpQuestions.forEach { add(GeneralSegmentMessage(id.entryId, "user", it, at)) }
                 if (turn.answer.isNotEmpty()) add(GeneralSegmentMessage(id.entryId, "assistant", turn.answer, at))
             }
         }
@@ -110,20 +117,25 @@ internal fun Map<HarmonyThreadId, List<MobileChatTurn>>.segmentEntries(): List<C
 }
 
 // 一个段可能分散在主流多处。原位替换重试的回合，只把追问追加到末尾。
-private fun ArkVideoArchive.replaceSegment(id: HarmonyThreadId, turns: List<MobileChatTurn>): JsonArray {
-    val updated = turns.iterator()
+private fun ArkVideoArchive.replaceSegment(
+    id: HarmonyThreadId, turns: List<MobileChatTurn>, anchor: JsonObject?
+): JsonArray {
+    val updated = turns.withIndex().iterator()
+    fun next() = updated.next().let { (index, turn) -> turn.record(if (index == 0) anchor else null) }
     return buildJsonArray {
         if (id.segmentId != null) {
             for (item in generalRecords(id.key)) {
                 if (item.jsonObject.segmentId() != id.segmentId) add(item)
-                else if (updated.hasNext()) add(updated.next().record())
+                else if (updated.hasNext()) add(next())
             }
         }
-        for (turn in updated) add(turn.record())
+        while (updated.hasNext()) add(next())
     }
 }
 
-internal fun ArkVideoArchive.saveChat(id: HarmonyThreadId, turns: List<MobileChatTurn>): Boolean {
+internal fun ArkVideoArchive.saveChat(
+    id: HarmonyThreadId, turns: List<MobileChatTurn>, anchor: JsonObject? = null
+): Boolean {
     if (id.clip != null) {
         val records = JsonArray(turns.map { it.record() })
         // 回答期间高亮可能已变，写入前重新读取同轨记录。
@@ -132,7 +144,7 @@ internal fun ArkVideoArchive.saveChat(id: HarmonyThreadId, turns: List<MobileCha
         val last = turns.last()
         return save(id.clip, id.thread, updated.toString(), last.answer.ifBlank { last.question }.take(120), true)
     }
-    val records = replaceSegment(id, turns)
+    val records = replaceSegment(id, turns, anchor)
     if (records.isEmpty()) return removeChatAssets(Json.encodeToString(listOf(id.key)))
     val last = records.last().jsonObject
     val excerpt = last.optRawString("answer").orEmpty().ifBlank { last.optRawString("question").orEmpty() }.take(120)
@@ -147,25 +159,30 @@ internal fun ArkVideoArchive.saveChat(id: HarmonyThreadId, turns: List<MobileCha
     }.toString())
 }
 
-internal fun List<MobileChatTurn>.questions(current: MobileChatTurn) = buildJsonArray {
-    fun question(turn: MobileChatTurn, active: Boolean) = addJsonObject {
-        put("role", "user")
-        val prefix = if (active) turn.quote?.toPromptPrefix().orEmpty() else ""
-        put("content", prefix + turn.question)
-        put("userInput", turn.question)
-        turn.segmentId?.let { put("segmentId", it) }
-        turn.createdAtMs?.let { put("createdAt", it) }
-        writeMaterials(turn)
-    }
-    for (turn in this@questions) {
-        if (turn.stopped) continue
-        question(turn, false)
-        addJsonObject {
-            put("role", "assistant")
-            put("content", turn.answer)
-            turn.segmentId?.let { put("segmentId", it) }
-            turn.createdAtMs?.let { put("createdAt", it) }
+internal fun List<MobileChatTurn>.questions(
+    current: MobileChatTurn? = null, textOnly: Boolean = false
+) = buildJsonArray {
+    fun message(turn: MobileChatTurn, index: Int, role: String, text: String, part: Int = 0) = addJsonObject {
+        val question = role == "user" && part == 0
+        put("role", role)
+        val prefix = if (question && turn === current) turn.quote?.toPromptPrefix().orEmpty() else ""
+        put("content", prefix + text)
+        if (role == "user") put("userInput", text)
+        turn.segmentId?.let {
+            put("segmentId", it)
+            put("id", "$it:$index:$role:$part")
         }
+        turn.createdAtMs?.let { put("createdAt", it) }
+        if (question && !textOnly) writeMaterials(turn)
     }
-    question(current, true)
+    fun question(turn: MobileChatTurn, index: Int) {
+        message(turn, index, "user", turn.question)
+        turn.followUpQuestions.forEachIndexed { part, text -> message(turn, index, "user", text, part + 1) }
+    }
+    for ((index, turn) in this@questions.withIndex()) {
+        if (turn.stopped) continue
+        question(turn, index)
+        message(turn, index, "assistant", turn.answer)
+    }
+    if (current != null) question(current, this@questions.size)
 }

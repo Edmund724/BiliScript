@@ -250,43 +250,45 @@ private fun ReadingHome(
     if (article != null) {
         HarmonyArticle(article, reader.chat, reader::back) { selected = MainTab.CHAT }
     } else if (page != null) {
-        holder.SaveableStateProvider(page.clip.clipKey) {
-            rememberSaveableStateHolder().SaveableStateProvider(page.track.id) {
-                Column(Modifier.fillMaxSize()) {
-                    if (state.loading) BiliStatusDot("正在读取字幕…")
-                    state.notice?.let { BiliStatusDot(it, tone = BiliStatusTone.SUCCESS) }
-                    state.error?.let { BiliStatusDot(it, tone = BiliStatusTone.WARN) }
-                    val replay = mode == "fixture" && page.clip.pageIndex == 1 && page.track.label == "中文"
-                    ReaderContent(
-                        page = page,
-                        chat = reader.chat,
-                        analysis = reader.analysis,
-                        key = page.clip.clipKey,
-                        meta = page.clip.toMeta(),
-                        title = page.clip.title,
-                        track = page.track,
-                        initial = page.index,
-                        replay = replay,
-                        choices = page.clip.choices,
-                        busy = state.loading,
-                        onSwitch = reader::track,
-                        pages = page.clip.pages,
-                        pageIndex = page.clip.pageIndex,
-                        onPage = reader::page,
-                        onPartHit = { reader.openPartHit(page, it) },
-                        marks = page.marks,
-                        onMark = { reader.highlight(page, it) },
-                        onSelect = { reader.select(page, it) },
-                        store = store,
-                        asrStore = asrStore,
-                        modelSnapshot = modelSnapshot,
-                        subtitlePrefs = subtitlePrefs,
-                        workerSource = workerSource,
-                        onRefreshStore = ::refreshStore,
-                        onOpenSettings = { settingsSection = it },
-                        biliSession = { reader.videoSession },
-                        back = reader::back
-                    )
+        HarmonyChatWorkspace(reader, page, onGeneral = { selected = MainTab.CHAT; reader.back() }) {
+            holder.SaveableStateProvider(page.clip.clipKey) {
+                rememberSaveableStateHolder().SaveableStateProvider(page.track.id) {
+                    Column(Modifier.fillMaxSize()) {
+                        if (state.loading) BiliStatusDot("正在读取字幕…")
+                        state.notice?.let { BiliStatusDot(it, tone = BiliStatusTone.SUCCESS) }
+                        state.error?.let { BiliStatusDot(it, tone = BiliStatusTone.WARN) }
+                        val replay = mode == "fixture" && page.clip.pageIndex == 1 && page.track.label == "中文"
+                        ReaderContent(
+                            page = page,
+                            chat = reader.chat,
+                            analysis = reader.analysis,
+                            key = page.clip.clipKey,
+                            meta = page.clip.toMeta(),
+                            title = page.clip.title,
+                            track = page.track,
+                            initial = page.index,
+                            replay = replay,
+                            choices = page.clip.choices,
+                            busy = state.loading,
+                            onSwitch = reader::track,
+                            pages = page.clip.pages,
+                            pageIndex = page.clip.pageIndex,
+                            onPage = reader::page,
+                            onPartHit = { reader.openPartHit(page, it) },
+                            marks = page.marks,
+                            onMark = { reader.highlight(page, it) },
+                            onSelect = { reader.select(page, it) },
+                            store = store,
+                            asrStore = asrStore,
+                            modelSnapshot = modelSnapshot,
+                            subtitlePrefs = subtitlePrefs,
+                            workerSource = workerSource,
+                            onRefreshStore = ::refreshStore,
+                            onOpenSettings = { settingsSection = it },
+                            biliSession = { reader.videoSession },
+                            back = reader::back
+                        )
+                    }
                 }
             }
         }
@@ -341,6 +343,7 @@ private fun ReadingHome(
                     )
                     MainTab.CHAT -> if (reader.chat != null) {
                         HarmonyGeneralChat(
+                            reader = reader,
                             chat = reader.chat,
                             models = modelSnapshot,
                             onRefresh = ::refreshStore,
@@ -595,7 +598,8 @@ private fun ReaderContent(
     val scope = rememberCoroutineScope()
     val palette = BiliScriptTheme.palette
     val isDark = BiliScriptTheme.isDark
-    val tab = rememberSaveable(key, track.id) { mutableStateOf(page?.initialTab ?: READER_TAB_SUBTITLES) }
+    val tab = rememberSaveable(key, track.id) { mutableStateOf(page?.tabRequest?.tab ?: READER_TAB_SUBTITLES) }
+    LaunchedEffect(page?.tabRequest) { page?.tabRequest?.let { tab.value = it.tab } }
     val query = rememberSaveable(key) { mutableStateOf(if (replay) "AI" else "") }
     val selection = rememberSubtitleSelection(key, track.id, false, track.cues.size)
     var picker by remember { mutableStateOf(false) }

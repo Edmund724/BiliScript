@@ -3,6 +3,7 @@
 package com.biliscript.harmony
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
@@ -35,6 +36,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun HarmonyGeneralChat(
+    reader: ReadingController,
     chat: HarmonyChat,
     models: HarmonyModelSnapshot,
     onRefresh: () -> Unit,
@@ -44,28 +46,79 @@ internal fun HarmonyGeneralChat(
     workerSource: String? = null
 ) {
     val current by chat.general.collectAsState()
+    val state by reader.state.collectAsState()
+    HarmonyChatWorkspace(reader, null, onGeneral = {}) {
+        Column(Modifier.fillMaxSize()) {
+            if (state.loading) BiliStatusDot("正在打开视频会话…")
+            state.error?.let { BiliStatusDot(it, tone = BiliStatusTone.WARN) }
+            current?.let { thread ->
+                key(thread.id) {
+                    ChatPanel(chat, thread, models, onRefresh, onSettings, null, 0, null, asrStore, modelStore, workerSource)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HarmonyChatWorkspace(
+    reader: ReadingController,
+    page: ReaderPage?,
+    onGeneral: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val chat = reader.chat
+    if (chat == null) {
+        content()
+        return
+    }
+    val current by chat.general.collectAsState()
     val entries by chat.entries.collectAsState()
     val error by chat.historyError.collectAsState()
+    val revision by chat.videoRevision.collectAsState()
+    val scope = rememberCoroutineScope()
+    val videoKey = page?.clip?.clipKey
+    val drawer = rememberConversationDrawerState(videoKey)
     var deleting by remember { mutableStateOf<ConversationEntry?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    val currentId = current?.id?.entryId
-    LaunchedEffect(chat) { chat.openGeneral() }
+    val currentId = page?.track?.id ?: current?.id?.entryId
+    val videos = if (!drawer.open) null else rememberConversationSearch(reader, revision, query, drawer.videoScope) { keyword, clip ->
+        reader.videoConversations(keyword, clip)
+    }
+    LaunchedEffect(chat, drawer.open) {
+        if (current == null && (page == null || drawer.open)) chat.openGeneral()
+    }
+    fun navigate(target: ConversationEntry?) {
+        val active = current?.state?.value
+        if (active?.requestId != null || active?.compacting == true) {
+            chat.historyError.value = "请等待当前回答完成或停止生成后再切换对话。"
+            return
+        }
+        if (target?.videoKey != null) {
+            chat.historyError.value = null
+            reader.openVideoConversation(target)
+            return
+        }
+        if (target == null) chat.newGeneral() else chat.openGeneral(target.id)
+        onGeneral()
+    }
     GeneralChatWorkspace(
-        title = entries.firstOrNull { it.id == currentId }?.title ?: "新聊天",
-        items = entries, currentId = currentId,
+        title = entries.firstOrNull { it.id == currentId }?.title.orEmpty(),
+        items = entries + videos?.items.orEmpty(), currentId = currentId,
+        videoKey = videoKey, drawer = drawer,
         query = query, onQueryChange = { query = it },
-        onNew = { chat.newGeneral() },
-        onOpen = { chat.openGeneral(it.id) },
-        historyError = error,
+        onNew = { navigate(null) },
+        onOpen = { navigate(it) },
+        historyBusy = videos?.loading == true,
+        historyError = error ?: if (videos?.failed == true) "读取视频会话失败，请重新打开历史记录。" else null,
         itemActions = { entry -> ConversationDeleteButton(entry) { deleting = entry } },
         handleBack = { enabled, action -> BackHandler(enabled, action) },
         blurSupported = false
     ) {
-        current?.let { thread ->
-            key(thread.id) {
-                ChatPanel(chat, thread, models, onRefresh, onSettings, null, 0, null, asrStore, modelStore, workerSource)
-            }
-        } ?: error?.let { BiliStatusDot(it, tone = BiliStatusTone.WARN) }
+        Column(Modifier.fillMaxSize()) {
+            error?.let { BiliStatusDot(it, tone = BiliStatusTone.WARN) }
+            content()
+        }
     }
     deleting?.let { target ->
         BiliConfirmDialog(
@@ -73,7 +126,14 @@ internal fun HarmonyGeneralChat(
             message = "将停止正在生成的回答，并删除「${target.title}」的全部消息。",
             confirmLabel = "删除",
             destructive = true,
-            onConfirm = { chat.deleteGeneral(target.id); deleting = null },
+            onConfirm = {
+                deleting = null
+                if (target.videoKey == null) chat.deleteGeneral(target.id)
+                else scope.launch {
+                    val removed = chat.deleteVideoConversation(HarmonyThreadId(target.videoKey, target.id))
+                    if (!removed) chat.historyError.value = "删除视频对话失败，请检查设备存储后重试。"
+                }
+            },
             onDismiss = { deleting = null }
         )
     }
@@ -94,7 +154,7 @@ internal fun HarmonyVideoChat(
     asrStore: HarmonyAsrStore? = null,
     modelStore: HarmonyModelStore? = null,
     workerSource: String? = null
-) = key(chat, page.clip.clipKey, page.track.id) {
+) = key(chat, page.clip.clipKey, page.track.id, chat.videoRevision.collectAsState().value) {
     var session by remember { mutableStateOf<HarmonyChatThread?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -276,7 +336,10 @@ private fun ChatPanel(
         ChatCostGuardDialog(cost.message, { cost.answer.complete(true) }, { cost.answer.complete(false) })
     }
     MobileChat(
-        turns = state.displaying(frame), busy = busy, blocked = picking,
+        turns = state.displaying(frame), busy = busy, blocked = picking || state.compacting,
+        followUps = if (page == null) chat.followUps(thread) else null,
+        compaction = if (page == null) chat.compaction(thread, state) else null,
+        onEditFollowUp = { row, questionIndex, replacement -> chat.editFollowUp(thread, row, questionIndex, replacement) },
         draft = draft, error = attachmentError ?: state.error,
         conversationKey = thread.id.entryId, video = video, modifier = Modifier.fillMaxSize(),
         onDraft = { thread.draft.value = it },

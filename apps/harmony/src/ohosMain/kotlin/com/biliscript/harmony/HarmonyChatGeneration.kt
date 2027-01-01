@@ -1,6 +1,7 @@
 package com.biliscript.harmony
 
 import com.biliscript.mobile.core.optRawString
+import com.biliscript.mobile.reader.MemoryStorage
 import com.biliscript.mobile.reader.ReadingSubtitleUnavailable
 import com.biliscript.mobile.reader.SubtitleIndexCache
 import com.biliscript.mobile.reader.matchPartSubtitles
@@ -22,7 +23,12 @@ private const val GENERATE = """
     try {
         const {task, context, provider, settings} = input;
         const config = {provider, settings, searchProviders: []};
-        const generate = request => biliscriptCore.generate(request, context, config);
+        $STAGE_GENERAL_HISTORY
+        if (task.activeSegmentId && input.anchor) {
+            if (!await stage(task.messages.slice(0, -1))) __aiSummary(null);
+        }
+        const generate = request => biliscriptCore.generate(request, context, config,
+            undefined, undefined, task.activeSegmentId ? async raw => __aiSummary(raw) : undefined);
         try {
             await generate(task);
         } catch (error) {
@@ -51,6 +57,10 @@ internal suspend fun runHarmonyGeneration(
     confirmCost: suspend (String) -> Boolean,
     onVideoTranscript: (suspend (HarmonyChatVideoRequest) -> String?)? = null,
     subtitleIndex: SubtitleIndexCache? = null,
+    storage: MemoryStorage = MemoryStorage(),
+    anchor: JsonObject? = null,
+    onAnchor: (JsonObject?) -> Unit = {},
+    takeSteers: () -> JsonArray = { JsonArray(emptyList()) },
     onEvent: (JsonObject) -> Unit
 ): Boolean = coroutineScope {
     val reader = coroutineContext.minusKey(Job)
@@ -66,9 +76,11 @@ internal suspend fun runHarmonyGeneration(
         put("context", context)
         put("provider", authority.toWorkerProviderJson())
         put("settings", settings)
+        anchor?.let { put("anchor", it) }
     }
+    var summary = anchor
     try {
-        val status = withIsolatedJsvm(worker, "BiliScript-Generation", installExtra = { scope, js ->
+        val status = withIsolatedJsvm(worker, "BiliScript-Generation", storage = storage, installExtra = { scope, js ->
             val reads = when {
                 task.optRawString("kind") == "chat" -> if (context.optRawString("bvid")?.startsWith("BV") == true) {
                     if (subtitleIndex != null) {
@@ -124,7 +136,10 @@ internal suspend fun runHarmonyGeneration(
             }
             HarmonyModelHttp(scope, authority, loopbackRoutes, reads = reads).also { it.install(js) }
         }) { js ->
-            js.asyncFunction("__aiTakeSteers") { "[]" }
+            js.asyncFunction("__aiTakeSteers") { withContext(reader) { takeSteers().toString() } }
+            js.function("__aiSummary") { args ->
+                summary = (args.single() as? String)?.let { Json.parseToJsonElement(it).jsonObject }
+            }
             js.asyncFunction("__aiWaitStop") { stop.await() }
             js.asyncFunction("__aiConfirmCost") { args ->
                 coroutineScope {
@@ -151,6 +166,7 @@ internal suspend fun runHarmonyGeneration(
             }
             js.evaluateWorkerJson(payload, GENERATE)
         }
+        onAnchor(summary)
         status == "done" && !stop.await()
     } finally {
         stop.complete(false)
