@@ -83,11 +83,11 @@ internal fun HarmonyChatWorkspace(
     var query by rememberSaveable { mutableStateOf("") }
     val topics by chat.selectedTopics.collectAsState()
     val currentId = if (page == null) current?.id?.entryId else topics.topicFor(page).id
-    val videos = if (!drawer.open) null else rememberConversationSearch(reader, revision, query, null) { keyword, _ ->
-        reader.videoConversations(keyword)
+    val history = if (!drawer.open) null else rememberConversationSearch(reader, revision to entries, query, null) { keyword, _ ->
+        reader.conversations(keyword)
     }
-    LaunchedEffect(chat, drawer.open) {
-        if (current == null && (page == null || drawer.open)) chat.openGeneral()
+    LaunchedEffect(chat, page == null) {
+        if (current == null && page == null) chat.openGeneral()
     }
     fun navigate(target: ConversationEntry?) {
         if (target == null && page != null) {
@@ -104,13 +104,13 @@ internal fun HarmonyChatWorkspace(
     }
     GeneralChatWorkspace(
         title = entries.firstOrNull { it.id == currentId }?.title.orEmpty(),
-        items = entries + videos?.items.orEmpty(), currentId = currentId,
+        items = history?.items ?: entries, currentId = currentId,
         videoKey = videoKey, drawer = drawer,
         query = query, onQueryChange = { query = it },
         onNew = { navigate(null) },
         onOpen = { navigate(it) },
-        historyBusy = videos?.loading == true,
-        historyError = error ?: if (videos?.failed == true) "读取视频会话失败，请重新打开历史记录。" else null,
+        historyBusy = history?.loading == true,
+        historyError = error ?: if (history?.failed == true) "读取会话失败，请重新打开历史记录。" else null,
         itemActions = { entry -> ConversationDeleteButton(entry) { deleting = entry } },
         handleBack = { enabled, action -> BackHandler(enabled, action) },
         blurSupported = false

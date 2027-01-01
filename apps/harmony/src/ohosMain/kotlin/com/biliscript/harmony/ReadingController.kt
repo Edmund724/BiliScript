@@ -246,10 +246,11 @@ internal class ReadingController(
         flow.open(input, destination)?.join()
     }
 
-    suspend fun videoConversations(keyword: String): List<ConversationEntry> {
+    suspend fun conversations(keyword: String): List<ConversationEntry> {
+        val activeChat = chat ?: return emptyList()
         val storage = scope.coroutineContext.minusKey(Job)
         val rows = withContext(storage) {
-            (chat?.videoRows() ?: archive.videoChatRows()).map { row ->
+            activeChat.entries.value + activeChat.videoRows().map { row ->
                 ensureActive()
                 val topic = checkNotNull(row.id.topic)
                 ConversationEntry(
@@ -261,12 +262,9 @@ internal class ReadingController(
         }
         if (keyword.isEmpty() || rows.isEmpty()) return rows
         return withIsolatedJsvm(checkNotNull(workerSource()), "BiliScript-VideoSearch") { js ->
-            searchVideoConversations(
+            searchConversationMessages(
                 rows, keyword,
-                read = { row ->
-                    val topic = row.videoTopic()
-                    withContext(storage) { chat?.videoNotes(topic) ?: archive.read(topic.clip, topic.storageTrack) }
-                },
+                read = { row -> withContext(storage) { activeChat.searchMessages(row) } },
                 evaluate = js::evaluateWorkerJson
             ) { row, excerpt ->
                 row.copy(excerpt = excerpt, matchedQuery = keyword)
@@ -730,12 +728,8 @@ internal class ReadingController(
         }
     }
 
-    private fun record(clip: String, id: String) = archive.read(clip, id)?.let {
-        Json.parseToJsonElement(it).jsonObject
-    } ?: buildJsonObject { putJsonArray("turns") {} }
-
     private fun readMarks(clip: String, track: VideoTrack): Set<Int> {
-        val times = record(clip, track.id)["marks"]?.jsonArray?.map { it.jsonPrimitive.double }?.toSet().orEmpty()
+        val times = archive.noteMetadata(clip, track.id)["marks"]?.jsonArray?.map { it.jsonPrimitive.double }?.toSet().orEmpty()
         return track.cues.indices.filterTo(mutableSetOf()) { track.cues[it].from in times }
     }
 
@@ -744,7 +738,7 @@ internal class ReadingController(
             if (page != state.value.page) return@edit
             val clip = page.clip.clipKey
             val track = page.track
-            val previous = record(clip, track.id)
+            val previous = archive.noteMetadata(clip, track.id)
             val times = previous["marks"]?.jsonArray?.map { it.jsonPrimitive.double }?.toSet().orEmpty()
             val picked = selected.map { track.cues[it].from }.toSet()
             val next = if (times.containsAll(picked)) times - picked else times + picked

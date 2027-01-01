@@ -535,7 +535,7 @@ internal class HarmonyModelStore(
 
     internal fun readRawSetting(key: String): String? = readSetting(key)
 
-    fun importBatch(block: () -> Unit) = db.importBatch(block)
+    fun importBatch(block: () -> Unit) = db.transaction(block)
 
     internal fun writeRawSetting(key: String, value: String) = writeSetting(key, value)
 

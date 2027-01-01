@@ -87,12 +87,12 @@ internal fun RichMediaReplay() {
         val row = MobileChatTurn("示例")
         if (!example.closed) {
             thread.state.value = HarmonyChatState(listOf(row), request)
-            thread.stream.acceptChat(ChatFrame(request, thread.id.key, "token", text)) { name, _ -> name }
+            thread.stream.acceptChat(ChatFrame(request, thread.id.conversationId, "token", text)) { name, _ -> name }
         } else if (scene > 0 && !examples[scene - 1].closed) {
             val previous = examples[scene - 1].markdown
             val pending = thread.stream.state.value
             if (pending?.partialText != previous || pending.requestId != request) return@LaunchedEffect
-            thread.stream.acceptChat(ChatFrame(request, thread.id.key, "token", text.removePrefix(previous))) { name, _ -> name }
+            thread.stream.acceptChat(ChatFrame(request, thread.id.conversationId, "token", text.removePrefix(previous))) { name, _ -> name }
             thread.stream.flush()
             thread.state.value = HarmonyChatState(thread.state.value.displaying(thread.stream.state.value))
             thread.stream.replace(null)
@@ -126,7 +126,7 @@ internal fun RichMediaReplay() {
                     if (chat) {
                         MobileChat(
                             turns = state.displaying(frame), busy = state.requestId != null,
-                            draft = draft, error = null, conversationKey = thread.id.key,
+                            draft = draft, error = null, conversationKey = thread.id.conversationId,
                             onDraft = { thread.draft.value = it }, onSubmit = {}, onEdit = { _, _ -> }, onStop = {}, onRetry = {},
                             video = VideoChatContext(selected, "样本", "图表", {}, { selected = it }, autoQuestions = false),
                             modifier = Modifier.weight(1f).fillMaxWidth()

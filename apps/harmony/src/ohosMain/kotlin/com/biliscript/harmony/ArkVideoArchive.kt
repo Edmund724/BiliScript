@@ -1,8 +1,11 @@
 package com.biliscript.harmony
 
 import com.biliscript.mobile.reader.CacheMetadata
+import com.biliscript.mobile.reader.ChatStore
 import com.biliscript.mobile.reader.DerivedCacheArchive
+import com.biliscript.mobile.reader.HISTORY_PAGE
 import com.biliscript.mobile.reader.LibraryItem
+import com.biliscript.mobile.reader.StoredChats
 import com.biliscript.mobile.reader.VideoArchive
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -18,7 +21,8 @@ internal data class HarmonyVideoChatRow(
 )
 
 // 每个阅读或转写会话独占一个实例，旧任务保留原实例。
-internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, DerivedCacheArchive {
+internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, DerivedCacheArchive, StoredChats {
+    override val conversationStore = ChatStore(db)
     private val generations = mutableMapOf<String, String?>()
     override var videos: List<LibraryItem> = emptyList()
         private set
@@ -49,12 +53,13 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, Deri
                 id TEXT PRIMARY KEY ON CONFLICT REPLACE, body TEXT NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS derived_cache (
                 id TEXT PRIMARY KEY ON CONFLICT REPLACE, clip TEXT NOT NULL, metadata TEXT NOT NULL, body TEXT NOT NULL)""")
+            check(conversationStore.initialize())
             db.execute("DELETE FROM chunks WHERE updated < strftime('%s','now','-7 days') + 0")
         }
         refresh()
     }
 
-    private fun now() = (Clock.System.now().toEpochMilliseconds() / 1000.0).toString()
+    private fun now() = Clock.System.now().toEpochMilliseconds() / 1000.0
 
     private fun write(action: () -> Unit): Boolean = try {
         db.transaction(action)
@@ -74,6 +79,11 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, Deri
         } && current
     }
 
+    fun writeChat(id: HarmonyThreadId, operation: ChatStore.() -> Boolean): Boolean {
+        val clip = id.clip ?: return conversationStore.operation()
+        return writeVideo(clip) { check(conversationStore.operation()) }
+    }
+
     private fun register(clip: String, title: String, author: String, url: String, cover: String, recent: Boolean): Boolean {
         val id = "clip" to clip
         val metadata = arrayOf("title" to title, "author" to author, "url" to url, "cover" to cover)
@@ -83,9 +93,9 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, Deri
             generation = existing ?: Uuid.random().toString()
             if (existing == null) {
                 db.insert("videos", id, "generation" to generation, *metadata, "favorite" to "0",
-                    "recent" to if (recent) "1" else "0", "visited" to if (recent) now() else "0")
+                    "recent" to if (recent) "1" else "0", "visited" to if (recent) now().toString() else "0")
             } else if (recent) {
-                db.update("videos", id, *metadata, "recent" to "1", "visited" to now())
+                db.update("videos", id, *metadata, "recent" to "1", "visited" to now().toString())
             }
         }
         if (saved) generations[clip] = generation
@@ -110,33 +120,40 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, Deri
         }
     }
 
-    override fun read(clip: String, track: String) = db.value("notes", "body", "clip" to clip, "track" to track)
+    override fun read(clip: String, track: String) = conversationStore.readVideo(clip, track)
 
-    fun videoChatRows() = db.query("""
-        SELECT n.clip, n.track, v.title, v.author, v.url, n.preview, n.updated
-        FROM notes n JOIN videos v ON v.clip=n.clip WHERE n.preview<>''
-    """).map {
-        HarmonyVideoChatRow(HarmonyThreadId(it[0], it[1]), it[2], it[3], it[4], it[5], (it[6].toDouble() * 1000).toLong())
+    fun noteMetadata(clip: String, track: String): JsonObject =
+        db.value("notes", "body", "clip" to clip, "track" to track)?.let { Json.parseToJsonElement(it).jsonObject }
+            ?: buildJsonObject {}
+
+    fun videoChatRows() = db.transaction {
+        buildList {
+            do {
+                val page = checkNotNull(db.queryChat("""
+                    SELECT n.clip, n.track, v.title, v.author, v.url, n.preview, n.updated
+                    FROM notes n JOIN videos v ON v.clip=n.clip WHERE n.preview<>''
+                    ORDER BY n.updated DESC,n.clip,n.track LIMIT $HISTORY_PAGE OFFSET ?
+                """, listOf(size.toString())))
+                for (row in page) add(HarmonyVideoChatRow(
+                    HarmonyThreadId(row[0], row[1]), row[2], row[3], row[4], row[5], (row[6].toDouble() * 1000).toLong()
+                ))
+            } while (page.size == HISTORY_PAGE)
+        }
     }
 
-    fun removeVideoChat(id: HarmonyThreadId): Boolean = write {
+    fun removeVideoChat(id: HarmonyThreadId, pending: Boolean = false): Boolean = write {
         val topic = checkNotNull(id.topic)
         val clip = topic.clip
         if (clip in generations) check(generations[clip] == db.value("videos", "generation", "clip" to clip))
-        val row = read(clip, topic.storageTrack)?.let { Json.parseToJsonElement(it).jsonObject } ?: return@write
-        val next = JsonObject(row + ("turns" to JsonArray(emptyList())))
-        db.insert("notes", "clip" to clip, "track" to topic.storageTrack, "body" to next.toString(),
-            "preview" to "", "updated" to now())
+        if (pending && db.value("notes", "preview", "clip" to clip, "track" to topic.storageTrack).isNullOrEmpty()) {
+            return@write
+        }
+        check(conversationStore.deleteVideoConversation(clip, topic.storageTrack))
     }
 
     override fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean) =
         writeVideo(clip) {
-            // 仅更新标记时沿用该轨的对话预览，书架列表只含最近一次对话。
-            val previous = if (conversationChanged) null else {
-                db.rows("notes", listOf("preview", "updated"), "clip" to clip, "track" to track).singleOrNull()
-            }
-            db.insert("notes", "clip" to clip, "track" to track, "body" to data,
-                "preview" to (previous?.first() ?: preview), "updated" to (previous?.last() ?: now()))
+            check(conversationStore.saveVideo(clip, track, data, preview, conversationChanged, now()))
         }
 
     override fun readOverview(clip: String, track: String, revision: String) =
@@ -166,7 +183,7 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, Deri
 
     override fun saveChunk(clip: String, key: String, data: String) {
         writeVideo(clip) {
-            db.insert("chunks", "clip" to clip, "id" to key, "body" to data, "updated" to now())
+            db.insert("chunks", "clip" to clip, "id" to key, "body" to data, "updated" to now().toString())
         }
     }
 
@@ -219,21 +236,13 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, Deri
         }
     }
 
-    override fun chatAssetKeys() = JsonArray(db.rows("general_chat_assets", listOf("id")).map { JsonPrimitive(it.single()) }).toString()
+    override fun chatAssetKeys() = checkNotNull(conversationStore.chatAssetKeys())
 
-    override fun readChatAsset(key: String) = db.value("general_chat_assets", "body", "id" to key)
+    override fun readChatAsset(key: String) = conversationStore.readChatAsset(key)
 
-    override fun writeChatAssets(rows: String) = write {
-        Json.parseToJsonElement(rows).jsonArray.forEach {
-            val row = it.jsonObject
-            db.insert("general_chat_assets", "id" to row.getValue("key").jsonPrimitive.content,
-                "body" to row.getValue("json").jsonPrimitive.content)
-        }
-    }
+    override fun writeChatAssets(rows: String) = write { check(conversationStore.writeChatAssets(rows)) }
 
-    override fun removeChatAssets(keys: String) = write {
-        Json.parseToJsonElement(keys).jsonArray.forEach { db.delete("general_chat_assets", "id" to it.jsonPrimitive.content) }
-    }
+    override fun removeChatAssets(keys: String) = write { check(conversationStore.removeChatAssets(keys)) }
 
     override fun refresh() {
         videos = db.query("""SELECT v.clip, v.title, v.author, v.url, v.recent, v.favorite, COALESCE(n.preview,''),
@@ -262,6 +271,7 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, Deri
 
     override fun deleteVideo(clip: String) {
         val deleted = write {
+            check(conversationStore.clearClip(clip))
             listOf("positions", "notes", "overviews", "translations", "transcriptions", "chunks", "derived_cache", "videos")
                 .forEach { db.delete(it, "clip" to clip) }
         }

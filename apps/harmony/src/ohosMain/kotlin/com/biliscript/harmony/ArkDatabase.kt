@@ -2,17 +2,21 @@
 
 package com.biliscript.harmony
 
+import com.biliscript.mobile.reader.ChatSql
 import kotlinx.cinterop.*
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import platform.ArkData.RDB.*
 
-private fun Int.checkRdb() = check(this == RDB_OK) { "ArkData $this" }
+internal fun Int.checkRdb() = check(this == RDB_OK) { "ArkData $this" }
 
-// 仅同步批量导入复用所在线程的事务，其他连接仍各自开事务。
+// 阅读线程与各 JSVM 共用连接。同步嵌套调用复用本线程已持有的连接。
 @kotlin.native.concurrent.ThreadLocal
-private var importConnection: ArkDatabase? = null
+private var lockedConnection: ArkDatabase? = null
 
-// API 17 的 SQL 执行入口不接受绑定参数。变量通过原生值桶和谓词传入。
-internal class ArkDatabase(directory: String, bundle: String, name: String) : AutoCloseable {
+internal class ArkDatabase(directory: String, bundle: String, name: String) : AutoCloseable, ChatSql {
+    private val gate = Mutex()
+    private var inTransaction = false
     private val store = memScoped {
         val config = checkNotNull(OH_Rdb_CreateConfig())
         defer { OH_Rdb_DestroyConfig(config) }
@@ -28,32 +32,70 @@ internal class ArkDatabase(directory: String, bundle: String, name: String) : Au
         checkNotNull(handle)
     }
 
-    override fun close() = OH_Rdb_CloseStore(store).checkRdb()
+    private val bindings = ArkSqlBindings.open()
+    private var closed = false
 
-    fun execute(sql: String) = OH_Rdb_Execute(store, sql).checkRdb()
-
-    fun importBatch(block: () -> Unit) = transaction {
-        check(importConnection == null)
-        importConnection = this
+    private inline fun <T> locked(block: () -> T): T {
+        val previous = lockedConnection
+        if (previous === this) return block()
+        if (!gate.tryLock()) runBlocking { gate.lock() }
+        lockedConnection = this
         try {
-            block()
+            check(!closed)
+            return block()
         } finally {
-            importConnection = null
+            lockedConnection = previous
+            gate.unlock()
         }
     }
 
-    fun <T> transaction(block: () -> T): T {
-        if (importConnection === this) return block()
+    override fun close() = locked {
+        closed = true
+        bindings?.close()
+        OH_Rdb_CloseStore(store).checkRdb()
+    }
+
+    fun execute(sql: String) = locked { OH_Rdb_Execute(store, sql).checkRdb() }
+
+    fun <T> transaction(block: () -> T): T = locked {
+        if (inTransaction) return@locked block()
         OH_Rdb_BeginTransaction(store).checkRdb()
+        inTransaction = true
         try {
             val result = block()
             OH_Rdb_Commit(store).checkRdb()
-            return result
+            result
         } catch (failure: Throwable) {
             OH_Rdb_RollBack(store)
             throw failure
+        } finally {
+            inTransaction = false
         }
     }
+
+    override fun chatTransaction(operation: () -> Boolean) = runCatching {
+        transaction { check(operation()) }
+    }.isSuccess
+
+    override fun queryChat(sql: String, args: List<String>) = runCatching {
+        locked {
+            when {
+                args.isEmpty() -> query(sql)
+                bindings != null -> bindings.query(store, sql, args, ::read)
+                else -> query(legacyChatSql(sql, args))
+            }
+        }
+    }.getOrNull()
+
+    override fun executeChat(sql: String, args: List<String>) = runCatching {
+        locked {
+            when {
+                args.isEmpty() -> execute(sql)
+                bindings != null -> bindings.execute(store, sql, args)
+                else -> execute(legacyChatSql(sql, args))
+            }
+        }
+    }.isSuccess
 
     private fun MemScope.bucket(values: Array<out Pair<String, String>>): CPointer<OH_VBucket> {
         val bucket = checkNotNull(OH_Rdb_CreateValuesBucket())
@@ -65,14 +107,18 @@ internal class ArkDatabase(directory: String, bundle: String, name: String) : Au
         return bucket
     }
 
-    fun insert(table: String, vararg values: Pair<String, String>) = memScoped {
-        val id = OH_Rdb_Insert(store, table, bucket(values))
-        check(id > 0 && id != RDB_E_INVALID_ARGS) { "ArkData insert $table $id" }
+    fun insert(table: String, vararg values: Pair<String, String>) = locked {
+        memScoped {
+            val id = OH_Rdb_Insert(store, table, bucket(values))
+            check(id > 0 && id != RDB_E_INVALID_ARGS) { "ArkData insert $table $id" }
+        }
     }
 
-    fun update(table: String, filter: Pair<String, String>, vararg values: Pair<String, String>) = memScoped {
-        val count = OH_Rdb_Update(store, bucket(values), predicate(table, arrayOf(filter)))
-        check(count == 1) { "ArkData update $table $count" }
+    fun update(table: String, filter: Pair<String, String>, vararg values: Pair<String, String>) = locked {
+        memScoped {
+            val count = OH_Rdb_Update(store, bucket(values), predicate(table, arrayOf(filter)))
+            check(count == 1) { "ArkData update $table $count" }
+        }
     }
 
     private fun MemScope.predicate(table: String, filters: Array<out Pair<String, String>>): CPointer<OH_Predicates> {
@@ -89,19 +135,23 @@ internal class ArkDatabase(directory: String, bundle: String, name: String) : Au
         return predicate
     }
 
-    fun delete(table: String, filter: Pair<String, String>) = memScoped {
-        val count = OH_Rdb_Delete(store, predicate(table, arrayOf(filter)))
-        check(count >= 0 && count != RDB_E_INVALID_ARGS) { "ArkData delete $table $count" }
+    fun delete(table: String, filter: Pair<String, String>) = locked {
+        memScoped {
+            val count = OH_Rdb_Delete(store, predicate(table, arrayOf(filter)))
+            check(count >= 0 && count != RDB_E_INVALID_ARGS) { "ArkData delete $table $count" }
+        }
     }
 
-    fun query(sql: String): List<List<String>> = read(checkNotNull(OH_Rdb_ExecuteQuery(store, sql)))
+    fun query(sql: String): List<List<String>> = locked { read(checkNotNull(OH_Rdb_ExecuteQuery(store, sql))) }
 
-    fun rows(table: String, columns: List<String>, vararg filters: Pair<String, String>, newest: Boolean = false) = memScoped {
-        val predicate = predicate(table, filters)
-        if (newest) checkNotNull(predicate.pointed.orderBy!!(predicate, "rowid".cstr.ptr, DESC))
-        val names = allocArray<CPointerVar<ByteVar>>(columns.size)
-        columns.forEachIndexed { index, name -> names[index] = name.cstr.ptr }
-        read(checkNotNull(OH_Rdb_Query(store, predicate, names, columns.size)))
+    fun rows(table: String, columns: List<String>, vararg filters: Pair<String, String>, newest: Boolean = false) = locked {
+        memScoped {
+            val predicate = predicate(table, filters)
+            if (newest) checkNotNull(predicate.pointed.orderBy!!(predicate, "rowid".cstr.ptr, DESC))
+            val names = allocArray<CPointerVar<ByteVar>>(columns.size)
+            columns.forEachIndexed { index, name -> names[index] = name.cstr.ptr }
+            read(checkNotNull(OH_Rdb_Query(store, predicate, names, columns.size)))
+        }
     }
 
     fun value(table: String, column: String, vararg filters: Pair<String, String>): String? =
@@ -114,6 +164,7 @@ internal class ArkDatabase(directory: String, bundle: String, name: String) : Au
         cursor.pointed.getRowCount!!(cursor, rows.ptr).checkRdb()
         cursor.pointed.getColumnCount!!(cursor, columns.ptr).checkRdb()
         val type = alloc<UIntVar>()
+        val integer = alloc<LongVar>()
         val number = alloc<DoubleVar>()
         val size = alloc<ULongVar>()
         List(rows.value) {
@@ -121,19 +172,28 @@ internal class ArkDatabase(directory: String, bundle: String, name: String) : Au
             List(columns.value) { index ->
                 cursor.pointed.getColumnType!!(cursor, index, type.ptr).checkRdb()
                 when (type.value) {
+                    TYPE_NULL -> ""
+                    TYPE_INT64 -> {
+                        cursor.pointed.getInt64!!(cursor, index, integer.ptr).checkRdb()
+                        integer.value.toString()
+                    }
                     TYPE_REAL -> {
                         cursor.pointed.getReal!!(cursor, index, number.ptr).checkRdb()
                         number.value.toString()
                     }
-                    TYPE_TEXT -> {
+                    TYPE_TEXT, TYPE_BLOB -> {
                         cursor.pointed.getSize!!(cursor, index, size.ptr).checkRdb()
                         check(size.value < Int.MAX_VALUE.toULong())
                         val bytes = ByteArray(size.value.toInt() + 1)
                         bytes.usePinned {
-                            val text = it.addressOf(0)
-                            cursor.pointed.getText!!(cursor, index, text, bytes.size).checkRdb()
-                            text.toKString()
+                            val data = it.addressOf(0)
+                            if (type.value == TYPE_BLOB) {
+                                cursor.pointed.getBlob!!(cursor, index, data.reinterpret(), bytes.size).checkRdb()
+                            } else {
+                                cursor.pointed.getText!!(cursor, index, data, bytes.size).checkRdb()
+                            }
                         }
+                        bytes.decodeToString(0, size.value.toInt(), throwOnInvalidSequence = true)
                     }
                     else -> error("ArkData column ${type.value}")
                 }
