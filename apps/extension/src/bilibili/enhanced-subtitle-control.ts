@@ -378,7 +378,7 @@ function syncHosts(): void {
     for (const anchor of bar.querySelectorAll(".bpx-player-ctrl-btn:not([data-biliscript-extension-node])")) {
       nativeVisibilityObserver?.observe(anchor, {
         attributes: true,
-        attributeFilter: ["class", "hidden", "style"]
+        attributeFilter: ["class", "hidden", "style", "data-control-collapsed"]
       });
     }
     const nativeSubtitles = Array.from(
@@ -387,6 +387,10 @@ function syncHosts(): void {
       )
     );
     const visibleNative = nativeSubtitles.find((el) => isControlBarElementVisible(el)) ?? null;
+    const collapsedNative =
+      visibleNative
+        ? null
+        : nativeSubtitles.find((el) => el.getAttribute("data-control-collapsed") === "true") ?? null;
     const fallbackEl = bar.querySelector<HTMLElement>(
       `[data-biliscript-extension-node="${FALLBACK_NODE_VALUE}"]`
     );
@@ -395,6 +399,8 @@ function syncHosts(): void {
       removeFallbackHost(fallbackEl);
       desiredHosts.add(visibleNative);
       bindHost(visibleNative, false);
+    } else if (collapsedNative) {
+      removeFallbackHost(fallbackEl);
     } else if (isControlBarReady(bar, { excludeSubtitle: true })) {
       const nextFallback = ensureFallbackHost(bar);
       desiredHosts.add(nextFallback);

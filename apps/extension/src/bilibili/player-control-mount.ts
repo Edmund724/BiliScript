@@ -25,6 +25,9 @@ export function isControlBarElementVisible(el: HTMLElement): boolean {
   if (el.style.display === "none" || el.style.visibility === "hidden") {
     return false;
   }
+  if (el.getAttribute("data-control-collapsed") === "true") {
+    return false;
+  }
   if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
     const computed = window.getComputedStyle(el);
     if (

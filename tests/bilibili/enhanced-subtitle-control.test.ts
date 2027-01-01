@@ -258,6 +258,35 @@ describe("bilibili/enhanced-subtitle-control: 接管原生字幕按钮、无 CC 
     ).toBeNull();
   });
 
+  it("原生字幕按钮被窄宽控制栏折叠时保留原生状态，不插入补位字幕，展开后重新接管", async () => {
+    const { nativeSubtitle, rightBar } = createBiliControlBarDom({ withNativeSubtitle: true });
+    nativeSubtitle!.setAttribute("data-control-collapsed", "true");
+    nativeSubtitle!.style.display = "none";
+    const mod = await import("../../apps/extension/src/bilibili/enhanced-subtitle-control.js");
+    mod.startEnhancedSubtitleControl();
+
+    expect(
+      rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')
+    ).toBeNull();
+    expect(nativeSubtitle!.hasAttribute("data-biliscript-subtitle-enhanced")).toBe(false);
+
+    nativeSubtitle!.removeAttribute("data-control-collapsed");
+    nativeSubtitle!.style.display = "";
+    await vi.advanceTimersByTimeAsync(32);
+    expect(nativeSubtitle!.getAttribute("data-biliscript-subtitle-enhanced")).toBe("true");
+    expect(
+      rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')
+    ).toBeNull();
+
+    nativeSubtitle!.setAttribute("data-control-collapsed", "true");
+    nativeSubtitle!.style.display = "none";
+    await vi.advanceTimersByTimeAsync(32);
+    expect(nativeSubtitle!.hasAttribute("data-biliscript-subtitle-enhanced")).toBe(false);
+    expect(
+      rightBar.querySelector('[data-biliscript-extension-node="enhanced-subtitle-host"]')
+    ).toBeNull();
+  });
+
   it("异步读取存储期间调用 stop/dispose 不会在旧回调落地后误启动，且彻底释放容器观察器", async () => {
     const pending: { resolve?: (value: Record<string, unknown>) => void } = {};
     vi.spyOn(chrome.storage.sync, "get").mockImplementationOnce(
