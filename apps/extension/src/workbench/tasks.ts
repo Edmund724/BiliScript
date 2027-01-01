@@ -4,7 +4,7 @@ import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { listAsrRecoveries, watchAsrRecoveries, type AsrRecoveryTask } from "../asr/recovery.js";
 import { createBackgroundBatchMonitor } from "../reader/chat/background-batch-client.js";
 import { watchPageTasks } from "./tasks-feed.js";
-import type { PageTask } from "./tasks-publisher.js";
+import type { PageTask } from "./tasks-protocol.js";
 
 const pageStatus = {
   running: "进行中", completed: "已完成", stopped: "已停止", partial: "部分完成", failed: "失败"
@@ -101,13 +101,6 @@ function batchRow(
   return { row, details };
 }
 
-async function focusVideo(tabId: number) {
-  const tab = await chrome.tabs.get(tabId);
-  if (tab.incognito || !isSupportedPage(tab.url)) throw new Error("视频页已关闭或切换。");
-  await chrome.tabs.update(tabId, { active: true });
-  if (tab.windowId) await chrome.windows.update(tab.windowId, { focused: true });
-}
-
 function partTitle({ title, pageIndex }: Pick<PageTask, "title" | "pageIndex">) {
   return (title || "未命名视频") + (pageIndex > 1 ? " · P" + pageIndex : "");
 }
@@ -173,7 +166,7 @@ export function mountTasks(
   });
   const unsubscribe = monitor.subscribe();
   const pages = new Map<string, ReturnType<typeof taskRow>>();
-  const stopPages = watchPageTasks((id, task) => {
+  const feed = watchPageTasks((id, task) => {
     const previous = pages.get(id);
     if (!task) {
       previous?.row.remove();
@@ -186,9 +179,7 @@ export function mountTasks(
     if (!previous) {
       pages.set(id, item);
       running.append(item.row);
-      if (tabId) item.actions.append(button("返回视频", () => {
-        void focusVideo(tabId).catch(() => warn("无法切换到原视频，请检查标签页是否仍然打开。"));
-      }));
+      if (tabId) item.actions.append(button("返回视频", () => feed.focus(id)));
     }
     item.status.textContent = pageStatus[status];
     item.detail.textContent = partTitle(task) + (total ? " · " + done + " / " + total + " 片" : done ? " · 已处理 " + done + " 片" : "") +
@@ -203,7 +194,7 @@ export function mountTasks(
       finished.prepend(item.row);
     }
     refresh();
-  });
+  }, () => warn("无法切换到原视频，请检查标签页是否仍然打开。"));
   async function readRecoveries() {
     const ticket = ++version;
     window.clearTimeout(recheck);
@@ -214,7 +205,7 @@ export function mountTasks(
       if (tasks.some(task => task.busy)) recheck = window.setTimeout(readRecoveries, 90_000);
       refresh();
     } catch (error) {
-      if (ticket === version) warn(getErrorMessage(error, "无法读取转写进度，请重新打开工作台。"));
+      if (ticket === version) warn(getErrorMessage(error, "无法读取转写进度，请重新打开任务页。"));
     }
   }
   const unwatch = watchAsrRecoveries(readRecoveries);
@@ -225,7 +216,7 @@ export function mountTasks(
     window.clearTimeout(recheck);
     unsubscribe();
     unwatch();
-    stopPages();
+    feed.dispose();
     view.remove();
   };
 }

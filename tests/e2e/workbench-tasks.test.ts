@@ -11,7 +11,9 @@ import type { SubtitleCacheMessage, SubtitleCacheResponse } from "../../apps/ext
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import { createSubtitleCacheHandler } from "../../apps/extension/src/subtitle/subtitle-cache-handler.js";
 import { mountTasks } from "../../apps/extension/src/workbench/tasks.js";
-import { PAGE_TASK_QUERY, PAGE_TASK_READY, publishPageTask } from "../../apps/extension/src/workbench/tasks-publisher.js";
+import { createTaskBroker } from "../../apps/extension/src/workbench/tasks-broker.js";
+import { PAGE_TASK_PORT, TASK_FEED_PORT } from "../../apps/extension/src/workbench/tasks-protocol.js";
+import { publishPageTask } from "../../apps/extension/src/workbench/tasks-publisher.js";
 import { installMinimalChromeHost } from "../helpers/chrome-runtime-host.js";
 import { createFakeChromePort } from "../helpers/fake-chrome-port.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
@@ -21,28 +23,21 @@ const video = {
 } as const;
 const url = "https://www.bilibili.com/video/BV1mAam6tEL8/?p=2";
 
-function eventHost<T>() {
-  const listeners = new Set<(event: T, sender: chrome.runtime.MessageSender) => void>();
-  return {
-    addListener: (listener: (event: T, sender: chrome.runtime.MessageSender) => void) => listeners.add(listener),
-    removeListener: (listener: (event: T, sender: chrome.runtime.MessageSender) => void) => listeners.delete(listener),
-    emit: (event: T, sender: chrome.runtime.MessageSender) => listeners.forEach(listener => listener(event, sender))
-  };
-}
-
 function setup() {
   const store = createSubtitleIdbStore({ indexedDB: createFakeIdbEnvironment().factory });
   const route = createSubtitleCacheHandler(store);
-  const onMessage = eventHost<unknown>();
-  const onConnect = eventHost<chrome.runtime.Port>();
+  let attach = createTaskBroker();
+  const clients = new Set<ReturnType<typeof createFakeChromePort>>();
+  function restart() {
+    attach = createTaskBroker();
+    for (const client of [...clients]) client.emitDisconnect();
+  }
   const page = { id: "test-extension-id", tab: { id: 11, url }, frameId: 0, url };
   const getURL = (file: string) => "chrome-extension://" + page.id + "/" + file;
   const workbench = { id: page.id, tab: { id: 12 }, frameId: 0, url: getURL("workbench.html") };
   installMinimalChromeHost({
     replyStyle: "both", storage: true,
     replies: {
-      [PAGE_TASK_QUERY]: () => {},
-      [PAGE_TASK_READY]: (message: unknown) => onMessage.emit(message, page),
       "ensure-offscreen": { ok: true, ensured: true },
       "subtitle-cache": (msg: SubtitleCacheMessage) => new Promise<SubtitleCacheResponse>(resolve => route(msg, {}, resolve))
     }
@@ -53,7 +48,21 @@ function setup() {
     loadLadder: async () => { throw new Error("不应调用模型"); }
   }, async () => { throw new Error("不应转写"); });
   host.setForeground(true);
-  Object.assign(chrome.runtime, { getURL, onMessage, onConnect, connect({ name }: { name: string }) {
+  Object.assign(chrome.runtime, { getURL, connect({ name }: { name: string }) {
+    if (name === PAGE_TASK_PORT || name === TASK_FEED_PORT) {
+      const sender = name === PAGE_TASK_PORT ? page : workbench;
+      const server = createFakeChromePort({ name, sender, onPostMessage: msg => port.emitMessage(msg) });
+      const port = createFakeChromePort({ name, onPostMessage: msg => server.emitMessage(structuredClone(msg)) });
+      clients.add(port);
+      port.onDisconnect.addListener(() => clients.delete(port));
+      port.disconnect.mockImplementation(() => {
+        clients.delete(port);
+        server.emitDisconnect();
+      });
+      server.disconnect.mockImplementation(() => port.emitDisconnect());
+      queueMicrotask(() => attach(server));
+      return port;
+    }
     const server = createFakeChromePort({ name, onPostMessage: msg => port.emitMessage(msg) });
     const handle = host.connect(resolveOffscreenPortContext(server));
     const port = createFakeChromePort({ name, onPostMessage: msg => {
@@ -63,17 +72,8 @@ function setup() {
     queueMicrotask(() => port.emitMessage(OFFSCREEN_PORT_ACK_FRAME));
     return port;
   } });
-  vi.stubGlobal("chrome", { ...chrome, tabs: {
-    query: async () => [page.tab],
-    sendMessage: async (_tab: number, msg: unknown) => onMessage.emit(msg, workbench),
-    connect: (_tab: number, { name }: { name: string }) => {
-      const port = createFakeChromePort({ name });
-      const producer = createFakeChromePort({ name, sender: workbench, onPostMessage: msg => port.emitMessage(msg) });
-      port.disconnect.mockImplementation(() => producer.emitDisconnect());
-      queueMicrotask(() => onConnect.emit(producer, workbench));
-      return port;
-    }
-  } });
+  const activate = vi.fn();
+  vi.stubGlobal("chrome", { ...chrome, tabs: { get: async () => page.tab, update: activate } });
   const root = document.createElement("main");
   const count = vi.fn();
   const open = vi.fn();
@@ -88,7 +88,7 @@ function setup() {
     target.click();
   };
   return {
-    count, root, workbench, click, store, mount, open, dispose() {
+    count, root, workbench, page, activate, click, store, mount, open, restart, dispose() {
       close?.();
       lifetime.dispose();
       vi.restoreAllMocks();
@@ -97,7 +97,24 @@ function setup() {
   };
 }
 
-describe("桌面工作台任务", () => {
+describe("桌面共享任务", () => {
+  it.for([url, "https://www.youtube.com/watch?v=jNQXAC9IVRw", "chrome-extension://test-extension-id/side-panel.html?general=1"])(
+    "在 %s 订阅任务，仅能切回仍在播放页的来源标签", async (viewer, { onTestFinished }) => {
+      const { root, mount, workbench, page, activate, click, dispose } = setup();
+      onTestFinished(dispose);
+      workbench.url = viewer;
+      mount();
+      const task = publishPageTask("translation", video);
+      await vi.waitFor(() => expect(root.textContent).toContain("返回视频"));
+      click("返回视频");
+      await vi.waitFor(() => expect(activate).toHaveBeenCalledWith(11, { active: true }));
+      page.tab.url = "https://www.bilibili.com/";
+      click("返回视频");
+      await vi.waitFor(() => expect(root.textContent).toContain("无法切换到原视频"));
+      expect(activate).toHaveBeenCalledTimes(1);
+      task?.finish("completed");
+    }
+  );
   it("打开后接管观察，关闭再进保留页面任务，翻译与转写并发计数互不影响", async ({ onTestFinished }) => {
     const { count, root, mount, dispose } = setup();
     onTestFinished(dispose);
@@ -122,10 +139,27 @@ describe("桌面工作台任务", () => {
     expect(root.textContent).toContain("已完成");
   });
 
-  it("工作台只有普通主帧能订阅视频页进度", async ({ onTestFinished }) => {
+  it("后台重启后重建进行中的任务和订阅，不重复计数", async ({ onTestFinished }) => {
+    const { root, mount, count, restart, dispose } = setup();
+    onTestFinished(dispose);
+    mount();
+    const task = publishPageTask("translation", video);
+    await vi.waitFor(() => expect(count).toHaveBeenLastCalledWith(1));
+    restart();
+    task?.progress(2, 6, 0);
+    await vi.waitFor(() => expect(root.textContent).toContain("2 / 6 片"));
+    expect(count).toHaveBeenLastCalledWith(1);
+    task?.finish("completed");
+    expect(count).toHaveBeenLastCalledWith(0);
+  });
+
+  it.for([
+    { frameId: 1 }, { frameId: 1, url }, { url: "https://www.bilibili.com/" }, { id: "other" },
+    { tab: { id: 9, incognito: true } }
+  ])("拒绝不受信任的任务订阅 %j", async (sender, { onTestFinished }) => {
     const { root, mount, workbench, dispose } = setup();
     onTestFinished(dispose);
-    workbench.frameId = 1;
+    Object.assign(workbench, sender);
     mount();
     const task = publishPageTask("translation", video);
     await Promise.resolve();
