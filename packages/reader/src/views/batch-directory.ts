@@ -4,6 +4,7 @@ import { decodeBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { isTagElement } from "../shared/cross-doc.js";
+import { renderUiIcon } from "../ui/icon-registry.js";
 
 type BatchVideo = NonNullable<ReturnType<BatchDirectoryHost["getBatchVideo"]>>;
 
@@ -56,7 +57,11 @@ export function createBatchDirectory(
   root.innerHTML = `
     ${sources}
     <div class="chat-batch-picker" hidden>
-      <input type="search" class="chat-batch-input" data-batch-search aria-label="搜索标题" placeholder="搜索标题" autocomplete="off" />
+      <div class="biliscript-reading-search">
+        ${renderUiIcon("search", { size: 16 })}
+        <input type="text" role="searchbox" class="biliscript-reading-search-input" data-batch-search aria-label="搜索标题" placeholder="搜索标题" autocomplete="off" spellcheck="false" enterkeyhint="search" />
+        <button type="button" class="biliscript-reading-search-clear" data-batch-search-clear aria-label="清空搜索" hidden>${renderUiIcon("close", { size: 14 })}</button>
+      </div>
       <div class="chat-batch-select">
         <label class="chat-batch-check"><input type="checkbox" data-batch-all /><span>全选</span></label>
         <button class="chat-batch-btn-secondary" type="button" data-batch-invert>反选</button>
@@ -77,6 +82,7 @@ export function createBatchDirectory(
   const group = root.querySelector<HTMLElement>(".chat-batch-series");
   const series = root.querySelector<HTMLInputElement>("[data-batch-series]");
   const search = find<HTMLInputElement>("[data-batch-search]");
+  const searchClear = find<HTMLButtonElement>("[data-batch-search-clear]");
   const all = find<HTMLInputElement>("[data-batch-all]");
   const from = find<HTMLButtonElement>("[data-batch-from]");
   const invert = find<HTMLButtonElement>("[data-batch-invert]");
@@ -123,6 +129,7 @@ export function createBatchDirectory(
   function clear() {
     request?.abort();
     search.value = "";
+    searchClear.hidden = true;
     parts = [];
     inputs = [];
     current = anchor = -1;
@@ -211,8 +218,9 @@ export function createBatchDirectory(
     if (event.target === series) void load("series");
   }, { signal });
   series?.addEventListener("input", clear, { signal });
-  search.addEventListener("input", () => {
+  function filterParts() {
     const query = search.value.trim().toLowerCase();
+    searchClear.hidden = !search.value;
     inputs.forEach((input, index) => {
       const label = input.parentElement;
       if (label) label.hidden = !parts[index]?.title.toLowerCase().includes(query);
@@ -220,6 +228,12 @@ export function createBatchDirectory(
     anchor = -1;
     list.scrollTop = 0;
     sync();
+  }
+  search.addEventListener("input", filterParts, { signal });
+  searchClear.addEventListener("click", () => {
+    search.value = "";
+    filterParts();
+    search.focus();
   }, { signal });
 
   function reset() {

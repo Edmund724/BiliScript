@@ -1023,6 +1023,11 @@
     background: var(--biliscript-reader-card);
   }
 
+  .biliscript-reading-search > svg {
+    flex: 0 0 auto;
+    color: var(--biliscript-reader-faint);
+  }
+
   .biliscript-reading-search-input {
     flex: 1;
     min-width: 0;

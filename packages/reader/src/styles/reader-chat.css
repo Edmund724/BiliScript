@@ -262,7 +262,7 @@
   .chat-batch-form {
     display: flex;
     flex-direction: column;
-    gap: var(--bs-gap-item);
+    gap: var(--bs-gap-related);
   }
 
   .chat-batch-form :is(.chat-batch-directory, .chat-batch-prompt, .chat-batch-series, .chat-batch-picker, .chat-batch-part, button)[hidden],
@@ -277,6 +277,11 @@
     flex-direction: column;
     gap: var(--bs-gap-related);
     font-variant-numeric: tabular-nums;
+  }
+
+  .chat-batch-picker .biliscript-reading-search {
+    flex: 0 0 auto;
+    height: 32px;
   }
 
   .chat-batch-series,
@@ -376,9 +381,13 @@
   }
 
   .chat-batch-sources button:focus-visible,
-  .chat-batch-part:focus-within {
+  .chat-batch-part:has(:focus-visible) {
     outline: 2px solid var(--biliscript-reader-accent);
     outline-offset: -2px;
+  }
+
+  .chat-batch-part input:focus-visible {
+    outline: none;
   }
 
   @media (pointer: coarse) {
@@ -424,27 +433,38 @@
   .chat-batch-input {
     width: 100%;
     box-sizing: border-box;
-    padding: var(--biliscript-space-sm) var(--biliscript-space-md);
-    border-radius: var(--biliscript-radius-batch-field);
-    corner-shape: var(--biliscript-corner-shape);
     border: 1px solid var(--biliscript-reader-border);
-    background: var(--biliscript-reader-surface);
+    background: var(--biliscript-reader-card);
     color: var(--biliscript-reader-text);
     font-family: var(--biliscript-reader-font-sans);
     font-size: var(--biliscript-font-size-sm);
     line-height: 1.45;
   }
 
+  .chat-batch-input {
+    height: 32px;
+    padding: 0 var(--biliscript-space-md);
+    border-radius: var(--biliscript-radius-panel);
+    corner-shape: var(--biliscript-corner-shape);
+  }
+
   .chat-batch-textarea {
     resize: vertical;
     min-height: 64px;
     max-height: 150px;
+    padding: var(--biliscript-space-sm) var(--biliscript-space-md);
+    border-radius: var(--biliscript-radius-lg);
+    corner-shape: var(--biliscript-corner-shape);
   }
 
-  .chat-batch-textarea:focus-visible,
-  .chat-batch-input:focus-visible {
-    outline: 2px solid var(--biliscript-reader-accent);
-    outline-offset: 1px;
+  .chat-batch-textarea::placeholder,
+  .chat-batch-input::placeholder {
+    color: var(--biliscript-reader-faint);
+  }
+
+  .chat-batch-textarea:focus,
+  .chat-batch-input:focus {
+    outline: none;
   }
 
   .chat-batch-options {

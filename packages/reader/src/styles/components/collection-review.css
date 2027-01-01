@@ -5,7 +5,7 @@
     max-height: calc(100dvh - 24px);
     margin: auto;
     padding: var(--biliscript-space-lg);
-    background: var(--biliscript-reader-surface);
+    background: var(--biliscript-reader-popover-bg);
     color: var(--biliscript-reader-text);
     border: 1px solid var(--biliscript-reader-border);
     border-radius: var(--biliscript-radius-panel);
@@ -54,7 +54,8 @@
     .collection-part {
       min-height: 36px;
       padding-inline: var(--biliscript-space-sm);
-      border-radius: var(--biliscript-radius-md);
+      border-radius: var(--biliscript-radius-panel-inner);
+      corner-shape: var(--biliscript-corner-shape);
       cursor: pointer;
     }
 
@@ -105,17 +106,29 @@
       width: 100%;
       box-sizing: border-box;
       resize: vertical;
-      padding: var(--biliscript-space-sm);
-      background: var(--biliscript-reader-surface);
+      padding: var(--biliscript-space-sm) var(--biliscript-space-md);
+      background: var(--biliscript-reader-card);
       color: var(--biliscript-reader-text);
       font: inherit;
-      border-radius: var(--biliscript-radius-md);
-      border: 1px solid var(--biliscript-reader-border);
+      font-size: var(--biliscript-font-size-sm);
+      line-height: 1.45;
     }
 
-    :is(input, button, select, summary, textarea):focus-visible {
+    textarea::placeholder {
+      color: var(--biliscript-reader-faint);
+    }
+
+    textarea:focus {
+      outline: none;
+    }
+
+    :is(input[type="checkbox"], button, summary):focus-visible {
       outline: 2px solid var(--biliscript-reader-accent);
       outline-offset: 1px;
+    }
+
+    .custom-select-trigger:focus-visible {
+      outline: none;
     }
 
     footer {

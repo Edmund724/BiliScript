@@ -5,6 +5,7 @@ import { parseBvid } from "@biliscript/core/shared/brand";
 import { formatClock } from "@biliscript/core/shared/clock-text";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { isTagElement } from "../shared/cross-doc.js";
+import { renderUiIcon } from "../ui/icon-registry.js";
 import { initCustomSelect, rebuildCustomSelectOptions, setCustomSelectValue } from "../ui/custom-select.js";
 
 interface PickerOptions {
@@ -80,7 +81,11 @@ function createPicker(root: HTMLElement) {
       </select>
     </div>
     <div class="collection-tools">
-      <input class="chat-batch-input" type="search" aria-label="搜索视频" placeholder="搜索当前片单" data-collection-search />
+      <div class="biliscript-reading-search">
+        ${renderUiIcon("search", { size: 16 })}
+        <input class="biliscript-reading-search-input" type="text" role="searchbox" aria-label="搜索视频" placeholder="搜索当前片单" autocomplete="off" spellcheck="false" enterkeyhint="search" data-collection-search />
+        <button type="button" class="biliscript-reading-search-clear" aria-label="清空搜索" data-collection-search-clear hidden>${renderUiIcon("close", { size: 14 })}</button>
+      </div>
       <button type="button" class="chat-batch-btn-secondary" data-collection-submit>搜索</button>
     </div>
     <div class="collection-tools">
@@ -111,7 +116,7 @@ function createPicker(root: HTMLElement) {
   const button = (name: string) => get<HTMLButtonElement>(name);
   return {
     dialog, source: get<HTMLSelectElement>("source"), order: get<HTMLSelectElement>("order"),
-    search: get<HTMLInputElement>("search"), submit: button("submit"), all: get<HTMLInputElement>("all"),
+    search: get<HTMLInputElement>("search"), searchClear: button("search-clear"), submit: button("submit"), all: get<HTMLInputElement>("all"),
     invert: button("invert"), match: button("match"), scope: get("scope"), status: get("status"),
     retry: button("retry"), list: get("list"), pages: get("pages"), prev: button("prev"), next: button("next"),
     page: get("page"), count: get("count"), clear: button("clear"), cancel: button("cancel"), proceed: button("continue")
@@ -282,11 +287,20 @@ export function pickCollectionVideos(input: PickerOptions): Promise<string[] | n
       selected.clear();
       setCustomSelectValue(order, "mtime");
       search.value = "";
+      ui.searchClear.hidden = true;
       searchNow();
     };
     order.onchange = searchNow;
     ui.submit.onclick = searchNow;
+    ui.searchClear.onclick = () => {
+      search.value = "";
+      ui.searchClear.hidden = true;
+      if (keyword) searchNow();
+      else sync();
+      search.focus();
+    };
     search.oninput = () => {
+      ui.searchClear.hidden = !search.value;
       if (!search.value && keyword) searchNow();
       else sync();
     };
