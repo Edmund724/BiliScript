@@ -1,5 +1,6 @@
 @scope (#biliscript-reading-view) {
   dialog.biliscript-collection-picker {
+    --biliscript-radius-batch-field: var(--biliscript-radius-md);
     box-sizing: border-box;
     margin: auto;
     width: min(480px, calc(100vw - 24px));
@@ -27,6 +28,11 @@
 
   dialog.biliscript-collection-picker::backdrop {
     background: var(--biliscript-reader-mask-bg);
+  }
+
+  :scope#biliscript-reading-view dialog.biliscript-collection-picker :is(.chat-batch-input, .custom-select-trigger) {
+    border-radius: var(--biliscript-radius-batch-field);
+    corner-shape: var(--biliscript-corner-shape);
   }
 
   .biliscript-collection-picker {

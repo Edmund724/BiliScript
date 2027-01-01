@@ -6,6 +6,8 @@ import {
   type BatchSummaryItem,
   type BatchSummarySnapshot
 } from "@biliscript/core/ai/batch-summary";
+import { isWatchlaterPage } from "@biliscript/core/bilibili/video-id-shared";
+import { decodeBiliEpisodeStorageKey } from "@biliscript/core/shared/site";
 import { ids } from "../shared/dom-ids.js";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { isElementNode } from "../shared/cross-doc.js";
@@ -246,12 +248,14 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
       const anchor = popover?.parentElement;
       const Observer = popover?.ownerDocument.defaultView?.ResizeObserver;
       if (popover && reader && anchor && Observer) {
-        boundsObserver = new Observer(() => {
-          const height = reader.getBoundingClientRect().bottom - anchor.getBoundingClientRect().bottom - 16;
+        const syncBounds = () => {
+          const height = reader.getBoundingClientRect().bottom - anchor.getBoundingClientRect().top - 16;
           popover.style.setProperty("--batch-available-height", Math.max(120, height) + "px");
-        });
+        };
+        boundsObserver = new Observer(syncBounds);
         boundsObserver.observe(reader);
         boundsObserver.observe(anchor);
+        syncBounds();
         popover.scrollTop = 0;
       }
       const pick = deps.onPickCollection;
@@ -336,7 +340,23 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     }
   }
 
+  function openWatchlaterDirectly(): boolean {
+    const video = deps.background.getBatchVideo();
+    if (!video || !deps.onPickCollection) return false;
+    if (decodeBiliEpisodeStorageKey(video.bvid)?.kind === "cheese") return false;
+    if (!isWatchlaterPage(video.url)) return false;
+    if (deps.surfaceStack) {
+      deps.surfaceStack.close("more", { restoreFocus: false, animate: false });
+      deps.surfaceStack.close("batch", { restoreFocus: false, animate: false });
+    } else {
+      closePopoverFallback(false);
+    }
+    deps.onPickCollection("watchlater");
+    return true;
+  }
+
   function togglePopover(event?: Event): void {
+    if (openWatchlaterDirectly()) return;
     if (deps.surfaceStack) {
       deps.surfaceStack.toggle("batch", event);
       return;

@@ -240,7 +240,8 @@ function measureArea(owner: HTMLElement, area: Area, horizontal: Set<Rail>): () 
   const visible = width > 0 && height > 0 && style && style.visibility === "visible";
   const x = visible && /^(auto|scroll)$/.test(style.overflowX) ? owner.scrollWidth - width : 0;
   const y = visible && /^(auto|scroll)$/.test(style.overflowY) ? owner.scrollHeight - height : 0;
-  const floating = owner.hasAttribute("popover") && owner.matches(":popover-open");
+  const floating = (owner.hasAttribute("popover") && owner.matches(":popover-open")) ||
+    (owner.tagName === "DIALOG" && owner.matches(":modal"));
   const rtl = style?.direction === "rtl";
   const rect = floating ? owner.getBoundingClientRect() : null;
   const left = (rect?.left ?? owner.offsetLeft) + owner.clientLeft;

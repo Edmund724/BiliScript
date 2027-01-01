@@ -226,4 +226,55 @@ describe("批量总结选集和进度", () => {
     expect(callbacks.onSelectItem).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "conv-2" }));
     ui.dispose();
   });
+
+  it("稍后再看页面打开批量总结时关闭更多菜单并直接进入稍后再看列表", () => {
+    const onPickCollection = vi.fn();
+    const { triggerBtn, popoverEl, surfaceStack, ui } = mountBatchUi({
+      onPickCollection,
+      background: {
+        getBatchVideo: () => ({ ...video, url: "https://www.bilibili.com/list/watchlater?oid=123" }),
+        loadDirectory: async () => parts,
+        onStartBackground: vi.fn()
+      }
+    });
+    const moreMenu = document.createElement("div");
+    surfaceStack.register({ id: "more", kind: "popover", element: moreMenu, escPriority: 20 });
+    surfaceStack.open("more");
+
+    triggerBtn.click();
+    expect(onPickCollection).toHaveBeenCalledWith("watchlater");
+    expect(popoverEl.hidden).toBe(true);
+    expect(moreMenu.hidden).toBe(true);
+    ui.dispose();
+  });
+
+  it("批量总结浮层高度按锚点顶部到阅读区底部计算，不被全高锚点夹死为 120px", () => {
+    const originalRO = window.ResizeObserver;
+    window.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const { triggerBtn, popoverEl, ui } = mountBatchUi();
+      const reader = document.createElement("div");
+      reader.id = ids.readingView;
+      const anchor = document.createElement("div");
+      anchor.append(popoverEl);
+      reader.append(anchor);
+      document.body.append(reader);
+      vi.spyOn(reader, "getBoundingClientRect").mockReturnValue({
+        top: 0, bottom: 720, left: 0, right: 400, width: 400, height: 720, x: 0, y: 0, toJSON() {}
+      });
+      vi.spyOn(anchor, "getBoundingClientRect").mockReturnValue({
+        top: 64, bottom: 704, left: 0, right: 400, width: 400, height: 640, x: 0, y: 64, toJSON() {}
+      });
+
+      triggerBtn.click();
+      expect(popoverEl.style.getPropertyValue("--batch-available-height")).toBe("640px");
+      ui.dispose();
+    } finally {
+      window.ResizeObserver = originalRO;
+    }
+  });
 });
