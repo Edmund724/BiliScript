@@ -156,6 +156,10 @@ internal class NativeStorage(
     fun latestGeneralTurn(firstUserId: String): String? = serialized { generalStream.latestTurn(firstUserId) }
 
     private fun readGeneralIndex(keys: List<String>) = buildJsonObject {
+        visitGeneralIndex(keys) { key, bytes -> put(key, bytes.decodeToString()) }
+    }
+
+    private fun visitGeneralIndex(keys: Collection<String>, visit: (String, ByteArray) -> Unit) {
         // 词条分片可能超过 CursorWindow，超大行复用单条 BLOB 读取。
         for (batch in keys.chunked(300)) {
             val slots = batch.joinToString(",") { "?" }
@@ -164,7 +168,7 @@ internal class NativeStorage(
                 while (cursor.moveToNext()) {
                     val key = cursor.getString(0)
                     val bytes = if (cursor.isNull(1)) db.readBlob("general_index", key) else cursor.getBlob(1)
-                    if (bytes != null) put(key, bytes.decodeToString())
+                    if (bytes != null) visit(key, bytes)
                 }
             }
         }
@@ -190,6 +194,11 @@ internal class NativeStorage(
             function("readGeneralIndex") { args ->
                 runCatching { serialized { readGeneralIndex(Json.decodeFromString(args.single() as String)).toString() } }
                     .getOrNull()
+            }
+            function("scoreGeneralBlocks") { args ->
+                runCatching {
+                    serialized { scoreGeneralBlocks(args.single() as String, ::visitGeneralIndex) }
+                }.getOrDefault("null")
             }
             function("readGeneralMessages") { args ->
                 runCatching { serialized { generalStream.query(Json.parseToJsonElement(args.single() as String).jsonObject) } }
