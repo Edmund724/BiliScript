@@ -140,28 +140,82 @@ export function mountSidebar(): void {
     applyWidth(renderedWidth() + delta, true);
   });
 
+  let instantFrame = 0;
+  function scheduleClearInstant(): void {
+    if (typeof window.requestAnimationFrame !== "function") {
+      delete body.dataset.sidebarInstant;
+      return;
+    }
+    if (instantFrame) window.cancelAnimationFrame(instantFrame);
+    instantFrame = window.requestAnimationFrame(() => {
+      instantFrame = 0;
+      delete body.dataset.sidebarInstant;
+    });
+  }
+
+  function clearInstant(): void {
+    if (instantFrame) {
+      window.cancelAnimationFrame(instantFrame);
+      instantFrame = 0;
+    }
+    delete body.dataset.sidebarInstant;
+  }
+
+  let restoreToken = 0;
+  function restoreSidebar(): void {
+    if (sidebar.parentElement === drawer) drawer.after(sidebar);
+    syncToggle(body.dataset.sidebarCollapsed === "1");
+  }
+
   open.insertAdjacentHTML("afterbegin", renderUiIcon("panelLeftOpen", { size: 18 }));
   open.onclick = () => {
-    drawer.append(sidebar);
+    restoreToken++;
+    clearInstant();
+    if (sidebar.parentElement !== drawer) drawer.append(sidebar);
     syncToggle(false);
-    drawer.showModal();
+    if (!drawer.open) drawer.showModal();
   };
   drawer.onclose = () => {
-    drawer.after(sidebar);
-    syncToggle(body.dataset.sidebarCollapsed === "1");
+    if (narrow && !narrow.matches) {
+      restoreSidebar();
+      return;
+    }
+    const token = ++restoreToken;
+    const animations = typeof drawer.getAnimations === "function" ? drawer.getAnimations() : [];
+    if (!animations.length) {
+      restoreSidebar();
+      return;
+    }
+    Promise.allSettled(animations.map(a => a.finished)).then(() => {
+      if (token === restoreToken && !drawer.open) restoreSidebar();
+    });
   };
   drawer.addEventListener("click", event => {
     if (event.target === drawer || (event.target instanceof Element && event.target.closest("button"))) drawer.close();
   }, true);
   narrow?.addEventListener("change", () => {
+    restoreToken++;
+    body.dataset.sidebarInstant = "1";
     if (drawer.open) drawer.close();
+    restoreSidebar();
+    scheduleClearInstant();
   });
   collapse.onclick = () => {
-    if (!narrow?.matches) setCollapsed(body.dataset.sidebarCollapsed !== "1", true);
+    if (narrow?.matches) return;
+    clearInstant();
+    setCollapsed(body.dataset.sidebarCollapsed !== "1", true);
   };
 
+  body.dataset.sidebarInstant = "1";
   const storedWidth = Number(readStored(WIDTH_STORAGE_KEY));
   if (Number.isFinite(storedWidth) && storedWidth > 0) applyWidth(storedWidth, false);
   setCollapsed(readStored(COLLAPSED_STORAGE_KEY) === "1", false);
   resizer.setAttribute("aria-valuenow", String(renderedWidth()));
+  scheduleClearInstant();
+  window.addEventListener("pagehide", () => {
+    if (instantFrame) {
+      window.cancelAnimationFrame(instantFrame);
+      instantFrame = 0;
+    }
+  }, { once: true });
 }

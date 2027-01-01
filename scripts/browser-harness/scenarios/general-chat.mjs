@@ -305,6 +305,7 @@ async function clearMain(panel) {
   const pages = await panel.evaluate(child('d.querySelectorAll(".general-page-remove").length'));
   for (let i = 0; i < pages; i++) await click(panel, ".general-page-remove");
   await resizePanel(panel, 420);
+  await waitFor("窄屏收起侧栏", () => panel.evaluate(child('d.querySelector(".general-sidebar[data-sidebar-mode=drawer]:not([open])")')));
 }
 
 async function checkRegeneration(panel, page) {
@@ -314,6 +315,7 @@ async function checkRegeneration(panel, page) {
     `d.querySelector(".chat-msg-assistant")?.innerText.includes("已收到问题 ${n}") && !!d.querySelector(".chat-msg-regenerate-btn:enabled")`
   )));
   await resizePanel(panel, 420);
+  await waitFor("窄屏收起侧栏", () => panel.evaluate(child('d.querySelector(".general-sidebar[data-sidebar-mode=drawer]:not([open])")')));
   await click(panel, ".chat-tools-btn");
   await waitFor("添加菜单展开完成", () => panel.evaluate(child('!d.querySelector(".chat-tools-menu").getAnimations().length')));
   await screenshot(panel, path.join(out, "page-menu.png"));
@@ -438,6 +440,7 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   check("宽屏收起侧栏", await panel.evaluate(child('!d.querySelector(".general-sidebar").open')));
   await click(panel, ".general-sidebar-toggle");
   await resizePanel(panel, 420);
+  await waitFor("窄屏收起侧栏", () => panel.evaluate(child('d.querySelector(".general-sidebar[data-sidebar-mode=drawer]:not([open])")')));
   await click(panel, menu);
   check("空白对话禁用压缩", await panel.evaluate(child('d.querySelector("#biliscript-reading-chat-compact-btn").disabled')));
   await click(panel, menu);

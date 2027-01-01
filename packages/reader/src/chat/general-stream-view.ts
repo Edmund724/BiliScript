@@ -104,6 +104,34 @@ export function mountGeneralSidebar(root: HTMLElement, toggle: HTMLButtonElement
   let selected: string | null = null;
   let wide = false;
   let collapsed = false;
+  let instantFrame = 0;
+
+  function scheduleClearInstant() {
+    const view = doc.defaultView;
+    if (!view || typeof view.requestAnimationFrame !== "function") {
+      delete panel.dataset.sidebarInstant;
+      return;
+    }
+    if (instantFrame) view.cancelAnimationFrame(instantFrame);
+    instantFrame = view.requestAnimationFrame(() => {
+      instantFrame = 0;
+      delete panel.dataset.sidebarInstant;
+    });
+  }
+
+  function applyInstant(action: () => void) {
+    panel.dataset.sidebarInstant = "1";
+    action();
+    scheduleClearInstant();
+  }
+
+  function clearInstant() {
+    if (instantFrame) {
+      doc.defaultView?.cancelAnimationFrame(instantFrame);
+      instantFrame = 0;
+    }
+    delete panel.dataset.sidebarInstant;
+  }
 
   function syncToggle() {
     toggle.setAttribute("aria-expanded", String(panel.open));
@@ -113,22 +141,30 @@ export function mountGeneralSidebar(root: HTMLElement, toggle: HTMLButtonElement
   }
 
   function closeDrawer() {
+    clearInstant();
     if (!wide && panel.open) panel.close();
     syncToggle();
   }
 
+  let initialized = false;
   function layout() {
     const next = root.clientWidth >= 720;
-    if (wide !== next) {
+    if (!initialized || wide !== next) {
+      initialized = true;
       wide = next;
-      if (panel.open) panel.close();
-      if (wide && !collapsed) panel.open = true;
+      applyInstant(() => {
+        if (panel.open) panel.close();
+        panel.dataset.sidebarMode = wide ? "inline" : "drawer";
+        if (wide && !collapsed) panel.open = true;
+      });
     }
     syncToggle();
   }
 
   const open = () => {
+    clearInstant();
     if (!panel.open) {
+      panel.dataset.sidebarMode = wide ? "inline" : "drawer";
       if (wide) {
         collapsed = false;
         panel.show();
@@ -140,6 +176,7 @@ export function mountGeneralSidebar(root: HTMLElement, toggle: HTMLButtonElement
 
   toggle.onclick = () => {
     if (!panel.open) return open();
+    clearInstant();
     if (wide) collapsed = true;
     panel.close();
     syncToggle();
@@ -162,7 +199,13 @@ export function mountGeneralSidebar(root: HTMLElement, toggle: HTMLButtonElement
   }
   const observer = new ResizeObserver(layout);
   observer.observe(root);
-  doc.defaultView?.addEventListener("pagehide", () => observer.disconnect(), { once: true });
+  doc.defaultView?.addEventListener("pagehide", () => {
+    observer.disconnect();
+    if (instantFrame) {
+      doc.defaultView?.cancelAnimationFrame(instantFrame);
+      instantFrame = 0;
+    }
+  }, { once: true });
   layout();
 
   const render = () => {
