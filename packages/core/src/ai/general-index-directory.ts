@@ -2,7 +2,7 @@ import { isRecord } from "../shared/record.js";
 import { fnv1a32, getSharedZhWordSegmenter } from "../shared/text-primitives.js";
 import { DamagedIndex, parseIndexValue, type Location, type Posting } from "./general-index-codec.js";
 
-export const GENERAL_INDEX_VERSION = getSharedZhWordSegmenter() ? "3-intl" : "3-fallback";
+export const GENERAL_INDEX_VERSION = getSharedZhWordSegmenter() ? "4-intl" : "4-fallback";
 export const ENTITY_PREFIX = "entity:";
 export const DOMAIN_PREFIX = "host:";
 const SHARDS = 1024;

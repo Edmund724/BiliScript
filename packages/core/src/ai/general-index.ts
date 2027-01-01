@@ -2,7 +2,7 @@ import type { ChatSessionMessage, GeneralPageAnchor } from "./conversation-types
 import { getMessageSegmentId } from "./general-stream.js";
 import { tokenizeDualGranularity } from "./lexical-tokens.js";
 import {
-  DamagedIndex, encodeLocations, encodePostings, encodeReverse, loadReverse, locations, PAGE_SIZE,
+  DamagedIndex, encodeLengths, encodeLocations, encodePostings, encodeReverse, lengths, loadReverse, locations, PAGE_SIZE,
   parseIndexValue, postings, type Location, type Posting, type Reverse
 } from "./general-index-codec.js";
 import {
@@ -179,10 +179,11 @@ async function retainedLocations(
   store: GeneralIndexStore, raw: Record<string, string>, block: number, removed: Set<number>
 ): Promise<Location[]> {
   const encoded = raw["b:" + block];
+  const sizes = raw["l:" + block];
   const ids = raw["i:" + block];
-  if (encoded === undefined && ids === undefined && !removed.size) return [];
+  if (encoded === undefined && sizes === undefined && ids === undefined && !removed.size) return [];
   try {
-    return locations(encoded, block).filter(row => !removed.has(row.seq));
+    return locations(encoded, block, lengths(sizes)).filter(row => !removed.has(row.seq));
   } catch (error) {
     if (!(error instanceof DamagedIndex)) throw error;
     const saved = parseIndexValue(ids);
@@ -265,7 +266,7 @@ export async function applyGeneralIndexChanges(
   const touched = new Set<number>();
   const keys: string[] = [];
   for (const [block, delta] of blocks) {
-    keys.push("b:" + block, "i:" + block);
+    keys.push("b:" + block, "l:" + block, "i:" + block);
     for (const shard of delta.pages.keys()) {
       touched.add(shard);
       if (shards.has(shard)) keys.push(pageKey(block, shard));
@@ -289,6 +290,7 @@ export async function applyGeneralIndexChanges(
     const next = retained.concat(delta.additions);
     writes["i:" + block] = next.length ? JSON.stringify(next.map(row => row.msgId)) : null;
     writes[key] = next.length ? encodeLocations(next) : null;
+    writes["l:" + block] = next.length ? encodeLengths(next, block) : null;
     if (next.length) {
       meta.blocks[block] = [Math.max(...next.map(doc => doc.createdAt)), next.some(doc => doc.pageOrigin || doc.pageTitle)];
     } else delete meta.blocks[block];

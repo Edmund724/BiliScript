@@ -31,19 +31,19 @@ export function parseIndexValue(raw: string | undefined): unknown {
 
 function fields(row: Location) {
   return [row.seq, row.msgId, row.role === "user" ? 0 : 1, row.segmentId, row.segmentPosition,
-    row.createdAt, row.pageTitle, row.pageOrigin, row.docLen];
+    row.createdAt, row.pageTitle, row.pageOrigin];
 }
 
 function isPositive(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-function decodeLocation(value: unknown): Location {
-  if (!Array.isArray(value) || value.length !== 9) throw new DamagedIndex();
-  const [seq, msgId, role, segmentId, segmentPosition, createdAt, pageTitle, pageOrigin, docLen] = value;
-  if (!Number.isSafeInteger(seq) || seq < 1 || typeof msgId !== "string" || !msgId ||
+function decodeLocation(value: unknown[], docLen: unknown): Location {
+  const [seq, msgId, role, segmentId, segmentPosition, createdAt, pageTitle, pageOrigin] = value;
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1 || typeof msgId !== "string" || !msgId ||
       (role !== 0 && role !== 1) || typeof segmentId !== "string" ||
-      !Number.isSafeInteger(segmentPosition) || segmentPosition < 0 || !Number.isFinite(createdAt) ||
+      typeof segmentPosition !== "number" || !Number.isSafeInteger(segmentPosition) || segmentPosition < 0 ||
+      typeof createdAt !== "number" || !Number.isFinite(createdAt) ||
       typeof pageTitle !== "string" || typeof pageOrigin !== "string" || !isPositive(docLen)) {
     throw new DamagedIndex("历史索引消息位置无效。");
   }
@@ -57,12 +57,13 @@ export function encodeReverse(value: Reverse): string {
     terms.push(term);
     if (tf !== 1) terms.push(tf);
   }
-  return JSON.stringify([fields(value), terms]);
+  return JSON.stringify([[...fields(value), value.docLen], terms]);
 }
 
 export function loadReverse(raw: string | undefined): Reverse {
   const row = parseIndexValue(raw);
-  if (!Array.isArray(row) || row.length !== 2 || !Array.isArray(row[1])) throw new DamagedIndex();
+  if (!Array.isArray(row) || row.length !== 2 || !Array.isArray(row[0]) ||
+      row[0].length !== 9 || !Array.isArray(row[1])) throw new DamagedIndex();
   const entries: unknown[] = row[1];
   const terms: Reverse["terms"] = [];
   const seen = new Set<string>();
@@ -74,21 +75,45 @@ export function loadReverse(raw: string | undefined): Reverse {
     if (!isPositive(tf)) throw new DamagedIndex("历史索引消息词频无效。");
     terms.push([term, tf]);
   }
-  return { ...decodeLocation(row[0]), terms };
+  return { ...decodeLocation(row[0], row[0][8]), terms };
 }
 
 export function encodeLocations(rows: Location[]): string {
   return JSON.stringify(rows.map(fields));
 }
 
-export function locations(raw: string | undefined, block: number): Location[] {
+export function encodeLengths(rows: Location[], block: number): string {
+  const values = new Array<number>(PAGE_SIZE).fill(0);
+  let size = 0;
+  for (const { seq, docLen } of rows) {
+    const offset = seq - block * PAGE_SIZE - 1;
+    if (values[offset] !== 0) throw new DamagedIndex("历史索引消息不属于当前块或重复。");
+    values[offset] = docLen;
+    size = Math.max(size, offset + 1);
+  }
+  values.length = size;
+  return JSON.stringify(values);
+}
+
+export function lengths(raw: string | undefined): number[] {
+  const values = parseIndexValue(raw);
+  if (!Array.isArray(values) || !values.length || values.length > PAGE_SIZE ||
+      values[values.length - 1] === 0) throw new DamagedIndex();
+  for (const length of values) {
+    if (length !== 0 && !(Number.isFinite(length) && length >= 1)) throw new DamagedIndex();
+  }
+  return values;
+}
+
+export function locations(raw: string | undefined, block: number, docLengths: number[]): Location[] {
   const rows = parseIndexValue(raw);
-  if (!Array.isArray(rows) || !rows.length || rows.length > PAGE_SIZE) throw new DamagedIndex();
+  if (!Array.isArray(rows) || !rows.length || rows.length !== docLengths.filter(Boolean).length) throw new DamagedIndex();
   const sequences = new Set<number>();
   const ids = new Set<string>();
   return rows.map(value => {
-    const row = decodeLocation(value);
-    if (Math.floor((row.seq - 1) / PAGE_SIZE) !== block || sequences.has(row.seq) || ids.has(row.msgId)) {
+    if (!Array.isArray(value) || value.length !== 8 || !Number.isSafeInteger(value[0])) throw new DamagedIndex();
+    const row = decodeLocation(value, docLengths[value[0] - block * PAGE_SIZE - 1]);
+    if (sequences.has(row.seq) || ids.has(row.msgId)) {
       throw new DamagedIndex("历史索引消息不属于当前块或重复。");
     }
     sequences.add(row.seq);
@@ -119,24 +144,34 @@ export function encodePostings(rows: Posting[], block: number): string {
   return JSON.stringify(result);
 }
 
-export function postings(raw: string | undefined, block: number): Posting[] {
+export function postingGroups(raw: string | undefined): [string, ...number[]][] {
   const groups = parseIndexValue(raw);
   if (!Array.isArray(groups) || !groups.length) throw new DamagedIndex();
-  const rows: Posting[] = [];
-  const seen = new Set<string>();
+  const seen = groups.length > 1 ? new Set<string>() : undefined;
   for (const group of groups) {
     if (!Array.isArray(group) || group.length < 3 || group.length % 2 !== 1) throw new DamagedIndex();
     const term = group[0];
-    if (typeof term !== "string" || !term || seen.has(term)) throw new DamagedIndex();
-    seen.add(term);
-    let seq = block * PAGE_SIZE;
+    if (typeof term !== "string" || !term || seen?.has(term)) throw new DamagedIndex();
+    seen?.add(term);
+    let seq = 0;
     for (let i = 1; i < group.length; i += 2) {
       const delta = group[i];
       const tf = group[i + 1];
       if (!Number.isSafeInteger(delta) || delta <= 0 || !isPositive(tf)) throw new DamagedIndex();
       seq += delta;
-      if (seq > (block + 1) * PAGE_SIZE || !Number.isSafeInteger(seq)) throw new DamagedIndex();
-      rows.push([term, seq, tf]);
+      if (seq > PAGE_SIZE) throw new DamagedIndex();
+    }
+  }
+  return groups;
+}
+
+export function postings(raw: string | undefined, block: number): Posting[] {
+  const rows: Posting[] = [];
+  for (const group of postingGroups(raw)) {
+    let seq = block * PAGE_SIZE;
+    for (let i = 1; i < group.length; i += 2) {
+      seq += group[i] as number;
+      rows.push([group[0], seq, group[i + 1] as number]);
     }
   }
   return rows;

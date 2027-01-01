@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DamagedIndex, encodeLocations, encodePostings, encodeReverse, loadReverse, locations, postings,
+  DamagedIndex, encodeLengths, encodeLocations, encodePostings, encodeReverse, lengths, loadReverse, locations, postings,
   type Location, type Posting, type Reverse
 } from "@biliscript/core/ai/general-index-codec";
 
@@ -19,7 +19,31 @@ describe("通用对话索引持久化", () => {
     };
     expect(loadReverse(encodeReverse(record))).toEqual(record);
     expect(loadReverse(encodeReverse({ ...last, terms: [] }))).toEqual({ ...last, terms: [] });
-    expect(locations(encodeLocations([first, last]), 1562)).toEqual([first, last]);
+    const sizes = lengths(encodeLengths([first, last], 1562));
+    expect(locations(encodeLocations([first, last]), 1562, sizes)).toEqual([first, last]);
+  });
+
+  it("按序号关联乱序补建的长度，保留空洞和小数精度，省略块尾空位", () => {
+    const third = { ...last, seq: first.seq + 2, docLen: 1.4500000000000002 };
+    const rows = [third, first];
+    const sizes = lengths(encodeLengths(rows, 1562));
+    const encoded = encodeLocations(rows);
+    expect(sizes).toEqual([first.docLen, 0, third.docLen]);
+    expect(JSON.parse(encoded)[0]).toHaveLength(8);
+    expect(locations(encoded, 1562, sizes)).toEqual(rows);
+  });
+
+  it.each([undefined, "[]", "[0]", "[1,0]", "[null]", "[-1]", "[0.45]", '["1"]', JSON.stringify(Array(65).fill(1))])(
+    "拒绝缺失或损坏的长度块 %s", raw => {
+      expect(() => lengths(raw)).toThrow(DamagedIndex);
+    }
+  );
+
+  it("拒绝错位或缺少对应消息的长度块", () => {
+    const encoded = encodeLocations([first]);
+    expect(() => locations(encoded, 1562, [0, 2])).toThrow(DamagedIndex);
+    expect(() => locations(encoded, 1562, [1, 2])).toThrow(DamagedIndex);
+    expect(() => locations(encodeLocations([last]), 1562, [1])).toThrow(DamagedIndex);
   });
 
   it("乱序补建保留输入，重载后每个词项单独恢复块首、块尾和中间空隙", () => {
@@ -37,9 +61,10 @@ describe("通用对话索引持久化", () => {
   });
 
   it("拒绝跨块位置、重复编号及重复消息", () => {
-    expect(() => locations(encodeLocations([first]), 1561)).toThrow(DamagedIndex);
-    expect(() => locations(encodeLocations([first, { ...last, seq: first.seq }]), 1562)).toThrow(DamagedIndex);
-    expect(() => locations(encodeLocations([first, { ...last, msgId: first.msgId }]), 1562)).toThrow(DamagedIndex);
+    const sizes = lengths(encodeLengths([first, last], 1562));
+    expect(() => locations(encodeLocations([first]), 1561, [1])).toThrow(DamagedIndex);
+    expect(() => locations(encodeLocations([first, { ...last, seq: first.seq }]), 1562, sizes)).toThrow(DamagedIndex);
+    expect(() => locations(encodeLocations([first, { ...last, msgId: first.msgId }]), 1562, sizes)).toThrow(DamagedIndex);
     expect(() => encodePostings([["字幕", 64, 1], ["字幕", 64, 2]], 0)).toThrow(DamagedIndex);
   });
 
