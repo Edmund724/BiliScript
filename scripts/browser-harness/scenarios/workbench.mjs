@@ -43,6 +43,41 @@ async function click(cdp, selector, inChat = false) {
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...p, button: "left", clickCount: 1 });
 }
 
+async function checkSidebarMotion(cdp) {
+  await cdp.evaluate(`(() => {
+    const frame = document.querySelector("#conversation iframe");
+    const recent = document.querySelector("#recent");
+    const widths = new Set([frame.offsetWidth]);
+    const listWidths = new Set([recent.offsetWidth]);
+    const observer = new ResizeObserver(() => {
+      widths.add(frame.offsetWidth);
+      listWidths.add(recent.offsetWidth);
+    });
+    observer.observe(frame);
+    observer.observe(recent);
+    window.finishSidebarMotion = () => {
+      observer.disconnect();
+      delete window.finishSidebarMotion;
+      listWidths.delete(0);
+      return { widths: [...widths], listWidths: [...listWidths] };
+    };
+  })()`);
+  const settled = `(async () => {
+    await Promise.all(document.body.getAnimations().map(a => a.finished));
+    await new Promise(requestAnimationFrame);
+    return document.querySelector("main").offsetWidth;
+  })()`;
+  await click(cdp, "#collapse");
+  const collapsed = await cdp.evaluate(settled);
+  await click(cdp, "#collapse");
+  const expanded = await cdp.evaluate(settled);
+  const { widths, listWidths } = await cdp.evaluate("window.finishSidebarMotion()");
+  assert.ok(collapsed > expanded);
+  assert.deepEqual(widths, [expanded, collapsed], "侧栏开合期间对话不应按中间宽度重排");
+  assert.equal(listWidths.length, 1, "侧栏开合期间最近列表应保持展开宽度");
+  checks.push("侧栏开合只按目标宽度排版对话和最近列表");
+}
+
 async function interceptChat(ctx) {
   const target = await waitFor("离屏请求执行页", async () => {
     const all = await (await fetch(`http://127.0.0.1:${ctx.browser.port}/json/list`)).json();
@@ -404,6 +439,7 @@ async function run(ctx) {
     checks.push("拖动侧栏时不显示蓝色分隔线");
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: handle.x + 48, y: handle.y, button: "left", buttons: 0, clickCount: 1 });
     await expect("拖动侧栏分隔条调整宽度", `Math.abs(document.querySelector("#sidebar").getBoundingClientRect().width - (${sidebarWidth} + 48)) < 2 && Boolean(localStorage.getItem("biliscript.workbench.sidebarWidth"))`);
+    await checkSidebarMotion(cdp);
     await click(cdp, "#search");
     await expect("侧栏搜索按钮打开我的资料并聚焦搜索框", '!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")');
     await expect("工作台浅色统一柔和底色", `(() => {

@@ -6,7 +6,8 @@ body.workbench * { box-sizing: border-box; }
 body.workbench [hidden] { display: none !important; }
 
 body.workbench {
-  --wb-sidebar-width: var(--wb-sidebar-user-width, 256px);
+  --wb-sidebar-expanded-width: var(--wb-sidebar-user-width, 256px);
+  --wb-sidebar-width: var(--wb-sidebar-expanded-width);
   --wb-surface: var(--biliscript-reader-surface);
   --select-trigger-radius: var(--biliscript-radius-md);
   --select-dropdown-radius: var(--biliscript-radius-lg);
@@ -106,11 +107,12 @@ body.workbench {
 #sidebar-resizer:focus-visible { outline: none; }
 body[data-sidebar-resizing="1"] { cursor: col-resize; user-select: none; }
 
+#conversation iframe, #video-chat iframe { width: 100%; height: 100%; display: block; border: 0; }
+
 body.workbench[data-sidebar-instant="1"],
 body.workbench[data-sidebar-instant="1"] *,
 body.workbench[data-sidebar-instant="1"] #sidebar-drawer::backdrop,
 body.workbench[data-sidebar-resizing="1"],
-body.workbench[data-sidebar-resizing="1"] #sidebar,
 body.workbench[data-sidebar-resizing="1"] #sidebar-resizer {
   transition: none !important;
 }
@@ -119,10 +121,17 @@ body.workbench[data-sidebar-resizing="1"] #sidebar-resizer {
   body.workbench {
     transition: grid-template-columns var(--biliscript-motion-duration-medium) var(--biliscript-ease-out-strong);
   }
-  body.workbench #sidebar {
-    transition:
-      padding-inline var(--biliscript-motion-duration-medium) var(--biliscript-ease-out-strong),
-      gap var(--biliscript-motion-duration-medium) var(--biliscript-ease-out-strong);
+  #conversation, #video-chat {
+    display: flex;
+    justify-content: center;
+    overflow: clip;
+  }
+  #conversation iframe, #video-chat iframe {
+    flex: none;
+    width: calc(100vw - var(--wb-sidebar-width));
+  }
+  #sidebar .shortcuts {
+    width: calc(var(--wb-sidebar-expanded-width) - 2 * var(--biliscript-space-md) - 1px);
   }
   body.workbench #sidebar-resizer {
     transition:
@@ -135,7 +144,7 @@ body.workbench[data-sidebar-resizing="1"] #sidebar-resizer {
       padding-inline var(--biliscript-motion-duration-medium) var(--biliscript-ease-out-strong),
       gap var(--biliscript-motion-duration-medium) var(--biliscript-ease-out-strong);
   }
-  body.workbench :is(.brand-name, #sidebar .label, #sidebar .shortcuts) {
+  body.workbench :is(.brand-name, #sidebar .label) {
     transition:
       opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out) var(--biliscript-motion-delay-micro),
       display var(--biliscript-motion-duration-medium);
@@ -155,10 +164,8 @@ body.workbench[data-sidebar-resizing="1"] #sidebar-resizer {
   body.workbench[data-sidebar-collapsed="1"] #sidebar {
     padding: var(--biliscript-space-lg) var(--biliscript-space-sm);
     gap: var(--bs-gap-detail);
-    transition:
-      padding-inline var(--biliscript-motion-duration-normal) var(--biliscript-ease-standard),
-      gap var(--biliscript-motion-duration-normal) var(--biliscript-ease-standard);
   }
+  body.workbench[data-sidebar-collapsed="1"] #sidebar .shortcuts { display: none; }
   body.workbench[data-sidebar-collapsed="1"] .sidebar-header {
     position: relative;
     min-height: 36px;
@@ -169,7 +176,7 @@ body.workbench[data-sidebar-resizing="1"] #sidebar-resizer {
     padding-inline: 0;
     justify-content: center;
   }
-  body.workbench[data-sidebar-collapsed="1"] :is(.brand-name, #sidebar .label, #sidebar .shortcuts) {
+  body.workbench[data-sidebar-collapsed="1"] :is(.brand-name, #sidebar .label) {
     display: none;
     opacity: 0;
     pointer-events: none;
@@ -236,7 +243,6 @@ body.workbench[data-sidebar-resizing="1"] #sidebar-resizer {
 
 body.workbench main { position: relative; }
 body.workbench main > section { position: relative; margin: auto; height: 100%; }
-#conversation iframe, #video-chat iframe { width: 100%; height: 100%; display: block; border: 0; }
 #materials, #jobs {
   max-width: 1080px;
   display: flex;
@@ -494,10 +500,9 @@ body.workbench main > section { position: relative; margin: auto; height: 100%; 
 #sidebar-drawer #sidebar { height: 100%; }
 @media (prefers-reduced-motion: reduce) {
   body.workbench,
-  body.workbench #sidebar,
   body.workbench #sidebar-resizer,
   body.workbench :is(#start, #sidebar nav button, .sidebar-footer button),
-  body.workbench :is(.brand-name, #sidebar .label, #sidebar .shortcuts, #search),
+  body.workbench :is(.brand-name, #sidebar .label, #search),
   #sidebar-drawer,
   #sidebar-drawer::backdrop {
     transition: none;
