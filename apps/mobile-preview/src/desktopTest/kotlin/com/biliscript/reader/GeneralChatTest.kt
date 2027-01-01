@@ -259,15 +259,16 @@ class GeneralChatTest {
     }
 
     @Test fun unicodeReplyFromOneLargeHttpChunkSurvivesRestartAndFollowUp() = runBlocking {
-        val piece = "𠮷📚e\u0301"
-        val delta = """data: {"choices":[{"index":0,"delta":{"content":"$piece"},"finish_reason":null}]}""" + "\n\n"
-        val stream = delta.repeat(1024) +
+        val pieces = List(1024) { "𠮷📚e\u0301$it " }
+        val stream = pieces.joinToString("") { piece ->
+            """data: {"choices":[{"index":0,"delta":{"content":"$piece"},"finish_reason":null}]}""" + "\n\n"
+        } +
             """data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}""" + "\n\ndata: [DONE]\n\n"
         val source = Replay(::asset, fixture = { url, _ ->
             check(url == "https://service.test/v1/chat/completions")
             stream
         }) { yield() }
-        val text = piece.repeat(1024)
+        val text = pieces.joinToString("")
         withEngine(source) { reader ->
             val answer = StringBuilder()
             assertTrue(reader.askGeneral("unicode", Turn("读音📚")) { answer.append(it.data) })

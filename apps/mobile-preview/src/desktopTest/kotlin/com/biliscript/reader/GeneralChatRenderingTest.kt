@@ -6,6 +6,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -174,7 +175,8 @@ class GeneralChatRenderingTest {
             val title = onNodeWithTag("unified_chat_top_title").assertTextEquals("如何理解数据")
             assertTrue(menu.right <= newChat.left && newChat.right <= title.fetchSemanticsNode().boundsInRoot.left)
             onNodeWithTag("unified_chat_drawer_search").assertDoesNotExist()
-            onNodeWithTag("unified_chat_drawer_button").performClick()
+            onNodeWithTag("unified_chat_drawer_button").performSemanticsAction(SemanticsActions.OnClick)
+            onNodeWithContentDescription("收起侧栏").assertIsDisplayed()
             val today = onNodeWithText("今天").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val yesterday = onNodeWithText("昨天").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(today.bottom <= yesterday.top)

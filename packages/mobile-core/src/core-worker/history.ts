@@ -97,12 +97,12 @@ export function createHistory() {
     return row && findLatestSegmentId(restoreGeneralSegments(row.messages));
   }
 
-  async function canCompactConversation(clipKey: string, id: ConversationId) {
-    const row = isGeneralMainStreamId(id) && hasGeneralStore() ? readGeneralSegment(null) : await loadConversation(clipKey, id);
+  async function canCompactConversation(clipKey: string, id: ConversationId, activeSegmentId?: string) {
+    const row = isGeneralMainStreamId(id) && hasGeneralStore() ? readGeneralSegment(activeSegmentId || null) : await loadConversation(clipKey, id);
     if (!row) return false;
     if (!isGeneralMainStreamId(id)) return canCompactHistory(row.messages, row.summaryAnchor);
     const messages = restoreGeneralSegments(row.messages);
-    const segmentId = findLatestSegmentId(messages);
+    const segmentId = activeSegmentId || findLatestSegmentId(messages);
     if (!segmentId) return false;
     const { history, summaryAnchor } = generalHistory(messages, segmentId, row.summaryAnchor);
     return canCompactHistory(history, summaryAnchor);
@@ -267,7 +267,7 @@ export function createHistory() {
   }
 
   return {
-    begin, beginGeneration, finish, canCompactConversation, patchSummaryAnchor, latestGeneralSegment,
+    begin, beginGeneration, finish, prepareGeneralMessages, canCompactConversation, patchSummaryAnchor, latestGeneralSegment,
     backfillGeneralIndex: updateGeneralIndex,
     listConversations, listAllConversations, loadConversation, saveConversation, deleteConversation
   };

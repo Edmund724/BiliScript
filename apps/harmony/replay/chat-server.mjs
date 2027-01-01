@@ -19,6 +19,7 @@ const plan = [
   ["article-follow", "图文追问完成", true],
   ["reopen-request", "重开首块"],
   ["attachment-general", "reject-image"],
+  ["attachment-general", "reject-text-retry"],
   ["attachment-general", "reject-image-without-tools"],
   ["attachment-general", "附件重试完成", true],
   ["attachment-video", "视频附件完成", true],
@@ -81,6 +82,7 @@ const server = createServer(async (req, res) => {
     const hasVideo = context.includes("中文第");
     const expectedVideo = ["video-request", "follow-request", "reopen-request", "attachment-video"].includes(question);
     const mixed = question?.startsWith("attachment-");
+    const expectsImage = mixed && answer !== "reject-text-retry";
     const images = messages.flatMap(message => Array.isArray(message.content)
       ? message.content.filter(part => part.type === "image_url") : []);
     const attachments = context.split("附件回放文本").length - 1;
@@ -101,8 +103,8 @@ const server = createServer(async (req, res) => {
       !context.includes("普通完成") && articleCount === (article ? 1 : 0) &&
       (question !== "attachment-general" ||
         (answer === "reject-image-without-tools" ? !tools?.length : tools?.length > 0)) &&
-      images.length === (mixed ? 1 : 0) && attachments === (mixed ? 1 : 0) &&
-      (!mixed || images[0].image_url?.url?.startsWith("data:image/jpeg;base64,/9j/")) &&
+      images.length === (expectsImage ? 1 : 0) && attachments === (mixed ? 1 : 0) &&
+      (!expectsImage || images[0].image_url?.url?.startsWith("data:image/jpeg;base64,/9j/")) &&
       context.includes("短链引用正文") === (question === "article-follow") &&
       context.includes("短链最新勘误") === (question === "article-follow") &&
       context.includes("图文重试完成") === (question === "article-follow") &&
@@ -113,7 +115,12 @@ const server = createServer(async (req, res) => {
       return;
     }
     Object.assign(event, { valid: true, complete });
-    if (answer === "reject-image" || answer === "reject-image-without-tools") {
+    if (answer === "reject-text-retry" || answer === "reject-image-without-tools") {
+      event.rejected = true;
+      return res.writeHead(400, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ error: { message: "Invalid request" } }));
+    }
+    if (answer === "reject-image") {
       event.rejected = true;
       return res.writeHead(400, { "Content-Type": "application/json" })
         .end(JSON.stringify({ error: { message: "Image input is not supported" } }));

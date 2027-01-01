@@ -84,7 +84,7 @@ class ConversationDrawerTest {
                 onNodeWithTag("unified_chat_top_title").assertTextEquals("普通记录").assertIsDisplayed()
                 runOnIdle { active = video }
                 onNodeWithTag("reader-back").assertIsDisplayed()
-                search.assertIsNotDisplayed()
+                search.assertDoesNotExist()
                 history()
                 onNodeWithText("全部").assertIsSelected()
                 onNodeWithTag("unified_chat_item_chat").assertDoesNotExist()

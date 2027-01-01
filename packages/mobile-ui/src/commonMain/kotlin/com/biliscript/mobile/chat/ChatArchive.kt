@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +19,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -35,7 +37,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.theme.BiliLazyColumn
-import com.biliscript.mobile.theme.BiliSecondaryButton
+import com.biliscript.mobile.theme.biliSurfaceBorder
+import com.biliscript.mobile.theme.biliSurfaceShadow
+import com.biliscript.mobile.theme.inputRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSectionHeader
@@ -160,13 +164,26 @@ private fun ConversationList(
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BiliSecondaryButton(
-                        text = "新聊天",
+                    Surface(
                         onClick = onNewConversation,
-                        modifier = Modifier.weight(1f).testTag("drawer_new_conversation"),
-                        leadingIcon = { NewChatComposeIcon(colors.textPrimary, Modifier.size(20.dp)) }
-                    )
-                    if (onClose != null) CloseHistoryButton(onClose)
+                        color = colors.card,
+                        contentColor = colors.textPrimary,
+                        shape = RoundedCornerShape(colors.inputRadius),
+                        border = biliSurfaceBorder(colors),
+                        modifier = Modifier.weight(1f)
+                            .heightIn(min = 46.dp)
+                            .biliSurfaceShadow(colors.inputRadius, subtle = true)
+                            .testTag("drawer_new_conversation")
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            NewChatComposeIcon(colors.textPrimary, Modifier.size(20.dp))
+                            Text("新聊天", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    if (onClose != null) CloseHistoryButton(onClose, general = true)
                 }
             } else {
                 BiliSectionHeader(
@@ -188,7 +205,7 @@ private fun ConversationList(
                                     color = colors.textFaint
                                 )
                             }
-                            if (onClose != null) CloseHistoryButton(onClose)
+                            if (onClose != null) CloseHistoryButton(onClose, general = false)
                         }
                     } else {
                         null
@@ -269,13 +286,13 @@ private fun ConversationList(
 }
 
 @Composable
-private fun CloseHistoryButton(onClose: () -> Unit) {
+private fun CloseHistoryButton(onClose: () -> Unit, general: Boolean) {
     BiliTouchIconButton(
         onClick = onClose,
-        contentDescription = "关闭全部对话",
+        contentDescription = if (general) "收起侧栏" else "关闭全部对话",
         modifier = Modifier.testTag("unified_chat_drawer_close")
     ) {
-        Icon(ReaderIcons.close, contentDescription = null)
+        Icon(if (general) ReaderIcons.leftPanelClose else ReaderIcons.close, contentDescription = null)
     }
 }
 

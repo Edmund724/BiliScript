@@ -107,7 +107,7 @@ internal fun UnifiedChatTab(
         historyBusy = results?.loading ?: uiState.conversationsLoading,
         historyEmptyMessage = results?.emptyMessage,
         blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-        showCloseButton = false,
+        showCloseButton = session == null,
         handleBack = { enabled, close -> BackHandler(enabled = enabled, onBack = close) },
         onOpenHistory = controller::refreshAllConversations,
         headerAction = { autoRead.Button() },
