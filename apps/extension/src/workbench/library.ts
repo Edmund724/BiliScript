@@ -3,10 +3,11 @@ import { isVideoRef, toLegacyVideoStoragePair } from "@biliscript/core/shared/vi
 import type { SubtitleIdbStore } from "../subtitle/idb-leaf.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
 import {
-  applyVideoMeta, collectLibraryItems, collectVideos, createBodyReader, videoId, type LibraryItem, type SavedVideo
+  applyVideoMeta, collectLibraryItems, collectVideos, createBodyReader, readChatMessages, videoId,
+  type LibraryChatMessage, type LibraryItem, type SavedVideo
 } from "./library-records.js";
 
-export type { LibraryItem };
+export type { LibraryChatMessage, LibraryItem };
 
 export interface LibraryTopic {
   id: string;
@@ -106,6 +107,14 @@ export function createLibraryReader() {
 
 export function readLibraryItem(item: LibraryItem): Promise<string> {
   return createLibraryReader()(item);
+}
+
+export async function readLibraryChatMessages(
+  item: Extract<LibraryItem, { kind: "chat" }>
+): Promise<LibraryChatMessage[]> {
+  const messages = await readChatMessages(resolveActiveSubtitleStore(), item);
+  if (messages.length) return messages;
+  throw new Error("资料已移除或没有可用正文，请刷新资料库。");
 }
 
 export async function updateVideoMeta(item: LibraryItem, meta: { title?: string; coverUrl?: string }): Promise<void> {

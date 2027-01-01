@@ -3,7 +3,9 @@ import { parseConversationId } from "@biliscript/core/shared/brand";
 import { createGeneralStreamView, mountGeneralSidebar } from "@biliscript/reader/chat/general-stream-view";
 import { ensureConversationId } from "@biliscript/reader/chat/chat-state";
 import { createBrowserControl } from "../../browser/scope.js";
-import { generalPanel } from "../../general/panel-link.js";
+import { buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
+import { parseVideoRef } from "@biliscript/core/shared/video-ref";
+import { generalPanel, workbenchVideoPanel } from "../../general/panel-link.js";
 import { OPEN_WORKBENCH } from "../../shared/general-panel.js";
 import {
   initGeneralComposer, connectGeneralComposer, captureGeneralScreenshot, generalDraftChanged
@@ -273,6 +275,7 @@ function collectChatTabElements() {
 
 const els = collectChatTabElements();
 const general = generalPanel();
+const workbenchVideo = general ? undefined : workbenchVideoPanel();
 const surfaceStack = createChatSurfaceStack();
 
 function getNativeVideoBarElements() {
@@ -719,8 +722,99 @@ const setupFlow = createChatSetupFlow({
   showNotice: messagesNotice.show
 });
 
-const generalRoot = general ? activeById(ids.readingView) : null;
-const sidebarToggle = generalRoot?.querySelector<HTMLButtonElement>(".general-sidebar-toggle");
+const generalRoot = general || workbenchVideo ? activeById(ids.readingView) : null;
+const workbenchVideoSourceLink = (() => {
+  if (!workbenchVideo || !generalRoot) return null;
+  const copy = generalRoot.querySelector(".biliscript-reading-header-copy");
+  if (!copy) return null;
+  const link = document.createElement("a");
+  link.className = "workbench-video-source-link";
+  link.textContent = "打开原视频";
+  link.target = "_blank";
+  link.rel = "noreferrer noopener";
+  link.hidden = true;
+  copy.append(link);
+  return link;
+})();
+
+function sanitizeHttpUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function resolveWorkbenchVideoUrl(): string {
+  const meta = chatSessionState.currentConversationMeta;
+  const direct = sanitizeHttpUrl(String(chatSessionState.contextData?.url || meta?.contextUrl || "").trim());
+  if (direct) return direct;
+  const ref = parseVideoRef(meta?.contextRef);
+  if (!ref) return "";
+  const pageIndex = typeof meta?.contextRef?.pageIndex === "number" ? meta.contextRef.pageIndex : undefined;
+  return sanitizeHttpUrl(buildCanonicalVideoUrl(ref, pageIndex) || "");
+}
+
+function syncWorkbenchVideoHeader(): void {
+  if (!workbenchVideo) return;
+  const meta = chatSessionState.currentConversationMeta;
+  const titleText = String(meta?.title || meta?.contextTitle || "视频会话").trim();
+  const title = generalRoot?.querySelector<HTMLElement>(".general-chat-title");
+  if (title) {
+    title.textContent = titleText;
+    title.title = titleText;
+  }
+  const url = resolveWorkbenchVideoUrl();
+  if (workbenchVideoSourceLink) {
+    workbenchVideoSourceLink.hidden = !url;
+    if (url) workbenchVideoSourceLink.href = url;
+    else workbenchVideoSourceLink.removeAttribute("href");
+  }
+  workbenchVideo.onConversationChanged({
+    id: String(chatSessionState.currentConversationId || ""),
+    title: titleText,
+    url
+  });
+}
+
+function openWorkbenchVideoAt(seconds: number): number | null {
+  const safe = resolveWorkbenchVideoUrl();
+  if (!safe) {
+    messagesNotice.show("没有可用的原视频链接。", 4000);
+    return null;
+  }
+  const targetTime = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const parsed = new URL(safe);
+  parsed.searchParams.set("t", String(targetTime));
+  window.open(parsed.href, "_blank", "noopener,noreferrer");
+  return targetTime;
+}
+
+async function openWorkbenchVideoConversation(id: string): Promise<boolean> {
+  if (!workbenchVideo) return false;
+  if (chatDomain.isTurnActive()) {
+    inputNotice.show("请等回复完成或停止生成后再切换视频会话。", 4000);
+    return false;
+  }
+  dictation.close();
+  chatDomain.stopSpeech();
+  await chatDomain.loadConversations().catch(() => {});
+  const opened = await chatDomain.openConversation(id, { silentContextNotice: false });
+  if (!opened) {
+    messagesNotice.show("没有找到对应的视频会话，请在侧栏刷新后重试。", 5000);
+    return false;
+  }
+  pendingQuote = null;
+  lastObservedConversationId = chatSessionState.currentConversationId;
+  chatQuoteUi.hidePop({ immediate: true });
+  chatQuoteUi.clearQuote();
+  syncWorkbenchVideoHeader();
+  els.input.focus({ preventScroll: true });
+  return true;
+}
+
+const sidebarToggle = general ? generalRoot?.querySelector<HTMLButtonElement>(".general-sidebar-toggle") : null;
 const generalSidebar = generalRoot && sidebarToggle
   ? mountGeneralSidebar(generalRoot, sidebarToggle, {
       newSegment: () => void startNewChatConversation(),
@@ -841,7 +935,7 @@ const chatDomain = createChatTabDomain({
       chatQuoteUi.hidePop({ immediate: true });
       chatQuoteUi.clearQuote();
     },
-    seekReadingTarget: (seconds) => seekReadingTarget(seconds)
+    seekReadingTarget: (seconds) => workbenchVideo ? openWorkbenchVideoAt(seconds) : seekReadingTarget(seconds)
   },
   onConversationChanged: (change) => {
     clearPendingQuickActionRetry();
@@ -861,6 +955,7 @@ const chatDomain = createChatTabDomain({
       lists.settlePendingDeletion();
     }
     lists.renderHistoryList();
+    syncWorkbenchVideoHeader();
     noteBar.refresh();
     void noteDraftDrawer.refresh();
     if (change.historyCleared) {
@@ -883,6 +978,8 @@ const chatDomain = createChatTabDomain({
       kind: "payload" as const, tabUrl: "",
       payload: { isVideoContext: false, aiSystemPrompt: chatSessionState.aiPrefs.aiSystemPrompt }
     })
+  } : workbenchVideo ? {
+    fetchContext: async () => ({ kind: "no-tab" as const, tabUrl: "" })
   } : {}),
   clip: () => state.clip,
   settings: () => state.settings,
@@ -1649,7 +1746,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   await Promise.all([
     modelPanel.reload(),
     chatDomain.loadConversations(),
-    chatDomain.loadContextState({ deferRestore: true }),
+    workbenchVideo ? Promise.resolve(false) : chatDomain.loadContextState({ deferRestore: true }),
     slashSkillsUi.reloadCustomSkills(),
     chatMcpMenu.reloadPrefs(),
     isLiveCompanionAllowed() ? liveBridge.refreshTarget() : Promise.resolve()
@@ -1665,6 +1762,12 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
       await chatDomain.openConversation(id);
     }
     ensureConversationId(id);
+  } else if (workbenchVideo) {
+    await openWorkbenchVideoConversation(workbenchVideo.conversationId);
+    workbenchVideo.connect({
+      openConversation: openWorkbenchVideoConversation,
+      cancelDictation: () => dictation.close()
+    });
   } else {
     await chatDomain.restoreLatestConversation();
   }

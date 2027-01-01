@@ -31,10 +31,28 @@ export interface GeneralPanelLink {
   open(id?: string): void;
 }
 
+export interface WorkbenchVideoView {
+  openConversation(id: string): Promise<boolean>;
+  cancelDictation(): void;
+}
+
+export interface WorkbenchVideoLink {
+  conversationId: string;
+  connect(view: WorkbenchVideoView): void;
+  onConversationChanged(info: { id: string; title: string; url: string }): void;
+}
+
 declare global {
   interface Window {
     biliscriptGeneralPanel?: GeneralPanelLink;
+    biliscriptWorkbenchVideo?: WorkbenchVideoLink;
   }
+}
+
+export function isWorkbenchVideoReader(
+  doc: Document | undefined = typeof document !== "undefined" ? document : undefined
+): boolean {
+  return doc?.documentElement?.dataset?.workbenchVideo === "1";
 }
 
 export function generalPanel(): GeneralPanelLink | undefined {
@@ -42,4 +60,10 @@ export function generalPanel(): GeneralPanelLink | undefined {
   if (location.protocol !== "chrome-extension:" && location.protocol !== "moz-extension:") return;
   const panel = window.parent.biliscriptGeneralPanel;
   return panel?.id === new URLSearchParams(location.search).get("sid") ? panel : undefined;
+}
+
+export function workbenchVideoPanel(): WorkbenchVideoLink | undefined {
+  if (!isWorkbenchVideoReader()) return;
+  if (location.protocol !== "chrome-extension:" && location.protocol !== "moz-extension:") return;
+  return window.parent.biliscriptWorkbenchVideo;
 }

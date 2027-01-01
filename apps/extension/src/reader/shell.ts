@@ -9,7 +9,7 @@ import {
   supportsReaderModeUrlSync
 } from "../bilibili/video-id-shared.js";
 import { ensureReaderChatTab } from "./chat/lazy-tab.js";
-import { generalPanel } from "../general/panel-link.js";
+import { generalPanel, isWorkbenchVideoReader } from "../general/panel-link.js";
 import { loadReaderScriptTab } from "./script-tab-persistence.js";
 import { activateScriptTab } from "./script-tab-activation.js";
 import { createSerialQueue } from "../shared/serial-queue.js";
@@ -212,7 +212,7 @@ async function runReaderEntrySequence(options: ReaderEntrySequenceOptions): Prom
   pendingDetachedExitFocusRestore = false;
   const opening = !isReaderViewOpen();
   const [restoredTab] = await Promise.all([
-    opening && !generalPanel() ? loadReaderScriptTab() : undefined,
+    opening && !generalPanel() && !isWorkbenchVideoReader() ? loadReaderScriptTab() : undefined,
     opening ? ensureReaderStyles() : undefined,
     ensureUiReady()
   ]);

@@ -278,7 +278,7 @@ export interface ConversationStore {
   loadAll: () => Promise<void>;
   isCurrent: (id: string) => boolean;
   persistCurrent: (opts?: PersistCurrentOptions) => Promise<void>;
-  applyById: (id: string) => Promise<boolean>;
+  applyById: (id: string, opts?: { silentContextNotice?: boolean }) => Promise<boolean>;
   deleteById: (id: string) => Promise<ConversationDeletion | null>;
   clearAll: () => Promise<void>;
   restoreLatest: (opts?: StreamInterruptOptions) => Promise<boolean>;
@@ -522,7 +522,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     emitChange(change);
   }
 
-  async function applyById(id: string): Promise<boolean> {
+  async function applyById(id: string, opts?: { silentContextNotice?: boolean }): Promise<boolean> {
     const summary = saved().find((item) => item.id === id);
     if (!summary || isLiveTextToolSummary(summary)) {
       return false;
@@ -538,7 +538,7 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     apply(full, { resetView: true });
     if (full.contextKey && full.contextKey !== chatSessionState.liveContextKey) {
       onContextNotice({ kind: "pending", message: "正在加载原视频上下文..." });
-      void hydratePinned({ silent: true });
+      void hydratePinned({ silent: opts?.silentContextNotice ?? true });
     }
     return true;
   }

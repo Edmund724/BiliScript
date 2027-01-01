@@ -1,16 +1,19 @@
 import { parseBvid } from "@biliscript/core/shared/brand";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { initTextSelect, rebuildCustomSelectOptions, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
+import { renderMarkdown } from "@biliscript/reader/ui/markdown";
 import { button, element } from "./controls.js";
 import {
-  createTopic, deleteTopic, loadLibrary, readLibraryItem, searchLibrary, toggleFavorite, updateTopicItems,
-  updateVideoMeta, type LibraryItem, type LibrarySnapshot
+  createTopic, deleteTopic, loadLibrary, readLibraryChatMessages, readLibraryItem, searchLibrary, toggleFavorite,
+  updateTopicItems, updateVideoMeta, type LibraryChatMessage, type LibraryItem, type LibrarySnapshot
 } from "./library.js";
 import { buildMaterialFile } from "./materials.js";
 import { fetchBiliVideoSummary, type BiliVideoSummary } from "./video-meta.js";
 
 interface LibraryActions {
   show(): void;
+  openVideoChat(conversationId: string): void;
+  getActiveVideoChatId(): string | null;
   attach(file: File): void;
   notify(message: string): void;
 }
@@ -86,26 +89,67 @@ export function mountLibrary(actions: LibraryActions) {
     }
   }
 
+  function renderChatPreview(container: HTMLElement, messages: LibraryChatMessage[]) {
+    container.className = "detail-messages";
+    container.replaceChildren(...messages.map(message => {
+      const article = document.createElement("article");
+      article.className = "detail-message";
+      const role = document.createElement("div");
+      role.className = "detail-role";
+      role.textContent = message.role === "user" ? "用户" : "助手";
+      const body = document.createElement("div");
+      if (message.role === "assistant") {
+        body.className = "markdown-body";
+        body.innerHTML = renderMarkdown(message.text, { dropHeadingAdjacentHr: true });
+      } else {
+        body.className = "detail-message-plain";
+        body.textContent = message.text;
+      }
+      article.append(role, body);
+      return article;
+    }));
+  }
+
   function openDetail(item: LibraryItem) {
     const id = ++preview;
-    element("detail-title").textContent = item.title;
+    const title = element("detail-title");
+    title.textContent = item.title;
+    title.title = item.title;
     const source = element<HTMLAnchorElement>("source");
     source.hidden = !item.url;
     if (item.url) source.href = item.url;
     else source.removeAttribute("href");
     const text = element("text");
+    text.className = "detail-plain";
     text.textContent = "正在读取…";
     text.scrollTop = 0;
     cite.disabled = true;
     cite.onclick = () => void attach([item]);
     detail.showModal();
+    const showError = (error: unknown) => {
+      if (id !== preview) return;
+      text.className = "detail-plain";
+      text.textContent = errorText(error);
+    };
+    if (item.kind === "chat") {
+      void readLibraryChatMessages(item).then(messages => {
+        if (id !== preview) return;
+        renderChatPreview(text, messages);
+        cite.disabled = false;
+      }, showError);
+      return;
+    }
     void readLibraryItem(item).then(body => {
       if (id !== preview) return;
-      text.textContent = body;
+      if (item.kind === "note") {
+        text.className = "markdown-body";
+        text.innerHTML = renderMarkdown(body, { dropHeadingAdjacentHr: true });
+      } else {
+        text.className = "detail-plain";
+        text.textContent = body;
+      }
       cite.disabled = false;
-    }, error => {
-      if (id === preview) text.textContent = errorText(error);
-    });
+    }, showError);
   }
 
   function pumpMetaQueue() {
@@ -153,6 +197,14 @@ export function mountLibrary(actions: LibraryActions) {
     }
   }
 
+  function openItem(item: LibraryItem) {
+    if (item.kind === "chat" && !item.segmentId) {
+      actions.openVideoChat(item.conversationId);
+      return;
+    }
+    openDetail(item);
+  }
+
   function row(item: LibraryItem, saved: boolean) {
     const li = document.createElement("li");
     const check = document.createElement("input");
@@ -163,7 +215,7 @@ export function mountLibrary(actions: LibraryActions) {
       else selected.delete(item.id);
       updateSelection();
     };
-    const title = button("", () => openDetail(item));
+    const title = button("", () => openItem(item));
     title.className = "item";
     const cover = document.createElement("span");
     cover.className = "item-cover";
@@ -285,10 +337,15 @@ export function mountLibrary(actions: LibraryActions) {
         ...data.topics.map(topic => new Option(topic.name, topic.id)));
       if (previous === "saved" || data.topics.some(topic => topic.id === previous)) scope.value = previous;
       rebuildCustomSelectOptions(scope);
-      const videoSessions = data.items.filter(item => item.kind === "chat" && !item.segmentId);
+      const videoSessions = data.items.filter(
+        (item): item is Extract<LibraryItem, { kind: "chat" }> => item.kind === "chat" && !item.segmentId
+      );
+      const activeVideoId = actions.getActiveVideoChatId();
       element("video-sessions").replaceChildren(...videoSessions.map(item => {
-        const link = button(item.title, () => openDetail(item));
+        const link = button(item.title, () => actions.openVideoChat(item.conversationId));
         link.title = item.title;
+        link.dataset.conversationId = item.conversationId;
+        if (item.conversationId === activeVideoId) link.setAttribute("aria-current", "true");
         return link;
       }));
       element("video-section").hidden = !videoSessions.length;
@@ -365,7 +422,7 @@ export function mountLibrary(actions: LibraryActions) {
     async openConversation(conversationId: string) {
       await refresh();
       const chat = data.items.find(item => item.kind === "chat" && item.conversationId === conversationId);
-      if (chat) openDetail(chat);
+      if (chat) openItem(chat);
       else actions.notify("没有找到对应的总结，请在资料库中检查对话记录。");
     }
   };

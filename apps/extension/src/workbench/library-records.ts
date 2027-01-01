@@ -115,33 +115,43 @@ function highlightSource(bucket: NoteHighlightBucketRecord, from: number | null)
   return { title: formatBiliStorageDisplayId(bili), url: buildCanonicalVideoUrl(bili) };
 }
 
-function chatLine(message: PersistedConversationMessage) {
+export interface LibraryChatMessage {
+  role: "user" | "assistant";
+  text: string;
+}
+
+function chatEntry(message: PersistedConversationMessage): LibraryChatMessage | undefined {
   const text = messageText(message).trim();
-  return text ? (message.role === "user" ? "用户" : "助手") + "\n" + text : "";
+  if (!text) return undefined;
+  return { role: message.role === "user" ? "user" : "assistant", text };
+}
+
+function formatChatLine(entry: LibraryChatMessage): string {
+  return (entry.role === "user" ? "用户" : "助手") + "\n" + entry.text;
 }
 
 interface GeneralSegment {
   title: string;
   updatedAt: number;
-  lines: string[];
+  messages: LibraryChatMessage[];
 }
 
 async function readGeneralSegments(store: SubtitleIdbStore) {
   const result = new Map<string, GeneralSegment>();
   const stream = await store.getConversation(GENERAL_MAIN_STREAM_ID);
   for (const message of stream?.messages ?? []) {
-    const line = chatLine(message);
-    if (!line) continue;
+    const entry = chatEntry(message);
+    if (!entry) continue;
     const id = getMessageSegmentId("segmentId" in message && typeof message.segmentId === "string"
       ? { segmentId: message.segmentId } : undefined);
-    const segment = result.get(id) ?? { title: "", updatedAt: 0, lines: [] };
+    const segment = result.get(id) ?? { title: "", updatedAt: 0, messages: [] };
     if (!segment.title && message.role === "user") {
-      segment.title = messageText(message).trim().split("\n", 1)[0]?.slice(0, 80) ?? "";
+      segment.title = entry.text.split("\n", 1)[0]?.slice(0, 80) ?? "";
     }
     if ("createdAt" in message && typeof message.createdAt === "number") {
       segment.updatedAt = Math.max(segment.updatedAt, message.createdAt);
     }
-    segment.lines.push(line);
+    segment.messages.push(entry);
     result.set(id, segment);
   }
   return result;
@@ -186,7 +196,7 @@ export async function collectLibraryItems(store: SubtitleIdbStore, saved: SavedV
       for (const [segmentId, segment] of await readGeneralSegments(store)) {
         items.push({
           kind: "chat", id: "segment:" + segmentId, segmentId, conversationId: meta.id, available: true,
-          title: segment.title || "通用对话", detail: "通用对话 · " + segment.lines.length + " 条消息",
+          title: segment.title || "通用对话", detail: "通用对话 · " + segment.messages.length + " 条消息",
           updatedAt: segment.updatedAt || meta.createdAt
         });
       }
@@ -259,10 +269,11 @@ export function createBodyReader(store: SubtitleIdbStore) {
       case "chat": {
         if (item.segmentId) {
           segments ??= readGeneralSegments(store);
-          return (await segments).get(item.segmentId)?.lines.join("\n\n") ?? "";
+          return ((await segments).get(item.segmentId)?.messages ?? []).map(formatChatLine).join("\n\n");
         }
         const record = await store.getConversation(item.conversationId);
-        return (record?.messages ?? []).map(chatLine).filter(Boolean).join("\n\n");
+        return (record?.messages ?? []).map(chatEntry).filter((entry): entry is LibraryChatMessage => Boolean(entry))
+          .map(formatChatLine).join("\n\n");
       }
       case "video":
         return readSubtitles(store, item.source.ref);
@@ -270,4 +281,15 @@ export function createBodyReader(store: SubtitleIdbStore) {
         return item satisfies never;
     }
   };
+}
+
+export async function readChatMessages(
+  store: SubtitleIdbStore,
+  item: Extract<LibraryItem, { kind: "chat" }>
+): Promise<LibraryChatMessage[]> {
+  if (item.segmentId) {
+    return (await readGeneralSegments(store)).get(item.segmentId)?.messages ?? [];
+  }
+  const record = await store.getConversation(item.conversationId);
+  return (record?.messages ?? []).map(chatEntry).filter((entry): entry is LibraryChatMessage => Boolean(entry));
 }

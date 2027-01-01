@@ -251,7 +251,7 @@ export interface ChatTabDomain {
   scheduleLiveContextSync: (opts?: ScheduleLiveContextSyncOptions) => void;
   handleHostClipChanged: (opts?: { preserveInput?: boolean }) => void;
   startNewConversation: () => Promise<boolean>;
-  openConversation: (id: string) => Promise<boolean>;
+  openConversation: (id: string, opts?: { silentContextNotice?: boolean }) => Promise<boolean>;
   deleteConversation: (id: string) => Promise<ConversationDeletion | null>;
   clearConversations: () => Promise<void>;
   bindStatusBus: () => () => void;
@@ -705,10 +705,10 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.generalStreamView ? { generalStreamView: deps.generalStreamView } : {})
   });
 
-  function openConversation(id: string): Promise<boolean> {
+  function openConversation(id: string, opts?: { silentContextNotice?: boolean }): Promise<boolean> {
     runtime.invalidatePermissionRecovery();
     runtime.stopSpeech();
-    return store.applyById(id);
+    return store.applyById(id, opts);
   }
 
   function handleHostClipChanged(opts?: { preserveInput?: boolean }): void {

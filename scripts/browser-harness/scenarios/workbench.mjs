@@ -126,7 +126,21 @@ async function run(ctx) {
     await cdp.send("Input.insertText", { text: "页表" });
     await expect("全文查找", 'document.querySelectorAll("#entries li").length===1');
     await click(cdp, "#entries .item");
-    await expect("查看笔记正文", 'document.querySelector("#text").textContent.includes("虚拟地址映射")');
+    await expect("查看笔记正文并渲染 Markdown、使用实色背景和非原生滚动条", `(() => {
+      const dialog = document.querySelector("#detail");
+      const text = document.querySelector("#text");
+      const bg = getComputedStyle(dialog).backgroundColor;
+      return Boolean(
+        dialog?.open &&
+        text?.textContent.includes("虚拟地址映射") &&
+        text.querySelector("h2")?.textContent === "课程摘录" &&
+        !text.textContent.includes("# 课程摘录") &&
+        !bg.startsWith("rgba(") &&
+        !bg.includes("/") &&
+        text.hasAttribute("data-biliscript-scrollarea")
+      );
+    })()`);
+    await screenshot(cdp, path.join(dir, "detail-note.png"));
     await click(cdp, "#detail [data-close]");
     await click(cdp, "#entries [aria-pressed=false]");
     await expect("收藏成功", 'document.querySelector("#entries [aria-pressed=true]")');
@@ -216,20 +230,69 @@ async function run(ctx) {
       document.querySelector("#recent > :first-child [aria-current]")?.textContent === "另一个问题"`));
     assert.equal(requests.length, 2);
     assert.ok(!requests[1].includes(firstTitle));
+    const longAssistant = [
+      "## 核心结论",
+      "",
+      "页表负责维护**虚拟地址到物理地址**的映射，详见 [参考资料](https://example.com/page-table)。",
+      "",
+      "## 核心脉络",
+      "",
+      ...Array.from({ length: 18 }, (_, i) => `### 第 ${i + 1} 节\n\n- 要点 ${i + 1}：记录页框号、权限位与存在位，配合 TLB 加速查询。`)
+    ].join("\n");
     const video = await cdp.evaluate(`chrome.runtime.sendMessage({ type: "subtitle-cache", op: "put-conversation", conversation: {
       id: "video-chat", kind: "chat", site: "bilibili", bvid: "BV1draft0001", isVideoContext: true,
       contextRef: { bvid: "BV1draft0001", cid: "702", pageIndex: 2 }, contextTitle: "操作系统", updatedAt: 1000,
-      title: "课程回顾", messages: [{ role: "user", content: "页表有哪些作用？" }]
+      title: "课程回顾：虚拟内存与多级页表的完整工作原理与常见性能瓶颈分析", messages: [
+        { role: "user", content: "页表有哪些作用？\\n请按结构化总结输出。" },
+        { role: "assistant", content: ${JSON.stringify(longAssistant)} }
+      ]
     } })`);
     assert.equal(video.ok, true);
     await click(cdp, "#library");
-    await expect("视频会话独立列出", 'document.querySelector("#video-sessions")?.textContent === "课程回顾"');
+    await expect("视频会话独立列出", 'document.querySelector("#video-sessions")?.textContent.includes("课程回顾")');
     await click(cdp, "#video-sessions button");
-    await expect("视频会话沿用资料库详情", 'document.querySelector("#detail").open && document.querySelector("#text").textContent.includes("页表有哪些作用？")');
-    await click(cdp, "#detail [data-close]");
+    await expect("视频会话在右侧主区打开并复用聊天界面渲染 Markdown", `(() => {
+      const section = document.querySelector("#video-chat");
+      const frame = section?.querySelector("iframe");
+      const doc = frame?.contentDocument;
+      if (!section || section.hidden || !document.querySelector("#conversation")?.hidden) return false;
+      if (!doc || doc.body?.dataset.biliscriptReaderMode !== "1") return false;
+      if (doc.documentElement.dataset.workbenchVideo !== "1") return false;
+      const sideBtn = document.querySelector("#video-sessions button");
+      const title = doc.querySelector(".general-chat-title");
+      const sourceLink = doc.querySelector(".workbench-video-source-link");
+      const messages = doc.querySelector("#biliscript-reading-chat-messages");
+      const h3 = messages?.querySelector(".markdown-body h3");
+      const strong = messages?.querySelector(".markdown-body strong");
+      const rail = doc.querySelector('span[data-biliscript-rail="y"]');
+      const historyBtn = doc.querySelector("#biliscript-reading-chat-history-btn");
+      const settingsBtn = doc.querySelector("#biliscript-reading-settings-btn");
+      return Boolean(
+        sideBtn?.getAttribute("aria-current") === "true" &&
+        !document.querySelector("#recent [aria-current]") &&
+        !document.querySelector("#library")?.hasAttribute("aria-current") &&
+        title?.textContent?.includes("操作系统") &&
+        sourceLink && !sourceLink.hidden && sourceLink.getAttribute("href")?.includes("BV1draft0001") &&
+        messages?.textContent.includes("页表有哪些作用？") &&
+        h3?.textContent === "核心结论" &&
+        strong?.textContent === "虚拟地址到物理地址" &&
+        !messages.textContent.includes("## 核心结论") &&
+        getComputedStyle(messages).scrollbarWidth === "none" &&
+        rail && rail.getBoundingClientRect().height > 0 &&
+        (!historyBtn || getComputedStyle(historyBtn).display === "none") &&
+        (!settingsBtn || getComputedStyle(settingsBtn).display === "none") &&
+        !document.querySelector("#detail")?.open
+      );
+    })()`);
+    await screenshot(cdp, path.join(dir, "video-chat.png"));
     await click(cdp, "#recent > :last-child button:first-child");
-    await expect("从资料库选回之前的段", chat(`doc.querySelector(".general-chat-title")?.textContent === "${firstTitle}" &&
-      document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}"`));
+    await expect("切回主对话时保留原有段并清除视频会话高亮", chat(`
+      !document.querySelector("#conversation").hidden &&
+      document.querySelector("#video-chat").hidden &&
+      !document.querySelector("#video-sessions [aria-current]") &&
+      doc.querySelector(".general-chat-title")?.textContent === "${firstTitle}" &&
+      document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}"
+    `));
     async function sample(palette, theme) {
       const name = palette + "-" + theme;
       await cdp.evaluate(`chrome.storage.sync.set({ readerTheme: "${theme}", readerPalette: "${palette}", readerThemeUserSet: true })`);
@@ -252,7 +315,7 @@ async function run(ctx) {
     await click(cdp, ".confirm-dialog-confirm-danger", true);
     await expect("删除另一段后保留当前段和视频会话", chat(`document.querySelector("#recent").childElementCount === 1 &&
       document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}" &&
-      document.querySelector("#video-sessions")?.textContent === "课程回顾" && doc.body.innerText.includes("已对照两份课程资料")`));
+      document.querySelector("#video-sessions")?.textContent.includes("课程回顾") && doc.body.innerText.includes("已对照两份课程资料")`));
     const sidebarWidth = await cdp.evaluate('document.querySelector("#sidebar").getBoundingClientRect().width');
     const handle = await cdp.evaluate(`(() => {
       const rect = document.querySelector("#sidebar-resizer").getBoundingClientRect();

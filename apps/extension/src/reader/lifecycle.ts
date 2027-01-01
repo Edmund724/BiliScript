@@ -125,7 +125,7 @@ import { isYoutubeShortsPage } from "../youtube/broadcast-phase.js";
 import { shortsSwipeCoordinator } from "../youtube/shorts-swipe-coordinator.js";
 import { disposeAllWidgets } from "../ui/lazy-widget.js";
 import { isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
-import { generalPanel } from "../general/panel-link.js";
+import { generalPanel, isWorkbenchVideoReader } from "../general/panel-link.js";
 
 installDesktopReaderWidgets();
 registerReaderPorts({
@@ -616,7 +616,7 @@ export async function enterReaderMode(
     },
     { signal: readerPanelScope.signal }
   );
-  if (generalPanel()) {
+  if (generalPanel() || isWorkbenchVideoReader()) {
     openReaderViewShell(readingView, mode);
     await activateScriptTab("chat", { persist: false, consumeIntent: false });
     return;

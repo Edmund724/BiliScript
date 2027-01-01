@@ -11,6 +11,8 @@
     <link rel="stylesheet" href="./entry/styles/tokens-primitive.css" />
     <link rel="stylesheet" href="./entry/styles/reader-gate.css" />
     <link rel="stylesheet" href="./entry/styles/custom-select.css" />
+    <link rel="stylesheet" href="./entry/styles/github-markdown.css" />
+    <link rel="stylesheet" href="./entry/styles/github-markdown-theme.css" />
     <link rel="stylesheet" href="./entry/styles/workbench.css" />
   </head>
   <body class="workbench onboarding-page">
@@ -45,6 +47,7 @@
     <div id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度" aria-valuemin="200" aria-valuemax="420" aria-valuenow="256" tabindex="0"></div>
     <main>
       <section id="conversation" aria-label="对话"></section>
+      <section id="video-chat" aria-label="视频会话" hidden></section>
       <section id="materials" hidden>
         <header>
           <h1>资料库</h1>
@@ -86,7 +89,7 @@
     </main>
     <dialog id="detail" aria-labelledby="detail-title">
       <header><h2 id="detail-title"></h2><button data-close data-icon="close" aria-label="关闭"></button></header>
-      <p id="text"></p>
+      <div id="text"></div>
       <footer>
         <a id="source" target="_blank" rel="noreferrer noopener">打开原视频</a>
         <button id="cite" class="primary">引用到对话</button>

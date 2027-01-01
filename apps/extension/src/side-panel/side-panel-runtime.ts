@@ -431,6 +431,17 @@ export async function startGeneralReader(): Promise<void> {
   await shell.enterReaderShell({ readerUrl: "", intent: "open" });
 }
 
+export async function startWorkbenchVideoReader(): Promise<void> {
+  document.documentElement.dataset.workbenchChat = "1";
+  document.documentElement.dataset.workbenchVideo = "1";
+  initializePanel({});
+  state.setSettings(await getSettings());
+  bindSettingsWatcher();
+  await applyPrePaintReaderTheme(state.settings);
+  const shell = await ensureReaderShell();
+  await shell.enterReaderShell({ readerUrl: "", intent: "open" });
+}
+
 export async function startSidePanelRuntime(
   options: StartSidePanelRuntimeOptions = {}
 ): Promise<SidePanelRuntimeHandle> {

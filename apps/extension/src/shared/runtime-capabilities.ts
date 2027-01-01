@@ -94,9 +94,11 @@ export function getRuntimeCapabilities(): RuntimeCapabilities {
   const isFirefox = isFirefoxRuntime();
   const nativeSidePanel = isNativeSidePanelHost();
   const general = nativeSidePanel && document.documentElement.dataset.generalChat === "1";
+  const workbenchVideo = nativeSidePanel && document.documentElement.dataset.workbenchVideo === "1";
+  const detached = general || workbenchVideo;
   return {
     isFirefox,
-    hasEmbeddedPlayer: !general,
+    hasEmbeddedPlayer: !detached,
     supportsHoverExplain: true,
     supportsPanelResize: !nativeSidePanel,
     ...(nativeSidePanel ? { supportsPanelClose: false } : {}),
@@ -107,9 +109,9 @@ export function getRuntimeCapabilities(): RuntimeCapabilities {
     supportsAgentBridge: true,
     supportsMcp: true,
     supportsScreenshot: true,
-    supportsVideoFrames: !general,
-    supportsBatchSummary: !general,
+    supportsVideoFrames: !detached,
+    supportsBatchSummary: !detached,
     supportsTts: supportsTtsSpeech(),
-    supportsLiveCompanion: !general && !isFirefox
+    supportsLiveCompanion: !detached && !isFirefox
   };
 }

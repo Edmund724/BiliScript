@@ -1,5 +1,6 @@
 #biliscript-reading-view .markdown-body,
-:root[data-biliscript-table-viewer="1"] .markdown-body {
+:root[data-biliscript-table-viewer="1"] .markdown-body,
+body.workbench .markdown-body {
   --fgColor-default: var(--biliscript-reader-text);
   --fgColor-muted: var(--biliscript-reader-muted);
   --fgColor-accent: var(--biliscript-reader-accent);
@@ -19,26 +20,30 @@
   background-color: transparent;
 }
 
-#biliscript-reading-view .markdown-body :is(h1, h2, h3) {
+#biliscript-reading-view .markdown-body :is(h1, h2, h3),
+body.workbench .markdown-body :is(h1, h2, h3) {
   text-wrap: pretty;
 }
 
-:where(#biliscript-reading-view) .markdown-body :is(h5, h6) {
+:where(#biliscript-reading-view, body.workbench) .markdown-body :is(h5, h6) {
   font-size: var(--biliscript-font-size-base);
 }
 
-:where(#biliscript-reading-view) .markdown-body :is(code, pre) {
+:where(#biliscript-reading-view, body.workbench) .markdown-body :is(code, pre) {
   font-size: max(var(--biliscript-font-size-sm), 0.85em);
 }
 
-#biliscript-reading-view .markdown-body .biliscript-md-arrow {
+#biliscript-reading-view .markdown-body .biliscript-md-arrow,
+body.workbench .markdown-body .biliscript-md-arrow {
   font-family: "Segoe UI Symbol", "Noto Sans Symbols", "Apple Symbols", sans-serif;
 }
 
-#biliscript-reading-view .markdown-body ul > li:not(.task-list-item) {
+#biliscript-reading-view .markdown-body ul > li:not(.task-list-item),
+body.workbench .markdown-body ul > li:not(.task-list-item) {
   list-style-type: disc;
 }
 
-#biliscript-reading-view .markdown-body ol > li:not(.task-list-item) {
+#biliscript-reading-view .markdown-body ol > li:not(.task-list-item),
+body.workbench .markdown-body ol > li:not(.task-list-item) {
   list-style-type: decimal;
 }

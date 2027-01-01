@@ -1,5 +1,10 @@
 import { installSidePanelChunkLoader } from "../side-panel/chunk-loader.js";
-import { renderSidePanelStatus, startGeneralReader, startSidePanelRuntime } from "../side-panel/side-panel-runtime.js";
+import {
+  renderSidePanelStatus,
+  startGeneralReader,
+  startSidePanelRuntime,
+  startWorkbenchVideoReader
+} from "../side-panel/side-panel-runtime.js";
 import { startGeneralPanel } from "../general/host.js";
 
 installSidePanelChunkLoader();
@@ -14,7 +19,9 @@ function launchSidePanel(root: HTMLElement): void {
   const isGeneral = general === "1" || (__BILISCRIPT_TARGET__ === "firefox" && !query.has("tabId"));
   const start = general === "chat" && window.parent !== window
     ? startGeneralReader()
-    : isGeneral ? startGeneralPanel(root) : startSidePanelRuntime();
+    : query.get("workbench-video") === "1" && window.parent !== window
+      ? startWorkbenchVideoReader()
+      : isGeneral ? startGeneralPanel(root) : startSidePanelRuntime();
   void start.catch(() => {
     renderSidePanelStatus(
       root,
