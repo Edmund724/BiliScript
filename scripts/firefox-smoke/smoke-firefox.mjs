@@ -427,7 +427,7 @@ async function checkTableViewer(client) {
 async function checkWorkbench(client) {
   const url = await client.executeSync('return browser.runtime.getURL("workbench.html");');
   await client.send("WebDriver:Navigate", { url });
-  await waitFor("Firefox 工作台连接通用对话", () => client.executeSync('return !!document.querySelector("#start:enabled");'));
+  await waitFor("Firefox 工作台连接通用对话", () => client.executeSync('return !!document.querySelector("#settings:enabled");'));
   await findAndClick(client, "#library", "workbench-library");
   const library = await waitFor("Firefox 工作台载入资料范围", () => client.executeSync(`
     return document.querySelector("#materials").offsetWidth > 0 &&

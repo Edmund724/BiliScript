@@ -6,8 +6,6 @@
 @scope (#biliscript-reading-view) {
   .biliscript-reading-panel.biliscript-reading-settings-panel,
   .biliscript-reading-settings-panel {
-    grid-row: 2 / 4;
-    grid-column: 1;
     max-height: none;
     min-height: 0;
     overflow-y: auto;

@@ -98,7 +98,7 @@ async function run(ctx) {
   };
   try {
     await cdp.send("Page.navigate", { url });
-    await expect("工作台通用对话连接", 'document.querySelector("#start:enabled")');
+    await expect("工作台通用对话连接", 'document.querySelector("#settings:enabled")');
     await expect("重复打开复用当前窗口的工作台", `(async () => {
       const result = await chrome.runtime.sendMessage({ type: "open-workbench" });
       const tabs = await chrome.tabs.query({ currentWindow: true });
@@ -130,7 +130,7 @@ async function run(ctx) {
     await click(cdp, "#entries [aria-pressed=false]");
     await expect("收藏成功", 'document.querySelector("#entries [aria-pressed=true]")');
     await cdp.send("Page.reload");
-    await expect("重载后恢复会话", 'document.readyState==="complete" && document.querySelector("#start:enabled")');
+    await expect("重载后恢复会话", 'document.readyState==="complete" && document.querySelector("#settings:enabled")');
     await click(cdp, "#library");
     await expect("重载保留收藏", 'document.querySelector("#entries [aria-pressed=true]")');
     const requests = await interceptChat(ctx);
