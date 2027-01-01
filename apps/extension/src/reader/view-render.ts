@@ -1,5 +1,5 @@
 import { state } from "@biliscript/reader/state/page-state";
-import { requireActiveById } from "@biliscript/reader/shared/cross-doc";
+import { activeById } from "@biliscript/reader/shared/active-host";
 import {
   getActiveAsrPreviewSession,
   getRenderableSubtitleItems
@@ -37,7 +37,7 @@ function buildReadingMetaParts(): ReadingMetaParts {
 }
 
 function projectReadingMetaLine(): void {
-  const metaNode = requireActiveById(ids.readingMeta);
+  const metaNode = activeById(ids.readingMeta);
   if (!metaNode) {
     return;
   }

@@ -1,6 +1,7 @@
 import { isElementNode, isHtmlElement } from "../shared/cross-doc.js";
 import {
   cancelNavTransition,
+  runDrawerTransition,
   runHorizontalLayerTransition,
   supportsWebAnimations
 } from "../ui/nav-motion.js";
@@ -49,6 +50,8 @@ export interface ChatSurfaceSpec {
   parentId?: string;
   escPriority: number;
   sheetTitleSelector?: string;
+  sheetTransition?: "layer" | "drawer-left";
+  sheetScrim?: HTMLElement | null;
   fallbackOrigin?: string;
   dismissOnOutsideClick?: boolean;
   isOpen?: () => boolean;
@@ -295,15 +298,24 @@ export function createChatSurfaceStack(): ChatSurfaceStack {
       syncTriggerState(spec, true);
       spec.onOpen?.(opts);
       if (!wasOpen && scope && supportsWebAnimations(el)) {
-        runHorizontalLayerTransition({
-          scope,
-          direction: "forward",
-          incoming: [{ el, distancePx: 20 }],
-          title: spec.sheetTitleSelector ? el.querySelector<HTMLElement>(spec.sheetTitleSelector) : null,
-          durationEnterMs: 200,
-          durationExitMs: 110,
-          enterDelayMs: 0
-        });
+        if (spec.sheetTransition === "drawer-left") {
+          runDrawerTransition({
+            scope,
+            drawer: el,
+            scrim: spec.sheetScrim ?? null,
+            direction: "open"
+          });
+        } else {
+          runHorizontalLayerTransition({
+            scope,
+            direction: "forward",
+            incoming: [{ el, distancePx: 20 }],
+            title: spec.sheetTitleSelector ? el.querySelector<HTMLElement>(spec.sheetTitleSelector) : null,
+            durationEnterMs: 200,
+            durationExitMs: 110,
+            enterDelayMs: 0
+          });
+        }
       }
       if (opts.focus !== false) {
         focusWithoutScroll(resolveFocusTarget(spec.openFocusTarget));
@@ -364,20 +376,33 @@ export function createChatSurfaceStack(): ChatSurfaceStack {
       if (opts.animate !== false && scope && supportsWebAnimations(el)) {
         el.setAttribute("data-biliscript-closing", "1");
         el.inert = true;
-        const incomingSiblings = collectVisibleSheetSiblings(el);
-        runHorizontalLayerTransition({
-          scope,
-          direction: "backward",
-          outgoing: [{ el, distancePx: 20 }],
-          incoming: incomingSiblings.map((sibling) => ({ el: sibling, distancePx: 14 })),
-          durationEnterMs: 190,
-          durationExitMs: 110,
-          enterDelayMs: 20,
-          onExitDone: () => {
-            clearSheetClosingState(el);
-            spec.onExitAnimationDone?.();
-          }
-        });
+        if (spec.sheetTransition === "drawer-left") {
+          runDrawerTransition({
+            scope,
+            drawer: el,
+            scrim: spec.sheetScrim ?? null,
+            direction: "close",
+            onDone: () => {
+              clearSheetClosingState(el);
+              spec.onExitAnimationDone?.();
+            }
+          });
+        } else {
+          const incomingSiblings = collectVisibleSheetSiblings(el);
+          runHorizontalLayerTransition({
+            scope,
+            direction: "backward",
+            outgoing: [{ el, distancePx: 20 }],
+            incoming: incomingSiblings.map((sibling) => ({ el: sibling, distancePx: 14 })),
+            durationEnterMs: 190,
+            durationExitMs: 110,
+            enterDelayMs: 20,
+            onExitDone: () => {
+              clearSheetClosingState(el);
+              spec.onExitAnimationDone?.();
+            }
+          });
+        }
       } else {
         spec.onExitAnimationDone?.();
       }

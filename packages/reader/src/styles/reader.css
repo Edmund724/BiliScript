@@ -189,7 +189,10 @@
   }
 
   .biliscript-reading-header-copy {
-    display: contents;
+    display: flex;
+    align-items: center;
+    gap: var(--bs-gap-related);
+    min-width: 0;
   }
 
   .biliscript-reading-meta {

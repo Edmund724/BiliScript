@@ -33,13 +33,6 @@ html:is([data-general-chat], [data-workbench-video]) #biliscript-reading-view {
     container-type: inline-size;
   }
 
-  .biliscript-reading-header-copy {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-    gap: var(--bs-gap-related);
-  }
-
   .general-chat-title {
     font-size: var(--biliscript-font-size-lg);
     margin-inline-start: var(--biliscript-space-xs);

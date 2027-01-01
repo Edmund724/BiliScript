@@ -17,17 +17,12 @@ export function buildChatHistoryHtml(showClearAll: boolean): string {
         <span class="chat-history-popover-title biliscript-subpage-nav-title">全部对话</span>
         ${showClearAll ? `<button id="${ids.readingChatHistoryClearBtn}" type="button" class="chat-history-clear-btn">清空全部</button>` : ""}
       </div>
-      <button type="button" class="chat-history-action" data-chat-new-general>${renderUiIcon("newChat", { size: 18 })}<span>新聊天</span></button>
-      <div id="${ids.readingMeta}" class="biliscript-reading-meta" hidden></div>
+      <button type="button" class="chat-history-new-btn" data-chat-new-general>${renderUiIcon("newChat", { size: 18 })}<span>新聊天</span></button>
       <div class="chat-history-filters" hidden>
         <div class="biliscript-reading-search">
           ${renderUiIcon("search", { size: 16 })}
           <input class="biliscript-reading-search-input" type="text" role="searchbox" placeholder="搜索标题或正文" aria-label="搜索历史对话" aria-controls="${ids.readingChatHistoryList}" autocomplete="off" spellcheck="false" enterkeyhint="search" />
           <button class="biliscript-reading-search-clear" type="button" aria-label="清空对话搜索" hidden>${renderUiIcon("close", { size: 14 })}</button>
-        </div>
-        <div class="chat-history-scope" role="group" aria-label="对话范围" hidden>
-          <button type="button" data-scope="all" aria-pressed="true">全部</button>
-          <button type="button" data-scope="video" aria-pressed="false">当前视频</button>
         </div>
       </div>
       <div id="${ids.readingChatHistoryList}" class="chat-history-list biliscript-subpage-scroll-host"></div>

@@ -1,4 +1,3 @@
-import { doesConversationMatchCurrentContext } from "@biliscript/core/ai/conversation";
 import { findConversationExcerpt, matchConversationMetadata, messageText } from "@biliscript/core/ai/conversation-search";
 import { GENERAL_MAIN_STREAM_ID, type ConversationSummaryItem } from "@biliscript/core/ai/conversation-types";
 import { generalSegmentTitle, getMessageSegmentId } from "@biliscript/core/ai/general-stream";
@@ -49,7 +48,6 @@ async function readSegments(fallbackTime: number): Promise<SegmentHistory[]> {
 interface SearchRequest {
   query: string;
   source: readonly ConversationSummaryItem[];
-  videoKey: string;
   excerpts: Map<ConversationId, string>;
   status: "pending" | "ready" | "error";
 }
@@ -57,10 +55,6 @@ interface SearchRequest {
 export function createHistorySearch(toolbar: HTMLElement | null, render: () => void, onSegmentsLoaded: () => void) {
   const input = toolbar?.querySelector<HTMLInputElement>("input");
   const clear = toolbar?.querySelector<HTMLButtonElement>(".biliscript-reading-search-clear");
-  const scope = toolbar?.querySelector<HTMLElement>(".chat-history-scope");
-  const all = scope?.querySelector<HTMLButtonElement>('[data-scope="all"]');
-  const video = scope?.querySelector<HTMLButtonElement>('[data-scope="video"]');
-  let videoOnly = false;
   let request: SearchRequest | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let segments: SegmentSnapshot | undefined;
@@ -74,7 +68,6 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
     cancel();
     segments = undefined;
     if (input) input.value = "";
-    videoOnly = false;
   }
 
   async function searchMessages(current: SearchRequest, ids: ConversationId[]) {
@@ -94,17 +87,11 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
   }
 
   function select(inDetail: boolean, showSegments: boolean) {
-    const { savedConversations: source, liveContextData, liveContextKey } = chatSessionState;
+    const { savedConversations: source } = chatSessionState;
     if (!source.length) reset();
     if (toolbar) toolbar.hidden = inDetail || !source.length;
     if (clear) clear.hidden = !input?.value;
-    const hasVideo = liveContextData && liveContextData.isVideoContext !== false && liveContextKey;
-    if (!hasVideo) videoOnly = false;
-    if (scope) scope.hidden = !hasVideo;
-    all?.setAttribute("aria-pressed", String(!videoOnly));
-    video?.setAttribute("aria-pressed", String(videoOnly));
-    const videoKey = videoOnly ? liveContextKey : "";
-    const main = showSegments && !videoOnly && source.find(item => item.id === GENERAL_MAIN_STREAM_ID);
+    const main = showSegments && source.find(item => item.id === GENERAL_MAIN_STREAM_ID);
     if (!main) {
       segments = undefined;
     } else if (!inDetail && segments?.updatedAt !== main.updatedAt) {
@@ -121,8 +108,7 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
         onSegmentsLoaded();
       });
     }
-    const items = source.filter(item => item.id !== GENERAL_MAIN_STREAM_ID &&
-      (!videoOnly || (item.isVideoContext && doesConversationMatchCurrentContext(item, liveContextData, videoKey))));
+    const items = source.filter(item => item.id !== GENERAL_MAIN_STREAM_ID);
     const query = input?.value.trim() ?? "";
     function mergeSegments(conversations: ConversationSummaryItem[]): HistoryItem[] {
       if (!segments?.rows.length) return conversations;
@@ -137,13 +123,13 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
     }
     if (!query) {
       cancel();
-      return { items: mergeSegments(items), filtered: videoOnly, status: segments?.status ?? "", excerpts: null };
+      return { items: mergeSegments(items), filtered: false, status: segments?.status ?? "", excerpts: null };
     }
-    if (!request || request.query !== query || request.source !== source || request.videoKey !== videoKey) {
+    if (!request || request.query !== query || request.source !== source) {
       cancel();
       const ids = items.filter(item => item.kind === "chat").map(item => item.id);
       const current: SearchRequest = {
-        query, source, videoKey, excerpts: new Map(), status: ids.length ? "pending" : "ready"
+        query, source, excerpts: new Map(), status: ids.length ? "pending" : "ready"
       };
       request = current;
       if (ids.length) timer = setTimeout(() => void searchMessages(current, ids), 180);
@@ -164,20 +150,8 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
     render();
   }
 
-  function showAll() {
-    videoOnly = false;
-    render();
-  }
-
-  function showVideo() {
-    videoOnly = true;
-    render();
-  }
-
   input?.addEventListener("input", render);
   clear?.addEventListener("click", clearQuery);
-  all?.addEventListener("click", showAll);
-  video?.addEventListener("click", showVideo);
   return {
     select,
     reset,
@@ -185,8 +159,6 @@ export function createHistorySearch(toolbar: HTMLElement | null, render: () => v
       reset();
       input?.removeEventListener("input", render);
       clear?.removeEventListener("click", clearQuery);
-      all?.removeEventListener("click", showAll);
-      video?.removeEventListener("click", showVideo);
     }
   };
 }

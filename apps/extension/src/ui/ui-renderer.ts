@@ -100,7 +100,8 @@ function buildChatMoreSliderRowHtml(
 export function buildUiHtml(): string {
   const capabilities = getRuntimeCapabilities();
   const general = !capabilities.hasEmbeddedPlayer;
-  const plainChat = general && document.documentElement.dataset.workbenchVideo !== "1";
+  const workbenchVideo = document.documentElement.dataset.workbenchVideo === "1";
+  const headerNewChat = (general && !workbenchVideo) || (!general && capabilities.supportsPanelClose === false);
   const activeSite =
     state.clip.site === "youtube" || detectActiveSite() === "youtube" ? "youtube" : "bilibili";
   const siteCaps = getSiteCapabilities(activeSite);
@@ -115,14 +116,15 @@ export function buildUiHtml(): string {
     <section id="${ids.readingView}" hidden aria-hidden="true" data-biliscript-reader-ready="0" aria-busy="true">
       <aside id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" data-active-tab="chat" aria-label="${general ? "通用对话" : "文摘面板"}">
             <header class="biliscript-reading-header">
-              ${general ? `<div class="biliscript-reading-header-copy">
-                <button type="button" class="biliscript-reading-icon-btn workspace-sidebar-toggle" aria-label="展开侧栏" title="展开侧栏" aria-controls="sidebar-drawer">${renderUiIcon("panelLeftOpen")}</button>
-                <strong class="general-chat-title">新聊天</strong>
-              </div>` : `<button id="${ids.readingChatHistoryBtn}" type="button" class="biliscript-reading-icon-btn" title="全部对话" aria-label="全部对话" aria-haspopup="dialog" aria-controls="${ids.readingChatHistoryPopover}" aria-expanded="false">
-                ${renderUiIcon("panelLeftOpen")}
-              </button>${buildReaderTabsHtml()}`}
+              <div class="biliscript-reading-header-copy">
+                ${general
+                  ? `<button type="button" class="biliscript-reading-icon-btn workspace-sidebar-toggle" aria-label="展开侧栏" title="展开侧栏" aria-controls="sidebar-drawer">${renderUiIcon("panelLeftOpen")}</button>
+                     <strong class="general-chat-title">新聊天</strong>`
+                  : `<button id="${ids.readingChatHistoryBtn}" type="button" class="biliscript-reading-icon-btn" title="全部对话" aria-label="全部对话" aria-haspopup="dialog" aria-controls="${ids.readingChatHistoryPopover}" aria-expanded="false">${renderUiIcon("panelLeftOpen")}</button>`}
+              </div>
+              ${general ? "" : buildReaderTabsHtml()}
               <div class="biliscript-reading-actions">
-                ${plainChat ? `<button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-icon-btn" title="新聊天" aria-label="新聊天">${renderUiIcon("newChat")}</button>` : ""}
+                ${headerNewChat ? `<button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-icon-btn" title="新聊天" aria-label="新聊天">${renderUiIcon("newChat")}</button>` : ""}
                 <button id="${ids.readingChatMoreBtn}" type="button" class="biliscript-reading-icon-btn" title="更多" aria-label="更多" aria-haspopup="dialog" aria-controls="${ids.readingChatMoreMenu}" aria-expanded="false">
                   ${renderUiIcon("moreVertical")}
                 </button>
@@ -134,7 +136,7 @@ export function buildUiHtml(): string {
               <div class="biliscript-reading-tabs-tools">
                 <div id="${ids.readingChatMoreMenu}" class="biliscript-reading-chat-more-menu" role="dialog" aria-label="更多" hidden>
                   <div class="biliscript-reading-chat-more-actions">
-                    ${plainChat ? "" : `<button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-chat-more-item">
+                    ${headerNewChat ? "" : `<button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-chat-more-item">
                       ${renderUiIcon("newChat")}<span>新建对话</span>
                     </button>`}
                     <button id="${ids.chatWorkbenchBtn}" type="button" class="biliscript-reading-chat-more-item">
@@ -202,6 +204,7 @@ export function buildUiHtml(): string {
               ${renderUiIcon("messageSquare", { size: 18 })}<span>回到对话</span>${renderUiIcon("chevronRight", { size: 16 })}
             </button>`}
             <div class="chat-history-host">
+              <div class="chat-history-scrim" aria-hidden="true"></div>
               ${buildChatHistoryHtml(true)}
             </div>
             ${capabilities.supportsHoverExplain ? buildExplainPopHtml() + buildExplainCardHostHtml() : ""}

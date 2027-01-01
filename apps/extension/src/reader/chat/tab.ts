@@ -1299,6 +1299,7 @@ const lists = createReaderChatLists({
 });
 
 const historyHost = els.historyPopover.closest<HTMLElement>(".chat-history-host");
+const historyScrim = historyHost?.querySelector<HTMLElement>(".chat-history-scrim") ?? null;
 const newGeneral = els.historyPopover.querySelector<HTMLButtonElement>("[data-chat-new-general]");
 let releaseHistoryFocus: (() => void) | undefined;
 if (els.historyBtn) surfaceStack.register({
@@ -1308,6 +1309,8 @@ if (els.historyBtn) surfaceStack.register({
   trigger: els.historyBtn,
   escPriority: 30,
   sheetTitleSelector: ".chat-history-popover-title",
+  sheetTransition: "drawer-left",
+  sheetScrim: historyScrim,
   dismissOnOutsideClick: false,
   openFocusTarget: els.historyBackBtn,
   exitFocusTarget: els.historyBtn,
@@ -2185,7 +2188,8 @@ function bindEvents(): void {
   if (els.moreBtn) els.moreBtn.onclick = event => toggleChatHeaderSurface("more", event);
   if (els.historyBtn) els.historyBtn.onclick = event => toggleChatHeaderSurface("history", event);
   historyHost?.addEventListener("click", event => {
-    if (event.target === historyHost) surfaceStack.close("history", { focus: "trigger" });
+    const target = isElementNode(event.target) ? event.target : null;
+    if (target && !els.historyPopover.contains(target)) surfaceStack.close("history", { focus: "trigger" });
   });
   newGeneral?.addEventListener("click", () => {
     surfaceStack.close("history", { focus: "trigger" });

@@ -57,7 +57,7 @@ function makeDeps(overrides: Partial<CreateReaderChatListsDeps> = {}) {
   historyList.className = "chat-history-list biliscript-subpage-scroll-host";
   const filters = document.createElement("div");
   filters.className = "chat-history-filters";
-  filters.innerHTML = '<input type="search"><div class="chat-history-scope"><button data-scope="all"></button><button data-scope="video"></button></div>';
+  filters.innerHTML = '<input type="search">';
   historyPopover.append(historyHead, filters, historyList);
   readingView.append(historyPopover);
   document.body.append(readingView);
@@ -126,11 +126,7 @@ describe("renderHistoryList（历史会话）", () => {
       await vi.waitFor(() => expect(historyList.querySelectorAll(".chat-history-item")).toHaveLength(3));
       expect([...historyList.querySelectorAll<HTMLElement>(".chat-history-item")].map(el => el.dataset.segmentId ?? el.dataset.id))
         .toEqual(["b", "c1", "a"]);
-      clickOnce(historyPopover.querySelector('[data-scope="video"]')!);
-      expect(historyList.querySelectorAll(".chat-history-item")).toHaveLength(1);
-      expect(historyList.querySelector(".chat-history-item")?.getAttribute("data-id")).toBe("c1");
-      clickOnce(historyPopover.querySelector('[data-scope="all"]')!);
-      await vi.waitFor(() => expect(historyList.querySelectorAll(".chat-history-item")).toHaveLength(3));
+      expect(historyPopover.querySelector(".chat-history-scope")).toBeNull();
       const input = historyPopover.querySelector("input")!;
       input.value = "独立回答";
       input.dispatchEvent(new Event("input"));

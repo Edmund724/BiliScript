@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_PAGE_URL, setLocationUrl } from "../setup.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 import { setActiveReaderHost, resetActiveReaderHost } from "@biliscript/reader/shared/active-host";
-import { runHorizontalLayerTransition } from "@biliscript/reader/ui/nav-motion";
+import { runDrawerTransition, runHorizontalLayerTransition } from "@biliscript/reader/ui/nav-motion";
 import { installSettingsPanelBus } from "../helpers/settings-panel-bus.js";
 import {
   closeReaderSettingsMode,
@@ -285,6 +285,49 @@ describe("设置导航水平过渡（主视图 ↔ 设置面板 & 总览 ↔ 多
 
     addrOut!.finish();
     expect(addressView.getAttribute("data-settings-view-leaving")).toBeNull();
+  });
+
+  it("左侧抽屉整幅滑入滑出，遮罩单独渐隐，减少动态时只做透明度变化", () => {
+    const records = installFakeWaapi();
+    const scope = document.createElement("div");
+    const drawer = document.createElement("section");
+    const scrim = document.createElement("div");
+    scope.append(scrim, drawer);
+    document.body.append(scope);
+
+    const openDone = vi.fn();
+    runDrawerTransition({ scope, drawer, scrim, direction: "open", onDone: openDone });
+    const openDrawer = records.find((r) => r.target === drawer);
+    const openScrim = records.find((r) => r.target === scrim);
+    expect(openDrawer?.keyframes).toEqual([
+      { transform: "translate3d(-100%, 0, 0)" },
+      { transform: "translate3d(0, 0, 0)" }
+    ]);
+    expect(openScrim?.keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+    openDrawer!.finish();
+    openScrim!.finish();
+    expect(openDone).toHaveBeenCalledOnce();
+
+    records.length = 0;
+    const closeDone = vi.fn();
+    runDrawerTransition({ scope, drawer, scrim, direction: "close", onDone: closeDone });
+    const closeDrawer = records.find((r) => r.target === drawer);
+    expect(closeDrawer?.keyframes).toEqual([
+      { transform: "translate3d(0, 0, 0)" },
+      { transform: "translate3d(-100%, 0, 0)" }
+    ]);
+    closeDrawer!.finish();
+    records.find((r) => r.target === scrim)!.finish();
+    expect(closeDone).toHaveBeenCalledOnce();
+
+    records.length = 0;
+    mockReducedMotion(true);
+    runDrawerTransition({ scope, drawer, scrim, direction: "open" });
+    const reducedDrawer = records.find((r) => r.target === drawer);
+    expect(reducedDrawer?.keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+    reducedDrawer!.finish();
+    records.find((r) => r.target === scrim)!.finish();
+    mockReducedMotion(false);
   });
 
   it("prefers-reduced-motion: reduce 退化为纯透明度淡入且不产生水平位移", async () => {

@@ -79,17 +79,10 @@ async function searchHistory(panel) {
   await check("全部对话按回答正文命中三个视频", () => panel.evaluate(`
     document.querySelectorAll(".chat-history-excerpt").length === 3 &&
     document.querySelector(".chat-history-clear-btn").hidden`));
-  await click(panel, '.chat-history-scope [data-scope="video"]');
-  await check("当前视频只保留视频甲的匹配片段", () => panel.evaluate(`
-    document.querySelectorAll(".chat-history-open").length === 1 &&
-    document.querySelector(".chat-history-excerpt")?.innerText === "视频甲的历史回答"`));
   await screenshot(panel, artifactDir("scenarios/side-panel-navigation/history-search.png"));
   await click(panel, ".chat-history-filters .biliscript-reading-search-clear");
   await panel.send("Input.insertText", { text: "介绍视频乙" });
-  await check("当前视频排除其他视频的提问", () => panel.evaluate(`
-    document.querySelector(".chat-history-search-status")?.innerText === "没有匹配的历史对话"`));
-  await click(panel, '.chat-history-scope [data-scope="all"]');
-  await check("切换范围后复用关键词查找提问", () => panel.evaluate(`
+  await check("按提问命中对应视频", () => panel.evaluate(`
     document.querySelector(".chat-history-excerpt")?.innerText === "介绍视频乙"`));
   await click(panel, ".chat-history-filters .biliscript-reading-search-clear");
   await panel.send("Input.insertText", { text: "bv1xx411c7md" });

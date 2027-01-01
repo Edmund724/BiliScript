@@ -154,13 +154,12 @@ describe("面板 header 元信息行", () => {
     expect(metaNode().textContent).toBe("UP主：硅谷101");
   });
 
-  it("真实模板初始态：meta 为空且 hidden（不再预置 bilibili.com）", async () => {
+  it("真实模板不再渲染 UP 主元信息行（不再预置 bilibili.com）", async () => {
     const { buildUiHtml } = await import("../../apps/extension/src/ui/ui-renderer.js");
-    document.body.innerHTML = buildUiHtml();
+    const html = buildUiHtml();
+    document.body.innerHTML = html;
 
-    const templateMeta = document.getElementById(ids.readingMeta) as HTMLElement;
-    expect(templateMeta.textContent).toBe("");
-    expect(templateMeta.hidden).toBe(true);
-    expect(buildUiHtml()).not.toContain("bilibili.com");
+    expect(document.getElementById(ids.readingMeta)).toBeNull();
+    expect(html).not.toContain("bilibili.com");
   });
 });

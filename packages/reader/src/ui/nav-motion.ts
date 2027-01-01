@@ -37,6 +37,18 @@ export interface HorizontalLayerTransitionOptions {
   onAllDone?: () => void;
 }
 
+export interface DrawerTransitionOptions {
+  scope: HTMLElement;
+  drawer: HTMLElement;
+  scrim?: HTMLElement | null;
+  direction: "open" | "close";
+  onDone?: () => void;
+}
+
+const DRAWER_ENTER_DURATION_MS = 280;
+const DRAWER_EXIT_DURATION_MS = 220;
+const DRAWER_ENTER_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+
 const activeScopeCleanups = new WeakMap<HTMLElement, () => void>();
 
 export function supportsWebAnimations(el: HTMLElement | null | undefined): boolean {
@@ -120,6 +132,101 @@ function waitForAnimations(
     cancelTimer?.();
     settled = true;
   };
+}
+
+export function runDrawerTransition(options: DrawerTransitionOptions): boolean {
+  const { scope, drawer, scrim = null, direction, onDone } = options;
+  cancelNavTransition(scope);
+
+  if (!supportsWebAnimations(drawer)) {
+    onDone?.();
+    return false;
+  }
+
+  const reducedMotion = prefersReducedMotion(drawer);
+  const opening = direction === "open";
+  const duration = reducedMotion
+    ? NAV_REDUCED_DURATION_MS
+    : opening
+      ? DRAWER_ENTER_DURATION_MS
+      : DRAWER_EXIT_DURATION_MS;
+  const easing = reducedMotion
+    ? "ease-out"
+    : opening
+      ? DRAWER_ENTER_EASING
+      : NAV_ENTER_EASING;
+  const drawerFrames = reducedMotion
+    ? opening
+      ? [{ opacity: 0 }, { opacity: 1 }]
+      : [{ opacity: 1 }, { opacity: 0 }]
+    : opening
+      ? [
+          { transform: "translate3d(-100%, 0, 0)" },
+          { transform: "translate3d(0, 0, 0)" }
+        ]
+      : [
+          { transform: "translate3d(0, 0, 0)" },
+          { transform: "translate3d(-100%, 0, 0)" }
+        ];
+  const scrimFrames = opening
+    ? [{ opacity: 0 }, { opacity: 1 }]
+    : [{ opacity: 1 }, { opacity: 0 }];
+  const drawerFill = opening ? "backwards" : "forwards";
+  const animations: Animation[] = [];
+
+  try {
+    const drawerAnim = drawer.animate(drawerFrames, { duration, easing, fill: drawerFill });
+    if (drawerAnim) animations.push(drawerAnim);
+    if (scrim && supportsWebAnimations(scrim)) {
+      const scrimAnim = scrim.animate(scrimFrames, { duration, easing, fill: drawerFill });
+      if (scrimAnim) animations.push(scrimAnim);
+    }
+  } catch {
+    onDone?.();
+    return false;
+  }
+
+  if (animations.length === 0) {
+    onDone?.();
+    return false;
+  }
+
+  let settled = false;
+  let stopHostWatch: (() => void) | undefined;
+  let cancelWait = () => {};
+
+  const settle = () => {
+    if (settled) return;
+    settled = true;
+    cancelWait();
+    stopHostWatch?.();
+    stopHostWatch = undefined;
+    if (activeScopeCleanups.get(scope) === cleanup) {
+      activeScopeCleanups.delete(scope);
+    }
+    onDone?.();
+    safeCancel(animations);
+    animations.length = 0;
+  };
+
+  const cleanup = () => {
+    cancelWait();
+    stopHostWatch?.();
+    stopHostWatch = undefined;
+    if (activeScopeCleanups.get(scope) === cleanup) {
+      activeScopeCleanups.delete(scope);
+    }
+    if (settled) return;
+    settled = true;
+    safeCancel(animations);
+    animations.length = 0;
+    onDone?.();
+  };
+
+  activeScopeCleanups.set(scope, cleanup);
+  stopHostWatch = onActiveHostChange(cleanup);
+  cancelWait = waitForAnimations(scope, animations, duration + 100, settle);
+  return true;
 }
 
 export function runHorizontalLayerTransition(options: HorizontalLayerTransitionOptions): boolean {
