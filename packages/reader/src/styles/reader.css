@@ -127,22 +127,6 @@
   }
 }
 
-@media (max-width: 1100px) {
-  #biliscript-reading-view {
-    left: 12px;
-    right: 12px;
-    bottom: 12px;
-    padding: var(--bs-gutter);
-  }
-}
-
-@media (max-width: 760px) {
-  #biliscript-reading-view {
-    top: 72px;
-    height: auto;
-  }
-}
-
 @container (max-width: 340px) {
   #biliscript-reading-view > * {
     --bs-gutter: var(--bs-gutter-compact);
