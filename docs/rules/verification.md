@@ -21,6 +21,20 @@
 - `reply` 从点击发送到显示本轮模拟回复。该指标只覆盖本地链路，不代表外部模型速度。
 - `appearance` 记录首轮控件尺寸、颜色、字体和间距。与同浏览器基线对比，并单独执行工作台截图与字幕对比度检查。
 
+在扩展目录后追加 `cold` 或 `reader`，单独测量阅读器。两种模式均加载本地 WebM 的元数据，明确设置恢复标签。例子中的次数可替换为 1 至 99。
+
+```powershell
+pnpm harness:performance chromium 30 dist cold
+pnpm harness:performance firefox 30 dist-firefox cold
+pnpm harness:performance chromium 5 dist reader
+pnpm harness:performance firefox 5 dist-firefox reader
+```
+
+- `cold` 每次启动新浏览器和临时配置，打开扩展引导页写入字幕标签后导航到首个视频。计时从文摘按钮点击开始，不含进程启动和导航。
+- `reader` 先测一次首开，再在同一配置内重复访问另一视频、原页关闭重开、恢复 2 条和 200 条历史消息。分别测关闭设置后切回对话、连续往返和长对话往返。检查末条历史和真实输入。Firefox 用 WebDriver 指针动作点击设置和标签，以便覆盖转场重叠。浏览器驱动耗时计入获得焦点和输入事件的时间。
+- 结果在同一浏览器目录的 `cold/evidence.json` 或 `reader/evidence.json`。各场景保留原始样本、中位数、最近秩 P95 和最大值。少于 20 次时 P95 等于样本最大值。
+- `dom`、`styles`、`open` 分别记录观察到壳节点、阅读模式属性和打开状态的时间。多个变更可能在同一轮观察到。`visible` 检查面板进入视口且透明度大于零，`interactive` 检查设置可命中，`content` 检查选中标签、正文和对话输入框。切换时记录选中、首帧、输入框布局、中心命中、焦点和输入事件。以 `settingsMotion`、`reversing` 区分实际重叠与已结束的动画。
+
 ## 通用对话检索基准
 
 在已安装依赖的独立工作区执行。先结束并行构建和测试，确保 Git 对象库包含基线 `0a07e331e` 和目标提交。脚本从 Git 读取两个版本的共享检索代码，按相同顺序为 1 万、5 万和 10 万条合成消息构建索引。
