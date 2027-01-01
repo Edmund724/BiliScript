@@ -19,6 +19,7 @@ export interface RequestSelection {
   generalPages?: string;
   mcpSelection: ChatMcpSelection | null;
   nativeVideo: NativeVideoContextPayload | null;
+  videoContextRemoved: boolean;
   contextKey: string;
 }
 
@@ -54,6 +55,7 @@ function canAppend(item: PendingMessage, target: RequestSelection): boolean {
   })) return false;
   return !item.images.length && !item.attachments.length &&
     !options.slashSkill && !options.quote && !options.outgoingPrompt && !options.interactionAnchor &&
+    selection.videoContextRemoved === target.videoContextRemoved &&
     selection.contextKey === target.contextKey && selection.providerId === target.providerId &&
     selection.model === target.model && selection.thinkingLevel === target.thinkingLevel &&
     selection.webSearchEnabled === target.webSearchEnabled &&

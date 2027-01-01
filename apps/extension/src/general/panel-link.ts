@@ -2,6 +2,23 @@ import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
 import type { CollectionIntent } from "../shared/collection-actions.js";
 import type { GeneralPage } from "./pages.js";
 
+export type PageReaderAction = "subtitle" | "overview" | "new";
+export type SelectPageReaderView = (action: PageReaderAction) => Promise<void>;
+
+export interface PageReaderLink {
+  readonly tabId: number;
+  open(action: PageReaderAction): void;
+  back(): boolean;
+  stayInChat(): void;
+  connect(source: Window, select: SelectPageReaderView): void;
+}
+
+export function pageReader(): PageReaderLink | undefined {
+  if (typeof window === "undefined" || window.parent === window) return;
+  if (location.protocol !== "chrome-extension:" && location.protocol !== "moz-extension:") return;
+  return window.parent.biliscriptPageReader;
+}
+
 export interface GeneralChatView {
   newSegment(): void;
   followLatest(): void;
@@ -42,6 +59,7 @@ export interface WorkbenchVideoView {
 
 export interface WorkbenchVideoLink {
   conversationId: string;
+  newChat(): void;
   openSidebar?(): void;
   isNarrow?(): boolean;
   connect(view: WorkbenchVideoView): void;
@@ -50,6 +68,7 @@ export interface WorkbenchVideoLink {
 
 declare global {
   interface Window {
+    biliscriptPageReader?: PageReaderLink;
     biliscriptGeneralPanel?: GeneralPanelLink;
     biliscriptWorkbenchVideo?: WorkbenchVideoLink;
   }

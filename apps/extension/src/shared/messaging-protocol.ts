@@ -1532,6 +1532,7 @@ export type OffscreenChatMessage = Pick<
   conversationId?: string;
   activeSegmentId?: string;
   generalUserText?: string;
+  videoContextRemoved?: boolean;
   turnKind?: ChatTurnKind;
   transcriptMode?: ChatTranscriptMode;
   summaryAnchor?: ConversationSummaryAnchor | null;

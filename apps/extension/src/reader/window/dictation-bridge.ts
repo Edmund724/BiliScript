@@ -13,13 +13,13 @@ import { MIC_LOST, recordOnVideoPage, type CaptureUpdate } from "../chat/dictati
 
 const PORT = "biliscript-dictation";
 
-export function bindSidePanelMicrophone(signal: AbortSignal): void {
+export function bindSidePanelMicrophone(signal: AbortSignal, hasPageReader: () => boolean): void {
   if (typeof chrome === "undefined" || !chrome.runtime?.onConnect) return;
   const onConnect = (port: chrome.runtime.Port) => {
     if (port.name !== PORT) return;
     if (port.sender?.id !== chrome.runtime.id ||
         port.sender?.url?.split(/[?#]/)[0] !== chrome.runtime.getURL(SIDE_PANEL_PAGE_PATH) ||
-        !isSidePanelOpenForTab()) {
+        !(isSidePanelOpenForTab() || hasPageReader())) {
       port.disconnect();
       return;
     }

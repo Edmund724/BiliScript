@@ -32,7 +32,6 @@ export interface SidebarTemplateOptions {
   searchLabel?: string;
   searchControls?: string;
   searchExpanded?: string;
-  newChatAttributes?: string;
   newChatDisabled?: boolean;
   recentTitle?: string;
   recentSectionHidden?: boolean;
@@ -116,7 +115,6 @@ export function buildSidebarTemplateHtml(options: SidebarTemplateOptions): strin
     ? "biliscript-sidebar-recent-list chat-history-list biliscript-subpage-scroll-host"
     : "biliscript-sidebar-recent-list";
   const newChatDisabled = options.newChatDisabled ? " disabled" : "";
-  const newChatAttributes = options.newChatAttributes ? ` ${options.newChatAttributes}` : "";
   return `<${rootTag} id="${ids.root}" class="${rootClass}"${options.rootAttributes ? ` ${options.rootAttributes}` : ""}>
     <header class="biliscript-sidebar-header sidebar-header">
       <div class="biliscript-sidebar-brand brand">
@@ -128,7 +126,7 @@ export function buildSidebarTemplateHtml(options: SidebarTemplateOptions): strin
         <button id="${ids.collapse}" type="button" class="biliscript-sidebar-action" aria-label="${escapeHtml(collapseLabel)}" title="${escapeHtml(collapseLabel)}"${collapseControls}${collapseExpanded}>${renderUiIcon(collapseIcon, { size: 18 })}</button>
       </div>
     </header>
-    <button id="${ids.newChat}" type="button" class="biliscript-sidebar-new general-sidebar-new" aria-label="新聊天" title="新聊天"${newChatAttributes}${newChatDisabled}>${renderUiIcon("newChat", { size: 18 })}<span class="label">新聊天</span></button>
+    <button id="${ids.newChat}" type="button" class="biliscript-sidebar-new general-sidebar-new" aria-label="新聊天" title="新聊天"${newChatDisabled}>${renderUiIcon("newChat", { size: 18 })}<span class="label">新聊天</span></button>
     ${searchPanel}
     <nav class="biliscript-sidebar-nav" aria-label="工作台">
       ${navButton(ids.chat, "messageSquare", "主对话", options.activeNav === "chat")}

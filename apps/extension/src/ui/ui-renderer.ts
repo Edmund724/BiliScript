@@ -54,6 +54,7 @@ import {
   buildChatBatchPopoverHtml
 } from "@biliscript/reader/views/chat-batch-ui";
 import { buildReaderTabsHtml } from "@biliscript/reader/views/tabs";
+import { pageReader } from "../general/panel-link.js";
 import { buildSubtitleTabBodyHtml, bindSubtitleTabEvents } from "../reader/subtitle/tab-ui.js";
 import { buildExplainPopHtml, buildExplainCardHostHtml, bindReadingExplainEvents } from "../reader/explain-pop-ui.js";
 import { buildOverviewExportButtonHtml, buildOverviewTabBodyHtml, bindReadingOverviewEvents } from "../reader/overview/ui.js";
@@ -122,7 +123,7 @@ export function buildUiHtml(): string {
                      <strong class="general-chat-title">新聊天</strong>`
                   : `<button id="${ids.readingChatHistoryBtn}" type="button" class="biliscript-reading-icon-btn" title="全部对话" aria-label="全部对话" aria-haspopup="dialog" aria-controls="${ids.readingChatHistoryPopover}" aria-expanded="false">${renderUiIcon("panelLeftOpen")}</button>`}
               </div>
-              ${general ? "" : buildReaderTabsHtml()}
+              ${general && !pageReader() ? "" : buildReaderTabsHtml()}
               <div class="biliscript-reading-actions">
                 ${headerNewChat ? `<button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-icon-btn" title="新聊天" aria-label="新聊天">${renderUiIcon("newChat")}</button>` : ""}
                 <button id="${ids.readingChatMoreBtn}" type="button" class="biliscript-reading-icon-btn" title="更多" aria-label="更多" aria-haspopup="dialog" aria-controls="${ids.readingChatMoreMenu}" aria-expanded="false">
@@ -197,7 +198,7 @@ export function buildUiHtml(): string {
             </div>
 
             <div id="${ids.readingTabBodyChat}" class="biliscript-reading-tab-body is-active" role="region" aria-label="对话">
-              ${buildChatTabBodyHtml(activeSite, general)}
+              ${buildChatTabBodyHtml(activeSite, general && !workbenchVideo)}
             </div>
 
             ${general ? "" : `<button id="${ids.readingTabChat}" type="button" class="biliscript-reading-return" aria-controls="${ids.readingTabBodyChat}" hidden>
@@ -328,6 +329,15 @@ export function refreshDetachButton(
 }
 
 const READING_VIEWS = SCRIPT_TAB_DEFS.filter(def => def.name !== "chat");
+function selectReadingView(tab: ReaderScriptTab): void {
+  const reader = pageReader();
+  if (reader && !getRuntimeCapabilities().hasEmbeddedPlayer) {
+    if (tab !== "chat") reader.open(tab);
+    return;
+  }
+  if (tab === "chat" && reader?.back()) return;
+  reportTabIntent(tab);
+}
 let readingTabsControl: SegmentedControlHandle | null = null;
 
 function mountReadingTabsControl(): void {
@@ -350,7 +360,7 @@ function mountReadingTabsControl(): void {
     onSelect: (index, { moveFocus }) => {
       const def = READING_VIEWS[index];
       if (!def) return;
-      reportTabIntent(def.name);
+      selectReadingView(def.name);
       if (moveFocus) {
         activeById(def.buttonId, "button")?.focus({ preventScroll: true });
       }
@@ -783,13 +793,19 @@ export function bindUiEvents(): void {
 
   for (const def of READING_VIEWS) {
     activeById(def.buttonId)?.addEventListener("click", () => {
-      reportTabIntent(getReaderActiveScriptTab() === def.name ? "chat" : def.name);
+      selectReadingView(getReaderActiveScriptTab() === def.name ? "chat" : def.name);
     });
   }
   activeById(ids.readingTabChat)?.addEventListener("click", async () => {
+    if (pageReader()?.back()) return;
     await activateScriptTab("chat");
     activeById(ids.readingChatInput)?.focus({ preventScroll: true });
   });
+  const newChat = activeById(ids.readingChatNewBtn, "button");
+  if (newChat && !newChat.onclick) newChat.onclick = async () => {
+    const chat = await ensureReaderChatTab();
+    await chat.startNewChatConversation();
+  };
   for (const id of [ids.readingChatHistoryBtn, ids.readingChatMoreBtn]) {
     const button = activeById(id, "button");
     if (!button) continue;

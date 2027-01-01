@@ -55,6 +55,7 @@ import type {
   SidePanelBridgeContentMessage
 } from "../shared/messaging-protocol.js";
 import { registerContentScriptDispatcher } from "../shared/messaging.js";
+import { PAGE_READER_PORT, SIDE_PANEL_PAGE_PATH, isSidePanelClientMessage } from "../shared/side-panel-protocol.js";
 import { isFirefoxRuntime, isNativeSidePanelHost } from "../shared/runtime-capabilities.js";
 import {
   isBrowserSidePanelModeEnabled,
@@ -87,6 +88,18 @@ export function bindRuntimeEvents() {
   }
 
   registerContentScriptDispatcher(dispatchContentScriptMessage);
+  chrome.runtime.onConnect?.addListener(port => {
+    if (port.name !== PAGE_READER_PORT || port.sender?.id !== chrome.runtime.id) return;
+    if (port.sender?.url?.split(/[?#]/)[0] !== chrome.runtime.getURL(SIDE_PANEL_PAGE_PATH)) return;
+    const scope = new AbortController();
+    port.onDisconnect.addListener(() => scope.abort());
+    port.onMessage.addListener(message => {
+      if (!isSidePanelClientMessage(message) || message.type !== "side-panel-hello") return;
+      void sidePanelTabBridgeLoader.load().then(bridge => {
+        if (!scope.signal.aborted) bridge.connectPageReader(port, message, scope.signal);
+      }).catch(() => port.disconnect());
+    });
+  });
   chrome.runtime.onMessage.addListener((rawMessage, _sender, sendResponse: SendResponse) => {
     return dispatchContentScriptMessage(rawMessage, sendResponse);
   });

@@ -142,6 +142,7 @@ export interface ChatRuntimeStore {
 }
 
 export interface ChatRuntimeUi {
+  onNewChat?: () => Promise<void>;
   setStreamingUiState: (isStreaming: boolean, options?: { stopping?: boolean }) => void;
   messagesNotice: ChatNoticeSlot;
   inputNotice: ChatNoticeSlot;
@@ -527,14 +528,15 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       webSearchEnabled: forceWebSearch || chatSessionState.webSearchEnabled === true,
       browserEnabled: deps.browserControl?.enabled() === true,
       mcpSelection: deps.getMcpSelection?.() ?? null,
-      nativeVideo: isGeneralChat() ? null : deps.getNativeVideoPayload?.() ?? null,
+      videoContextRemoved: chatSessionState.videoContextRemoved,
+      nativeVideo: isGeneralChat() || chatSessionState.videoContextRemoved ? null : deps.getNativeVideoPayload?.() ?? null,
       contextKey: chatSessionState.currentContextKey
     };
   }
 
   async function sendManualTurn(text: string, options: SendTurnOptions = {}, reverse = false): Promise<SendVerdict> {
     const input = options.followUpEdit?.text ?? (options.slashSkill ? options.userInput ?? "" : text);
-    if (isGeneralChat() && !options.slashSkill && !options.quote && !options.outgoingPrompt &&
+    if (deps.ui.onNewChat && !options.slashSkill && !options.quote && !options.outgoingPrompt &&
         isGeneralNewSegmentCommand(input) && !deps.getInputImages?.().length && !deps.getInputAttachments?.().length) {
       if (isTurnActive()) {
         deps.ui.inputNotice.show("当前回复尚未完成，请等回复完成或停止生成后再开启新话题。", 4000);
@@ -543,8 +545,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       deps.input.value = "";
       deps.ui.autosizeInput();
       generalSession?.publish();
-      startGeneralNewSegment();
-      deps.input.focus({ preventScroll: true });
+      await deps.ui.onNewChat();
       return "accepted";
     }
     if (!isTurnActive()) return sendTurn(text, options, { text: input });
@@ -1619,6 +1620,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       deps.ui.hideHistoryPopover();
 
       const snapshot = queued?.selection ?? selection(Boolean(sendOptions.forceWebSearch));
+      const { videoContextRemoved } = snapshot;
+      if (videoContextRemoved !== chatSessionState.videoContextRemoved) {
+        deps.ui.inputNotice.show("视频引用已改变，请恢复原来的引用状态后继续发送待发消息。", 5000);
+        return "blocked";
+      }
       const { providerId, model: selectedModel } = snapshot;
       if (!providerId || !selectedModel) {
         deps.ui.showSetupBlockedState();
@@ -1651,7 +1657,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       const attachmentSnapshot = queued ? queued.attachments : branched || preserveInputDraft || hasOverrideImages
         ? []
         : (retryDraft ? retryDraft.attachments : (deps.getInputAttachments?.() ?? []));
-      if (branch?.contextMismatched) {
+      if (!videoContextRemoved && branch?.contextMismatched) {
         const confirmBranchContext = deps.confirmRegenerationContext || ((message: string) => confirmDialog({
           message,
           confirmText: "继续生成"
@@ -1944,11 +1950,13 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         showAssistantError(current, "对话连接已中断，请重试", { searchStatus: "cancelled" });
       });
 
-      const baseContext = effectiveContextOverride?.context || chatSessionState.contextData;
+      const baseContext = videoContextRemoved
+        ? { isVideoContext: false }
+        : effectiveContextOverride?.context || chatSessionState.contextData;
       const contextKey = effectiveContextOverride?.contextKey || String(chatSessionState.currentContextKey || "").trim();
       current.contextKey = contextKey;
       const livePageKey = String(chatSessionState.liveContextKey || "").trim();
-      const sameLiveVideo = !livePageKey || !contextKey || contextKey === livePageKey;
+      const sameLiveVideo = !videoContextRemoved && (!livePageKey || !contextKey || contextKey === livePageKey);
       const contextMismatched = Boolean(effectiveContextOverride?.contextMismatched);
       const liveSnapshot = !queued && !contextMismatched && sameLiveVideo ? chatSessionState.liveContextData : null;
       const isVideoNoteTurn = current.kind === "video-note";
@@ -2066,7 +2074,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           delete context.subtitleBody;
         }
       }
-      const rawPlaybackCursor = general ? undefined :
+      const rawPlaybackCursor = general || videoContextRemoved ? undefined :
         queued ? queued.cursor : !contextMismatched && sameLiveVideo ? deps.getPlaybackCursorSeconds?.() : undefined;
       const playbackCursorSeconds =
         typeof rawPlaybackCursor === "number" && Number.isFinite(rawPlaybackCursor) && rawPlaybackCursor >= 0
@@ -2134,13 +2142,13 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         turnKind: current.kind,
         ...(links.length ? { biliVideos: links } : {}),
         ...(page?.excludedBiliArticles ? { excludedBiliArticles: page.excludedBiliArticles } : {}),
-        ...(requestedTranscriptMode ? { transcriptMode: requestedTranscriptMode } : {}),
+        ...(!videoContextRemoved && requestedTranscriptMode ? { transcriptMode: requestedTranscriptMode } : {}),
         ...(effectiveSummaryAnchor ? { summaryAnchor: effectiveSummaryAnchor } : {}),
         webSearchEnabled,
         ...(videoFrameToolEnabled ? { videoFrameToolEnabled: true } : {}),
         ...(playerControlToolEnabled ? { playerControlToolEnabled: true } : {}),
         ...(nativeVideo ? { nativeVideo } : {}),
-        ...(!general && interactionAnchor ? { interactionAnchor } : {}),
+        ...(!general && !videoContextRemoved && interactionAnchor ? { interactionAnchor } : {}),
         ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),
         ...(sessionApprovedTools.length > 0 ? { sessionApprovedTools } : {}),
         ...(browserEnabled && deps.browserControl?.enabled() ? {
@@ -2153,7 +2161,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(noteExportTarget !== undefined ? { noteExportTarget } : {}),
         ...(noteDownloadSubdir ? { noteDownloadSubdir } : {}),
         context,
-        contextKey,
+        contextKey: videoContextRemoved ? "" : contextKey,
+        ...(videoContextRemoved ? { videoContextRemoved: true } : {}),
         prompt: page?.prompt ? page.prompt + "\n\n" + (current.outgoingPrompt || text) : current.outgoingPrompt || text,
         ...(images.length ? { images } : {}),
         ...(attachments.length ? { attachments } : {}),

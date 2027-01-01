@@ -14,6 +14,7 @@ import type { BiliContentKind, SiteId } from "@biliscript/reader/shared/site";
 import type { LiveFailureKind } from "../live/live-session-tracker.js";
 
 export const SIDE_PANEL_PORT_NAME = "biliscript-side-panel" as const;
+export const PAGE_READER_PORT = "biliscript-page-reader" as const;
 export const SIDE_PANEL_PAGE_PATH = "side-panel.html" as const;
 export const SIDE_PANEL_RECONNECT = "side-panel-reconnect" as const;
 
@@ -292,6 +293,18 @@ export type SidePanelReadyMessage = {
 export type SidePanelPortClientMessage =
   | SidePanelHelloMessage
   | SidePanelReadyMessage;
+
+export function isPositiveTabId(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+export function isSidePanelClientMessage(value: unknown): value is SidePanelPortClientMessage {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const type = Reflect.get(value, "type");
+  if (!isPositiveTabId(Reflect.get(value, "tabId"))) return false;
+  if (type === "side-panel-ready") return true;
+  return type === "side-panel-hello" && (!("reconnect" in value) || value.reconnect === true);
+}
 
 export type SidePanelCloseCommand = {
   type: "side-panel-close";

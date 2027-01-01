@@ -67,6 +67,7 @@ export interface ChatSessionPreferences {
 }
 
 type ChatSessionOpenState = {
+  videoContextRemoved: boolean;
   contextData: ChatSessionContextSnapshot | null;
   currentContextKey: string;
   providers: ChatSessionProvider[];
@@ -90,6 +91,7 @@ type ChatSessionStateWritable = ChatSessionGuardedState & ChatSessionOpenState;
 
 function createInitialChatSessionState(): ChatSessionStateWritable {
   return {
+    videoContextRemoved: false,
     contextData: null,
     currentContextKey: "",
     providers: [],
@@ -116,6 +118,10 @@ export const chatSessionState: ChatSessionState = chatSessionStateMutable;
 
 export const chatSessionStateForTests = chatSessionStateMutable;
 
+export function setVideoContextRemoved(removed: boolean): void {
+  chatSessionStateMutable.videoContextRemoved = removed;
+}
+
 export function defaultProviderMissingKey(): ChatSessionProvider | undefined {
   return chatSessionState.providers.find(provider =>
     provider.id === chatSessionState.aiPrefs.defaultModel && !hasChatCredential(provider)
@@ -131,6 +137,7 @@ export interface ConversationIdentityInput {
 export function applyConversationIdentity({ id, meta, history }: ConversationIdentityInput): void {
   const prevId = chatSessionStateMutable.currentConversationId;
   if (id !== undefined) {
+    if (!id || (id !== prevId && history !== undefined)) setVideoContextRemoved(false);
     if (id !== prevId && (prevId !== "" || id === "")) {
       clearTurnCapturedFrameCache();
       clearSessionToolApprovals();

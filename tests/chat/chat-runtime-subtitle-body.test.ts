@@ -112,6 +112,30 @@ afterEach(() => {
 });
 
 describe("追问消息的字幕体省略传输", () => {
+  it("移除视频后不复用字幕缓存或播放器，重新附上后仍能在原会话追问", async () => {
+    seedVideoContext();
+    chatSessionStateForTests.liveContextData = { summaryIncludeComments: true };
+    const { runtime, deps, ports } = makeRuntime();
+    await send(runtime, deps, "总结视频");
+    ports[0].listeners.message[0]({ type: "done", cachedContextKey: CONTEXT_KEY });
+    const original = chatSessionState.currentConversationId;
+    chatSessionStateForTests.videoContextRemoved = true;
+    await send(runtime, deps, "自由提问");
+    const detached = getChatMessage(ports[1]);
+    expect(detached.contextKey).toBe("");
+    expect(detached.context).toEqual({ isVideoContext: false, suggestQuestions: false, aiSystemPrompt: "" });
+    expect(detached).not.toHaveProperty("playbackCursorSeconds");
+    expect(detached).not.toHaveProperty("playerControlToolEnabled");
+    expect(detached).not.toHaveProperty("videoFrameToolEnabled");
+    ports[1].listeners.message[0]({ type: "done" });
+    chatSessionStateForTests.videoContextRemoved = false;
+    await send(runtime, deps, "回到视频");
+    const restored = getChatMessage(ports[2]);
+    expect(restored.contextKey).toBe(CONTEXT_KEY);
+    expect(restored.context.title).toBe("长视频");
+    expect(restored.conversationId).toBe(original);
+  });
+
   it("首条消息：lastAcked 为空 → context 携带全量 subtitleBody 与 contextKey", async () => {
     seedVideoContext();
     const { runtime, deps, ports } = makeRuntime();

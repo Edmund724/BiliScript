@@ -16,7 +16,8 @@ import {
   type SidePanelCloseReason,
   type SidePanelIntent,
   type SidePanelMigrationSnapshot,
-  type SidePanelPortClientMessage,
+  isPositiveTabId,
+  isSidePanelClientMessage,
   type SidePanelPortHostMessage
 } from "../shared/side-panel-protocol.js";
 
@@ -140,10 +141,6 @@ const COMMAND_ACTION_MAP: Readonly<
   "generate-overview": { commandKind: "overview" }
 };
 
-function isPositiveTabId(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value > 0;
-}
-
 function isSidePanelPageUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
@@ -169,17 +166,6 @@ function isAllowedSidePanelMigrationSender(sender: MessageSender): boolean {
     return false;
   }
   return true;
-}
-
-function isSidePanelClientMessage(value: unknown): value is SidePanelPortClientMessage {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  const type = Reflect.get(value, "type");
-  const tabId = Reflect.get(value, "tabId");
-  if (!isPositiveTabId(tabId)) return false;
-  if (type === "side-panel-ready") return true;
-  return type === "side-panel-hello" && (!("reconnect" in value) || value.reconnect === true);
 }
 
 export function getBrowserSidePanel(): SidePanelApiAdapter | undefined {

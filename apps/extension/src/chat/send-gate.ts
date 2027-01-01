@@ -152,7 +152,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
     }
     const transcribing = deps.isReaderTranscribing() || chatSessionState.asrTranscribingActive;
     const waitingAutoResume = transcribing && Boolean(deps.hasPendingAutoResume?.());
-    deps.asrNotice.hidden = !transcribing && !asrWaitingActive;
+    deps.asrNotice.hidden = chatSessionState.videoContextRemoved || (!transcribing && !asrWaitingActive);
     deps.asrNotice.textContent =
       asrWaitingActive || waitingAutoResume ? ASR_WAITING_NOTICE : ASR_TRANSCRIBING_NOTICE;
   }
@@ -513,12 +513,13 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
   }
 
   function syncNoSubtitleNotice(opts?: { allowAnyEmptyReason?: boolean }): void {
+    updateAsrNotice();
     if (deps.isSessionClosed() || retryInFlight || activeWaitFinish) {
       return;
     }
     const isPinned = isPinnedContextStrict(chatSessionState.currentConversationMeta);
     const snapshot = chatSessionState.contextData;
-    const isVideo = Boolean(snapshot && snapshot.isVideoContext !== false);
+    const isVideo = Boolean(!chatSessionState.videoContextRemoved && snapshot && snapshot.isVideoContext !== false);
     const currentKey = String(chatSessionState.currentContextKey || "").trim();
     const liveKey = String(chatSessionState.liveContextKey || "").trim();
     const sameLiveVideo = !liveKey || !currentKey || currentKey === liveKey;
@@ -651,7 +652,7 @@ export function createSendGate(deps: CreateSendGateDeps): SendGate {
   }
 
   async function ensureContextForSend(hasLinkedVideo = false): Promise<GateOutcome> {
-    if (chatSessionState.contextData?.isVideoContext === false) {
+    if (chatSessionState.videoContextRemoved || chatSessionState.contextData?.isVideoContext === false) {
       await deps.replayInFlight();
       return { pass: true };
     }

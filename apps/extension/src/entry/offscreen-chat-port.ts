@@ -1400,7 +1400,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
       let effectiveChatContext = chatContext;
       let segmentAnchor: ConversationSummaryAnchor | undefined;
       const segmentId = msg.conversationId === GENERAL_MAIN_STREAM_ID ? msg.activeSegmentId : undefined;
-      if (chatContext?.isVideoContext === false) {
+      if (chatContext?.isVideoContext === false && !msg.videoContextRemoved) {
         const loadPersonalMemories = async () => {
           const resp = await sendRuntimeMessagePromise({ type: "get-settings" }).catch(() => null);
           const raw = resp?.ok && "settings" in resp ? resp.settings?.personalMemories : undefined;

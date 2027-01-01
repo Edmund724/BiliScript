@@ -32,7 +32,6 @@ export function buildChatHistoryHtml(showClearAll: boolean): string {
     searchLabel: "搜索对话",
     searchControls: ids.readingChatHistorySearchPanel,
     searchExpanded: "false",
-    newChatAttributes: "data-chat-new-general",
     recentTitle: "最近",
     showClearAll
   });

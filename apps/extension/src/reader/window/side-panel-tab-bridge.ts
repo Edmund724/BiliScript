@@ -50,7 +50,7 @@ import type {
   ScreenshotOverlayResult
 } from "../../screenshot/types.js";
 import { contentEventBus, getCurrentClipScope } from "../../shared/content-event-bus.js";
-import { sendRuntimeMessage } from "../../shared/messaging.js";
+import { safePostMessage, sendRuntimeMessage } from "../../shared/messaging.js";
 import type { CaptureVisibleTabResponse, ContentScriptMessage, ResponseOf, SidePanelBridgeContentMessage } from "../../shared/messaging-protocol.js";
 import {
   isSidePanelOpenForTab,
@@ -79,6 +79,7 @@ import type {
   SidePanelPlaybackState,
   SidePanelResolvedAudioSource,
   SidePanelTabBridgeEvent,
+  SidePanelHelloMessage,
   SidePanelTabVideoContext,
   SidePanelVideoPageItem
 } from "../../shared/side-panel-protocol.js";
@@ -531,7 +532,22 @@ function bindLoopListener(video: HTMLVideoElement): void {
   loopBoundVideo = video;
 }
 
+const pageReaders = new Map<chrome.runtime.Port, number>();
+
+export function connectPageReader(port: chrome.runtime.Port, hello: SidePanelHelloMessage, signal: AbortSignal): void {
+  pageReaders.set(port, hello.tabId);
+  signal.addEventListener("abort", () => {
+    pageReaders.delete(port);
+    syncSidePanelTabBridgeOpenState(isSidePanelOpenForTab());
+  }, { once: true });
+  syncSidePanelTabBridgeOpenState(isSidePanelOpenForTab());
+  if (hello.reconnect) safePostMessage(port, { type: "side-panel-reconnected", tabId: hello.tabId });
+}
+
 function sendTabEvent(event: SidePanelTabBridgeEvent): void {
+  for (const [port, tabId] of pageReaders) {
+    safePostMessage(port, { type: "side-panel-tab-event", tabId, event });
+  }
   if (!isSidePanelOpenForTab()) {
     return;
   }
@@ -555,7 +571,7 @@ function clearPendingPlaybackTimer(): void {
 }
 
 function pushPlaybackUpdate(immediate: boolean): void {
-  if (!bridgeOpenScope || bridgeOpenScope.isDisposed() || !isSidePanelOpenForTab()) {
+  if (!bridgeOpenScope || bridgeOpenScope.isDisposed()) {
     clearPendingPlaybackTimer();
     return;
   }
@@ -573,7 +589,7 @@ function pushPlaybackUpdate(immediate: boolean): void {
   if (!pendingPlaybackTimer) {
     pendingPlaybackTimer = window.setTimeout(() => {
       pendingPlaybackTimer = 0;
-      if (!bridgeOpenScope || bridgeOpenScope.isDisposed() || !isSidePanelOpenForTab()) {
+      if (!bridgeOpenScope || bridgeOpenScope.isDisposed()) {
         return;
       }
       lastPlaybackPushAt = Date.now();
@@ -620,7 +636,7 @@ function bindObservedVideo(): void {
 }
 
 function pushClipChangedIfNeeded(url: string, clipKey?: string): void {
-  if (!bridgeOpenScope || bridgeOpenScope.isDisposed() || !isSidePanelOpenForTab()) {
+  if (!bridgeOpenScope || bridgeOpenScope.isDisposed()) {
     return;
   }
   const resolvedUrl = String(url || location.href || "").trim();
@@ -669,7 +685,7 @@ export function readSidePanelLiveStatusSnapshot(): SidePanelLiveStatusSnapshot {
 }
 
 function pushLiveStatusUpdate(): void {
-  if (!bridgeOpenScope || bridgeOpenScope.isDisposed() || !isSidePanelOpenForTab()) {
+  if (!bridgeOpenScope || bridgeOpenScope.isDisposed()) {
     return;
   }
   sendTabEvent({
@@ -678,8 +694,17 @@ function pushLiveStatusUpdate(): void {
   });
 }
 
+let layoutScope: DisposableContext | null = null;
+
 export function syncSidePanelTabBridgeOpenState(open: boolean): void {
   if (!open) {
+    layoutScope?.dispose();
+    layoutScope = null;
+  } else if (!layoutScope && resolveActiveSite() === "bilibili") {
+    layoutScope = createDisposableContext();
+    bindBiliSidePanelLayout(layoutScope);
+  }
+  if (!open && !pageReaders.size) {
     cancelActiveSidePanelScreenshot();
     cancelAllActiveSidePanelAsrRequests();
     preCancelledAsrRequestIds.clear();
@@ -704,8 +729,7 @@ export function syncSidePanelTabBridgeOpenState(open: boolean): void {
 
   const scope = createDisposableContext();
   bridgeOpenScope = scope;
-  bindSidePanelMicrophone(scope.signal);
-  if (resolveActiveSite() === "bilibili") bindBiliSidePanelLayout(scope);
+  bindSidePanelMicrophone(scope.signal, () => pageReaders.size > 0);
   const initialUrl = typeof location !== "undefined" ? location.href : "";
   const initialKey = clipState.currentClipSignature || computeCurrentClipSignature(initialUrl);
   lastPushedClipIdentity = `${initialUrl}|${initialKey}`;

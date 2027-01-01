@@ -82,6 +82,7 @@ function isClipMatchingCurrentLocation(bvid: string): boolean {
 function resolveSuggestionsForCurrentView(): string[] {
   if (
     !chatSessionState.contextData
+    || chatSessionState.videoContextRemoved
     || !chatSessionState.providers.length
     || chatSessionState.contextData.isVideoContext === false
   ) {

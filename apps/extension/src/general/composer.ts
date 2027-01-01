@@ -54,10 +54,7 @@ export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor) {
 
 export function connectGeneralComposer(link: GeneralPanelLink): void {
   link.connect({
-    newSegment() {
-      editor.newSegment();
-      editor.input.focus();
-    },
+    newSegment: editor.newSegment,
     followLatest: editor.followLatest,
     selectSegment: editor.selectSegment,
     deleteSegment: editor.deleteSegment,

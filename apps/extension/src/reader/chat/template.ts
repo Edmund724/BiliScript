@@ -63,6 +63,9 @@ export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
             ${READING_CHEVRON_DOWN_ICON}
           </button>
           <div class="chat-input-card">
+            ${general ? "" : `<button type="button" class="chat-video-context" aria-label="移除视频字幕" aria-pressed="true">
+              <span>视频字幕</span>${renderUiIcon("close", { size: 14 })}${renderUiIcon("plus", { size: 14 })}
+            </button>`}
             <div id="${ids.readingChatSlashMenu}" class="chat-slash-menu" role="listbox" aria-label="视频技能菜单" hidden></div>
             <div id="${ids.readingChatMentionMenu}" class="chat-slash-menu chat-mention-menu" role="listbox" aria-label="跨视频与批注引用菜单" hidden></div>
             <div class="chat-composer-strip" data-composer-strip="subtitle-wait" data-expanded="false" data-collapsible-state="collapsed" inert aria-hidden="true">

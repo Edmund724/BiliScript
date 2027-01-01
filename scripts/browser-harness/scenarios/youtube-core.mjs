@@ -787,6 +787,15 @@ async function runOfflineSuite({ page, browserCdp, tracker, worker, evidence }) 
   const openClick = await clickInTarget(page.cdp, null, "yt-script-button", "document.getElementById('biliscript-script-button')");
   check("offline.open-reader-click", openClick.ok, openClick);
 
+  await clickReader(page.cdp, "#biliscript-reading-chat-history-btn");
+  await clickReader(page.cdp, "#biliscript-reading-chat-history-new-btn");
+  await waitFor("YouTube 新聊天保留视频阅读和字幕引用", () => page.cdp.evaluate(`(() => {
+    const reader = document.querySelector("#biliscript-reading-script-panel");
+    return reader?.dataset.activeTab === "chat" &&
+      reader.querySelector(".chat-history-popover")?.hidden &&
+      reader.querySelector(".biliscript-reading-tabs")?.offsetWidth > 0 &&
+      reader.querySelector(".chat-video-context")?.getAttribute("aria-pressed") === "true";
+  })()`));
   await showReaderTab(page.cdp, "subtitle");
   await waitFor("offline reader open & subtitles ready", async () => {
     return page.cdp.evaluate(`(() => {

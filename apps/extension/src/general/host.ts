@@ -21,6 +21,7 @@ interface WorkspaceChatHost {
   openSidebar(): void;
   isNarrow(): boolean;
   onFrame?(frame: HTMLIFrameElement): void;
+  followPage?(tabId: number): void;
 }
 
 export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatHost): Promise<void> {
@@ -68,6 +69,7 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
   };
   function trackView() {
     if (!tabId || !chrome.runtime.id) return;
+    host?.followPage?.(tabId);
     if (!connection) {
       connection = chrome.runtime.connect({ name: GENERAL_PANEL_PORT });
       connection.onMessage.addListener((message: unknown) => {

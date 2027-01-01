@@ -53,6 +53,12 @@ async function checkReadingMode(cdp, name) {
 async function checkReaderNavigation(cdp) {
   await checkReadingMode(cdp, "chat");
   const input = "#biliscript-reading-chat-input";
+  await clickReader(cdp, ".chat-video-context");
+  await waitFor("移除字幕", () => cdp.evaluate('!!document.querySelector(\'.chat-video-context[aria-pressed="false"]\')'));
+  await clickReader(cdp, "#biliscript-reading-chat-history-btn");
+  await clickReader(cdp, "#biliscript-reading-chat-history-new-btn");
+  await waitFor("视频新聊天恢复字幕", () => cdp.evaluate('!!document.querySelector(\'.chat-video-context[aria-pressed="true"]\')'));
+  await checkReadingMode(cdp, "chat");
   await clickReader(cdp, input);
   const draft = "切换时保留这段草稿";
   await cdp.send("Input.insertText", { text: draft });
@@ -86,7 +92,7 @@ async function checkReaderNavigation(cdp) {
       more: ["chat-new-btn", "theme-select", "detach-btn", "chat-note-draft-btn"].every(id =>
         menu.querySelector("#biliscript-reading-" + id)?.offsetWidth > 0),
       settings: !!drawer.querySelector("#biliscript-reading-settings-btn"),
-      newChat: !!drawer.querySelector("[data-chat-new-general]"),
+      newChat: !!drawer.querySelector("#biliscript-reading-chat-history-new-btn"),
       close: !!document.querySelector(".biliscript-reading-header .biliscript-reading-actions #biliscript-reading-close-btn")?.offsetWidth
     };
   })()`));

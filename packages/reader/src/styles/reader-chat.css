@@ -2480,6 +2480,45 @@
     pointer-events: none;
   }
 
+  .chat-video-context {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--bs-gap-detail);
+    min-height: 32px;
+    padding-inline: var(--biliscript-space-md);
+    border: 0;
+    border-radius: var(--biliscript-radius-pill);
+    background: var(--biliscript-reader-surface-2);
+    color: var(--biliscript-reader-text);
+    font: inherit;
+    font-size: var(--biliscript-font-size-sm);
+    cursor: pointer;
+  }
+
+  .chat-video-context[aria-pressed="false"] {
+    color: var(--biliscript-reader-muted);
+    background: transparent;
+  }
+
+  .chat-video-context[aria-pressed="true"] svg:last-child,
+  .chat-video-context[aria-pressed="false"] svg:first-of-type {
+    display: none;
+  }
+
+  .chat-video-context[aria-pressed="true"]:is(:hover, :focus-visible) {
+    background: var(--biliscript-reader-danger-soft);
+    color: var(--biliscript-reader-danger);
+  }
+
+  .chat-video-context[aria-pressed="false"]:is(:hover, :focus-visible) {
+    background: var(--biliscript-reader-fill-hover);
+  }
+
+  @media (pointer: coarse) {
+    .chat-video-context { min-height: 44px; }
+  }
+
   .chat-native-video-toggle {
     display: inline-flex;
     align-items: center;

@@ -1,11 +1,11 @@
 import { state } from "@biliscript/reader/state/page-state";
 import { parseConversationId } from "@biliscript/core/shared/brand";
 import { createGeneralStreamView } from "@biliscript/reader/chat/general-stream-view";
-import { ensureConversationId } from "@biliscript/reader/chat/chat-state";
+import { ensureConversationId, setVideoContextRemoved } from "@biliscript/reader/chat/chat-state";
 import { createBrowserControl } from "../../browser/scope.js";
 import { buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
 import { parseVideoRef } from "@biliscript/core/shared/video-ref";
-import { generalPanel, workbenchVideoPanel } from "../../general/panel-link.js";
+import { generalPanel, pageReader, workbenchVideoPanel } from "../../general/panel-link.js";
 import { getMessageSegmentId } from "@biliscript/core/ai/general-stream";
 import { createFocusScope, isolateHostSiblings } from "@biliscript/reader/ui/focus-scope";
 import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
@@ -216,6 +216,7 @@ function collectChatTabElements() {
     slashSkillBtn: activeById(ids.readingChatSlashSkillBtn, "button"),
     mcpSection: activeById(ids.readingChatMcpSection),
     newChatBtn: activeById(ids.readingChatNewBtn, "button"),
+    historyNewBtn: activeById(ids.readingChatHistoryNewBtn, "button"),
     compactChatBtn: activeById(ids.readingChatCompactBtn, "button"),
     historyBtn: activeById(ids.readingChatHistoryBtn, "button"),
     moreBtn: activeById(ids.readingChatMoreBtn, "button"),
@@ -284,6 +285,8 @@ function collectChatTabElements() {
 
 const els = collectChatTabElements();
 const general = generalPanel();
+const videoContextButton = els.root.querySelector<HTMLButtonElement>(".chat-video-context");
+const videoInputPlaceholder = els.input.placeholder;
 const workbenchVideo = general ? undefined : workbenchVideoPanel();
 const surfaceStack = createChatSurfaceStack();
 
@@ -326,6 +329,10 @@ function getChatNativeVideoPayload() {
 }
 
 function syncChatNativeVideoUi(): void {
+  if (chatSessionState.videoContextRemoved && els.nativeVideoBar) {
+    els.nativeVideoBar.hidden = true;
+    return;
+  }
   syncNativeVideoToggleBar(getNativeVideoBarElements(), nativeVideoState.getState(), "chat");
 }
 
@@ -359,10 +366,22 @@ const suggestionsSlot = createChatSuggestionsSlot({
   }
 });
 
+function hasVideoContext(): boolean {
+  return !chatSessionState.videoContextRemoved && chatSessionState.contextData?.isVideoContext !== false;
+}
+
 function syncToolsVideoContextItems(): void {
-  const isVideo = Boolean(
-    chatSessionState.contextData && chatSessionState.contextData.isVideoContext !== false
-  );
+  const isVideo = Boolean(chatSessionState.contextData && hasVideoContext());
+  if (videoContextButton) {
+    const removed = chatSessionState.videoContextRemoved;
+    const label = removed ? "附上视频字幕" : "移除视频字幕";
+    videoContextButton.setAttribute("aria-pressed", String(!removed));
+    videoContextButton.setAttribute("aria-label", label);
+    videoContextButton.title = label;
+    requireChatChild(videoContextButton, "span").textContent = removed ? label : "视频字幕";
+    els.input.placeholder = removed ? "输入问题" : videoInputPlaceholder;
+    syncChatNativeVideoUi();
+  }
   if (els.slashSkillBtn) {
     els.slashSkillBtn.hidden = !isVideo;
   }
@@ -419,7 +438,7 @@ const slashSkillsUi = createChatSlashSkillsUi({
   input: els.input,
   menu: els.slashMenu,
   storage: chrome.storage.local,
-  isVideoContextAvailable: () => chatSessionState.contextData?.isVideoContext !== false,
+  isVideoContextAvailable: hasVideoContext,
   surfaceStack,
   onAttachedChange: () => composer.autosizeInput(),
   onInputMutated: () => composer.autosizeInput()
@@ -457,7 +476,7 @@ const atMentionsUi = createChatAtMentionsUi({
   input: els.input,
   menu: els.mentionMenu,
   mentionBar: els.mentionBar,
-  isVideoContextAvailable: () => chatSessionState.contextData?.isVideoContext !== false,
+  isVideoContextAvailable: hasVideoContext,
   loadCandidates: () => {
     const store = resolveActiveSubtitleStore();
     return collectAtMentionCandidates({
@@ -507,7 +526,7 @@ function slashSkillContext() {
   const site = chatSessionState.contextData?.site ?? state.clip.site;
   const caps = getSiteCapabilities(site);
   return {
-    isVideoContext: chatSessionState.contextData?.isVideoContext !== false,
+    isVideoContext: hasVideoContext(),
     site,
     supportsHotComments: caps.supportsHotComments,
     includeComments: caps.supportsHotComments,
@@ -882,6 +901,7 @@ const chatDomain = createChatTabDomain({
   messages: els.messages,
   input: els.input,
   ui: {
+    onNewChat: startNewChatConversation,
     setStreamingUiState: composer.setStreamingUiState,
     messagesNotice,
     inputNotice,
@@ -972,7 +992,7 @@ const chatDomain = createChatTabDomain({
     }
     lists.renderHistoryList();
     syncWorkbenchVideoHeader();
-    noteBar.refresh();
+    syncToolsVideoContextItems();
     void noteDraftDrawer.refresh();
     if (change.historyCleared) {
       els.historyList.querySelector<HTMLButtonElement>(".chat-history-start-new")?.focus({ preventScroll: true });
@@ -1297,6 +1317,7 @@ const lists = createReaderChatLists({
     }
     const opened = await chatDomain.openConversation(id);
     if (opened) {
+      pageReader()?.stayInChat();
       if (getReaderActiveScriptTab() !== "chat") {
         surfaceStack.close("history", { focus: "none" });
         await activateScriptTab("chat", { consumeIntent: false });
@@ -1319,7 +1340,6 @@ const lists = createReaderChatLists({
 
 const historyHost = els.historyPopover.closest<HTMLElement>(".chat-history-host");
 const historyScrim = historyHost?.querySelector<HTMLElement>(".chat-history-scrim") ?? null;
-const newGeneral = els.historyPopover.querySelector<HTMLButtonElement>("[data-chat-new-general]");
 function setHistorySearchPanelExpanded(expanded: boolean): void {
   if (els.historySearchPanel) els.historySearchPanel.hidden = !expanded;
   els.historySearchBtn?.setAttribute("aria-expanded", String(expanded));
@@ -1341,7 +1361,6 @@ if (els.historyBtn) surfaceStack.register({
   inputFocusTarget: els.input,
   onOpen: () => {
     chatQuoteUi.hidePop({ immediate: true });
-    if (newGeneral) newGeneral.hidden = state.settings.generalChatMode === "off";
     if (els.historyOpenWorkbenchBtn) {
       els.historyOpenWorkbenchBtn.hidden = Boolean(general?.workbench) || state.settings.generalChatMode === "off";
     }
@@ -1555,6 +1574,7 @@ function activateSessionTriggers(): void {
     atMentionsUi.invalidateCache();
     dismissConfirmDialog();
     chatDomain.handleHostClipChanged(nextShortsVideoId ? { preserveInput: true } : undefined);
+    syncToolsVideoContextItems();
     if (nextShortsVideoId && els.input) {
       els.input.value = shortsSwipeCoordinator.loadDraft(nextShortsVideoId);
       composer.autosizeInput();
@@ -2100,14 +2120,27 @@ async function startFreshConversation(): Promise<boolean> {
     return true;
   }
   const started = await chatDomain.startNewConversation();
+  if (started) syncToolsVideoContextItems();
   return started;
 }
 
 export async function startNewChatConversation(): Promise<void> {
-  await ensureChatTabActivated({ consumeIntent: false });
   surfaceStack.closeAll("new-chat");
-  await startFreshConversation();
-  els.input.focus({ preventScroll: true });
+  const reader = pageReader();
+  if ((general || workbenchVideo) && reader?.tabId) {
+    reader.open("new");
+    return;
+  }
+  if (workbenchVideo) return workbenchVideo.newChat();
+  if (!general && getReaderActiveScriptTab() !== "chat") {
+    await activateScriptTab("chat", { consumeIntent: false });
+  } else if (!initialized || sessionClosed) {
+    await ensureChatTabActivated({ consumeIntent: false });
+  }
+  if (await startFreshConversation()) {
+    reader?.stayInChat();
+    els.input.focus({ preventScroll: true });
+  }
 }
 
 export async function toggleChatHeaderSurface(kind: "history" | "more", event: MouseEvent): Promise<void> {
@@ -2224,10 +2257,9 @@ function bindEvents(): void {
     const target = isElementNode(event.target) ? event.target : null;
     if (target && !els.historyPopover.contains(target)) surfaceStack.close("history", { focus: "trigger" });
   });
-  newGeneral?.addEventListener("click", () => {
-    surfaceStack.close("history", { focus: "trigger" });
-    void openGeneralChat({ newChat: true });
-  });
+  for (const button of [els.historyNewBtn, els.newChatBtn]) {
+    if (button) button.onclick = () => void startNewChatConversation();
+  }
   els.historyMainBtn?.addEventListener("click", () => {
     surfaceStack.close("history", { focus: "trigger" });
     void openGeneralChat({ mainChat: true });
@@ -2261,12 +2293,22 @@ function bindEvents(): void {
     surfaceStack.close("tools");
     chatDomain.compactConversation();
   });
-  els.newChatBtn?.addEventListener("click", async () => {
-    surfaceStack.closeAll("new-chat");
-    if (!general && getReaderActiveScriptTab() !== "chat") {
-      await activateScriptTab("chat", { consumeIntent: false });
+  videoContextButton?.addEventListener("click", () => {
+    if (chatDomain.isTurnActive()) {
+      inputNotice.show("请等本轮结束或停止发送后再调整视频引用。", 4000);
+      return;
     }
-    if (await startFreshConversation()) els.input.focus({ preventScroll: true });
+    setVideoContextRemoved(!chatSessionState.videoContextRemoved);
+    clearPendingQuickActionRetry();
+    if (chatSessionState.videoContextRemoved) {
+      slashSkillsUi.clearAttachedSkill();
+      explainIntentController.hide();
+      inputNotice.clear();
+    }
+    syncToolsVideoContextItems();
+    suggestionsSlot.refresh();
+    chatDomain.syncNoSubtitleNotice();
+    els.input.focus({ preventScroll: true });
   });
   activeById(ids.chatWorkbenchBtn, "button")?.addEventListener("click", async () => {
     surfaceStack.close("more");

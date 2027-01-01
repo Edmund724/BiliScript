@@ -11,6 +11,7 @@ import type { RecentVideoChat } from "./library.js";
 import { mountLibrary } from "./library-view.js";
 import { mountSidebar, renderRecent } from "./sidebar.js";
 import { mountTasks } from "./tasks.js";
+import { mountPageReader } from "./page-reader.js";
 
 export const WORKSPACE_HTML = `
   <dialog id="sidebar-drawer" aria-label="工作台侧栏"></dialog>
@@ -44,6 +45,7 @@ export const WORKSPACE_HTML = `
   <main>
     <section id="conversation" aria-label="对话"></section>
     <section id="video-chat" aria-label="视频会话" hidden></section>
+    <section id="page-reader" aria-label="当前视频" hidden></section>
     <section id="materials" hidden>
       <header>
         <button type="button" class="workspace-drawer-btn" data-open-sidebar aria-controls="sidebar-drawer" aria-haspopup="dialog" aria-label="展开侧栏" title="展开侧栏"></button>
@@ -140,7 +142,8 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
 
   const conversation = element("conversation");
   const videoChat = element("video-chat");
-  const sections = { chat: conversation, video: videoChat, library: element("materials"), tasks: element("jobs") };
+  const page = element("page-reader");
+  const sections = { chat: conversation, video: videoChat, reader: page, library: element("materials"), tasks: element("jobs") };
   const navIds = ["chat", "library", "tasks"] as const;
   const start = element<HTMLButtonElement>("start");
   const openWorkbenchBtn = element<HTMLButtonElement>("open-workbench");
@@ -156,10 +159,15 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   let lastGeneralSegmentId: string | null = null;
   let lastGeneralCards: readonly GeneralSegmentCard[] = [];
   let videoChats: readonly RecentVideoChat[] = [];
+  const params = new URLSearchParams(location.search);
+  const reader = options.mode === "side-panel" && !params.has("popup") && !params.has("collection")
+    ? mountPageReader(page, () => show("reader"), () => show(activeVideoId ? "video" : "chat"), notify)
+    : undefined;
 
   function syncFrameViewport(frame: HTMLIFrameElement | null): void {
     const doc = frame?.contentDocument;
-    if (!doc?.documentElement) return;
+    if (!frame || !doc?.documentElement) return;
+    reader?.syncHeader(frame);
     if (isNarrow()) doc.documentElement.dataset.workspaceNarrow = "1";
     else delete doc.documentElement.dataset.workspaceNarrow;
   }
@@ -232,7 +240,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     if (page !== "chat") view?.cancelDictation();
     if (page !== "video") {
       videoView?.cancelDictation();
-      if (activeVideoId) {
+      if (activeVideoId && page !== "reader") {
         activeVideoId = null;
         syncRecent();
       }
@@ -268,6 +276,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     show("video");
     syncRecent();
     window.biliscriptWorkbenchVideo = {
+      newChat,
       get conversationId() {
         return pendingVideoId || activeVideoId || conversationId;
       },
@@ -341,10 +350,11 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   window.addEventListener("hashchange", openHashPage);
   window.addEventListener("pagehide", () => window.removeEventListener("hashchange", openHashPage), { once: true });
   openHashPage();
-  start.onclick = () => {
+  function newChat() {
     show("chat");
     view?.newSegment();
-  };
+  }
+  start.onclick = newChat;
   settings.onclick = () => {
     show("chat");
     view?.openSettings();
@@ -371,6 +381,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     openSidebar: () => sidebar.openDrawer(),
     isNarrow,
     onFrame: watchFrameViewport,
+    ...(reader ? { followPage: reader.follow } : {}),
     setView(next) {
       view = next;
       settings.disabled = start.disabled = !next;

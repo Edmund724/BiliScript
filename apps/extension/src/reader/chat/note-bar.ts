@@ -64,6 +64,7 @@ export function createChatNoteBar(deps: CreateChatNoteBarDeps): ChatNoteBar {
   function shouldShow(): boolean {
     return Boolean(
       deps.host
+      && !chatSessionState.videoContextRemoved
       && chatSessionState.contextData
       && chatSessionState.contextData.isVideoContext !== false
       && chatSessionState.providers.length > 0

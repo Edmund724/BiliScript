@@ -257,7 +257,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#f6f7f8;color:#18
 </div></body></html>`;
 }
 
-export async function startMockBilibiliProxy() {
+export async function startMockBilibiliProxy({ onChatRequest } = {}) {
   const { keyPem, certPem } = createSelfSignedCert([
     "www.bilibili.com",
     "api.bilibili.com",
@@ -374,6 +374,7 @@ export async function startMockBilibiliProxy() {
       req.on("data", chunk => { raw += chunk; });
       req.on("end", () => {
         const body = JSON.parse(raw);
+        onChatRequest?.(body);
         const send = (delta, finish_reason = null) => res.write("data: " + JSON.stringify({ choices: [{ delta, finish_reason }] }) + "\n\n");
         const last = body.messages.at(-1);
         if (last?.role === "user" && raw.includes("FX_READ_PAGE") && body.tools?.some(t => t.function?.name === "browser_snapshot")) {

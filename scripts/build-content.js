@@ -676,6 +676,7 @@ const DUAL_INSTANCE_ALLOWLIST = [
   { source: "shared/style-injector.ts", mutable: true },
   { source: "shared/watch-storage-keys.ts", mutable: true, chromiumOnly: true },
   { source: "shared/runtime-capabilities.ts", mutable: false },
+  { source: "shared/side-panel-protocol.ts", mutable: false },
   { source: "bilibili/video-id-shared.ts", mutable: false },
   { source: "@biliscript/core/bilibili/video-id-shared.ts", mutable: false },
   { source: "@biliscript/core/settings/defaults.ts", mutable: false },
