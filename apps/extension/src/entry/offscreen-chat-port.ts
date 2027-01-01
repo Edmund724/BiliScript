@@ -65,7 +65,7 @@ import {
   type ManageVideoNotesExecutionRequest,
   type ManageVideoNotesExecutionResult
 } from "../ai/manage-video-notes-tool.js";
-import type { ChatCompactHistoryResultEvent, ChatPortMessage, ChatTranscriptMode } from "../chat/protocol.js";
+import { isSteerResult, type ChatCompactHistoryResultEvent, type ChatPortMessage, type ChatTranscriptMode } from "../chat/protocol.js";
 import { trackDiagnostic } from "../shared/diagnostics.js";
 import { createBrowserTools, isBrowserScope } from "../browser/tools.js";
 import { isChatMcpSelectionPayload } from "../chat/mcp-prefs.js";
@@ -233,12 +233,7 @@ function parseOffscreenChatPortMessage(raw: unknown): OffscreenChatPortMessage |
     case "stop":
       return { action: "stop" };
     case "steer-result":
-      if (
-        typeof raw.requestId !== "string" ||
-        !Array.isArray(raw.prompts) ||
-        !raw.prompts.every((prompt) => typeof prompt === "string" && prompt.trim())
-      ) return null;
-      return { action: "steer-result", requestId: raw.requestId, prompts: raw.prompts };
+      return isSteerResult(raw) ? raw : null;
     case "cost-guard-confirm":
       return {
         action: "cost-guard-confirm",
@@ -992,11 +987,19 @@ export class TurnSession {
       this.steerChannel.resolve({ action: "steer-result", requestId, prompts: [] });
     }, STEER_REQUEST_TIMEOUT_MS);
     try {
-      return await this.steerChannel.request(generation, targetPort, requestId, {
+      const prompts = await this.steerChannel.request(generation, targetPort, requestId, {
         type: "steer-request",
         requestId,
         expiresAt: Date.now() + STEER_REQUEST_TIMEOUT_MS
       } satisfies ChatPortMessage);
+      if (prompts.length) {
+        targetPort.postMessage({
+          type: "steer-accepted",
+          requestId,
+          messages: prompts.map(content => ({ id: crypto.randomUUID(), content, createdAt: Date.now() }))
+        } satisfies ChatPortMessage);
+      }
+      return prompts;
     } finally {
       clearTimeout(timeout);
     }

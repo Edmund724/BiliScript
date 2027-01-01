@@ -146,7 +146,7 @@ async function generateAnswer(
           break;
         case "community-fetch-cancel": case "community-fetch-request": case "compact-history-result":
         case "cost-guard": case "note-tool-cancel": case "note-tool-request":
-        case "player-control-cancel": case "player-control-request": case "steer-request":
+        case "player-control-cancel": case "player-control-request": case "steer-request": case "steer-accepted":
         case "tool-approval-cancel": case "tool-approval-request": case "tool-status":
         case "video-frame-cancel": case "video-frame-request":
           break;

@@ -15,7 +15,8 @@ import { bindQuizProgress } from "@biliscript/reader/ui/native-widget-render";
 import type { ChatAssistantTurn, ChatMessageArea } from "@biliscript/reader/chat/chat-stream-render";
 import { approveToolForSession } from "@biliscript/reader/chat/tool-approval-state";
 import type { ChatRuntimePort, ChatRuntimeUi } from "../chat/chat-runtime.js";
-import type { ChatPortMessage } from "../chat/protocol.js";
+import { isSteerResult, type ChatPortMessage } from "../chat/protocol.js";
+import { imagesEqual } from "../chat/composer-draft.js";
 import { applyConversationSyncSignal } from "../chat/conversation-store.js";
 import {
   CONVERSATIONS_SYNC_SIGNAL_KEY, extractImagesForAtomicWrite, getTabClientId, patchSavedConversationSummaries
@@ -84,8 +85,7 @@ function isSessionReply(value: unknown): value is GeneralServerMessage {
 function sameDraft(a: GeneralDraft, b: GeneralDraft): boolean {
   return a.text === b.text && quotesEqual(a.quote, b.quote) && textAttachmentsEqual(a.attachments, b.attachments) &&
     JSON.stringify(a.mentions) === JSON.stringify(b.mentions) &&
-    a.images.length === b.images.length && a.images.every((image, index) =>
-      image.mime === b.images[index]?.mime && image.data === b.images[index]?.data);
+    imagesEqual(a.images, b.images);
 }
 
 export function createGeneralSession(options: GeneralClientOptions) {
@@ -176,6 +176,12 @@ export function createGeneralSession(options: GeneralClientOptions) {
         else ui.messagesNotice.show(evt.data, 4000);
         break;
       case "tool-status": turn.applySearchStatus(evt); break;
+      case "steer-accepted":
+        for (const message of evt.messages) {
+          const node = messageArea.appendUserMessage(message.content, { messageId: message.id, source: "live" });
+          if (node) turn.node?.before(node);
+        }
+        break;
       case "tool-turn": turn.consumeSegmentThinking?.(); break;
       case "tool-approval-request":
         turn.showToolApproval?.(evt, decision => {
@@ -437,6 +443,8 @@ export function createGeneralSession(options: GeneralClientOptions) {
         if (raw.action === "chat") {
           send({ action: "start", turnId, view, record, request: { ...raw, action: "chat" } });
           publish();
+        } else if (isSteerResult(raw)) {
+          send({ action: "respond", turnId, message: raw });
         } else if (raw.action === "stop") {
           send({ action: "respond", turnId, message: { action: "stop" } });
         } else if (raw.action === "tool-approval-result" && typeof raw.requestId === "string" &&

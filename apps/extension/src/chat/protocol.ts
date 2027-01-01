@@ -1,3 +1,11 @@
+import { isRecord } from "@biliscript/core/shared/record";
+import type { OffscreenSteerResultMessage } from "../shared/messaging-protocol.js";
+
+export function isSteerResult(value: unknown): value is OffscreenSteerResultMessage {
+  return isRecord(value) && value.action === "steer-result" && typeof value.requestId === "string" &&
+    Array.isArray(value.prompts) && value.prompts.every(prompt => typeof prompt === "string" && prompt.trim());
+}
+
 export {
   isChatPortMessage,
   isVideoNoteTurn,

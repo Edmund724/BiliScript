@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { isRecord } from "@biliscript/core/shared/record";
 import { registerDebugGate } from "@biliscript/core/shared/logging";
 import type { ChatSteerRequestEvent } from "@biliscript/core/ai/chat-protocol";
 import type { ChatEventSink, RunLadderChatArgs, RunLadderChatDeps } from "../../apps/extension/src/ai/ladder.js";
@@ -21,6 +22,7 @@ import {
   type MinimalChromeHost,
   type RuntimeReplies
 } from "../helpers/chrome-runtime-host.js";
+import { GENERAL_SESSION_PORT } from "../../apps/extension/src/general/session-protocol.js";
 import { setupEnvironment } from "../setup.js";
 import { createSubtitleCacheReply } from "../helpers/subtitle-cache-rpc.js";
 
@@ -1576,6 +1578,111 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     expect(postedTypes(session).at(-1)).toBe("stopped");
   });
 
+  async function generalSteeringTurn() {
+    const { host, fetchMock } = await importRealOffscreen({ ...PRESET_REPLIES, "get-settings": { ok: true, settings: {} } });
+    const sessionId = "general-main-stream";
+    const turnId = "active";
+    const segmentId = "current";
+    function connect() {
+      const session = makeChatPort();
+      session.port.name = GENERAL_SESSION_PORT;
+      Object.assign(session.port.sender, { url: chrome.runtime.getURL("side-panel.html") + "?general=chat&sid=" + sessionId });
+      host.onConnectListeners.at(-1)!(session.port as unknown as chrome.runtime.Port);
+      session.send({ action: "bind", sessionId, windowId: 1 });
+      return session;
+    }
+    const owner = connect();
+    const peer = connect();
+    const tools = [{ index: 0, id: "a", type: "function", function: { name: "conversation_search", arguments: '{"query":"做法"}' } }];
+    fetchMock.mockResolvedValueOnce(sseResponse([
+      `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: tools }, finish_reason: "tool_calls" }] })}\n\n`
+    ]));
+    const question = { role: "user", id: "first", segmentId, content: "原问题", createdAt: 1 };
+    owner.send({ action: "reserve", turnId, updatedAt: 0 });
+    owner.send({
+      action: "start", turnId,
+      view: { questions: [question], initialRaw: "", initialThinking: "" },
+      record: {
+        conversation: {
+          id: sessionId, kind: "chat", title: "通用对话", contextKey: "general", contextTitle: "", contextUrl: "",
+          isVideoContext: false, contextRef: { isVideoContext: false }, createdAt: 1, updatedAt: 1, messages: [question]
+        },
+        chatImages: []
+      },
+      request: {
+        action: "chat", turnKind: "user", providerId: "p1", conversationId: sessionId, activeSegmentId: segmentId,
+        context: { isVideoContext: false }, contextKey: "general", prompt: question.content, supportsSteering: true
+      }
+    });
+    const request = expect.objectContaining({ type: "event", turnId, event: expect.objectContaining({ type: "steer-request" }) });
+    await vi.waitFor(() => expect(owner.postedMessages).toContainEqual(request));
+    expect(peer.postedMessages).not.toContainEqual(request);
+    const last = owner.postedMessages.at(-1);
+    if (!isRecord(last) || !isRecord(last.event) || typeof last.event.requestId !== "string") throw new Error("没有收到追加追问请求");
+    const { requestId } = last.event;
+    const reply = (session: typeof owner, prompts: string[], id = requestId) => session.send({
+      action: "respond", turnId, message: { action: "steer-result", requestId: id, prompts }
+    });
+    async function saved() {
+      await vi.waitFor(() => expect(peer.postedMessages.at(-1)).toMatchObject({ type: "event", event: { type: "done" } }));
+      const response = await host.sendMessage({ type: "subtitle-cache", op: "get-conversation", id: sessionId });
+      return response.conversation.messages;
+    }
+    return { owner, peer, reply, connect, saved, fetchMock };
+  }
+
+  it("仅发起窗口能追加追问，同步其他视图和主流，拒绝过期和重复回应", async () => {
+    const { owner, peer, reply, connect, saved } = await generalSteeringTurn();
+    reply(peer, ["其他窗口"]);
+    reply(owner, ["过期"], "stale");
+    reply(owner, ["追加问题"]);
+    reply(owner, ["重复问题"]);
+    const messages = await saved();
+    const accepted = expect.objectContaining({
+      type: "event", event: expect.objectContaining({ type: "steer-accepted", messages: [expect.objectContaining({ content: "追加问题" })] })
+    });
+    expect(owner.postedMessages).toContainEqual(accepted);
+    expect(peer.postedMessages).toContainEqual(accepted);
+    expect(messages).toMatchObject([
+      { role: "user", content: "原问题" },
+      { role: "assistant", tool_calls: [{ id: "a" }] },
+      { role: "tool", tool_call_id: "a" },
+      { role: "user", id: expect.any(String), segmentId: "current", content: "追加问题" },
+      { role: "assistant", content: "你好" }
+    ]);
+    expect(connect().postedMessages.at(-1)).toMatchObject({ type: "bound", latest: { summary: { id: "general-main-stream" } } });
+  });
+
+  it("通用对话空回复重试保留已接收追问，重连视图只回放一次", async () => {
+    const { owner, connect, reply, fetchMock, saved } = await generalSteeringTurn();
+    const retry = Promise.withResolvers<ReturnType<typeof sseResponse>>();
+    fetchMock.mockResolvedValueOnce(sseResponse(['data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n']));
+    fetchMock.mockReturnValueOnce(retry.promise);
+    reply(owner, ["补充问题"]);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const late = connect();
+    expect(late.postedMessages.at(-1)).toMatchObject({
+      type: "started", events: expect.arrayContaining([
+        expect.objectContaining({ type: "steer-accepted", messages: [expect.objectContaining({ content: "补充问题" })] })
+      ])
+    });
+    retry.resolve(sseResponse([sseData({ content: "成功" }), "data: [DONE]\n\n"]));
+    expect(await saved()).toMatchObject([
+      { role: "user", content: "原问题" },
+      { role: "user", content: "补充问题", segmentId: "current" },
+      { role: "assistant", content: "成功" }
+    ]);
+  });
+
+  it("等待追问时发起方断开，原提问正常保存，其他视图不能代发", async () => {
+    const { owner, peer, reply, saved } = await generalSteeringTurn();
+    owner.fireDisconnect();
+    reply(peer, ["代发消息"]);
+    const messages = await saved();
+    expect(messages.filter((item: { role: string }) => item.role === "user")).toMatchObject([{ content: "原问题" }]);
+    expect(messages.at(-1)).toMatchObject({ role: "assistant", content: "你好" });
+  });
+
   async function startSteeringTurn() {
     const { host, fetchMock } = await importRealOffscreen(PRESET_REPLIES);
     let onPost!: (data: unknown) => void;
@@ -1621,6 +1728,7 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     expect(body(1).tools).toEqual(body(0).tools);
     expect(body(2).messages).toEqual([...body(0).messages, ...steers]);
     expect(postedTypes(session).filter((type) => type === "steer-request")).toHaveLength(1);
+    expect(postedTypes(session).filter((type) => type === "steer-accepted")).toHaveLength(1);
     expect(postedTypes(session).at(-1)).toBe("done");
   });
 

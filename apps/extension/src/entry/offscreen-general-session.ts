@@ -5,7 +5,7 @@ import {
 import { parseConversationId } from "@biliscript/core/shared/brand";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { isRecord } from "@biliscript/core/shared/record";
-import { isChatPortMessage, type ChatPortMessage } from "../chat/protocol.js";
+import { isChatPortMessage, isSteerResult, type ChatPortMessage } from "../chat/protocol.js";
 import { createOffscreenChatHandler, type AttachOffscreenChatPortDeps } from "./offscreen-chat-port.js";
 import { sendRuntimeMessagePromise } from "../shared/messaging.js";
 import type { OffscreenLifetime } from "./offscreen-lifecycle.js";
@@ -39,6 +39,8 @@ interface Turn {
   id: string;
   view: GeneralTurnView;
   events: ChatPortMessage[];
+  sender: Port;
+  steering?: Extract<ChatPortMessage, { type: "steer-request" }>;
   handler: ReturnType<typeof createOffscreenChatHandler>;
 }
 
@@ -72,7 +74,8 @@ function isSessionMessage(raw: unknown): raw is GeneralClientMessage {
   if (raw.action === "reserve") return typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt);
   if (raw.action === "release") return true;
   if (raw.action === "respond") {
-    return isRecord(raw.message) && ["stop", "tool-approval-result", "cost-guard-confirm"].includes(String(raw.message.action));
+    return isSteerResult(raw.message) || (isRecord(raw.message) &&
+      (raw.message.action === "stop" || raw.message.action === "tool-approval-result" || raw.message.action === "cost-guard-confirm"));
   }
   return raw.action === "start" && isRecord(raw.view) && Array.isArray(raw.view.questions) &&
     isRecord(raw.record) && isRecord(raw.record.conversation) && Array.isArray(raw.record.conversation.messages) &&
@@ -81,10 +84,11 @@ function isSessionMessage(raw: unknown): raw is GeneralClientMessage {
 }
 
 function updateProgress(turn: Turn, event: ChatPortMessage): void {
-  const events = turn.events;
   if (event.type === "stream-reset") {
-    events.length = 0;
+    turn.events = turn.events.filter(item => item.type === "steer-accepted");
+    delete turn.steering;
   }
+  const events = turn.events;
   if (event.type === "tool-approval-cancel") {
     turn.events = events.filter(item => item.type !== "tool-approval-request" || item.requestId !== event.requestId);
     return;
@@ -130,6 +134,12 @@ async function commitTurn(
     if (event.type === "token") text += event.data;
     if (event.type === "reasoning") thinking += event.data;
     if (event.type === "token" || event.type === "reasoning") hasOutput ||= Boolean(event.data);
+    if (event.type === "steer-accepted") {
+      for (const item of event.messages) {
+        messages.push({ role: "user", ...item, contextKey: "general", ...(activeSegmentId ? { segmentId: activeSegmentId } : {}) });
+      }
+      continue;
+    }
     if (event.type !== "tool-turn") continue;
     for (const item of event.messages) {
       if (item.role !== "assistant" && item.role !== "tool") continue;
@@ -239,6 +249,11 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
           terminal = raw;
           return;
         }
+        if (raw.type === "steer-request") {
+          turn.steering = raw;
+          if (!portPosts.get(sender)?.({ type: "event", turnId: turn.id, event: raw })) endSteering(turn);
+          return;
+        }
         const event = raw.type === "tool-turn" && isGeneralMainStreamId(start.request.conversationId)
           ? { ...raw, messages: raw.messages.map(message => ({ ...message, id: crypto.randomUUID() })) }
           : raw;
@@ -246,7 +261,7 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
         broadcast(session, { type: "event", turnId: turn.id, event });
       }
     }, deps);
-    const turn: Turn = { handler, id: start.turnId, view: start.view, events: [] };
+    const turn: Turn = { handler, sender, id: start.turnId, view: start.view, events: [] };
     session.turn = turn;
     broadcast(session, { type: "started", turnId: turn.id, view: turn.view, events: [] }, sender);
     try {
@@ -269,6 +284,13 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
     }
   }
 
+  function endSteering(turn: Turn): void {
+    if (!turn.steering) return;
+    const { requestId } = turn.steering;
+    delete turn.steering;
+    void turn.handler.receive({ action: "steer-result", requestId, prompts: [] });
+  }
+
   function attach(ctx: OffscreenPortContext<unknown>): void {
     if (!isGeneralSessionGate(ctx.gate)) {
       ctx.close();
@@ -281,6 +303,7 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
     ctx.onCleanup(() => {
       portPosts.delete(port);
       session?.ports.delete(port);
+      if (session?.turn?.sender === port) endSteering(session.turn);
       if (session?.reserved?.port === port) delete session.reserved;
     });
     const onMessage = (raw: unknown) => {
@@ -324,6 +347,12 @@ export function createGeneralSessionHost(lifetime: OffscreenLifetime, deps: Atta
         const turn = session.turn;
         if (!turn || turn.id !== turnId) return;
         const response = raw.message;
+        if (response.action === "steer-result") {
+          const request = turn.steering;
+          if (port !== turn.sender || !request || request.requestId !== response.requestId) return;
+          if (Date.now() >= request.expiresAt) return endSteering(turn);
+          delete turn.steering;
+        }
         if (response.action === "tool-approval-result") {
           const pending = turn.events.find(item => item.type === "tool-approval-request" && item.requestId === response.requestId);
           if (pending?.type !== "tool-approval-request") return;

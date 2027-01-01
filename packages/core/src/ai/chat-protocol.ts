@@ -369,6 +369,12 @@ export interface ChatSteerRequestEvent {
   expiresAt: number;
 }
 
+export interface ChatSteerAcceptedEvent {
+  type: "steer-accepted";
+  requestId: string;
+  messages: { id: string; content: string; createdAt: number }[];
+}
+
 export type ChatCompactHistoryResultEvent =
   | {
       type: "compact-history-result";
@@ -392,6 +398,7 @@ export type ChatPortMessage =
   | (PortStreamResetEvent & ChatReceipt)
   | (ChatToolTurnEvent & ChatReceipt)
   | (ChatSteerRequestEvent & ChatReceipt)
+  | (ChatSteerAcceptedEvent & ChatReceipt)
   | (ChatToolStatusEvent & ChatReceipt)
   | (ChatToolApprovalRequestEvent & ChatReceipt)
   | (ChatToolApprovalCancelEvent & ChatReceipt)
@@ -417,6 +424,7 @@ const CHAT_PORT_MESSAGE_TYPES: Record<ChatPortMessage["type"], true> = {
   "stream-reset": true,
   "tool-turn": true,
   "steer-request": true,
+  "steer-accepted": true,
   "tool-status": true,
   "tool-approval-request": true,
   "tool-approval-cancel": true,
