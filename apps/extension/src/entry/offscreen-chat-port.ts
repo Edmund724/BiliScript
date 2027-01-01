@@ -5,7 +5,7 @@ import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { logInfo, shouldDebugLog } from "@biliscript/core/shared/logging";
 import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
 import type { GeneralHistorySource } from "@biliscript/core/ai/general-history-port";
-import { generalSegmentAnchor, getMessageSegmentId } from "@biliscript/core/ai/general-stream";
+import { generalSegmentAnchor, getMessageSegmentId, videoSegmentId } from "@biliscript/core/ai/general-stream";
 import {
   createGeneralHistoryTools,
   createPersonalMemoryTool,
@@ -196,6 +196,8 @@ function isOffscreenChatMessage(raw: Record<string, unknown>): raw is OffscreenC
     (raw.model === undefined || typeof raw.model === "string") &&
     (raw.conversationId === undefined || typeof raw.conversationId === "string") &&
     (raw.activeSegmentId === undefined || typeof raw.activeSegmentId === "string") &&
+    (raw.generalUserText === undefined || typeof raw.generalUserText === "string") &&
+    (raw.videoContextRemoved === undefined || typeof raw.videoContextRemoved === "boolean") &&
     (raw.turnKind === undefined ||
       raw.turnKind === "user" ||
       raw.turnKind === "player-ai" ||
@@ -382,17 +384,17 @@ async function loadGeneralAnchor(segmentId: string, history: OffscreenCompactHis
 const generalHistory: GeneralHistorySource = {
   async read(keys) {
     const response = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "read-general-index", keys });
-    if (!response?.ok || !("entries" in response)) throw new Error("读取通用对话索引失败");
+    if (!response?.ok || !("entries" in response)) throw new Error("读取对话索引失败");
     return response.entries;
   },
   async messages(query) {
     const response = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "read-general-messages", query });
-    if (!response?.ok || !("rows" in response)) throw new Error("读取通用对话原文失败");
+    if (!response?.ok || !("rows" in response)) throw new Error("读取对话原文失败");
     return response.rows;
   },
   async repair(sequences) {
     const response = await sendRuntimeMessagePromise({ type: "subtitle-cache", op: "repair-general-index", sequences });
-    if (!response?.ok) throw new Error("修复通用对话索引失败");
+    if (!response?.ok) throw new Error("修复对话索引失败");
   }
 };
 
@@ -1402,35 +1404,37 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
       ];
       let effectiveChatContext = chatContext;
       let segmentAnchor: ConversationSummaryAnchor | undefined;
-      const segmentId = msg.conversationId === GENERAL_MAIN_STREAM_ID ? msg.activeSegmentId : undefined;
-      if (chatContext?.isVideoContext === false && !msg.videoContextRemoved) {
+      const general = chatContext?.isVideoContext === false && !msg.videoContextRemoved;
+      const segmentId = general && msg.conversationId === GENERAL_MAIN_STREAM_ID ? msg.activeSegmentId : undefined;
+      if (chatContext && msg.turnKind === "user" && msg.conversationId) {
         const loadPersonalMemories = async () => {
           const resp = await sendRuntimeMessagePromise({ type: "get-settings" }).catch(() => null);
           const raw = resp?.ok && "settings" in resp ? resp.settings?.personalMemories : undefined;
           return normalizePersonalMemories(raw);
         };
-        const [storedAnchor, personalMemories] = await Promise.all([
-          segmentId ? loadGeneralAnchor(segmentId, msg.history ?? []) : undefined,
+        const history = msg.history ?? [];
+        const [storedAnchor, personalMemories] = general ? await Promise.all([
+          segmentId ? loadGeneralAnchor(segmentId, history) : undefined,
           chatContext.personalMemories !== undefined
-            ? Promise.resolve(normalizePersonalMemories(chatContext.personalMemories))
+            ? normalizePersonalMemories(chatContext.personalMemories)
             : loadPersonalMemories()
-        ]);
+        ]) : [];
         if (!turn.isCurrent()) {
           return;
         }
         segmentAnchor = storedAnchor;
-        const precheckQuery = String(msg.generalUserText ?? msg.prompt ?? "").trim();
+        const activeSegmentId = general ? segmentId ?? msg.conversationId : videoSegmentId(msg.conversationId);
+        const anchor = general || !isSummaryAnchorValidForMessages(history, msg.summaryAnchor)
+          ? segmentAnchor : msg.summaryAnchor;
         const precheck = await precheckIndexedGeneralHistory(generalHistory, {
-          ...(segmentAnchor ? { coveredMessageCount: segmentAnchor.coveredMessageCount } : {}),
-          ...(typeof msg.activeSegmentId === "string" && msg.activeSegmentId
-            ? { activeSegmentId: msg.activeSegmentId }
-            : {}),
-          userText: precheckQuery
+          activeSegmentId,
+          ...(anchor ? { coveredMessageCount: anchor.coveredMessageCount } : {}),
+          userText: msg.generalUserText ?? ""
         });
         if (!turn.isCurrent()) return;
         effectiveChatContext = {
           ...chatContext,
-          personalMemories,
+          ...(personalMemories ? { personalMemories } : {}),
           ...(precheck.promptBlock ? { generalRecallNote: precheck.promptBlock } : {})
         };
         for (const tool of createGeneralHistoryTools<ToolStatusPayload>({ source: generalHistory })) {
@@ -1438,7 +1442,7 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
             extraTools.push(tool);
           }
         }
-        if (!extraTools.some((existing) => existing.name === "remember_memory")) {
+        if (general && !extraTools.some((existing) => existing.name === "remember_memory")) {
           extraTools.push(
             createPersonalMemoryTool<ToolStatusPayload>({
               getMemories: loadPersonalMemories,

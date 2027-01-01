@@ -1578,6 +1578,69 @@ describe("entry/offscreen.ts 端到端接线冒烟", () => {
     expect(postedTypes(session).at(-1)).toBe("stopped");
   });
 
+  async function historyTurn(request: Record<string, unknown>) {
+    const rows = [
+      { id: "old", seq: 1, segmentPosition: 0, message: { role: "user", segmentId: "general-old", content: "tokio mutex 归档问题" } },
+      { id: "same", seq: 2, segmentPosition: 0, message: { role: "user", segmentId: "video:active", content: "tokio mutex 当前未归档问题" } }
+    ];
+    const { host, fetchMock } = await importRealOffscreen({
+      ...PRESET_REPLIES,
+      "get-settings": { ok: true, settings: { personalMemories: [{ id: "m1", text: "私有偏好", createdAt: 1, updatedAt: 1 }] } },
+      "subtitle-cache": ({ op }: { op: string }) => op === "read-general-messages"
+        ? { ok: true, rows }
+        : { ok: true, entries: {} }
+    });
+    const session = connectOffscreenPort(host);
+    await session.send({
+      action: "chat", turnKind: "user", providerId: "p1", conversationId: "active",
+      generalUserText: "之前聊过的 tokio mutex", prompt: "实际问题", ...request
+    });
+    expect(postedErrors(session)).toEqual([]);
+    return JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+  }
+
+  it.each([
+    ["带字幕", { isVideoContext: true, subtitleBody: [{ from: 0, to: 5, content: "当前视频字幕" }] }, false],
+    ["移除字幕", { isVideoContext: false }, true]
+  ] as const)("视频问答%s时按原始问题召回其他话题，保留工具边界", async (_, context, removed) => {
+    const body = await historyTurn({ context, videoContextRemoved: removed });
+    expect(body.messages[0].content).toContain("conversation_read");
+    expect(body.messages[0].content).not.toContain("归档问题");
+    expect(body.messages.at(-1).content).toContain("<earlier_conversation_pointers>");
+    expect(body.messages.at(-1).content).toContain("tokio mutex 归档问题");
+    expect(body.messages.at(-1).content).toContain("实际问题");
+    expect(JSON.stringify(body)).not.toContain("当前未归档问题");
+    expect(JSON.stringify(body)).not.toContain("私有偏好");
+    expect(JSON.stringify(body.tools)).toContain("conversation_read");
+    expect(JSON.stringify(body.tools)).toContain("conversation_search");
+    expect(JSON.stringify(body.tools)).not.toContain("remember_memory");
+  });
+
+  it("通用问答可召回视频消息，排除当前分段且保留个人记忆", async () => {
+    const body = await historyTurn({
+      conversationId: "general-main-stream", activeSegmentId: "general-old", context: { isVideoContext: false }
+    });
+    expect(body.messages.at(-1).content).toContain("tokio mutex 当前未归档问题");
+    expect(body.messages.at(-1).content).not.toContain("tokio mutex 归档问题");
+    expect(body.messages[0].content).toContain("私有偏好");
+    expect(JSON.stringify(body.tools)).toContain("remember_memory");
+  });
+
+  it("共享正文或指令模板不触发预检", async () => {
+    const body = await historyTurn({
+      context: { subtitleBody: [{ from: 0, to: 5, content: "当前视频字幕" }] },
+      generalUserText: "", prompt: "之前聊过的 tokio mutex"
+    });
+    expect(body.messages.at(-1).content).not.toContain("<earlier_conversation_pointers>");
+  });
+
+  it.each(["player-ai", "video-note"])("%s 不读取其他话题或提供历史工具", async turnKind => {
+    const body = await historyTurn({ turnKind, context: { subtitleBody: [{ from: 0, to: 5, content: "当前视频字幕" }] } });
+    expect(JSON.stringify(body)).not.toContain("归档问题");
+    expect(JSON.stringify(body)).not.toContain("conversation_read");
+    expect(JSON.stringify(body)).not.toContain("conversation_search");
+  });
+
   async function generalSteeringTurn() {
     const { host, fetchMock } = await importRealOffscreen({ ...PRESET_REPLIES, "get-settings": { ok: true, settings: {} } });
     const sessionId = "general-main-stream";
