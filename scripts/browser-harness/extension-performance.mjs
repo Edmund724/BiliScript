@@ -9,9 +9,9 @@ import {
   MarionetteClient, resolveFirefoxBinary, waitForChromeExtensionReady
 } from "../firefox-smoke/smoke-firefox.mjs";
 
-const [target, count = "5", directory] = process.argv.slice(2);
-if (!["chromium", "firefox"].includes(target) || !/^[1-9]\d?$/.test(count)) {
-  throw new Error("请指定 chromium 或 firefox，再提供 1 至 99 的采样次数和扩展目录");
+const [target, count = "5", directory, mode] = process.argv.slice(2);
+if (!["chromium", "firefox"].includes(target) || !/^[1-9]\d?$/.test(count) || ![undefined, "reader", "cold"].includes(mode)) {
+  throw new Error("请指定 chromium 或 firefox，再提供 1 至 99 的采样次数、扩展目录和可选模式 reader 或 cold");
 }
 const dist = path.resolve(directory || (target === "firefox" ? "dist-firefox" : "dist"));
 const rows = [];
@@ -126,7 +126,7 @@ async function measure({ evaluate, click, navigate, enter, base, version }, prox
   await writeEvidence(artifactDir("performance/" + target), { version, rows, median, appearance });
 }
 
-async function chromium(proxy) {
+async function chromium(proxy, benchmark) {
   await withBrowser({
     distDir: dist, extraArgs: [
       "--proxy-server=http://127.0.0.1:" + proxy.port,
@@ -143,7 +143,7 @@ async function chromium(proxy) {
       await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...p, button: "left", clickCount: 1 });
       await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...p, button: "left", clickCount: 1 });
     };
-    await measure({
+    await benchmark({
       version: ctx.browser.version.Browser,
       base: await worker.evaluate('chrome.runtime.getURL("")'),
       evaluate: expr => cdp.evaluate(expr),
@@ -160,7 +160,7 @@ async function chromium(proxy) {
   });
 }
 
-async function firefox(proxy) {
+async function firefox(proxy, benchmark) {
   const { bin } = resolveFirefoxBinary();
   if (!bin) throw new Error("未找到 Firefox");
   const port = await allocateFreePort();
@@ -183,7 +183,7 @@ async function firefox(proxy) {
       await client.send("WebDriver:ElementClick", { id });
       return id;
     };
-    await measure({
+    await benchmark({
       version: session.capabilities.browserVersion,
       base: "moz-extension://" + policy.uuid + "/",
       async navigate(url) {
@@ -212,7 +212,13 @@ async function firefox(proxy) {
 
 const proxy = await startMockBilibiliProxy();
 try {
-  await (target === "firefox" ? firefox : chromium)(proxy);
+  const run = target === "firefox" ? firefox : chromium;
+  if (mode === "cold" || mode === "reader") {
+    const { runReader } = await import("./reader-performance.mjs");
+    await runReader(mode, Number(count), target, run, proxy, point, seed);
+  } else {
+    await run(proxy, measure);
+  }
 } finally {
   await proxy.close();
 }
