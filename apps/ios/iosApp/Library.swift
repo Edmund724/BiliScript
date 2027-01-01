@@ -3,12 +3,13 @@ import SQLite3
 import Foundation
 
 // 只有主应用记录本机历史。直接分享和扩展内的临时对话不创建历史。
-final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheLimit, ShelfOverviewIndex, VideoConversationArchive, AppleCacheStore {
+final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheLimit, ShelfOverviewIndex,
+                     VideoConversationArchive, AppleCacheStore, ChatSql, StoredChats {
     private(set) var videos: [LibraryItem] = []
     var error: String?
     private var database: OpaquePointer?
     private let databaseLock = NSRecursiveLock()
-    private var hasMessageCount = false
+    var conversationStore: ChatStore { ChatStore(sql: self) }
 
     private static func databasePath(in customDirectory: URL?) throws -> String {
         let files = FileManager.default
@@ -81,11 +82,9 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
                     PRIMARY KEY(clip, track)
                 )
                 """)
-            let countColumn = "SELECT 1 FROM pragma_table_info('notes') WHERE name='message_count'"
-            if (try? value(countColumn, [])) == nil {
-                try? execute("ALTER TABLE notes ADD COLUMN message_count INTEGER")
-            }
-            hasMessageCount = (try? value(countColumn, [])) != nil
+            guard conversationStore.initialize() else { throw DatabaseError.unavailable }
+            try execute("DROP INDEX IF EXISTS notes_pending")
+            try execute("DROP INDEX IF EXISTS notes_history")
             try execute("""
                 CREATE TABLE IF NOT EXISTS overviews (
                     clip TEXT REFERENCES videos(id) ON DELETE CASCADE, track TEXT NOT NULL,
@@ -109,25 +108,61 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
 
     private enum DatabaseError: Error { case unavailable }
 
-    private func execute(_ sql: String, _ params: [String] = [], row: ((OpaquePointer) -> Void)? = nil) throws {
+    private func execute(_ sql: String, _ params: [String] = [], row: ((OpaquePointer) throws -> Void)? = nil) throws {
         databaseLock.lock()
         defer { databaseLock.unlock() }
         var statement: OpaquePointer?
         guard let database, sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK,
               let statement else { throw DatabaseError.unavailable }
         defer { sqlite3_finalize(statement) }
+        guard Int(sqlite3_bind_parameter_count(statement)) == params.count else { throw DatabaseError.unavailable }
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         for (offset, value) in params.enumerated() {
-            guard sqlite3_bind_text(statement, Int32(offset + 1), value, -1, transient) == SQLITE_OK else {
+            guard let size = Int32(exactly: value.utf8.count),
+                  sqlite3_bind_text(statement, Int32(offset + 1), value, size, transient) == SQLITE_OK else {
                 throw DatabaseError.unavailable
             }
         }
         while true {
             switch sqlite3_step(statement) {
-            case SQLITE_ROW: row?(statement)
+            case SQLITE_ROW: try row?(statement)
             case SQLITE_DONE: return
             default: throw DatabaseError.unavailable
             }
+        }
+    }
+
+    func queryChat(sql: String, args: [String]) -> [[String]]? {
+        do {
+            var rows = [[String]]()
+            try execute(sql, args) { statement in
+                let row = try (0..<sqlite3_column_count(statement)).map { column -> String in
+                    if sqlite3_column_type(statement, column) == SQLITE_NULL { return "" }
+                    guard let text = sqlite3_column_text(statement, column) else { throw DatabaseError.unavailable }
+                    let bytes = UnsafeBufferPointer(start: text, count: Int(sqlite3_column_bytes(statement, column)))
+                    guard let value = String(bytes: bytes, encoding: .utf8) else { throw DatabaseError.unavailable }
+                    return value
+                }
+                rows.append(row)
+            }
+            return rows
+        } catch {
+            return nil
+        }
+    }
+
+    func executeChat(sql: String, args: [String]) -> Bool {
+        do {
+            try execute(sql, args)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func chatTransaction(operation: @escaping () -> KotlinBoolean) -> Bool {
+        transaction {
+            guard operation().boolValue else { throw DatabaseError.unavailable }
         }
     }
 
@@ -205,37 +240,19 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
     }
 
     func chatAssetKeys() -> String? {
-        try? value("SELECT json_group_array(id) FROM general_chat_assets", [])
+        conversationStore.chatAssetKeys()
     }
 
     func readChatAsset(key: String) -> String? {
-        do {
-            return try value("SELECT body FROM general_chat_assets WHERE id=?", [key])
-        } catch {
-            // nil 表示未保存。返回无效 JSON 让 worker 中止操作，避免把读库失败当成新会话。
-            return ""
-        }
+        conversationStore.readChatAsset(key: key)
     }
 
     func writeChatAssets(rows: String) -> Bool {
-        do {
-            try execute("""
-                INSERT OR REPLACE INTO general_chat_assets(id, body)
-                SELECT json_extract(value,'$.key'), json_extract(value,'$.json') FROM json_each(?)
-                """, [rows])
-            return true
-        } catch {
-            return false
-        }
+        conversationStore.writeChatAssets(rows: rows)
     }
 
     func removeChatAssets(keys: String) -> Bool {
-        do {
-            try execute("DELETE FROM general_chat_assets WHERE id IN (SELECT value FROM json_each(?))", [keys])
-            return true
-        } catch {
-            return false
-        }
+        conversationStore.removeChatAssets(keys: keys)
     }
 
     func visit(clip: String, title: String, author: String, url: String, coverUrl: String) -> String? {
@@ -379,12 +396,7 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
     }
 
     func read(clip: String, track: String) -> String? {
-        do {
-            return try value("SELECT body FROM notes WHERE clip=? AND track=?", [clip, track])
-        } catch {
-            // 非法记录会让阅读器只读，避免查询失败后覆盖已有笔记。
-            return ""
-        }
+        conversationStore.readVideo(clip: clip, track: track)
     }
 
     func readTranslation(clip: String, track: String, target: String) -> String? {
@@ -419,86 +431,17 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
         }
     }
 
-    private var invalidateMessageCount: String { hasMessageCount ? ", message_count=NULL" : "" }
-
     func save(clip: String, track: String, data: String, preview: String, conversationChanged: Bool) -> Bool {
-        do {
-            // 首次删除前两侧的版本均为空。旧会话即使在取消后完成保存，也不能覆盖后来的空对话。
-            return try value("""
-                INSERT INTO notes(clip, track, body, preview, updated) VALUES(?, ?, ?, ?, ?)
-                ON CONFLICT(clip, track) DO UPDATE SET body=excluded.body, preview=excluded.preview,
-                    updated=CASE WHEN ?='1' THEN excluded.updated ELSE notes.updated END\(invalidateMessageCount)
-                WHERE json_extract(notes.body,'$.conversationEpoch') IS json_extract(excluded.body,'$.conversationEpoch')
-                RETURNING 1
-                """, [clip, track, data, preview, String(Date().timeIntervalSince1970), conversationChanged ? "1" : "0"]) == "1"
-        } catch {
-            return false
-        }
-    }
-
-    private static let messageCount = """
-        (SELECT COALESCE(SUM(2 + COALESCE(json_array_length(turn.value, '$.toolMessages'), 0)), 0)
-         FROM json_each(CASE WHEN json_valid(n.body) THEN n.body END, '$.turns') AS turn
-         WHERE turn.type='object' AND typeof(turn.key)='integer')
-        """
-
-    // 旧库在后台首次打开历史时分批补数，给同一连接上的书架读写留出机会。
-    private func indexConversations() throws {
-        try execute("CREATE INDEX IF NOT EXISTS notes_pending ON notes(message_count) WHERE message_count IS NULL")
-        try execute("CREATE INDEX IF NOT EXISTS notes_history ON notes(updated DESC,clip,track) WHERE message_count IS NOT 0")
-        guard try value("SELECT 1 FROM notes WHERE message_count IS NULL LIMIT 1", []) != nil else { return }
-        var cursor = Int64.min
-        while true {
-            var last = cursor
-            try execute("""
-                UPDATE notes AS n SET message_count=\(Self.messageCount)
-                WHERE rowid IN (SELECT rowid FROM notes WHERE message_count IS NULL AND rowid>?
-                                ORDER BY rowid LIMIT 64)
-                RETURNING rowid
-                """, [String(cursor)]) { last = max(last, sqlite3_column_int64($0, 0)) }
-            guard last > cursor else { return }
-            cursor = last
-        }
+        conversationStore.saveVideo(clip: clip, track: track, data: data, preview: preview,
+                                    conversationChanged: conversationChanged, updated: Date().timeIntervalSince1970)
     }
 
     func listVideoConversations() -> [VideoConversation]? {
-        if hasMessageCount { try? indexConversations() }
-        // 补数失败或补数后又有写入时，只现算未命中的记录。零条表示没有对话。
-        let count = hasMessageCount ? "COALESCE(n.message_count, \(Self.messageCount))" : Self.messageCount
-        let filter = hasMessageCount ? "AND n.message_count IS NOT 0" : ""
-        do {
-            var rows = [VideoConversation]()
-            try execute("""
-                SELECT n.clip, n.track, n.preview, n.updated, \(count)
-                FROM notes n WHERE n.clip IS NOT NULL \(filter)
-                ORDER BY n.updated DESC, n.clip, n.track
-                """) { statement in
-                let messages = sqlite3_column_int(statement, 4)
-                guard messages > 0 else { return }
-                func text(_ column: Int32) -> String { String(cString: sqlite3_column_text(statement, column)) }
-                rows.append(VideoConversation(clip: text(0), track: text(1), preview: text(2),
-                                              updated: sqlite3_column_double(statement, 3), messageCount: messages,
-                                              matchedQuery: nil))
-            }
-            return rows
-        } catch {
-            return nil
-        }
+        conversationStore.listVideoConversations()
     }
 
     func deleteVideoConversation(clip: String, track: String) -> Bool {
-        do {
-            return try value("""
-                UPDATE notes SET preview='',
-                    body=json_set(json_remove(body,'$.summaryAnchor','$.transcriptMode','$.danmakuDigest'),
-                                  '$.turns',json('[]'),'$.conversationEpoch',?)\(invalidateMessageCount)
-                WHERE clip=? AND track=? AND json_type(body,'$.turns')='array'
-                    AND json_array_length(body,'$.turns')>0 AND json_type(body,'$.marks')='array'
-                RETURNING 1
-                """, [UUID().uuidString, clip, track]) == "1"
-        } catch {
-            return false
-        }
+        conversationStore.deleteVideoConversation(clip: clip, track: track)
     }
 
     func clipsMatchingOverview(keyword: String) -> [String]? {
@@ -567,7 +510,15 @@ final class Library: NSObject, VideoArchive, VideoCachePort, TranscriptionCacheL
     }
 
     func deleteVideo(clip: String) {
-        try? execute("DELETE FROM transcription_chunks WHERE clip=?", [clip])
-        edit("DELETE FROM videos WHERE id=?", clip: clip)
+        let deleted = transaction {
+            guard conversationStore.clearClip(clip: clip) else { throw DatabaseError.unavailable }
+            try execute("DELETE FROM transcription_chunks WHERE clip=?", [clip])
+            try execute("DELETE FROM videos WHERE id=?", [clip])
+        }
+        guard deleted else {
+            self.error = "无法删除视频及其对话，请重试。"
+            return
+        }
+        refresh()
     }
 }
