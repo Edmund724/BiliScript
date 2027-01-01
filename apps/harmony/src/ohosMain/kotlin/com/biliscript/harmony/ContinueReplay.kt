@@ -200,7 +200,7 @@ internal suspend fun replayContinue(
 
                 // 9. 复用已有成稿与已有原生字幕（零新识别上传）：p=1 再次提问与总结、p=4 再次复制、p=5 再次分享、p=6 普通对话发链接、p=13 普通对话发链接。
                 val history = controller.videoConversations("核心观点").single { it.matchedQuery == "核心观点" }
-                check(history.videoKey == page1.clip.clipKey && history.id == page1.track.id)
+                check(history.videoKey == page1.clip.clipKey && history.videoTopic().track == page1.track.id)
                 controller.openVideoConversation(history).join()
                 controller.awaitIdle()
                 val reusedPage1 = checkNotNull(controller.state.value.page)

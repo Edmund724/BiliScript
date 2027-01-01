@@ -11,11 +11,18 @@ import com.biliscript.mobile.reader.GeneralRecallIndex
 import com.biliscript.mobile.reader.MemoryStorage
 import com.biliscript.mobile.reader.SubtitleIndexCache
 import com.biliscript.mobile.reader.SubtitleQuoteDraft
+import com.biliscript.mobile.reader.VideoTopic
+import com.biliscript.mobile.reader.videoRecallMessages
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.*
+
+internal fun Map<VideoTopic, VideoTopic>.topicFor(page: ReaderPage): VideoTopic {
+    val base = VideoTopic(page.clip.clipKey, page.track.id)
+    return this[base] ?: base
+}
 
 internal class HarmonyCostDecision(val message: String) {
     val answer = CompletableDeferred<Boolean>()
@@ -108,7 +115,13 @@ internal class HarmonyChat(
     private val segments by lazy {
         archive.generalSegments(recall::replaceStream) { id, anchor -> anchors[id] = anchor }.toMutableMap().also { loaded ->
             entries.value = loaded.segmentEntries()
-            if (loaded.isNotEmpty()) workerSource()?.let { worker ->
+            val videos = archive.videoChatRows()
+            for (row in videos) {
+                val topic = checkNotNull(row.id.topic)
+                val raw = archive.read(topic.clip, topic.storageTrack) ?: continue
+                recall.replaceVideo(topic, videoRecallMessages(raw))
+            }
+            if (loaded.isNotEmpty() || videos.isNotEmpty()) workerSource()?.let { worker ->
                 indexing = scope.launch { backfillGeneralIndex(worker, recall) }
             }
         }
@@ -117,22 +130,75 @@ internal class HarmonyChat(
     private var pendingDraft: HarmonyThreadId? = null
 
     private fun indexSegment(id: HarmonyThreadId, turns: List<MobileChatTurn>) {
-        id.segmentId?.let { recall.replaceSegment(it, turns.questions(textOnly = true)) }
+        val messages = turns.questions(textOnly = true)
+        id.topic?.let { recall.replaceVideo(it, messages) }
+            ?: id.segmentId?.let { recall.replaceSegment(it, messages) }
     }
 
     private val subtitleIndex = SubtitleIndexCache()
+    private val pendingVideos = mutableMapOf<HarmonyThreadId, HarmonyVideoChatRow>()
+    val selectedTopics = MutableStateFlow<Map<VideoTopic, VideoTopic>>(emptyMap())
     val videoRevision = MutableStateFlow(0)
     val general = MutableStateFlow<HarmonyChatThread?>(null)
     val entries = MutableStateFlow<List<ConversationEntry>>(emptyList())
     val historyError = MutableStateFlow<String?>(null)
+
+    init {
+        scope.launch { updateHistory { segments } }
+    }
 
     private fun thread(id: HarmonyThreadId) = sessions.getOrPut(id) {
         val turns = if (id.clip == null) segments[id].orEmpty() else archive.chatTurns(id) { anchors[id] = it }
         HarmonyChatThread(id, scope, turns)
     }
 
+    private fun videoTopic(page: ReaderPage) = selectedTopics.value.topicFor(page)
+
     suspend fun video(page: ReaderPage) = withContext(reader) {
-        thread(HarmonyThreadId(page.clip.clipKey, page.track.id))
+        thread(HarmonyThreadId(videoTopic(page)))
+    }
+
+    fun selectVideo(topic: VideoTopic) {
+        val base = VideoTopic(topic.clip, topic.track)
+        val previous = selectedTopics.value[base] ?: base
+        if (previous == topic) return
+        val old = HarmonyThreadId(previous)
+        sessions[old]?.let { active ->
+            active.queue.pause()
+            if (active.state.value.turns.isEmpty() && !active.draft.value.hasPayload) sessions.remove(old)?.release()
+        }
+        selectedTopics.update { it + (base to topic) }
+    }
+
+    fun newVideo(page: ReaderPage) = scope.launch {
+        updateHistory {
+            val current = videoTopic(page)
+            if (thread(HarmonyThreadId(current)).state.value.turns.isEmpty()) return@updateHistory
+            val draft = sessions.values.firstOrNull {
+                val topic = it.id.topic
+                topic != null && topic.clip == current.clip && topic.track == current.track &&
+                    it.state.value.turns.isEmpty() && it.draft.value.hasPayload
+            }
+            selectVideo(draft?.id?.topic ?: VideoTopic.create(current.clip, current.track))
+        }
+    }
+
+    fun videoRows() = (pendingVideos.values + archive.videoChatRows()).distinctBy { it.id }
+
+    fun videoNotes(topic: VideoTopic): String? {
+        val id = HarmonyThreadId(topic)
+        val active = sessions[id]?.takeIf { id in pendingVideos } ?: return archive.read(topic.clip, topic.storageTrack)
+        return buildJsonObject {
+            putJsonArray("turns") {
+                active.state.value.displaying(active.stream.state.value).forEach { turn ->
+                    addJsonObject {
+                        put("question", turn.question)
+                        put("answer", turn.answer)
+                        put("followUps", Json.encodeToJsonElement(turn.followUpQuestions))
+                    }
+                }
+            }
+        }.toString()
     }
 
     private fun updateHistory(action: () -> Unit) {
@@ -148,7 +214,7 @@ internal class HarmonyChat(
 
     private fun select(id: HarmonyThreadId, explicit: Boolean = false) {
         val previous = general.value
-        if (previous?.id != id) previous?.compactJob?.cancel()
+        if (previous?.id != id) previous?.queue?.pause()
         general.value = thread(id)
         selectedSegment = explicit
         if (previous != null && previous.id != id && previous.id !in segments) {
@@ -158,13 +224,6 @@ internal class HarmonyChat(
             } else sessions.remove(previous.id)?.release()
         }
         if (pendingDraft == id) pendingDraft = null
-    }
-
-    private fun canSwitch(): Boolean {
-        val state = general.value?.state?.value ?: return true
-        if (state.requestId == null && !state.compacting) return true
-        historyError.value = "请等回答完成或停止后再切换聊天。"
-        return false
     }
 
     private fun selectRecent() {
@@ -183,7 +242,6 @@ internal class HarmonyChat(
             if (id == null) {
                 if (general.value == null) selectRecent()
             } else {
-                if (!canSwitch()) return@updateHistory
                 segments.keys.firstOrNull { it.entryId == id }?.let { select(it, explicit = true) }
             }
         }
@@ -191,13 +249,12 @@ internal class HarmonyChat(
 
     fun newGeneral() = scope.launch {
         updateHistory {
-            if (canSwitch() && general.value?.state?.value?.turns?.isEmpty() != true) select(pendingDraft ?: newSegment())
+            if (general.value?.state?.value?.turns?.isEmpty() != true) select(pendingDraft ?: newSegment())
         }
     }
 
     fun openArticle(article: MobileArticle, question: String) = scope.launch {
         updateHistory {
-            if (!canSwitch()) return@updateHistory
             val id = newSegment()
             val session = thread(id)
             session.pendingSegmentLabel = article.title.take(48).ifBlank { "图文伴读" }
@@ -231,15 +288,26 @@ internal class HarmonyChat(
         if (!(active?.session?.delete(::remove) ?: remove())) return@withContext false
         sessions.remove(id)?.release()
         anchors.remove(id)
+        val topic = checkNotNull(id.topic)
+        recall.removeVideo(topic)
+        pendingVideos.remove(id)
+        val base = VideoTopic(topic.clip, topic.track)
+        if ((selectedTopics.value[base] ?: base) == topic) {
+            selectVideo(if (topic == base) VideoTopic.create(topic.clip, topic.track) else base)
+        }
         historyError.value = null
         videoRevision.value++
         true
     }
 
     fun forgetVideo(clip: String) {
+        pendingVideos.keys.removeAll { it.clip == clip }
+        selectedTopics.update { selected -> selected.filterKeys { it.clip != clip } }
+        anchors.keys.removeAll { it.clip == clip }
+        recall.removeClip(clip)
+        videoRevision.value++
         sessions.keys.filter { it.clip == clip }.forEach {
             sessions.remove(it)?.release()
-            anchors.remove(it)
         }
     }
 
@@ -253,7 +321,7 @@ internal class HarmonyChat(
     }
 
     private fun withVideo(page: ReaderPage, block: (HarmonyChatThread) -> Unit) {
-        updateHistory { block(thread(HarmonyThreadId(page.clip.clipKey, page.track.id))) }
+        updateHistory { block(thread(HarmonyThreadId(videoTopic(page)))) }
     }
 
     fun ask(page: ReaderPage, selected: Int, text: String) = scope.launch {
@@ -304,22 +372,22 @@ internal class HarmonyChat(
         if (thread.state.value.compacting) thread.compactJob?.cancel() else thread.session.stop()
     }
 
-    fun followUps(thread: HarmonyChatThread) = ChatFollowUpActions(
+    fun followUps(thread: HarmonyChatThread, page: ReaderPage? = null, selected: Int = 0) = ChatFollowUpActions(
         thread.queue, steerByDefault = false,
         submit = { steer ->
             val draft = thread.draft.value
-            if (thread === general.value && thread.state.value.requestId != null && !thread.session.stopping &&
+            if (thread.session.available && thread.state.value.requestId != null && !thread.session.stopping &&
                 draft.hasPayload && !draft.isGeneralNewChatCommand() && thread.draft.compareAndSet(draft, draft.cleared())) {
                 thread.queue.enqueue(ChatFollowUp(Unit, draft, steer))
             }
         },
-        drain = { drain(thread) }
+        drain = { drain(thread, page, selected) }
     )
 
-    private fun drain(thread: HarmonyChatThread) {
-        if (thread !== general.value || thread.state.value.requestId != null || thread.state.value.compacting) return
+    private fun drain(thread: HarmonyChatThread, page: ReaderPage?, selected: Int) {
+        if (thread.state.value.requestId != null || thread.state.value.compacting) return
         val next = thread.queue.next() ?: return
-        start(thread, null, 0, next.draft, false, null)
+        start(thread, page, selected, next.draft, false, null)
         if (thread.state.value.requestId != null) thread.queue.update(next, null)
         else thread.queue.pause()
     }
@@ -374,14 +442,15 @@ internal class HarmonyChat(
 
     fun submit(thread: HarmonyChatThread, page: ReaderPage?, selected: Int, draft: ChatComposerDraft) =
         scope.launch {
-            if (page != null) {
-                start(thread, page, selected, draft, true, null)
-                return@launch
-            }
-            if (thread !== general.value || !canSwitch()) return@launch
+            if (page == null && thread !== general.value || page != null && thread.id.topic != videoTopic(page)) return@launch
             if (draft.isGeneralNewChatCommand()) {
                 thread.draft.compareAndSet(draft, draft.cleared())
-                newGeneral().join()
+                if (page == null) newGeneral().join() else newVideo(page).join()
+                return@launch
+            }
+            if (thread.state.value.requestId != null || thread.state.value.compacting) return@launch
+            if (page != null) {
+                start(thread, page, selected, draft, true, null)
                 return@launch
             }
             val previous = thread.state.value.turns.lastOrNull()
@@ -399,7 +468,7 @@ internal class HarmonyChat(
                     thread.state.update { it.copy(error = "读取对话上下文失败，请重试。") }
                     return@launch
                 }
-                if (thread !== general.value || !canSwitch() || thread.state.value.turns.lastOrNull() !== previous) return@launch
+                if (thread !== general.value || thread.state.value.turns.lastOrNull() !== previous) return@launch
                 if (!selectedSegment && next != thread.id.segmentId) {
                     val id = HarmonyThreadId(null, GENERAL_MAIN_STREAM_ID, next)
                     thread.draft.compareAndSet(draft, draft.cleared())
@@ -410,10 +479,12 @@ internal class HarmonyChat(
             start(checkNotNull(general.value), null, selected, draft, true, null)
         }
 
-    fun editFollowUp(thread: HarmonyChatThread, row: Int, questionIndex: Int, replacement: String) = scope.launch {
+    fun editFollowUp(
+        thread: HarmonyChatThread, page: ReaderPage?, row: Int, questionIndex: Int, replacement: String
+    ) = scope.launch {
         val original = thread.state.value.turns.getOrNull(row) ?: return@launch
         val draft = ChatComposerDraft(original.question, original.quote, original.images, original.attachments)
-        start(thread, null, 0, draft, false, row, original.followUpQuestions.take(questionIndex - 1) + replacement.trim())
+        start(thread, page, 0, draft, false, row, original.followUpQuestions.take(questionIndex - 1) + replacement.trim())
     }
 
     fun retry(thread: HarmonyChatThread, page: ReaderPage?, index: Int, replacement: String? = null) =
@@ -436,7 +507,7 @@ internal class HarmonyChat(
     ) {
         val state = thread.state.value
         if (!thread.session.available || !draft.hasPayload || state.requestId != null || state.compacting) return
-        if (thread.id.clip != page?.clip?.clipKey || page != null && thread.id.thread != page.track.id) return
+        if (thread.id.topic != page?.let(::videoTopic)) return
         val index = retry ?: state.turns.size
         val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
         val turn = MobileChatTurn(
@@ -462,12 +533,16 @@ internal class HarmonyChat(
         thread.compactJob?.cancel()
         val requestId = Uuid.random().toString()
         val prior = state.turns.take(index)
-        val later = if (page == null) emptyList() else state.turns.drop(index + 1)
         val stop = CompletableDeferred<Boolean>()
         thread.signal = stop
         thread.pendingSegmentLabel = null
         thread.state.value = HarmonyChatState(prior + turn, requestId)
-        if (page == null) updateSegment(thread.id, prior + turn)
+        if (page == null) updateSegment(thread.id, prior + turn) else {
+            pendingVideos[thread.id] = HarmonyVideoChatRow(
+                thread.id, page.clip.title, page.clip.author, page.clip.url, turn.question.take(120), nowMs
+            )
+            videoRevision.value++
+        }
         val cleared = fromComposer && thread.draft.compareAndSet(draft, draft.cleared())
         thread.session.launchReply {
             val task = buildJsonObject {
@@ -476,6 +551,7 @@ internal class HarmonyChat(
                 put("conversationId", thread.id.conversationId)
                 put("clipKey", thread.id.clip ?: "general")
                 if (page == null) put("activeSegmentId", thread.id.entryId)
+                else put("historySegmentId", thread.id.entryId)
                 put("messages", prior.questions(turn))
             }
             val context = page?.toAiContext() ?: buildJsonObject { put("isVideoContext", false) }
@@ -495,7 +571,7 @@ internal class HarmonyChat(
                 val finished = runHarmonyGeneration(
                     worker, authority, loopbackRoutes,
                     task, context, settings, stop, thread::confirm, onVideoTranscript, subtitleIndex,
-                    storage = if (thread.id.segmentId != null) MemoryStorage(recall = recall) else MemoryStorage(),
+                    storage = MemoryStorage(recall = recall),
                     anchor = anchors[thread.id],
                     onAnchor = { if (it == null) anchors.remove(thread.id) else anchors[thread.id] = it },
                     takeSteers = thread::takeSteers
@@ -538,18 +614,21 @@ internal class HarmonyChat(
             if (complete && retry != null && (draft.images.isNotEmpty() || draft.attachments.isNotEmpty())) {
                 thread.draft.compareAndSet(draft, draft.cleared())
             }
-            val updated = prior + result + later
+            val updated = prior + result
             if (thread.session.available) {
                 if (!runCatching { archive.saveChat(thread.id, updated, anchors[thread.id]) }.getOrDefault(false)) {
                     error = "对话保存失败，请检查设备存储后重试。"
-                } else indexSegment(thread.id, updated)
-                if (page == null) updateSegment(thread.id, updated)
+                } else {
+                    indexSegment(thread.id, updated)
+                    pendingVideos.remove(thread.id)
+                }
+                if (page == null) updateSegment(thread.id, updated) else videoRevision.value++
             }
             thread.state.value = HarmonyChatState(updated, error = error)
             thread.stream.replace(null)
-            if (page == null && thread.session.available) {
+            if (thread.session.available) {
                 if (complete && error == null) {
-                    drain(thread)
+                    drain(thread, page, selected)
                     if (updated.size >= 3) compact(thread, manual = false)
                 } else thread.queue.pause()
             }

@@ -120,11 +120,12 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, Deri
     }
 
     fun removeVideoChat(id: HarmonyThreadId): Boolean = write {
-        val clip = checkNotNull(id.clip)
+        val topic = checkNotNull(id.topic)
+        val clip = topic.clip
         if (clip in generations) check(generations[clip] == db.value("videos", "generation", "clip" to clip))
-        val row = read(clip, id.thread)?.let { Json.parseToJsonElement(it).jsonObject } ?: return@write
+        val row = read(clip, topic.storageTrack)?.let { Json.parseToJsonElement(it).jsonObject } ?: return@write
         val next = JsonObject(row + ("turns" to JsonArray(emptyList())))
-        db.insert("notes", "clip" to clip, "track" to id.thread, "body" to next.toString(),
+        db.insert("notes", "clip" to clip, "track" to topic.storageTrack, "body" to next.toString(),
             "preview" to "", "updated" to now())
     }
 
