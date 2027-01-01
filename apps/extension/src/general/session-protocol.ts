@@ -2,10 +2,10 @@ import type { ChatSessionUserMessage } from "@biliscript/core/ai/conversation-ty
 import type { ChatPortMessage } from "../chat/protocol.js";
 import type { OffscreenChatMessage, OffscreenChatPortMessage } from "../shared/messaging-protocol.js";
 import type { ConversationMetaRecord, PersistedConversationRecord, PutChatImageInput } from "../subtitle/idb-leaf.js";
-import type { getGeneralDraft } from "./composer.js";
+import type { ComposerDraft } from "../chat/composer-draft.js";
 
 export const GENERAL_SESSION_PORT = "biliscript-general-session";
-export type GeneralDraft = ReturnType<typeof getGeneralDraft>;
+export type GeneralDraft = ComposerDraft;
 
 export interface GeneralTurnView {
   questions: ChatSessionUserMessage[];

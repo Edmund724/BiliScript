@@ -120,7 +120,7 @@ async function openGeneralRuntime() {
     port.emitMessage({ type: "event", turnId, event: { type: "token", data: "已回答" } });
     port.emitMessage({ type: "event", turnId, event: stopped ? { type: "stopped", reason: "用户停止" } : { type: "done" } });
   }
-  return { input, images, files, view, runtime, starts, finish, setPages };
+  return { input, images, files, view, runtime, starts, finish, setPages, port, chatSessionState };
 }
 
 async function createClient(sessionId = "conv-general-test") {
@@ -222,6 +222,36 @@ describe("GENERAL_SESSION 离屏客户端接线", () => {
     runtime.forgetGeneralSegment(current);
     view.selectSegment(current);
     expect([input.value, states.at(-1)?.items]).toEqual(["", []]);
+    runtime.unbindGeneralSession();
+    window.dispatchEvent(new Event("pagehide"));
+  });
+
+  it("通用主流优先追问等离屏接收后才出队，回复归入同一段", async () => {
+    const { runtime, starts, finish, view, port, chatSessionState } = await openGeneralRuntime();
+    const states: ChatFollowUpState[] = [];
+    runtime.followUps.subscribe(state => states.push(state));
+    await runtime.sendManualTurn("第一轮");
+    const { turnId, request } = starts()[0];
+    expect(request.supportsSteering).toBe(true);
+    const segmentId = view.currentId;
+    await runtime.sendManualTurn("同轮追问", undefined, true);
+    const requestId = "batch";
+    port.emitMessage({ type: "event", turnId, event: { type: "steer-request", requestId, expiresAt: Date.now() + 5000 } });
+    await vi.waitFor(() => expect(port.posted.at(-1)).toEqual({
+      action: "respond", turnId, message: { action: "steer-result", requestId, prompts: ["同轮追问"] }
+    }));
+    expect(states.at(-1)?.items).toMatchObject([{ text: "同轮追问" }]);
+    const messages = [{ id: "extra", content: "同轮追问", createdAt: Date.now() }];
+    port.emitMessage({ type: "event", turnId, event: { type: "steer-accepted", requestId, messages } });
+    await vi.waitFor(() => expect(states.at(-1)?.items).toEqual([]));
+    finish(0);
+    await vi.waitFor(() => expect(runtime.isTurnActive()).toBe(false));
+    expect(starts()).toHaveLength(1);
+    expect(chatSessionState.chatHistory.slice(-3)).toMatchObject([
+      { role: "user", content: "第一轮", segmentId },
+      { role: "user", id: "extra", content: "同轮追问", segmentId },
+      { role: "assistant", content: "已回答", segmentId }
+    ]);
     runtime.unbindGeneralSession();
     window.dispatchEvent(new Event("pagehide"));
   });
