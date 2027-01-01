@@ -176,10 +176,12 @@ describe("通用主流按段持久化摘要与索引", () => {
     expect(await store.readGeneralIndex(["meta", "d:A1u", "d:B1u"])).toEqual({});
   });
 
-  it.each(["2-fallback", "3-intl", "3-fallback"])("同库重建 %s 索引时保留原文、摘要和视频会话", async previous => {
+  it.each(["2-fallback", "3-intl", "3-fallback", "4-intl", "4-fallback"])("同库重建 %s 索引时保留原文、摘要和其他会话", async previous => {
     const { store, open, spies, databases } = createStore();
     const messages = [...a, ...Array.from({ length: 51 }, (_, i) => pair("C", i, "其他历史")).flat()];
     const video = { ...record(b), id: "conv-video", contextKey: "bilibili|BV1mAam6tEL8|101", isVideoContext: true };
+    const archive = { ...record(pair("D", 1, "archiveOnly")), id: "07ddcdbc-c745-4060-99ca-134390b5391e" };
+    await store.putConversation(archive);
     await store.putConversation(video);
     await store.putConversation(record(messages));
     await store.patchConversationSummaryAnchor({ id, segmentId: "A", summaryAnchor: anchor(a) });
@@ -203,6 +205,8 @@ describe("通用主流按段持久化摘要与索引", () => {
     expect(await reopened.getGeneralSegmentAnchor("A")).toEqual(anchor(a));
     expect(await reopened.getConversation(id)).toEqual(saved);
     expect(await reopened.getConversation(video.id)).toMatchObject(video);
+    expect(await reopened.getConversation(archive.id)).toMatchObject(archive);
+    expect(await reopened.readGeneralIndex(["d:B1u", "d:D1u"])).toEqual({});
     expect(spies.putCalls.filter(call => call.storeName === GENERAL_MESSAGES_IDB_STORE)).toEqual([]);
   });
 
