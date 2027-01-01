@@ -11,6 +11,7 @@ import {
 import { createConversationReplay } from "@biliscript/reader/chat/replay";
 import { BUILTIN_SLASH_SKILLS, expandSlashSkillTurn } from "../../apps/extension/src/chat/slash-skills.js";
 import type { ConversationId } from "@biliscript/core/shared/brand";
+import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { createDetachedRealm } from "../helpers/detached-realm.js";
 import { createFakeIdbEnvironment } from "../helpers/fake-idb.js";
 import { createSubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
@@ -231,6 +232,77 @@ it("自测流式作答与多张同题卡重开后按卡恢复，重做隔离，�
 });
 
 describe("历史用户消息原地编辑、停流与原子截断重发", () => {
+  async function editPreviousQuestion() {
+    const harness = createRuntimeHarness();
+    const { messages, input, ports, runtime, onEditRollbackReplay } = harness;
+    const attachment = { name: "原资料.txt", mime: "text/plain", content: "123", byteLength: 3 };
+    const image = { mime: "image/png", data: "AAAA" };
+    const id = mustConversationId("conv-edit-failure");
+    applyConversationIdentity({
+      id,
+      history: [
+        { role: "user", content: "首问" },
+        { role: "assistant", content: "首答" },
+        { role: "user", content: "旧问题", attachments: [attachment], images: [image] },
+        { role: "assistant", content: "旧答案" },
+        { role: "user", content: "后续问题" },
+        { role: "assistant", content: "后续答案" }
+      ]
+    });
+    const replay = createConversationReplay({ renderer: runtime, updateLayout() {}, clearSuggestions() {} });
+    onEditRollbackReplay.mockImplementation(() => replay.render());
+    replay.render();
+    await replay.inFlight;
+    input.value = "新问题";
+    const user = messages.querySelectorAll<HTMLDivElement>(".chat-msg-user")[1]!;
+    user.querySelector<HTMLButtonElement>(".chat-msg-edit-btn")!.click();
+    const area = user.querySelector<HTMLTextAreaElement>(".chat-msg-edit-textarea")!;
+    area.value = "新问题";
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    user.querySelector<HTMLButtonElement>(".chat-msg-edit-submit-btn")!.click();
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    return { ...harness, attachment, image, replay };
+  }
+
+  it("编辑发送后报错保留旧记录和新草稿，重试沿用原附件并在成功后只替换一次", async () => {
+    const { messages, input, ports, persistCalls, attachment, image, replay } = await editPreviousQuestion();
+    ports[0]!.emit({ type: "error", error: "临时断线" });
+    await replay.inFlight;
+    expect(persistCalls).toHaveLength(0);
+    expect(chatSessionState.chatHistory.map(item => item.content)).toEqual(["首问", "首答", "旧问题", "旧答案", "后续问题", "后续答案"]);
+    expect(messages.textContent).toContain("后续答案");
+    messages.querySelector<HTMLButtonElement>(".chat-msg-retry-btn")!.click();
+    await vi.waitFor(() => expect(ports).toHaveLength(2));
+    expect(ports[1]!.posted[0]).toMatchObject({
+      prompt: "新问题", images: [image], attachments: [attachment], history: [{ content: "首问" }, { content: "首答" }]
+    });
+    ports[1]!.emit({ type: "token", data: "新答案" });
+    ports[1]!.emit({ type: "done" });
+    expect(persistCalls).toHaveLength(1);
+    expect(input.value).toBe("新问题");
+    expect(chatSessionState.chatHistory.map(item => item.content)).toEqual(["首问", "首答", "新问题", "新答案"]);
+    expect(messages.textContent).not.toContain("后续答案");
+  });
+
+  it("停止无输出的编辑恢复原回答，不写入空回复", async () => {
+    const { messages, ports, persistCalls, replay } = await editPreviousQuestion();
+    ports[0]!.emit({ type: "stopped", reason: "已停止生成" });
+    await replay.inFlight;
+    expect(persistCalls).toHaveLength(0);
+    expect(chatSessionState.chatHistory.at(-1)?.content).toBe("后续答案");
+    expect(messages.textContent).toContain("后续答案");
+  });
+
+  it("停止已有输出的编辑保留部分回答并截断后续", async () => {
+    const { ports, persistCalls } = await editPreviousQuestion();
+    ports[0]!.emit({ type: "token", data: "部分回答" });
+    ports[0]!.emit({ type: "stopped", reason: "已停止生成" });
+    expect(persistCalls).toHaveLength(1);
+    expect(chatSessionState.chatHistory).toMatchObject([
+      { content: "首问" }, { content: "首答" }, { content: "新问题" }, { content: "部分回答", stopped: true }
+    ]);
+  });
+
   it("编辑早期消息并提交时先安全停流、原子截断后续轮次并失效失配摘要锚点，系统提示词保持不变", async () => {
     const { messages, ports, persistCalls, runtime } = createRuntimeHarness();
     const convId = "conv-edit-1" as ConversationId;
@@ -319,8 +391,7 @@ describe("历史用户消息原地编辑、停流与原子截断重发", () => {
     });
 
     expect(inFlightPort.posted.some((m) => (m as { action?: string }).action === "stop")).toBe(true);
-    expect(chatSessionState.currentConversationMeta?.summaryAnchor).toBeUndefined();
-    expect(persistCalls.some((opts) => opts?.clearSummaryAnchor === true)).toBe(true);
+    expect(persistCalls.some((opts) => opts?.clearSummaryAnchor === true)).toBe(false);
 
     const resentPort = ports[1]!;
     const resentPayload = resentPort.posted[0] as {
@@ -340,6 +411,8 @@ describe("历史用户消息原地编辑、停流与原子截断重发", () => {
 
     resentPort.emit({ type: "token", data: "新的代码分析" });
     resentPort.emit({ type: "done" });
+    expect(chatSessionState.currentConversationMeta?.summaryAnchor).toBeUndefined();
+    expect(persistCalls.some((opts) => opts?.clearSummaryAnchor === true)).toBe(true);
 
     expect(chatSessionState.chatHistory).toHaveLength(4);
     expect(chatSessionState.chatHistory[2]).toMatchObject({
@@ -711,6 +784,30 @@ describe("历史用户消息原地编辑、停流与原子截断重发", () => {
     expect(skillSlot.get()).toBe("builtin:quiz");
   });
 
+  it.each(["regenerate", "continue"])("%s 成功仅保存本轮引用来源，失败不更改原提问", async action => {
+    const { messages, ports, runtime } = createRuntimeHarness();
+    const source = { title: "旧引用", url: "https://example.com/old" };
+    const original = { role: "user" as const, content: "根据网页回答", webSources: [source] };
+    applyConversationIdentity({
+      id: mustConversationId("conv-sources"),
+      history: [original, { role: "assistant", content: "", stopped: true }]
+    });
+    const replay = createConversationReplay({ renderer: runtime, updateLayout() {}, clearSuggestions() {} });
+    replay.render();
+    await replay.inFlight;
+    const click = () => messages.querySelector<HTMLButtonElement>(`.chat-msg-${action}-btn`)!.click();
+    click();
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    ports[0]!.emit({ type: "error", error: "断线" });
+    expect(chatSessionState.chatHistory[0]).toMatchObject({ webSources: [source] });
+    click();
+    await vi.waitFor(() => expect(ports).toHaveLength(2));
+    ports[1]!.emit({ type: "token", data: "新回复" });
+    ports[1]!.emit({ type: "done" });
+    expect(chatSessionState.chatHistory[0]).not.toHaveProperty("webSources");
+    expect(original.webSources).toEqual([source]);
+  });
+
   it("空正文已停止轮次点击继续生成（continue-empty）时同样展开原用户消息的 /slash 技能模板", async () => {
     const { messages, ports, runtime } = createRuntimeHarness();
     const convId = "conv-continue-empty" as ConversationId;
@@ -846,7 +943,7 @@ describe("历史用户消息原地编辑、停流与原子截断重发", () => {
     const gatePromise = new Promise<{ pass: false; kind: "cancelled" }>((resolve) => {
       resolveGate = resolve;
     });
-    const { messages, onEditRollbackReplay, runtime } = createRuntimeHarness(document, {
+    const { messages, runtime } = createRuntimeHarness(document, {
       ensureCurrentContextForSend: () => gatePromise
     });
     const convId = "conv-edit-busy" as ConversationId;
@@ -896,8 +993,8 @@ describe("历史用户消息原地编辑、停流与原子截断重发", () => {
     expect(submitBtn.getAttribute("aria-busy")).toBe("true");
 
     resolveGate({ pass: false, kind: "cancelled" });
-    await vi.waitFor(() => {
-      expect(onEditRollbackReplay).toHaveBeenCalledTimes(1);
-    });
+    await vi.waitFor(() => expect(userNode.classList.contains("is-editing")).toBe(false));
+    expect(userNode.textContent).toContain("原始提问");
+    expect(messages.textContent).toContain("原始回复");
   });
 });
