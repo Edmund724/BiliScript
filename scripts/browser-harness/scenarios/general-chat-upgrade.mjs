@@ -70,8 +70,8 @@ async function seedHistory(name, id, version) {
         store.put(row);
       });
       bodies.put({ ...body(id, []), totals });
-      index.put({ key: "_indexVersion", value: "2-intl" });
-      index.put({ key: "meta", value: JSON.stringify({ version: "2-intl", count: messages.length }) });
+      index.put({ key: "_indexVersion", value: "3-intl" });
+      index.put({ key: "meta", value: JSON.stringify({ version: "3-intl", count: messages.length }) });
     }
     db.createObjectStore("chat_images", { keyPath: "id" }).put({
       id: attachment.idbRef, conversationId: id, kind: "text", name: attachment.name, mime: attachment.mime,
@@ -116,7 +116,7 @@ async function verifyUpgrade(version) {
     const send = (op, params) => cdp.evaluate(`chrome.runtime.sendMessage(${JSON.stringify({ type: "subtitle-cache", op, ...params })})`);
     const before = await inspect(seedHistory);
     const first = await send("read-general-index", { keys: ["meta", "obsolete"] });
-    check(`v${version} 首次检索已切换到新编码`, [JSON.parse(first.entries.meta).version, first.entries.obsolete], ["3-intl", undefined]);
+    check(`v${version} 首次检索已切换到新编码`, [JSON.parse(first.entries.meta).version, first.entries.obsolete], ["4-intl", undefined]);
     const { rows } = await send("read-general-messages", { query: { ids: ["a1"] } });
     check("按 ID 读取一条旧段消息并恢复段号", rows?.map(({ id, message }) =>
       [id, message.segmentId, message.content]), [["a1", "seg-a", before.messages[1].content]]);
