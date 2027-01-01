@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.core.encodeChatQuote
 import kotlinx.serialization.json.*
 
 internal data class GeneralChatSummary(
@@ -42,18 +43,26 @@ internal suspend fun CoreReader.loadGeneral(id: String): TurnHistory? {
 
 internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory): Set<String> {
     require(id.isNotBlank() && turns.isNotEmpty())
-    // 等待最后的流式增量后，成对调用 begin/finish，避免将会话锁带出本次 worker 求值。
+    // 当前状态只含选中段。保留其他段原文，工具和回答一起交给 finish，以免把工具结果当成问题。
+    val segment = if (id == GENERAL_MAIN_STREAM_ID) turns.last().segmentId else null
     val removed = generalHistory(buildJsonObject {
         put("id", id)
-        put("messages", turns.generalMessages(id))
+        segment?.let { put("segment", it) }
+        put("messages", turns.generalMessages(segment ?: id))
+        put("responseSize", turns.rows.last().toolMessages.size + 1)
     }, """
         let removed = [];
-        const assistant = input.messages.pop();
+        const response = input.messages.splice(-input.responseSize);
+        if (input.segment) {
+            const previous = await history.loadConversation(key, input.id);
+            const others = (previous?.messages ?? []).filter(m => (m.segmentId || "legacy") !== input.segment);
+            input.messages = others.concat(input.messages);
+        }
         await history.begin({
             kind:"chat", requestId:__winterUuid(), clipKey:key,
             conversationId:input.id, messages:input.messages
         }, {isVideoContext:false});
-        await history.finish(key, "chat", assistant, undefined, undefined, keys => { removed = keys; });
+        await history.finish(key, "chat", response, undefined, undefined, keys => { removed = keys; });
         return JSON.stringify(removed);
     """)
     return Json.decodeFromString<Set<String>>(removed)
@@ -65,3 +74,36 @@ internal suspend fun CoreReader.deleteGeneral(id: String) {
         return "deleted";
     """)
 }
+
+internal suspend fun CoreReader.deleteGeneralSegment(segmentId: String) {
+    generalHistory(buildJsonObject {
+        put("id", GENERAL_MAIN_STREAM_ID)
+        put("segment", segmentId)
+    }, """
+        const row = await history.loadConversation(key, input.id);
+        if (!row) return "deleted";
+        const messages = row.messages.filter(m => (m.segmentId || "legacy") !== input.segment);
+        if (messages.length) await history.saveConversation(key, {...row, messages, updatedAt:Date.now()});
+        else await history.deleteConversation(key, input.id);
+        return "deleted";
+    """)
+}
+
+internal suspend fun CoreReader.nextGeneralSegment(previous: Turn, question: Turn): String =
+    generalHistory(buildJsonObject {
+        putJsonArray("messages") {
+            addJsonObject {
+                put("role", "user")
+                writeSegment(previous)
+            }
+            addJsonObject {
+                put("role", "assistant")
+                writeSegment(previous)
+            }
+            addJsonObject {
+                put("role", "user")
+                put("content", question.question)
+                question.quote?.let { put("quote", encodeChatQuote(it)) }
+            }
+        }
+    }, "return history.prepareGeneralMessages(input.messages, Date.now()).segmentId;")

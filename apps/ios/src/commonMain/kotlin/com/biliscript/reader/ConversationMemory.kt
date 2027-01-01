@@ -14,7 +14,10 @@ internal const val VIDEO_MEMORY = """
 """
 
 internal fun TurnHistory.compactionInput(id: String?, model: ChatModel?) = buildJsonObject {
-    if (id != null) put("id", id) else {
+    if (id != null) {
+        put("id", id)
+        lastOrNull()?.segmentId?.let { put("activeSegmentId", it) }
+    } else {
         put("messages", promptMessages())
         context.summaryAnchor?.let { put("anchor", it) }
     }
@@ -34,7 +37,7 @@ internal const val COMPACT_HISTORY = VIDEO_MEMORY + """
     if (!checkOnly) __aiWaitStop().then(cancel => { if (cancel) controller.abort(); });
     try {
         if (!general) await stageVideo(key, id, input.messages, input.anchor);
-        const available = await history.canCompactConversation(key, id);
+        const available = await history.canCompactConversation(key, id, input.activeSegmentId);
         if (checkOnly) return String(available);
         if (!available || signal.aborted) return "null";
         if (input.confirm && !await __aiConfirmCost(
@@ -46,11 +49,11 @@ internal const val COMPACT_HISTORY = VIDEO_MEMORY + """
             request:options => biliscriptCore.http.request({...options, signal})
         };
         const anchor = await biliscriptCore.compactConversation.call(
-            {http}, {clipKey:key, conversationId:id},
+            {http}, {clipKey:key, conversationId:id, activeSegmentId:input.activeSegmentId},
             {provider:input.provider}, "manual"
         );
         if (!anchor || signal.aborted || !__aiComplete()) return "null";
-        return await history.patchSummaryAnchor(key, id, anchor) ? JSON.stringify(anchor) : "null";
+        return await history.patchSummaryAnchor(key, id, anchor, input.activeSegmentId) ? JSON.stringify(anchor) : "null";
     } catch (error) {
         if (signal.aborted) return "null";
         throw error;

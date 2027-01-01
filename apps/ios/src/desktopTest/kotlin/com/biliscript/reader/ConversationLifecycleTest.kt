@@ -177,7 +177,7 @@ class ConversationLifecycleTest {
         chat.ask("AI")
         stopAndRetry(chat) { sessions.ChatPanel(onModels = {}, sendAnki = { _, _ -> }) }
         assertEquals(chat.turns, reader.loadGeneral(chat.id))
-        sessions.delete(chat.id)
+        sessions.delete(chat.entryId)
         deliverLateActions(chat)
         assertNull(reader.loadGeneral(chat.id))
         assertTrue(sessions.current.turns.isEmpty())
@@ -194,7 +194,7 @@ class ConversationLifecycleTest {
         assertEquals("未发出的草稿", blank.draft)
         assertNull(reader.loadGeneral(blank.id))
         sessions.newConversation()
-        assertSame(blank, sessions.current)
+        assertNotSame(blank, sessions.current)
         assertEquals("未发出的草稿", sessions.current.draft)
     }
 }

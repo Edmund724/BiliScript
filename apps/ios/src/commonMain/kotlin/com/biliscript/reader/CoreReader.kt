@@ -760,6 +760,7 @@ internal class CoreReader(
     ): Boolean = chat(null, turn, history, onTools, takeSteers, emit) {
         require(conversationId.isNotBlank())
         put("conversationId", conversationId)
+        turn.segmentId?.let { put("activeSegmentId", it) }
     }
 
     private suspend fun chat(
@@ -855,7 +856,7 @@ internal class CoreReader(
                         kind:"chat", requestId:input.requestId, clipKey,
                         conversationId:general ? input.conversationId : conversations.get(input.track),
                         displayedOverview:input.overview, thinkingLevel:input.thinkingLevel,
-                        messages:input.messages, transcriptMode:input.transcriptMode
+                        messages:input.messages, transcriptMode:input.transcriptMode, activeSegmentId:input.activeSegmentId
                     };
                     const search = input.search?.settings;
                     const config = {
@@ -902,7 +903,7 @@ internal class CoreReader(
                             request, context, config, general ? undefined : __videoTranscriptMode,
                             input.includeDanmaku ? __readerDanmaku : undefined,
                             async raw => {
-                                if (general) await history.patchSummaryAnchor(clipKey, task.conversationId, JSON.parse(raw));
+                                if (general) await history.patchSummaryAnchor(clipKey, task.conversationId, JSON.parse(raw), task.activeSegmentId);
                                 else __videoAnchor(raw);
                             }
                         );
