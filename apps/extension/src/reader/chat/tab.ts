@@ -1270,17 +1270,10 @@ const batchUi = createChatBatchUi({
   barEl: els.batchBar,
   surfaceStack,
   getDefaultPrompt: defaultBatchPrompt,
-  onRetry: async (indices) => {
+  onRetry: (indices) => {
     const remote = visibleBackgroundBatch();
-    if (!remote) return;
-    const approved = await confirmDialog({
-      title: indices.length === 1 ? "重试这项总结？" : `重试 ${indices.length} 项失败的总结？`,
-      message: "后台将沿用原模型、提示词和覆盖策略。转写或总结可能再次计费。",
-      confirmText: "开始重试"
-    });
-    if (approved && !sessionClosed && visibleBackgroundBatch()?.background.id === remote.background.id) {
-      backgroundBatch.control("retry", [...indices]);
-    }
+    if (!remote || sessionClosed) return;
+    backgroundBatch.control("retry", [...indices]);
   },
   onPause: () => backgroundBatch.control("pause"),
   onResume: () => backgroundBatch.control("resume"),

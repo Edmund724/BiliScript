@@ -2720,6 +2720,10 @@
     background: var(--biliscript-reader-accent);
   }
 
+  .chat-batch-dot.is-warning {
+    background: var(--biliscript-reader-warning);
+  }
+
   .chat-batch-dot.is-success {
     background: var(--biliscript-reader-success);
   }
@@ -2801,7 +2805,57 @@
     color: var(--biliscript-reader-danger);
   }
 
+  .chat-batch-bar-btn.is-confirm-accent {
+    background: var(--biliscript-reader-accent);
+    color: var(--biliscript-reader-accent-ink);
+  }
+
+  .chat-batch-bar-btn.is-confirm-accent:hover:not(:disabled) {
+    background: var(--biliscript-reader-accent);
+    color: var(--biliscript-reader-accent-ink);
+    opacity: 0.92;
+  }
+
+  .chat-batch-bar-btn.is-confirm-danger {
+    background: var(--biliscript-reader-danger);
+    color: var(--btn-danger-text, var(--biliscript-reader-on-fill));
+  }
+
+  .chat-batch-bar-btn.is-confirm-danger:hover:not(:disabled) {
+    background: var(--biliscript-reader-danger);
+    color: var(--btn-danger-text, var(--biliscript-reader-on-fill));
+    opacity: 0.92;
+  }
+
+  .chat-batch-confirm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--bs-gap-related);
+    padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
+    border-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-batch-bar) - var(--batch-bar-padding) - 1px));
+    corner-shape: var(--biliscript-corner-shape);
+    background: color-mix(in srgb, var(--biliscript-reader-warning) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--biliscript-reader-warning) 30%, transparent);
+  }
+
+  .chat-batch-confirm-text {
+    flex: 1 1 11em;
+    color: var(--biliscript-reader-text);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.45;
+  }
+
+  .chat-batch-confirm-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--bs-gap-detail);
+    margin-inline-start: auto;
+  }
+
   .chat-batch-bar-row-host,
+  .chat-batch-bar-confirm-host,
   .chat-batch-bar-notices-host {
     display: contents;
   }

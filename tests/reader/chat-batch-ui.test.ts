@@ -145,6 +145,8 @@ describe("批量总结选集和进度", () => {
       background: { id: "queue", total: 2, confirmation: "继续可能计费", waiting: ["原理进阶"] }
     });
     expect(barEl.textContent).toContain("继续可能计费");
+    expect(barEl.textContent).not.toContain("后台 ");
+    expect(barEl.textContent).toContain("1 / 2 · 等待确认");
     const details = barEl.querySelector<HTMLElement>(".chat-batch-bar-details")!;
     expect(details.dataset.expanded).toBe("false");
     expect(details.inert).toBe(true);
@@ -211,7 +213,26 @@ describe("批量总结选集和进度", () => {
     ui.dispose();
   });
 
-  it("展开结果后可重试失败项、打开已保存的对话", () => {
+  it("点击停止或重试时先在面板内确认，取消不执行，确认后才触发回调", () => {
+    const { barEl, callbacks, ui } = mountBatchUi();
+    ui.render({
+      ...snapshot, status: "running", processedCount: 1,
+      currentItem: { title: "第一课", url: video.url, stage: "transcribing" },
+      background: { id: "queue", total: 2, waiting: ["第二课"] }
+    });
+    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="stop"]')!.click();
+    expect(callbacks.onStop).not.toHaveBeenCalled();
+    expect(barEl.querySelector(".chat-batch-confirm")).not.toBeNull();
+    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="confirm-cancel"]')!.click();
+    expect(barEl.querySelector(".chat-batch-confirm")).toBeNull();
+    expect(callbacks.onStop).not.toHaveBeenCalled();
+    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="stop"]')!.click();
+    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="confirm-ok"]')!.click();
+    expect(callbacks.onStop).toHaveBeenCalledOnce();
+    ui.dispose();
+  });
+
+  it("展开结果后可重试失败项（经面板内确认）、打开已保存的对话", () => {
     const { barEl, callbacks, ui } = mountBatchUi();
     ui.render({
       ...snapshot, status: "completed", stopReason: "queue-complete",
@@ -225,6 +246,8 @@ describe("批量总结选集和进度", () => {
     barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="details"]')!.click();
     expect(barEl.textContent).toContain("语音转写失败");
     barEl.querySelector<HTMLButtonElement>('[data-batch-retry="0"]')!.click();
+    expect(callbacks.onRetry).not.toHaveBeenCalled();
+    barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="confirm-ok"]')!.click();
     expect(callbacks.onRetry).toHaveBeenCalledWith([0]);
     barEl.querySelector<HTMLButtonElement>('[data-batch-item-index="1"]')!.click();
     expect(callbacks.onSelectItem).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "conv-2" }));

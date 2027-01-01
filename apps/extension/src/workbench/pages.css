@@ -1,5 +1,17 @@
 @import "./tasks.css";
 
+#biliscript-reading-view .biliscript-workspace-pages {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: var(--biliscript-reader-surface);
+  overflow: hidden;
+}
+
+#biliscript-reading-view .biliscript-workspace-pages .workspace-drawer-btn {
+  display: inline-flex;
+}
+
 :is(body.workbench main, #biliscript-reading-view .biliscript-workspace-pages) {
   container-type: inline-size;
   --select-trigger-radius: var(--biliscript-radius-md);

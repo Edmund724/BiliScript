@@ -238,9 +238,9 @@ const evidence = await withBrowser({ muted: true }, async ctx => {
     api.restoreSubtitles();
     await click(cdp, '[data-batch-bar-action="details"]');
     await click(cdp, '[data-batch-retry="1"]');
-    await click(cdp, ".confirm-dialog-cancel");
+    await click(cdp, '[data-batch-bar-action="confirm-cancel"]');
     await click(cdp, '[data-batch-retry="1"]');
-    await click(cdp, ".confirm-dialog-confirm");
+    await click(cdp, '[data-batch-bar-action="confirm-ok"]');
     await waitFor("仅重试第三讲", async () => api.requests.length === 3 && await hasState(cdp, "running"));
     await seedInterruptedAsr(worker);
     await verifyPlayback(cdp);

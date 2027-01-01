@@ -202,8 +202,13 @@ describe("桌面共享任务", () => {
     await vi.waitFor(() => expect(root.textContent).toContain("进行中"));
     click("暂停");
     await vi.waitFor(() => expect(root.textContent).toContain("已暂停"));
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     click("停止");
+    expect(root.querySelector(".wb-task-confirm")).not.toBeNull();
+    click("取消");
+    expect(root.querySelector(".wb-task-confirm")).toBeNull();
+    expect(root.textContent).toContain("已暂停");
+    click("停止");
+    click("确认停止");
     await vi.waitFor(() => expect(count).toHaveBeenLastCalledWith(0));
     expect(root.textContent).toContain("已停止");
     click("移除记录");

@@ -1,6 +1,10 @@
 import {
-  BATCH_STAGE_LABELS,
-  BATCH_STOP_REASON_LABELS,
+  BATCH_OUTCOME_LABELS,
+  formatBatchCounts,
+  formatBatchProgress,
+  formatBatchStage,
+  formatBatchStopLabel,
+  resolveBatchActionLabel,
   validateBatchSummaryConfig,
   type BatchDirectoryHost,
   type BatchSummaryItem,
@@ -99,29 +103,22 @@ export interface ChatBatchUiHandle {
   closePopover(opts?: { restoreFocus?: boolean }): void;
 }
 
-const OUTCOME_LABELS: Readonly<Record<BatchSummaryItem["outcome"], string>> = {
-  success: "成功",
-  skipped: "跳过",
-  failed: "失败"
-};
-
 function buildRunningRowHtml(snapshot: BatchSummarySnapshot, expanded: boolean): string {
   const isPaused = snapshot.status === "paused";
   const { background, currentItem } = snapshot;
-  const stage = background.confirmation ? "等待确认" : isPaused && !currentItem ? "已暂停"
-    : currentItem ? BATCH_STAGE_LABELS[currentItem.stage] : "准备中";
-  const progress = snapshot.retryRemaining
-    ? `重试剩余 ${snapshot.retryRemaining} 项` : `后台 ${snapshot.processedCount}/${background.total}`;
+  const stage = formatBatchStage(snapshot);
+  const progress = formatBatchProgress(snapshot);
   const title = escapeHtml(currentItem?.title ?? "");
+  const dotClass = background.confirmation ? "is-warning" : isPaused ? "is-paused" : "is-running";
   return `
     <div class="chat-batch-bar-row">
-      <span class="chat-batch-dot ${isPaused ? "is-paused" : "is-running"}" aria-hidden="true"></span>
+      <span class="chat-batch-dot ${dotClass}" aria-hidden="true"></span>
       <button type="button" class="chat-batch-bar-info" data-batch-bar-action="details" aria-expanded="${expanded}" title="${title}">
         <span class="chat-batch-bar-count" role="status">${progress} · ${stage}</span>
         ${title ? `<span class="chat-batch-bar-detail">${title}</span>` : ""}
       </button>
       <div class="chat-batch-bar-actions">
-        <button type="button" class="chat-batch-bar-btn" data-batch-bar-action="${isPaused || background.confirmation ? "resume" : "pause"}">${background.confirmation ? "确认继续" : isPaused ? "继续" : "暂停"}</button>
+        <button type="button" class="chat-batch-bar-btn${background.confirmation ? " is-retry" : ""}" data-batch-bar-action="${isPaused || background.confirmation ? "resume" : "pause"}">${resolveBatchActionLabel(snapshot)}</button>
         <button type="button" class="chat-batch-bar-btn is-danger" data-batch-bar-action="stop">停止</button>
       </div>
     </div>
@@ -146,7 +143,7 @@ function buildItemList(snapshot: BatchSummarySnapshot, allowRetry: boolean, pend
               <div class="chat-batch-summary-entry" role="listitem">
                 <button type="button" class="chat-batch-summary-item" data-batch-item-index="${index}" title="${escapeHtml(title)}" ${!item.conversationId ? "disabled" : ""}>
                   <span class="chat-batch-dot is-${item.outcome}" aria-hidden="true"></span>
-                  <span class="chat-batch-summary-badge is-${item.outcome}">${OUTCOME_LABELS[item.outcome]}</span>
+                  <span class="chat-batch-summary-badge is-${item.outcome}">${BATCH_OUTCOME_LABELS[item.outcome]}</span>
                   <span class="chat-batch-summary-item-body">
                     <span class="chat-batch-summary-title">${escapeHtml(title)}</span>
                     ${reasonHtml}
@@ -161,12 +158,8 @@ function buildItemList(snapshot: BatchSummarySnapshot, allowRetry: boolean, pend
 }
 
 function buildSummaryRowHtml(snapshot: BatchSummarySnapshot, expanded: boolean): string {
-  const stopLabel = snapshot.stopReason
-    ? BATCH_STOP_REASON_LABELS[snapshot.stopReason]
-    : snapshot.status === "stopped"
-      ? "已停止"
-      : "批量总结已完成";
-  const stats = `成功 ${snapshot.successCount} · 跳过 ${snapshot.skippedCount} · 失败 ${snapshot.failedCount}`;
+  const stopLabel = formatBatchStopLabel(snapshot);
+  const stats = formatBatchCounts(snapshot);
 
   return `
     <div class="chat-batch-bar-row">
@@ -182,11 +175,31 @@ function buildSummaryRowHtml(snapshot: BatchSummarySnapshot, expanded: boolean):
   `;
 }
 
+type PendingBarConfirm = { kind: "stop" } | { kind: "retry"; indices: number[] } | null;
+
+function buildBarConfirmHtml(confirm: PendingBarConfirm): string {
+  if (!confirm) return "";
+  const isStop = confirm.kind === "stop";
+  const text = isStop
+    ? "停止批量总结？已保存的总结会保留，在途请求可能已计费。"
+    : `重试 ${confirm.indices.length} 个失败项？将沿用原模型、提示词和覆盖策略，转写或总结可能再次计费。`;
+  return `
+    <div class="chat-batch-confirm${isStop ? " is-danger" : ""}" role="region" aria-label="${isStop ? "确认停止批量总结" : "确认重试失败项"}">
+      <span class="chat-batch-confirm-text">${text}</span>
+      <div class="chat-batch-confirm-actions">
+        <button type="button" class="chat-batch-bar-btn" data-batch-bar-action="confirm-cancel">取消</button>
+        <button type="button" class="chat-batch-bar-btn ${isStop ? "is-confirm-danger" : "is-confirm-accent"}" data-batch-bar-action="confirm-ok">${isStop ? "确认停止" : "确认重试"}</button>
+      </div>
+    </div>
+  `;
+}
+
 export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandle {
   let bound = false;
   let promptDirty = false;
   let currentSnapshot: BatchSummarySnapshot | null = null;
   let expanded = false;
+  let pendingConfirm: PendingBarConfirm = null;
   let detailsCollapsible: CollapsibleController | null = null;
   let directory: ReturnType<typeof createBatchDirectory> | null = null;
   let boundsObserver: ResizeObserver | undefined;
@@ -512,10 +525,25 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
           return;
         }
         if (barAction === "stop") {
-          deps.onStop();
+          pendingConfirm = { kind: "stop" };
+          render(currentSnapshot);
+          return;
+        }
+        if (barAction === "confirm-cancel") {
+          pendingConfirm = null;
+          render(currentSnapshot);
+          return;
+        }
+        if (barAction === "confirm-ok") {
+          const confirm = pendingConfirm;
+          pendingConfirm = null;
+          render(currentSnapshot);
+          if (confirm?.kind === "stop") deps.onStop();
+          else if (confirm?.kind === "retry" && confirm.indices.length) deps.onRetry(confirm.indices);
           return;
         }
         if (barAction === "dismiss") {
+          pendingConfirm = null;
           deps.onDismissSummary();
           return;
         }
@@ -524,7 +552,10 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
           const indices = currentSnapshot.items.flatMap((item, index) =>
             item.outcome === "failed" && (retry === "all" || retry === String(index)) ? [index] : []
           );
-          if (indices.length) deps.onRetry(indices);
+          if (indices.length) {
+            pendingConfirm = { kind: "retry", indices };
+            render(currentSnapshot);
+          }
           return;
         }
         const itemBtn = event.target.closest<HTMLElement>("[data-batch-item-index]");
@@ -545,6 +576,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     if (!deps.barEl.querySelector(".chat-batch-bar-details")) {
       deps.barEl.innerHTML = `
         <div class="chat-batch-bar-row-host"></div>
+        <div class="chat-batch-bar-confirm-host"></div>
         <div class="chat-batch-bar-details" data-expanded="false" data-collapsible-state="collapsed">
           <div class="chat-batch-bar-details-inner"><div class="chat-batch-bar-list-host"></div></div>
         </div>
@@ -563,10 +595,15 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
 
   function render(snapshot: BatchSummarySnapshot | null): void {
     const resetExpanded = currentSnapshot?.background.id !== snapshot?.background.id;
-    if (resetExpanded) expanded = false;
+    if (resetExpanded) {
+      expanded = false;
+      pendingConfirm = null;
+    }
     currentSnapshot = snapshot;
     syncStartButtonState();
     const isActive = snapshot?.status === "running" || snapshot?.status === "paused";
+    if (pendingConfirm?.kind === "stop" && !isActive) pendingConfirm = null;
+    if (pendingConfirm?.kind === "retry" && (isActive || !snapshot?.failedCount)) pendingConfirm = null;
     if (deps.triggerBtn) {
       deps.triggerBtn.hidden = !deps.background.getBatchVideo();
       deps.triggerBtn.classList.toggle("is-batch-active", isActive);
@@ -600,6 +637,10 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
       rowHost.innerHTML = isActive
         ? buildRunningRowHtml(snapshot, expanded)
         : buildSummaryRowHtml(snapshot, expanded);
+    }
+    const confirmHost = deps.barEl.querySelector<HTMLElement>(".chat-batch-bar-confirm-host");
+    if (confirmHost) {
+      confirmHost.innerHTML = buildBarConfirmHtml(pendingConfirm);
     }
     const listHost = deps.barEl.querySelector<HTMLElement>(".chat-batch-bar-list-host");
     if (listHost) {

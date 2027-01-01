@@ -77,8 +77,21 @@ export interface BatchDirectoryHost {
 
 export const BATCH_STOP_REASON_LABELS: Readonly<Record<BatchStopReason, string>> = Object.freeze({
   "retry-complete": "失败项重试结束",
-  "queue-complete": "后台总结已完成",
+  "queue-complete": "批量总结已完成",
   "user-stopped": "已手动停止"
+});
+
+export const BATCH_STATUS_LABELS: Readonly<Record<BatchSummaryStatus, string>> = Object.freeze({
+  running: "进行中",
+  paused: "已暂停",
+  completed: "已完成",
+  stopped: "已停止"
+});
+
+export const BATCH_OUTCOME_LABELS: Readonly<Record<BatchItemOutcome, string>> = Object.freeze({
+  success: "成功",
+  skipped: "跳过",
+  failed: "失败"
 });
 
 export const BATCH_STAGE_LABELS: Readonly<Record<BatchItemStage, string>> = Object.freeze({
@@ -87,6 +100,36 @@ export const BATCH_STAGE_LABELS: Readonly<Record<BatchItemStage, string>> = Obje
   summarizing: "总结中",
   saving: "保存中"
 });
+
+export function formatBatchProgress(snapshot: Pick<BatchSummarySnapshot, "processedCount" | "retryRemaining" | "background">): string {
+  return snapshot.retryRemaining
+    ? `重试剩余 ${snapshot.retryRemaining} 项`
+    : `${snapshot.processedCount} / ${snapshot.background.total}`;
+}
+
+export function formatBatchStage(snapshot: Pick<BatchSummarySnapshot, "status" | "currentItem" | "background">): string {
+  if (snapshot.background.confirmation) return "等待确认";
+  if (snapshot.status === "paused" && !snapshot.currentItem) return "已暂停";
+  return snapshot.currentItem ? BATCH_STAGE_LABELS[snapshot.currentItem.stage] : "准备中";
+}
+
+export function formatBatchCounts(
+  snapshot: Pick<BatchSummarySnapshot, "successCount" | "skippedCount" | "failedCount" | "background">,
+  includeWaiting = false
+): string {
+  const base = `成功 ${snapshot.successCount} · 跳过 ${snapshot.skippedCount} · 失败 ${snapshot.failedCount}`;
+  return includeWaiting ? `${base} · 排队 ${snapshot.background.waiting.length}` : base;
+}
+
+export function resolveBatchActionLabel(snapshot: Pick<BatchSummarySnapshot, "status" | "background">): string {
+  if (snapshot.background.confirmation) return "确认继续";
+  return snapshot.status === "paused" ? "继续" : "暂停";
+}
+
+export function formatBatchStopLabel(snapshot: Pick<BatchSummarySnapshot, "status" | "stopReason">): string {
+  if (snapshot.stopReason) return BATCH_STOP_REASON_LABELS[snapshot.stopReason];
+  return snapshot.status === "stopped" ? "已停止" : "批量总结已完成";
+}
 
 export function validateBatchSummaryConfig(
   input: BatchSummaryConfigInput,
