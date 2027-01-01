@@ -2,17 +2,16 @@ import { parseBvid } from "@biliscript/core/shared/brand";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { initTextSelect, rebuildCustomSelectOptions, setCustomSelectValue } from "@biliscript/reader/ui/custom-select";
 import { renderMarkdown } from "@biliscript/reader/ui/markdown";
-import { button, element } from "./controls.js";
+import { button, pageLookup } from "./controls.js";
 import {
   createTopic, deleteTopic, loadLibrary, loadRecentVideoChats, readLibraryChatMessages, readLibraryItem, searchLibrary,
   toggleFavorite, updateTopicItems, updateVideoMeta, watchVideoChats, type LibraryChatMessage, type LibraryItem,
   type LibrarySnapshot, type RecentVideoChat
 } from "./library.js";
 import { buildMaterialFile } from "./materials.js";
-import { fetchBiliVideoSummary, type BiliVideoSummary } from "./video-meta.js";
+import { fetchBiliVideoSummary } from "./video-meta.js";
 
 interface LibraryActions {
-  show(): void;
   openGeneralChat(segmentId: string): void;
   openVideoChat(conversationId: string): void;
   videoChatsChanged(chats: readonly RecentVideoChat[]): void;
@@ -23,7 +22,9 @@ interface LibraryActions {
 const labels = { video: "视频", note: "笔记", highlight: "高亮", chat: "对话" };
 const pageSize = 40;
 
-export function mountLibrary(actions: LibraryActions) {
+export function mountLibrary(root: HTMLElement, actions: LibraryActions) {
+  const element = pageLookup(root);
+  let disposed = false;
   const scope = element<HTMLSelectElement>("scope");
   const kind = element<HTMLSelectElement>("kind");
   const query = element<HTMLInputElement>("query");
@@ -64,7 +65,7 @@ export function mountLibrary(actions: LibraryActions) {
   const selection = () => matches.filter(item => selected.has(item.id));
 
   function errorText(error: unknown) {
-    return getErrorMessage(error, "资料读取失败，请刷新工作台后重试。");
+    return getErrorMessage(error, "资料读取失败，请刷新资料后重试。");
   }
 
   function updateSelection() {
@@ -79,6 +80,7 @@ export function mountLibrary(actions: LibraryActions) {
     ask.disabled = cite.disabled = true;
     try {
       const file = await buildMaterialFile(items);
+      if (disposed) return;
       actions.attach(file);
       if (detail.open) detail.close();
       selected.clear();
@@ -170,7 +172,7 @@ export function mountLibrary(actions: LibraryActions) {
     const task = new Promise<void>(resolve => {
       metaQueue.push(() => {
         void fetchBiliVideoSummary(bvid).then(meta => {
-          if (!meta) return;
+          if (!meta || disposed) return;
           for (const item of data.items) {
             if (item.kind !== "video" || item.source.ref.site !== "bilibili" || item.source.ref.bvid !== bvid) continue;
             if (!item.metaMissing && item.coverUrl) continue;
@@ -279,6 +281,7 @@ export function mountLibrary(actions: LibraryActions) {
   }
 
   function render() {
+    if (disposed) return;
     clearTimeout(debounce);
     search?.abort();
     const controller = new AbortController();
@@ -325,7 +328,6 @@ export function mountLibrary(actions: LibraryActions) {
   }
 
   function setScope(id: string) {
-    actions.show();
     query.value = "";
     setCustomSelectValue(kind, "");
     setCustomSelectValue(scope, id);
@@ -334,6 +336,7 @@ export function mountLibrary(actions: LibraryActions) {
   }
 
   async function refresh() {
+    if (disposed) return;
     const id = ++loading;
     const revision = ++videoRevision;
     try {
@@ -416,23 +419,38 @@ export function mountLibrary(actions: LibraryActions) {
     void updateTopicItems(topic.id, [...selected], "remove").then(refresh, error => actions.notify(errorText(error)));
   };
   element("refresh").onclick = () => void refresh();
-  const stopWatching = watchVideoChats(async () => {
+  async function refreshChats() {
     const revision = ++videoRevision;
     try {
       const chats = await loadRecentVideoChats();
       if (revision === videoRevision) actions.videoChatsChanged(chats);
+      return chats;
     } catch (error) {
       if (revision === videoRevision) actions.notify(errorText(error));
+      return undefined;
     }
-  });
-  window.addEventListener("pagehide", stopWatching, { once: true });
-  void refresh();
+  }
+  const stopWatching = watchVideoChats(refreshChats);
+  if (root === document.body) void refreshChats();
   return {
     refresh,
+    dispose() {
+      disposed = true;
+      loading++;
+      videoRevision++;
+      preview++;
+      stopWatching();
+      clearTimeout(debounce);
+      search?.abort();
+      metaQueue.length = 0;
+      renderedRows.clear();
+      detail.close();
+      dialog.close();
+    },
     async openConversation(conversationId: string) {
-      await refresh();
-      const chat = data.items.find(item => item.kind === "chat" && item.conversationId === conversationId);
-      if (chat) openItem(chat);
+      const chats = await refreshChats();
+      if (disposed || !chats) return;
+      if (chats.some(chat => chat.conversationId === conversationId)) actions.openVideoChat(conversationId);
       else actions.notify("没有找到对应的总结，请在我的资料中检查对话记录。");
     }
   };
