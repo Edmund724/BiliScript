@@ -140,8 +140,6 @@ class ChatStore(private val sql: ChatSql) : GeneralChatArchive {
 
     internal fun generalTopics(offset: Int, limit: Int) = rows.topics(offset, limit)
     internal fun generalTopics() = sql.transaction { collectPages { rows.topics(it, HISTORY_PAGE) } }
-    internal fun readPage(key: String, segmentId: String, beforePosition: Int?, limit: Int) =
-        rows.page(key, segmentId, beforePosition, limit)
     internal fun readSegment(segmentId: String?) = general.readSegment(segmentId)
     internal fun deleteSegment(segmentId: String) = write { general.deleteSegment(segmentId) }
     internal fun hasPendingIndex() = sql.query("SELECT 1 FROM general_pending LIMIT 1").isNotEmpty()
@@ -181,24 +179,10 @@ class ChatStore(private val sql: ChatSql) : GeneralChatArchive {
 
     internal fun searchMessages(id: String, segment: String?) = sql.transaction {
         val key = TopicKey.of(id, segment)
-        buildJsonArray {
-            var before: Int? = null
-            val pages = mutableListOf<JsonArray>()
-            do {
-                val page = rows.page(key.asset, key.segment, before, HISTORY_PAGE)
-                pages.add(buildJsonArray {
-                    for (message in page) {
-                        val item = message.jsonObject
-                        val role = item.field("role")
-                        if (role != "user" && role != "assistant" || "tool_calls" in item) continue
-                        add(JsonObject(item.filterKeys { it == "role" || it == "content" || it == "userInput" }))
-                    }
-                })
-                before = (before ?: sql.query(
-                    "SELECT messageCount FROM general_topics WHERE assetKey=? AND segmentId=?", key.asset, key.segment
-                ).singleOrNull()?.single()?.toInt() ?: 0) - page.size
-            } while (page.size == HISTORY_PAGE && before > 0)
-            for (page in pages.asReversed()) for (message in page) add(message)
+        rows.messages(key.asset, key.segment) { item ->
+            val role = item.field("role")
+            if (role != "user" && role != "assistant" || "tool_calls" in item) null
+            else JsonObject(item.filterKeys { it == "role" || it == "content" || it == "userInput" })
         }
     }
 

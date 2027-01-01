@@ -58,7 +58,9 @@ internal fun UnifiedChatTab(
     val videos = remember(results.items, keyword) {
         results.drawerEntries(keyword).filterKeys { it.videoKey != null }
     }
-    val segments = remember(uiState.messages) { buildGeneralSegmentCards(uiState.messages) }
+    val segments = remember(uiState.messages, uiState.topics) {
+        (buildGeneralSegmentCards(uiState.messages) + uiState.topics).distinctBy { it.id }
+    }
     val history = remember(segments, videos) { segments + videos.keys }
     fun newConversation() {
         ChatSpeech.stopActive()

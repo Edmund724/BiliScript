@@ -56,8 +56,10 @@ internal class GeneralAssets(private val db: ChatSql, private val rows: ChatRows
         val raw = body(key) ?: return null
         val header = Json.parseToJsonElement(raw).jsonObject
         if (!key.startsWith(GENERAL_PREFIX)) return header
-        val info = db.query("""SELECT SUM(messageCount),MAX(summaryAnchor) FROM general_topics
-            WHERE assetKey=? GROUP BY assetKey""", key).singleOrNull() ?: return header
+        val query = if (key == GENERAL_MAIN_KEY)
+            "SELECT SUM(messageCount),'' FROM general_topics WHERE assetKey=? GROUP BY assetKey"
+        else "SELECT messageCount,summaryAnchor FROM general_topics WHERE assetKey=?"
+        val info = db.query(query, key).singleOrNull() ?: return header
         return buildJsonObject {
             for ((name, item) in header) put(name, item)
             put("messageCount", info[0].toInt())

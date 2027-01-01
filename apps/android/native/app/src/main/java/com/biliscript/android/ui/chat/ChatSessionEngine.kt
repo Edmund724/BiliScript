@@ -121,10 +121,13 @@ internal class ChatSessionEngine(
     fun isLoaded(id: String) = id.isBlank() || id == GENERAL_MAIN_STREAM_ID || conversation?.id == id
 
     suspend fun reload(
-        key: String, id: String, selected: () -> Boolean, onFailure: () -> Unit = {}, onLoaded: (JSONObject?) -> Unit
+        key: String, id: String, selected: () -> Boolean, onFailure: () -> Unit = {},
+        segmentId: String? = null, onLoaded: (JSONObject?) -> Unit
     ) {
         val turn = requestId
-        val result = store.loadConversation(id, key)
+        val result = if (key == GENERAL_CHAT_CONTEXT_KEY && id == GENERAL_MAIN_STREAM_ID) {
+            store.loadGeneralSegment(segmentId)
+        } else store.loadConversation(id, key)
         if (!selected() || turn != requestId) return
         val json = result.getOrElse {
             if (it is CancellationException) throw it

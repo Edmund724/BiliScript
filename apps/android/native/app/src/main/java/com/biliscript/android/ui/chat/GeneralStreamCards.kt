@@ -1,6 +1,7 @@
 package com.biliscript.android.ui.chat
 
 import com.biliscript.android.model.ChatMessageRecord
+import com.biliscript.android.ChatTopic
 import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.GeneralSegmentMessage
 import com.biliscript.mobile.chat.generalSegmentEntries
@@ -14,6 +15,19 @@ internal fun ChatMessageRecord.generalSegmentId(): String =
 
 internal fun findLatestGeneralSegmentId(messages: List<ChatMessageRecord>): String? =
     messages.lastOrNull()?.generalSegmentId()
+
+internal fun topicCards(topics: List<ChatTopic>): List<ConversationEntry> {
+    val zone = ZoneId.systemDefault()
+    val rows = topics.flatMap {
+        listOf(
+            GeneralSegmentMessage(it.segmentId, "user", it.label, it.created),
+            GeneralSegmentMessage(it.segmentId, "assistant", it.preview, it.updated)
+        )
+    }
+    val counts = topics.associate { it.segmentId to it.count }
+    return generalSegmentEntries(rows) { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toString() }
+        .map { it.copy(messageCount = counts[it.id]) }
+}
 
 internal fun buildGeneralSegmentCards(messages: List<ChatMessageRecord>): List<ConversationEntry> {
     val zone = ZoneId.systemDefault()
