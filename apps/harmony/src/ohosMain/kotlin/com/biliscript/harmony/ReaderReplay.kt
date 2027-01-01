@@ -30,7 +30,7 @@ fun replayReader(
     }
 } catch (failure: Throwable) {
     // 异常消息可能包含第三方响应或请求参数，日志只记录类型和出错位置。
-    val detail = if (failure is AudioReplayFailure) failure.message else {
+    val detail = if (failure is AudioReplayFailure || failure is ChatReplayFailure) failure.message else {
         failure.getStackTrace().filter { "Replay.kt" in it || "com.biliscript.harmony" in it }
             .take(2).joinToString(" ").take(260)
     }

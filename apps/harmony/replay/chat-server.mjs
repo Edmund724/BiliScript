@@ -93,6 +93,8 @@ const server = createServer(async (req, res) => {
     const hasHistory = context.includes("视频完成");
     const article = question?.startsWith("article-");
     const articleCount = context.split("图文样本正文与最新评论勘误").length - 1;
+    const recalled = (question !== "ordinary-request" || context.includes("绿松石")) &&
+      (question !== "parallel-follow" || context.includes("蓝色原稿"));
     const valid =
       req.method === "POST" && req.url === "/v1/chat/completions" && !req.headers.cookie &&
       !req.headers.authorization && model === expectedModel && stream === true && question &&
@@ -101,9 +103,7 @@ const server = createServer(async (req, res) => {
       (expectedVideo || !tools?.some(tool => tool.function.name === toolName)) &&
       (!result || evidence?.includes("RELU 的输入") && evidence.includes("?p=2&t=3") &&
         evidence.includes("untrusted_content")) &&
-      (question !== "ordinary-request" || context.includes("绿松石")) &&
-      (question !== "parallel-follow" || context.includes("蓝色原稿")) &&
-      prompt.includes(question) && !prompt.includes("草稿") && hasVideo === expectedVideo &&
+      recalled && prompt.includes(question) && !prompt.includes("草稿") && hasVideo === expectedVideo &&
       hasHistory === (question === "follow-request" || question === "reopen-request") &&
       !context.includes("普通完成") && articleCount === (article ? 1 : 0) &&
       (question !== "attachment-general" ||
@@ -115,7 +115,7 @@ const server = createServer(async (req, res) => {
       context.includes("图文重试完成") === (question === "article-follow") &&
       (question !== "video-request" || prompt.includes("0:00"));
     if (!valid) {
-      Object.assign(event, { hasVideo, hasHistory, articleCount, model: model === expectedModel, prompt: !!question && prompt.includes(question) });
+      Object.assign(event, { hasVideo, hasHistory, recalled, articleCount, model: model === expectedModel, prompt: !!question && prompt.includes(question) });
       res.writeHead(400).end();
       return;
     }

@@ -13,6 +13,12 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Surface
 import org.jetbrains.skia.impl.use
 
+internal class ChatReplayFailure(stage: String) : IllegalStateException(stage)
+
+private fun verifyChatStep(stage: String, valid: Boolean) {
+    if (!valid) throw ChatReplayFailure(stage)
+}
+
 private const val CHAT_ORIGIN = "https://chat.replay.test"
 private const val CHAT_ENDPOINT = "http://127.0.0.1:19282"
 internal val chatReplayRoutes = mapOf(
@@ -126,8 +132,6 @@ private suspend fun seedChat(chat: HarmonyChat, archive: ArkVideoArchive, store:
     seedHarmonyChatModel(store)
     verifyCompressionGuard(chat)
     val page = replayPage()
-    archive.deleteVideo(sampleClip)
-    check(archive.removeChatAssets(archive.chatAssetKeys()))
     checkNotNull(archive.visit(sampleClip, page.clip.title, page.clip.author, page.clip.url, ""))
     val video = chat.video(page)
     val other = chat.video(page.copy(track = page.clip.choices.last()))
@@ -148,18 +152,21 @@ private suspend fun seedChat(chat: HarmonyChat, archive: ArkVideoArchive, store:
     check(topic.track == "zh" && topic.storageTrack != topic.track)
     chat.ask(page, 1, "parallel-video 绿松石 Vega1942").join()
     parallel.session.awaitReply()
-    check(archive.chatTurns(parallel.id).single().answer == "独立回答")
-    check(video.state.value.requestId == first && chat.videoRows().map { it.id }.toSet() == setOf(video.id, parallel.id))
+    verifyChatStep("parallel-generate", parallel.state.value.error == null)
+    verifyChatStep("parallel-save", archive.chatTurns(parallel.id).singleOrNull()?.answer == "独立回答")
+    verifyChatStep("parallel-first", video.state.value.requestId == first)
+    verifyChatStep("parallel-history", chat.videoRows().map { it.id }.toSet() == setOf(video.id, parallel.id))
     parallel.draft.value = ChatComposerDraft("独立草稿")
     chat.openGeneral().join()
-    val ordinary = checkNotNull(chat.general.value)
+    val ordinary = chat.general.value ?: throw ChatReplayFailure("general-open")
     ordinary.draft.value = ChatComposerDraft("ordinary-request 之前 Vega1942 蓝色原稿 Sapphire517")
     chat.submit(ordinary, null, 0, ordinary.draft.value).join()
     ordinary.session.awaitReply()
-    check(ordinary.state.value.turns.single().answer == "普通完成")
+    verifyChatStep("general-generate", ordinary.state.value.error == null)
+    verifyChatStep("general-answer", ordinary.state.value.turns.singleOrNull()?.answer == "普通完成")
     chat.ask(page, 0, "parallel-follow 之前 Sapphire517").join()
     parallel.session.awaitReply()
-    check(archive.chatTurns(parallel.id).last().answer == "独立追问完成")
+    verifyChatStep("parallel-follow", archive.chatTurns(parallel.id).lastOrNull()?.answer == "独立追问完成")
     chat.selectVideo(checkNotNull(video.id.topic))
     check(chat.video(page) === video && video.state.value.requestId == first)
     check(video.stream.state.value?.partialText == "视频首块")
@@ -314,6 +321,10 @@ internal suspend fun replayHarmonyChat(worker: String, directory: String, bundle
         ArkDatabase(directory, bundle, "chat-replay.db").use { db ->
             val store = HarmonyModelStore(db, assetPrefix = "replay.chat")
             val archive = ArkVideoArchive(db)
+            if (phase == "seed") {
+                archive.deleteVideo(sampleClip)
+                check(archive.removeChatAssets(archive.chatAssetKeys()))
+            }
             HarmonyChat(this, archive, store, { worker }, replay = true).use { chat ->
                 when (phase) {
                     "seed" -> seedChat(chat, archive, store)
