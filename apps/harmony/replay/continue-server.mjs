@@ -95,7 +95,10 @@ async function handleChat(req, res) {
   if (model !== "continue-model" || !stream) return fail(res, "invalid-chat-request");
   const serialized = JSON.stringify(messages);
   const lastUser = [...messages].reverse().find(m => m.role === "user");
-  const userText = typeof lastUser?.content === "string" ? lastUser.content : JSON.stringify(lastUser?.content ?? "");
+  const content = lastUser?.content;
+  const text = Array.isArray(content) ? content.map(part => part.text).join("\n") : content ?? "";
+  // 回放问题均为单行。前面的历史召回与视频资料可能含有旧问题的场景标记。
+  const userText = text.trimEnd().split("\n").at(-1);
   const isOverview = !Array.isArray(tools) || tools.length === 0;
 
   if (isOverview) {
