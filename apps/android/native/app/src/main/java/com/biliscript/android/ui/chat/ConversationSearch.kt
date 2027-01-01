@@ -60,8 +60,9 @@ private fun ConversationSummaryModel.entry(format: SimpleDateFormat, matchedQuer
     excerpt = excerpt,
     contextTitle = contextTitle.takeIf { isVideoContext && contextKey != GENERAL_CHAT_CONTEXT_KEY }.orEmpty(),
     messageCount = messageCount,
+    updatedAtMs = updatedAtMs,
     updatedLabel = if (updatedAtMs <= 0L) "" else runCatching { format.format(Date(updatedAtMs)) }.getOrDefault(""),
     url = contextUrl,
-    videoKey = contextKey.takeIf { it.isNotBlank() && it != GENERAL_CHAT_CONTEXT_KEY },
+    videoKey = contextKey.takeIf { isVideoContext && it.isNotBlank() && it != GENERAL_CHAT_CONTEXT_KEY },
     matchedQuery = matchedQuery
 )

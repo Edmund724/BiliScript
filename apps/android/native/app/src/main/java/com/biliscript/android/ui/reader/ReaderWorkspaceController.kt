@@ -218,7 +218,7 @@ internal class ReaderWorkspaceController(
     private var conversations: List<ConversationSummaryModel> = emptyList()
     private var conversationsLoading: Boolean = false
     private val chat = ChatSessionEngine(
-        store, scope, drafts.followUps,
+        store, scope, drafts.followUps::forConversation,
         isCurrent = { key, id ->
             currentMatchedSnapshot()?.clipKey == key && session.conversationId == id && !session.isNewConversation
         },
@@ -707,7 +707,7 @@ internal class ReaderWorkspaceController(
                 if (!chat.isLoaded(session.conversationId)) return
                 pendingTranscription = null
                 chat.submitReady(turn) {
-                    if (currentChatDraft() == turn.draft) drafts.chatByClip[current.clipKey] = it
+                    if (currentChatDraft() == turn.draft) drafts.chatDrafts[activeDraftKey()] = it
                 }
             }
             is AfterTranscription.Delivery -> Unit
@@ -794,7 +794,7 @@ internal class ReaderWorkspaceController(
     fun selectChatModel(choice: ChatModelChoice) = chat.selectModel(choice)
 
     fun updateChatDraft(next: ChatComposerDraft) {
-        drafts.chatByClip[activeDraftClipKey()] = next
+        drafts.chatDrafts[activeDraftKey()] = next
         publishState()
     }
 
@@ -811,7 +811,7 @@ internal class ReaderWorkspaceController(
             ?.takeIf { it.contextKey == matched.clipKey && it.id == session.conversationId }
             ?.rawExtraJson?.optJSONObject("danmakuDigest")
             ?: clip.rawClipJson.optJSONObject("danmakuDigest")
-        val targetClipKey = matched.clipKey
+        val target = activeDraftKey()
         generatingContactSheetMode = mode
         publishState()
         contactSheetJob = scope.launch {
@@ -822,7 +822,7 @@ internal class ReaderWorkspaceController(
                     mode = mode,
                     danmakuDigest = digest
                 )
-                if (currentMatchedSnapshot()?.clipKey != targetClipKey) return@launch
+                if (activeDraftKey() != target || currentMatchedSnapshot() == null) return@launch
                 result.onSuccess { sheet ->
                     appendContactSheetAttachment(sheet, onNotice)
                 }.onFailure { err ->
@@ -839,13 +839,13 @@ internal class ReaderWorkspaceController(
 
     fun mergeDraftImagesToContactSheet(onNotice: (String) -> Unit = {}) {
         if (generatingContactSheetMode != null) return
-        val matched = currentMatchedSnapshot() ?: return
+        if (currentMatchedSnapshot() == null) return
         val draft = currentChatDraft()
         if (draft.images.size < 2) {
             onNotice("至少需要 2 张图片才能合成为拼图。")
             return
         }
-        val targetClipKey = matched.clipKey
+        val target = activeDraftKey()
         val snapshotImages = draft.images.toList()
         generatingContactSheetMode = ContactSheetMode.SLIDES
         publishState()
@@ -855,7 +855,7 @@ internal class ReaderWorkspaceController(
                     attachments = snapshotImages,
                     mode = ContactSheetMode.SLIDES
                 )
-                if (currentMatchedSnapshot()?.clipKey != targetClipKey) return@launch
+                if (activeDraftKey() != target || currentMatchedSnapshot() == null) return@launch
                 result.onSuccess { sheet ->
                     val attachment = sheet.toChatImageAttachment("merged-frames-${sheet.meta.cellCount}f")
                     val latestDraft = currentChatDraft()
@@ -923,7 +923,7 @@ internal class ReaderWorkspaceController(
 
     fun sendChatMessage(quickPromptOverride: String? = null) {
         chat.send(chatTarget() ?: return, currentChatDraft(), quickPromptOverride) {
-            drafts.chatByClip[activeDraftClipKey()] = it
+            drafts.chatDrafts[activeDraftKey()] = it
         }
     }
 
@@ -1003,7 +1003,7 @@ internal class ReaderWorkspaceController(
                 return@launch
             }
             if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
-            drafts.followUps.delete(clipKey, conversationId)
+            drafts.forgetConversation(clipKey, conversationId)
             conversations = conversations.filterNot { it.id == conversationId }
             if (session.conversationId == conversationId) {
                 session = session.copy(conversationId = "", isNewConversation = true)
@@ -1680,8 +1680,10 @@ internal class ReaderWorkspaceController(
     private fun activeDraftClipKey(): String =
         currentMatchedSnapshot()?.clipKey?.takeIf { it.isNotBlank() } ?: session.clipKey.ifBlank { "__default__" }
 
+    private fun activeDraftKey() = activeDraftClipKey() to session.conversationId
+
     private fun currentChatDraft(): ChatComposerDraft =
-        drafts.chatByClip[activeDraftClipKey()] ?: ChatComposerDraft()
+        drafts.chatDrafts[activeDraftKey()] ?: ChatComposerDraft()
 
     private fun publishState() {
         drafts.session = session

@@ -620,6 +620,35 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
+    fun pausedFollowUpsAndDraftsStayWithTheirGeneralSegment() = withSpeakingChat { _, _ ->
+        startStreaming("原话题")
+        val input = composeRule.onNodeWithTag("reader_chat_input")
+        input.performTextInput("稍后追问")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithContentDescription("排队").performClick()
+        composeRule.onNodeWithTag("chat_follow_ups").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("停止生成").performClick()
+        awaitReply("已停止生成")
+        input.performTextInput("保留到原话题")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithTag("unified_chat_new_button").performClick()
+        input.assertTextContains("")
+        composeRule.onNodeWithTag("chat_follow_ups").assertDoesNotExist()
+        ask("另一个话题")
+        awaitReply("第二条回答")
+        ask("/new")
+        composeRule.onNodeWithTag("chat_empty_general").assertIsDisplayed()
+        composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+        composeRule.onNodeWithText("原话题").performClick()
+        input.assertTextContains("保留到原话题")
+        composeRule.onNodeWithText("稍后追问").assertIsDisplayed()
+        composeRule.onNodeWithText("继续发送").performClick()
+        awaitReply("第三条回答")
+        composeRule.onNodeWithText("第二条回答").assertDoesNotExist()
+        input.assertTextContains("保留到原话题")
+    }
+
+    @Test
     fun autoReadStartsAtCompletionAndSwitchesToTheLatestReply() = withSpeakingChat { first, spoken ->
         val toggle = composeRule.onNodeWithTag("chat_auto_read")
         val speaker = toggle.assertWidthIsAtLeast(44.dp).getUnclippedBoundsInRoot()
@@ -1678,7 +1707,7 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
-    fun videoDrawerSearchExcludesGeneralSegmentsAndSwitchesVideoScope() = withSearchableConversations { store, opened ->
+    fun drawerSearchOpensGeneralAndVideoConversationsAndFiltersCurrentVideo() = withSearchableConversations { store, opened ->
         val launch = MainLaunchRequest(1, input = opened.clip.url, clipKey = opened.clipKey, isNewConversation = true)
         composeRule.setContent {
             BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
@@ -1694,7 +1723,10 @@ class ThreeTabUnifiedChatAndShareTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("轨道周期与半长轴有关", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("解释轨道周期", substring = true).assertDoesNotExist()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("unified_chat_item_general").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("解释轨道周期", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("轨道周期与半长轴有关", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("当前视频").performClick()
         composeRule.waitUntil(5_000) {
@@ -1706,7 +1738,48 @@ class ThreeTabUnifiedChatAndShareTest {
         composeRule.onNodeWithTag("unified_chat_item_other").assertIsDisplayed()
         composeRule.onNodeWithTag("unified_chat_item_general").assertDoesNotExist()
         composeRule.onNodeWithText("全部").performClick()
-        composeRule.onNodeWithTag("unified_chat_item_general").assertDoesNotExist()
+        composeRule.onNodeWithTag("unified_chat_drawer_search").performTextInput("需要哪些条件")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithTag("unified_chat_item_general").performClick()
+        composeRule.onNodeWithTag("unified_chat_top_title").assertTextContains("解释轨道周期")
+        composeRule.onNodeWithTag("reader_chat_input").performTextInput("通用草稿")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+        composeRule.onNodeWithTag("unified_chat_drawer_search").performTextInput("半长轴")
+        Espresso.closeSoftKeyboard()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("unified_chat_item_video").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("unified_chat_item_video").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("谈谈开普勒定律").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reader_chat_input").assertTextContains("").performTextInput("视频草稿")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+        composeRule.onNodeWithTag("unified_chat_drawer_search").performTextInput("书单")
+        Espresso.closeSoftKeyboard()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("unified_chat_item_other").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("unified_chat_item_other").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("哪里能找到书单？").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reader_chat_input").assertTextContains("")
+        composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+        composeRule.onNodeWithTag("unified_chat_drawer_search").performTextInput("开普勒")
+        Espresso.closeSoftKeyboard()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("unified_chat_item_video").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("unified_chat_item_video").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("谈谈开普勒定律").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("reader_chat_input").assertTextContains("视频草稿")
+        Espresso.pressBack()
+        composeRule.onNodeWithTag("reader_chat_input").assertTextContains("通用草稿")
     }
 
     @Test
@@ -1753,7 +1826,7 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
-    fun companionKeepsVideoHistorySeparateAndCanStartGeneralChat() {
+    fun companionShowsGeneralHistoryAndCanStartGeneralChat() {
         val video = "BV1mAam6tEL8"
         val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).addInterceptor { chain ->
             val request = chain.request()
@@ -1828,7 +1901,10 @@ class ThreeTabUnifiedChatAndShareTest {
                 .performClick().assertIsSelected()
 
             composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
-            composeRule.onNodeWithTag("unified_chat_item_conv_general_1").assertDoesNotExist()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithTag("unified_chat_item_conv_general_1").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("unified_chat_item_conv_general_1").assertIsDisplayed()
             composeRule.onNodeWithTag("drawer_new_conversation").assertIsDisplayed().performClick()
             composeRule.onNodeWithTag("chat_empty_general").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_screen").assertDoesNotExist()

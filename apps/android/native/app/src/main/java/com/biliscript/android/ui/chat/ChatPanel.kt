@@ -164,6 +164,7 @@ internal fun ChatPanel(
             voice = voice,
             ready = input.conversationReady,
             busy = busy,
+            isVideoContext = input.isVideoContext,
             followUps = input.followUps?.takeIf { input.activeChatTask != null && input.transcription == null },
             beforeSend = {
                 attachmentWarning = null
