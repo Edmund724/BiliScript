@@ -72,7 +72,7 @@ export function connectGeneralComposer(link: GeneralPanelLink): void {
   });
   const share = Number(new URLSearchParams(location.search).get("share"));
   const tabId = link.currentTab();
-  if (!link.isReadOnlyArchive && !link.collection && !link.workbench) {
+  if (!link.collection && !link.workbench) {
     void pages.followTab(tabId, tabId === share).catch(() => editor.notice("当前页无法共享，请用 @ 重新选择网页。"));
   }
 }

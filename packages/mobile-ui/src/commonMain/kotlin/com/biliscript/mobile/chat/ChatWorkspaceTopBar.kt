@@ -29,6 +29,7 @@ internal fun ChatWorkspaceTopBar(
     headerAction: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
     newConversationLabel: String = "新建对话",
+    showNewConversation: Boolean = true,
     center: @Composable () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -42,16 +43,18 @@ internal fun ChatWorkspaceTopBar(
         ConversationHistoryButton(onOpenHistory)
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center() }
         headerAction?.invoke()
-        BiliTouchIconButton(
-            onClick = onNewConversation,
-            contentDescription = newConversationLabel,
-            tint = colors.textPrimary,
-            modifier = Modifier.testTag("unified_chat_new_button")
-        ) {
-            NewChatComposeIcon(
-                color = colors.textPrimary,
-                modifier = Modifier.size(20.dp)
-            )
+        if (showNewConversation) {
+            BiliTouchIconButton(
+                onClick = onNewConversation,
+                contentDescription = newConversationLabel,
+                tint = colors.textPrimary,
+                modifier = Modifier.testTag("unified_chat_new_button")
+            ) {
+                NewChatComposeIcon(
+                    color = colors.textPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }

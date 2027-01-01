@@ -41,6 +41,7 @@ import {
 } from "../core/context-assembly.js";
 import { resolveAiConversationContext, resolveAiConversationPageRef } from "../ai/context-resolver.js";
 import {
+  applyConversationIdentity,
   applyLiveContextToMain,
   chatSessionState,
   defaultProviderMissingKey,
@@ -73,6 +74,8 @@ import { createContextLoad, isPinnedContextStrict } from "./context-load.js";
 import { createSendGate, type StartSubtitleFetchOptions } from "./send-gate.js";
 import type { EnsureOnDemandAsrResult } from "../asr/asr-trigger.js";
 import { createConversationReplay } from "@biliscript/reader/chat/replay";
+import type { GeneralStreamViewController } from "@biliscript/reader/chat/general-stream-view";
+import { deleteGeneralSegmentEntry } from "./conversation-storage.js";
 
 export {
   chatSessionState,
@@ -206,6 +209,7 @@ export interface CreateChatTabDomainDeps {
   getActiveDocument?: () => Document | null;
   onActiveDocumentChange?: (listener: () => void) => () => void;
   onSettingsClosed?: (listener: () => void) => () => void;
+  generalStreamView?: GeneralStreamViewController;
 }
 
 export interface ChatTabDomain {
@@ -238,7 +242,9 @@ export interface ChatTabDomain {
   getTimestampNavDeps: () => TimestampNavDeps;
   loadConversations: () => Promise<void>;
   bindGeneralSession: (windowId: number) => Promise<void>;
-  startGeneralNewSegment: () => void;
+  startGeneralNewSegment: (opts?: { reason?: "manual" | "reopen"; keepPreviousExpanded?: boolean }) => void;
+  deleteGeneralSegment: (segmentId: string) => Promise<boolean>;
+  renderConversationReplay: () => void;
   restoreLatestConversation: () => Promise<boolean>;
   loadContextState: (opts?: LoadContextStateOptions) => Promise<boolean>;
   renderInitialState: () => void;
@@ -687,13 +693,15 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     ...(deps.onActiveDocumentChange !== undefined ? { onActiveDocumentChange: deps.onActiveDocumentChange } : {}),
     ...(deps.onSettingsClosed !== undefined ? { onSettingsClosed: deps.onSettingsClosed } : {}),
     onEditRollbackReplay: () => replay.render(),
+    ...(deps.generalStreamView ? { generalStreamView: deps.generalStreamView } : {}),
     smoothStream: true
   });
   const replay = createConversationReplay({
     renderer: runtime,
     updateLayout: deps.ui.autosizeInput,
     clearSuggestions: deps.view.suggestions.clear,
-    resetSuggestions: deps.view.suggestions.reset
+    resetSuggestions: deps.view.suggestions.reset,
+    ...(deps.generalStreamView ? { generalStreamView: deps.generalStreamView } : {})
   });
 
   function openConversation(id: string): Promise<boolean> {
@@ -773,7 +781,26 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     getTimestampNavDeps,
     loadConversations: store.loadAll,
     bindGeneralSession: (windowId) => runtime.bindGeneralSession(windowId),
-    startGeneralNewSegment: () => runtime.startGeneralNewSegment(),
+    startGeneralNewSegment: (opts) => runtime.startGeneralNewSegment(opts),
+    async deleteGeneralSegment(segmentId: string) {
+      const confirmed = await confirmPrompt({
+        message: "确定删除这段通用对话吗？删除后无法恢复。",
+        confirmText: "删除",
+        danger: true
+      });
+      if (!confirmed) return false;
+      const updated = await deleteGeneralSegmentEntry(segmentId);
+      if (!updated) return false;
+      applyConversationIdentity({ history: updated });
+      if (deps.generalStreamView?.getSelectedSegmentId() === segmentId) {
+        deps.generalStreamView.selectSegment(null);
+      } else {
+        replay.render();
+      }
+      deps.renderHistoryList();
+      return true;
+    },
+    renderConversationReplay: () => replay.render(),
     restoreLatestConversation: () => restoreLatestSilently(),
     loadContextState: contextLoad.loadContextState,
     renderInitialState,

@@ -311,3 +311,301 @@ export function appendGeneralTurnMessages<T extends { id?: string; segmentId?: s
   const fresh = turnMessages.filter((msg) => !msg.id || !existingIds.has(msg.id));
   return [...existing, ...fresh];
 }
+
+export function isGeneralNewSegmentCommand(input: string): boolean {
+  return /^\/new$/iu.test(input.trim());
+}
+
+export function shouldAutoStartNewGeneralSegmentOnOpen(
+  messages: readonly ChatSessionMessage[],
+  activeSegmentId: string | undefined,
+  nowMs = Date.now(),
+  options: { reopened?: boolean } = {}
+): boolean {
+  if (!messages.length || !activeSegmentId) return false;
+  const segmentMessages = extractSegmentMessages(messages, activeSegmentId);
+  if (!segmentMessages.length) return false;
+  const lastTs = findLastTimestamp(segmentMessages);
+  if (lastTs !== undefined && Math.max(0, nowMs - lastTs) >= GENERAL_SEGMENT_TIMEOUT_MS) {
+    return true;
+  }
+  if (options.reopened) {
+    for (let i = segmentMessages.length - 1; i >= 0; i -= 1) {
+      const role = segmentMessages[i]?.role;
+      if (role === "assistant") return true;
+      if (role === "user") return false;
+    }
+  }
+  return false;
+}
+
+export interface GeneralSegmentCard {
+  segmentId: string;
+  title: string;
+  summary: string;
+  createdAt: number;
+  updatedAt: number;
+  dateKey: string;
+  dateLabel: string;
+  messageCount: number;
+  thumbnailDataUrl?: string;
+  pageAnchor?: GeneralPageAnchor;
+  searchText: string;
+}
+
+export interface GeneralSegmentDateGroup {
+  dateKey: string;
+  dateLabel: string;
+  cards: GeneralSegmentCard[];
+}
+
+function cleanSnippetText(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s+)/gm, "")
+    .replace(/[*_~]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractCardTitle(msg: ChatSessionUserMessage | undefined, anchor: GeneralPageAnchor | undefined): string {
+  const raw = (msg?.userInput ?? msg?.content ?? "").trim();
+  const firstLine = raw.split(/\r?\n/, 1)[0] ?? "";
+  const cleaned = cleanSnippetText(firstLine);
+  if (cleaned) return cleaned.slice(0, 48);
+  if (anchor?.title?.trim()) return anchor.title.trim().slice(0, 48);
+  return "通用对话";
+}
+
+function extractCardSummary(assistantMessages: readonly ChatSessionMessage[]): string {
+  for (const msg of assistantMessages) {
+    if (msg.role !== "assistant" || typeof msg.content !== "string") continue;
+    const cleaned = cleanSnippetText(msg.content);
+    if (cleaned) return cleaned.slice(0, 96);
+  }
+  return "";
+}
+
+function extractCardThumbnail(messages: readonly ChatSessionMessage[]): string | undefined {
+  for (const msg of messages) {
+    if (msg.role !== "user" || !Array.isArray(msg.images)) continue;
+    for (const img of msg.images) {
+      if (img && typeof img.mime === "string" && typeof img.data === "string" && img.mime && img.data) {
+        return `data:${img.mime};base64,${img.data}`;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function formatGeneralDateKey(ts: number): string {
+  const d = new Date(Number.isFinite(ts) && ts > 0 ? ts : Date.now());
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function formatGeneralDateLabel(ts: number, nowMs = Date.now()): string {
+  const target = new Date(Number.isFinite(ts) && ts > 0 ? ts : nowMs);
+  const now = new Date(nowMs);
+  const targetStart = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const diffDays = Math.round((todayStart - targetStart) / 86_400_000);
+  if (diffDays === 0) return "今天";
+  if (diffDays === 1) return "昨天";
+  if (target.getFullYear() === now.getFullYear()) {
+    return `${target.getMonth() + 1}月${target.getDate()}日`;
+  }
+  return `${target.getFullYear()}年${target.getMonth() + 1}月${target.getDate()}日`;
+}
+
+export interface BuildGeneralSegmentCardsOptions {
+  excludeSegmentIds?: ReadonlySet<string>;
+  nowMs?: number;
+}
+
+export function buildGeneralSegmentCards(
+  messages: readonly ChatSessionMessage[],
+  options: BuildGeneralSegmentCardsOptions = {}
+): GeneralSegmentCard[] {
+  const nowMs = typeof options.nowMs === "number" && Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const grouped = new Map<string, ChatSessionMessage[]>();
+  const order: string[] = [];
+  for (const msg of messages) {
+    if (!msg) continue;
+    const segId = getMessageSegmentId(msg);
+    if (options.excludeSegmentIds?.has(segId)) continue;
+    let list = grouped.get(segId);
+    if (!list) {
+      list = [];
+      grouped.set(segId, list);
+      order.push(segId);
+    }
+    list.push(msg);
+  }
+
+  const cards: GeneralSegmentCard[] = [];
+  for (const segmentId of order) {
+    const list = grouped.get(segmentId);
+    if (!list || !list.length) continue;
+    let firstUser: ChatSessionUserMessage | undefined;
+    let pageAnchor: GeneralPageAnchor | undefined;
+    let createdAt = Number.POSITIVE_INFINITY;
+    let updatedAt = 0;
+    let messageCount = 0;
+    const searchParts: string[] = [];
+
+    for (const msg of list) {
+      const ts = typeof msg.createdAt === "number" && Number.isFinite(msg.createdAt) && msg.createdAt > 0
+        ? msg.createdAt
+        : 0;
+      if (ts > 0) {
+        createdAt = Math.min(createdAt, ts);
+        updatedAt = Math.max(updatedAt, ts);
+      }
+      if (msg.role === "user") {
+        messageCount += 1;
+        if (!firstUser) firstUser = msg;
+        if (!pageAnchor && msg.pageAnchor) pageAnchor = msg.pageAnchor;
+        if (msg.userInput) searchParts.push(msg.userInput);
+        if (typeof msg.content === "string" && msg.content) searchParts.push(msg.content);
+      } else if (msg.role === "assistant") {
+        messageCount += 1;
+        if (typeof msg.content === "string" && msg.content) searchParts.push(msg.content);
+      }
+    }
+    if (messageCount === 0) continue;
+    const resolvedCreatedAt = Number.isFinite(createdAt) ? createdAt : (updatedAt || nowMs);
+    const resolvedUpdatedAt = updatedAt || resolvedCreatedAt;
+    const title = extractCardTitle(firstUser, pageAnchor);
+    const summary = extractCardSummary(list);
+    const thumbnailDataUrl = extractCardThumbnail(list);
+    if (pageAnchor?.title) searchParts.push(pageAnchor.title);
+    if (pageAnchor?.url) searchParts.push(pageAnchor.url);
+    cards.push({
+      segmentId,
+      title,
+      summary,
+      createdAt: resolvedCreatedAt,
+      updatedAt: resolvedUpdatedAt,
+      dateKey: formatGeneralDateKey(resolvedCreatedAt),
+      dateLabel: formatGeneralDateLabel(resolvedCreatedAt, nowMs),
+      messageCount,
+      ...(thumbnailDataUrl ? { thumbnailDataUrl } : {}),
+      ...(pageAnchor ? { pageAnchor } : {}),
+      searchText: `${title}\n${summary}\n${searchParts.join("\n")}`.toLowerCase()
+    });
+  }
+
+  cards.sort((a, b) => a.createdAt - b.createdAt || a.updatedAt - b.updatedAt);
+  return cards;
+}
+
+export function filterGeneralSegmentCards(
+  cards: readonly GeneralSegmentCard[],
+  query: string
+): GeneralSegmentCard[] {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return [...cards];
+  return cards.filter((card) => terms.every((term) => card.searchText.includes(term)));
+}
+
+export function groupGeneralSegmentCardsByDate(
+  cards: readonly GeneralSegmentCard[]
+): GeneralSegmentDateGroup[] {
+  const groups: GeneralSegmentDateGroup[] = [];
+  const byKey = new Map<string, GeneralSegmentDateGroup>();
+  for (const card of cards) {
+    let group = byKey.get(card.dateKey);
+    if (!group) {
+      group = { dateKey: card.dateKey, dateLabel: card.dateLabel, cards: [] };
+      byKey.set(card.dateKey, group);
+      groups.push(group);
+    }
+    group.cards.push(card);
+  }
+  return groups;
+}
+
+export function removeGeneralSegmentMessages<T extends { id?: string; segmentId?: string }>(
+  messages: readonly T[],
+  segmentId: string
+): { messages: T[]; removedIds: string[] } {
+  const target = segmentId.trim();
+  if (!target) return { messages: [...messages], removedIds: [] };
+  const kept: T[] = [];
+  const removedIds: string[] = [];
+  for (const msg of messages) {
+    if (getMessageSegmentId(msg) === target) {
+      if (msg.id) removedIds.push(msg.id);
+    } else {
+      kept.push(msg);
+    }
+  }
+  return { messages: kept, removedIds };
+}
+
+export interface LegacyGeneralConversationInput {
+  id: string;
+  createdAt?: number;
+  updatedAt?: number;
+  messages: readonly ChatSessionMessage[];
+}
+
+export function mergeLegacyGeneralConversations(
+  mainMessages: readonly ChatSessionMessage[],
+  legacyConversations: readonly LegacyGeneralConversationInput[]
+): { messages: ChatSessionMessage[]; migratedIds: string[] } {
+  if (!legacyConversations.length) {
+    return { messages: [...mainMessages], migratedIds: [] };
+  }
+  const existingSegments = new Set(mainMessages.map((msg) => getMessageSegmentId(msg)));
+  const existingIds = new Set(mainMessages.map((msg) => msg.id).filter((id): id is string => Boolean(id)));
+  const migratedBlocks: { createdAt: number; messages: ChatSessionMessage[] }[] = [];
+  const migratedIds: string[] = [];
+
+  const sortedLegacy = [...legacyConversations].sort(
+    (a, b) => (a.createdAt ?? a.updatedAt ?? 0) - (b.createdAt ?? b.updatedAt ?? 0)
+  );
+
+  for (const legacy of sortedLegacy) {
+    const segId = legacy.id.trim();
+    if (!segId) continue;
+    migratedIds.push(segId);
+    if (existingSegments.has(segId) || !legacy.messages.length) continue;
+    const baseTs = legacy.createdAt || legacy.updatedAt || Date.now();
+    const stamped: ChatSessionMessage[] = [];
+    for (let i = 0; i < legacy.messages.length; i += 1) {
+      const msg = legacy.messages[i];
+      if (!msg) continue;
+      if (msg.id && existingIds.has(msg.id)) continue;
+      const msgId = msg.id || `migrated_${segId}_${i}`;
+      existingIds.add(msgId);
+      stamped.push({
+        ...msg,
+        id: msgId,
+        segmentId: segId,
+        createdAt: typeof msg.createdAt === "number" && msg.createdAt > 0 ? msg.createdAt : baseTs + i
+      });
+    }
+    if (stamped.length) {
+      existingSegments.add(segId);
+      const firstTs = stamped[0]?.createdAt ?? baseTs;
+      migratedBlocks.push({ createdAt: firstTs, messages: stamped });
+    }
+  }
+
+  if (!migratedBlocks.length) {
+    return { messages: [...mainMessages], migratedIds };
+  }
+
+  const legacyFlat = migratedBlocks.flatMap((block) => block.messages);
+  return {
+    messages: [...legacyFlat, ...mainMessages],
+    migratedIds
+  };
+}

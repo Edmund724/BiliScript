@@ -19,7 +19,6 @@ export interface GeneralPanelLink {
   windowId: number;
   activeSegmentId: string;
   isParallelWindow: boolean;
-  isReadOnlyArchive: boolean;
   currentTab(): number;
   connect(view: GeneralChatView): void;
   pagesChanged(pages: GeneralPage[]): void;

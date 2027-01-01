@@ -7697,30 +7697,212 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
   max-width: 72%;
 }
 
-.chat-general-archive-banner {
+.chat-segment-divider--pending {
+  margin: var(--biliscript-space-lg) 0 var(--biliscript-space-md);
+  color: var(--biliscript-reader-accent);
+}
+
+.chat-segment-divider--pending::before,
+.chat-segment-divider--pending::after {
+  background: color-mix(in srgb, var(--biliscript-reader-accent) 42%, var(--biliscript-reader-border));
+}
+
+.chat-general-history-stream {
+  display: flex;
+  flex-direction: column;
+  gap: var(--biliscript-space-md);
+  margin-bottom: var(--biliscript-space-md);
+}
+
+.chat-general-search-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--biliscript-space-xs);
+  padding: 0 var(--biliscript-space-sm);
+  min-height: 34px;
+  border-radius: var(--biliscript-radius-control);
+  corner-shape: var(--biliscript-corner-shape);
+  border: 1px solid var(--biliscript-reader-border);
+  background: var(--biliscript-reader-surface);
+  color: var(--biliscript-reader-muted);
+}
+
+.chat-general-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--biliscript-reader-text);
+  font: inherit;
+  font-size: var(--biliscript-font-size-sm);
+  padding: var(--biliscript-space-xs) 0;
+  outline: none;
+}
+
+.chat-general-card-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--biliscript-space-md);
+}
+
+.chat-general-date-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--biliscript-space-sm);
+}
+
+.chat-general-date-label {
+  text-align: center;
+  font-size: var(--biliscript-font-size-xs);
+  color: var(--biliscript-reader-muted);
+  user-select: none;
+  padding: var(--biliscript-space-xs) 0;
+}
+
+.chat-general-card {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-radius: var(--biliscript-radius-panel);
+  corner-shape: var(--biliscript-corner-shape);
+  border: 1px solid var(--biliscript-reader-border);
+  background: var(--biliscript-reader-surface);
+  transition: background-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), border-color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+}
+
+.chat-general-card:hover {
+  background: var(--biliscript-reader-fill-hover);
+}
+
+.chat-general-card-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--biliscript-space-sm);
-  padding: var(--biliscript-space-sm) var(--biliscript-space-md);
-  margin-bottom: var(--biliscript-space-sm);
-  border-radius: var(--biliscript-radius-panel);
+  gap: var(--biliscript-space-md);
+  padding: var(--biliscript-space-md);
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-general-card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--biliscript-space-xs);
+}
+
+.chat-general-card-title {
+  font-size: var(--biliscript-font-size-base);
+  font-weight: 600;
+  color: var(--biliscript-reader-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-general-card-summary {
+  font-size: var(--biliscript-font-size-sm);
+  color: var(--biliscript-reader-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.45;
+}
+
+.chat-general-card-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--biliscript-radius-control);
   corner-shape: var(--biliscript-corner-shape);
-  background: var(--biliscript-reader-surface);
+  object-fit: cover;
+  flex-shrink: 0;
+  background: var(--biliscript-reader-card);
+}
+
+.chat-general-card-delete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--biliscript-radius-control);
+  corner-shape: var(--biliscript-corner-shape);
+  background: var(--biliscript-reader-card);
+  color: var(--biliscript-reader-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out), color var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+}
+
+.chat-general-card:hover .chat-general-card-delete,
+.chat-general-card:focus-within .chat-general-card-delete {
+  opacity: 1;
+}
+
+.chat-general-card-delete:hover {
+  color: var(--biliscript-reader-danger);
+}
+
+.chat-general-search-empty {
+  text-align: center;
+  padding: var(--biliscript-space-lg) var(--biliscript-space-md);
   color: var(--biliscript-reader-muted);
   font-size: var(--biliscript-font-size-sm);
 }
 
-.chat-general-archive-banner button {
-  flex-shrink: 0;
+.chat-general-detail-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--biliscript-z-header);
+  display: flex;
+  align-items: center;
+  gap: var(--biliscript-space-sm);
+  padding: var(--biliscript-space-xs) var(--biliscript-space-xs) var(--biliscript-space-sm);
+  margin-bottom: var(--biliscript-space-sm);
+  background: var(--biliscript-reader-card);
+  border-bottom: 1px solid var(--biliscript-reader-border);
+}
+
+.chat-general-detail-back,
+.chat-general-detail-delete {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--biliscript-reader-border);
-  background: transparent;
+  border-radius: var(--biliscript-radius-pill);
+  background: var(--biliscript-reader-surface);
   color: var(--biliscript-reader-text);
-  border-radius: var(--biliscript-radius-control);
-  corner-shape: var(--biliscript-corner-shape);
-  padding: var(--biliscript-space-xs) var(--biliscript-space-sm);
-  font-size: var(--biliscript-font-size-sm);
   cursor: pointer;
+  flex-shrink: 0;
+}
+
+.chat-general-detail-back:hover,
+.chat-general-detail-delete:hover {
+  background: var(--biliscript-reader-fill-hover);
+}
+
+.chat-general-detail-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--biliscript-font-size-base);
+  font-weight: 600;
+  color: var(--biliscript-reader-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chat-load-earlier-wrap {

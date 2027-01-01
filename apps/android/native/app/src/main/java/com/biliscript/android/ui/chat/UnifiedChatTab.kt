@@ -49,9 +49,12 @@ internal fun UnifiedChatTab(
     val videoKey = session?.clipKey
     val drawer = rememberConversationDrawerState(videoKey)
     val keyword = if (drawer.open) uiState.conversationSearchQuery.trim() else ""
+    val videoConversations = remember(uiState.allConversations) {
+        uiState.allConversations.filter { it.isVideoContext }
+    }
     val results = rememberConversationResults(
         store = store,
-        conversations = uiState.allConversations,
+        conversations = videoConversations,
         loading = uiState.conversationsLoading,
         clipKey = drawer.videoScope,
         query = keyword
@@ -68,6 +71,9 @@ internal fun UnifiedChatTab(
         return
     }
     BackHandler(enabled = session != null, onBack = controller::startNewGeneralConversation)
+    BackHandler(enabled = session == null && uiState.selectedSegmentId != null) {
+        controller.selectGeneralSegment(null)
+    }
 
     GeneralChatWorkspace(
         title = uiState.activeConversationTitle,
@@ -94,7 +100,7 @@ internal fun UnifiedChatTab(
         onOpenHistory = controller::refreshAllConversations,
         headerAction = { autoRead.Button() },
         headerFeedback = { autoRead.Feedback() },
-        readOnlyArchive = uiState.isReadOnlyArchive
+        showNewConversation = false
     ) {
         if (session != null) {
             ReaderWorkspaceScreen(
@@ -137,17 +143,36 @@ internal fun GeneralChatPanel(
 ) {
     val modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.settings)
     val conversationId = uiState.activeConversationId
+    val selectedSegmentId = uiState.selectedSegmentId
+    val allHistoryCards = remember(uiState.messages, uiState.expandedSegmentIds, selectedSegmentId) {
+        if (selectedSegmentId != null) emptyList()
+        else buildGeneralSegmentCards(uiState.messages, excludeSegmentIds = uiState.expandedSegmentIds)
+    }
+    val groupedHistoryCards = remember(allHistoryCards, uiState.generalSearchQuery) {
+        filterAndGroupGeneralCards(allHistoryCards, uiState.generalSearchQuery)
+    }
+    val visibleMessages = remember(uiState.messages, selectedSegmentId, uiState.expandedSegmentIds) {
+        if (selectedSegmentId != null) {
+            uiState.messages.filter { it.generalSegmentId() == selectedSegmentId }
+        } else {
+            uiState.messages.filter { it.generalSegmentId() in uiState.expandedSegmentIds }
+        }
+    }
+    val selectedCardTitle = remember(uiState.messages, selectedSegmentId) {
+        if (selectedSegmentId == null) ""
+        else buildGeneralSegmentCards(uiState.messages).firstOrNull { it.segmentId == selectedSegmentId }?.title ?: "通用对话"
+    }
     ChatPanel(
         modifier = modifier,
         beforeComposer = {
-            if (onOpenReading != null && !uiState.isReadOnlyArchive) {
+            if (onOpenReading != null) {
                 val text = uiState.currentDraft.text
                 remember(text) { sharedReadingTarget(text) }?.let { input ->
                     key(input) { OpenReadingAction(store, input, onOpenReading) }
                 }
             }
         },
-        compactionTarget = if (uiState.pendingManualSegment || uiState.isReadOnlyArchive) null
+        compactionTarget = if (uiState.pendingManualSegment) null
             else ChatCompactionTarget(store.host, GENERAL_CHAT_CONTEXT_KEY, conversationId),
         dictationTarget = DictationTarget(store.host, conversationId) {
             controller.state.value.takeIf {
@@ -159,11 +184,11 @@ internal fun GeneralChatPanel(
             attachmentLoader = rememberTextAttachmentLoader(store, uiState.settings.options.textAttachments),
             sendOnEnter = uiState.settings.chatSendOnEnter,
             followUps = controller.followUpActions(),
-            messages = uiState.messages,
+            messages = visibleMessages,
             onConfigureAi = if (modelPicker.active != null) null else {
                 { onOpenSettings(SettingsSection.AI_PROVIDERS.wireKey) }
             },
-            conversationReady = uiState.conversationReady && !uiState.isReadOnlyArchive,
+            conversationReady = uiState.conversationReady,
             activeChatTask = uiState.activeChatTask,
             chatStream = controller.chatStream,
             completedReplies = controller.completedReplies,
@@ -172,9 +197,7 @@ internal fun GeneralChatPanel(
             modelPicker = modelPicker,
             onModelSelect = controller::selectChatModel,
             onThinkingLevelChange = controller::selectThinkingLevel,
-            errorMessage = if (uiState.isReadOnlyArchive) {
-                "该旧通用对话为只读归档，点击右上角返回「通用对话」继续提问。"
-            } else uiState.errorMessage,
+            errorMessage = uiState.errorMessage,
             costGuardMessage = uiState.costGuardMessage,
             onSendMessage = { controller.sendMessage() },
             onEditAndResend = controller::editAndResendMessage,
@@ -185,7 +208,30 @@ internal fun GeneralChatPanel(
             onNewConversation = onNewConversation,
             isVideoContext = false,
             autoFocusInput = false,
-            imeVisibleOverride = imeVisibleOverride
+            imeVisibleOverride = imeVisibleOverride,
+            header = if (selectedSegmentId != null) {
+                {
+                    GeneralSegmentDetailHeader(
+                        title = selectedCardTitle,
+                        onBack = { controller.selectGeneralSegment(null) },
+                        onDelete = { controller.deleteGeneralSegment(selectedSegmentId) }
+                    )
+                }
+            } else null,
+            beforeMessages = if (selectedSegmentId == null && allHistoryCards.isNotEmpty()) {
+                {
+                    generalSegmentCardsItems(
+                        allCards = allHistoryCards,
+                        groups = groupedHistoryCards,
+                        searchQuery = uiState.generalSearchQuery,
+                        onSearchQueryChange = controller::updateGeneralSearchQuery,
+                        onOpenSegment = controller::selectGeneralSegment,
+                        onDeleteSegment = controller::deleteGeneralSegment
+                    )
+                }
+            } else null,
+            pendingSegmentDividerLabel = if (selectedSegmentId == null) uiState.pendingSegmentDividerLabel else null,
+            hasTimelineContent = allHistoryCards.isNotEmpty()
         )
     )
 }

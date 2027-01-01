@@ -9,8 +9,9 @@ import { bindQuizProgress, readQuizProgress } from "../ui/native-widget-render.j
 import { showPanelToast } from "../ui/panel-toast.js";
 import { chatSessionState } from "./chat-state.js";
 import type { ChatSessionUserMessage } from "./conversation-types.js";
-import { collectHistorySearchTurns, type HistorySearchTurn } from "./search-sources.js";
+import { collectHistorySearchTurns } from "./search-sources.js";
 import type { ChatMessageArea } from "./chat-stream-render.js";
+import type { GeneralStreamViewController } from "./general-stream-view.js";
 
 const REPLAY_FRAME_BUDGET_MS = 50;
 
@@ -25,6 +26,7 @@ export interface CreateConversationReplayDeps {
   updateLayout: () => void;
   clearSuggestions: () => void;
   resetSuggestions?: () => void;
+  generalStreamView?: GeneralStreamViewController;
 }
 
 export interface ConversationReplay {
@@ -75,20 +77,31 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
     );
     const total = history.length;
     const isMainStream = isGeneralMainStreamId(convId);
-    let startIndex = isMainStream && total > visibleTailCount ? Math.max(0, total - visibleTailCount) : 0;
-    while (startIndex > 0 && history[startIndex]?.role !== "user") {
-      startIndex -= 1;
-    }
-    if (isMainStream && startIndex > 0) {
-      deps.renderer.messageArea.prependLoadEarlierButton?.(startIndex, () => {
-        visibleTailCount += 40;
-        void renderConversationMessages();
-      });
+    let indicesToRender: number[];
+    const container = deps.renderer.messageArea.getContainer?.();
+    if (isMainStream && deps.generalStreamView && container) {
+      const plan = deps.generalStreamView.renderTimelineHeader(container, history);
+      indicesToRender = plan.visibleIndices;
+    } else {
+      let startIndex = isMainStream && total > visibleTailCount ? Math.max(0, total - visibleTailCount) : 0;
+      while (startIndex > 0 && history[startIndex]?.role !== "user") {
+        startIndex -= 1;
+      }
+      if (isMainStream && startIndex > 0) {
+        deps.renderer.messageArea.prependLoadEarlierButton?.(startIndex, () => {
+          visibleTailCount += 40;
+          void renderConversationMessages();
+        });
+      }
+      indicesToRender = [];
+      for (let i = startIndex; i < total; i += 1) {
+        indicesToRender.push(i);
+      }
     }
     let question: ChatSessionUserMessage | undefined;
     let progress: QuizProgress[] | undefined;
     let deadline = performance.now() + REPLAY_FRAME_BUDGET_MS;
-    for (let index = startIndex; index < total; index += 1) {
+    for (const index of indicesToRender) {
       if (replayGeneration !== generation) {
         return;
       }
@@ -151,6 +164,9 @@ export function createConversationReplay(deps: CreateConversationReplayDeps): Co
     }
     if (replayGeneration !== generation) {
       return;
+    }
+    if (isMainStream && deps.generalStreamView && container) {
+      deps.generalStreamView.appendPendingDividerIfNeeded(container);
     }
     await yieldToActiveMainThread();
     if (replayGeneration !== generation) {

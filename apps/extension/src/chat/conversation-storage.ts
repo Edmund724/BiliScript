@@ -1,4 +1,6 @@
 import { normalizeConversations } from "@biliscript/core/ai/conversation";
+import { GENERAL_MAIN_STREAM_ID, isGeneralMainStreamId } from "@biliscript/core/ai/conversation-types";
+import { mergeLegacyGeneralConversations, removeGeneralSegmentMessages } from "@biliscript/core/ai/general-stream";
 import { CONVERSATIONS_SYNC_SIGNAL_KEY } from "../shared/messaging-protocol.js";
 import {
   buildCanonicalVideoUrl,
@@ -717,13 +719,109 @@ async function lazyMigrateInlineImagesInIdb(
   }
 }
 
+let legacyGeneralMigrationDone = false;
+let legacyGeneralMigrationPromise: Promise<void> | null = null;
+
+async function migrateLegacyGeneralConversationsIfNeeded(
+  store: SubtitleIdbStore,
+  storage?: StorageArea,
+  prefetchedMetas?: Awaited<ReturnType<SubtitleIdbStore["listConversationMetas"]>>
+): Promise<boolean> {
+  if (legacyGeneralMigrationDone) return false;
+  if (!legacyGeneralMigrationPromise) {
+    legacyGeneralMigrationPromise = (async () => {
+      const metas = prefetchedMetas ?? await store.listConversationMetas();
+      const legacyMetas = metas.filter(
+        (meta) => meta.kind === "chat" && !meta.isVideoContext && !isGeneralMainStreamId(meta.id)
+      );
+      if (!legacyMetas.length) {
+        legacyGeneralMigrationDone = true;
+        return;
+      }
+      const rawLegacy = (
+        await Promise.all(legacyMetas.map((meta) => store.getConversation(meta.id)))
+      ).filter((item): item is NonNullable<typeof item> => Boolean(item));
+      const hydration = await hydrateRawConversations(rawLegacy, store);
+      const normalizedLegacy = normalizeConversations(hydration.hydratedRaw).filter(
+        (item): item is Extract<typeof item, { kind: "chat" }> =>
+          item.kind === "chat" && !item.isVideoContext && !isGeneralMainStreamId(item.id)
+      );
+      if (!normalizedLegacy.length) {
+        legacyGeneralMigrationDone = true;
+        return;
+      }
+      const rawMain = await store.getConversation(GENERAL_MAIN_STREAM_ID);
+      let mainMessages: ChatSessionMessage[] = [];
+      let mainCreatedAt = Date.now();
+      let mainUpdatedAt = mainCreatedAt;
+      let mainSummaryAnchor: PersistedConversationRecord["summaryAnchor"] | undefined;
+      if (rawMain) {
+        const mainHydration = await hydrateRawConversations([rawMain], store);
+        const [normalizedMain] = normalizeConversations(mainHydration.hydratedRaw);
+        if (normalizedMain?.kind === "chat") {
+          mainMessages = normalizedMain.messages;
+          mainCreatedAt = normalizedMain.createdAt;
+          mainUpdatedAt = normalizedMain.updatedAt;
+          mainSummaryAnchor = normalizedMain.summaryAnchor;
+        }
+      }
+      const { messages, migratedIds } = mergeLegacyGeneralConversations(mainMessages, normalizedLegacy);
+      const now = Date.now();
+      const [mergedConv] = normalizeConversations([{
+        id: GENERAL_MAIN_STREAM_ID,
+        kind: "chat",
+        title: "通用对话",
+        contextKey: "general",
+        contextTitle: "",
+        contextUrl: "",
+        isVideoContext: false,
+        contextRef: { isVideoContext: false },
+        createdAt: Math.min(mainCreatedAt, ...normalizedLegacy.map((item) => item.createdAt || now)),
+        updatedAt: Math.max(mainUpdatedAt, ...normalizedLegacy.map((item) => item.updatedAt || 0), now),
+        messages,
+        ...(mainSummaryAnchor ? { summaryAnchor: mainSummaryAnchor } : {})
+      }]);
+      if (mergedConv) {
+        const { persisted, images } = extractImagesForAtomicWrite([mergedConv]);
+        const record = persisted[0];
+        if (record) {
+          await store.upsertConversationAtomic({ conversation: record, images });
+        }
+      }
+      if (migratedIds.length) {
+        await store.deleteConversationAtomic(migratedIds);
+        const targetStorage = resolveDefaultLocalStorage(storage);
+        await emitConversationSyncSignal(targetStorage, {
+          op: "delete",
+          originClientId: TAB_CLIENT_ID,
+          deletedIds: parseConversationIdList(migratedIds)
+        });
+      }
+      legacyGeneralMigrationDone = true;
+    })().catch((error) => {
+      logWarn("conversation-storage", "migrate legacy general conversations failed", {
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }).finally(() => {
+      legacyGeneralMigrationPromise = null;
+    });
+  }
+  await legacyGeneralMigrationPromise;
+  return Boolean(
+    prefetchedMetas?.some((meta) => meta.kind === "chat" && !meta.isVideoContext && !isGeneralMainStreamId(meta.id))
+  );
+}
+
 export async function listConversationSummaries(
   storage?: StorageArea
 ): Promise<ConversationSummaryItem[]> {
   const store = resolveActiveSubtitleStore();
   const targetStorage = resolveDefaultLocalStorage(storage);
   await migrateLegacyLocalHistoryIfNeeded(targetStorage, store);
-  const metas = await store.listConversationMetas();
+  let metas = await store.listConversationMetas();
+  if (await migrateLegacyGeneralConversationsIfNeeded(store, targetStorage, metas)) {
+    metas = await store.listConversationMetas();
+  }
   const summaries = sortSummariesDesc(
     metas
       .map((meta) => toConversationSummaryItem(meta))
@@ -740,6 +838,9 @@ export async function readConversationById(
   const store = resolveActiveSubtitleStore();
   const targetStorage = resolveDefaultLocalStorage(storage);
   await migrateLegacyLocalHistoryIfNeeded(targetStorage, store);
+  if (isGeneralMainStreamId(id)) {
+    await migrateLegacyGeneralConversationsIfNeeded(store, targetStorage);
+  }
   const raw = await store.getConversation(id);
   if (!raw) {
     return null;
@@ -869,6 +970,28 @@ export async function deleteConversationEntry(
     deletedIds: [cleanId]
   });
   return parseConversationIdList(res.removedIds);
+}
+
+export async function deleteGeneralSegmentEntry(
+  segmentId: string,
+  options: { storage?: StorageArea; clientId?: string } = {}
+): Promise<ChatSessionMessage[] | null> {
+  const current = await readConversationById(GENERAL_MAIN_STREAM_ID, options.storage);
+  if (!current || current.kind !== "chat") return null;
+  const { messages, removedIds } = removeGeneralSegmentMessages(current.messages, segmentId);
+  if (!removedIds.length && messages.length === current.messages.length) {
+    return current.messages;
+  }
+  const next: StoredConversation = {
+    ...current,
+    updatedAt: Date.now(),
+    messages
+  };
+  await saveConversationEntry(next, {
+    ...options,
+    clearSummaryAnchor: true
+  });
+  return messages;
 }
 
 export async function clearConversationHistory(

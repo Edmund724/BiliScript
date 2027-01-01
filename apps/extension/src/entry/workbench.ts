@@ -17,7 +17,6 @@ async function mount() {
   mountSidebar();
   const conversation = element("conversation");
   const sections = { chat: conversation, library: element("materials"), tasks: element("jobs") };
-  const start = element<HTMLButtonElement>("start");
   const settings = element<HTMLButtonElement>("settings");
   const notice = element("notice");
   const count = element("task-count");
@@ -58,10 +57,6 @@ async function mount() {
   element("tasks").onclick = () => show("tasks");
   element("library").onclick = openLibrarySearch;
   element("search").onclick = openLibrarySearch;
-  start.onclick = () => {
-    show("chat");
-    view?.newSegment();
-  };
   settings.onclick = () => {
     show("chat");
     view?.openSettings();
@@ -77,7 +72,6 @@ async function mount() {
     tabId: tab.id,
     setView(next) {
       view = next;
-      start.disabled = !next;
       settings.disabled = !next;
     }
   });

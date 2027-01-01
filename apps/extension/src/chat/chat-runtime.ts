@@ -41,8 +41,10 @@ import {
   findLatestSegmentId,
   getMessageSegmentId,
   historyBeforeGeneralReplacement,
+  isGeneralNewSegmentCommand,
   resolveGeneralSegmentDecision
 } from "@biliscript/core/ai/general-stream";
+import type { GeneralStreamViewController } from "@biliscript/reader/chat/general-stream-view";
 import { buildBrowserScope, currentBrowserTarget, type BrowserControl } from "../browser/scope.js";
 import {
   getGeneralPrimaryPageAnchor,
@@ -243,6 +245,7 @@ export interface CreateChatRuntimeDeps {
   browserControl?: BrowserControl;
   getMcpSelection?: () => ChatMcpSelection | null;
   onEditRollbackReplay?: () => void;
+  generalStreamView?: GeneralStreamViewController;
   onGeneralHistoryChange?: () => void;
   isSessionClosed?: () => boolean;
   resolveProviderOrigin?: (providerId: string) => string | null;
@@ -529,6 +532,17 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   async function sendManualTurn(text: string, options: SendTurnOptions = {}, reverse = false): Promise<SendVerdict> {
     const input = options.followUpEdit?.text ?? (options.slashSkill ? options.userInput ?? "" : text);
+    if (isGeneralChat() && !options.slashSkill && !options.quote && isGeneralNewSegmentCommand(input)) {
+      if (isTurnActive()) {
+        deps.ui.inputNotice.show("当前回复尚未完成，请等回复完成或停止生成后再开启新话题。", 4000);
+        return "blocked";
+      }
+      deps.input.value = "";
+      deps.ui.autosizeInput();
+      startGeneralNewSegment({ reason: "manual" });
+      deps.input.focus({ preventScroll: true });
+      return "accepted";
+    }
     if (!isTurnActive()) return sendTurn(text, options, { text: input });
     if (isGeneralChat()) {
       deps.ui.inputNotice.show("当前回复尚未完成，草稿已保留。请等回复完成或停止生成后再发送。", 4000);
@@ -810,17 +824,26 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     await generalSession.bind();
   }
 
-  function startGeneralNewSegment(): void {
+  function startGeneralNewSegment(opts: { reason?: "manual" | "reopen"; keepPreviousExpanded?: boolean } = {}): void {
     if (!isGeneralChat()) return;
     const panel = generalPanel();
-    if (panel?.isReadOnlyArchive) {
-      panel.open();
-      return;
+    const prevSegId = panel?.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory);
+    if (deps.generalStreamView?.getSelectedSegmentId()) {
+      deps.generalStreamView.selectSegment(null);
     }
-    pendingManualGeneralSegment = true;
-    const nextSegId = `seg_${crypto.randomUUID().slice(0, 12)}`;
-    panel?.segmentChanged(nextSegId, false);
-    deps.ui.messagesNotice.show("已新起一段，下一条提问将使用独立上下文", 3000);
+    if (opts.keepPreviousExpanded !== false && prevSegId) {
+      deps.generalStreamView?.markSegmentExpanded(prevSegId);
+    }
+    const label = opts.reason === "reopen" ? "新话题 · 独立上下文" : "新起一段 · 独立上下文";
+    if (!pendingManualGeneralSegment) {
+      pendingManualGeneralSegment = true;
+      const nextSegId = `seg_${crypto.randomUUID().slice(0, 12)}`;
+      panel?.segmentChanged(nextSegId, false);
+      deps.generalStreamView?.markSegmentExpanded(nextSegId);
+    }
+    deps.generalStreamView?.setPendingDivider(label);
+    messageArea.setPendingSegmentDivider?.(label);
+    scrollToBottom(true, { instant: true });
   }
 
   function dispatchChatPortMessage(current: ActiveTurnState, msg: ChatPortMessage, port: ChatRuntimePort): void {
@@ -1639,10 +1662,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         return "blocked";
       }
       const general = isGeneralChat() ? generalSession : undefined;
-      if (isGeneralChat() && generalPanel()?.isReadOnlyArchive) {
-        deps.ui.inputNotice.show("该旧通用对话为只读归档，请返回「通用对话」继续提问", 4000);
-        return "blocked";
-      }
       if (isGeneralChat() && (!general || general.sessionId !== chatSessionState.currentConversationId)) {
         deps.ui.inputNotice.show("通用对话正在连接，请稍后重试", 4000);
         return "blocked";
@@ -1681,10 +1700,15 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       let generalSegmentId: string | undefined;
       let generalSegmentBoundary: GeneralSegmentBoundary | undefined;
       let generalActiveHistory: ChatSessionMessage[] | undefined;
+      const focusedSegmentId = isMainGeneralStream ? deps.generalStreamView?.getSelectedSegmentId() ?? null : null;
       if (isMainGeneralStream && generalEdit) {
         generalSegmentId = generalEdit.segmentId;
         generalSegmentBoundary = generalEdit.boundary;
         generalActiveHistory = snapshotGeneralSegment(generalEdit.segmentId);
+      } else if (isMainGeneralStream && focusedSegmentId && !branched) {
+        generalSegmentId = focusedSegmentId;
+        generalActiveHistory = snapshotGeneralSegment(focusedSegmentId);
+        pendingManualGeneralSegment = false;
       } else if (isMainGeneralStream && !branched) {
         const currentSegId = panelLink?.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory);
         const currentSegMessages = snapshotGeneralSegment(currentSegId);
@@ -1708,9 +1732,13 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         generalActiveHistory = decision.activeHistory;
         pendingManualGeneralSegment = false;
         panelLink?.segmentChanged(decision.segmentId, false);
+        deps.generalStreamView?.markSegmentExpanded(decision.segmentId);
       } else if (isMainGeneralStream && branch) {
         const targetMsg = branch.originalHistory[branch.userIndex];
         generalSegmentId = getMessageSegmentId(targetMsg);
+      }
+      if (isMainGeneralStream) {
+        deps.generalStreamView?.setPendingDivider(null);
       }
       if (generalSegmentId && (generalEdit || branch)) {
         pendingManualGeneralSegment = false;

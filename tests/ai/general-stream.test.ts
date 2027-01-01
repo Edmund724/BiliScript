@@ -1,10 +1,17 @@
 import { assert, describe, expect, it } from "vitest";
 import {
   appendGeneralTurnMessages,
+  buildGeneralSegmentCards,
   extractSegmentMessages,
+  filterGeneralSegmentCards,
   GENERAL_SEGMENT_TIMEOUT_MS,
+  groupGeneralSegmentCardsByDate,
+  isGeneralNewSegmentCommand,
+  mergeLegacyGeneralConversations,
   normalizeGeneralPageAnchor,
-  resolveGeneralSegmentDecision
+  removeGeneralSegmentMessages,
+  resolveGeneralSegmentDecision,
+  shouldAutoStartNewGeneralSegmentOnOpen
 } from "@biliscript/core/ai/general-stream";
 import {
   createGeneralHistoryTools,
@@ -269,5 +276,119 @@ describe("general-recall precheck, tools, and personal memory", () => {
     const removed = applyPersonalMemoryMutation(stored, { action: "remove", id: "mem_1" });
     expect(removed.ok).toBe(true);
     expect(removed.items).toHaveLength(0);
+  });
+});
+
+describe("general-stream cards, deletion, reopen slicing, and legacy migration", () => {
+  const day1 = new Date(2026, 10, 24, 15, 9, 0).getTime();
+  const day2 = new Date(2026, 11, 11, 10, 0, 0).getTime();
+  const nowMs = new Date(2026, 11, 11, 12, 0, 0).getTime();
+
+  it("builds date-grouped cards sorted by createdAt and filters by keywords", () => {
+    const messages: ChatSessionMessage[] = [
+      {
+        id: "u1",
+        role: "user",
+        content: "# 低AGEs健康烹饪法\n请总结一下",
+        segmentId: "seg-1",
+        createdAt: day1,
+        images: [{ mime: "image/png", data: "AAAA" }]
+      },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "### 核心观点\n高温久煎烤AGEs激增，推荐湿热快烹与酸性腌制。",
+        segmentId: "seg-1",
+        createdAt: day1 + 2000
+      },
+      {
+        id: "u2",
+        role: "user",
+        content: "企业落地AI避坑与切入点",
+        segmentId: "seg-2",
+        createdAt: day2
+      },
+      {
+        id: "a2",
+        role: "assistant",
+        content: "五类冤枉钱与四类可交给AI的工作。",
+        segmentId: "seg-2",
+        createdAt: day2 + 2000
+      },
+      {
+        id: "u3",
+        role: "user",
+        content: "当前活跃段问题",
+        segmentId: "seg-active",
+        createdAt: nowMs - 1000
+      }
+    ];
+
+    const cards = buildGeneralSegmentCards(messages, {
+      excludeSegmentIds: new Set(["seg-active"]),
+      nowMs
+    });
+    expect(cards).toHaveLength(2);
+    expect(cards[0]?.segmentId).toBe("seg-1");
+    expect(cards[0]?.title).toBe("低AGEs健康烹饪法");
+    expect(cards[0]?.summary).toContain("高温久煎烤AGEs激增");
+    expect(cards[0]?.thumbnailDataUrl).toBe("data:image/png;base64,AAAA");
+    expect(cards[0]?.dateLabel).toBe("11月24日");
+    expect(cards[1]?.dateLabel).toBe("今天");
+    expect(cards[1]?.thumbnailDataUrl).toBeUndefined();
+
+    const groups = groupGeneralSegmentCardsByDate(cards);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]?.cards).toHaveLength(1);
+    expect(filterGeneralSegmentCards(cards, "湿热快烹").map((c) => c.segmentId)).toEqual(["seg-1"]);
+    expect(filterGeneralSegmentCards(cards, "企业 冤枉钱").map((c) => c.segmentId)).toEqual(["seg-2"]);
+  });
+
+  it("detects /new command and auto-starts new segment on reopen or timeout", () => {
+    expect(isGeneralNewSegmentCommand("/new")).toBe(true);
+    expect(isGeneralNewSegmentCommand("  /NEW  ")).toBe(true);
+    expect(isGeneralNewSegmentCommand("/new topic")).toBe(false);
+
+    const finished: ChatSessionMessage[] = [
+      { id: "u1", role: "user", content: "hi", segmentId: "seg-1", createdAt: nowMs - 60_000 },
+      { id: "a1", role: "assistant", content: "hello", segmentId: "seg-1", createdAt: nowMs - 55_000 }
+    ];
+    expect(shouldAutoStartNewGeneralSegmentOnOpen(finished, "seg-1", nowMs, { reopened: false })).toBe(false);
+    expect(shouldAutoStartNewGeneralSegmentOnOpen(finished, "seg-1", nowMs, { reopened: true })).toBe(true);
+    expect(
+      shouldAutoStartNewGeneralSegmentOnOpen(finished, "seg-1", nowMs + GENERAL_SEGMENT_TIMEOUT_MS, { reopened: false })
+    ).toBe(true);
+  });
+
+  it("removes a segment cleanly and merges legacy general conversations idempotently", () => {
+    const main: ChatSessionMessage[] = [
+      { id: "u2", role: "user", content: "主流提问", segmentId: "seg-main", createdAt: day2 }
+    ];
+    const migrated = mergeLegacyGeneralConversations(main, [
+      {
+        id: "legacy-conv-1",
+        createdAt: day1,
+        messages: [
+          { role: "user", content: "旧通用提问" },
+          { role: "assistant", content: "旧通用回答" }
+        ]
+      }
+    ]);
+    expect(migrated.migratedIds).toEqual(["legacy-conv-1"]);
+    expect(migrated.messages).toHaveLength(3);
+    expect(migrated.messages[0]?.segmentId).toBe("legacy-conv-1");
+
+    const again = mergeLegacyGeneralConversations(migrated.messages, [
+      {
+        id: "legacy-conv-1",
+        createdAt: day1,
+        messages: [{ role: "user", content: "旧通用提问" }]
+      }
+    ]);
+    expect(again.messages).toHaveLength(3);
+
+    const removed = removeGeneralSegmentMessages(migrated.messages, "legacy-conv-1");
+    expect(removed.messages.map((m) => m.id)).toEqual(["u2"]);
+    expect(removed.removedIds).toHaveLength(2);
   });
 });

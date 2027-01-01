@@ -151,7 +151,16 @@ export function mountLibrary(actions: LibraryActions) {
     removeTopic.hidden = !topic;
     const subset = scope.value === "saved" ? data.favorites : topic?.itemIds;
     const keys = subset && new Set(subset);
-    const items = data.items.filter(item => (!keys || keys.has(item.id)) && (!kind.value || item.kind === kind.value));
+    const hasQuery = Boolean(query.value.trim());
+    const isGeneralSegment = (item: LibraryItem) => item.kind === "chat" && Boolean(item.segmentId);
+    const items = data.items.filter(item => {
+      if (keys && !keys.has(item.id)) return false;
+      if (kind.value === "general") return isGeneralSegment(item);
+      if (kind.value === "chat") return item.kind === "chat" && !item.segmentId;
+      if (kind.value) return item.kind === kind.value;
+      if (!keys && !hasQuery && isGeneralSegment(item)) return false;
+      return true;
+    });
     matches = [];
     updateSelection();
     list.replaceChildren();
@@ -202,12 +211,14 @@ export function mountLibrary(actions: LibraryActions) {
       topics.replaceChildren(...data.topics.map(topic => button(topic.name, () => setScope(topic.id))));
       if (!data.topics.length) topics.append(button("新建专题", () => openTopic("new")));
       const recent = element("recent");
-      recent.replaceChildren(...data.items.slice(0, 8).map(item => {
+      const videoSessions = data.items.filter(item => item.kind === "chat" && !item.segmentId);
+      const sidebarItems = videoSessions.length ? videoSessions : data.items.filter(item => item.kind === "video");
+      recent.replaceChildren(...sidebarItems.slice(0, 8).map(item => {
         const link = button(item.title, () => openDetail(item));
         link.title = item.title;
         return link;
       }));
-      element("recent-section").hidden = !data.items.length;
+      element("recent-section").hidden = !sidebarItems.length;
       render();
     } catch (error) {
       if (id !== loading) return;

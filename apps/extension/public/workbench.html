@@ -22,9 +22,8 @@
           <button id="collapse" data-icon="panelLeftClose" aria-label="收起侧栏" title="收起侧栏" aria-controls="sidebar" aria-expanded="true"></button>
         </div>
       </header>
-      <button id="start" data-icon="newChat" disabled title="新起一段"><span class="label">新起一段</span></button>
       <nav aria-label="工作台">
-        <button id="chat" data-icon="messageSquare" aria-current="page" title="对话"><span class="label">对话</span></button>
+        <button id="chat" data-icon="messageSquare" aria-current="page" title="主对话"><span class="label">主对话</span></button>
         <button id="library" data-icon="bookMarked" title="资料库"><span class="label">资料库</span></button>
         <button id="tasks" data-icon="batchSummary" title="任务"><span class="label">任务</span><span id="task-count"></span></button>
       </nav>
@@ -34,7 +33,7 @@
           <div id="topics"></div>
         </section>
         <section hidden id="recent-section">
-          <header><h2>最近更新</h2></header>
+          <header><h2>视频会话</h2></header>
           <div id="recent"></div>
         </section>
       </div>
@@ -58,7 +57,8 @@
             <option value="video">视频</option>
             <option value="note">笔记</option>
             <option value="highlight">高亮</option>
-            <option value="chat">对话</option>
+            <option value="chat">视频对话</option>
+            <option value="general">通用对话</option>
           </select>
           <button id="create" data-icon="plus">新建专题</button>
           <button id="remove-topic" hidden>删除专题</button>

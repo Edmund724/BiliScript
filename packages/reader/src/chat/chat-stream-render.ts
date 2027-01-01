@@ -80,6 +80,8 @@ export interface AppendUserMessageOptions {
 export interface ChatMessageArea {
   appendUserMessage: (text: string, opts?: AppendUserMessageOptions) => HTMLDivElement | void;
   prependLoadEarlierButton?: (remainingCount: number, onLoadEarlier: () => void) => void;
+  setPendingSegmentDivider?: (label: string | null) => void;
+  getContainer?: () => HTMLElement;
   markUserMessageCommitted?: (node: HTMLDivElement, historyIndex: number) => void;
   removeMessagesFrom?: (node: HTMLDivElement) => void;
   appendAssistantMessage: (opts?: { source?: ChatMessageSource; runId?: string; messageId?: string }) => ChatAssistantTurn;
@@ -462,6 +464,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       text,
       { source = "live", messageId, images = [], attachments = [], slashSkill, userInput, quote, historyIndex, segmentBoundary } = {}
     ) {
+      deps.messages.querySelectorAll('[data-pending-segment-divider="1"]').forEach((el) => el.remove());
       return messageActions.appendUserMessageNode(text, source, messageId, images, {
         ...(attachments.length ? { attachments } : {}),
         ...(slashSkill ? { slashSkill } : {}),
@@ -470,6 +473,24 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
         ...(historyIndex !== undefined ? { historyIndex } : {}),
         ...(segmentBoundary ? { segmentBoundary } : {})
       });
+    },
+    setPendingSegmentDivider(label) {
+      deps.messages.querySelectorAll('[data-pending-segment-divider="1"]').forEach((el) => el.remove());
+      const clean = label?.trim();
+      if (!clean) return;
+      const doc = deps.messages.ownerDocument;
+      const divider = doc.createElement("div");
+      divider.className = "chat-segment-divider chat-segment-divider--pending";
+      divider.setAttribute("role", "separator");
+      divider.dataset.pendingSegmentDivider = "1";
+      const span = doc.createElement("span");
+      span.textContent = clean;
+      divider.appendChild(span);
+      deps.messages.appendChild(divider);
+      syncScrollTopRecedeState(deps.messages);
+    },
+    getContainer() {
+      return deps.messages;
     },
     prependLoadEarlierButton(remainingCount, onLoadEarlier) {
       if (remainingCount <= 0) return;

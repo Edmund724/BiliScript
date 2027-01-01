@@ -159,9 +159,10 @@ export async function collectLibraryItems(store: SubtitleIdbStore, saved: SavedV
       continue;
     }
     const video = conversationSource(meta);
+    if (!video && !meta.isVideoContext) continue;
     items.push({
       kind: "chat", id: "chat:" + meta.id, conversationId: meta.id, available: true,
-      title: video ? displayTitle(meta.title || video.title, video.ref) : meta.title || "通用对话",
+      title: video ? displayTitle(meta.title || video.title, video.ref) : meta.title || "视频对话",
       detail: [video?.title, meta.messageCount + " 条消息"].filter(Boolean).join(" · "),
       updatedAt: meta.updatedAt, ...(video ? { url: buildCanonicalVideoUrl(video.ref, video.pageIndex) } : {})
     });

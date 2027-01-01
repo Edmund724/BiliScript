@@ -1,4 +1,4 @@
-import { GENERAL_MAIN_STREAM_ID, isGeneralMainStreamId } from "@biliscript/core/ai/conversation-types";
+import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
 import { listenGeneralPanel } from "../shared/general-panel-client.js";
 import { TAKE_COLLECTION_INTENT, isCollectionIntent, type CollectionIntent } from "../shared/collection-actions.js";
 import { GENERAL_PANEL_CLOSE, GENERAL_PANEL_PORT } from "../shared/general-panel.js";
@@ -76,15 +76,14 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     }
   }
   let pending = false;
-  async function show(target: number, selection?: string, openId?: string) {
+  async function show(target: number, selection?: string, _openId?: string) {
     const request = ++seq;
     if (tabId !== target || !connection) {
       tabId = target;
       trackView();
     }
     pending = true;
-    const requestedId = openId && openId.trim() ? openId.trim() : GENERAL_MAIN_STREAM_ID;
-    const session = await resolveGeneralSession(target, windowId, requestedId);
+    const session = await resolveGeneralSession(target, windowId, GENERAL_MAIN_STREAM_ID);
     if (seq === request) pending = false;
     const id = session.id;
     if (selection) selections.set(id, [...(selections.get(id) ?? []), selection]);
@@ -104,7 +103,6 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     pages = workbench ? [] : session.pages;
     activeSegmentId = session.activeSegmentId;
     isParallelWindow = session.isParallelWindow;
-    const isReadOnlyArchive = !isGeneralMainStreamId(id);
     window.biliscriptGeneralPanel = {
       collection,
       workbench: !!workbench,
@@ -116,12 +114,11 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
       get isParallelWindow() {
         return isParallelWindow;
       },
-      isReadOnlyArchive,
       currentTab: () => tabId,
       connect(next) {
         if (current !== id) return;
         view = next;
-        if (!isReadOnlyArchive) workbench?.setView(next);
+        workbench?.setView(next);
         next.setPages(pages);
         flush();
       },
@@ -145,8 +142,7 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     url.searchParams.set("general", "chat");
     url.searchParams.set("sid", id);
     if (workbench) url.searchParams.set("workbench", "1");
-    if (isReadOnlyArchive) url.searchParams.set("history", "1");
-    if (session.created && !collection && !selection && !isReadOnlyArchive && !workbench) url.searchParams.set("share", String(target));
+    if (session.created && !collection && !selection && !workbench) url.searchParams.set("share", String(target));
     const frame = document.createElement("iframe");
     frame.className = "general-chat-frame";
     frame.title = "通用对话";

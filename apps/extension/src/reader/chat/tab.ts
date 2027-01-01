@@ -1,5 +1,10 @@
 import { state } from "@biliscript/reader/state/page-state";
 import { parseConversationId } from "@biliscript/core/shared/brand";
+import {
+  findLatestSegmentId,
+  shouldAutoStartNewGeneralSegmentOnOpen
+} from "@biliscript/core/ai/general-stream";
+import { createGeneralStreamView } from "@biliscript/reader/chat/general-stream-view";
 import { ensureConversationId } from "@biliscript/reader/chat/chat-state";
 import { createBrowserControl } from "../../browser/scope.js";
 import { generalPanel } from "../../general/panel-link.js";
@@ -718,7 +723,17 @@ const setupFlow = createChatSetupFlow({
   showNotice: messagesNotice.show
 });
 
+const generalStreamView = general
+  ? createGeneralStreamView({
+      onRequestReplay: () => chatDomain.renderConversationReplay(),
+      onDeleteSegment: async (segmentId) => {
+        await chatDomain.deleteGeneralSegment(segmentId);
+      }
+    })
+  : undefined;
+
 const chatDomain = createChatTabDomain({
+  ...(generalStreamView ? { generalStreamView } : {}),
   messages: els.messages,
   input: els.input,
   ui: {
@@ -1612,6 +1627,16 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
       await chatDomain.openConversation(id);
     }
     ensureConversationId(id);
+    const activeSegId = general.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory);
+    if (
+      generalStreamView &&
+      shouldAutoStartNewGeneralSegmentOnOpen(chatSessionState.chatHistory, activeSegId, Date.now(), { reopened: true })
+    ) {
+      generalStreamView.collapseAllHistorySegments();
+      chatDomain.startGeneralNewSegment({ reason: "reopen", keepPreviousExpanded: false });
+    } else {
+      generalStreamView?.collapseAllHistorySegments(activeSegId);
+    }
   } else {
     await chatDomain.restoreLatestConversation();
   }
@@ -1623,29 +1648,7 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   syncToolsVideoContextItems();
   if (general) {
     if (els.newChatBtn) {
-      const label = general.isReadOnlyArchive ? "返回通用对话" : "新起一段";
-      const caption = els.newChatBtn.querySelector("span");
-      if (caption) caption.textContent = label;
-      els.newChatBtn.title = label;
-      els.newChatBtn.setAttribute("aria-label", label);
-    }
-    if (general.isReadOnlyArchive) {
-      const card = els.input.closest(".chat-input-card");
-      if (card && !card.querySelector(".chat-general-archive-banner")) {
-        const banner = document.createElement("div");
-        banner.className = "chat-general-archive-banner";
-        const tip = document.createElement("span");
-        tip.textContent = "旧通用对话仅支持查看与删除";
-        const backBtn = document.createElement("button");
-        backBtn.type = "button";
-        backBtn.textContent = "返回通用对话";
-        backBtn.addEventListener("click", () => general.open());
-        banner.append(tip, backBtn);
-        card.prepend(banner);
-      }
-      els.input.disabled = true;
-      els.input.placeholder = "旧通用对话为只读归档";
-      els.sendBtn.disabled = true;
+      els.newChatBtn.hidden = true;
     }
     const { openPagePicker } = initGeneralComposer(general, {
       newSegment: () => chatDomain.startGeneralNewSegment(),
@@ -1893,11 +1896,7 @@ export async function runVideoNotePrompt(): Promise<boolean> {
 
 async function startFreshConversation(): Promise<boolean> {
   if (general) {
-    if (general.isReadOnlyArchive) {
-      general.open();
-      return true;
-    }
-    chatDomain.startGeneralNewSegment();
+    chatDomain.startGeneralNewSegment({ reason: "manual" });
     return true;
   }
   const started = await chatDomain.startNewConversation();
