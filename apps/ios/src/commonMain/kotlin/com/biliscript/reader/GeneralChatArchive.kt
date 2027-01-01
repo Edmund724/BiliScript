@@ -1,6 +1,11 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.chat.segmentSearchTerms
 import com.biliscript.mobile.core.encodeChatQuote
+import com.biliscript.mobile.reader.searchConversationMessages
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.*
 
@@ -10,8 +15,92 @@ internal data class GeneralChatSummary(
     val excerpt: String,
     val updatedAtMs: Long,
     val messageCount: Int,
-    val matchedQuery: String?
+    val matchedQuery: String?,
+    val segment: String? = null
 )
+
+internal val Turn.generalSegment get() = segmentId?.trim()?.takeIf { it.isNotEmpty() } ?: "legacy"
+
+internal fun TurnHistory.segmentSummary(): GeneralChatSummary = GeneralChatSummary(
+    id = GENERAL_MAIN_STREAM_ID,
+    title = first().question.take(96),
+    excerpt = last().answer.take(96),
+    updatedAtMs = last().createdAtMs ?: 0L,
+    messageCount = sumOf { 2 + it.followUpQuestions.size },
+    matchedQuery = null,
+    segment = last().generalSegment
+)
+
+internal suspend fun CoreReader.loadSegment(segment: String?): TurnHistory? {
+    val store = chatStore
+    if (store != null) return withContext(Dispatchers.Default) {
+        val row = store.readSegment(segment) ?: return@withContext null
+        row.getValue("messages").jsonArray.generalTurns().takeIf { it.isNotEmpty() }
+    }
+    val stream = loadGeneral(GENERAL_MAIN_STREAM_ID) ?: return null
+    val selected = segment ?: stream.lastOrNull()?.generalSegment ?: return null
+    return TurnHistory(stream.rows.filter { it.turn.generalSegment == selected }).takeIf { it.isNotEmpty() }
+}
+
+private fun GeneralChatSummary.matches(terms: List<String>, messages: Sequence<String>): GeneralChatSummary? {
+    val remaining = terms.filterNot { title.contains(it, true) || excerpt.contains(it, true) }.toMutableSet()
+    if (remaining.isEmpty()) return this
+    for (message in messages) {
+        remaining.removeAll { message.contains(it, true) }
+        if (remaining.isEmpty()) return this
+    }
+    return null
+}
+
+internal suspend fun CoreReader.generalTopics(query: String): List<GeneralChatSummary> = withContext(Dispatchers.Default) {
+    val store = chatStore
+    val keyword = query.trim()
+    val terms = segmentSearchTerms(keyword)
+    if (store == null) {
+        val separate = generalConversations(keyword).filterNot { it.id == GENERAL_MAIN_STREAM_ID }
+        val rows = loadGeneral(GENERAL_MAIN_STREAM_ID)?.rows.orEmpty().groupBy { it.turn.generalSegment }
+        return@withContext separate + rows.values.mapNotNull { turns ->
+            val summary = TurnHistory(turns).segmentSummary()
+            if (keyword.isEmpty()) summary else summary.matches(terms, turns.asSequence().flatMap { (turn) ->
+                listOf(turn.question, turn.answer) + turn.followUpQuestions
+            })?.copy(matchedQuery = keyword)
+        }
+    }
+    val result = mutableListOf<GeneralChatSummary>()
+    val limit = 64
+    var offset = 0
+    do {
+        ensureActive()
+        val page = store.generalTopics(offset, limit)
+        val rows = page.map { item ->
+            GeneralChatSummary(item.id, item.label.orEmpty(), item.preview, item.updated, item.messageCount, null, item.segment)
+        }
+        if (keyword.isEmpty()) result.addAll(rows)
+        else {
+            val (segments, separate) = rows.partition { it.segment != null }
+            for (row in segments) {
+                ensureActive()
+                val messages = sequence {
+                    for (message in store.searchMessages(row.id, row.segment)) {
+                        val raw = message.jsonObject
+                        yield((raw["userInput"] ?: raw["content"])?.jsonPrimitive?.contentOrNull.orEmpty())
+                    }
+                }
+                row.matches(terms, messages)?.let { result.add(it.copy(matchedQuery = keyword)) }
+            }
+            val matches = searchConversationMessages(
+                separate, keyword, { store.searchMessages(it.id, null) }, { input, script -> evaluateWorker(input, script) }
+            ) { row, excerpt -> row.copy(excerpt = excerpt, matchedQuery = keyword) }
+            for (row in matches) {
+                if (row.matchedQuery != null || row.title.contains(keyword, true) || row.excerpt.contains(keyword, true)) {
+                    result.add(row.copy(matchedQuery = keyword))
+                }
+            }
+        }
+        offset += page.size
+    } while (page.size == limit)
+    result
+}
 
 internal suspend fun CoreReader.generalConversations(keyword: String = ""): List<GeneralChatSummary> {
     val result = generalHistory(buildJsonObject { put("keyword", keyword) }, """
@@ -50,28 +139,41 @@ internal suspend fun CoreReader.backfillGeneralIndex() {
 
 internal data class GeneralSaveResult(val removed: Set<String>, val canCompact: Boolean)
 
-internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory): GeneralSaveResult {
+internal suspend fun CoreReader.saveGeneral(id: String, turns: TurnHistory, persisted: Int = 0): GeneralSaveResult {
     require(id.isNotBlank() && turns.isNotEmpty())
-    // 当前状态只含选中段。保留其他段原文，工具和回答一起交给 finish，以免把工具结果当成问题。
     val segment = if (id == GENERAL_MAIN_STREAM_ID) turns.last().segmentId else null
+    val incremental = segment != null && chatStore != null
     val result = generalHistory(buildJsonObject {
         put("id", id)
         segment?.let { put("segment", it) }
-        put("messages", turns.generalMessages(segment ?: id))
-        put("responseSize", turns.rows.last().toolMessages.size + 1)
-    }, """
-        let removed = [];
-        const response = input.messages.splice(-input.responseSize);
-        if (input.segment) {
-            const previous = await history.loadConversation(key, input.id);
-            const others = (previous?.messages ?? []).filter(m => (m.segmentId || "legacy") !== input.segment);
-            input.messages = others.concat(input.messages);
+        put("incremental", incremental)
+        putJsonArray("changes") {
+            // 编辑先写可重试的问题，回答落盘时替换该占位轮。未保存的本地重试项与下一轮一起补齐。
+            val first = if (incremental) minOf(persisted, turns.lastIndex) else turns.lastIndex
+            for (index in first..turns.lastIndex) addJsonObject {
+                val messages = turns.generalMessages(segment ?: id, if (incremental) index..index else turns.indices)
+                put("messages", messages)
+                put("responseSize", turns.rows[index].toolMessages.size + 1)
+                if (incremental && index < persisted) put("replaceFromId", messages.first().jsonObject.getValue("id"))
+            }
         }
-        await history.begin({
-            kind:"chat", requestId:__winterUuid(), clipKey:key,
-            conversationId:input.id, messages:input.messages
-        }, {isVideoContext:false});
-        const canCompact = await history.finish(key, "chat", response, undefined, undefined, keys => { removed = keys; });
+    }, """
+        const removed = [];
+        let canCompact = false;
+        for (const change of input.changes) {
+            const response = change.messages.splice(-change.responseSize);
+            if (input.segment && !input.incremental) {
+                const previous = await history.loadConversation(key, input.id);
+                const others = (previous?.messages ?? []).filter(m => (m.segmentId || "legacy") !== input.segment);
+                change.messages = others.concat(change.messages);
+            }
+            await history.begin({
+                kind:"chat", requestId:__winterUuid(), clipKey:key,
+                conversationId:input.id, messages:change.messages, incremental:input.incremental,
+                activeSegmentId:input.segment, replaceFromId:change.replaceFromId
+            }, {isVideoContext:false});
+            canCompact = await history.finish(key, "chat", response, undefined, undefined, keys => removed.push(...keys));
+        }
         return JSON.stringify({removed, canCompact});
     """).asObject()
     return GeneralSaveResult(
@@ -88,6 +190,13 @@ internal suspend fun CoreReader.deleteGeneral(id: String) {
 }
 
 internal suspend fun CoreReader.deleteGeneralSegment(segmentId: String) {
+    val store = chatStore
+    if (store != null) {
+        withContext(Dispatchers.Default) {
+            check(store.deleteSegment(segmentId) || store.readSegment(segmentId) == null)
+        }
+        return
+    }
     generalHistory(buildJsonObject {
         put("id", GENERAL_MAIN_STREAM_ID)
         put("segment", segmentId)

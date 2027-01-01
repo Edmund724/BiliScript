@@ -9,7 +9,7 @@ import com.biliscript.mobile.core.decodeOfficialSummary
 import com.biliscript.mobile.core.decodeOverviewChapter
 import com.biliscript.mobile.core.decodeReadingInput
 import com.biliscript.mobile.reader.GeneralChatArchive
-import com.biliscript.mobile.reader.GeneralRecallIndex
+import com.biliscript.mobile.reader.ChatStore
 import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.reader.MemoryStorage
 import com.biliscript.mobile.reader.OfficialSummary
@@ -76,7 +76,27 @@ internal class CoreReader(
     private val storage: MemoryStorage = MemoryStorage(generalArchive),
     private val parent: CoreReader? = null
 ) : Reader {
-    val historyIndex: GeneralRecallIndex get() = storage.historyIndex
+    val chatStore: ChatStore? get() = storage.store
+    private var indexing: Job? = null
+    private var indexPending = false
+
+    fun updateIndex(scope: CoroutineScope) {
+        indexPending = true
+        if (indexing?.isActive == true) return
+        indexing = scope.launch {
+            try {
+                while (indexPending) {
+                    indexPending = false
+                    backfillGeneralIndex()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // 未提交的索引变动仍在存储队列中，下次打开或保存时重试。
+            }
+        }
+    }
+
     override val sample get() = source is Replay
     override val activeChatModel get() = source.model
     override val modelName get() = activeChatModel?.name

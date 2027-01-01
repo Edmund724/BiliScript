@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.GeneralRecallIndex
 import com.biliscript.mobile.reader.MemoryStorage
 import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.reader.videoRecallMessages
@@ -35,9 +36,11 @@ class VideoTopicRecallTest {
         val source = Replay(::asset) { yield() }
         val videoSource = Replay(::asset) { yield() }
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
-            val general = CoreReader(dispatcher, source, ::installPlatform, archive)
+            val index = GeneralRecallIndex()
+            val general = CoreReader(dispatcher, source, ::installPlatform, archive,
+                storage = MemoryStorage(archive, historyIndex = index))
             val video = CoreReader(dispatcher, videoSource, ::installPlatform,
-                storage = MemoryStorage(historyIndex = general.historyIndex))
+                storage = MemoryStorage(historyIndex = index))
             try {
                 val clip = video.open()
                 val track = clip.tracks.first()
@@ -46,7 +49,6 @@ class VideoTopicRecallTest {
                 assertEquals(track.code, original.storageTrack)
                 assertEquals(other, VideoTopic.parse(other.id))
                 assertEquals(other, VideoTopic.fromStorage(clip.clipKey, other.storageTrack))
-                val index = general.historyIndex
                 index.replaceVideo(original, videoRecallMessages("""
                     {"turns":[{"question":"介绍 Rust Tokio 调度器","answer":"Tokio 使用 work-stealing 调度器",
                         "quote":"引用私有材料","attachments":[{"text":"文件私有材料"}]}]}

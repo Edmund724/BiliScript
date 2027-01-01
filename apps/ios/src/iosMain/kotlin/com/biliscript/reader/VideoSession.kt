@@ -18,7 +18,7 @@ import com.biliscript.mobile.reader.VideoArchive
 import com.biliscript.mobile.reader.VideoConversation
 import com.biliscript.mobile.reader.VideoConversationArchive
 import com.biliscript.mobile.reader.VideoPageItem
-import com.biliscript.mobile.reader.VideoTopic
+import com.biliscript.mobile.reader.ChatStore
 import com.biliscript.mobile.settings.VideoOpenMode
 import androidx.compose.runtime.*
 import com.biliscript.mobile.core.MobileArticle
@@ -39,7 +39,7 @@ interface AppleSessionCache : DerivedCacheArchive {
 @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 internal class VideoSession(
     val link: String?, parent: CoroutineScope, private val drafts: ReaderDrafts,
-    private val authorization: BiliRequestSession?, entry: VideoEntry, private val history: VideoHistory,
+    private val authorization: BiliRequestSession?, entry: VideoEntry, store: ChatStore? = null,
     cache: AppleCacheStore? = null
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
@@ -62,7 +62,7 @@ internal class VideoSession(
         cache = sessionCache.takeIf { authorization == null },
         deferCacheWrites = true,
         invalidation = sessionCache,
-        historyIndex = history.index
+        store = store
     )
     var cacheFailure: String? = null
         private set
@@ -139,9 +139,10 @@ internal class VideoSession(
             return
         }
         val reading = if (archive == null || reader.sample) null else {
-            ReadingState(archive, clip, visit?.track, tracker, history)
+            ReadingState(archive, clip, visit?.track, tracker)
         }
         if (reading != null) {
+            reader.updateIndex(scope)
             sessionCache?.enterVideo(clip.clipKey)
             try {
                 storage.flushDerived()
@@ -202,7 +203,7 @@ internal class VideoFlow(
     private val archive: VideoArchive?,
     private val scope: CoroutineScope,
     private val account: AppleBiliAccount?,
-    private val history: VideoHistory,
+    val store: ChatStore?,
     private val copySummary: (String) -> Unit,
     private val share: (String) -> Unit
 ) {
@@ -262,7 +263,7 @@ internal class VideoFlow(
         override fun hasRecognitionService(): Boolean = entry.recognitionSnapshot().service != null
 
         override fun createSession(link: String?, permit: Any?): ReadingSession =
-            ManagedSession(VideoSession(link, scope, drafts, permit as? BiliRequestSession, entry, history, archive as? AppleCacheStore))
+            ManagedSession(VideoSession(link, scope, drafts, permit as? BiliRequestSession, entry, store, archive as? AppleCacheStore))
 
         override fun copySummary(text: String) = copySummary.invoke(text)
 
@@ -281,7 +282,6 @@ internal class VideoFlow(
 
         override fun onForgetVideo(clipKey: String) {
             drafts.forget(clipKey)
-            history.removeClip(clipKey)
             tasks?.forgetTask(clipKey)
         }
     }
@@ -321,7 +321,7 @@ internal class VideoFlow(
     fun articleConversations(elapsed: () -> Long): GeneralConversations {
         checkNotNull(article)
         val chat = articleChat ?: AppleChatSession(
-            entry, archive, scope, elapsed, offline = false, account = account, chatTranscript = null, sharedIndex = history.index
+            entry, archive, scope, elapsed, offline = false, account = account, chatTranscript = null, store = store
         ).also { articleChat = it }
         return chat.conversations
     }
@@ -359,7 +359,7 @@ internal class VideoFlow(
                 )
                 if (!reserved) throw SubtitleUnavailable("无法保存转写，请检查本机书架后重试。")
                 // 聊天 worker 正在等待此调用。使用独立引擎转写，不打开或替换当前的伴读页面。
-                snapshot to VideoSession(url, scope, ReaderDrafts(), authorization = null, entry = entry, history = history)
+                snapshot to VideoSession(url, scope, ReaderDrafts(), authorization = null, entry = entry)
             },
             onCancel = { (_, task) -> task.reader.stop() },
             onRefresh = { (_, task) -> task.stopIfRecognitionChanged() },
@@ -464,7 +464,6 @@ internal class VideoFlow(
         scope.launch {
             try {
                 if (record.deleteFrom(storage, page, drafts)) {
-                    history.remove(VideoTopic.fromStorage(record.clip, record.track))
                     tasks?.forgetVideoChat(record.clip, record.track)
                     archive.refresh()
                     onDeleted()
