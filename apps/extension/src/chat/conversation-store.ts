@@ -3,6 +3,7 @@ import {
   buildContextPlaceholder,
   buildConversationTitle,
   generateConversationId,
+  isGeneralMainStreamId,
   normalizeConversations,
   retainLatestImage,
   resolveConversationStorageKey,
@@ -215,6 +216,42 @@ export function needsConversationPageHydration(
 
 export const CONVERSATIONS_STORAGE_KEY = HISTORY_STORAGE_KEY;
 export { CONVERSATIONS_SYNC_SIGNAL_KEY };
+
+export function prepareConversation(
+  currentId: ConversationId, chat: OrdinaryConversation["messages"], context: AiContext, opts?: PersistCurrentOptions
+) {
+  const now = Date.now();
+  const meta = chatSessionState.currentConversationMeta;
+  const main = isGeneralMainStreamId(currentId);
+  const resolvedTranscriptMode = opts?.transcriptMode ?? meta?.transcriptMode;
+  const normalizedMessages = retainLatestImage([...chat]);
+  const rawAnchor = main ? undefined : meta?.summaryAnchor;
+  const anchorValid = !opts?.clearSummaryAnchor && isSummaryAnchorValidForMessages(normalizedMessages, rawAnchor);
+  const nextSummaryAnchor = anchorValid && rawAnchor ? { ...rawAnchor } : undefined;
+  const shouldClearSummaryAnchor = Boolean(opts?.clearSummaryAnchor || (rawAnchor && !anchorValid));
+  const nextDanmakuDigest =
+    compactDanmakuDigest(opts?.danmakuDigest) ??
+    (context.summaryIncludeDanmaku === true ? compactDanmakuDigest(context.danmakuDigest) : null) ??
+    compactDanmakuDigest(meta?.danmakuDigest) ??
+    undefined;
+  const nextConversation: OrdinaryConversation = {
+    id: currentId,
+    kind: "chat",
+    title: meta?.title || buildConversationTitle(context),
+    contextKey: main ? "general" : String(meta?.contextKey || chatSessionState.currentContextKey || "").trim(),
+    contextTitle: String(meta?.contextTitle || context.title || "").trim(),
+    contextUrl: String(meta?.contextUrl || context.url || "").trim(),
+    isVideoContext: context.isVideoContext !== false && meta?.isVideoContext !== false,
+    createdAt: Number(meta?.createdAt) || now,
+    updatedAt: now,
+    contextRef: meta?.contextRef || buildAiContextRef(context),
+    messages: normalizedMessages,
+    ...(resolvedTranscriptMode ? { transcriptMode: resolvedTranscriptMode } : {}),
+    ...(nextSummaryAnchor ? { summaryAnchor: nextSummaryAnchor } : {}),
+    ...(nextDanmakuDigest ? { danmakuDigest: nextDanmakuDigest } : {})
+  };
+  return { nextConversation, shouldClearSummaryAnchor };
+}
 
 export function createConversationStore(deps: CreateConversationStoreDeps): ConversationStore {
   for (const key of [
@@ -546,36 +583,9 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     if (!chat.length || !context) {
       return;
     }
-    const now = Date.now();
     const currentId = chatSessionState.currentConversationId || generateConversationId();
     const meta = chatSessionState.currentConversationMeta;
-    const resolvedTranscriptMode = opts?.transcriptMode ?? meta?.transcriptMode;
-    const normalizedMessages = retainLatestImage([...chat]);
-    const rawAnchor = meta?.summaryAnchor;
-    const anchorValid = !opts?.clearSummaryAnchor && isSummaryAnchorValidForMessages(normalizedMessages, rawAnchor);
-    const nextSummaryAnchor = anchorValid && rawAnchor ? { ...rawAnchor } : undefined;
-    const shouldClearSummaryAnchor = Boolean(opts?.clearSummaryAnchor || (rawAnchor && !anchorValid));
-    const nextDanmakuDigest =
-      compactDanmakuDigest(opts?.danmakuDigest) ??
-      (context.summaryIncludeDanmaku === true ? compactDanmakuDigest(context.danmakuDigest) : null) ??
-      compactDanmakuDigest(meta?.danmakuDigest) ??
-      undefined;
-    const nextConversation: OrdinaryConversation = {
-      id: currentId,
-      kind: "chat",
-      title: meta?.title || buildConversationTitle(context),
-      contextKey: String(meta?.contextKey || chatSessionState.currentContextKey || "").trim(),
-      contextTitle: String(meta?.contextTitle || context.title || "").trim(),
-      contextUrl: String(meta?.contextUrl || context.url || "").trim(),
-      isVideoContext: context.isVideoContext !== false && meta?.isVideoContext !== false,
-      createdAt: Number(meta?.createdAt) || now,
-      updatedAt: now,
-      contextRef: meta?.contextRef || buildAiContextRef(context),
-      messages: normalizedMessages,
-      ...(resolvedTranscriptMode ? { transcriptMode: resolvedTranscriptMode } : {}),
-      ...(nextSummaryAnchor ? { summaryAnchor: nextSummaryAnchor } : {}),
-      ...(nextDanmakuDigest ? { danmakuDigest: nextDanmakuDigest } : {})
-    };
+    const { nextConversation, shouldClearSummaryAnchor } = prepareConversation(currentId, chat, context, opts);
     applyConversationIdentity({
       id: currentId,
       meta: conversationMeta(nextConversation, { ...(meta?.resolvedContext ?? context) })
@@ -769,6 +779,7 @@ export interface ApplyConversationSyncSignalOptions {
   storage?: StorageArea;
   clientId?: string;
   onCurrentUpdated?: () => void;
+  waitForTurn?: () => Promise<void>;
 }
 
 const CONVERSATION_SYNC_OPS: Record<ConversationSyncSignal["op"], true> = {
@@ -869,6 +880,8 @@ export async function applyConversationSyncSignal(
         opts.onCurrentUpdated?.();
         currentChanged = true;
       } else if (currentId && currentId === summary.id && !isLiveTextToolSummary(summary)) {
+        if (opts.waitForTurn) await opts.waitForTurn();
+        if (currentId !== chatSessionState.currentConversationId) return listChanged;
         const refreshed = await readConversationById(summary.id, opts.storage);
         if (
           refreshed &&

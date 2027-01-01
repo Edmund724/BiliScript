@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GeneralChatView } from "../../apps/extension/src/general/panel-link.js";
-import type { GeneralClientMessage } from "../../apps/extension/src/general/session-protocol.js";
+import type { ChatSessionRequest } from "../../apps/extension/src/general/session-protocol.js";
 import type { ChatFollowUpState } from "@biliscript/reader/chat/send-options";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { resetModuleState } from "../setup.js";
@@ -15,7 +15,7 @@ function createFakePort(autoReserve = false) {
     posted,
     postMessage: vi.fn((msg: unknown) => {
       posted.push(msg);
-      const message = msg as GeneralClientMessage;
+      const message = msg as ChatSessionRequest;
       if (autoReserve && message.action === "reserve") {
         queueMicrotask(() => messageListeners.forEach(send => send({
           type: "reserved", turnId: message.turnId, accepted: true
@@ -69,9 +69,9 @@ async function openGeneralRuntime() {
   const { createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js");
   const { createChatInputImages } = await import("@biliscript/reader/chat/chat-input-images");
   const { createChatInputTextAttachments } = await import("@biliscript/reader/chat/chat-input-attachments");
-  const { initGeneralComposer, generalDraftChanged, connectGeneralComposer } = await import("../../apps/extension/src/general/composer.js");
+  const { initGeneralComposer, chatDraftChanged, connectGeneralComposer } = await import("../../apps/extension/src/general/composer.js");
   const input = document.createElement("textarea");
-  const options = { onReject: vi.fn(), strip: null, onChange: generalDraftChanged };
+  const options = { onReject: vi.fn(), strip: null, onChange: chatDraftChanged };
   const images = createChatInputImages(options);
   const files = createChatInputTextAttachments(options);
   initGeneralComposer({ pagesChanged: vi.fn() } as never, {
@@ -110,12 +110,12 @@ async function openGeneralRuntime() {
     takeInputImages: images.takeImages, takeInputAttachments: files.takeAttachments,
     connectPort: () => { throw new Error("通用对话应复用离屏会话"); }
   });
-  const binding = runtime.bindGeneralSession(1);
+  const binding = runtime.bindChatSession(1);
   await flushAsync();
   const port = connections[0];
   port.emitMessage({ type: "bound", browser: false, latest: null });
   await binding;
-  const starts = () => (port.posted as GeneralClientMessage[]).filter(item => item.action === "start");
+  const starts = () => (port.posted as ChatSessionRequest[]).filter(item => item.action === "start");
   function finish(index: number, stopped = false) {
     const { turnId } = starts()[index];
     port.emitMessage({ type: "event", turnId, event: { type: "token", data: "已回答" } });
@@ -125,9 +125,9 @@ async function openGeneralRuntime() {
 }
 
 async function createClient(sessionId = "conv-general-test") {
-  const { createGeneralSession } = await import("../../apps/extension/src/general/session.js");
+  const { createChatSession } = await import("../../apps/extension/src/general/session.js");
   const inputNotice = { show: vi.fn(), clear: vi.fn() };
-  const client = createGeneralSession({
+  const client = createChatSession({
     sessionId: mustConversationId(sessionId),
     windowId: 1,
     segmentId: "current",
@@ -191,7 +191,7 @@ describe("GENERAL_SESSION 离屏客户端接线", () => {
     expect(input.value).toBe("");
     view.selectSegment("old");
     expect(input.value).toBe("原稿");
-    runtime.unbindGeneralSession();
+    runtime.unbindChatSession();
     window.dispatchEvent(new Event("pagehide"));
   });
 
@@ -223,7 +223,7 @@ describe("GENERAL_SESSION 离屏客户端接线", () => {
     runtime.forgetGeneralSegment(current);
     view.selectSegment(current);
     expect([input.value, states.at(-1)?.items]).toEqual(["", []]);
-    runtime.unbindGeneralSession();
+    runtime.unbindChatSession();
     window.dispatchEvent(new Event("pagehide"));
   });
 
@@ -268,7 +268,7 @@ describe("GENERAL_SESSION 离屏客户端接线", () => {
     expect(chatSessionState.chatHistory.map(item => item.content)).toEqual([
       "首问", "首答", "另一话题", "另一答案", "改写提问", "已回答"
     ]);
-    runtime.unbindGeneralSession();
+    runtime.unbindChatSession();
     window.dispatchEvent(new Event("pagehide"));
   });
 
@@ -298,7 +298,7 @@ describe("GENERAL_SESSION 离屏客户端接线", () => {
       { role: "user", id: "extra", content: "同轮追问", segmentId },
       { role: "assistant", content: "已回答", segmentId }
     ]);
-    runtime.unbindGeneralSession();
+    runtime.unbindChatSession();
     window.dispatchEvent(new Event("pagehide"));
   });
 
@@ -318,7 +318,7 @@ describe("GENERAL_SESSION 离屏客户端接线", () => {
     expect(starts()[1].request.prompt).toBe("排队提问");
     finish(1);
     await vi.waitFor(() => expect(runtime.isTurnActive()).toBe(false));
-    runtime.unbindGeneralSession();
+    runtime.unbindChatSession();
     window.dispatchEvent(new Event("pagehide"));
   });
 

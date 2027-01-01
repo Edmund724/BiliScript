@@ -13,9 +13,9 @@ import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
 import { createComposerDraft, createSegmentDrafts, type ComposerDraftEditor } from "../../chat/composer-draft.js";
 import { bindWorkspaceNavigation, openWorkbench } from "../../workbench/navigation.js";
 import { createReaderWorkspace } from "./workspace.js";
-import type { GeneralChatTarget } from "../../shared/general-panel.js";
+import { CHAT_WINDOW, type GeneralChatTarget } from "../../shared/general-panel.js";
 import {
-  initGeneralComposer, initChatPages, clearSharedPages, connectGeneralComposer, captureGeneralScreenshot, generalDraftChanged
+  bindChatDraft, initGeneralComposer, initChatPages, clearSharedPages, connectGeneralComposer, captureGeneralScreenshot, chatDraftChanged
 } from "../../general/composer.js";
 import { toPermissionMatchPattern } from "../../core/host-permissions.js";
 import { normalizeSettingField } from "@biliscript/core/settings/schema";
@@ -427,7 +427,7 @@ const liveBridge = createChatLiveBridge({
 
 const inputImages = createChatInputImages({
   strip: els.imageStrip,
-  onChange: generalDraftChanged,
+  onChange: chatDraftChanged,
   onReject: (message) => messagesNotice.show(message, 4000),
   onPendingChange: () => composer.updateSendBtnState(),
   focusInput: () => els.input.focus({ preventScroll: true })
@@ -495,7 +495,7 @@ const atMentionsUi = createChatAtMentionsUi({
       listCurrentBiliParts: loadCurrentBiliPartsForMentions
     });
   },
-  onAttachedChange: () => { composer.autosizeInput(); generalDraftChanged(); },
+  onAttachedChange: () => { composer.autosizeInput(); chatDraftChanged(); },
   onInputMutated: () => {
     slashSkillsUi.syncFromInput();
     composer.autosizeInput();
@@ -542,7 +542,7 @@ const inputTextFiles = createChatInputTextAttachments({
   strip: els.fileStrip,
   onReject: (message) => messagesNotice.show(message, 4000),
   onPendingChange: () => composer.updateSendBtnState(),
-  onChange: () => { composer.updateSendBtnState(); generalDraftChanged(); },
+  onChange: () => { composer.updateSendBtnState(); chatDraftChanged(); },
   focusInput: () => els.input.focus({ preventScroll: true })
 });
 
@@ -568,7 +568,7 @@ const chatQuoteUi = createChatQuoteUi({
     !state.reader.readingSettingsExpanded &&
     els.historyPopover?.hidden !== false &&
     (!els.noteDraftDrawer || Boolean(els.noteDraftDrawer.hidden)),
-  onQuoteChange: () => { composer.updateSendBtnState(); generalDraftChanged(); }
+  onQuoteChange: () => { composer.updateSendBtnState(); chatDraftChanged(); }
 });
 
 function isLiveCompanionAllowed(): boolean {
@@ -827,16 +827,11 @@ function updateVideoContext(removed: boolean) {
   chatDomain.syncNoSubtitleNotice();
 }
 
-const videoDrafts = createSegmentDrafts({
-  capture: () => ({
-    ...composerDraft.capture(),
-    videoContextRemoved: Boolean(chatSessionState.currentConversationId) && chatSessionState.videoContextRemoved
-  }),
-  restore(draft) {
-    updateVideoContext(Boolean(draft.videoContextRemoved));
-    composerDraft.restore(draft);
-  }
-});
+let chatWindowId: number | undefined;
+
+async function bindVideoSession() {
+  if (chatWindowId) await chatDomain.bindChatSession(chatWindowId);
+}
 
 let changingSegment = false;
 
@@ -850,9 +845,10 @@ async function changeVideoSegment(id: string, open: () => Promise<boolean>): Pro
   try {
     const opened = await open();
     if (sessionClosed || generation !== sessionGeneration || !opened) return false;
-    videoDrafts.save(previous, draft);
+    if (!previous || !chatWindowId) videoDrafts.save(previous, draft);
     videoDrafts.restore(id);
     videoDrafts.forget(id);
+    await bindVideoSession();
     syncToolsVideoContextItems();
     return true;
   } finally {
@@ -1034,6 +1030,9 @@ const chatDomain = createChatTabDomain({
     const switchedAway =
       Boolean(change.resetView || change.historyCleared) ||
       (lastObservedConversationId !== "" && currentId !== lastObservedConversationId);
+    if (!general && initialized && !changingSegment && !sessionClosed && currentId !== lastObservedConversationId) {
+      void bindVideoSession();
+    }
     lastObservedConversationId = currentId;
     if (switchedAway) {
       if (!general) {
@@ -1625,10 +1624,11 @@ function activateSessionTriggers(): void {
       const signal = changes[CONVERSATIONS_SYNC_SIGNAL_KEY]?.newValue;
       const local = typeof chrome !== "undefined" ? chrome.storage?.local : undefined;
       void applyConversationSyncSignal(signal, {
+        waitForTurn: chatDomain.waitForTurn,
         ...(local !== undefined ? { storage: local } : {}),
         onCurrentUpdated: () => {
           if (general) ensureConversationId(GENERAL_MAIN_STREAM_ID);
-          chatDomain.renderInitialState();
+          if (!chatDomain.isTurnActive()) chatDomain.renderInitialState();
         }
       })
         .then((changed) => {
@@ -1800,6 +1800,10 @@ function deactivateSessionTriggers(): void {
 }
 
 const draftEditor: ComposerDraftEditor = {
+  ...(!general ? { videoContext: {
+    removed: () => Boolean(chatSessionState.currentConversationId) && chatSessionState.videoContextRemoved,
+    restore: updateVideoContext
+  } } : {}),
   input: els.input,
   images: inputImages,
   files: inputTextFiles,
@@ -1813,6 +1817,7 @@ const draftEditor: ComposerDraftEditor = {
   resize: () => { slashSkillsUi.syncFromInput(); composer.autosizeInput(); composer.updateSendBtnState(); },
 };
 const composerDraft = createComposerDraft(draftEditor);
+const videoDrafts = createSegmentDrafts(composerDraft);
 function openSettings() {
   if (!state.reader.readingSettingsExpanded) liveBridge.openChatSettings();
 }
@@ -1912,10 +1917,17 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
       selectSegment,
       openCollection: collectionActions.openCollection
     }, composerDraft));
-    await chatDomain.bindGeneralSession(general.windowId);
+    await chatDomain.bindChatSession(general.windowId);
     connectGeneralComposer(general);
-  } else if (pageButton) {
-    bindPagePicker(initChatPages(editor));
+  } else {
+    bindChatDraft(composerDraft);
+    if (pageButton) bindPagePicker(initChatPages(editor));
+    const id: unknown = chrome.windows?.getCurrent
+      ? (await chrome.windows.getCurrent()).id
+      : await chrome.runtime.sendMessage({ type: CHAT_WINDOW });
+    if (isStale()) return;
+    if (typeof id === "number" && id > 0) chatWindowId = id;
+    await bindVideoSession();
   }
   void noteDraftDrawer.refresh();
   refreshChatNativeVideoEligibility();
@@ -1959,6 +1971,7 @@ async function restoreChatSession(): Promise<void> {
   if (isStale()) {
     return;
   }
+  await bindVideoSession();
   if (!restored && chatSessionState.liveContextData) {
     applyLiveContextToMain();
   }
@@ -2021,6 +2034,7 @@ export function closeChatSession(): void {
   browserControl.sync(false);
   sessionGeneration += 1;
   sessionClosed = true;
+  chatDomain.unbindChatSession();
   dictation.close();
   initInFlight = null;
   quickActionGeneration += 1;
@@ -2319,6 +2333,7 @@ function bindEvents(): void {
       return;
     }
     updateVideoContext(!chatSessionState.videoContextRemoved);
+    composerDraft.changed();
     els.input.focus({ preventScroll: true });
   });
   activeById(ids.chatWorkbenchBtn, "button")?.addEventListener("click", async () => {

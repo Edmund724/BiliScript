@@ -215,6 +215,7 @@ export interface ChatTabDomain {
   sendTurn: (text: string, options?: SendTurnOptions) => Promise<SendVerdict>;
   stopActiveStream: () => void;
   settleTurn: () => Promise<void>;
+  waitForTurn: () => Promise<void>;
   isTurnActive: () => boolean;
   isStreaming: () => boolean;
   recheckPermission: () => Promise<void>;
@@ -235,7 +236,8 @@ export interface ChatTabDomain {
   isScrollFollowActive: () => boolean;
   getTimestampNavDeps: () => TimestampNavDeps;
   loadConversations: () => Promise<void>;
-  bindGeneralSession: (windowId: number) => Promise<void>;
+  unbindChatSession: () => void;
+  bindChatSession: (windowId: number) => Promise<void>;
   startGeneralNewSegment: () => void;
   syncGeneralSegment: (id: string) => void;
   forgetGeneralSegment: (segmentId: string) => void;
@@ -601,7 +603,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
       notifyPresenter: false
     });
   const runtime = createChatRuntime({
-    onGeneralHistoryChange: deps.renderHistoryList,
+    onHistoryChange: deps.renderHistoryList,
     messages: deps.messages,
     input: deps.input,
     store,
@@ -738,6 +740,7 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     },
     stopActiveStream: runtime.stopActiveStream,
     settleTurn: runtime.settleTurn,
+    waitForTurn: runtime.waitForTurn,
     isTurnActive: runtime.isTurnActive,
     isStreaming: runtime.isStreaming,
     recheckPermission: runtime.recheckPermission,
@@ -758,7 +761,8 @@ export function createChatTabDomain(deps: CreateChatTabDomainDeps): ChatTabDomai
     isScrollFollowActive: runtime.isScrollFollowActive,
     getTimestampNavDeps,
     loadConversations: store.loadAll,
-    bindGeneralSession: (windowId) => runtime.bindGeneralSession(windowId),
+    unbindChatSession: runtime.unbindChatSession,
+    bindChatSession: runtime.bindChatSession,
     startGeneralNewSegment: runtime.startGeneralNewSegment,
     syncGeneralSegment: runtime.syncGeneralSegment,
     forgetGeneralSegment: runtime.forgetGeneralSegment,

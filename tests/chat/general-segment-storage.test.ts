@@ -104,9 +104,10 @@ describe("通用主流按段持久化摘要与索引", () => {
     await vi.waitFor(() => expect(posted).toContainEqual(expect.objectContaining({ type: "compact-history-result", ok: true })));
     expect(requests[0]).not.toContain("旧段的独立约束");
     expect(await open().getGeneralSegmentAnchor("B")).toMatchObject({ text: "归档的运行时规则", coveredMessageCount: 2 });
+    const prompt = "之前提到的 Tokio 调度器呢？";
     await handler.receive({
-      action: "chat", context: { isVideoContext: false }, activeSegmentId: "B", conversationId: id,
-      history, prompt: "之前提到的 Tokio 调度器呢？"
+      action: "chat", turnKind: "user", context: { isVideoContext: false }, activeSegmentId: "B", conversationId: id,
+      history, prompt, generalUserText: prompt
     });
     expect(requests).toHaveLength(2);
     expect(requests[1]).toContain("归档的运行时规则");

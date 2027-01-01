@@ -1,9 +1,4 @@
-import {
-  generalConversationTitle,
-  isGeneralMainStreamId,
-  normalizeConversations,
-  retainLatestImage
-} from "@biliscript/core/ai/conversation";
+import { isGeneralMainStreamId, normalizeConversations } from "@biliscript/core/ai/conversation";
 import { toConversationSummaryItem, type ChatSessionMessage } from "@biliscript/core/ai/conversation-types";
 import type { ConversationId } from "@biliscript/core/shared/brand";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
@@ -13,9 +8,9 @@ import { bindQuizProgress } from "@biliscript/reader/ui/native-widget-render";
 import type { ChatAssistantTurn, ChatMessageArea } from "@biliscript/reader/chat/chat-stream-render";
 import { approveToolForSession } from "@biliscript/reader/chat/tool-approval-state";
 import type { ChatRuntimePort, ChatRuntimeUi } from "../chat/chat-runtime.js";
-import { isSteerResult, type ChatPortMessage } from "../chat/protocol.js";
+import type { ChatPortMessage } from "../chat/protocol.js";
 import { createSegmentDrafts } from "../chat/composer-draft.js";
-import { applyConversationSyncSignal } from "../chat/conversation-store.js";
+import { applyConversationSyncSignal, prepareConversation } from "../chat/conversation-store.js";
 import {
   CONVERSATIONS_SYNC_SIGNAL_KEY, extractImagesForAtomicWrite, getTabClientId, patchSavedConversationSummaries
 } from "../chat/conversation-storage.js";
@@ -26,13 +21,13 @@ import {
   type OffscreenPortConnection
 } from "../core/offscreen-port-client.js";
 import { toWirePutChatImageInput } from "../subtitle/store-client.js";
-import { getGeneralDraft, restoreGeneralDraft, watchGeneralDraft } from "./composer.js";
+import { getChatDraft, restoreChatDraft, watchChatDraft } from "./composer.js";
 import {
-  GENERAL_SESSION_PORT, type GeneralClientMessage, type GeneralCommit,
-  type GeneralServerMessage, type GeneralTurnRecord, type GeneralTurnView
+  GENERAL_SESSION_PORT, isTurnResponse, type ChatSessionRequest, type ChatCommit,
+  type ChatSessionReply, type ChatTurnRecord, type ChatTurnView
 } from "./session-protocol.js";
 
-interface GeneralClientOptions {
+interface ChatClientOptions {
   sessionId: ConversationId;
   windowId: number;
   segmentId: string;
@@ -48,39 +43,27 @@ interface GeneralClientOptions {
 
 async function prepareRecord(
   id: ConversationId, messages: ChatSessionMessage[], clearAnchor: boolean
-): Promise<GeneralTurnRecord> {
-  const meta = chatSessionState.currentConversationMeta;
-  const now = Date.now();
-  const [conversation] = normalizeConversations([{
-    id,
-    kind: "chat",
-    title: isGeneralMainStreamId(id)
-      ? "通用对话"
-      : generalConversationTitle(messages.find(item => item.role === "user")?.content ?? ""),
-    contextKey: "general",
-    contextTitle: "",
-    contextUrl: "",
-    isVideoContext: false,
-    contextRef: { isVideoContext: false },
-    createdAt: meta?.createdAt ?? now,
-    updatedAt: now,
-    messages: retainLatestImage(messages),
-    ...(!clearAnchor && meta?.summaryAnchor ? { summaryAnchor: meta.summaryAnchor } : {})
-  }]);
-  if (!conversation) throw new Error("无法准备通用对话记录，请重试");
+): Promise<ChatTurnRecord> {
+  const context = isGeneralMainStreamId(id) ? { isVideoContext: false } : chatSessionState.contextData;
+  if (!context) throw new Error("无法准备对话记录，请重试");
+  const { nextConversation, shouldClearSummaryAnchor } = prepareConversation(id, messages, context, {
+    clearSummaryAnchor: clearAnchor
+  });
+  const [conversation] = normalizeConversations([nextConversation]);
+  if (!conversation) throw new Error("无法准备对话记录，请重试");
   const { persisted, images } = extractImagesForAtomicWrite([conversation]);
   const record = persisted[0];
-  if (!record) throw new Error("无法准备通用对话附件，请重试");
-  if (clearAnchor) record.summaryAnchor = null;
+  if (!record) throw new Error("无法准备对话附件，请重试");
+  if (shouldClearSummaryAnchor) record.summaryAnchor = null;
   return { conversation: record, chatImages: await Promise.all(images.map(toWirePutChatImageInput)) };
 }
 
-function isSessionReply(value: unknown): value is GeneralServerMessage {
+function isSessionReply(value: unknown): value is ChatSessionReply {
   return isRecord(value) && typeof value.type === "string" &&
     ["browser", "bound", "draft", "started", "event", "reserved", "committed", "closed"].includes(value.type);
 }
 
-export function createGeneralSession(options: GeneralClientOptions) {
+export function createChatSession(options: ChatClientOptions) {
   const { sessionId, windowId, messageArea, ui } = options;
   let port: OffscreenPortConnection | undefined;
   let binding: Promise<void> | undefined;
@@ -88,14 +71,14 @@ export function createGeneralSession(options: GeneralClientOptions) {
   let watch: (() => void) | undefined;
   let segmentId = options.segmentId;
   const drafts = createSegmentDrafts({
-    capture: getGeneralDraft,
-    restore: restoreGeneralDraft,
+    capture: getChatDraft,
+    restore: restoreChatDraft,
     publish(id, draft) {
       if (port && watch) send({ action: "draft", segmentId: id, draft });
     }
   });
   let disposed = false;
-  let remote: { turnId: string; turn: ChatAssistantTurn; view: GeneralTurnView } | undefined;
+  let remote: { turnId: string; turn: ChatAssistantTurn; view: ChatTurnView } | undefined;
   let reservation: { turnId: string; resolve: (accepted: boolean) => void } | undefined;
   let local: {
     turnId: string;
@@ -103,8 +86,8 @@ export function createGeneralSession(options: GeneralClientOptions) {
     disconnected?: () => void;
   } | undefined;
 
-  function send(message: GeneralClientMessage): void {
-    if (!port) throw new Error("通用对话连接已断开，请重新打开侧栏");
+  function send(message: ChatSessionRequest): void {
+    if (!port) throw new Error("对话连接已断开，请重新打开侧栏");
     port.postMessage(message);
   }
 
@@ -120,7 +103,10 @@ export function createGeneralSession(options: GeneralClientOptions) {
     if (segmentId === next) return;
     if (watch) publish();
     segmentId = next;
-    if (watch) restore();
+    if (watch) {
+      restore();
+      send({ action: "select", segmentId });
+    }
   }
 
   function beginSegment(next: string): void {
@@ -196,7 +182,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
     }
   }
 
-  function startRemote(turnId: string, view: GeneralTurnView, events: ChatPortMessage[]): void {
+  function startRemote(turnId: string, view: ChatTurnView, events: ChatPortMessage[]): void {
     const segmentId = view.questions.at(-1)?.segmentId;
     if (segmentId && options.isSegmentVisible && !options.isSegmentVisible(segmentId)) return;
     ui.removeCenteredState();
@@ -220,10 +206,10 @@ export function createGeneralSession(options: GeneralClientOptions) {
     return options.messages.querySelector<HTMLDivElement>(`.chat-msg-user[data-history-index="${index}"]`);
   }
 
-  function notifySaved({ summary, prunedIds }: GeneralCommit): void {
+  function notifySaved({ summary, prunedIds }: ChatCommit, turnId: string): void {
     const item = toConversationSummaryItem(summary);
     if (!item || item.kind !== "chat") return;
-    const sender = Boolean(local);
+    const sender = local?.turnId === turnId;
     if (sender) {
       patchSavedConversationSummaries(item, chatSessionState.savedConversations
         .filter(entry => prunedIds.includes(entry.id)).map(entry => entry.id));
@@ -282,7 +268,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
       if (disposed) return;
       if (error instanceof OffscreenPortClientError) throw error;
       if (isHostPermissionGateError(error)) {
-        throw new Error("无法启动通用对话，请重新打开侧栏");
+        throw new Error("无法启动对话，请重新打开侧栏");
       }
       throw error;
     }
@@ -295,7 +281,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
       const timer = window.setTimeout(() => {
         if (port !== channel) return;
         disconnect();
-        reject(new Error("通用对话连接超时，请重新打开侧栏"));
+        reject(new Error("对话连接超时，请重新打开侧栏"));
       }, 5000);
       cancelBinding = () => {
         window.clearTimeout(timer);
@@ -308,9 +294,9 @@ export function createGeneralSession(options: GeneralClientOptions) {
         disconnect();
         local = undefined;
         onDisconnect?.();
-        reject(new Error("通用对话连接已中断，请重试"));
+        reject(new Error("对话连接已中断，请重试"));
       });
-      async function receive(reply: GeneralServerMessage): Promise<void> {
+      async function receive(reply: ChatSessionReply): Promise<void> {
         if (port !== channel) return;
         switch (reply.type) {
           case "browser":
@@ -325,7 +311,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
               if (port !== channel) return;
               options.onHistoryChange();
             }
-            watch = watchGeneralDraft(publish);
+            watch = watchChatDraft(publish);
             if (drafts.has(segmentId)) restore();
             else publish();
             cancelBinding = undefined;
@@ -349,7 +335,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
             else if (remote?.turnId === reply.turnId) renderRemote(reply.event);
             break;
           case "committed":
-            notifySaved(reply.commit);
+            notifySaved(reply.commit, reply.turnId);
             break;
           case "closed":
             options.onBrowserChange(false);
@@ -370,7 +356,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
           reject(error);
         });
       });
-      send({ action: "bind", sessionId, windowId });
+      send({ action: "bind", sessionId, windowId, segmentId });
     });
   }
 
@@ -384,7 +370,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
     return binding;
   }
 
-  async function reserve(): Promise<string | undefined> {
+  async function reserve(target = segmentId): Promise<string | undefined> {
     await bind();
     if (!port || disposed || remote || reservation) {
       if (remote || reservation) ui.inputNotice.show("该对话正在生成，请等待回复结束后重试", 4000);
@@ -393,7 +379,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
     const turnId = crypto.randomUUID();
     const accepted = await new Promise<boolean>(resolve => {
       reservation = { turnId, resolve };
-      send({ action: "reserve", turnId, updatedAt: chatSessionState.currentConversationMeta?.updatedAt ?? 0 });
+      send({ action: "reserve", turnId, segmentId: target, updatedAt: chatSessionState.currentConversationMeta?.updatedAt ?? 0 });
     });
     if (accepted) return turnId;
     ui.inputNotice.show("其他窗口正在更新该对话，请稍后重试或重新打开对话", 4000);
@@ -401,7 +387,7 @@ export function createGeneralSession(options: GeneralClientOptions) {
   }
 
   async function turnPort(
-    turnId: string, view: GeneralTurnView, getFullHistory: () => ChatSessionMessage[], clearAnchor: boolean
+    turnId: string, view: ChatTurnView, getFullHistory: () => ChatSessionMessage[], clearAnchor: boolean
   ): Promise<ChatRuntimePort> {
     const messages = isGeneralMainStreamId(sessionId) ? view.questions : getFullHistory();
     const record = await prepareRecord(sessionId, messages, clearAnchor);
@@ -414,15 +400,8 @@ export function createGeneralSession(options: GeneralClientOptions) {
         if (raw.action === "chat") {
           send({ action: "start", turnId, view, record, request: { ...raw, action: "chat" } });
           publish();
-        } else if (isSteerResult(raw)) {
+        } else if (isTurnResponse(raw)) {
           send({ action: "respond", turnId, message: raw });
-        } else if (raw.action === "stop") {
-          send({ action: "respond", turnId, message: { action: "stop" } });
-        } else if (raw.action === "tool-approval-result" && typeof raw.requestId === "string" &&
-          (raw.decision === "allow-session" || raw.decision === "allow" || raw.decision === "deny")) {
-          send({ action: "respond", turnId, message: { action: "tool-approval-result", requestId: raw.requestId, decision: raw.decision } });
-        } else if (raw.action === "cost-guard-confirm") {
-          send({ action: "respond", turnId, message: { action: "cost-guard-confirm", ok: raw.ok === true } });
         }
       },
       disconnect: () => release(turnId),

@@ -30,9 +30,13 @@ export function initChatPages(ui: ChatEditor, link?: GeneralPanelLink) {
   return { openPagePicker: current.openPicker };
 }
 
+export function bindChatDraft(sharedDraft: ReturnType<typeof createComposerDraft>) {
+  draft = sharedDraft;
+}
+
 export function initGeneralComposer(link: GeneralPanelLink, ui: GeneralEditor, sharedDraft = createComposerDraft(ui)) {
   editor = ui;
-  draft = sharedDraft;
+  bindChatDraft(sharedDraft);
   return initChatPages(ui, link);
 }
 
@@ -82,18 +86,18 @@ export function captureGeneralScreenshot() {
   return pages.screenshot();
 }
 
-export function getGeneralDraft(): ComposerDraft {
+export function getChatDraft(): ComposerDraft {
   return draft.capture();
 }
 
-export function restoreGeneralDraft(next: ComposerDraft): void {
+export function restoreChatDraft(next: ComposerDraft): void {
   draft.restore(next);
 }
 
-export function generalDraftChanged(): void {
+export function chatDraftChanged(): void {
   draft?.changed();
 }
 
-export function watchGeneralDraft(publish: () => void): () => void {
+export function watchChatDraft(publish: () => void): () => void {
   return draft.watch(publish);
 }

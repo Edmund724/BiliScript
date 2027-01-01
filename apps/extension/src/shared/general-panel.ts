@@ -2,6 +2,7 @@ import { SIDE_PANEL_PAGE_PATH } from "./side-panel-protocol.js";
 
 export const GENERAL_PANEL_PATH = `${SIDE_PANEL_PAGE_PATH}?general=1`;
 export const GENERAL_TAB_PATH = `${GENERAL_PANEL_PATH}&tabId=`;
+export const CHAT_WINDOW = "chat-window";
 export const OPEN_GENERAL_CHAT = "open-general-chat";
 export const OPEN_WORKBENCH = "open-workbench";
 export const WORKBENCH_PATH = "workbench.html";

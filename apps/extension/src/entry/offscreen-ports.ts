@@ -1,4 +1,4 @@
-import { isSupportedBilibiliPage, parseLiveRoomId } from "@biliscript/core/bilibili/video-id-shared";
+import { isSupportedBilibiliPage, isSupportedPage, parseLiveRoomId } from "@biliscript/core/bilibili/video-id-shared";
 import { BACKGROUND_BATCH_PORT } from "../chat/background-batch-protocol.js";
 import { getErrorMessage } from "@biliscript/core/shared/error-helpers";
 import { logWarn } from "@biliscript/core/shared/logging";
@@ -31,8 +31,8 @@ import {
   type AttachOffscreenChatPortDeps
 } from "./offscreen-chat-port.js";
 import {
-  createGeneralSessionHost,
-  type GeneralSessionGate
+  createChatSessionHost,
+  type ChatSessionGate
 } from "./offscreen-general-session.js";
 import type { OffscreenLifetime } from "./offscreen-lifecycle.js";
 import type {
@@ -70,16 +70,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function parseGeneralSessionGate(sender: chrome.runtime.MessageSender): GeneralSessionGate | null {
+function parseChatSessionGate(sender: chrome.runtime.MessageSender): ChatSessionGate | null {
   const url = sender.url;
-  if (!url || url.split(/[?#]/, 1)[0] !== chrome.runtime.getURL("side-panel.html")) {
-    return null;
+  if (!url || sender.tab?.incognito) return null;
+  if (url.split(/[?#]/, 1)[0] !== chrome.runtime.getURL("side-panel.html")) {
+    return sender.tab && sender.frameId === 0 && isSupportedPage(url)
+      ? { conversationId: null, history: false, url } : null;
   }
   let params: URLSearchParams;
   try {
     params = new URL(url).searchParams;
   } catch {
     return null;
+  }
+  if (!params.has("general") && (params.get("workbench-video") === "1" || Number(params.get("tabId")) > 0)) {
+    return { conversationId: null, history: false, url };
   }
   const conversationId = parseConversationId(params.get("sid"));
   if (params.get("general") !== "chat" || !conversationId) {
@@ -107,7 +112,7 @@ function parseLiveCaptionGate(sender: chrome.runtime.MessageSender): LiveCaption
 export function createOffscreenPortDescriptors(
   deps: OffscreenPortRuntimeDeps
 ): readonly OffscreenPortDescriptor<unknown>[] {
-  let generalSessions: ReturnType<typeof createGeneralSessionHost> | undefined;
+  let chatSessions: ReturnType<typeof createChatSessionHost> | undefined;
 
   async function dispatchAsrTask(
     kind: "decode" | "probe" | "dictate",
@@ -365,10 +370,10 @@ export function createOffscreenPortDescriptors(
       lifecycle: "light",
       keepalive: true,
       acceptsTabs: true,
-      gate: (sender) => parseGeneralSessionGate(sender),
+      gate: (sender) => parseChatSessionGate(sender),
       handle(ctx) {
-        generalSessions ??= createGeneralSessionHost(deps.lifetime, deps.getChatPortDeps());
-        generalSessions.attach(ctx);
+        chatSessions ??= createChatSessionHost(deps.lifetime, deps.getChatPortDeps());
+        chatSessions.attach(ctx);
       }
     },
     {

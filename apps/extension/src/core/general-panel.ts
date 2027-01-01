@@ -10,7 +10,7 @@ import {
   GENERAL_TAB_PATH,
   OPEN_WORKBENCH,
   WORKBENCH_PATH,
-  OPEN_GENERAL_CHAT,
+  CHAT_WINDOW, OPEN_GENERAL_CHAT,
   TAKE_GENERAL_INTENT,
   parseGeneralChatTarget,
   parseWorkbenchPage,
@@ -166,6 +166,10 @@ export function createGeneralPanel(controller: SidePanelController) {
     if (type === TAKE_COLLECTION_INTENT) {
       void collections.take(sender).then(reply, () => reply(null));
       return true;
+    }
+    if (type === CHAT_WINDOW && sender.id === chrome.runtime.id && sender.frameId === 0 && !sender.tab?.incognito) {
+      reply(sender.tab?.windowId);
+      return false;
     }
     if (type !== OPEN_GENERAL_CHAT && type !== TAKE_GENERAL_INTENT && type !== OPEN_WORKBENCH) return;
     if (!sender.id || sender.id !== chrome.runtime.id) return false;

@@ -43,7 +43,7 @@ import {
   getMessageSegmentId,
   historyBeforeGeneralReplacement,
   isGeneralNewSegmentCommand,
-  resolveGeneralSegmentDecision
+  resolveGeneralSegmentDecision, videoSegmentId
 } from "@biliscript/core/ai/general-stream";
 import type { GeneralStreamViewController } from "@biliscript/reader/chat/general-stream-view";
 import { buildBrowserScope, currentBrowserTarget, type BrowserControl } from "../browser/scope.js";
@@ -55,7 +55,7 @@ import {
 } from "../general/composer.js";
 import { generalPanel } from "../general/panel-link.js";
 import { snapshotGeneralSegment } from "../general/segment-history.js";
-import { createGeneralSession } from "../general/session.js";
+import { createChatSession } from "../general/session.js";
 import { GENERAL_SESSION_PORT } from "../general/session-protocol.js";
 import { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
 import {
@@ -249,7 +249,7 @@ export interface CreateChatRuntimeDeps {
   getMcpSelection?: () => ChatMcpSelection | null;
   onEditRollbackReplay?: () => void;
   generalStreamView?: GeneralStreamViewController;
-  onGeneralHistoryChange?: () => void;
+  onHistoryChange?: () => void;
   isSessionClosed?: () => boolean;
   resolveProviderOrigin?: (providerId: string) => string | null;
   resolveCurrentProviderOrigin?: () => Promise<string | null | undefined> | string | null | undefined;
@@ -387,10 +387,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   );
 
   let activeTurnState: ActiveTurnState | null = null;
-  let generalSession: ReturnType<typeof createGeneralSession> | undefined;
+  let sessionWindowId: number | undefined;
+  let chatSession: ReturnType<typeof createChatSession> | undefined;
   deps.browserControl?.listen(enabled => {
     setGeneralBrowserLocked(enabled);
-    if (generalSession) generalSession.setBrowser(enabled);
+    if (chatSession) chatSession.setBrowser(enabled);
     else if (!enabled) activeTurnState?.port?.postMessage({ action: "browser-disable" });
   });
   let activeBranch: ActiveBranch | null = null;
@@ -553,12 +554,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       }
       deps.input.value = "";
       deps.ui.autosizeInput();
-      generalSession?.publish();
+      chatSession?.publish();
       await deps.ui.onNewChat();
       return "accepted";
     }
     if (!isTurnActive()) return sendTurn(text, options, { text: input });
-    if (generalSession?.isRemote()) {
+    if (chatSession?.isRemote()) {
       deps.ui.inputNotice.show("另一处正在生成回答，请在发起提问的窗口排队，或等回答结束后再发送。", 4000);
       return "blocked";
     }
@@ -592,7 +593,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (attachments.length) deps.takeInputAttachments?.(attachments);
     if (options.slashSkill) deps.consumeAttachedSlashSkill?.(options.slashSkill.id);
     deps.ui.autosizeInput();
-    generalSession?.publish();
+    chatSession?.publish();
     return "accepted";
   }
 
@@ -618,8 +619,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   function requestTurnStop(): void {
     queue.pause();
-    if (generalSession?.isRemote()) {
-      generalSession.stopRemote();
+    if (chatSession?.isRemote()) {
+      chatSession.stopRemote();
       return;
     }
     if (!isStreaming()) {
@@ -656,13 +657,16 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }, TURN_SETTLE_FALLBACK_MS);
   }
 
+  function waitForTurn(): Promise<void> {
+    if (!isTurnActive()) return Promise.resolve();
+    return new Promise<void>(resolve => { pendingSettles.push(resolve); });
+  }
+
   function settleTurn(): Promise<void> {
     if (!isTurnActive()) {
       return Promise.resolve();
     }
-    const settledPromise = new Promise<void>((resolveSettle) => {
-      pendingSettles.push(resolveSettle);
-    });
+    const settledPromise = waitForTurn();
     armStopWatchdog("settle");
     requestTurnStop();
     return settledPromise;
@@ -716,7 +720,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
     if (committed) {
       activeBranch.session.commit();
-      if (generalSession) deps.onEditRollbackReplay?.();
+      if (chatSession) deps.onEditRollbackReplay?.();
     } else {
       activeBranch.session.restore();
     }
@@ -805,24 +809,26 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     return chatSessionState.currentContextKey === "general" && chatSessionState.contextData?.isVideoContext === false;
   }
 
-  function unbindGeneralSession(): void {
-    if (!generalSession) return;
-    generalSession.dispose();
-    generalSession = undefined;
-    if (isTurnActive()) resetStreamState();
+  function unbindChatSession(): void {
+    if (!chatSession) return;
+    chatSession.dispose();
+    chatSession = undefined;
+    if (activeTurnState) resetStreamState();
   }
 
-  async function bindGeneralSession(windowId: number): Promise<void> {
+  async function bindChatSession(windowId: number): Promise<void> {
     const sessionId = chatSessionState.currentConversationId;
-    if (!sessionId || !isGeneralChat()) {
-      unbindGeneralSession();
+    sessionWindowId = windowId;
+    if (!sessionId) {
+      unbindChatSession();
       return;
     }
-    if (generalSession?.sessionId !== sessionId || generalSession.windowId !== windowId) {
-      unbindGeneralSession();
-      generalSession = createGeneralSession({
+    if (chatSession?.sessionId !== sessionId || chatSession.windowId !== windowId) {
+      unbindChatSession();
+      const enableBrowser = deps.browserControl?.enabled();
+      chatSession = createChatSession({
         sessionId,
-        segmentId: segment(),
+        segmentId: isGeneralChat() ? segment() : videoSegmentId(sessionId),
         windowId,
         messages: deps.messages,
         messageArea,
@@ -836,20 +842,24 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           setGeneralBrowserLocked(enabled);
           deps.browserControl?.sync(enabled);
         },
-        isSegmentVisible: id => id === segment(),
-        onHistoryChange: () => deps.onGeneralHistoryChange?.()
+        isSegmentVisible: id => !isGeneralChat() || id === segment(),
+        onHistoryChange: () => deps.onHistoryChange?.()
       });
+      const binding = chatSession;
+      await binding.bind();
+      if (enableBrowser && binding === chatSession) binding.setBrowser(true);
+      return;
     }
-    await generalSession.bind();
+    await chatSession.bind();
   }
 
   function syncGeneralSegment(id: string): void {
-    generalSession?.selectSegment(id);
+    chatSession?.selectSegment(id);
     queue.publish();
   }
 
   function forgetGeneralSegment(id: string): void {
-    generalSession?.forgetSegment(id);
+    chatSession?.forgetSegment(id);
     queue.forgetSegment(id);
   }
 
@@ -1651,7 +1661,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       if (!outcome.pass) {
         return "blocked";
       }
-      const general = isGeneralChat() ? generalSession : undefined;
+      const general = isGeneralChat() ? chatSession : undefined;
       if (isGeneralChat() && (!general || general.sessionId !== chatSessionState.currentConversationId)) {
         deps.ui.inputNotice.show("通用对话正在连接，请稍后重试", 4000);
         return "blocked";
@@ -1668,12 +1678,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         return "blocked";
       }
       if (page === null || epoch !== acceptanceEpoch) return "blocked";
-      const turnId = general ? await general.reserve() : undefined;
-      if (general && !turnId) return "blocked";
-      if (general && turnId) {
-        releaseReservation = () => general.release(turnId);
-        if (epoch !== acceptanceEpoch || general !== generalSession || !deps.store.isCurrent(general.sessionId)) return "blocked";
-      }
       if (queued && (!deps.store.isCurrent(queued.conversationId) || queued.segmentId !== segment() ||
           snapshot.contextKey !== chatSessionState.currentContextKey)) {
         deps.ui.inputNotice.show("待发送消息所属的对话或视频已变化，请回到原对话继续发送。", 5000);
@@ -1689,8 +1693,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         clearConversationIdentity();
       }
 
-      deps.ui.removeCenteredState();
-      deps.ui.removeSuggestions();
       const effectiveSlashSkill = branched ? undefined : sendOptions.slashSkill;
       const effectiveUserInput = branched ? "" : String(sendOptions.userInput ?? "");
       const effectiveQuote = branched ? undefined : sendOptions.quote;
@@ -1738,6 +1740,20 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         const targetMsg = branch.originalHistory[branch.userIndex];
         generalSegmentId = getMessageSegmentId(targetMsg);
       }
+      if (!chatSessionState.currentConversationId) ensureConversationId(generateConversationId());
+      if (sessionWindowId && chatSession?.sessionId !== chatSessionState.currentConversationId) {
+        await bindChatSession(sessionWindowId);
+      }
+      if (epoch !== acceptanceEpoch) return "blocked";
+      const session = chatSession;
+      const turnId = await session?.reserve(generalSegmentId);
+      if (session && !turnId) return "blocked";
+      if (session && turnId) {
+        releaseReservation = () => session.release(turnId);
+        if (epoch !== acceptanceEpoch || session !== chatSession || !deps.store.isCurrent(session.sessionId)) return "blocked";
+      }
+      deps.ui.removeCenteredState();
+      deps.ui.removeSuggestions();
       if (generalSegmentId && deps.generalStreamView?.beginTurn(generalSegmentId) && !branched) {
         messageArea.clear();
       }
@@ -1842,9 +1858,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         else general.beginSegment(generalSegmentId);
       }
       setStreamingUiState(true);
-      if (!chatSessionState.currentConversationId) {
-        ensureConversationId(generateConversationId());
-      }
       const conversationId = chatSessionState.currentConversationId;
       syncSessionToolApprovalConversation(conversationId);
       queue.publish();
@@ -1880,7 +1893,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             }
           : undefined,
         contextKey: "",
-        ...(isMainGeneralStream ? { generalMessageId: crypto.randomUUID(), generalCreatedAt: nowTurnMs } : {}),
+        ...(session ? { generalMessageId: crypto.randomUUID(), generalCreatedAt: nowTurnMs } : {}),
         ...(edit ? { edit } : {}),
         ...(generalSegmentId ? { generalSegmentId } : {}),
         ...(generalSegmentBoundary ? { generalSegmentBoundary } : {}),
@@ -1908,8 +1921,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         deps.ui.messagesNotice.show("已发送原文，保留了后来修改的草稿与图片", 4000);
       }
 
-      const port = general && turnId
-        ? await openGeneralTurnPort(general, turnId, current, branch)
+      const port = session && turnId
+        ? await openSessionTurnPort(session, turnId, current, branch)
         : await deps.connectPort();
       releaseReservation = undefined;
       if (current !== activeTurnState) {
@@ -2119,7 +2132,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         model: selectedModel,
         conversationId: chatSessionState.currentConversationId,
         ...(current.generalSegmentId ? { activeSegmentId: current.generalSegmentId } : {}),
-        ...(isMainGeneralStream ? { generalUserText: effectiveUserInput || text } : {}),
+        ...(current.kind === "user" ? { generalUserText: effectiveSlashSkill ? effectiveUserInput : text } : {}),
         thinkingLevel: snapshot.thinkingLevel,
         turnKind: current.kind,
         ...(links.length ? { biliVideos: links } : {}),
@@ -2189,15 +2202,15 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     };
   }
 
-  function openGeneralTurnPort(
-    general: ReturnType<typeof createGeneralSession>, turnId: string, current: ActiveTurnState, branch: ActiveBranch | null
+  function openSessionTurnPort(
+    session: ReturnType<typeof createChatSession>, turnId: string, current: ActiveTurnState, branch: ActiveBranch | null
   ): Promise<ChatRuntimePort> {
     current.contextKey = chatSessionState.currentContextKey;
     if (!branch) {
       const questions = [...current.prefix, userMessageForHistory(current)]
         .filter((item): item is ChatSessionUserMessage => item.role === "user");
       const edit = current.edit;
-      return general.turnPort(turnId, {
+      return session.turnPort(turnId, {
         questions, initialRaw: "", initialThinking: "",
         ...(edit?.original.id ? { replaceFrom: edit.replaceFrom, replaceMessageId: edit.original.id } : {})
       }, () => [...(edit?.kept ?? chatSessionState.chatHistory), ...questions], current.clearSummaryAnchorOnCommit);
@@ -2208,7 +2221,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     const initialThinking = branch.kind !== "regenerate" && answer?.role === "assistant" ? answer.thinking ?? "" : "";
     const mutationIndex = branch.kind === "continue-append" ? branch.historyIndex : branch.userIndex;
     const clearAnchor = shouldInvalidateSummaryAnchor(chatSessionState.currentConversationMeta?.summaryAnchor, mutationIndex, history);
-    return general.turnPort(turnId, {
+    return session.turnPort(turnId, {
       questions: [question],
       initialRaw: branch.initialRaw,
       initialThinking,
@@ -2655,11 +2668,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   function isStreaming(): boolean {
-    return Boolean(activeTurnState?.port || generalSession?.isRemote());
+    return Boolean(activeTurnState?.port || chatSession?.isRemote());
   }
 
   function hasPendingUserPrompt(): boolean {
-    return Boolean(activeTurnState?.userPrompt || generalSession?.isRemote());
+    return Boolean(activeTurnState?.userPrompt || chatSession?.isRemote());
   }
 
   function stopSpeech(): void {
@@ -2688,8 +2701,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   return {
-    bindGeneralSession,
-    unbindGeneralSession,
+    bindChatSession,
+    unbindChatSession,
     startGeneralNewSegment,
     syncGeneralSegment,
     forgetGeneralSegment,
@@ -2709,6 +2722,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     isStreaming,
     isTurnActive,
     settleTurn,
+    waitForTurn,
     hasPendingUserPrompt,
     resetStreamState,
     recheckPermission,

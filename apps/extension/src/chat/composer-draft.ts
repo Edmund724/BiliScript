@@ -12,6 +12,7 @@ export interface ComposerDraft {
   attachments: TextAttachmentPart[];
   mentions: AtMentionItem[];
   quote?: ChatMessageQuote;
+  videoContextRemoved?: boolean;
 }
 
 export interface ComposerDraftEditor {
@@ -23,6 +24,7 @@ export interface ComposerDraftEditor {
   getQuote(): ChatMessageQuote | null;
   setQuote(quote: ChatMessageQuote | undefined): void;
   resize(): void;
+  videoContext?: { removed(): boolean; restore(removed: boolean): void };
 }
 
 export function createComposerDraft(editor: ComposerDraftEditor) {
@@ -34,6 +36,7 @@ export function createComposerDraft(editor: ComposerDraftEditor) {
     const quote = editor.getQuote();
     return {
       text: input.value,
+      ...(editor.videoContext?.removed() ? { videoContextRemoved: true } : {}),
       images: images.getImages(),
       attachments: files.getAttachments(),
       mentions: editor.getMentions(),
@@ -44,6 +47,7 @@ export function createComposerDraft(editor: ComposerDraftEditor) {
   function restore(draft?: ComposerDraft): void {
     restoring = true;
     try {
+      editor.videoContext?.restore(Boolean(draft?.videoContextRemoved));
       input.value = draft?.text ?? "";
       images.clear();
       files.clear();
@@ -94,30 +98,28 @@ export function imagesEqual(a: readonly ImagePart[], b: readonly ImagePart[]): b
   return a.length === b.length && a.every((item, index) => item.mime === b[index]?.mime && item.data === b[index]?.data);
 }
 
-type SegmentDraft = ComposerDraft & { videoContextRemoved?: boolean };
+const blank: ComposerDraft = { text: "", images: [], attachments: [], mentions: [] };
 
-const blank: SegmentDraft = { text: "", images: [], attachments: [], mentions: [] };
-
-function sameDraft(a: SegmentDraft, b: SegmentDraft): boolean {
+function sameDraft(a: ComposerDraft, b: ComposerDraft): boolean {
   return Boolean(a.videoContextRemoved) === Boolean(b.videoContextRemoved) &&
     a.text === b.text && quotesEqual(a.quote, b.quote) && textAttachmentsEqual(a.attachments, b.attachments) &&
     JSON.stringify(a.mentions) === JSON.stringify(b.mentions) && imagesEqual(a.images, b.images);
 }
 
 export function createSegmentDrafts(editor: {
-  capture(): SegmentDraft;
-  restore(draft: SegmentDraft): void;
-  publish?(id: string, draft: SegmentDraft | null): void;
+  capture(): ComposerDraft;
+  restore(draft: ComposerDraft): void;
+  publish?(id: string, draft: ComposerDraft | null): void;
 }) {
-  const drafts = new Map<string, SegmentDraft>();
+  const drafts = new Map<string, ComposerDraft>();
   let restoring = false;
 
-  function update(id: string, draft: SegmentDraft | null): void {
+  function update(id: string, draft: ComposerDraft | null): void {
     if (draft) drafts.set(id, draft);
     else drafts.delete(id);
   }
 
-  function write(id: string, draft: SegmentDraft) {
+  function write(id: string, draft: ComposerDraft) {
     if (sameDraft(drafts.get(id) ?? blank, draft)) return;
     const next = sameDraft(draft, blank) ? null : draft;
     update(id, next);
@@ -140,7 +142,7 @@ export function createSegmentDrafts(editor: {
     update,
     restore,
     has: (id: string) => drafts.has(id),
-    save(id: string, snapshot?: SegmentDraft) {
+    save(id: string, snapshot?: ComposerDraft) {
       if (!restoring) write(id, snapshot ?? editor.capture());
     },
     forget: (id: string) => write(id, blank),

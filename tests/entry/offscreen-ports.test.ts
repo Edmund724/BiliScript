@@ -171,13 +171,13 @@ function connectGeneralMainStream() {
     })
   });
   const registry = createOffscreenPortRegistry({ descriptors: createOffscreenPortDescriptors(deps) });
-  function connect(windowId: number) {
+  function connect(windowId: number, segmentId = "") {
     const port = createFakeChromePort({
       name: GENERAL_SESSION_PORT,
       sender: makeSender({ url: chrome.runtime.getURL("side-panel.html?general=chat&sid=" + GENERAL_MAIN_STREAM_ID) })
     });
     registry.handleConnect(port);
-    port.emitMessage({ action: "bind", windowId, sessionId: GENERAL_MAIN_STREAM_ID });
+    port.emitMessage({ action: "bind", windowId, sessionId: GENERAL_MAIN_STREAM_ID, segmentId });
     return port;
   }
   return { port: connect(1), connect, store, ops };
@@ -775,29 +775,48 @@ describe("离屏声明式端口描述符", () => {
     expect(client.close).toHaveBeenCalledTimes(1);
   });
 
-  it("离屏草稿按窗口和话题隔离，重连只恢复仍有内容的草稿", () => {
+  it("同一话题跨窗口共享草稿，切换话题和重连只恢复目标草稿", () => {
     const { port, connect } = connectGeneralMainStream();
     const draft = { text: "第一段", images: [], attachments: [], mentions: [] };
     const next = { ...draft, text: "第二段" };
     port.emitMessage({ action: "draft", segmentId: "A", draft });
     port.emitMessage({ action: "draft", segmentId: "B", draft: next });
-    const parallel = connect(2);
-    const same = connect(1);
-    expect(parallel.posted).toEqual([OFFSCREEN_PORT_ACK_FRAME, expect.objectContaining({ type: "bound" })]);
-    expect(same.posted.slice(1, 3)).toEqual([
-      { type: "draft", segmentId: "A", draft }, { type: "draft", segmentId: "B", draft: next }
-    ]);
+    const parallel = connect(1, "B");
+    const same = connect(2, "A");
+    expect(parallel.posted[1]).toEqual({ type: "draft", segmentId: "B", draft: next });
+    expect(same.posted[1]).toEqual({ type: "draft", segmentId: "A", draft });
     port.emitMessage({ action: "draft", segmentId: "A", draft: null });
     expect(same.posted.at(-1)).toEqual({ type: "draft", segmentId: "A", draft: null });
+    expect(parallel.posted.at(-1)).toMatchObject({ type: "bound" });
+    same.emitMessage({ action: "select", segmentId: "B" });
+    expect(same.posted.at(-1)).toEqual({ type: "draft", segmentId: "B", draft: next });
     port.emitDisconnect();
     same.emitDisconnect();
     parallel.emitDisconnect();
-    const resumed = connect(1);
+    const resumed = connect(3, "B");
     expect(resumed.posted).toEqual([
       OFFSCREEN_PORT_ACK_FRAME, { type: "draft", segmentId: "B", draft: next }, expect.objectContaining({ type: "bound" })
     ]);
     resumed.emitMessage({ action: "draft", segmentId: "B", draft: null });
     resumed.emitDisconnect();
+  });
+
+  it("跨窗口只允许一个生成者占用同一话题，其他话题可同时发送", () => {
+    const { port, connect } = connectGeneralMainStream();
+    const peer = connect(2, "A");
+    const parallel = connect(1, "B");
+    const reserve = { action: "reserve", turnId: "first", updatedAt: 0 };
+    port.emitMessage({ ...reserve, segmentId: "A" });
+    peer.emitMessage({ ...reserve, turnId: "duplicate" });
+    parallel.emitMessage({ ...reserve, turnId: "parallel" });
+    expect(port.posted.at(-1)).toMatchObject({ type: "reserved", accepted: true });
+    expect(peer.posted.at(-1)).toMatchObject({ type: "reserved", accepted: false });
+    expect(parallel.posted.at(-1)).toMatchObject({ type: "reserved", accepted: true });
+    port.emitDisconnect();
+    peer.emitMessage({ ...reserve, turnId: "next" });
+    expect(peer.posted.at(-1)).toMatchObject({ type: "reserved", accepted: true });
+    peer.emitDisconnect();
+    parallel.emitDisconnect();
   });
 
   it("主流离屏发送按需读取、保留其他分段，落盘问题使用附件引用", async () => {
@@ -815,8 +834,8 @@ describe("离屏声明式端口描述符", () => {
       view: { questions: [{ ...question, images: [image] }], initialRaw: "", initialThinking: "" },
       record: { conversation: { ...meta, messages: [saved] }, chatImages: [{ ...image, id: "file", conversationId: id }] },
       request: {
-        action: "chat", context: { isVideoContext: false }, activeSegmentId: "active",
-        conversationId: id, history: [], prompt: question.content
+        action: "chat", turnKind: "user", context: { isVideoContext: false }, activeSegmentId: "active",
+        conversationId: id, history: [], prompt: question.content, generalUserText: question.content
       }
     });
     await vi.waitFor(() => expect(port.posted).toContainEqual(expect.objectContaining({ type: "committed" })));
