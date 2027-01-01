@@ -409,6 +409,9 @@
     border-inline-end: 1px solid;
     border-bottom: 1px solid;
     transform: rotate(45deg);
+    transition:
+      transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      margin-bottom var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
   }
 
   .chat-batch-form [data-batch-form-action="prompt"][aria-expanded="true"]::after,
@@ -2796,6 +2799,46 @@
   .chat-batch-bar-btn.is-danger:hover:not(:disabled) {
     background: var(--biliscript-reader-danger-soft);
     color: var(--biliscript-reader-danger);
+  }
+
+  .chat-batch-bar-row-host,
+  .chat-batch-bar-notices-host {
+    display: contents;
+  }
+
+  .chat-batch-bar-details {
+    display: grid;
+    grid-template-rows: 0fr;
+    margin-top: calc(-1 * var(--bs-gap-related));
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      margin-top var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out),
+      visibility calc(var(--biliscript-motion-duration-instant) * 0) var(--biliscript-motion-duration-spring-crisp);
+  }
+
+  .chat-batch-bar-details[data-expanded="true"] {
+    grid-template-rows: 1fr;
+    margin-top: 0;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      grid-template-rows var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      margin-top var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp),
+      opacity var(--biliscript-reader-duration-fast) var(--biliscript-reader-ease-out);
+  }
+
+  .chat-batch-bar-details-inner {
+    min-height: 0;
+    overflow: hidden;
+    transform: translateY(-4px);
+    transition: transform var(--biliscript-motion-duration-spring-crisp) var(--biliscript-motion-spring-crisp);
+  }
+
+  .chat-batch-bar-details[data-expanded="true"] > .chat-batch-bar-details-inner {
+    transform: translateY(0);
   }
 
   .chat-batch-summary-list {
@@ -6194,6 +6237,8 @@
     .chat-selection-quote-pop[hidden],
     .chat-composer-strip,
     .chat-composer-strip-inner,
+    .chat-batch-bar-details,
+    .chat-batch-bar-details-inner,
     .chat-notice-shell,
     .chat-native-video-bar,
     .chat-subtitle-wait,
@@ -6248,6 +6293,11 @@
     .chat-tool-approval-actions[hidden],
     .chat-tool-approval-actions-inner,
     .chat-context-notice.has-action-bar .chat-notice-secondary-link {
+      transition: none;
+    }
+
+    .chat-batch-form [data-batch-form-action="prompt"]::after,
+    .chat-batch-bar [data-batch-bar-action="details"] .chat-batch-bar-count::after {
       transition: none;
     }
 
@@ -6504,8 +6554,15 @@
     .chat-mcp-body,
     .chat-mcp-expand-toggle svg,
     .chat-batch-bar-btn,
-    .chat-batch-summary-item
+    .chat-batch-summary-item,
+    .chat-batch-bar-details,
+    .chat-batch-bar-details-inner
   ) {
+    transition: none;
+  }
+
+  & .biliscript-reading-chat .chat-batch-form [data-batch-form-action="prompt"]::after,
+  & .biliscript-reading-chat .chat-batch-bar [data-batch-bar-action="details"] .chat-batch-bar-count::after {
     transition: none;
   }
 
@@ -6520,7 +6577,8 @@
   & .biliscript-reading-chat :is(
     .chat-thought-chain-collapsed .chat-thought-chain-inner,
     .chat-thought-step.is-step-collapsed .chat-thought-step-panel-inner,
-    .chat-tool-approval-actions[hidden] .chat-tool-approval-actions-inner
+    .chat-tool-approval-actions[hidden] .chat-tool-approval-actions-inner,
+    .chat-batch-bar-details-inner
   ) {
     transform: none;
   }

@@ -145,8 +145,12 @@ describe("批量总结选集和进度", () => {
       background: { id: "queue", total: 2, confirmation: "继续可能计费", waiting: ["原理进阶"] }
     });
     expect(barEl.textContent).toContain("继续可能计费");
-    expect(barEl.textContent).not.toContain("原理进阶");
+    const details = barEl.querySelector<HTMLElement>(".chat-batch-bar-details")!;
+    expect(details.dataset.expanded).toBe("false");
+    expect(details.inert).toBe(true);
     barEl.querySelector<HTMLButtonElement>('[data-batch-bar-action="details"]')!.click();
+    expect(details.dataset.expanded).toBe("true");
+    expect(details.inert).toBe(false);
     expect(barEl.textContent).toContain("原理进阶");
     barEl.querySelector<HTMLButtonElement>("[data-batch-item-index]")!.click();
     expect(callbacks.onSelectItem).not.toHaveBeenCalled();

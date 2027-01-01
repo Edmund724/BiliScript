@@ -14,6 +14,10 @@ import { isElementNode } from "../shared/cross-doc.js";
 import { renderUiIcon } from "../ui/icon-registry.js";
 import { initCustomSelect, setCustomSelectValue } from "../ui/custom-select.js";
 import { createFocusScope, type FocusScope } from "../ui/focus-scope.js";
+import {
+  createCollapsibleController,
+  type CollapsibleController
+} from "../ui/collapsible-motion.js";
 import type { ChatSurfaceStack } from "./chat-popovers.js";
 import { createBatchDirectory } from "./batch-directory.js";
 
@@ -101,7 +105,7 @@ const OUTCOME_LABELS: Readonly<Record<BatchSummaryItem["outcome"], string>> = {
   failed: "失败"
 };
 
-function buildRunningBarHtml(snapshot: BatchSummarySnapshot, expanded: boolean): string {
+function buildRunningRowHtml(snapshot: BatchSummarySnapshot, expanded: boolean): string {
   const isPaused = snapshot.status === "paused";
   const { background, currentItem } = snapshot;
   const stage = background.confirmation ? "等待确认" : isPaused && !currentItem ? "已暂停"
@@ -109,9 +113,6 @@ function buildRunningBarHtml(snapshot: BatchSummarySnapshot, expanded: boolean):
   const progress = snapshot.retryRemaining
     ? `重试剩余 ${snapshot.retryRemaining} 项` : `后台 ${snapshot.processedCount}/${background.total}`;
   const title = escapeHtml(currentItem?.title ?? "");
-  const pending = expanded ? background.waiting.map(name =>
-    `<div class="chat-batch-summary-item" role="listitem"><span class="chat-batch-dot"></span><span class="chat-batch-summary-badge">等待</span><span class="chat-batch-summary-title">${escapeHtml(name)}</span></div>`
-  ).join("") : "";
   return `
     <div class="chat-batch-bar-row">
       <span class="chat-batch-dot ${isPaused ? "is-paused" : "is-running"}" aria-hidden="true"></span>
@@ -124,8 +125,13 @@ function buildRunningBarHtml(snapshot: BatchSummarySnapshot, expanded: boolean):
         <button type="button" class="chat-batch-bar-btn is-danger" data-batch-bar-action="stop">停止</button>
       </div>
     </div>
-    ${expanded ? buildItemList(snapshot, false, pending) : ""}
   `;
+}
+
+function buildPendingItemsHtml(snapshot: BatchSummarySnapshot): string {
+  return snapshot.background.waiting.map(name =>
+    `<div class="chat-batch-summary-item" role="listitem"><span class="chat-batch-dot"></span><span class="chat-batch-summary-badge">等待</span><span class="chat-batch-summary-title">${escapeHtml(name)}</span></div>`
+  ).join("");
 }
 
 function buildItemList(snapshot: BatchSummarySnapshot, allowRetry: boolean, pending: string) {
@@ -154,7 +160,7 @@ function buildItemList(snapshot: BatchSummarySnapshot, allowRetry: boolean, pend
       : `<div class="chat-batch-summary-empty">本次未处理任何视频</div>`;
 }
 
-function buildSummaryBarHtml(snapshot: BatchSummarySnapshot, expanded: boolean): string {
+function buildSummaryRowHtml(snapshot: BatchSummarySnapshot, expanded: boolean): string {
   const stopLabel = snapshot.stopReason
     ? BATCH_STOP_REASON_LABELS[snapshot.stopReason]
     : snapshot.status === "stopped"
@@ -173,7 +179,6 @@ function buildSummaryBarHtml(snapshot: BatchSummarySnapshot, expanded: boolean):
         <button type="button" class="chat-batch-bar-btn" data-batch-bar-action="dismiss">关闭</button>
       </div>
     </div>
-    ${expanded ? buildItemList(snapshot, true, "") : ""}
   `;
 }
 
@@ -182,6 +187,7 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
   let promptDirty = false;
   let currentSnapshot: BatchSummarySnapshot | null = null;
   let expanded = false;
+  let detailsCollapsible: CollapsibleController | null = null;
   let directory: ReturnType<typeof createBatchDirectory> | null = null;
   let boundsObserver: ResizeObserver | undefined;
   let submitting = false;
@@ -491,8 +497,10 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
           .batchBarAction;
         if (barAction === "details") {
           expanded = !expanded;
-          render(currentSnapshot);
-          deps.barEl?.querySelector<HTMLButtonElement>('[data-batch-bar-action="details"]')?.focus({ preventScroll: true });
+          detailsCollapsible?.setExpanded(expanded);
+          const detailsBtn = deps.barEl?.querySelector<HTMLButtonElement>('[data-batch-bar-action="details"]');
+          detailsBtn?.setAttribute("aria-expanded", String(expanded));
+          detailsBtn?.focus({ preventScroll: true });
           return;
         }
         if (barAction === "pause") {
@@ -532,8 +540,30 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     );
   }
 
+  function ensureBarSkeleton(): HTMLElement | null {
+    if (!deps.barEl) return null;
+    if (!deps.barEl.querySelector(".chat-batch-bar-details")) {
+      deps.barEl.innerHTML = `
+        <div class="chat-batch-bar-row-host"></div>
+        <div class="chat-batch-bar-details" data-expanded="false" data-collapsible-state="collapsed">
+          <div class="chat-batch-bar-details-inner"><div class="chat-batch-bar-list-host"></div></div>
+        </div>
+        <div class="chat-batch-bar-notices-host"></div>
+      `;
+    }
+    const details = deps.barEl.querySelector<HTMLElement>(".chat-batch-bar-details");
+    if (details && !detailsCollapsible) {
+      detailsCollapsible = createCollapsibleController({
+        body: details,
+        initialExpanded: expanded
+      });
+    }
+    return details;
+  }
+
   function render(snapshot: BatchSummarySnapshot | null): void {
-    if (currentSnapshot?.background.id !== snapshot?.background.id) expanded = false;
+    const resetExpanded = currentSnapshot?.background.id !== snapshot?.background.id;
+    if (resetExpanded) expanded = false;
     currentSnapshot = snapshot;
     syncStartButtonState();
     const isActive = snapshot?.status === "running" || snapshot?.status === "paused";
@@ -546,6 +576,8 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
       return;
     }
     if (!snapshot) {
+      detailsCollapsible?.destroy();
+      detailsCollapsible = null;
       deps.barEl.hidden = true;
       deps.barEl.innerHTML = "";
       deps.barEl.dataset.state = "idle";
@@ -559,17 +591,35 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     } else {
       delete deps.barEl.dataset.stage;
     }
-    const top = deps.barEl.querySelector(".chat-batch-summary-list")?.scrollTop ?? 0;
-    const notices = [snapshot.background.confirmation, snapshot.background.notice]
-      .filter(Boolean).map(text => `<div class="chat-batch-label" role="status">${escapeHtml(text)}</div>`).join("");
-    deps.barEl.innerHTML = (isActive
-      ? buildRunningBarHtml(snapshot, expanded)
-      : buildSummaryBarHtml(snapshot, expanded)) + notices;
-    const list = deps.barEl.querySelector(".chat-batch-summary-list");
-    if (list) list.scrollTop = top;
+    ensureBarSkeleton();
+    if (resetExpanded) {
+      detailsCollapsible?.setExpanded(false, { immediate: true });
+    }
+    const rowHost = deps.barEl.querySelector<HTMLElement>(".chat-batch-bar-row-host");
+    if (rowHost) {
+      rowHost.innerHTML = isActive
+        ? buildRunningRowHtml(snapshot, expanded)
+        : buildSummaryRowHtml(snapshot, expanded);
+    }
+    const listHost = deps.barEl.querySelector<HTMLElement>(".chat-batch-bar-list-host");
+    if (listHost) {
+      const top = listHost.querySelector(".chat-batch-summary-list")?.scrollTop ?? 0;
+      listHost.innerHTML = isActive
+        ? buildItemList(snapshot, false, buildPendingItemsHtml(snapshot))
+        : buildItemList(snapshot, true, "");
+      const list = listHost.querySelector(".chat-batch-summary-list");
+      if (list) list.scrollTop = top;
+    }
+    const noticesHost = deps.barEl.querySelector<HTMLElement>(".chat-batch-bar-notices-host");
+    if (noticesHost) {
+      noticesHost.innerHTML = [snapshot.background.confirmation, snapshot.background.notice]
+        .filter(Boolean).map(text => `<div class="chat-batch-label" role="status">${escapeHtml(text)}</div>`).join("");
+    }
   }
 
   function dispose(): void {
+    detailsCollapsible?.destroy();
+    detailsCollapsible = null;
     disposeDirectory();
     disposePopoverFocusScope(false);
     abortController.abort();
