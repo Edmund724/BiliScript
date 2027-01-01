@@ -72,6 +72,10 @@ export function getMessageSegmentId(message: Pick<ChatSessionMessage, "segmentId
   return id || LEGACY_GENERAL_SEGMENT_ID;
 }
 
+export function videoSegmentId(conversationId: string): string {
+  return `video:${conversationId}`;
+}
+
 export function findLatestSegmentId(messages: readonly ChatSessionMessage[]): string | undefined {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const msg = messages[i];
