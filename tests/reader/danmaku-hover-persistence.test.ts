@@ -101,7 +101,6 @@ function createChatAndViewsDom() {
       </section>
       <button type="button" class="draft-trigger" hidden><span class="draft-badge" hidden></span></button>
       <button type="button" class="more-btn"></button>
-      <button type="button" class="more-draft-btn"></button>
     </section>
   `;
   document.body.appendChild(root);
@@ -115,7 +114,6 @@ function createChatAndViewsDom() {
       triggerBtn: root.querySelector<HTMLButtonElement>(".draft-trigger")!,
       triggerBadge: root.querySelector<HTMLElement>(".draft-badge")!,
       moreBtn: root.querySelector<HTMLButtonElement>(".more-btn")!,
-      moreNoteDraftBtn: root.querySelector<HTMLButtonElement>(".more-draft-btn")!,
       drawer: root.querySelector<HTMLElement>(".chat-note-draft-drawer")!,
       backBtn: root.querySelector<HTMLButtonElement>(".draft-back")!,
       countEl: root.querySelector<HTMLElement>(".draft-count")!,

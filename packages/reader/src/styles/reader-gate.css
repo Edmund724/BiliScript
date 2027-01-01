@@ -914,7 +914,11 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
   }
 
   :scope#biliscript-reading-view .biliscript-reading-tabs {
-    max-width: 480px;
+    max-width: 168px;
+  }
+
+  :scope#biliscript-reading-view .biliscript-reading-tabs[data-active-tab="chat"]:not([data-seg-dragging]) > :is(.biliscript-seg-indicator, .biliscript-seg-glass) {
+    visibility: hidden;
   }
 
   :scope#biliscript-reading-view .agent-bridge-install-tabs {
@@ -960,7 +964,6 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
     transform: translate3d(calc(var(--pill-pad-x) + 100% + var(--pill-gap)), 0, 0);
   }
 
-  :scope#biliscript-reading-view .biliscript-reading-tabs[data-active-tab="chat"] > .biliscript-seg-indicator,
   :scope#biliscript-reading-view [data-active-index="2"] > .biliscript-seg-indicator {
     transform: translate3d(calc(var(--pill-pad-x) + 200% + 2 * var(--pill-gap)), 0, 0);
   }
@@ -1025,13 +1028,13 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
     }
   }
 
-  :scope#biliscript-reading-view :is(.biliscript-reading-tab[aria-selected="true"], .biliscript-reading-tab.is-active, .biliscript-reading-tab.is-seg-preview, .agent-bridge-install-tab[aria-selected="true"], .agent-bridge-install-tab.is-active, .agent-bridge-install-tab.is-seg-preview) {
+  :scope#biliscript-reading-view :is(.biliscript-reading-tab[aria-pressed="true"], .biliscript-reading-tab.is-active, .biliscript-reading-tab.is-seg-preview, .agent-bridge-install-tab[aria-selected="true"], .agent-bridge-install-tab.is-active, .agent-bridge-install-tab.is-seg-preview) {
     background: transparent;
     color: var(--pill-active-text, var(--biliscript-reader-text));
     box-shadow: none;
   }
 
-  :scope#biliscript-reading-view :is([data-seg-dragging="1"] .biliscript-reading-tab[aria-selected="true"]:not(.is-seg-preview), [data-seg-dragging="1"] .agent-bridge-install-tab[aria-selected="true"]:not(.is-seg-preview)) {
+  :scope#biliscript-reading-view :is([data-seg-dragging="1"] .biliscript-reading-tab[aria-pressed="true"]:not(.is-seg-preview), [data-seg-dragging="1"] .agent-bridge-install-tab[aria-selected="true"]:not(.is-seg-preview)) {
     color: var(--pill-text, var(--biliscript-reader-muted));
   }
 
@@ -1899,7 +1902,7 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
   #biliscript-reading-view .agent-bridge-install-dialog,
   #biliscript-reading-view .biliscript-md-table-dialog-card,
   #biliscript-reading-view .biliscript-md-svg-dialog,
-  #biliscript-reading-view .biliscript-reading-tab[aria-selected="true"],
+  #biliscript-reading-view .biliscript-reading-tab[aria-pressed="true"],
   #biliscript-reading-view .agent-bridge-install-tab[aria-selected="true"] {
     border: 1px solid CanvasText;
   }

@@ -1034,7 +1034,6 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     const onOutsideClick = vi.fn();
     const onSettingsClose = vi.fn();
     const onSettingsBack = vi.fn(() => false);
-    readerBus.setChatTabOutsideClickHandler(onOutsideClick);
     cleanupDisposers.push(settingsMode.registerReaderSettingsCloseListener(onSettingsClose));
     cleanupDisposers.push(settingsMode.registerReaderSettingsBackInterceptor(onSettingsBack));
 
@@ -1049,6 +1048,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(closeBtn.hidden).toBe(true);
 
     state.reader.setSettingsExpanded(true);
+    readerBus.setChatTabOutsideClickHandler(onOutsideClick);
     onOutsideClick.mockClear();
     onSettingsClose.mockClear();
     onSettingsBack.mockClear();
@@ -1079,6 +1079,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
 
     uiRenderer.ensureUiReady({ forceRecreate: false });
     state.reader.setSettingsExpanded(true);
+    readerBus.setChatTabOutsideClickHandler(onOutsideClick);
     onOutsideClick.mockClear();
     onSettingsClose.mockClear();
     onSettingsBack.mockClear();
@@ -1126,7 +1127,6 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     const onOutsideClick = vi.fn();
     const onSettingsClose = vi.fn();
     const onSettingsBack = vi.fn(() => false);
-    readerBus.setChatTabOutsideClickHandler(onOutsideClick);
     cleanupDisposers.push(settingsMode.registerReaderSettingsCloseListener(onSettingsClose));
     cleanupDisposers.push(settingsMode.registerReaderSettingsBackInterceptor(onSettingsBack));
 
@@ -1142,6 +1142,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(btn1.getAttribute("aria-pressed")).toBe("true");
 
     state.reader.setSettingsExpanded(true);
+    readerBus.setChatTabOutsideClickHandler(onOutsideClick);
     onOutsideClick.mockClear();
     onSettingsClose.mockClear();
     onSettingsBack.mockClear();
@@ -1175,6 +1176,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(btn2.getAttribute("aria-pressed")).toBe("true");
 
     state.reader.setSettingsExpanded(true);
+    readerBus.setChatTabOutsideClickHandler(onOutsideClick);
     onOutsideClick.mockClear();
     onSettingsClose.mockClear();
     onSettingsBack.mockClear();
@@ -1211,7 +1213,6 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     const onOutsideClick = vi.fn();
     const onSettingsClose = vi.fn();
     const onSettingsBack = vi.fn(() => false);
-    readerBus.setChatTabOutsideClickHandler(onOutsideClick);
     cleanupDisposers.push(settingsMode.registerReaderSettingsCloseListener(onSettingsClose));
     cleanupDisposers.push(settingsMode.registerReaderSettingsBackInterceptor(onSettingsBack));
 
@@ -1248,6 +1249,7 @@ describe("M2 独立窗口 Shell 生命周期与路由", () => {
     expect(detachBtn.getAttribute("aria-pressed")).toBe("false");
 
     state.reader.setSettingsExpanded(true);
+    readerBus.setChatTabOutsideClickHandler(onOutsideClick);
     onOutsideClick.mockClear();
     onSettingsClose.mockClear();
     onSettingsBack.mockClear();

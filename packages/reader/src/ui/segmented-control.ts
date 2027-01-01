@@ -27,7 +27,7 @@ export interface SegmentedSelectEvent {
 export interface SegmentedControlOptions {
   tablist: HTMLElement;
   getTabs: () => HTMLButtonElement[];
-  getActiveIndex: () => number;
+  getActiveIndex: () => number | null;
   onSelect: (index: number, event: SegmentedSelectEvent) => void;
   enableKeyboard?: boolean;
   glass?: boolean;
@@ -352,7 +352,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
 
   function resolveClampedActiveIndex(count: number): number {
     if (count <= 0) return 0;
-    return clamp(getActiveIndex(), 0, count - 1);
+    return clamp(getActiveIndex() ?? 0, 0, count - 1);
   }
 
   function setPreviewIndex(next: number | null): void {
@@ -688,8 +688,16 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   function snapToActive(animate: boolean): void {
     const visibleTabs = getVisibleTabs();
     const count = visibleTabs.length;
-    const activeIndex = resolveClampedActiveIndex(count);
     tablist.setAttribute("data-segment-count", String(count));
+    if (getActiveIndex() === null) {
+      stopLoop();
+      initializedPosition = false;
+      glassAmount = glassTarget = press = pressTarget = velocityX = 0;
+      setGlActive(false);
+      tablist.removeAttribute("data-active-index");
+      return;
+    }
+    const activeIndex = resolveClampedActiveIndex(count);
     tablist.setAttribute("data-active-index", String(activeIndex));
 
     const prevMetrics = metrics;
@@ -795,7 +803,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     if (!m || m.tabs.length <= 1 || !m.tabs.includes(hitTab)) return;
 
     if (!initializedPosition) {
-      const activeIdx = resolveClampedActiveIndex(m.tabs.length);
+      const activeIdx = getActiveIndex() === null ? m.tabs.indexOf(hitTab) : resolveClampedActiveIndex(m.tabs.length);
       const initCenter = m.slotCenters[activeIdx];
       const initWidth = m.slotWidths[activeIdx];
       if (initCenter === undefined || initWidth === undefined) return;
@@ -947,7 +955,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
       : clamp(dragTargetX + projectMomentum(releaseVx), minCenter, maxCenter);
     const nextIndex = findNearestIndex(m, projectedX);
 
-    if (!cancelled && nextIndex !== currentActive) {
+    if (!cancelled && (getActiveIndex() === null || nextIndex !== currentActive)) {
       onSelect(nextIndex, { moveFocus: false, source: "drag" });
     }
 
@@ -1005,7 +1013,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     const tabs = getVisibleTabs();
     if (tabs.length <= 1) return;
 
-    const activeIdx = resolveClampedActiveIndex(tabs.length);
+    const activeIdx = getActiveIndex() === null ? tabs.findIndex(tab => tab === event.target) : resolveClampedActiveIndex(tabs.length);
     let nextIndex = activeIdx;
     if (next) {
       nextIndex = (activeIdx + 1) % tabs.length;
@@ -1018,7 +1026,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
     }
 
     event.preventDefault();
-    if (nextIndex !== activeIdx) {
+    if (nextIndex !== activeIdx || getActiveIndex() === null) {
       onSelect(nextIndex, { moveFocus: true, source: "keyboard" });
     } else {
       tabs[nextIndex]?.focus({ preventScroll: true });
@@ -1037,7 +1045,7 @@ export function attachSegmentedControl(options: SegmentedControlOptions): Segmen
   function refreshLayout(): void {
     if (destroyed || dragging) return;
     const isAnimating = rafId !== null;
-    if (!isAnimating || isMotionSuppressed()) {
+    if (!isAnimating || isMotionSuppressed() || getActiveIndex() === null) {
       snapToActive(false);
       return;
     }

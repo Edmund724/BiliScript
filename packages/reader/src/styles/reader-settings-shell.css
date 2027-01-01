@@ -1,4 +1,4 @@
-#biliscript-reading-view .biliscript-reading-settings-panel:not([hidden]) ~ .biliscript-reading-tabs-row,
+#biliscript-reading-view .biliscript-reading-settings-panel:not([hidden]) ~ .biliscript-reading-return,
 #biliscript-reading-view .biliscript-reading-settings-panel:not([hidden]) ~ .biliscript-reading-tab-body {
   display: none;
 }
@@ -33,7 +33,7 @@
   }
 
   .biliscript-reading-script-panel[data-biliscript-settings-open="1"] .biliscript-reading-header {
-    opacity: 0.65;
+    display: none;
   }
 
   .biliscript-reading-settings-back-btn {
@@ -49,11 +49,6 @@
   .biliscript-reading-settings-host .biliscript-reading-icon-btn:focus-visible {
     outline: 2px solid var(--biliscript-reader-focus-ring, var(--biliscript-reader-accent));
     outline-offset: 2px;
-  }
-
-  .biliscript-reading-script-panel[data-biliscript-settings-motion="opening"] > .biliscript-reading-tabs-row:not([hidden]) {
-    display: flex;
-    pointer-events: none;
   }
 
   .biliscript-reading-script-panel[data-biliscript-settings-motion="opening"] > .biliscript-reading-tab-body.is-active:not([hidden]) {

@@ -73,6 +73,7 @@ beforeEach(async () => {
   resetModuleState();
   document.body.innerHTML = "";
   await loadReaderModules();
+  (await import("@biliscript/reader/state/tab-state")).setReaderActiveScriptTab("subtitle");
   mountSkeleton();
   installFakeRaf();
   Element.prototype.scrollIntoView = () => {};

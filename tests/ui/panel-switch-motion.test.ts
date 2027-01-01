@@ -117,6 +117,7 @@ function createPointerEvent(type: string, init: { clientX: number; pointerId?: n
 
 function mountOpenReader(options: { palette?: "flyme" | "editorial"; theme?: "light" | "dark" } = {}) {
   uiRenderer.ensureUiReady({ forceRecreate: true });
+  uiRenderer.setReaderScriptTab("subtitle");
   const view = document.getElementById(ids.readingView);
   if (!view) {
     throw new Error("missing readingView");
@@ -156,7 +157,6 @@ function createNoteDraftDom(options: { palette?: "flyme" | "editorial"; theme?: 
       </button>
       <button id="biliscript-reading-chat-more-btn" type="button"></button>
       <div id="biliscript-reading-chat-more-menu" hidden>
-        <button id="biliscript-reading-chat-more-note-draft-btn" type="button">笔记草稿</button>
       </div>
     </div>
     <section id="biliscript-reading-chat-note-draft-drawer" class="chat-note-draft-drawer" hidden>
@@ -201,7 +201,6 @@ function createNoteDraftDom(options: { palette?: "flyme" | "editorial"; theme?: 
       triggerBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-note-draft-btn"),
       triggerBadge: host.querySelector<HTMLElement>("#biliscript-reading-chat-note-draft-badge"),
       moreBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-more-btn"),
-      moreNoteDraftBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-more-note-draft-btn"),
       drawer,
       backBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-note-draft-back-btn"),
       countEl: host.querySelector<HTMLElement>("#biliscript-reading-chat-note-draft-count"),
@@ -216,7 +215,7 @@ function createNoteDraftDom(options: { palette?: "flyme" | "editorial"; theme?: 
   };
 }
 
-describe("Phase 4.1：顶层三标签与笔记草稿双态视图交叠转场与分段弹簧", () => {
+describe("Phase 4.1：阅读视图与笔记草稿双态视图交叠转场与分段弹簧", () => {
   const origAnimate = HTMLElement.prototype.animate;
   const origMatchMedia = window.matchMedia;
 
@@ -255,7 +254,7 @@ describe("Phase 4.1：顶层三标签与笔记草稿双态视图交叠转场与�
     vi.restoreAllMocks();
   });
 
-  it("顶层三标签按方向执行双层交叠转场：旧层逻辑隐藏并不可交互退场，新层使用 spring-crisp 与 flyme 瞬态模糊", () => {
+  it("阅读视图按方向执行双层交叠转场：旧层逻辑隐藏并不可交互退场，新层使用 spring-crisp 与 flyme 瞬态模糊", () => {
     const records = installFakeWaapi();
     const { subtitleBody, overviewBody, chatBody } = mountOpenReader({ palette: "flyme", theme: "light" });
 

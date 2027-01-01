@@ -302,6 +302,7 @@ let transitionReaderShell: typeof import("@biliscript/reader/state/page-state").
       { from: 500, to: 520, content: "中段核心内容" },
       { from: 3600, to: 3620, content: "一小时后的尾声" }
     ];
+    (await import("@biliscript/reader/state/tab-state")).setReaderActiveScriptTab("subtitle");
     transitionReaderShell("open");
     shell.renderReadingView();
     tabUi.bindSubtitleTabEvents();

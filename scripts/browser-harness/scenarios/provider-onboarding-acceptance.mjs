@@ -444,20 +444,19 @@ async function readM1ClipSnapshot(page) {
 
 async function clickCenter(pageCdp, selector) {
   const point = await waitFor(`真实点击目标 ${selector}`, async () => {
-    const value = await pageCdp.evaluate(`(() => {
+    const value = await pageCdp.evaluate(`(async () => {
       const element = document.querySelector(${JSON.stringify(selector)});
-      if (!element) return { blocked: "missing" };
+      if (!element || element.disabled) return null;
+      const before = element.getBoundingClientRect();
+      await new Promise(requestAnimationFrame);
       const rect = element.getBoundingClientRect();
-      if (!(rect.width > 0 && rect.height > 0)) return { blocked: "zero-size", rect: [rect.width, rect.height] };
+      if (before.x !== rect.x || before.y !== rect.y || !rect.width || !rect.height) return null;
       const x = rect.left + rect.width / 2;
       const y = rect.top + rect.height / 2;
       const hit = document.elementFromPoint(x, y);
-      if (!(hit === element || element.contains(hit))) {
-        return { blocked: "covered", rect: [rect.left, rect.top, rect.width, rect.height], hit: hit?.className || hit?.tagName || null, style: getComputedStyle(element).visibility + "/" + getComputedStyle(element).opacity };
-      }
+      if (!element.contains(hit)) return null;
       return { x, y, width: rect.width, height: rect.height, hit: true };
     })()`);
-    if (value && value.blocked) throw new Error(`不可点击：${JSON.stringify(value)}`);
     return value;
   }, { timeoutMs: 10000, intervalMs: 100 });
   const x = Math.round(point.x);
@@ -915,6 +914,8 @@ try {
     const version = range.getBoundingClientRect();
     return {
       text: label.textContent,
+      columnWidths: getComputedStyle(document.querySelector(".biliscript-reading-script-panel")).gridTemplateColumns,
+      modelWidth: box.width,
       clippedStart: full.left < box.left,
       versionVisible: version.width > 0 && version.left >= box.left && version.right <= box.right + 1
     };

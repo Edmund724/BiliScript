@@ -84,7 +84,7 @@ export function markOverviewPointerDownSelection(
 
 export function buildOverviewExportButtonHtml(): string {
   const visual = getNoteExportActionVisual(state.settings?.noteExportTarget);
-  return `<button id="${ids.readingOverviewExportBtn}" type="button" class="biliscript-reading-icon-btn" data-overview-action="export-note" data-note-target="${visual.target}" title="${visual.label}" aria-label="${visual.label}" hidden>${visual.icon}</button>`;
+  return `<button id="${ids.readingOverviewExportBtn}" type="button" class="biliscript-reading-chat-more-item" data-overview-action="export-note" data-note-target="${visual.target}" title="${visual.label}" aria-label="${visual.label}" hidden>${visual.icon}</button>`;
 }
 
 const OVERVIEW_SPEECH_CONTENT = ".biliscript-reading-ov-summary:not(.is-empty), .biliscript-reading-ov-chapter-title, .biliscript-reading-ov-chapter-desc:not(.is-missing), .biliscript-reading-ov-community-item";

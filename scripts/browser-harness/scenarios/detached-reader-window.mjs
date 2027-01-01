@@ -975,16 +975,11 @@ async function main() {
       return Boolean(dialogOpen);
     })();
 
-    await clickInPip("字幕", "#biliscript-reading-tab-subtitle");
+    await showReaderTab(browserCdp, "subtitle", pipChild.sessionId);
     await browserCdp.evaluate("window.focus()", { sessionId: pipChild.sessionId });
     await page.cdp.evaluate("document.querySelector('video').pause(); document.querySelector('video').currentTime = 0;");
     const openerFocusedBeforeSeek = await page.cdp.evaluate("document.hasFocus()");
-    const seekClick = await clickInTarget(
-      browserCdp,
-      pipChild.sessionId,
-      "subtitle-seek-item",
-      "document.querySelector('#biliscript-reading-subtitle .biliscript-reading-item[data-index=\"3\"] .biliscript-reading-time') || document.querySelector('#biliscript-reading-subtitle .biliscript-reading-item[data-index=\"3\"]')"
-    );
+    await clickReader(browserCdp, '#biliscript-reading-subtitle .biliscript-reading-item[data-index="3"] .biliscript-reading-time', pipChild.sessionId);
     const seekResult = await waitFor(
       "opener video seeked without focus theft",
       async () => {
@@ -1015,7 +1010,7 @@ async function main() {
           settingsHidden: document.getElementById("biliscript-reading-settings-panel")?.hidden
         };
       })()`, { sessionId: pipChild.sessionId }).catch(() => null);
-      throw new Error(`${err.message} seekClick=${JSON.stringify(seekClick)} openerSt=${JSON.stringify(openerSt)} childSt=${JSON.stringify(childSt)}`);
+      throw new Error(`${err.message} openerSt=${JSON.stringify(openerSt)} childSt=${JSON.stringify(childSt)}`);
     });
     const childFocusedAfterSeek = await browserCdp.evaluate("document.hasFocus()", {
       sessionId: pipChild.sessionId
@@ -1028,7 +1023,6 @@ async function main() {
         openPaletteTry &&
         openSettingsTry &&
         quoteModalTry &&
-        seekClick.ok &&
         seekResult.currentTime >= 4 &&
         (headed ? !seekResult.openerFocused && childFocusedAfterSeek === true : true),
       { openPaletteTry, openSettingsTry, quoteModalTry, openerFocusedBeforeSeek, seekResult, childFocusedAfterSeek, headed }

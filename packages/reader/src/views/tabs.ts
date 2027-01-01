@@ -2,10 +2,9 @@ import { ids } from "../shared/dom-ids.js";
 
 export function buildReaderTabsHtml(): string {
   return `
-              <div class="biliscript-reading-tabs" role="tablist" aria-label="文摘标签页" data-active-tab="subtitle" data-segment-count="3" data-active-index="0">
-                <button id="${ids.readingTabSubtitle}" type="button" class="biliscript-reading-tab is-active" role="tab" aria-selected="true" tabindex="0">字幕</button>
-                <button id="${ids.readingTabOverview}" type="button" class="biliscript-reading-tab" role="tab" aria-selected="false" tabindex="-1">概览</button>
-                <button id="${ids.readingTabChat}" type="button" class="biliscript-reading-tab" role="tab" aria-selected="false" tabindex="-1">AI 对话</button>
-              </div>
+    <div class="biliscript-reading-tabs" role="group" data-segment-count="2" data-active-tab="chat" aria-label="视频阅读">
+      <button id="${ids.readingTabSubtitle}" type="button" class="biliscript-reading-tab" aria-pressed="false" aria-controls="${ids.readingTabBodySubtitle}">字幕</button>
+      <button id="${ids.readingTabOverview}" type="button" class="biliscript-reading-tab" aria-pressed="false" aria-controls="${ids.readingTabBodyOverview}">概览</button>
+    </div>
   `;
 }

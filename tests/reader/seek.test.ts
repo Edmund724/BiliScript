@@ -33,6 +33,7 @@ beforeEach(async () => {
     { from: 10, to: 30, content: "第二句" },
     { from: 30, to: 60, content: "第三句" }
   ];
+  (await import("@biliscript/reader/state/tab-state")).setReaderActiveScriptTab("subtitle");
   transitionReaderShell("open");
   shell.renderReadingView();
   shell.bindReadingViewVideo(video);

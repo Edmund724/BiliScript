@@ -121,8 +121,8 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
             ]
           })}
 
-          <div class="biliscript-set-row biliscript-set-row-wrap" role="group" aria-label="右上角按钮">
-            <span class="biliscript-set-label">右上角按钮</span>
+          <div class="biliscript-set-row biliscript-set-row-wrap" role="group" aria-label="更多菜单">
+            <span class="biliscript-set-label">更多菜单</span>
             <div class="biliscript-setting-chips">
               ${settingChip(ids.showReaderThemeButton, "主题切换", undefined, "appearance.headerThemeBtn")}
               ${settingChip(ids.showReaderDetachButton, "独立窗口", undefined, "appearance.headerDetachBtn")}

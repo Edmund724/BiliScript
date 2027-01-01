@@ -70,7 +70,6 @@ export interface ChatNoteDraftDrawerElements {
   triggerBtn: HTMLButtonElement | null;
   triggerBadge: HTMLElement | null;
   moreBtn?: HTMLButtonElement | null;
-  moreNoteDraftBtn?: HTMLButtonElement | null;
   drawer: HTMLElement | null;
   backBtn: HTMLButtonElement | null;
   countEl: HTMLElement | null;
@@ -205,9 +204,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
     const has = syncNoteDraftHeaderUi(
       {
         triggerBtn: els.triggerBtn,
-        triggerBadge: els.triggerBadge,
-        moreBtn: els.moreBtn,
-        moreNoteDraftBtn: els.moreNoteDraftBtn
+        triggerBadge: els.triggerBadge
       },
       n
     );
@@ -383,7 +380,7 @@ export function createChatNoteDraftDrawer(deps: CreateChatNoteDraftDrawerDeps): 
 
   function resolveExitFocusElement(): HTMLElement | null {
     const hasDraft = countVideoNoteDraftChars(md) > 0;
-    if (hasDraft && isFocusableControl(els.triggerBtn)) {
+    if (hasDraft && isFocusableControl(els.triggerBtn) && !els.triggerBtn.closest("[hidden]")) {
       return els.triggerBtn;
     }
     if (isFocusableControl(els.moreBtn)) {

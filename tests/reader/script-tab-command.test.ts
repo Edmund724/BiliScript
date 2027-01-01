@@ -48,7 +48,11 @@ function tabBody(name: "Subtitle" | "Overview" | "Chat") {
 function expectTabActive(name: "Subtitle" | "Overview" | "Chat", active: boolean) {
   expect(tabBody(name).classList.contains("is-active"), `${name} body is-active`).toBe(active);
   expect(tabBody(name).hasAttribute("hidden"), `${name} body hidden`).toBe(!active);
-  expect(tabButton(name).classList.contains("is-active"), `${name} button is-active`).toBe(active);
+  if (name === "Chat") {
+    expect(tabButton(name).hidden).toBe(active);
+    return;
+  }
+  expect(tabButton(name).getAttribute("aria-pressed")).toBe(String(active));
 }
 
 beforeEach(async () => {
@@ -116,7 +120,7 @@ describe("壳命令 project-tab（纯 DOM 投影）", () => {
     m.requestUiCommand("project-tab", { tab: "overview" });
 
     expectTabActive("Overview", true);
-    expect(m.isReadingSubtitleBodyVisible()).toBe(true);
+    expect(m.isReadingSubtitleBodyVisible()).toBe(false);
     expect(vi.mocked(chrome.storage.local.set)).not.toHaveBeenCalled();
   });
 
@@ -139,9 +143,9 @@ describe("壳命令 project-tab（纯 DOM 投影）", () => {
     sendRawUiCommand("set-tab", { tab: "overview" });
     sendRawUiCommand("set-tab:chat", { consumeIntent: false });
 
-    expectTabActive("Subtitle", true);
+    expectTabActive("Subtitle", false);
     expectTabActive("Overview", false);
-    expectTabActive("Chat", false);
+    expectTabActive("Chat", true);
     expect(m.ensureReaderChatTab).not.toHaveBeenCalled();
     expect(ensureOverviewTab).not.toHaveBeenCalled();
   });

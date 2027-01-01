@@ -845,18 +845,19 @@ describe("历史定位、切换与删除撤销（工单 05）", () => {
     detachedLists.dispose();
   });
 
-  it("reader-chat.css 满足无框子页抽屉滚动安全余量、窄幅 S2 降级与无叠层契约", () => {
+  it("reader-chat.css 满足左侧抽屉独立导航和滚动余量、窄幅 S2 降级与无叠层契约", () => {
     const css = readFileSync(join(process.cwd(), "packages/reader/src/styles/reader-chat.css"), "utf8").replace(
       /\/\*[\s\S]*?\*\//g,
       ""
     );
 
     expect(css).toMatch(
-      /\.chat-history-list\s*\{[^}]*scroll-padding-top:\s*var\(--biliscript-subpage-nav-scroll-pad,\s*80px\);/s
+      /\.chat-history-list\s*\{[^}]*scroll-padding-top:\s*var\(--biliscript-space-xs\);/s
     );
     expect(css).toMatch(
       /@container\s*\(max-width:\s*380px\)\s*\{[^}]*\.chat-history-popover-head\.biliscript-subpage-nav-bar--trailing-auto\s+\.chat-history-popover-title/s
     );
+    expect(css).toMatch(/\.chat-history-popover-head\s*\{[^}]*position:\s*relative;/s);
     expect(css).toMatch(/\.chat-note-draft-head::before\s*\{[^}]*display:\s*none;/s);
     expect(css).not.toContain(".chat-live-history-back");
     expect(css).not.toContain("biliscript-top-recede");

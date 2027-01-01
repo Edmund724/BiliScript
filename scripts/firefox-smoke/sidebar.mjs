@@ -39,6 +39,9 @@ export async function checkFirefoxSidebar({ client, findAndClick, waitFor, recor
   `));
   await findAndClick(client, '[data-settings-item="browser-side-panel"] .biliscript-toggle-track', "sidebar-enable");
   await waitFor("sidebar mode enabled", () => client.executeSync('return document.querySelector("#readerSplitLayout").checked;'));
+  await findAndClick(client, "#biliscript-reading-settings-back-btn", "sidebar-back-from-appearance");
+  await waitFor("settings root", () => client.executeSync('return !document.getElementById("biliscriptSettingsRootView").hidden;'));
+  await findAndClick(client, "#biliscript-reading-settings-back-btn", "sidebar-close-settings");
   await findAndClick(client, "#biliscript-reading-close-btn", "close-overlay");
   await waitForClosedOverlay();
   await openPageReader();

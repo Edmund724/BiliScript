@@ -1,5 +1,4 @@
 import {
-  buildChatHistoryHtml,
   buildNoteDrawerHtml,
   buildChatMessagesHtml,
   buildChatEditorHtml,
@@ -16,7 +15,6 @@ export function buildChatTabBodyHtml(_site?: SiteId, general = false): string {
   const toolsLabel = "对话工具";
   return `
       <div id="${ids.readingChatRoot}" class="biliscript-reading-chat">
-        ${buildChatHistoryHtml(true)}
         ${buildNoteDrawerHtml("clear")}
         <div id="${ids.readingChatIntent}" class="biliscript-reading-chat-intent" hidden>
           <div class="biliscript-reading-chat-intent-head">

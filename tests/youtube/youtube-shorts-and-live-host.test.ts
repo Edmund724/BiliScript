@@ -275,6 +275,7 @@ describe("YouTube Shorts 宿主绑定、布局退化、字幕浮层隔离、循�
       { from: 10, to: 30, content: "第二句" },
       { from: 30, to: 45, content: "片尾句" }
     ]);
+    (await import("@biliscript/reader/state/tab-state")).setReaderActiveScriptTab("subtitle");
     transitionReaderShell("open");
     bindReadingViewVideo(activeVideo);
 

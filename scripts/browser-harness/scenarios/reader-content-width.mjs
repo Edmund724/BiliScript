@@ -140,7 +140,8 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     [540, "standard", 1],
     [360, "standard", 1],
     [360, "fill", 1],
-    [320, "standard", 1]
+    [320, "standard", 1],
+    [216, "standard", 1]
   ]) {
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: Math.max(panelWidth, 360),
@@ -155,6 +156,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       view.style.setProperty("--biliscript-reader-font-scale", "${scale}");
       document.querySelector(".biliscript-reading-settings-host").style.display = "none";
       document.querySelector(".biliscript-reading-header").style.display = "";
+      document.querySelector('.biliscript-reading-actions [aria-label="关闭"]').hidden = ${panelWidth === 216};
       const bodies = {
         subtitle: document.getElementById("biliscript-reading-tabbody-subtitle"),
         overview: document.getElementById("biliscript-reading-tabbody-overview"),
@@ -197,8 +199,13 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
       bodies.subtitle.hidden = false;
       const tabs = document.querySelector(".biliscript-reading-tabs");
       const buttons = [...tabs.querySelectorAll("button")];
-      const fitsHeader = buttons.length === 2 && buttons.every(button =>
-        button.clientWidth > 0 && button.scrollWidth <= button.clientWidth) &&
+      const fitsHeader = buttons.length === 2 && buttons.every(button => {
+        const style = getComputedStyle(button);
+        const available = button.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const text = document.createRange();
+        text.selectNodeContents(button);
+        return available >= text.getBoundingClientRect().width && button.scrollWidth <= button.clientWidth;
+      }) &&
         tabs.getBoundingClientRect().left >= tabs.previousElementSibling.getBoundingClientRect().right &&
         tabs.getBoundingClientRect().right <= tabs.nextElementSibling.getBoundingClientRect().left;
       return { perTab, expectedWidths, fitsHeader, capsuleWidths: [...new Set(capsuleWidths)] };
@@ -278,6 +285,7 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
         return {
           label: parent.ariaLabel,
           segmented: control.matches(".biliscript-settings-segmented"),
+          wide: control.id === "generalChatMode",
           inline: label.right <= rect.left && label.bottom > rect.top,
           left: rect.left, right: rect.right,
           fits: [parent, control, ...control.querySelectorAll("button, label")].every(el =>
@@ -303,8 +311,8 @@ await withBrowser({ muted: true, loadExtension: false }, async (ctx) => {
     })()`);
     const layout = segMetric.layout;
     const ok = segMetric.twoTabsEqual && segMetric.indicatorFitsFill && segMetric.ariaSelected === "true" &&
-      layout.every(item => item.fits && item.inline === inline && Math.abs(item.right - layout[0].right) < 1) &&
-      layout.filter(item => item.segmented).every(item => Math.abs(item.left - layout[0].left) < 1);
+      layout.every(item => item.fits && item.inline === (item.wide ? panelWidth === 1280 : inline) && Math.abs(item.right - layout[0].right) < 1) &&
+      layout.filter(item => item.segmented && !item.wide).every(item => Math.abs(item.left - layout[0].left) < 1);
     checks.push({ kind: "segmented", panelWidth, scale, ok, ...segMetric });
     log(`${ok ? "PASS" : "FAIL"} segmented ${panelWidth}px × ${scale} ${JSON.stringify(layout)}`);
     await screenshot(cdp, path.join(out, `settings-segmented-${panelWidth}-${scale}.png`));

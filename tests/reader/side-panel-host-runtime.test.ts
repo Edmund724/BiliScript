@@ -331,6 +331,7 @@ describe("原生侧边栏宿主能力与运行时闭环（Task 220-C）", () => 
             )
             .join("");
         }
+        (await import("@biliscript/reader/state/tab-state")).setReaderActiveScriptTab("subtitle");
         transitionReaderShell("open");
         await requestSubtitleRefresh();
       },

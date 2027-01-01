@@ -163,6 +163,7 @@ beforeEach(async () => {
   video = mountPlayerChain();
   video.play = vi.fn(() => Promise.resolve()) as unknown as HTMLVideoElement["play"];
   scrollFollowMod.subtitleScrollFollow.resetForVideoSwitch();
+  (await import("@biliscript/reader/state/tab-state")).setReaderActiveScriptTab("subtitle");
   transitionReaderShell("open");
   shell.bindReadingViewVideo(video);
   statusBus.publishSubtitleStatusPhase("idle");

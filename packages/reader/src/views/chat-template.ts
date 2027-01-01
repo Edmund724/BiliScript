@@ -9,14 +9,16 @@ export function buildChatHistoryHtml(showClearAll: boolean): string {
     ? "biliscript-subpage-nav-bar--trailing-auto"
     : "biliscript-subpage-nav-bar--s0";
   return `
-    <section id="${ids.readingChatHistoryPopover}" class="chat-history-popover" hidden>
+    <section id="${ids.readingChatHistoryPopover}" class="chat-history-popover" role="dialog" aria-modal="true" aria-label="全部对话" tabindex="-1" hidden>
       <div class="chat-history-popover-head biliscript-subpage-nav-bar ${navVariantClass}">
         <button id="${ids.readingChatHistoryBackBtn}" type="button" class="biliscript-subpage-nav-btn biliscript-subpage-nav-leading" title="返回对话" aria-label="返回对话">
           ${renderUiIcon("arrowLeft")}
         </button>
-        <span class="chat-history-popover-title biliscript-subpage-nav-title">历史记录</span>
+        <span class="chat-history-popover-title biliscript-subpage-nav-title">全部对话</span>
         ${showClearAll ? `<button id="${ids.readingChatHistoryClearBtn}" type="button" class="chat-history-clear-btn">清空全部</button>` : ""}
       </div>
+      <button type="button" class="chat-history-action" data-chat-new-general>${renderUiIcon("newChat", { size: 18 })}<span>新聊天</span></button>
+      <div id="${ids.readingMeta}" class="biliscript-reading-meta" hidden></div>
       <div class="chat-history-filters" hidden>
         <div class="biliscript-reading-search">
           ${renderUiIcon("search", { size: 16 })}
@@ -29,6 +31,9 @@ export function buildChatHistoryHtml(showClearAll: boolean): string {
         </div>
       </div>
       <div id="${ids.readingChatHistoryList}" class="chat-history-list biliscript-subpage-scroll-host"></div>
+      <button id="${ids.readingSettingsBtn}" type="button" class="chat-history-action chat-history-settings" aria-label="设置">
+        ${renderUiIcon("settings", { size: 18 })}<span>设置</span>
+      </button>
     </section>
   `;
 }

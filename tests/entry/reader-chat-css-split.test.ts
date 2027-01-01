@@ -102,7 +102,7 @@ describe("阅读器长内容布局", () => {
     });
 
   it("对话按实际高度排版，折展动画与浮层开启时解除绘制裁剪", () => {
-    const chatScope = extractScopeBody(read(CHAT_CSS), "@scope (#biliscript-reading-view .biliscript-reading-chat)");
+    const chatScope = extractScopeBody(read(CHAT_CSS), "@scope (#biliscript-reading-view :is(.biliscript-reading-chat, .chat-history-host))");
     expect(chatScope).not.toContain("contain-intrinsic-size");
     expect(chatScope).not.toContain("content-visibility: auto");
     expect(chatScope).toMatch(/\.chat-msg:not\(\.chat-msg-streaming\)[^{}]*\{\s*contain: content;/);
@@ -150,7 +150,7 @@ describe("阅读器长内容布局", () => {
 
 describe("对话域分割线样式", () => {
   it("reader-chat.css 对话域 hr 覆盖 height:1px / margin:16px 0", () => {
-    const chatScope = extractScopeBody(read(CHAT_CSS), "@scope (#biliscript-reading-view .biliscript-reading-chat)");
+    const chatScope = extractScopeBody(read(CHAT_CSS), "@scope (#biliscript-reading-view :is(.biliscript-reading-chat, .chat-history-host))");
     const rule = (chatScope.replace(/\/\*[\s\S]*?\*\//g, "").match(/[^{}]+\{[^}]*\}/g) || []).find((r) => {
       const [head] = r.split("{");
       return head.trim() === ".markdown-body hr";
@@ -167,10 +167,10 @@ describe("对话域分割线样式", () => {
 });
 
 describe("历史内容模式投影", () => {
-  it("通过显式抽屉状态属性隐藏标签行和对话内容，直接切换而无透明叠字或 :has() 整子树失效", () => {
+  it("通过显式抽屉状态属性隐藏顶栏和对话内容，直接切换而无透明叠字或 :has() 整子树失效", () => {
     const css = read(CHAT_CSS);
     const viewScope = extractScopeBody(css, "@scope (#biliscript-reading-view)");
-    const chatScope = extractScopeBody(css, "@scope (#biliscript-reading-view .biliscript-reading-chat)");
+    const chatScope = extractScopeBody(css, "@scope (#biliscript-reading-view :is(.biliscript-reading-chat, .chat-history-host))");
 
     expect(css).not.toContain("#biliscript-reading-tab-body-chat");
     expect(viewScope).not.toContain(":has(.chat-history-popover");
@@ -179,7 +179,7 @@ describe("历史内容模式投影", () => {
     expect(chatScope).not.toContain(":scope:has(> .chat-note-draft-drawer");
 
     const tabsRule = (viewScope.match(/[^{}]+\{[^}]*\}/g) || []).find((r) =>
-      r.includes('.biliscript-reading-script-panel[data-active-tab="chat"][data-chat-sheet-open="1"] > .biliscript-reading-tabs-row')
+      r.includes('.biliscript-reading-script-panel[data-active-tab="chat"][data-chat-sheet-open="1"] > .biliscript-reading-header')
     );
     expect(tabsRule).toBeTruthy();
     expect(tabsRule).not.toContain(":has(");

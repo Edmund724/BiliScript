@@ -208,32 +208,31 @@ describe("组合根装配与懒加载边界", () => {
     expect(chatSessionState.contextData?.title).toContain("测试视频");
     const tools = document.querySelector(".biliscript-reading-tabs-tools")!;
     expect(Array.from(tools.children).map((node) => (node as HTMLElement).id)).toEqual([
-      ids.readingOverviewExportBtn,
-      ids.readingChatMoreBtn,
       ids.readingChatMoreMenu,
       ids.readingChatBatchPopover
     ]);
-    expect(document.querySelectorAll(".biliscript-reading-tab")).toHaveLength(3);
-    expect(document.getElementById(ids.readingChatNoteDraftBtn)?.hidden).toBe(true);
-    expect(document.getElementById(ids.readingChatMoreBtn)?.getAttribute("aria-label")).toBe("新会话、历史与笔记草稿");
-    expect(document.getElementById(ids.readingChatMoreBtn)?.getAttribute("title")).toBe("新会话、历史与笔记草稿");
+    expect(document.querySelectorAll(".biliscript-reading-tab")).toHaveLength(2);
+    expect(document.getElementById(ids.readingChatNoteDraftBtn)?.hidden).toBe(false);
+    expect(document.getElementById(ids.readingChatMoreBtn)?.getAttribute("aria-label")).toBe("更多");
+    expect(document.getElementById(ids.readingChatMoreBtn)?.getAttribute("title")).toBe("更多");
     const moreMenu = document.getElementById(ids.readingChatMoreMenu)!;
     const moreActionBtns = Array.from(moreMenu.querySelectorAll<HTMLButtonElement>(".biliscript-reading-chat-more-actions > button"));
     expect(moreActionBtns.map((btn) => btn.id)).toEqual([
-      ids.chatWorkbenchBtn,
-      ids.chatGeneralBtn,
       ids.readingChatNewBtn,
-      ids.readingChatHistoryBtn,
-      ids.readingChatMoreNoteDraftBtn,
+      ids.chatWorkbenchBtn,
+      ids.readingThemeSelect,
+      ids.readingDetachBtn,
+      ids.readingChatNoteDraftBtn,
+      ids.readingOverviewExportBtn,
       ids.readingChatBatchBtn
     ]);
     expect(document.querySelectorAll(`#${ids.readingChatCompactBtn}`)).toHaveLength(1);
     expect(document.querySelector(`#${ids.readingChatToolsMenu} #${ids.readingChatCompactBtn}`)).toBeTruthy();
     expect(moreMenu.querySelector(`#${ids.chatWorkbenchBtn}`)?.textContent).toContain("在标签页打开");
-    expect(moreMenu.querySelector(`#${ids.chatGeneralBtn}`)?.textContent).toContain("打开通用对话");
-    expect(moreMenu.querySelector(`#${ids.readingChatNewBtn}`)?.textContent).toContain("开启新会话");
-    expect(moreMenu.querySelector(`#${ids.readingChatHistoryBtn}`)?.textContent).toContain("历史对话");
-    expect(moreMenu.querySelector(`#${ids.readingChatMoreNoteDraftBtn}`)?.textContent).toContain("笔记草稿");
+    expect(moreMenu.textContent).not.toContain("打开通用对话");
+    expect(moreMenu.querySelector(`#${ids.readingChatNewBtn}`)?.textContent).toContain("新建对话");
+    expect(document.querySelector(`header #${ids.readingChatHistoryBtn}`)?.getAttribute("aria-label")).toBe("全部对话");
+    expect(moreMenu.querySelector(`#${ids.readingChatNoteDraftBtn}`)?.textContent).toContain("笔记草稿");
     expect(moreMenu.querySelector(`#${ids.readingChatBatchBtn}`)?.textContent).toContain("批量总结");
     const moreBtn = document.getElementById(ids.readingChatMoreBtn) as HTMLButtonElement;
     const batchBtn = document.getElementById(ids.readingChatBatchBtn) as HTMLButtonElement;
@@ -246,7 +245,7 @@ describe("组合根装配与懒加载边界", () => {
     batchPopover.querySelector<HTMLButtonElement>('[data-batch-form-action="close"]')?.click();
     expect(batchPopover.hidden).toBe(true);
     expect(document.activeElement).toBe(moreBtn);
-    expect(document.getElementById(ids.readingChatMoreNoteDraftBtn)?.hidden).toBe(false);
+    expect(document.getElementById(ids.readingChatNoteDraftBtn)?.hidden).toBe(false);
     expect(moreMenu.querySelector(".biliscript-reading-chat-more-actions")).not.toBeNull();
     expect(document.getElementById(ids.readingChatDisplaySettingsBtn)?.textContent).toBe("更多显示设置");
     expect(document.getElementById(ids.readingChatLineHeight)).not.toBe(null);
@@ -1204,7 +1203,7 @@ describe("联网搜索回放重建（spec §4：tool 消息 → 时间线卡 + �
 });
 
 describe("外点关闭单委托（reader-bus 转发槽并入 ui-renderer 文档级委托）", () => {
-  it("历史抽屉点外不误关（Esc 关闭并聚焦 ⋮），浮层菜单点外关闭、点内不关且重复激活不双挂监听", async () => {
+  it("历史抽屉点外不误关（Esc 关闭并聚焦全部对话），浮层菜单点外关闭、点内不关且重复激活不双挂监听", async () => {
     seedReadyContext();
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
@@ -1228,7 +1227,7 @@ describe("外点关闭单委托（reader-bus 转发槽并入 ui-renderer 文档�
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     expect(historyPopover.hidden).toBe(true);
-    expect(document.activeElement).toBe(moreBtn);
+    expect(document.activeElement).toBe(historyBtn);
 
     moreBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(moreMenu.hidden).toBe(false);
@@ -1240,7 +1239,7 @@ describe("外点关闭单委托（reader-bus 转发槽并入 ui-renderer 文档�
 });
 
 describe("历史内容模式", () => {
-  it("打开聚焦返回键；返回与 Esc 都恢复 hidden 并聚焦 ⋮ 触发键", async () => {
+  it("打开聚焦返回键；返回与 Esc 都恢复 hidden 并聚焦全部对话 触发键", async () => {
     seedReadyContext();
     const chat = await lazyChat.ensureReaderChatTab();
     await chat.ensureChatTabActivated();
@@ -1248,7 +1247,6 @@ describe("历史内容模式", () => {
     const historyBtn = document.getElementById(ids.readingChatHistoryBtn) as HTMLButtonElement;
     const historyPage = document.getElementById(ids.readingChatHistoryPopover) as HTMLElement;
     const backBtn = document.getElementById(ids.readingChatHistoryBackBtn) as HTMLButtonElement;
-    const moreBtn = document.getElementById(ids.readingChatMoreBtn) as HTMLButtonElement;
 
     historyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(historyPage.hidden).toBe(false);
@@ -1257,13 +1255,13 @@ describe("历史内容模式", () => {
 
     backBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(historyPage.hidden).toBe(true);
-    expect(document.activeElement).toBe(moreBtn);
+    expect(document.activeElement).toBe(historyBtn);
 
     historyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     expect(historyPage.hidden).toBe(true);
     expect(historyBtn.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(moreBtn);
+    expect(document.activeElement).toBe(historyBtn);
   });
 
   it("历史与笔记草稿抽屉使用 arrowLeft 浮起返回键、工具栏下沉与单一伴看详情返回流", async () => {
@@ -1279,7 +1277,6 @@ describe("历史内容模式", () => {
     const historyTitle = historyPage.querySelector<HTMLElement>(".chat-history-popover-title")!;
     const historyList = document.getElementById(ids.readingChatHistoryList) as HTMLElement;
     const historyBtn = document.getElementById(ids.readingChatHistoryBtn) as HTMLButtonElement;
-    const moreBtn = document.getElementById(ids.readingChatMoreBtn) as HTMLButtonElement;
 
     expect(historyHead.classList.contains("biliscript-subpage-nav-bar")).toBe(true);
     expect(historyBackBtn.classList.contains("biliscript-subpage-nav-btn")).toBe(true);
@@ -1324,7 +1321,7 @@ describe("历史内容模式", () => {
     historyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(historyPage.hidden).toBe(false);
     expect(historyPage.hasAttribute("data-biliscript-scrolled")).toBe(false);
-    expect(historyTitle.textContent).toBe("历史记录");
+    expect(historyTitle.textContent).toBe("全部对话");
 
     historyList.scrollTop = 96;
     historyList.dispatchEvent(new Event("scroll"));
@@ -1341,7 +1338,7 @@ describe("历史内容模式", () => {
     historyBackBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(historyPage.hidden).toBe(false);
     expect(historyList.querySelector(".chat-live-history-detail")).toBeNull();
-    expect(historyTitle.textContent).toBe("历史记录");
+    expect(historyTitle.textContent).toBe("全部对话");
     expect(historyBackBtn.getAttribute("aria-label")).toBe("返回对话");
     expect(historyList.scrollTop).toBe(96);
     expect(historyPage.getAttribute("data-biliscript-scrolled")).toBe("1");
@@ -1349,7 +1346,7 @@ describe("历史内容模式", () => {
     historyBackBtn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(historyPage.hidden).toBe(true);
     expect(historyPage.hasAttribute("data-biliscript-scrolled")).toBe(false);
-    expect(document.activeElement).toBe(moreBtn);
+    expect(document.activeElement).toBe(historyBtn);
   });
 
   it("设置深链先退出历史，再发既有 open-settings/appearance 壳命令", async () => {
@@ -2833,7 +2830,7 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
     chat.closeChatSession();
   });
 
-  it("空草稿收归 ⋮ 菜单、非空跨三标签浮出与清空关闭跨标签焦点兜底（#99）", async () => {
+  it("笔记草稿固定在更多菜单，关闭后恢复原视图并聚焦更多按钮", async () => {
     seedReadyContext();
     const { activateScriptTab, openNoteDraftOverlay } = await import("../../apps/extension/src/reader/script-tab-activation.js");
     const { getReaderActiveScriptTab } = await import("@biliscript/reader/state/tab-state");
@@ -2845,25 +2842,21 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
     const draftBadge = document.getElementById(ids.readingChatNoteDraftBadge) as HTMLElement;
     const moreBtn = document.getElementById(ids.readingChatMoreBtn) as HTMLButtonElement;
     const moreMenu = document.getElementById(ids.readingChatMoreMenu) as HTMLElement;
-    const moreNoteDraftBtn = document.getElementById(ids.readingChatMoreNoteDraftBtn) as HTMLButtonElement;
     const drawer = document.getElementById(ids.readingChatNoteDraftDrawer) as HTMLElement;
     const editor = document.getElementById(ids.readingChatNoteDraftEditor) as HTMLTextAreaElement;
     const backBtn = document.getElementById(ids.readingChatNoteDraftBackBtn) as HTMLButtonElement;
-    const overviewTabBtn = document.getElementById(ids.readingTabOverview) as HTMLButtonElement;
-    const subtitleTabBtn = document.getElementById(ids.readingTabSubtitle) as HTMLButtonElement;
 
-    expect(draftBtn.hidden).toBe(true);
+    expect(draftBtn.hidden).toBe(false);
     expect(draftBadge.hidden).toBe(true);
-    expect(moreNoteDraftBtn.hidden).toBe(false);
-    expect(moreBtn.title).toBe("新会话、历史与笔记草稿");
-    expect(moreBtn.getAttribute("aria-label")).toBe("新会话、历史与笔记草稿");
+    expect(moreBtn.title).toBe("更多");
+    expect(moreBtn.getAttribute("aria-label")).toBe("更多");
     const menuChildren = Array.from(moreMenu.children);
     expect(menuChildren[0]?.classList.contains("biliscript-reading-chat-more-actions")).toBe(true);
     expect(menuChildren[1]?.classList.contains("biliscript-reading-chat-more-typography")).toBe(true);
 
     moreBtn.click();
     expect(moreMenu.hidden).toBe(false);
-    moreNoteDraftBtn.click();
+    draftBtn.click();
     await waitFor(() => !drawer.hidden);
     expect(moreMenu.hidden).toBe(true);
     expect(editor.hidden).toBe(false);
@@ -2874,19 +2867,18 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
     expect(document.activeElement).not.toBe(draftBtn);
 
     moreBtn.click();
-    moreNoteDraftBtn.click();
+    draftBtn.click();
     await waitFor(() => !drawer.hidden);
     editor.value = "跨标签草稿内容";
     editor.dispatchEvent(new Event("input"));
     expect(draftBtn.hidden).toBe(false);
     expect(draftBadge.hidden).toBe(false);
-    expect(moreNoteDraftBtn.hidden).toBe(true);
-    expect(moreBtn.title).toBe("新会话、历史与排版");
-    expect(moreBtn.getAttribute("aria-label")).toBe("新会话、历史与排版");
+    expect(moreBtn.title).toBe("更多");
+    expect(moreBtn.getAttribute("aria-label")).toBe("更多");
 
     backBtn.click();
     await waitFor(() => Boolean(drawer.hidden));
-    expect(document.activeElement).toBe(draftBtn);
+    expect(document.activeElement).toBe(moreBtn);
 
     await activateScriptTab("overview", { consumeIntent: false, persist: false });
     expect(getReaderActiveScriptTab()).toBe("overview");
@@ -2895,24 +2887,23 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
     await waitFor(() => !drawer.hidden);
     backBtn.click();
     await waitFor(() => drawer.hidden && getReaderActiveScriptTab() === "overview");
-    await waitFor(() => document.activeElement === draftBtn);
+    await waitFor(() => document.activeElement === moreBtn);
 
     await openNoteDraftOverlay();
     await waitFor(() => !drawer.hidden);
     (document.getElementById(ids.readingChatNoteDraftModeEditBtn) as HTMLButtonElement).click();
     editor.value = "";
     editor.dispatchEvent(new Event("input"));
-    expect(draftBtn.hidden).toBe(true);
-    expect(moreNoteDraftBtn.hidden).toBe(false);
-    expect(moreBtn.title).toBe("新会话、历史与笔记草稿");
+    expect(draftBtn.hidden).toBe(false);
+    expect(moreBtn.title).toBe("更多");
     backBtn.click();
     await waitFor(() => drawer.hidden && getReaderActiveScriptTab() === "overview");
-    await waitFor(() => document.activeElement === overviewTabBtn);
+    await waitFor(() => document.activeElement === moreBtn);
     expect(document.activeElement).not.toBe(draftBtn);
 
     await activateScriptTab("chat", { consumeIntent: false, persist: false });
     moreBtn.click();
-    moreNoteDraftBtn.click();
+    draftBtn.click();
     await waitFor(() => !drawer.hidden);
     editor.value = "字幕标签草稿";
     editor.dispatchEvent(new Event("input"));
@@ -2929,7 +2920,7 @@ describe("模型名显示：集合站的 org 前缀只从显示层剥掉", () =>
     editor.dispatchEvent(new Event("input"));
     backBtn.click();
     await waitFor(() => drawer.hidden && getReaderActiveScriptTab() === "subtitle");
-    await waitFor(() => document.activeElement === subtitleTabBtn);
+    await waitFor(() => document.activeElement === moreBtn);
     expect(document.activeElement).not.toBe(draftBtn);
 
     chat.closeChatSession();

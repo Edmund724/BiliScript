@@ -22,6 +22,7 @@ export interface ReaderChatTabDomain {
   runQuickActionPrompt(prompt: string, opts?: { turnKind?: ChatTurnKind }): Promise<boolean>;
   runVideoNotePrompt(): Promise<boolean>;
   startNewChatConversation(): Promise<void>;
+  toggleChatHeaderSurface(kind: "history" | "more", event: MouseEvent): Promise<void>;
   openChatHistoryPopover(): Promise<void>;
   startChatScreenshot(): Promise<void>;
   stopLiveCompanion(): void;

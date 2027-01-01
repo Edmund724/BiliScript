@@ -122,7 +122,11 @@ function expectTabActive(
 ) {
   expect(tabBody(ids, name).classList.contains("is-active"), `${name} body is-active`).toBe(active);
   expect(tabBody(ids, name).hasAttribute("hidden"), `${name} body hidden`).toBe(!active);
-  expect(tabButton(ids, name).classList.contains("is-active"), `${name} button is-active`).toBe(active);
+  if (name === "Chat") {
+    expect(tabButton(ids, name).hidden).toBe(active);
+    return;
+  }
+  expect(tabButton(ids, name).getAttribute("aria-pressed")).toBe(String(active));
 }
 
 describe("单命令 reader-enter（带 chat 负载）的进入事务序", () => {
@@ -221,7 +225,7 @@ describe("单命令 reader-enter（带 chat 负载）的进入事务序", () => 
     expect(m.isReadingSubtitleBodyVisible()).toBe(false);
   });
 
-  it("无 chat 负载：纯 open 意图，零对话激活，tab 停在持久值（概览）", async () => {
+  it("无 chat 负载：纯 open 不覆盖入口事务最终定位的概览", async () => {
     (m.ensureReaderDomain as ReturnType<typeof vi.fn>).mockResolvedValue({
       ensureReaderOverviewTab: vi.fn(),
       enterReaderMode: async () => {

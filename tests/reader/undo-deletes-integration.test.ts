@@ -115,7 +115,6 @@ function mountReadingViewHost(): HTMLElement {
           <span id="${ids.readingChatNoteDraftBadge}" hidden></span>
         </button>
         <button id="more-btn" type="button"></button>
-        <button id="more-note-draft-btn" type="button"></button>
       </div>
       <section id="${ids.readingChatNoteDraftDrawer}" class="chat-note-draft-drawer" hidden>
         <div class="chat-note-draft-head">
@@ -467,7 +466,6 @@ describe("Stage 2 (#169): 4 处可逆删除统一接入撤销胶囊、即时持�
       triggerBtn: view.querySelector<HTMLButtonElement>(`#${ids.readingChatNoteDraftBtn}`)!,
       triggerBadge: view.querySelector<HTMLElement>(`#${ids.readingChatNoteDraftBadge}`)!,
       moreBtn: view.querySelector<HTMLButtonElement>("#more-btn")!,
-      moreNoteDraftBtn: view.querySelector<HTMLButtonElement>("#more-note-draft-btn")!,
       drawer: view.querySelector<HTMLElement>(`#${ids.readingChatNoteDraftDrawer}`)!,
       backBtn: view.querySelector<HTMLButtonElement>("#draft-back")!,
       countEl: view.querySelector<HTMLElement>("#draft-count")!,

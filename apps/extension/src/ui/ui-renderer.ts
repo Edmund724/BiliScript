@@ -36,8 +36,9 @@ import { dispatchChatTabOutsideClick } from "../reader/event-bus.js";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
 import type { ReaderScriptTab } from "@biliscript/reader/state/tab-state";
-import { openNoteDraftOverlay } from "../reader/script-tab-activation.js";
-import { chatMoreLabel } from "../reader/chat/note-draft-header-ui.js";
+import { activateScriptTab, openNoteDraftOverlay } from "../reader/script-tab-activation.js";
+import { ensureReaderChatTab } from "../reader/chat/lazy-tab.js";
+import { buildChatHistoryHtml } from "@biliscript/reader/views/chat-template";
 import { closeReaderSettingsMode, hasReaderSettingsOverlayOpen, openReaderSettingsMode, stepBackReaderSettings } from "../reader/settings-mode.js";
 import { beginReaderAsrSetupFlow } from "../reader/setup-resume.js";
 import { isReaderScriptTab } from "../reader/script-tab-persistence.js";
@@ -99,7 +100,7 @@ function buildChatMoreSliderRowHtml(
 export function buildUiHtml(): string {
   const capabilities = getRuntimeCapabilities();
   const general = !capabilities.hasEmbeddedPlayer;
-  const moreLabel = general ? "更多" : chatMoreLabel(true);
+  const plainChat = general && document.documentElement.dataset.workbenchVideo !== "1";
   const activeSite =
     state.clip.site === "youtube" || detectActiveSite() === "youtube" ? "youtube" : "bilibili";
   const siteCaps = getSiteCapabilities(activeSite);
@@ -107,80 +108,48 @@ export function buildUiHtml(): string {
   const supportsBatchSummary = Boolean(capabilities.supportsBatchSummary && siteCaps.supportsBatchSummary);
   const detachHiddenAttr = state.settings?.showReaderDetachButton === false ? " hidden" : "";
   const themeHiddenAttr = state.settings?.showReaderThemeButton === false ? " hidden" : "";
-  const themeButton = `<button id="${ids.readingThemeSelect}" type="button" class="${general ? "biliscript-reading-chat-more-item" : "biliscript-reading-icon-btn"}" title="${themeView.ariaLabel}" aria-label="${themeView.ariaLabel}" data-theme-mode="${escapeHtml(state.reader.readingThemeMode || "bilibili")}" data-next-theme-mode="${themeView.nextMode}"${themeHiddenAttr}>
-                  ${themeView.icon}${general ? "<span>切换主题</span>" : ""}
+  const themeButton = `<button id="${ids.readingThemeSelect}" type="button" class="biliscript-reading-chat-more-item" title="${themeView.ariaLabel}" aria-label="${themeView.ariaLabel}" data-theme-mode="${escapeHtml(state.reader.readingThemeMode || "bilibili")}" data-next-theme-mode="${themeView.nextMode}"${themeHiddenAttr}>
+                  ${themeView.icon}<span>切换主题</span>
                 </button>`;
   return `
     <section id="${ids.readingView}" hidden aria-hidden="true" data-biliscript-reader-ready="0" aria-busy="true">
-      <aside id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" data-active-tab="subtitle" aria-label="${general ? "通用对话" : "文摘面板"}">
+      <aside id="${ids.readingScriptPanel}" class="biliscript-reading-script-panel" data-active-tab="chat" aria-label="${general ? "通用对话" : "文摘面板"}">
             <header class="biliscript-reading-header">
-              <div class="biliscript-reading-header-copy">
-                ${general ? `
-                  <button type="button" class="biliscript-reading-icon-btn workspace-sidebar-toggle" aria-label="展开侧栏" title="展开侧栏" aria-controls="sidebar-drawer">${renderUiIcon("panelLeftOpen")}</button>
-                  <strong class="general-chat-title">通用对话</strong>` : ""}
-                <div id="${ids.readingMeta}" class="biliscript-reading-meta" hidden></div>
-              </div>
+              ${general ? `<div class="biliscript-reading-header-copy">
+                <button type="button" class="biliscript-reading-icon-btn workspace-sidebar-toggle" aria-label="展开侧栏" title="展开侧栏" aria-controls="sidebar-drawer">${renderUiIcon("panelLeftOpen")}</button>
+                <strong class="general-chat-title">新聊天</strong>
+              </div>` : `<button id="${ids.readingChatHistoryBtn}" type="button" class="biliscript-reading-icon-btn" title="全部对话" aria-label="全部对话" aria-haspopup="dialog" aria-controls="${ids.readingChatHistoryPopover}" aria-expanded="false">
+                ${renderUiIcon("panelLeftOpen")}
+              </button>${buildReaderTabsHtml()}`}
               <div class="biliscript-reading-actions">
-                <button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-icon-btn chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false" hidden>
-                  ${renderUiIcon("notebookPen")}
-                  <span id="${ids.readingChatNoteDraftBadge}" class="chat-note-draft-badge" aria-hidden="true" hidden></span>
+                ${plainChat ? `<button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-icon-btn" title="新聊天" aria-label="新聊天">${renderUiIcon("newChat")}</button>` : ""}
+                <button id="${ids.readingChatMoreBtn}" type="button" class="biliscript-reading-icon-btn" title="更多" aria-label="更多" aria-haspopup="dialog" aria-controls="${ids.readingChatMoreMenu}" aria-expanded="false">
+                  ${renderUiIcon("moreVertical")}
                 </button>
-                ${capabilities.supportsDetachedWindow ? `<button id="${DETACH_BTN_ID}" type="button" class="biliscript-reading-icon-btn" title="弹出独立窗口" aria-label="弹出独立窗口" aria-pressed="false"${detachHiddenAttr}>
-                  ${READING_HEADER_ICONS.detach}
-                </button>` : ""}
-                ${general ? "" : themeButton}
-                <button id="${ids.readingSettingsBtn}" type="button" class="biliscript-reading-icon-btn" title="设置" aria-label="设置" aria-pressed="false">
-                  ${READING_HEADER_ICONS.settings}
-                </button>
-                ${capabilities.supportsPanelClose !== false ? `<button id="${ids.readingCloseBtn}" type="button" class="biliscript-reading-icon-btn" title="退出" aria-label="退出阅读视图">
+                ${capabilities.supportsPanelClose !== false ? `<button id="${ids.readingCloseBtn}" type="button" class="biliscript-reading-icon-btn" title="关闭" aria-label="退出阅读视图">
                   ${READING_HEADER_ICONS.close}
                 </button>` : ""}
               </div>
             </header>
-            <p id="${DETACHED_NOTICE_ID}" class="biliscript-reading-detached-notice" role="status" aria-live="polite" hidden></p>
-
-            <section id="${ids.readingSettingsPanel}" class="biliscript-reading-panel biliscript-reading-settings-panel" hidden>
-              <section class="biliscript-reading-settings-group biliscript-reading-settings-extension">
-                <div id="${ids.readingSettingsHost}" class="biliscript-reading-settings-host">
-                  <div class="biliscript-settings-nav-bar">
-                    <button id="${ids.readingSettingsBackBtn}" type="button" class="biliscript-reading-icon-btn biliscript-reading-settings-back-btn" title="返回" aria-label="返回">
-                      ${READING_HEADER_ICONS.back}
-                    </button>
-                    <span class="biliscript-settings-nav-title">设置</span>
-                  </div>
-                </div>
-              </section>
-            </section>
-
-            <div class="biliscript-reading-tabs-row">
-              ${buildReaderTabsHtml()}
               <div class="biliscript-reading-tabs-tools">
-                ${buildOverviewExportButtonHtml()}
-                <button id="${ids.readingChatMoreBtn}" type="button" class="biliscript-reading-icon-btn" title="${moreLabel}" aria-label="${moreLabel}" aria-haspopup="true" aria-controls="${ids.readingChatMoreMenu}" aria-expanded="false">
-                  ${renderUiIcon("moreVertical")}
-                </button>
-                <div id="${ids.readingChatMoreMenu}" class="biliscript-reading-chat-more-menu" hidden>
+                <div id="${ids.readingChatMoreMenu}" class="biliscript-reading-chat-more-menu" role="dialog" aria-label="更多" hidden>
                   <div class="biliscript-reading-chat-more-actions">
+                    ${plainChat ? "" : `<button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-chat-more-item">
+                      ${renderUiIcon("newChat")}<span>新建对话</span>
+                    </button>`}
                     <button id="${ids.chatWorkbenchBtn}" type="button" class="biliscript-reading-chat-more-item">
                       ${renderUiIcon("externalLink")}<span>在标签页打开</span>
                     </button>
-                    ${general ? "" : `<button id="${ids.chatGeneralBtn}" type="button" class="biliscript-reading-chat-more-item">
-                      ${renderUiIcon("generalChat")}<span>打开通用对话</span>
+                    ${themeButton}
+                    ${capabilities.supportsDetachedWindow ? `<button id="${DETACH_BTN_ID}" type="button" class="biliscript-reading-chat-more-item" title="弹出独立窗口" aria-label="弹出独立窗口" aria-pressed="false"${detachHiddenAttr}>
+                      ${READING_HEADER_ICONS.detach}<span>弹出独立窗口</span>
+                    </button>` : ""}
+                    ${general ? `<button type="button" class="biliscript-reading-chat-more-item general-popout" hidden>${READING_HEADER_ICONS.detach}<span>弹出独立窗口</span></button>` : `
+                    <button id="${ids.readingChatNoteDraftBtn}" type="button" class="biliscript-reading-chat-more-item chat-note-draft-trigger" title="笔记草稿" aria-label="笔记草稿" aria-haspopup="dialog" aria-controls="${ids.readingChatNoteDraftDrawer}" aria-expanded="false">
+                      ${renderUiIcon("notebookPen")}<span>笔记草稿</span>
+                      <span id="${ids.readingChatNoteDraftBadge}" class="chat-note-draft-badge" aria-hidden="true" hidden></span>
                     </button>
-                    <button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-chat-more-item">
-                      ${renderUiIcon("newChat")}
-                      <span>开启新会话</span>
-                    </button>
-                    <button id="${ids.readingChatHistoryBtn}" type="button" class="biliscript-reading-chat-more-item">
-                      ${renderUiIcon("history")}
-                      <span>历史对话</span>
-                    </button>`}
-                    ${general ? `${themeButton}
-                    <button type="button" class="biliscript-reading-chat-more-item general-popout" hidden>${READING_HEADER_ICONS.detach}<span>弹出独立窗口</span></button>` : ""}
-                    ${general ? "" : `<button id="${ids.readingChatMoreNoteDraftBtn}" type="button" class="biliscript-reading-chat-more-item">
-                      ${renderUiIcon("notebookPen")}
-                      <span>笔记草稿</span>
-                    </button>`}
+                    ${buildOverviewExportButtonHtml()}`}
                     ${supportsBatchSummary ? buildChatBatchMenuItemHtml() : ""}
                   </div>
                   <div class="biliscript-reading-chat-more-typography">${buildChatMoreSliderRowHtml("chatLineHeight", {
@@ -202,20 +171,39 @@ export function buildUiHtml(): string {
                 </div>
                 ${supportsBatchSummary ? buildChatBatchPopoverHtml() : ""}
               </div>
-            </div>
+            <p id="${DETACHED_NOTICE_ID}" class="biliscript-reading-detached-notice" role="status" aria-live="polite" hidden></p>
 
-            <div id="${ids.readingTabBodySubtitle}" class="biliscript-reading-tab-body is-active" role="tabpanel" aria-label="字幕">
+            <section id="${ids.readingSettingsPanel}" class="biliscript-reading-panel biliscript-reading-settings-panel" hidden>
+              <section class="biliscript-reading-settings-group biliscript-reading-settings-extension">
+                <div id="${ids.readingSettingsHost}" class="biliscript-reading-settings-host">
+                  <div class="biliscript-settings-nav-bar">
+                    <button id="${ids.readingSettingsBackBtn}" type="button" class="biliscript-reading-icon-btn biliscript-reading-settings-back-btn" title="返回" aria-label="返回">
+                      ${READING_HEADER_ICONS.back}
+                    </button>
+                    <span class="biliscript-settings-nav-title">设置</span>
+                  </div>
+                </div>
+              </section>
+            </section>
+
+            <div id="${ids.readingTabBodySubtitle}" class="biliscript-reading-tab-body" role="region" aria-label="字幕" hidden inert aria-hidden="true">
               ${buildSubtitleTabBodyHtml()}
             </div>
 
-            <div id="${ids.readingTabBodyOverview}" class="biliscript-reading-tab-body" role="tabpanel" aria-label="概览" hidden>
+            <div id="${ids.readingTabBodyOverview}" class="biliscript-reading-tab-body" role="region" aria-label="概览" hidden>
               ${buildOverviewTabBodyHtml()}
             </div>
 
-            <div id="${ids.readingTabBodyChat}" class="biliscript-reading-tab-body" role="tabpanel" aria-label="AI 对话" hidden>
+            <div id="${ids.readingTabBodyChat}" class="biliscript-reading-tab-body is-active" role="region" aria-label="对话">
               ${buildChatTabBodyHtml(activeSite, general)}
             </div>
 
+            ${general ? "" : `<button id="${ids.readingTabChat}" type="button" class="biliscript-reading-return" aria-controls="${ids.readingTabBodyChat}" hidden>
+              ${renderUiIcon("messageSquare", { size: 18 })}<span>回到对话</span>${renderUiIcon("chevronRight", { size: 16 })}
+            </button>`}
+            <div class="chat-history-host">
+              ${buildChatHistoryHtml(true)}
+            </div>
             ${capabilities.supportsHoverExplain ? buildExplainPopHtml() + buildExplainCardHostHtml() : ""}
       </aside>
       ${capabilities.supportsPanelResize ? `<div id="${ids.readingResizeHandle}" class="biliscript-reading-resize-handle" aria-hidden="true"></div>` : ""}
@@ -324,18 +312,19 @@ export function refreshDetachButton(
   const closeBtn = activeById(ids.readingCloseBtn, "button");
   if (button) {
     const label = detached ? "归位回页面" : "弹出独立窗口";
-    button.innerHTML = detached ? READING_HEADER_ICONS.redock : READING_HEADER_ICONS.detach;
+    button.innerHTML = `${detached ? READING_HEADER_ICONS.redock : READING_HEADER_ICONS.detach}<span>${label}</span>`;
     button.title = label;
     button.setAttribute("aria-label", label);
     button.setAttribute("aria-pressed", detached ? "true" : "false");
-    const showInHeader = state.settings?.showReaderDetachButton !== false;
-    button.hidden = detached ? detachedMode === "pip" : !showInHeader;
+    const showDetach = state.settings?.showReaderDetachButton !== false;
+    button.hidden = detached ? detachedMode === "pip" : !showDetach;
   }
   if (closeBtn) {
     closeBtn.hidden = detached || getRuntimeCapabilities().supportsPanelClose === false;
   }
 }
 
+const READING_VIEWS = SCRIPT_TAB_DEFS.filter(def => def.name !== "chat");
 let readingTabsControl: SegmentedControlHandle | null = null;
 
 function mountReadingTabsControl(): void {
@@ -348,20 +337,15 @@ function mountReadingTabsControl(): void {
     tablist,
     enableKeyboard: getRuntimeCapabilities().supportsShortcuts,
     getTabs: () =>
-      SCRIPT_TAB_DEFS
+      READING_VIEWS
         .map((def) => activeById(def.buttonId, "button"))
         .filter((btn): btn is HTMLButtonElement => Boolean(btn)),
     getActiveIndex: () => {
-      for (const [i, def] of SCRIPT_TAB_DEFS.entries()) {
-        const button = activeById(def.buttonId);
-        if (button?.classList.contains("is-active") || button?.getAttribute("aria-selected") === "true") {
-          return i;
-        }
-      }
-      return 0;
+      const index = READING_VIEWS.findIndex(def => activeById(def.buttonId)?.getAttribute("aria-pressed") === "true");
+      return index < 0 ? null : index;
     },
     onSelect: (index, { moveFocus }) => {
-      const def = SCRIPT_TAB_DEFS[index];
+      const def = READING_VIEWS[index];
       if (!def) return;
       reportTabIntent(def.name);
       if (moveFocus) {
@@ -375,15 +359,7 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
   if (tab === "chat") {
     ensureReaderChatStyles();
   }
-  let prevTab: ReaderScriptTab | null = null;
-  for (const def of SCRIPT_TAB_DEFS) {
-    const button = activeById(def.buttonId);
-    if (button?.classList.contains("is-active")) {
-      prevTab = def.name;
-      break;
-    }
-  }
-  const prevIndex = prevTab ? SCRIPT_TAB_DEFS.findIndex((def) => def.name === prevTab) : -1;
+  const prevIndex = SCRIPT_TAB_DEFS.findIndex(def => activeById(def.bodyId)?.classList.contains("is-active"));
   const nextIndex = SCRIPT_TAB_DEFS.findIndex((def) => def.name === tab);
   const dir =
     prevIndex >= 0 && nextIndex >= 0 && prevIndex !== nextIndex && getRuntimeCapabilities().hasEmbeddedPlayer
@@ -405,28 +381,19 @@ export function setReaderScriptTab(tab: ReaderScriptTab): void {
   const scriptPanel = activeById(ids.readingScriptPanel) ?? incomingBody?.parentElement ?? null;
   scriptPanel?.setAttribute("data-active-tab", tab);
 
-  for (const def of SCRIPT_TAB_DEFS) {
+  scriptPanel?.querySelector(".biliscript-reading-tabs")?.setAttribute("data-active-tab", tab);
+  const returnButton = activeById(ids.readingTabChat);
+  if (returnButton) returnButton.hidden = tab === "chat";
+  for (const def of READING_VIEWS) {
     const button = activeById(def.buttonId);
-    const body = activeById(def.bodyId);
-    if (!button || !body) {
-      continue;
-    }
-    const container = button.parentElement;
-    if (container && container.classList.contains("biliscript-reading-tabs")) {
-      container.setAttribute("data-active-tab", tab);
-      container.setAttribute("data-segment-count", String(SCRIPT_TAB_DEFS.length));
-      container.setAttribute("data-active-index", String(Math.max(0, nextIndex)));
-    }
     const active = def.name === tab;
-    button.classList.toggle("is-active", active);
-    button.setAttribute("aria-selected", active ? "true" : "false");
-    button.tabIndex = active ? 0 : -1;
+    button?.classList.toggle("is-active", active);
+    button?.setAttribute("aria-pressed", String(active));
   }
   readingTabsControl?.sync({ animate: prevIndex >= 0 && prevIndex !== nextIndex });
   for (const def of SCRIPT_TAB_DEFS) {
-    const button = activeById(def.buttonId);
     const body = activeById(def.bodyId);
-    if (!button || !body) {
+    if (!body) {
       continue;
     }
     const active = def.name === tab;
@@ -644,10 +611,6 @@ async function runGenerateVideoNoteShortcut(): Promise<void> {
     if (state.reader.readingSettingsExpanded) {
       closeReaderSettingsMode({ restoreFocus: false });
     }
-    const [{ activateScriptTab }, { ensureReaderChatTab }] = await Promise.all([
-      import("../reader/script-tab-activation.js"),
-      import("../reader/chat/lazy-tab.js")
-    ]);
     await activateScriptTab("chat", { consumeIntent: false });
     const chat = await ensureReaderChatTab();
     await chat.runVideoNotePrompt();
@@ -815,10 +778,24 @@ export function bindUiEvents(): void {
   if (getRuntimeCapabilities().supportsHoverExplain) bindReadingExplainEvents();
   bindReadingOverviewEvents();
 
-  for (const def of SCRIPT_TAB_DEFS) {
+  for (const def of READING_VIEWS) {
     activeById(def.buttonId)?.addEventListener("click", () => {
-      reportTabIntent(def.name);
+      reportTabIntent(getReaderActiveScriptTab() === def.name ? "chat" : def.name);
     });
+  }
+  activeById(ids.readingTabChat)?.addEventListener("click", async () => {
+    await activateScriptTab("chat");
+    activeById(ids.readingChatInput)?.focus({ preventScroll: true });
+  });
+  for (const id of [ids.readingChatHistoryBtn, ids.readingChatMoreBtn]) {
+    const button = activeById(id, "button");
+    if (!button) continue;
+    button.onclick = async event => {
+      ensureReaderChatStyles();
+      const chat = await ensureReaderChatTab();
+      if (!button.isConnected || readingView?.hidden) return;
+      await chat.toggleChatHeaderSurface(id === ids.readingChatHistoryBtn ? "history" : "more", event);
+    };
   }
   mountReadingTabsControl();
 

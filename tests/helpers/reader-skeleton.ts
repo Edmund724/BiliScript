@@ -45,7 +45,9 @@ export function showReaderTab(ids: typeof readerIds, tab: "subtitle" | "overview
   const view = document.getElementById(ids.readingView)!;
   view.hidden = false;
   view.setAttribute("aria-hidden", "false");
-  document.getElementById(ids.readingTabBodySubtitle)!.hidden = tab !== "subtitle";
+  const subtitle = document.getElementById(ids.readingTabBodySubtitle)!;
+  subtitle.hidden = tab !== "subtitle";
+  subtitle.toggleAttribute("inert", subtitle.hidden);
   document.getElementById(ids.readingTabBodyOverview)!.hidden = tab !== "overview";
   document.getElementById(ids.readingTabBodyChat)!.hidden = tab !== "chat";
 }

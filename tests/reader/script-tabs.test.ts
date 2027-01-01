@@ -36,8 +36,12 @@ function tabBody(name: "Subtitle" | "Overview" | "Chat") {
 function expectTabActive(name: "Subtitle" | "Overview" | "Chat", active: boolean) {
   expect(tabBody(name).classList.contains("is-active"), `${name} body is-active`).toBe(active);
   expect(tabBody(name).hasAttribute("hidden"), `${name} body hidden`).toBe(!active);
+  if (name === "Chat") {
+    expect(tabButton(name).hidden).toBe(active);
+    return;
+  }
   expect(tabButton(name).classList.contains("is-active"), `${name} button is-active`).toBe(active);
-  expect(tabButton(name).getAttribute("aria-selected"), `${name} aria-selected`).toBe(
+  expect(tabButton(name).getAttribute("aria-pressed"), `${name} aria-pressed`).toBe(
     active ? "true" : "false"
   );
 }
@@ -63,8 +67,8 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe("统一 文摘面板三标签", () => {
-  it("A. 壳结构：三 tab 与 tab body 存在，字幕列表挂在字幕 tab body 内", () => {
+describe("视频对话与阅读视图", () => {
+  it("默认显示对话，字幕列表挂在字幕视图内", () => {
     expect(document.getElementById(ids.readingScriptPanel)).not.toBe(null);
     expect(tabButton("Subtitle")).not.toBe(null);
     expect(tabButton("Overview")).not.toBe(null);
@@ -72,9 +76,9 @@ describe("统一 文摘面板三标签", () => {
 
     const subtitleList = document.getElementById(ids.readingSubtitleList) as HTMLElement;
     expect(subtitleList.parentElement).toBe(tabBody("Subtitle").querySelector(".biliscript-reading-main"));
-    expectTabActive("Subtitle", true);
+    expectTabActive("Subtitle", false);
     expectTabActive("Overview", false);
-    expectTabActive("Chat", false);
+    expectTabActive("Chat", true);
   });
 
   it("B. 概览 tab（PR4 状态机宿主）保持诚实空态；AI 对话 tab（PR5）为静默真壳", () => {

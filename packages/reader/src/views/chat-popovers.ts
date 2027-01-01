@@ -98,7 +98,7 @@ export function syncChatSheetStateAttributes(
     return;
   }
   const chatRoot = sheetEl.closest<HTMLElement>(".biliscript-reading-chat");
-  const scriptPanel = sheetEl.closest<HTMLElement>(".biliscript-reading-script-panel");
+  const scriptPanel = chatRoot?.closest<HTMLElement>(".biliscript-reading-script-panel");
   if (activeSheetId) {
     chatRoot?.setAttribute(CHAT_ACTIVE_SHEET_ATTR, activeSheetId);
     scriptPanel?.setAttribute(CHAT_SHEET_OPEN_ATTR, "1");

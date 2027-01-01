@@ -152,7 +152,9 @@ beforeEach(async () => {
   await loadModules();
   installFakeRaf();
   uiRenderer.ensureUiReady({ forceRecreate: true });
+  (await import("@biliscript/reader/state/tab-state")).setReaderActiveScriptTab("subtitle");
   showReaderTab(ids, "subtitle");
+  uiRenderer.setReaderScriptTab("subtitle");
   mountPlayerChain();
   video = document.querySelector("video") as HTMLVideoElement;
   seedSubtitleBody();

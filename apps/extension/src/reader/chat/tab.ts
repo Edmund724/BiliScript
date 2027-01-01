@@ -6,7 +6,10 @@ import { createBrowserControl } from "../../browser/scope.js";
 import { buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
 import { parseVideoRef } from "@biliscript/core/shared/video-ref";
 import { generalPanel, workbenchVideoPanel } from "../../general/panel-link.js";
-import { OPEN_WORKBENCH } from "../../shared/general-panel.js";
+import { getMessageSegmentId } from "@biliscript/core/ai/general-stream";
+import { createFocusScope, isolateHostSiblings } from "@biliscript/reader/ui/focus-scope";
+import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
+import { OPEN_WORKBENCH, type GeneralChatTarget } from "../../shared/general-panel.js";
 import {
   initGeneralComposer, connectGeneralComposer, captureGeneralScreenshot, generalDraftChanged
 } from "../../general/composer.js";
@@ -220,7 +223,6 @@ function collectChatTabElements() {
     batchBtn: activeById(ids.readingChatBatchBtn, "button"),
     batchPopover: activeById(ids.readingChatBatchPopover),
     batchBar: activeById(ids.readingChatBatchBar),
-    moreNoteDraftBtn: activeById(ids.readingChatMoreNoteDraftBtn, "button"),
     displaySettingsBtn: activeById(ids.readingChatDisplaySettingsBtn, "button"),
     lineHeightSlider: activeById(ids.readingChatLineHeight, "input"),
     lineHeightValue: activeById(ids.readingChatLineHeightValue),
@@ -855,6 +857,10 @@ function canChangeSegment(): boolean {
 
 function selectSegment(id: string) {
   if (!canChangeSegment()) return;
+  if (!chatSessionState.chatHistory.some(message => getMessageSegmentId(message) === id)) {
+    messagesNotice.show("未找到这段对话，请刷新历史列表后重试。", 4000);
+    return;
+  }
   generalStreamView?.selectSegment(id);
   els.input.focus({ preventScroll: true });
 }
@@ -1240,7 +1246,7 @@ const batchUi = createChatBatchUi({
   }
 });
 
-async function openGeneralChat(conversationId?: string): Promise<void> {
+async function openGeneralChat(target?: GeneralChatTarget): Promise<void> {
   surfaceStack.close("more");
   if (state.settings.generalChatMode === "off") {
     messagesNotice.show("通用对话已关闭，请在「外观与阅读」中开启。", 6000);
@@ -1248,7 +1254,7 @@ async function openGeneralChat(conversationId?: string): Promise<void> {
   }
   const tabId = getSidePanelBridgeRuntime()?.tabId;
   const windowId = tabId ? (await chrome.windows.getCurrent()).id : undefined;
-  const result = await chrome.runtime.sendMessage({ type: "open-general-chat", tabId, windowId, conversationId }).catch(() => null);
+  const result = await chrome.runtime.sendMessage({ type: "open-general-chat", tabId, windowId, target }).catch(() => null);
   if (!result || typeof result !== "object" || !("ok" in result) || !result.ok) {
     messagesNotice.show("无法从网页打开侧栏，请右键点击扩展图标，选择「打开通用对话」。", 6000);
   }
@@ -1259,10 +1265,11 @@ const lists = createReaderChatLists({
   historyList: els.historyList,
   historyClearBtn: els.historyClearBtn,
   historyBackBtn: els.historyBackBtn,
+  openGeneralSegment: segmentId => openGeneralChat({ segmentId }),
   applyById: async (id) => {
     const item = chatSessionState.savedConversations.find(entry => entry.id === id);
     if (!general && item?.isVideoContext === false) {
-      await openGeneralChat(id);
+      await openGeneralChat();
       return true;
     }
     if (general) {
@@ -1271,6 +1278,11 @@ const lists = createReaderChatLists({
     }
     const opened = await chatDomain.openConversation(id);
     if (opened) {
+      if (getReaderActiveScriptTab() !== "chat") {
+        surfaceStack.close("history", { focus: "none" });
+        await activateScriptTab("chat", { consumeIntent: false });
+        els.input.focus({ preventScroll: true });
+      }
       pendingQuote = null;
       lastObservedConversationId = chatSessionState.currentConversationId;
       chatQuoteUi.hidePop({ immediate: true });
@@ -1286,6 +1298,9 @@ const lists = createReaderChatLists({
   hideHistoryPopover: () => surfaceStack.close("history", { focus: "input" })
 });
 
+const historyHost = els.historyPopover.closest<HTMLElement>(".chat-history-host");
+const newGeneral = els.historyPopover.querySelector<HTMLButtonElement>("[data-chat-new-general]");
+let releaseHistoryFocus: (() => void) | undefined;
 if (els.historyBtn) surfaceStack.register({
   id: "history",
   kind: "sheet",
@@ -1295,16 +1310,31 @@ if (els.historyBtn) surfaceStack.register({
   sheetTitleSelector: ".chat-history-popover-title",
   dismissOnOutsideClick: false,
   openFocusTarget: els.historyBackBtn,
-  exitFocusTarget: els.moreBtn ?? els.historyBtn,
+  exitFocusTarget: els.historyBtn,
+  syncTriggerPopupAria: true,
   inputFocusTarget: els.input,
   onOpen: () => {
     chatQuoteUi.hidePop({ immediate: true });
+    if (newGeneral) newGeneral.hidden = state.settings.generalChatMode === "off";
+    if (historyHost) {
+      const restore = isolateHostSiblings(historyHost);
+      const scope = createFocusScope(els.historyPopover, {
+        initialFocus: els.historyBackBtn,
+        isActive: () => !historyHost.closest("[inert]")
+      });
+      releaseHistoryFocus = () => {
+        scope.dispose(false);
+        restore();
+      };
+    }
     lists.resetScrollState({ resetScrollTop: true });
     lists.renderHistoryList({ revealCurrent: true });
     lists.syncScrollState();
     syncReaderUndoCapsuleLayout();
   },
   onClose: () => {
+    releaseHistoryFocus?.();
+    releaseHistoryFocus = undefined;
     lists.cancelPendingSwitch();
     lists.resetSearch();
     lists.resetScrollState();
@@ -1331,9 +1361,8 @@ surfaceStack.register({
   kind: "popover",
   element: els.moreMenu,
   trigger: els.moreBtn,
+  syncTriggerPopupAria: true,
   onOpen: () => {
-    const generalButton = activeById(ids.chatGeneralBtn, "button");
-    if (generalButton) generalButton.hidden = state.settings.generalChatMode === "off";
     const workbench = activeById(ids.chatWorkbenchBtn, "button");
     if (workbench) workbench.hidden = !!general?.workbench || state.settings.generalChatMode === "off";
     const popout = els.moreMenu?.querySelector<HTMLButtonElement>(".general-popout");
@@ -1415,7 +1444,6 @@ const noteDraftDrawer = createChatNoteDraftDrawer({
     triggerBtn: els.noteDraftBtn,
     triggerBadge: els.noteDraftBadge,
     moreBtn: els.moreBtn,
-    moreNoteDraftBtn: els.moreNoteDraftBtn,
     drawer: els.noteDraftDrawer,
     backBtn: els.noteDraftBackBtn,
     countEl: els.noteDraftCount,
@@ -1432,26 +1460,11 @@ const noteDraftDrawer = createChatNoteDraftDrawer({
   getNoteExportTarget: () => normalizeNoteExportTarget(state.settings?.noteExportTarget),
   onNotice: (message, autoHideMs) => messagesNotice.show(message, autoHideMs),
   surfaceStack,
-  onClose: ({ restoreFocus, hasDraft }) => {
+  onClose: ({ restoreFocus }) => {
     const returnTab = consumeNoteDraftReturnTab();
     if (!returnTab || !restoreFocus) return false;
-    const ownerDoc = resolveNodeDocument(els.noteDraftDrawer ?? els.noteDraftBtn);
     void activateScriptTab(returnTab, { consumeIntent: false, persist: false }).then(() => {
-      const draftBtn = ownerDoc.getElementById(ids.readingChatNoteDraftBtn);
-      if (hasDraft && draftBtn && !draftBtn.hidden) {
-        draftBtn.focus({ preventScroll: true });
-        return;
-      }
-      const tabBtnId =
-        returnTab === "overview"
-          ? ids.readingTabOverview
-          : returnTab === "subtitle"
-            ? ids.readingTabSubtitle
-            : ids.readingTabChat;
-      const tabBtn = ownerDoc.getElementById(tabBtnId);
-      if (tabBtn && !tabBtn.hidden) {
-        tabBtn.focus({ preventScroll: true });
-      }
+      els.moreBtn?.focus({ preventScroll: true });
     });
     return true;
   }
@@ -1467,7 +1480,11 @@ function activateSessionTriggers(): void {
   sessionTriggerScope = scope;
 
   scope.track(chatDomain.bindStatusBus());
-  scope.track(onReaderSettingsOpened(() => dictation.close()));
+  scope.track(onReaderSettingsOpened(() => {
+    surfaceStack.close("history", { focus: "none", animate: false });
+    surfaceStack.close("more", { focus: "none" });
+    dictation.close();
+  }));
   ensureReaderPlayerSession();
   scope.track(nativeVideoState.subscribe(() => {
     syncChatNativeVideoUi();
@@ -2057,6 +2074,19 @@ export async function startNewChatConversation(): Promise<void> {
   els.input.focus({ preventScroll: true });
 }
 
+export async function toggleChatHeaderSurface(kind: "history" | "more", event: MouseEvent): Promise<void> {
+  event.stopPropagation();
+  if (!initialized || sessionClosed) await ensureChatTabActivated({ consumeIntent: false });
+  if (sessionClosed) return;
+  if (kind === "history") {
+    dictation.close();
+    chatDomain.stopSpeech();
+  } else {
+    syncMoreMenuSlidersFromState();
+  }
+  surfaceStack.toggle(kind, event);
+}
+
 export async function openChatHistoryPopover(): Promise<void> {
   await ensureChatTabActivated({ consumeIntent: false });
   if (general) return general.openSidebar?.();
@@ -2152,20 +2182,29 @@ function bindEvents(): void {
   syncMoreMenuSlidersFromState = () => chatDisplaySliders.syncFromState();
   syncMoreMenuSlidersPatch = (patch) => chatDisplaySliders.syncPatch(patch);
 
-  els.moreBtn?.addEventListener("click", (event) => {
-    syncMoreMenuSlidersFromState();
-    surfaceStack.toggle("more", event);
+  if (els.moreBtn) els.moreBtn.onclick = event => toggleChatHeaderSurface("more", event);
+  if (els.historyBtn) els.historyBtn.onclick = event => toggleChatHeaderSurface("history", event);
+  historyHost?.addEventListener("click", event => {
+    if (event.target === historyHost) surfaceStack.close("history", { focus: "trigger" });
   });
+  newGeneral?.addEventListener("click", () => {
+    surfaceStack.close("history", { focus: "trigger" });
+    void openGeneralChat({ newChat: true });
+  });
+  for (const id of [ids.readingThemeSelect, ids.readingDetachBtn, ids.readingOverviewExportBtn]) {
+    activeById(id)?.addEventListener("click", () => surfaceStack.close("more"));
+  }
   els.compactChatBtn?.addEventListener("click", () => {
     surfaceStack.close("tools");
     chatDomain.compactConversation();
   });
-  els.newChatBtn?.addEventListener("click", () => {
+  els.newChatBtn?.addEventListener("click", async () => {
     surfaceStack.closeAll("new-chat");
-    void startFreshConversation();
-    if (general) els.input.focus({ preventScroll: true });
+    if (!general && getReaderActiveScriptTab() !== "chat") {
+      await activateScriptTab("chat", { consumeIntent: false });
+    }
+    if (await startFreshConversation()) els.input.focus({ preventScroll: true });
   });
-  activeById(ids.chatGeneralBtn, "button")?.addEventListener("click", () => void openGeneralChat());
   activeById(ids.chatWorkbenchBtn, "button")?.addEventListener("click", async () => {
     surfaceStack.close("more");
     const result = await chrome.runtime.sendMessage({ type: OPEN_WORKBENCH }).catch(() => null);
@@ -2177,16 +2216,6 @@ function bindEvents(): void {
     nativeVideoState.toggle("chat");
   });
   syncChatNativeVideoUi();
-  els.historyBtn?.addEventListener("click", (event) => {
-    dictation.close();
-    chatDomain.stopSpeech();
-    surfaceStack.toggle("history", event);
-  });
-  els.moreNoteDraftBtn?.addEventListener("click", () => {
-    dictation.close();
-    surfaceStack.close("more");
-    void noteDraftDrawer.open();
-  });
   els.displaySettingsBtn?.addEventListener("click", () => {
     liveBridge.openChatSettings("appearance");
   });

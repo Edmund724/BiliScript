@@ -776,7 +776,7 @@
     {
       "id": "appearance.headerThemeBtn",
       "title": "主题切换",
-      "aliases": ["右上角按钮", "顶部按钮", "切换主题", "主题按钮"],
+      "aliases": ["更多菜单", "右上角按钮", "顶部按钮", "切换主题", "主题按钮"],
       "path": ["外观与阅读", "外观与排版"],
       "platforms": {
         "extension": { "view": "appearance" }
@@ -785,7 +785,7 @@
     {
       "id": "appearance.headerDetachBtn",
       "title": "独立窗口",
-      "aliases": ["右上角按钮", "独立按钮", "detach", "独立窗口按钮"],
+      "aliases": ["更多菜单", "右上角按钮", "独立按钮", "detach", "独立窗口按钮"],
       "path": ["外观与阅读", "外观与排版"],
       "platforms": {
         "extension": { "view": "appearance" }

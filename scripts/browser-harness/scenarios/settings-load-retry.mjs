@@ -27,19 +27,27 @@ async function checkReadingMode(cdp, name) {
     const back = panel.querySelector("#biliscript-reading-tab-chat");
     if (panel.dataset.activeTab !== "${name}" || !body.offsetHeight) return null;
     const tabs = [...panel.querySelectorAll(".biliscript-reading-header .biliscript-reading-tabs button")];
+    const capsule = panel.querySelector(".biliscript-reading-tabs");
+    const indicator = capsule.querySelector(".biliscript-seg-indicator");
     return {
+      selected: capsule.dataset.activeIndex ?? null,
+      neutral: getComputedStyle(indicator).visibility === "hidden",
       labels: tabs.map(b => b.innerText.trim()),
       icons: tabs.some(b => b.querySelector("svg, img")),
       pressed: tabs.map(b => b.getAttribute("aria-pressed")),
       backVisible: !!back.offsetWidth,
+      backFits: !back.offsetWidth || back.offsetHeight < body.offsetHeight,
       backBelow: !back.offsetWidth || back.getBoundingClientRect().top >= body.getBoundingClientRect().bottom - 1
     };
   })()`));
   assert.deepEqual(state.labels, ["字幕", "概览"]);
   assert.equal(state.icons, false);
+  assert.equal(state.selected, { chat: null, subtitle: "0", overview: "1" }[name]);
+  assert.equal(state.neutral, name === "chat");
   assert.deepEqual(state.pressed, [String(name === "subtitle"), String(name === "overview")]);
   assert.equal(state.backVisible, name !== "chat");
   assert.equal(state.backBelow, true);
+  assert.equal(state.backFits, true);
 }
 
 async function checkReaderNavigation(cdp) {
@@ -50,7 +58,16 @@ async function checkReaderNavigation(cdp) {
   await cdp.send("Input.insertText", { text: draft });
   await clickReader(cdp, "#biliscript-reading-tab-subtitle");
   await checkReadingMode(cdp, "subtitle");
-  await clickReader(cdp, "#biliscript-reading-tab-overview");
+  const [from, to] = await cdp.evaluate(`[...document.querySelectorAll(".biliscript-reading-tabs button")].map(button => {
+    const { left, top, width, height } = button.getBoundingClientRect();
+    const x = left + width / 2, y = top + height / 2;
+    if (!button.contains(document.elementFromPoint(x, y))) throw new Error("胶囊按钮被遮挡");
+    return { x, y };
+  })`);
+  await cdp.send("Input.dispatchMouseEvent", { ...from, type: "mousePressed", button: "left", buttons: 1, clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { ...to, type: "mouseMoved", button: "left", buttons: 1 });
+  assert.equal(await cdp.evaluate('document.querySelector(".biliscript-reading-tabs").dataset.segDragging'), "1");
+  await cdp.send("Input.dispatchMouseEvent", { ...to, type: "mouseReleased", button: "left", clickCount: 1 });
   await checkReadingMode(cdp, "overview");
   await clickReader(cdp, "#biliscript-reading-tab-overview");
   await checkReadingMode(cdp, "chat");

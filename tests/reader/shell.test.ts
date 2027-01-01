@@ -398,6 +398,7 @@ describe("enterReaderShell：chat 档（进对话）", () => {
   });
 
   it("视图已开且无 prompt → 只定位对话 tab（consumeIntent:false），不重进", async () => {
+    (await import("@biliscript/reader/state/tab-state")).setReaderActiveScriptTab("subtitle");
     transitionReaderShell("open");
     mountShell();
     const reader = makeReaderStub();

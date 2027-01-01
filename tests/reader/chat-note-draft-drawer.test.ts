@@ -29,12 +29,11 @@ function createDrawerDom(doc: Document = document) {
   host.id = "biliscript-reading-view";
   host.innerHTML = `
     <div class="biliscript-reading-tabs-tools">
-      <button id="biliscript-reading-chat-note-draft-btn" type="button" class="chat-note-draft-trigger" aria-expanded="false" hidden>
-        <span id="biliscript-reading-chat-note-draft-badge" class="chat-note-draft-badge" hidden></span>
-      </button>
-      <button id="biliscript-reading-chat-more-btn" type="button" title="新会话、历史与笔记草稿" aria-label="新会话、历史与笔记草稿"></button>
+      <button id="biliscript-reading-chat-more-btn" type="button" title="更多" aria-label="更多"></button>
       <div id="biliscript-reading-chat-more-menu" hidden>
-        <button id="biliscript-reading-chat-more-note-draft-btn" type="button">笔记草稿</button>
+        <button id="biliscript-reading-chat-note-draft-btn" type="button" class="chat-note-draft-trigger" aria-expanded="false">
+          <span id="biliscript-reading-chat-note-draft-badge" class="chat-note-draft-badge" hidden></span>
+        </button>
       </div>
     </div>
     <section id="biliscript-reading-chat-note-draft-drawer" class="chat-note-draft-drawer" hidden>
@@ -60,7 +59,6 @@ function createDrawerDom(doc: Document = document) {
       triggerBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-note-draft-btn")!,
       triggerBadge: host.querySelector<HTMLElement>("#biliscript-reading-chat-note-draft-badge")!,
       moreBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-more-btn")!,
-      moreNoteDraftBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-more-note-draft-btn")!,
       drawer: host.querySelector<HTMLElement>("#biliscript-reading-chat-note-draft-drawer")!,
       backBtn: host.querySelector<HTMLButtonElement>("#biliscript-reading-chat-note-draft-back-btn")!,
       countEl: host.querySelector<HTMLElement>("#biliscript-reading-chat-note-draft-count")!,
@@ -94,7 +92,7 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
     vi.restoreAllMocks();
   });
 
-  it("回复底栏点击「追加至笔记」实时更新顶栏徽标，抽屉支持预览跳转时间戳、手动编辑、导出与清空", async () => {
+  it("回复底栏点击「追加至笔记」实时更新菜单徽标，抽屉支持预览跳转时间戳、手动编辑、导出与清空", async () => {
     const { els, messages } = createDrawerDom();
     const currentTarget: VideoNoteDraftTarget = {
       site: "bilibili",
@@ -159,10 +157,9 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
 
     const assistantNode = actions.appendAssistantMessageNode("replay");
     actions.renderAssistantMessage(assistantNode, "## 核心总结\n\n关键讲解见 [01:15]", { historyIndex: 1 });
-    expect(els.triggerBtn.hidden).toBe(true);
-    expect(els.moreNoteDraftBtn.hidden).toBe(false);
-    expect(els.moreBtn.title).toBe("新会话、历史与笔记草稿");
-    expect(els.moreBtn.getAttribute("aria-label")).toBe("新会话、历史与笔记草稿");
+    expect(els.triggerBtn.hidden).toBe(false);
+    expect(els.moreBtn.title).toBe("更多");
+    expect(els.moreBtn.getAttribute("aria-label")).toBe("更多");
 
     const appendBtn = assistantNode.querySelector<HTMLButtonElement>(".chat-msg-append-note-btn");
     expect(appendBtn).not.toBeNull();
@@ -171,9 +168,8 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
       expect(els.triggerBtn.classList.contains("has-draft")).toBe(true);
     });
     expect(els.triggerBtn.hidden).toBe(false);
-    expect(els.moreNoteDraftBtn.hidden).toBe(true);
-    expect(els.moreBtn.title).toBe("新会话、历史与排版");
-    expect(els.moreBtn.getAttribute("aria-label")).toBe("新会话、历史与排版");
+    expect(els.moreBtn.title).toBe("更多");
+    expect(els.moreBtn.getAttribute("aria-label")).toBe("更多");
     expect(els.triggerBadge.hidden).toBe(false);
     expect(els.triggerBadge.textContent).toBe("");
     expect(els.triggerBtn.title).toMatch(/^笔记草稿（\d+ 字）$/);
@@ -226,10 +222,9 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
     await vi.waitFor(() => {
       expect(els.triggerBadge.hidden).toBe(true);
     });
-    expect(els.triggerBtn.hidden).toBe(true);
-    expect(els.moreNoteDraftBtn.hidden).toBe(false);
-    expect(els.moreBtn.title).toBe("新会话、历史与笔记草稿");
-    expect(els.moreBtn.getAttribute("aria-label")).toBe("新会话、历史与笔记草稿");
+    expect(els.triggerBtn.hidden).toBe(false);
+    expect(els.moreBtn.title).toBe("更多");
+    expect(els.moreBtn.getAttribute("aria-label")).toBe("更多");
     expect(await loadVideoNoteDraft(currentTarget)).toBeNull();
 
     await drawer.close({ restoreFocus: true });
@@ -265,22 +260,19 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
     await drawer.open({ mode: "preview" });
     expect(els.previewEl.textContent).toContain("视频 A 的专属草稿");
     expect(els.triggerBtn.hidden).toBe(false);
-    expect(els.moreNoteDraftBtn.hidden).toBe(true);
-    expect(els.moreBtn.title).toBe("新会话、历史与排版");
+    expect(els.moreBtn.title).toBe("更多");
 
     activeTarget = videoEmpty;
     await drawer.handleVideoContextChanged();
     expect(els.drawer.hidden).toBe(true);
-    expect(els.triggerBtn.hidden).toBe(true);
-    expect(els.moreNoteDraftBtn.hidden).toBe(false);
-    expect(els.moreBtn.title).toBe("新会话、历史与笔记草稿");
-    expect(els.moreBtn.getAttribute("aria-label")).toBe("新会话、历史与笔记草稿");
+    expect(els.triggerBtn.hidden).toBe(false);
+    expect(els.moreBtn.title).toBe("更多");
+    expect(els.moreBtn.getAttribute("aria-label")).toBe("更多");
 
     activeTarget = videoB;
     await drawer.handleVideoContextChanged();
     expect(els.triggerBtn.hidden).toBe(false);
-    expect(els.moreNoteDraftBtn.hidden).toBe(true);
-    expect(els.moreBtn.title).toBe("新会话、历史与排版");
+    expect(els.moreBtn.title).toBe("更多");
     await drawer.open({ mode: "preview" });
     expect(els.previewEl.textContent).toContain("YouTube B 的专属草稿");
 
@@ -298,9 +290,8 @@ describe("回复底栏「追加至笔记」与顶栏「笔记草稿」抽屉交�
 
     els.editorEl.value = "";
     els.editorEl.dispatchEvent(new Event("input"));
-    expect(els.triggerBtn.hidden).toBe(true);
-    expect(els.moreNoteDraftBtn.hidden).toBe(false);
-    expect(els.moreBtn.title).toBe("新会话、历史与笔记草稿");
+    expect(els.triggerBtn.hidden).toBe(false);
+    expect(els.moreBtn.title).toBe("更多");
 
     const moreFocusSpy = vi.spyOn(els.moreBtn, "focus");
     const triggerFocusSpy = vi.spyOn(els.triggerBtn, "focus");

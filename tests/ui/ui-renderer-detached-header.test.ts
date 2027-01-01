@@ -81,24 +81,21 @@ afterEach(() => {
 });
 
 describe("ui-renderer 顶栏按钮与 Active Host 监听重绑", () => {
-  it("顶栏图标按钮顺序为 [笔记草稿(默认隐藏)] [弹出/归位] [主题] [设置] [退出]", () => {
+  it("页内右上角只保留更多和关闭，设置在左侧抽屉底部", () => {
     const buttons = Array.from(
       document.querySelectorAll<HTMLButtonElement>(".biliscript-reading-actions > button")
     );
     expect(buttons.map((b) => b.id)).toEqual([
-      ids.readingChatNoteDraftBtn,
-      DETACH_BTN_ID,
-      ids.readingThemeSelect,
-      ids.readingSettingsBtn,
+      ids.readingChatMoreBtn,
       ids.readingCloseBtn
     ]);
     expect(buttons.every((b) => b.classList.contains("biliscript-reading-icon-btn"))).toBe(true);
-    expect(buttons[0].hidden).toBe(true);
-    expect(buttons.slice(1).every((b) => !b.hidden)).toBe(true);
+    expect(document.querySelector(".chat-history-popover > :last-child")?.id).toBe(ids.readingSettingsBtn);
+    expect(buttons.every((b) => !b.hidden)).toBe(true);
     expect(document.getElementById(DETACHED_NOTICE_ID)?.hidden).toBe(true);
   });
 
-  it("关闭 showReaderThemeButton / showReaderDetachButton 后右上角隐藏对应按钮，独立弹窗态仍保留归位入口", () => {
+  it("关闭 showReaderThemeButton / showReaderDetachButton 后更多菜单隐藏对应按钮，独立弹窗态仍保留归位入口", () => {
     const detachBtn = document.getElementById(DETACH_BTN_ID) as HTMLButtonElement;
     const themeBtn = document.getElementById(ids.readingThemeSelect) as HTMLButtonElement;
     expect(detachBtn.hidden).toBe(false);

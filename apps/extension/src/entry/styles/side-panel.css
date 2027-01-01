@@ -31,7 +31,6 @@ html:is([data-general-chat], [data-workbench-video]) #biliscript-reading-view {
     min-width: 0;
     flex: 1;
     container-type: inline-size;
-    --general-actions-width: 36px;
   }
 
   .biliscript-reading-header-copy {
@@ -53,10 +52,7 @@ html:is([data-general-chat], [data-workbench-video]) #biliscript-reading-view {
   .biliscript-reading-script-panel > .biliscript-reading-header {
     grid-column: 1;
     min-width: 0;
-    padding-inline-end: calc(var(--bs-gutter) + var(--general-actions-width) + var(--bs-gap-related));
   }
-
-  .biliscript-reading-actions { display: none; }
 
   .biliscript-reading-icon-btn {
     flex: none;
@@ -97,16 +93,6 @@ html:is([data-general-chat], [data-workbench-video]) #biliscript-reading-view {
     .chat-model-chip {
       padding-inline: var(--biliscript-space-xs);
     }
-  }
-
-  .biliscript-reading-tabs-row {
-    grid-row: 1;
-    grid-column: 1;
-    align-self: center;
-    justify-self: end;
-    width: var(--general-actions-width);
-    margin: 0 var(--bs-gutter) 0 0;
-    display: flex;
   }
 
   .workspace-sidebar-toggle {
