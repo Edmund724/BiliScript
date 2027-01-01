@@ -6,7 +6,7 @@ async function click(cdp, selector, frame = "") {
   const point = await waitFor(selector, () => cdp.evaluate(`(() => {
     const frame = ${frame ? `document.querySelector("#${frame}:not([hidden]) iframe")` : "null"};
     const doc = frame?.contentDocument ?? document;
-    const target = doc.querySelector(${JSON.stringify(selector)});
+    const target = [...doc.querySelectorAll(${JSON.stringify(selector)})].find(node => node.getClientRects().length);
     if (!target || target.disabled || target.closest("[inert]")) return;
     const box = target.getBoundingClientRect(), offset = frame?.getBoundingClientRect();
     const x = box.left + box.width / 2, y = box.top + box.height / 2;
@@ -173,9 +173,9 @@ try {
       await check("回到视频页恢复入口和通用草稿", "conversation", tabs +
         ` && d.querySelector("${input}")?.value === "保留这段草稿"`);
       await click(panel, input, "conversation");
-      await panel.send("Input.insertText", { text: "PERF_QUESTION_4" });
+      await panel.send("Input.insertText", { text: "PERF_QUESTION_5" });
       await click(panel, "#biliscript-reading-chat-send-btn", "conversation");
-      await check("普通话题收到回复", "conversation", 'd.body.innerText.includes("测试回复 4")');
+      await check("普通话题收到回复", "conversation", 'd.body.innerText.includes("测试回复 5")');
       await click(panel, ".workspace-sidebar-toggle", "conversation");
       await click(panel, "#recent .chat-history-open[data-id]");
       await check("从历史返回视频", "video-chat", 'd.body.innerText.includes("测试回复 3")');

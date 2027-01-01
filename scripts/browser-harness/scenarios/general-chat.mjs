@@ -315,6 +315,12 @@ async function checkPopup(ctx, panel, worker) {
       d?.querySelector(".chat-messages")?.innerText.includes("已收到问题 2");
   })()`));
   await screenshot(popup, path.join(out, "popup.png"));
+  await click(popup, "#biliscript-reading-chat-input");
+  await popup.send("Input.insertText", { text: "跨窗口草稿" });
+  await waitFor("主对话同段跨窗口同步草稿", () => panel.evaluate(child('input.value === "跨窗口草稿"')));
+  await popup.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", modifiers: 2, windowsVirtualKeyCode: 65 });
+  await popup.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", windowsVirtualKeyCode: 8 });
+  await waitFor("清空草稿同步到原窗口", () => panel.evaluate(child('input.value === ""')));
   const popupWindowId = await popup.evaluate("window.biliscriptGeneralPanel.windowId");
   await worker.evaluate(`chrome.windows.remove(${popupWindowId})`);
   await waitFor("独立窗口关闭", () => worker.evaluate(`chrome.tabs.query({}).then(tabs => !tabs.some(tab => tab.url?.endsWith("${suffix}")))`));
@@ -328,7 +334,6 @@ async function clearMain(panel) {
   for (const id of rows) {
     const row = `#recent .chat-history-item[data-segment-id="${id}"]`;
     await clickHost(panel, row + " .remove-segment");
-    await click(panel, ".confirm-dialog-confirm-danger");
     await waitFor("删除所选段", () => panel.evaluate(`!document.querySelector('${row}')`));
   }
   await waitFor("空主流就绪", () => panel.evaluate(child(
