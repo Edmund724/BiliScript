@@ -6,12 +6,16 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.biliscript.mobile.core.JsRuntimePort
 import com.biliscript.mobile.reader.CacheMetadata
 import com.biliscript.mobile.reader.CONVERSATION_PREFIX
+import com.biliscript.mobile.reader.GENERAL_MAIN_KEY
+import com.biliscript.mobile.reader.GENERAL_SUMMARY
 import com.biliscript.mobile.reader.LocalRecord
 import com.biliscript.mobile.reader.MobileStorage
 import java.io.Closeable
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
@@ -23,7 +27,7 @@ internal class NativeStorage(
     private val cacheLock = ReentrantLock()
     override fun <T> serialized(action: () -> T): T = cacheLock.withLock(action)
     private val keystore = StorageKeystore(databaseName)
-    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 5) {
+    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 6) {
         override fun onCreate(db: SQLiteDatabase) {
             GeneralStreamSql.create(db)
             for (table in listOf("preferences", "local_values", "credentials", "user_assets")) {
@@ -39,7 +43,6 @@ internal class NativeStorage(
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            check(oldVersion in 1..4 && newVersion == 5) { "存储版本不兼容，请更新应用。" }
             GeneralStreamSql.upgrade(db, oldVersion)
         }
     }
@@ -83,22 +86,28 @@ internal class NativeStorage(
 
     override fun read(scope: String, key: String): String? {
         if (scope == "user-asset" && key.startsWith(CONVERSATION_PREFIX)) return serialized { generalStream.load(key)?.toString() }
+        if (scope == "user-asset" && key.startsWith(GENERAL_SUMMARY)) {
+            return db.topicAnchor(GENERAL_MAIN_KEY, key.removePrefix(GENERAL_SUMMARY))
+        }
         val bytes = db.readBlob(table(scope), key) ?: return null
         return if (scope == "local") keystore.decrypt("local:$key", bytes) else bytes.decodeToString()
     }
 
     override fun contains(scope: String, key: String) =
-        db.rawQuery("SELECT 1 FROM ${table(scope)} WHERE name = ?", arrayOf(key)).use { it.moveToFirst() }
+        if (scope == "user-asset" && key.startsWith(GENERAL_SUMMARY)) read(scope, key) != null
+        else db.rawQuery("SELECT 1 FROM ${table(scope)} WHERE name = ?", arrayOf(key)).use { it.moveToFirst() }
 
     override fun keys(scope: String) = buildList {
         db.rawQuery("SELECT name FROM ${table(scope)} ORDER BY name", null).use {
             while (it.moveToNext()) add(it.getString(0))
         }
+        if (scope == "user-asset") addAll(db.generalAnchorKeys())
     }
 
     override fun commit(scope: String, rows: List<LocalRecord>, evicted: List<String>) = db.inWrite {
         val target = table(scope)
         for ((name, json, cache) in rows) {
+            if (scope == "user-asset" && name.startsWith(GENERAL_SUMMARY)) continue
             if (scope == "user-asset" && name.startsWith(CONVERSATION_PREFIX)) {
                 GeneralStreamSql.replace(this, name, Json.parseToJsonElement(json).jsonObject)
                 continue
@@ -116,12 +125,20 @@ internal class NativeStorage(
                 execSQL("INSERT OR REPLACE INTO $target VALUES (?, ?)", arrayOf(name, value))
             }
         }
+        if (scope == "user-asset") {
+            for ((key, value) in rows) {
+                if (key.startsWith(GENERAL_SUMMARY)) setGeneralAnchor(key.removePrefix(GENERAL_SUMMARY), value)
+            }
+        }
         deleteKeys("cache", evicted)
     }
 
     override fun remove(scope: String, keys: List<String>) = db.inWrite {
         if (scope == "user-asset") {
-            for (key in keys) if (key.startsWith(CONVERSATION_PREFIX)) GeneralStreamSql.clear(this, key)
+            for (key in keys) {
+                if (key.startsWith(CONVERSATION_PREFIX)) GeneralStreamSql.clear(this, key)
+                if (key.startsWith(GENERAL_SUMMARY)) setGeneralAnchor(key.removePrefix(GENERAL_SUMMARY), "")
+            }
         }
         deleteKeys(table(scope), keys)
     }
@@ -156,6 +173,29 @@ internal class NativeStorage(
     }
 
     fun latestGeneralTurn(firstUserId: String): String? = serialized { generalStream.latestTurn(firstUserId) }
+
+    fun generalTopics(): List<ChatTopic> = serialized {
+        val byId = db.topics(GENERAL_MAIN_KEY).associateByTo(linkedMapOf()) { it.segmentId }
+        for (task in activeChatTasks("general")) {
+            val raw = Json.parseToJsonElement(task).jsonObject
+            val conversation = raw["conversation"] as? JsonObject ?: continue
+            val id = raw.text("segmentId")
+            if (id.isBlank()) continue
+            val topic = byId.getOrPut(id) { ChatTopic(id) }
+            for (item in conversation.getValue("messages").jsonArray) {
+                topic.include(item.jsonObject)
+                topic.count++
+            }
+        }
+        byId.values.toList()
+    }
+
+    fun deleteGeneralSegment(segment: String) = serialized {
+        if (activeChatTasks("general").any { Json.parseToJsonElement(it).jsonObject.text("segmentId") == segment }) false
+        else generalStream.deleteSegment(segment)
+    }
+
+    fun mergeLegacy(ids: List<String>) = serialized { generalStream.mergeLegacy(ids) }
 
     private fun readGeneralIndex(keys: List<String>) = buildJsonObject {
         visitGeneralIndex(keys) { key, bytes -> put(key, bytes.decodeToString()) }
