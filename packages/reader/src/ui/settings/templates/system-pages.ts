@@ -112,6 +112,7 @@ export function buildSystemPagesHtml(shortcuts: string, buildSettingsChatDisplay
           ${renderSettingsSegmented({
             id: ids.generalChatMode,
             label: "通用对话",
+            hint: "「仅当前标签页」与 ChatGPT 侧栏同时使用可能导致 Edge 崩溃，建议改用「跨标签页」。",
             settingKey: "appearance.generalChat",
             items: [
               { value: "tab", label: "仅当前标签页" },
