@@ -23,7 +23,7 @@ internal class NativeStorage(
     private val cacheLock = ReentrantLock()
     override fun <T> serialized(action: () -> T): T = cacheLock.withLock(action)
     private val keystore = StorageKeystore(databaseName)
-    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 4) {
+    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 5) {
         override fun onCreate(db: SQLiteDatabase) {
             GeneralStreamSql.create(db)
             for (table in listOf("preferences", "local_values", "credentials", "user_assets")) {
@@ -39,7 +39,7 @@ internal class NativeStorage(
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            check(oldVersion in 1..3 && newVersion == 4) { "存储版本不兼容，请更新应用。" }
+            check(oldVersion in 1..4 && newVersion == 5) { "存储版本不兼容，请更新应用。" }
             GeneralStreamSql.upgrade(db, oldVersion)
         }
     }

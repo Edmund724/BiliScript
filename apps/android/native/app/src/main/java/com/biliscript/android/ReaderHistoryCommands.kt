@@ -1,6 +1,5 @@
 package com.biliscript.android
 
-import com.biliscript.android.model.GENERAL_MAIN_STREAM_ID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,7 +88,7 @@ internal fun ReaderHost.registerHistoryCommands(
         val key = args.optNonBlankString(1) ?: current.value?.clipKey ?: return@register "null"
         val id = args.getString(0)
         val row = withContext(Dispatchers.IO) { storage.history.loadConversation(key, id) }
-        if (row != null && id == GENERAL_MAIN_STREAM_ID) scheduleGeneralIndex()
+        scheduleGeneralIndex()
         row ?: "null"
     }
     register("saveConversation") { args ->
@@ -97,7 +96,7 @@ internal fun ReaderHost.registerHistoryCommands(
             val value = args.getJSONObject(0)
             val key = value.getString("contextKey")
             history("saveConversation", JSONArray().put(key).put(value))
-            if (value.getString("id") == GENERAL_MAIN_STREAM_ID) scheduleGeneralIndex()
+            scheduleGeneralIndex()
             current.updateSnapshot(key, "conversationId", value.getString("id"))
             "null"
         }
@@ -107,6 +106,7 @@ internal fun ReaderHost.registerHistoryCommands(
             val key = args.optNonBlankString(1) ?: current.value?.clipKey ?: return@withLock "null"
             val id = args.getString(0)
             withContext(Dispatchers.IO) { storage.history.deleteConversation(key, id) }
+            scheduleGeneralIndex()
             val currentSnapshot = current.value
                 ?.takeIf { it.clipKey == key }
                 ?.snapshotModel

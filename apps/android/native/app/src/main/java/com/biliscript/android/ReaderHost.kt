@@ -191,14 +191,14 @@ internal class ReaderHost(
                         if (closed) return@launch
                         evaluate(
                             "biliscriptCore.reader.history.backfillGeneralIndex().then(JSON.stringify)",
-                            "无法更新通用对话索引。"
+                            "无法更新对话索引。"
                         )
                     }
                     if (done == "false") scheduleGeneralIndex()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    // 原文仍可检索；下一次打开或保存主流时继续补建。
+                    // 原文仍可检索；下一次打开或保存对话时继续补建。
                 }
             }
         }

@@ -281,6 +281,54 @@ class ReaderGenerationsTest {
     }
 
     @Test
+    fun generalAndVideoRecallUseSharedPointersAndReadOnlyTheRequestedSegment() {
+        val requests = CopyOnWriteArrayList<String>()
+        val replies = ArrayDeque<String>()
+        val provider = client { chain ->
+            val request = chain.request()
+            requests.add(Buffer().also { request.body!!.writeTo(it) }.readUtf8())
+            request.reply(200, replies.removeFirst().toByteArray(), "Content-Type", "text/event-stream")
+        }.build()
+        exercise(provider) {
+            val video = compactionRecord(KEY, "本视频私有提问")
+            video.getJSONArray("messages").getJSONObject(1).put("content", "OrbitCache 采用环形缓存")
+            val other = compactionRecord("youtube|abcdefghijk|0", "RainVault 启用冷备份").put("isVideoContext", true)
+            other.getJSONArray("messages").getJSONObject(0).put("attachments", JSONArray(
+                """[{"name":"原始.txt","mime":"text/plain","content":"含敏感原文","byteLength":15}]"""
+            ))
+            dispatch("saveConversation", JSONArray().put(video))
+            dispatch("saveConversation", JSONArray().put(other))
+            dispatch("saveConversation", JSONArray().put(generalRecord("普通提问")))
+            awaitIndex(20, listOf("old-answer", "a1"))
+            val recent = JSONArray(evaluateCore("""__bsStorage.readGeneralMessages('{"recent":20}')"""))
+            assertFalse(recent.toString().contains("含敏感原文"))
+            val videoId = recent.getJSONObject(1).getString("id")
+            val otherId = recent.getJSONObject(6).getString("id")
+            replies.addLast(historyToolCall("conversation_read", """{"msgId":"$videoId","around":0}"""))
+            replies.addLast(sse("读取完毕") + CHAT_DONE)
+            next(generalQuestion("recall-video", "之前说过的 OrbitCache 是什么？"), "done")
+            assertTrue(requests.first().contains(videoId) && requests.first().contains("环形缓存"))
+            assertFalse(requests.last().contains("本视频私有提问"))
+            assertTrue(requests.last().contains("OrbitCache 采用环形缓存"))
+
+            replies.addLast(historyToolCall("conversation_search", """{"query":"Tokio"}"""))
+            replies.addLast(historyToolCall("conversation_read", """{"msgId":"old-answer","around":0}"""))
+            replies.addLast(sse("已核对") + CHAT_DONE)
+            val messages = video.getJSONArray("messages").put(JSONObject().put("role", "user")
+                .put("content", "之前说过的 Tokio 调度器、RainVault 和 OrbitCache 是什么？"))
+            next(chat().put("messages", messages), "done")
+            assertEquals(5, requests.size)
+            assertTrue(requests[2].contains("old-answer") && requests[2].contains("任务窃取策略"))
+            assertTrue(requests[2].contains(otherId) && requests[2].contains("冷备份"))
+            assertFalse(requests[2].contains("[$videoId"))
+            assertTrue(requests[3].contains("[old-answer |"))
+            assertTrue(requests.last().contains("Tokio 调度器采用任务窃取策略"))
+            assertFalse(requests.last().contains("旧段问题标记"))
+            assertFalse(requests.last().contains("含敏感原文"))
+        }
+    }
+
+    @Test
     fun frequentTermSearchReturnsEarliestHitAndReadsOnlyRequestedText() {
         val requests = CopyOnWriteArrayList<String>()
         val replies = ArrayDeque(listOf(

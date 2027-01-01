@@ -4,6 +4,7 @@ import { describeProvider, diagnostic, diagnosticHttp, taskFailure, taskRetry } 
 import type { ChatPortMessage, ChatSearchSource, ChatTranscriptMode } from "@biliscript/core/ai/chat-protocol";
 import { buildClipOverviewIdentity } from "@biliscript/core/ai/l1-chapter-index";
 import { runConversationCompaction, runLadderChat } from "@biliscript/core/ai/ladder";
+import { videoSegmentId } from "@biliscript/core/ai/general-stream";
 import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
 import { formatDanmakuCoverageNotice } from "@biliscript/core/shared/community-notice";
 import type { AiContext, DanmakuDigest, ResolvedAiProvider } from "@biliscript/core/ai/types";
@@ -314,22 +315,23 @@ export async function generate(
     const coverage = formatDanmakuCoverageNotice(chatDanmakuDigest);
     if (coverage) sendEvent({ type: "notice", data: coverage });
     const main = isGeneral && isGeneralMainStreamId(conversationId);
-    const source = main && hasGeneralIndex() ? generalSource : undefined;
+    const source = hasGeneralIndex() ? generalSource : undefined;
     if (source && !hasGeneralStore()) await updateGeneralIndex().catch(() => false);
     const turn = main && task.incremental ? prepareGeneralTurn(task, Date.now()) : undefined;
     const general = turn ?? (main ? prepareGeneralMessages(messages, Date.now(), task.activeSegmentId) : undefined);
     const activeSegmentId = general?.segmentId;
     const allPrior: ChatSessionMessage[] = (general?.messages ?? messages).slice(0, -1);
-    const previous = allPrior.length && !source ? await createHistory().loadConversation(clipKey, conversationId) : turn?.previous;
+    const previous = allPrior.length && (!main || !source) ? await createHistory().loadConversation(clipKey, conversationId) : turn?.previous;
     const { history, summaryAnchor } = historyForMessages(allPrior, activeSegmentId, previous?.summaryAnchor);
+    const recallSegment = isGeneral ? activeSegmentId : videoSegmentId(`${clipKey}:${conversationId}`);
     const scope = {
-      ...(activeSegmentId ? { activeSegmentId } : {}),
+      ...(recallSegment ? { activeSegmentId: recallSegment } : {}),
       ...(summaryAnchor ? { coveredMessageCount: summaryAnchor.coveredMessageCount } : {}),
       userText: input
     };
-    const generalRecallNote = isGeneral
-      ? (source ? await precheckIndexedGeneralHistory(source, scope) : precheckGeneralHistory(allPrior, scope)).promptBlock
-      : "";
+    const generalRecallNote = source
+      ? (await precheckIndexedGeneralHistory(source, scope)).promptBlock
+      : isGeneral ? precheckGeneralHistory(allPrior, scope).promptBlock : "";
 
     const chatContext: AiContext = isGeneral
       ? {
@@ -337,8 +339,7 @@ export async function generate(
           subtitleBody: [],
           hotComments: [],
           aiSystemPrompt: settings.aiSystemPrompt,
-          personalMemories: normalizePersonalMemories(settings.personalMemories),
-          ...(generalRecallNote ? { generalRecallNote } : {})
+          personalMemories: normalizePersonalMemories(settings.personalMemories)
         }
       : {
           ...clip,
@@ -354,22 +355,16 @@ export async function generate(
           danmakuStatus: chatDanmakuDigest ? "present" : "empty",
           aiSystemPrompt: settings.aiSystemPrompt
         };
-    const generalExtraTools = isGeneral
-      ? [
-          ...biliTools,
-          ...createGeneralHistoryTools<ToolStatusPayload>(source ? { source } : { getMessages: () => allPrior }),
-          createPersonalMemoryTool<ToolStatusPayload>({
-            getMemories: readPersonalMemories,
-            saveMemories: savePersonalMemories
-          })
-        ]
-      : [
-          ...biliTools,
-          ...partSearchTools(this.http, this.auth?.signUrl, clip.bvid, signal)
-        ];
+    const extraTools = [
+      ...biliTools,
+      ...createGeneralHistoryTools<ToolStatusPayload>(source ? { source } : { getMessages: () => allPrior }),
+      ...(isGeneral
+        ? [createPersonalMemoryTool<ToolStatusPayload>({ getMemories: readPersonalMemories, saveMemories: savePersonalMemories })]
+        : partSearchTools(this.http, this.auth?.signUrl, clip.bvid, signal))
+    ];
     await runLadderChat({
       msg: {
-        context: { ...chatContext, supportsHtmlWidgets: false },
+        context: { ...chatContext, ...(generalRecallNote ? { generalRecallNote } : {}), supportsHtmlWidgets: false },
         prompt: formatBiliChatPrompt(prompt, linkedMaterials),
         images: user.images,
         attachments: user.attachments,
@@ -399,7 +394,7 @@ export async function generate(
         if (messages.length) sendEvent({ type: "tool-turn", messages });
         return messages.map(message => message.content);
       },
-      extraTools: generalExtraTools,
+      extraTools,
       ...(search ? { webSearch: search } : {}),
       port: {
         postMessage(message) {

@@ -1,6 +1,6 @@
 import {
   extractSegmentMessages, findLatestSegmentId, generalSegmentAnchor, getMessageSegmentId, migrateGeneralAnchor,
-  resolveGeneralSegmentDecision, restoreGeneralSegments, stampSegmentOnMessages
+  resolveGeneralSegmentDecision, restoreGeneralSegments, stampSegmentOnMessages, videoSegmentId
 } from "@biliscript/core/ai/general-stream";
 import { applyGeneralIndexChanges, DamagedIndex, GENERAL_INDEX_VERSION } from "@biliscript/core/ai/general-index";
 import type { GeneralHistorySource, GeneralIndexChange } from "@biliscript/core/ai/general-history-port";
@@ -52,7 +52,11 @@ export const generalSource: GeneralHistorySource = {
   async messages(query) {
     const result = __bsStorage.readGeneralMessages(JSON.stringify(query));
     if (!result?.startsWith("[")) throw new Error("无法读取对话原文。");
-    return JSON.parse(result);
+    const rows: (GeneralIndexChange & { videoKey?: string })[] = JSON.parse(result);
+    for (const row of rows) {
+      if (row.videoKey && row.message) row.message.segmentId = videoSegmentId(row.videoKey);
+    }
+    return rows;
   },
   async repair(sequences) {
     if (__bsStorage.repairGeneralIndex(JSON.stringify(sequences)) !== "true") throw new Error("无法修复对话索引。");
