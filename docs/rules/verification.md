@@ -23,7 +23,7 @@
 
 ## 通用对话检索基准
 
-在已安装依赖的独立工作区执行。先结束并行构建和测试，确保 Git 对象库包含基线 `9b70e23bb` 和目标提交。脚本从 Git 读取两个版本的共享检索代码，按相同顺序为 1 万、5 万和 10 万条合成消息构建索引。
+在已安装依赖的独立工作区执行。先结束并行构建和测试，确保 Git 对象库包含基线 `0a07e331e` 和目标提交。脚本从 Git 读取两个版本的共享检索代码，按相同顺序为 1 万、5 万和 10 万条合成消息构建索引。
 
 ```powershell
 node --max-old-space-size=8192 scripts/general-index-benchmark.mjs HEAD
@@ -31,12 +31,13 @@ pnpm build
 pnpm harness:scenario general-index-storage
 node scripts/general-index-android-assets.mjs
 pnpm --dir apps/android build:instrument
-pnpm --dir apps/android test:instrument -- --install --classes GeneralIndexStorageTest --arg generalIndexProbe=true
+pnpm --dir apps/android test:instrument -- --install --classes GeneralIndexStorageTest --arg generalIndexProbe=true --idle-timeout 300
 ```
 
-- `.scratch/p16-results/benchmark.json` 保存 Node 内存 KV 计时、索引读取量、消息 ID、分值和桌面 SQLite 文件大小。基线开启 `exhaustive`，遍历查询词对应的全部命中块。两版分别校验前五名的 ID、顺序、未取整分值和检索工具返回的 ID。三档共用 24 个查询，高频词、多词、来源过滤与稀有词各 6 个，每个查询指定一条早期消息，统计进入前五的比例。
+- `.scratch/p19-results/benchmark.json` 保存 Node 内存 KV 计时、索引读取量、消息 ID、分值和桌面 SQLite 文件大小。基线开启 `exhaustive`，遍历查询词对应的全部命中块。两版分别校验前五名的 ID、顺序、未取整分值和检索工具返回的 ID。三档共用 24 个查询，高频词、多词、来源过滤与稀有词各 6 个，每个查询指定一条早期消息，统计进入前五的比例。
 - 冷建计一次，其余项目预热 2 次后取 9 次中位数。Node 计时含候选原文回读与工具格式化，记录每类首个查询及全部多词查询。两端在临时数据库中重放相同索引快照和预分词权重，逐个校验 24 个查询，跨引擎分值允许相对误差 1e-12。每类首个查询计时含索引读取、排序与核对。Edge 从扩展页直接读取 IndexedDB，Android 通过 QuickJS 调用原生 SQLite 接口。两端计时均不含分词、原文回读或模型调用。
-- 比较 `edge-*.json` 和仪器日志 `generalIndexProbe` 中的 `allocatedBytes` 前，先核对键数和索引值字节数。空库开销单列，磁盘分配量含数据库自身开销。Edge 在关闭数据库重开、核对并正常退出浏览器后测量，LevelDB 整理时机会影响结果。Android 的 `importMs` 含解压与批量入库。
+- 追加一条、编辑第 511 条正文编号、删除第 531 条各自计时。每轮计入索引更新和存储提交，另行验证变更、还原并复查排名，最后再跑 24 个查询。Edge 和 Android 重放文档分词结果。Android 对同一份新版索引分别计时 QuickJS 和原生筛选，核对多词查询的 `scoreCalls`。
+- 比较 `edge-*.json` 和仪器日志 `generalIndexProbe` 中的 `allocatedBytes` 前，先核对键数和索引值字节数。空库开销单列，磁盘分配量含数据库自身开销。Edge 关闭并重开数据库核对快照，在关闭数据库、执行变更前记录占用，`afterWrites` 记录全部还原并正常退出浏览器后的占用。LevelDB 整理时机会影响结果。Android 在导入后、变更前统计 SQLite 文件，`importMs` 含解压与批量入库。
 - 验证后保留报告与采样，清理本次在 `apps/android/native/app/src/androidTest/assets/general-index/` 生成的六个测试资产及结果目录中的六对 JSONL 快照和 JS 查询脚本。只加载本地可信提交生成的脚本。
 
 ## Web 字幕高亮与播放位置

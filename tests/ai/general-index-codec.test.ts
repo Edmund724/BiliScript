@@ -51,6 +51,13 @@ describe("通用对话索引持久化", () => {
     expect(lengths("AAAAAAAA8D8=")).toEqual([1]);
   });
 
+  it("序号差达到 64 时仍能区分单字节词频和完整浮点词频", () => {
+    const rows: Posting[] = [
+      ["a", 64, 1], ["b", 64, 0.45], ["c", 63, 0.9], ["d", 64, 0.9], ["e", 64, 0.9000000000000001]
+    ];
+    expect(postings(encodePostings(rows, 0), 0)).toEqual(rows);
+  });
+
   it("长词名、未配对代理码元和多字节词频精确往返", () => {
     const rows: Posting[] = [
       ["字".repeat(128), 1, 16384], ["\ud800a\udc00", 32, Number.MAX_SAFE_INTEGER],

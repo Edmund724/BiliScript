@@ -226,6 +226,7 @@ describe("通用主流召回", () => {
     await applyGeneralIndexChanges(store, history);
     const reopened = storage(store.values);
     await applyGeneralIndexChanges(reopened, [change(1025, "rust")]);
+    expect([...reopened.values.keys()].filter(key => key.startsWith("o:"))).toEqual(["o:16"]);
     expect([...reopened.values.keys()].filter(key => /^[pl]:/.test(key)).sort())
       .toEqual(["l:16", pageKey(16, shardOf("rust"))]);
     expect(reopened.values.get("L:0")?.split("\n")).toHaveLength(16);
