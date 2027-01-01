@@ -6,12 +6,27 @@ import {
   resolveNodeWindow,
   safeRemoveListener,
 } from "../shared/cross-doc.js";
-import { animateFlip, captureFlipSnapshot } from "./flip-motion.js";
+import {
+  animateFlip,
+  cancelFlipAnimation,
+  captureFlipSnapshot,
+  FLIP_MIN_DELTA_PX,
+  formatPx,
+} from "./flip-motion.js";
+import {
+  isPanelResizing,
+  prefersReducedMotion,
+  sampleSpringLinear,
+  springFromResponse,
+} from "./spring-motion.js";
 
 const DRAG_HANDLE_SELECTOR = ".provider-row-drag-handle";
 const ROW_SELECTOR = ".search-provider-row, .biliscript-fallback-model";
 const DRAG_THRESHOLD_PX = 4;
 const DRAGGING_CLASS = "search-provider-row-dragging";
+const DRAG_LIFT_SCALE = 1.008;
+
+export const ROW_REORDER_SPRING = springFromResponse(0.28, 0.82);
 
 export interface ProviderRowDragOptions {
   onCommit: (orderedRecordIds: string[]) => void | Promise<void>;
@@ -22,6 +37,9 @@ interface DragSession {
   pointerId: number;
   startY: number;
   latestY: number;
+  originSlotTop: number;
+  slotTop: number;
+  appliedOffsetY: number;
   frame: number | null;
   dragging: boolean;
   originalOrder: string[];
@@ -45,6 +63,55 @@ function ensureLiveStatusNode(listNode: HTMLElement): HTMLElement | null {
   return node;
 }
 
+function shouldSuppressMotion(el: Element): boolean {
+  return prefersReducedMotion(el) || isPanelResizing(el);
+}
+
+function readSlotTop(row: HTMLElement): number {
+  const prevTransform = row.style.transform;
+  if (prevTransform) {
+    row.style.transform = "";
+  }
+  const top = row.getBoundingClientRect().top;
+  if (prevTransform) {
+    row.style.transform = prevTransform;
+  }
+  return top;
+}
+
+function applyDraggedTransform(current: DragSession): void {
+  const offsetY = current.latestY - current.startY - (current.slotTop - current.originSlotTop);
+  current.appliedOffsetY = offsetY;
+  if (shouldSuppressMotion(current.row)) {
+    current.row.style.transform = "";
+    return;
+  }
+  current.row.style.transform = `translate3d(0px, ${formatPx(offsetY)}, 0) scale(${DRAG_LIFT_SCALE})`;
+}
+
+function settleDraggedRow(row: HTMLElement, fromOffsetY: number): void {
+  if (shouldSuppressMotion(row) || typeof row.animate !== "function") {
+    return;
+  }
+  if (Math.abs(fromOffsetY) < FLIP_MIN_DELTA_PX) {
+    return;
+  }
+  const sample = sampleSpringLinear(ROW_REORDER_SPRING);
+  try {
+    row.animate(
+      [
+        { transform: `translate3d(0px, ${formatPx(fromOffsetY)}, 0) scale(${DRAG_LIFT_SCALE})` },
+        { transform: "translate3d(0px, 0px, 0) scale(1)" }
+      ],
+      {
+        duration: sample.durationMs,
+        easing: sample.easing,
+        fill: "none"
+      }
+    );
+  } catch {}
+}
+
 export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: ProviderRowDragOptions): () => void {
   let session: DragSession | null = null;
   let boundDragDoc: Document | null = null;
@@ -66,19 +133,19 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
     } catch {}
   };
 
-  const restore = (ids: readonly string[]): void => {
+  const restore = (ids: readonly string[], draggedRow: HTMLElement, draggedOffsetY: number): void => {
     const rows = recordRows();
+    const others = rows.filter((row) => row !== draggedRow);
     const byId = new Map(rows.map((row) => [row.dataset.providerId || "", row]));
-    animateFlip(
-      rows,
-      () => {
-        ids.forEach((id) => {
-          const row = byId.get(id);
-          if (row) listNode.appendChild(row);
-        });
-      },
-      { spring: "crisp", axis: "y" }
-    );
+    const oldSlotTop = readSlotTop(draggedRow);
+    const snapshot = captureFlipSnapshot(others);
+    ids.forEach((id) => {
+      const row = byId.get(id);
+      if (row) listNode.appendChild(row);
+    });
+    const nextSlotTop = readSlotTop(draggedRow);
+    snapshot.play({ spring: ROW_REORDER_SPRING, axis: "y" });
+    settleDraggedRow(draggedRow, draggedOffsetY + (oldSlotTop - nextSlotTop));
   };
 
   function detachActiveListeners(): void {
@@ -101,15 +168,18 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
     }
     session = null;
     detachActiveListeners();
+    const releasedOffsetY = current.appliedOffsetY;
     current.row.classList.remove(DRAGGING_CLASS);
+    current.row.style.transform = "";
     try {
       listNode.releasePointerCapture?.(current.pointerId);
     } catch {}
     if (!current.dragging) return;
     if (!commit) {
-      restore(current.originalOrder);
+      restore(current.originalOrder, current.row, releasedOffsetY);
       return;
     }
+    settleDraggedRow(current.row, releasedOffsetY);
     const ids = recordIds();
     if (sameIds(ids, current.originalOrder)) return;
     commitOrder(ids);
@@ -144,7 +214,9 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
     } else if (listNode.lastElementChild !== current.row) {
       listNode.appendChild(current.row);
     }
-    snapshot.play({ spring: "crisp", axis: "y" });
+    current.slotTop = readSlotTop(current.row);
+    applyDraggedTransform(current);
+    snapshot.play({ spring: ROW_REORDER_SPRING, axis: "y" });
   }
 
   const onPointerDown = (event: PointerEvent): void => {
@@ -160,6 +232,9 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
       pointerId: event.pointerId,
       startY: event.clientY,
       latestY: event.clientY,
+      originSlotTop: 0,
+      slotTop: 0,
+      appliedOffsetY: 0,
       frame: null,
       dragging: false,
       originalOrder: recordIds()
@@ -180,12 +255,16 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
     if (!current.dragging) {
       if (Math.abs(event.clientY - current.startY) < DRAG_THRESHOLD_PX) return;
       current.dragging = true;
+      cancelFlipAnimation(current.row);
+      current.originSlotTop = readSlotTop(current.row);
+      current.slotTop = current.originSlotTop;
       try {
         listNode.setPointerCapture?.(current.pointerId);
       } catch {}
       current.row.classList.add(DRAGGING_CLASS);
     }
     current.latestY = event.clientY;
+    applyDraggedTransform(current);
     if (current.frame !== null || !boundDragWin) return;
     current.frame = boundDragWin.requestAnimationFrame(() => {
       current.frame = null;
@@ -239,7 +318,7 @@ export function wireProviderRowDrag(listNode: HTMLElement, { onCommit }: Provide
           listNode.insertBefore(row, afterTarget);
         }
       },
-      { spring: "crisp", axis: "y" }
+      { spring: ROW_REORDER_SPRING, axis: "y" }
     );
     handle.focus({ preventScroll: true });
     const liveNode = ensureLiveStatusNode(listNode);

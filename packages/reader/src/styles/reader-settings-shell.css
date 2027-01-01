@@ -757,13 +757,21 @@
 
   .search-chain-footer-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: space-between;
     gap: var(--bs-gap-related);
     padding: var(--biliscript-space-md) var(--biliscript-space-lg);
   }
 
+  .search-chain-footer-bar .search-chain-keyless-note {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+
   .search-chain-footer-bar .add-property-btn {
+    flex: 0 0 auto;
+    margin-left: auto;
     height: 28px;
     padding: 0 var(--biliscript-space-md);
     border: 1px solid transparent;

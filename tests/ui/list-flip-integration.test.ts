@@ -10,7 +10,7 @@ import {
   resetSubtitleStoreClientForTests
 } from "../../apps/extension/src/subtitle/store-client.js";
 import { clipState } from "@biliscript/reader/state/page-state";
-import { getSpringLinearPreset } from "@biliscript/reader/ui/spring-motion";
+import { getSpringLinearPreset, sampleSpringLinear } from "@biliscript/reader/ui/spring-motion";
 import {
   animateFlipExit,
   cancelFlipExitGhosts,
@@ -18,7 +18,7 @@ import {
   hasActiveFlipAnimation
 } from "@biliscript/reader/ui/flip-motion";
 import { resetActiveReaderHost, setActiveReaderHost } from "@biliscript/reader/shared/active-host";
-import { wireProviderRowDrag } from "@biliscript/reader/ui/provider-row-drag";
+import { ROW_REORDER_SPRING, wireProviderRowDrag } from "@biliscript/reader/ui/provider-row-drag";
 import { createProviderRow } from "@biliscript/reader/ui/provider-row";
 import { createReaderChatLists } from "../../apps/extension/src/reader/chat/lists.js";
 import {
@@ -185,7 +185,7 @@ describe("Issue #164：三类高频列表 FLIP 布局补位与平滑删退", () 
   });
 
   describe("1. Provider 列表（拖拽排序 + 新增/删除 FLIP 与删退）", () => {
-    it("拖拽重排与连续快速拖拽使用临界阻尼 crisp 弹簧 FLIP 并可干净打断在途动画", () => {
+    it("拖拽重排与连续快速拖拽使用高阻尼让位弹簧 FLIP、被拖行跟手轻抬并可干净打断在途动画", () => {
       document.body.innerHTML = '<div id="biliscript-reading-view"><div id="list"></div></div>';
       const list = document.getElementById("list")!;
       const rowIds = ["a", "b", "c"];
@@ -207,13 +207,14 @@ describe("Issue #164：三类高频列表 FLIP 布局补位与平滑删退", () 
       }
 
       wireProviderRowDrag(list, { onCommit: vi.fn() });
-      const crisp = getSpringLinearPreset("crisp");
+      const reorderSpring = sampleSpringLinear(ROW_REORDER_SPRING);
       vi.useFakeTimers();
 
       handles.a.dispatchEvent(makePointerEvent("pointerdown", 20));
       handles.a.dispatchEvent(makePointerEvent("pointermove", 70));
       vi.advanceTimersToNextFrame();
 
+      expect(rows[0]!.style.transform).toBe("translate3d(0px, 6px, 0px) scale(1.008)");
       const firstFlip = records.find((r) => r.element === rows[1]);
       expect(firstFlip).toBeDefined();
       expect(firstFlip?.keyframes).toEqual([
@@ -221,8 +222,8 @@ describe("Issue #164：三类高频列表 FLIP 布局补位与平滑删退", () 
         { transform: "translate3d(0px, 0px, 0)" }
       ]);
       expect(firstFlip?.options).toEqual({
-        duration: crisp.durationMs,
-        easing: crisp.easing,
+        duration: reorderSpring.durationMs,
+        easing: reorderSpring.easing,
         fill: "none"
       });
       expect(hasActiveFlipAnimation(rows[0])).toBe(false);
@@ -239,6 +240,18 @@ describe("Issue #164：三类高频列表 FLIP 布局补位与平滑删退", () 
       ]);
 
       handles.a.dispatchEvent(makePointerEvent("pointerup", 120));
+      expect(rows[0]!.style.transform).toBe("");
+      const dropSettle = records.find((r) => r.element === rows[0]);
+      expect(dropSettle).toBeDefined();
+      expect(dropSettle?.keyframes).toEqual([
+        { transform: "translate3d(0px, 12px, 0) scale(1.008)" },
+        { transform: "translate3d(0px, 0px, 0) scale(1)" }
+      ]);
+      expect(dropSettle?.options).toEqual({
+        duration: reorderSpring.durationMs,
+        easing: reorderSpring.easing,
+        fill: "none"
+      });
     });
 
     it("新增与删除 Provider 行触发兄弟行 keyed FLIP、无模糊删退幽灵，并支持连续删除与清理", () => {

@@ -7,7 +7,7 @@ import {
   SILICONFLOW_TRANSLATE_PROVIDER_NAME,
   isChromeBuiltInTranslatorSupported
 } from "@biliscript/core/ai/subtitle-translate-config";
-import { SILICONFLOW_API_KEY_URL } from "@biliscript/core/settings/presets";
+import { SEARCH_KEYLESS_SHARED_NOTE, SILICONFLOW_API_KEY_URL } from "@biliscript/core/settings/presets";
 import { escapeHtml } from "@biliscript/core/shared/string-utils";
 import { NOTE_PROMPT_PRESET_OPTIONS } from "@biliscript/core/notes/note-prompts";
 import { NOTE_TEMPLATE_VARIABLES_HELP } from "@biliscript/core/notes/template-defaults";
@@ -347,6 +347,7 @@ function buildSearchPreferencesHtml(reorder: boolean): string {
             <div id="${ids.searchProvidersList}" class="ai-providers-list" data-search-ignore="true"></div>
             <p id="${ids.searchProvidersEmpty}" class="ai-providers-empty">暂无已配置平台</p>
             ${reorder ? `<div class="search-chain-footer-bar">
+              <p class="biliscript-set-hint search-chain-keyless-note">${SEARCH_KEYLESS_SHARED_NOTE}</p>
               <button id="${ids.resetSearchProviderOrderBtn}" data-setting-key="search.resetOrder" class="add-property-btn" type="button">恢复默认顺序</button>
             </div>` : ""}
           </div>

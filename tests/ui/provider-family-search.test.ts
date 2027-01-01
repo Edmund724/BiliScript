@@ -58,13 +58,18 @@ beforeEach(() => {
 });
 
 describe("搜索平台行（provider-family.js 的搜索族声明）", () => {
-  it("渲染主行 + 预设 note 副行（Exa 免费额度提示），无 note 的行无副行", () => {
+  it("渲染主行 + 预设 note 副行（Exa 免费额度提示），免 Key 行（含 Keenable）无共享限流副行", () => {
     const { listNode, emptyNode } = makeContainer();
-    const rows = renderPresets(listNode, emptyNode, ITEMS);
-    expect(rows).toHaveLength(3);
-    expect(rows[0].querySelector(".provider-row-name")!.textContent).toBe("Firecrawl");
+    const rows = renderPresets(listNode, emptyNode, [
+      { id: "search_keenable", presetId: "keenable", name: "Keenable", type: "keenable", baseUrl: "https://api.keenable.ai", hasSavedKey: false },
+      ...ITEMS
+    ]);
+    expect(rows).toHaveLength(4);
+    expect(rows[0].querySelector(".provider-row-name")!.textContent).toBe("Keenable");
     expect(rows[0].querySelector(".provider-row-model")).toBeNull();
-    expect(rows[2].querySelector(".provider-row-model")!.textContent).toContain("每月 $10 赠送额度（新账户另赠 $10）");
+    expect(rows[1].querySelector(".provider-row-name")!.textContent).toBe("Firecrawl");
+    expect(rows[1].querySelector(".provider-row-model")).toBeNull();
+    expect(rows[3].querySelector(".provider-row-model")!.textContent).toContain("每月 $10 赠送额度（新账户另赠 $10）");
     expect(emptyNode.hidden).toBe(true);
   });
 

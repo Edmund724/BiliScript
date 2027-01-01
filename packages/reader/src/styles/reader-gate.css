@@ -1110,6 +1110,12 @@ html:not([data-biliscript-side-panel="1"]) body[data-biliscript-reader-mode="1"]
     border-bottom: 1px dashed var(--biliscript-reader-border);
   }
 
+  :scope#biliscript-reading-view .search-provider-row.search-provider-row-dragging {
+    border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape);
+    box-shadow: var(--biliscript-shadow-floating);
+  }
+
   :scope#biliscript-reading-view :is(.biliscript-set-input, .biliscript-set-select, .biliscript-set-textarea, .chat-batch-input, .chat-batch-textarea, dialog.biliscript-collection-review textarea, .custom-select-trigger:where(:not(:disabled, [aria-busy="true"])), .biliscript-reading-search) {
     border: none;
     border-radius: var(--biliscript-radius-panel);

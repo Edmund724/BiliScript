@@ -374,13 +374,14 @@ export interface SearchProviderPreset {
   note?: string;
 }
 
+export const SEARCH_KEYLESS_SHARED_NOTE = "免 Key 共享 IP 限流，填写 API Key 后使用账号额度";
+
 export const DEFAULT_SEARCH_PROVIDER_PRESET: SearchProviderPreset = {
   id: "keenable",
   name: "Keenable",
   type: "keenable",
   baseUrl: "https://api.keenable.ai",
-  access: "keyless",
-  note: "免 Key 共享 IP 限流，填写 API Key 后使用账号额度"
+  access: "keyless"
 };
 
 export const SEARCH_PROVIDER_PRESETS: readonly SearchProviderPreset[] = [

@@ -430,10 +430,16 @@ describe("设置页搜索节：拖拽落库（spec §6.10 / §10 第 78–79 行
 });
 
 describe("设置页搜索节：「恢复默认顺序」（spec §6.10 / §12.3 / §10 第 77 行）", () => {
-  it("按钮在模板里（搜索节、添加平台按钮旁）", () => {
+  it("按钮在模板里（搜索节底栏），左侧显示免 Key 共享 IP 限流提示", () => {
     const html = buildSettingsHtml();
-    expect(html).toContain('id="resetSearchProviderOrderBtn"');
-    expect(html).toContain("恢复默认顺序");
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const bar = doc.querySelector(".search-chain-footer-bar");
+    expect(bar).toBeTruthy();
+    const note = bar?.querySelector(".search-chain-keyless-note");
+    const resetBtn = bar?.querySelector("#resetSearchProviderOrderBtn");
+    expect(note?.textContent).toBe("免 Key 共享 IP 限流，填写 API Key 后使用账号额度");
+    expect(resetBtn?.textContent).toBe("恢复默认顺序");
+    expect(note?.nextElementSibling).toBe(resetBtn);
   });
 
   it("无自定义顺序 → 按钮禁用", async () => {

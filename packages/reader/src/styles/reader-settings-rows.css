@@ -1069,9 +1069,14 @@
   }
 
   .search-provider-row-dragging {
-    opacity: 0.6;
-    background: var(--biliscript-reader-surface-2);
+    position: relative;
+    z-index: var(--biliscript-z-raised-2);
+    background: var(--biliscript-reader-card);
+    box-shadow: var(--biliscript-shadow-floating);
+    border-radius: var(--biliscript-radius-sm);
+    corner-shape: var(--biliscript-corner-shape);
     cursor: grabbing;
+    pointer-events: none;
   }
 
   .search-provider-row:first-child:not(:last-child) {
