@@ -183,6 +183,10 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
+    min-height: calc(
+      var(--biliscript-font-size-base) * 1.4 + 2 * var(--biliscript-space-sm) +
+      2 * var(--pill-pad-y, var(--biliscript-space-xs)) + 2px
+    );
     column-gap: var(--bs-gap-group);
     row-gap: var(--bs-gap-detail);
     transition: opacity var(--biliscript-motion-duration-normal) var(--biliscript-reader-ease-spring);
