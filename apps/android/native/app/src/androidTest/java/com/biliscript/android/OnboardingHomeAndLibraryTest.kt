@@ -16,8 +16,11 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -262,6 +265,37 @@ class OnboardingHomeAndLibraryTest {
         }
     }
 
+    private fun assertVideoChatSelected() {
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodes(hasTestTag("chat-tab") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("chat-tab").assertIsSelected()
+    }
+
+    @Test
+    fun libraryVideoPreviewOpensInChat() {
+        val server = PublicVideoServer()
+        withIsolatedStore(http = NativeHttp(server.client)) { store, _ ->
+            runBlocking { store.openVideo("BV1mAam6tEL8").getOrThrow() }
+            composeRule.setContent {
+                BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
+                    AppNavHost(store, initialOnboarded = true, launchRequest = null, onLaunchRequestConsumed = {})
+                }
+            }
+            composeRule.onNodeWithTag("main_tab_companion").performClick()
+            composeRule.onNodeWithTag("open_library").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("公开演示", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("公开演示", substring = true).performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("打开伴读").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("打开伴读").performClick()
+            assertVideoChatSelected()
+        }
+    }
+
     @Test
     fun anonymousVideoWithoutPublicCaptionsOffersLoginAndAsrSettings() {
         val server = PublicVideoServer().apply {
@@ -275,6 +309,8 @@ class OnboardingHomeAndLibraryTest {
             }
             composeRule.onNodeWithTag("reader_chat_input").performTextInput("https://www.bilibili.com/video/BV1mAam6tEL8?p=2")
             composeRule.onNodeWithTag("chat_open_reading").performClick()
+            assertVideoChatSelected()
+            composeRule.onNodeWithTag("reader-tab").performClick().assertIsSelected()
             composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithTag("reader_subtitle_login_button").fetchSemanticsNodes().isNotEmpty()
             }

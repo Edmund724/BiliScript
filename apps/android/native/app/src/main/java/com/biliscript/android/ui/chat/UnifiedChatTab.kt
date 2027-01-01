@@ -23,7 +23,6 @@ import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.reader.ArticleWorkspace
 import com.biliscript.android.ui.reader.ReaderWorkspaceScreen
 import com.biliscript.mobile.core.ReadingInput
-import com.biliscript.mobile.reader.READER_TAB_SUBTITLES
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSecondaryButton
 import kotlinx.coroutines.launch
@@ -136,7 +135,7 @@ internal fun UnifiedChatTab(
                     when (target) {
                         is ReadingInput.Article -> articleDrafts.selectArticle(target.article)
                         is ReadingInput.Video -> controller.openVideoForChat(
-                            ReaderRoute(input = target.input, initialTab = READER_TAB_SUBTITLES, skipAutoOverview = true)
+                            ReaderRoute(input = target.input, skipAutoOverview = true)
                         )
                     }
                 }

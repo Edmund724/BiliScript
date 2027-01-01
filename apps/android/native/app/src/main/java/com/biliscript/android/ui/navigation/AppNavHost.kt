@@ -262,7 +262,12 @@ internal fun AppNavHost(
             LibraryRoute -> LibraryScreen(
                 store = store,
                 onBack = navigator::back,
-                onOpenVideo = { item -> openInReader(item.input, item.clipKey, fallback = true) },
+                onOpenVideo = { item ->
+                    navigateBackToHomeAndChat(
+                        ReaderRoute(input = item.input, clipKey = item.clipKey, skipAutoOverview = true),
+                        saveFavorites = true
+                    )
+                },
                 onQuote = { text, count ->
                     unifiedChatController.attachSources(text, count)
                     selectedTab = MainTab.CHAT
