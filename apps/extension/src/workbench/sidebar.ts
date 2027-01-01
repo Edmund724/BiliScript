@@ -84,7 +84,7 @@ export function renderHistoryRows(
       titleMain: title.main,
       ...(title.suffix ? { titleSuffix: title.suffix } : {}),
       ...(live ? { kindLabel: "伴看记录" } : {}),
-      meta: switching ? "正在保存当前回答…" : live ? `${timestamp} · ${live.recordCount} 条记录` : timestamp,
+      meta: switching ? "正在打开对话…" : live ? `${timestamp} · ${live.recordCount} 条记录` : timestamp,
       excerpt: segment ? entry.excerpt : excerpts?.get(entry.id) ?? null,
       ...(conversation?.isVideoContext ? { siteHtml: historySiteHtml(conversation) } : {}),
       active,
