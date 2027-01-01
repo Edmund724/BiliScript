@@ -326,7 +326,10 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     element("query").focus();
   }
 
-  element("chat").onclick = () => show("chat");
+  element("chat").onclick = () => {
+    show("chat");
+    view?.followLatest();
+  };
   element("tasks").onclick = () => show("tasks");
   element("library").onclick = openLibrarySearch;
   element("search").onclick = openLibrarySearch;

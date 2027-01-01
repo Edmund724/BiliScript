@@ -162,23 +162,42 @@ async function send(cdp, text, n) {
   await waitForAnswer(cdp, n);
 }
 
-async function checkFollowUpScroll(panel, followUp) {
-  const position = () => panel.evaluate(child(`(() => {
+function messagePosition(panel) {
+  return panel.evaluate(child(`(() => {
     const list = d.querySelector(".chat-messages");
     return { top: list.scrollTop, gap: list.scrollHeight - list.clientHeight - list.scrollTop };
   })()`));
+}
+
+async function scrollUp(panel) {
+  await panel.evaluate(child('d.querySelector(".chat-messages").scrollTo({ top: 90, behavior: "instant" })'));
+  await waitFor("上翻暂停跟随", () => panel.evaluate(child('!d.querySelector(".chat-scroll-bottom").hidden')));
+  return (await messagePosition(panel)).top;
+}
+
+async function checkFollowUpScroll(panel, followUp) {
   const before = await waitFor("首轮长回复滚到底部", async () => {
-    const pos = await position();
+    const pos = await messagePosition(panel);
     return pos.top > 0 && pos.gap <= 1 && pos;
   });
   await submit(panel, "有什么变化？");
   await waitFor("追问已发送", () => requests.length === 2);
   await panel.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-  const after = await position();
+  const after = await messagePosition(panel);
   await screenshot(panel, path.join(out, "follow-up-waiting.png"));
   check("长回复底部发送追问，等待回复时仍贴底", after.top >= before.top && after.gap <= 1);
+  await scrollUp(panel);
+  await openDrawer(panel);
+  await clickHost(panel, "#chat");
+  await waitFor("收起主对话抽屉", () => panel.evaluate('!document.querySelector("#sidebar-drawer").open'));
+  check("再次点击主对话立即回到当前段底部", (await messagePosition(panel)).gap <= 1);
   followUp.resolve();
   await waitForAnswer(panel, 2);
+  await waitFor("主对话恢复跟随新回复", async () => {
+    const pos = await messagePosition(panel);
+    return pos.top > after.top && pos.gap <= 1;
+  });
+  check("主对话跟随追问回复到底部", (await messagePosition(panel)).gap <= 1);
 }
 
 async function resizePanel(panel, width) {
@@ -704,7 +723,7 @@ try {
         }
         requests.push(request.postData || "");
         const content = "已收到问题 " + requests.length +
-          (requests.length === 1 ? Array.from({ length: 20 }, (_, i) =>
+          (requests.length <= 2 ? Array.from({ length: 20 }, (_, i) =>
             "\n\n第 " + (i + 1) + " 号观测站的海水盐度为 " + (32 + i / 10) + "，水深 " + (i * 40 + 50) + " 米。").join("") : "");
         const data = { choices: [{ index: 0, delta: { content }, finish_reason: "stop" }] };
         const respond = () => offscreen.send("Fetch.fulfillRequest", {
@@ -735,6 +754,7 @@ try {
       await screenshot(panel, path.join(out, "conversation.png"));
       await openChatMenu(panel, "menu.png");
       await checkPopup(ctx, panel, worker);
+      const beforeSettings = await scrollUp(panel);
       await openDrawer(panel);
       check("抽屉图标和控件高度受限", await panel.evaluate(`(() => {
         const sidebar = document.querySelector("#sidebar-drawer #sidebar");
@@ -786,12 +806,26 @@ try {
           d?.querySelector(".biliscript-reading-script-panel")?.dataset.biliscriptSettingsOpen === "1";
       })()`));
       await click(panel, ".biliscript-reading-settings-back-btn");
+      await waitFor("关闭侧栏设置", () => panel.evaluate(child('d.querySelector(".biliscript-reading-script-panel").dataset.biliscriptSettingsOpen !== "1"')));
+      check("通过设置返回主对话保留阅读位置", (await messagePosition(panel)).top === beforeSettings);
+      await openDrawer(panel);
+      await clickHost(panel, "#tasks");
+      await waitFor("任务页显示", () => panel.evaluate('!document.querySelector("#jobs").hidden'));
+      await cdp.send("Runtime.evaluate", {
+        expression: 'chrome.runtime.sendMessage({type:"open-general-chat",target:{mainChat:true}})',
+        userGesture: true, contextId: context.id, awaitPromise: true
+      });
+      await waitFor("文摘主对话请求切回聊天页", () => panel.evaluate('!document.querySelector("#conversation").hidden'));
+      check("从任务页返回主对话定位当前段底部", (await messagePosition(panel)).gap <= 1 &&
+        await panel.evaluate(child('d.querySelector(".chat-messages").innerText.includes("已收到问题 2")')));
       await checkMultiplePages(ctx, panel, worker);
       await click(panel, "#biliscript-reading-chat-input");
       await panel.send("Input.insertText", { text: "保留草稿" });
+      const beforeSwitch = await scrollUp(panel);
       const id = await panel.evaluate("window.biliscriptGeneralPanel.id");
       const other = await worker.evaluate('chrome.tabs.create({active:true,url:"about:blank"})');
       await waitFor("切到未共享标签", () => panel.evaluate(`window.biliscriptGeneralPanel.currentTab() === ${other.id}`));
+      check("切换浏览器标签保留阅读位置", (await messagePosition(panel)).top === beforeSwitch);
       check("同一窗口切页保留草稿与对话", await panel.evaluate(child('d.body.innerText.includes("已收到问题 2") && input?.value === "保留草稿"')));
       await worker.evaluate(`chrome.tabs.update(${sourceId},{active:true})`);
       await waitFor("恢复草稿与历史", () => panel.evaluate(child('input?.value === "保留草稿" && d.body.innerText.includes("已收到问题 3") && !!d.querySelector(".general-page-chip")')));

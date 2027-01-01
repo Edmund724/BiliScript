@@ -10,7 +10,7 @@ export const GENERAL_INTENT_READY = "general-intent-ready";
 export const GENERAL_PANEL_PORT = "general-panel";
 export const GENERAL_PANEL_CLOSE = "general-panel-close";
 
-export type GeneralChatTarget = { segmentId: string } | { newChat: true };
+export type GeneralChatTarget = { segmentId: string } | { newChat: true } | { mainChat: true };
 export type WorkbenchPage = "library" | "tasks";
 
 export function parseWorkbenchPage(value: unknown): WorkbenchPage | undefined {
@@ -22,7 +22,8 @@ export function parseGeneralChatTarget(value: unknown): GeneralChatTarget | unde
   if ("segmentId" in value && typeof value.segmentId === "string" && value.segmentId.trim()) {
     return { segmentId: value.segmentId.trim() };
   }
-  return "newChat" in value && value.newChat === true ? { newChat: true } : undefined;
+  if ("newChat" in value && value.newChat === true) return { newChat: true };
+  return "mainChat" in value && value.mainChat === true ? { mainChat: true } : undefined;
 }
 
 export interface GeneralPanelIntent {

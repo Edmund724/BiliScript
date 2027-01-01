@@ -1135,6 +1135,7 @@ describe("通用对话入口", () => {
   it.each([
     { conversationId: "general-8" },
     { target: { segmentId: "seg-8" } },
+    { target: { mainChat: true } },
     { target: { newChat: true } }
   ])("文摘侧栏传递聊天请求 %j，下次使用文摘快捷键仍回到视频", async (request) => {
     const { panel, controller, sidePanel } = setupGeneralPanel();

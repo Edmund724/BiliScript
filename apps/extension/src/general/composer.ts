@@ -16,7 +16,7 @@ interface GeneralDraft {
   quote?: ChatMessageQuote;
 }
 
-interface GeneralEditor extends Pick<GeneralChatView, "selectSegment" | "deleteSegment"> {
+interface GeneralEditor extends Pick<GeneralChatView, "followLatest" | "selectSegment" | "deleteSegment"> {
   newSegment(): void;
   cancelDictation(): void;
   openCollection: GeneralChatView["openCollection"];
@@ -58,6 +58,7 @@ export function connectGeneralComposer(link: GeneralPanelLink): void {
       editor.newSegment();
       editor.input.focus();
     },
+    followLatest: editor.followLatest,
     selectSegment: editor.selectSegment,
     deleteSegment: editor.deleteSegment,
     cancelDictation: editor.cancelDictation,

@@ -89,6 +89,7 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
       requestedChat = undefined;
       host?.showChat();
       if ("segmentId" in target) view.selectSegment(target.segmentId);
+      else if ("mainChat" in target) view.followLatest();
       else view.newSegment();
     }
     for (const text of selections.get(current) ?? []) view.quote(text);

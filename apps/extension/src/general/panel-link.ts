@@ -4,6 +4,7 @@ import type { GeneralPage } from "./pages.js";
 
 export interface GeneralChatView {
   newSegment(): void;
+  followLatest(): void;
   selectSegment(id: string): void;
   deleteSegment(id: string): void;
   cancelDictation(): void;

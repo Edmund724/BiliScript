@@ -1839,6 +1839,11 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
     }
     const { openPagePicker } = initGeneralComposer(general, {
       newSegment: () => void startNewChatConversation(),
+      followLatest() {
+        chatDomain.setAutoScroll(true);
+        chatDomain.scrollToBottom(true, { instant: true });
+        scrollFollow.reset();
+      },
       selectSegment,
       deleteSegment,
       cancelDictation: () => dictation.close(),
@@ -2225,7 +2230,7 @@ function bindEvents(): void {
   });
   els.historyMainBtn?.addEventListener("click", () => {
     surfaceStack.close("history", { focus: "trigger" });
-    void openGeneralChat();
+    void openGeneralChat({ mainChat: true });
   });
   els.historyLibraryBtn?.addEventListener("click", () => {
     surfaceStack.close("history", { focus: "trigger" });

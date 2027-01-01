@@ -1413,8 +1413,7 @@ describe("历史内容模式", () => {
     document.getElementById(ids.readingChatHistoryMainBtn)!.click();
     await waitFor(() => sent.some((item) => item.type === "open-general-chat"));
     expect(historyPage.hidden).toBe(true);
-    expect(sent.find((item) => item.type === "open-general-chat")).toMatchObject({ type: "open-general-chat" });
-    expect(sent.find((item) => item.type === "open-general-chat")?.target).toBeUndefined();
+    expect(sent).toContainEqual(expect.objectContaining({ type: "open-general-chat", target: { mainChat: true } }));
 
     for (const [id, page] of [
       [ids.readingChatHistoryLibraryBtn, "library"],
