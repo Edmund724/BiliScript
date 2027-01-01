@@ -22,7 +22,7 @@ body.workbench {
   font: var(--biliscript-font-size-base)/1.55 var(--biliscript-reader-font-sans);
 }
 
-.workbench :is(main, dialog) :is(button, select, input, a) {
+.workbench :is(main, #detail, #topic-dialog) :is(button, select, input, a) {
   font: inherit;
   color: inherit;
   border: 1px solid var(--biliscript-reader-border);
@@ -34,7 +34,7 @@ body.workbench {
   max-width: 100%;
 }
 
-.workbench :is(main, dialog) :is(button, a) {
+.workbench :is(main, #detail, #topic-dialog) :is(button, a) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -43,32 +43,32 @@ body.workbench {
   text-decoration: none;
 }
 
-.workbench :is(main, dialog) button:disabled {
+.workbench :is(main, #detail, #topic-dialog) button:disabled {
   cursor: default;
   color: var(--biliscript-reader-disabled-text);
 }
 
-.workbench :is(main, dialog) :is(button:enabled, a, select):hover { background: var(--biliscript-reader-fill-hover); }
+.workbench :is(main, #detail, #topic-dialog) :is(button:enabled, a, select):hover { background: var(--biliscript-reader-fill-hover); }
 .workbench :focus-visible { outline: 2px solid var(--biliscript-reader-accent); outline-offset: -2px; }
 .workbench svg { flex: none; }
-.workbench :is(main, dialog) button.primary:enabled {
+.workbench :is(main, #detail, #topic-dialog) button.primary:enabled {
   background: var(--biliscript-reader-text);
   color: var(--biliscript-reader-card);
   border-color: transparent;
 }
-.workbench :is(main, dialog) button.primary:enabled:hover { opacity: .9; }
-.workbench :is(main, dialog) :is(h1, h2, p) { margin: 0; overflow-wrap: anywhere; }
-.workbench :is(main, dialog) :where(h1) { font-size: var(--biliscript-font-size-xl); }
-.workbench :is(main, dialog) :where(h2) { font-size: var(--biliscript-font-size-md); }
+.workbench :is(main, #detail, #topic-dialog) button.primary:enabled:hover { opacity: .9; }
+.workbench :is(main, #detail, #topic-dialog) :is(h1, h2, p) { margin: 0; overflow-wrap: anywhere; }
+.workbench :is(main, #detail, #topic-dialog) :where(h1) { font-size: var(--biliscript-font-size-xl); }
+.workbench :is(main, #detail, #topic-dialog) :where(h2) { font-size: var(--biliscript-font-size-md); }
 .workbench :is(main, section, aside, div) { min-width: 0; min-height: 0; }
-.workbench :is(main, dialog) :is(header, footer, .filters) {
+.workbench :is(main, #detail, #topic-dialog) :is(header, footer, .filters) {
   display: flex;
   align-items: center;
   gap: var(--bs-gap-related);
 }
 
-.workbench :is(main, dialog) header { justify-content: space-between; }
-.workbench :is(main, dialog) footer {
+.workbench :is(main, #detail, #topic-dialog) header { justify-content: space-between; }
+.workbench :is(main, #detail, #topic-dialog) footer {
   flex-wrap: wrap;
   justify-content: flex-end;
   padding-top: var(--bs-gap-item);
@@ -357,7 +357,7 @@ body.workbench main > section { position: relative; margin: auto; height: 100%; 
   border-radius: var(--biliscript-radius-lg);
 }
 
-.workbench dialog {
+.workbench :is(#detail, #topic-dialog) {
   width: min(740px, calc(100% - 2 * var(--bs-gutter)));
   max-height: 88dvh;
   background: var(--biliscript-reader-card);
@@ -367,7 +367,7 @@ body.workbench main > section { position: relative; margin: auto; height: 100%; 
   padding: var(--biliscript-space-xl);
   box-shadow: var(--biliscript-reader-shadow);
 }
-.workbench dialog::backdrop { background: var(--biliscript-reader-mask-bg); }
+.workbench :is(#detail, #topic-dialog)::backdrop { background: var(--biliscript-reader-mask-bg); }
 #detail[open], #topic-dialog form { display: flex; flex-direction: column; gap: var(--bs-gap-group); }
 #detail header, #detail footer { flex: none; }
 #detail header { align-items: flex-start; gap: var(--bs-gap-related); }
@@ -513,7 +513,7 @@ body.workbench main > section { position: relative; margin: auto; height: 100%; 
   #materials, #jobs { padding: var(--bs-gutter-compact); gap: var(--bs-gap-related); }
 }
 @media (pointer: coarse) {
-  .workbench :is(main, dialog) :is(button, input, select, a) { min-height: 44px; }
+  .workbench :is(main, #detail, #topic-dialog) :is(button, input, select, a) { min-height: 44px; }
   .workbench .custom-select-option { min-height: 44px; }
   .workbench .custom-select-search-input { height: 44px; }
   .workspace-drawer-btn { min-height: 44px; }

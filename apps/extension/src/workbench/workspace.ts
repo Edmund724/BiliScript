@@ -164,6 +164,30 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     else delete doc.documentElement.dataset.workspaceNarrow;
   }
 
+  function watchFrameViewport(frame: HTMLIFrameElement): void {
+    let frameId = 0;
+    const stop = () => {
+      if (frameId) window.cancelAnimationFrame(frameId);
+      frameId = 0;
+    };
+    const tick = () => {
+      const doc = frame.contentDocument;
+      if (doc?.documentElement) {
+        syncFrameViewport(frame);
+        if (doc.readyState === "complete" && doc.location?.href !== "about:blank") {
+          stop();
+          return;
+        }
+      }
+      frameId = window.requestAnimationFrame(tick);
+    };
+    frame.addEventListener("load", () => {
+      syncFrameViewport(frame);
+      stop();
+    }, { once: true });
+    frameId = window.requestAnimationFrame(tick);
+  }
+
   function syncAllFrameViewports(): void {
     syncFrameViewport(conversation.querySelector("iframe"));
     syncFrameViewport(videoChat.querySelector("iframe"));
@@ -272,9 +296,9 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
       frame = document.createElement("iframe");
       frame.className = "general-chat-frame";
       frame.title = "视频会话";
-      frame.addEventListener("load", () => syncFrameViewport(frame));
       frame.src = url.href;
       videoChat.replaceChildren(frame);
+      watchFrameViewport(frame);
     }
   }
 
@@ -343,6 +367,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     showChat: () => show("chat"),
     openSidebar: () => sidebar.openDrawer(),
     isNarrow,
+    onFrame: watchFrameViewport,
     setView(next) {
       view = next;
       settings.disabled = start.disabled = !next;

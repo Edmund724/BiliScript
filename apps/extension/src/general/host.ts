@@ -20,6 +20,7 @@ interface WorkspaceChatHost {
   showChat(): void;
   openSidebar(): void;
   isNarrow(): boolean;
+  onFrame?(frame: HTMLIFrameElement): void;
 }
 
 export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatHost): Promise<void> {
@@ -188,6 +189,7 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
     frame.title = "通用对话";
     frame.src = url.href;
     root.replaceChildren(frame);
+    host?.onFrame?.(frame);
   }
   const activate = (info: { tabId: number; windowId: number }) => {
     if (boundTabId) return;
