@@ -103,7 +103,7 @@ internal class ReaderGenerations(
         }
         function("__aiComplete") { args ->
             val task = current().task
-            task.conversationId?.let { compactions.rememberBudget(it, args.single() as String) }
+            if (task.conversationId != null) compactions.rememberBudget(task.compactionInput(), args.single() as String)
             task.finished.complete(false)
         }
     }

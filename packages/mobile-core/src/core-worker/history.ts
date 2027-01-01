@@ -54,6 +54,32 @@ function savedConversation(clipKey: string, id: ConversationId, summaryOnly = fa
   return JSON.parse(data);
 }
 
+function isMainStream(clipKey: string, id: ConversationId) {
+  return clipKey === GENERAL_CHAT_CONTEXT_KEY && isGeneralMainStreamId(id);
+}
+
+export function historyForMessages(
+  messages: ChatSessionMessage[], segmentId: string | undefined, anchor: ConversationSummaryAnchor | undefined
+) {
+  return segmentId ? generalHistory(messages, segmentId, anchor) : { history: messages, summaryAnchor: anchor };
+}
+
+export function compactionHistory(clipKey: string, id: ConversationId, requested?: string) {
+  const main = isMainStream(clipKey, id);
+  const row = main && hasGeneralStore() ? readGeneralSegment(requested || null) : savedConversation(clipKey, id);
+  if (!row) return;
+  const messages = main ? restoreGeneralSegments(row.messages) : row.messages;
+  const segmentId = main ? requested || findLatestSegmentId(messages) : undefined;
+  if (main && !segmentId) return;
+  return { ...historyForMessages(messages, segmentId, row.summaryAnchor), segmentId };
+}
+
+export function latestSummary(
+  clipKey: string, id: ConversationId, messages: ChatSessionMessage[], segmentId: string | undefined
+) {
+  return segmentId ? generalHistory(messages, segmentId).summaryAnchor : savedConversation(clipKey, id, true)?.summaryAnchor;
+}
+
 export function createHistory() {
   type Generation = { conversation?: OrdinaryConversation; incremental?: boolean; replaceFromId?: string };
 
@@ -98,20 +124,14 @@ export function createHistory() {
   }
 
   async function canCompactConversation(clipKey: string, id: ConversationId, activeSegmentId?: string) {
-    const row = isGeneralMainStreamId(id) && hasGeneralStore() ? readGeneralSegment(activeSegmentId || null) : await loadConversation(clipKey, id);
-    if (!row) return false;
-    if (!isGeneralMainStreamId(id)) return canCompactHistory(row.messages, row.summaryAnchor);
-    const messages = restoreGeneralSegments(row.messages);
-    const segmentId = activeSegmentId || findLatestSegmentId(messages);
-    if (!segmentId) return false;
-    const { history, summaryAnchor } = generalHistory(messages, segmentId, row.summaryAnchor);
-    return canCompactHistory(history, summaryAnchor);
+    const scope = compactionHistory(clipKey, id, activeSegmentId);
+    return !!scope && canCompactHistory(scope.history, scope.summaryAnchor);
   }
 
   async function patchSummaryAnchor(
     clipKey: string, id: ConversationId, anchor: ConversationSummaryAnchor, segmentId?: string
   ) {
-    if (isGeneralMainStreamId(id)) {
+    if (isMainStream(clipKey, id)) {
       if (!segmentId) return false;
       const row = hasGeneralStore() ? readGeneralSegment(segmentId) : savedConversation(clipKey, id);
       if (!row) return false;
@@ -137,7 +157,7 @@ export function createHistory() {
     }
     const danmakuDigest = compactDanmakuDigest(value.danmakuDigest);
     const { danmakuDigest: _dropped, summaryAnchor, ...base } = value;
-    const main = isGeneralMainStreamId(value.id);
+    const main = isMainStream(clipKey, value.id);
     const previous = savedConversation(clipKey, value.id, !main);
     const messages = main ? restoreGeneralSegments(value.messages) : value.messages;
     const changes = main ? generalSummaryChanges(messages, previous, summaryAnchor) : null;
@@ -166,7 +186,7 @@ export function createHistory() {
     const isGeneral = clipKey === GENERAL_CHAT_CONTEXT_KEY || clip.isVideoContext === false;
     const effectiveClipKey = isGeneral ? GENERAL_CHAT_CONTEXT_KEY : clipKey;
     const now = Date.now();
-    const main = isGeneral && isGeneralMainStreamId(id);
+    const main = isMainStream(effectiveClipKey, id);
     const turn = main && task.incremental ? prepareGeneralTurn(task, now) : undefined;
     const previous = turn ? turn.previous : await loadConversation(effectiveClipKey, id);
     const general = turn ?? (main ? prepareGeneralMessages(task.messages, now) : undefined);
@@ -182,7 +202,7 @@ export function createHistory() {
       id,
       contextKey: effectiveClipKey,
       messages,
-      title: isGeneralMainStreamId(id) ? "通用对话" : (previous?.title || rawTitle.slice(0, 48)),
+      title: main ? "通用对话" : (previous?.title || rawTitle.slice(0, 48)),
       createdAt: previous?.createdAt ?? now,
       updatedAt: now
     };
@@ -232,7 +252,8 @@ export function createHistory() {
         const nextDanmaku = conversation.isVideoContext
           ? (turnDanmaku ?? compactDanmakuDigest(conversation.danmakuDigest))
           : null;
-        const segmentId = isGeneralMainStreamId(conversation.id) ? findLatestSegmentId(conversation.messages) : undefined;
+        const main = isMainStream(conversation.contextKey, conversation.id);
+        const segmentId = main ? findLatestSegmentId(conversation.messages) : undefined;
         const appended = segmentId ? stampSegmentOnMessages(appendedMessages, segmentId, Date.now()) : appendedMessages;
         const messages = [...conversation.messages, ...appended];
         const next = {
@@ -256,8 +277,7 @@ export function createHistory() {
         }
         const removed = await saveConversation(conversation.contextKey, next, clipKey);
         onPruned?.(removed);
-        if (!segmentId) return canCompactHistory(messages, conversation.summaryAnchor);
-        const { history, summaryAnchor } = generalHistory(messages, segmentId);
+        const { history, summaryAnchor } = historyForMessages(messages, segmentId, conversation.summaryAnchor);
         return canCompactHistory(history, summaryAnchor);
       }
       return false;

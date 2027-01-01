@@ -33,10 +33,6 @@ import {
   type ChatSessionMessage
 } from "@biliscript/core/ai/conversation-types";
 import {
-  findLatestSegmentId,
-  restoreGeneralSegments
-} from "@biliscript/core/ai/general-stream";
-import {
   createGeneralHistoryTools,
   createPersonalMemoryTool,
   precheckGeneralHistory,
@@ -46,10 +42,9 @@ import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
 import { normalizePersonalMemories } from "@biliscript/core/settings/personal-memory";
 import { readPersonalMemories, savePersonalMemories } from "./settings";
 import {
-  generalHistory, generalSource, hasGeneralIndex, hasGeneralStore, prepareGeneralMessages, prepareGeneralTurn,
-  readGeneralSegment, updateGeneralIndex
+  generalSource, hasGeneralIndex, hasGeneralStore, prepareGeneralMessages, prepareGeneralTurn, updateGeneralIndex
 } from "./general-history";
-import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "./history";
+import { compactionHistory, createHistory, GENERAL_CHAT_CONTEXT_KEY, historyForMessages, latestSummary } from "./history";
 import { readGenerated } from "./public-reader";
 import { partSearchTools } from "./part-search";
 import { subtitleIndexStore } from "./subtitle-index";
@@ -83,17 +78,9 @@ export async function compactConversation(
   config: GenerationConfig,
   mode: "manual" | "background"
 ) {
-  const main = isGeneralMainStreamId(task.conversationId);
-  const row = main && hasGeneralStore()
-    ? readGeneralSegment(task.activeSegmentId ?? null)
-    : await createHistory().loadConversation(task.clipKey, task.conversationId);
-  if (!row) return null;
-  const messages = main ? restoreGeneralSegments(row.messages) : row.messages;
-  const segmentId = main ? task.activeSegmentId ?? findLatestSegmentId(messages) : undefined;
-  if (main && !segmentId) return null;
-  const { history, summaryAnchor } = segmentId
-    ? generalHistory(messages, segmentId, row.summaryAnchor)
-    : { history: messages, summaryAnchor: row.summaryAnchor };
+  const scope = compactionHistory(task.clipKey, task.conversationId, task.activeSegmentId);
+  if (!scope) return null;
+  const { history, summaryAnchor, segmentId } = scope;
   return runConversationCompaction({
     provider: config.provider,
     history,
@@ -334,9 +321,7 @@ export async function generate(
     const activeSegmentId = general?.segmentId;
     const allPrior: ChatSessionMessage[] = (general?.messages ?? messages).slice(0, -1);
     const previous = allPrior.length && !source ? await createHistory().loadConversation(clipKey, conversationId) : turn?.previous;
-    const { history, summaryAnchor } = activeSegmentId
-      ? generalHistory(allPrior, activeSegmentId, previous?.summaryAnchor)
-      : { history: allPrior, summaryAnchor: previous?.summaryAnchor };
+    const { history, summaryAnchor } = historyForMessages(allPrior, activeSegmentId, previous?.summaryAnchor);
     const scope = {
       ...(activeSegmentId ? { activeSegmentId } : {}),
       ...(summaryAnchor ? { coveredMessageCount: summaryAnchor.coveredMessageCount } : {}),
@@ -435,10 +420,10 @@ export async function generate(
       askCostGuard: (_, message) => confirmCost(message),
       indexStore: isGeneral ? undefined : subtitleIndexStore(clipKey, clip.selectedSubtitleId),
       ...(onSummaryAnchor ? { onSummaryAnchor: anchor => onSummaryAnchor(JSON.stringify(anchor)) } : {}),
-      ...(activeSegmentId && typeof __aiWaitForSummary === "function" ? {
+      ...(typeof __aiWaitForSummary === "function" ? {
         waitForBackground: async () => {
           await __aiWaitForSummary();
-          return generalHistory(allPrior, activeSegmentId).summaryAnchor ?? null;
+          return latestSummary(clipKey, conversationId, allPrior, activeSegmentId) ?? null;
         }
       } : {}),
       ...(onTranscriptMode ? { onTranscriptMode } : {}),
