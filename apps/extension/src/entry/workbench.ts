@@ -4,6 +4,7 @@ import type { GeneralChatView } from "../general/panel-link.js";
 import { mountLibrary } from "../workbench/library-view.js";
 import { mountTasks } from "../workbench/tasks.js";
 import { element, initializeControls } from "../workbench/controls.js";
+import { mountSidebar } from "../workbench/sidebar.js";
 
 async function mount() {
   syncPageAppearance();
@@ -13,6 +14,7 @@ async function mount() {
     return;
   }
   initializeControls();
+  mountSidebar();
   const conversation = element("conversation");
   const sections = { chat: conversation, library: element("materials"), tasks: element("jobs") };
   const start = element<HTMLButtonElement>("start");
@@ -46,13 +48,15 @@ async function mount() {
     },
     notify
   });
-  element("chat").onclick = () => show("chat");
-  element("tasks").onclick = () => show("tasks");
-  element("library").onclick = () => {
+  function openLibrarySearch() {
     show("library");
     library.refresh();
     element("query").focus();
-  };
+  }
+  element("chat").onclick = () => show("chat");
+  element("tasks").onclick = () => show("tasks");
+  element("library").onclick = openLibrarySearch;
+  element("search").onclick = openLibrarySearch;
   start.onclick = () => {
     show("chat");
     view?.newSegment();

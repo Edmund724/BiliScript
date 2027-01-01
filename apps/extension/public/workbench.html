@@ -15,13 +15,19 @@
   </head>
   <body class="workbench onboarding-page">
     <aside id="sidebar">
-      <div class="brand"><img src="./icons/icon32.png" alt="" width="28" height="28" />BiliScript</div>
+      <header class="sidebar-header">
+        <div class="brand"><img class="brand-logo" src="./icons/brand-mark.svg" alt="" width="26" height="22" /><span class="brand-name">BiliScript</span></div>
+        <div class="sidebar-actions">
+          <button id="search" data-icon="search" aria-label="搜索资料" title="搜索资料"></button>
+          <button id="collapse" data-icon="panelLeftClose" aria-label="收起侧栏" title="收起侧栏" aria-controls="sidebar" aria-expanded="true"></button>
+        </div>
+      </header>
+      <button id="start" data-icon="newChat" disabled title="新起一段"><span class="label">新起一段</span></button>
       <nav aria-label="工作台">
-        <button id="chat" data-icon="messageSquare" aria-current="page">对话</button>
-        <button id="library" data-icon="bookMarked">资料库</button>
-        <button id="tasks" data-icon="batchSummary">任务<span id="task-count"></span></button>
+        <button id="chat" data-icon="messageSquare" aria-current="page" title="对话"><span class="label">对话</span></button>
+        <button id="library" data-icon="bookMarked" title="资料库"><span class="label">资料库</span></button>
+        <button id="tasks" data-icon="batchSummary" title="任务"><span class="label">任务</span><span id="task-count"></span></button>
       </nav>
-      <button id="start" data-icon="newChat" disabled>新起一段</button>
       <div class="shortcuts">
         <section>
           <header><h2>专题</h2><button id="new-topic" data-icon="plus" aria-label="新建专题" title="新建专题"></button></header>
@@ -33,6 +39,7 @@
         </section>
       </div>
     </aside>
+    <div id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度" aria-valuemin="200" aria-valuemax="420" aria-valuenow="256" tabindex="0"></div>
     <main>
       <section id="conversation" aria-label="对话"></section>
       <section id="materials" hidden>

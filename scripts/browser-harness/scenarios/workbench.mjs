@@ -175,6 +175,23 @@ async function run(ctx) {
     assert.ok(requests[0].includes("地址空间") && requests[0].includes("页表记录虚拟地址映射") && requests[0].includes("这两份资料有什么联系？"));
     checks.push("仅在发送后提交选定的两份正文和问题");
     await screenshot(cdp, path.join(dir, "answer.png"));
+    const sidebarWidth = await cdp.evaluate('document.querySelector("#sidebar").getBoundingClientRect().width');
+    const handle = await cdp.evaluate(`(() => {
+      const rect = document.querySelector("#sidebar-resizer").getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...handle });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...handle, button: "left", buttons: 1, clickCount: 1 });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: handle.x + 48, y: handle.y, button: "left", buttons: 1 });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: handle.x + 48, y: handle.y, button: "left", buttons: 0, clickCount: 1 });
+    await expect("拖动侧栏分隔条调整宽度", `Math.abs(document.querySelector("#sidebar").getBoundingClientRect().width - (${sidebarWidth} + 48)) < 2 && Boolean(localStorage.getItem("biliscript.workbench.sidebarWidth"))`);
+    await click(cdp, "#search");
+    await expect("侧栏搜索按钮打开资料库并聚焦搜索框", '!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")');
+    await click(cdp, "#collapse");
+    await expect("折叠侧栏只保留图标栏", 'document.body.dataset.sidebarCollapsed === "1" && Math.round(document.querySelector("#sidebar").getBoundingClientRect().width) === 60 && getComputedStyle(document.querySelector(".shortcuts")).display === "none" && document.querySelector("#collapse").getAttribute("aria-label") === "展开侧栏"');
+    await screenshot(cdp, path.join(dir, "collapsed.png"));
+    await click(cdp, "#collapse");
+    await expect("展开侧栏恢复拖动宽度", `!document.body.dataset.sidebarCollapsed && Math.abs(document.querySelector("#sidebar").getBoundingClientRect().width - (${sidebarWidth} + 48)) < 2 && document.querySelector("#collapse").getAttribute("aria-expanded") === "true"`);
     assert.deepEqual(errors, []);
   } catch (error) {
     await screenshot(cdp, path.join(dir, "failure.png")).catch(() => {});

@@ -93,6 +93,8 @@ const ICON_SOURCE_MAP = {
   share: "share-2",
   close: "x",
   chevronDown: "chevron-down",
+  panelLeftClose: "panel-left-close",
+  panelLeftOpen: "panel-left-open",
   chevronLeft: "chevron-left",
   chevronRight: "chevron-right",
   arrowLeft: "arrow-left",

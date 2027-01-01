@@ -16,6 +16,8 @@ export const UI_ICON_PATHS = {
   share: line("M7.6 10.8L15.6 6.9M7.6 13.2L15.6 17.1M2.7 12A2.6 2.6 0 1 1 7.9 12A2.6 2.6 0 1 1 2.7 12ZM15.3 5.7A2.6 2.6 0 1 1 20.5 5.7A2.6 2.6 0 1 1 15.3 5.7ZM15.3 18.3A2.6 2.6 0 1 1 20.5 18.3A2.6 2.6 0 1 1 15.3 18.3Z"),
   close: CONTROL_ICON_PATHS.close,
   chevronDown: CONTROL_ICON_PATHS.chevronDown,
+  panelLeftClose: CONTROL_ICON_PATHS.panelLeftClose,
+  panelLeftOpen: line("M2 9.9C2 7.4 2 5.9 3 5c.9-1 2.4-1 4.9-1H16.2c2.4 0 3.9 0 4.8 1c1 .9 1 2.4 1 4.9V14.2c0 2.4 0 3.9-1 4.8c-.9 1-2.4 1-4.8 1H7.9c-2.5 0-4 0-4.9-1c-1-.9-1-2.4-1-4.8ZM9 5V19M14 15L17 12L14 9"),
   chevronLeft: line("M16 4L8 12L16 20"),
   chevronRight: line("M8 20L16 12L8 4"),
   arrowLeft: line("M20.7 12H4.7M12.2 19.5L4.7 12L12.2 4.5"),
