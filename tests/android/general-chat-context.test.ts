@@ -850,6 +850,19 @@ describe("Android 通用主流分段压缩与召回", () => {
     return { worker, history, save };
   }
 
+  it("没有按段存储的宿主也能在新段首问召回历史，且不把其他问答发给模型", async () => {
+    const { worker, save } = session();
+    Reflect.deleteProperty(Reflect.get(globalThis, "__bsStorage"), "readGeneralSegment");
+    await save([...old, ...recent]);
+    await generate.call(worker, {
+      ...task, activeSegmentId: "C", messages: [{ role: "user", content: "之前你说过的 Tokio 调度器是什么？" }]
+    }, clip, config);
+    expect(worker.requestBodies[0]).toContain("a2");
+    expect(worker.requestBodies[0]).not.toContain("准备演示");
+    expect(worker.generalIndex.size).toBeGreaterThan(0);
+    expect(worker.fullReads).toHaveLength(0);
+  });
+
   it("只发送新问题也能接续当前段，保存后保留其他段，全程不读取完整主流", async () => {
     const { worker, history, save } = session();
     await save([...old, ...recent]);

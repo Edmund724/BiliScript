@@ -22,6 +22,10 @@ export function hasGeneralStore() {
   return typeof __bsStorage.readGeneralSegment === "function";
 }
 
+export function hasGeneralIndex() {
+  return typeof __bsStorage.readGeneralIndex === "function";
+}
+
 export function readGeneralSegment(segmentId: string | null): (OrdinaryConversation & { lastSegmentId?: string }) | undefined {
   const data = __bsStorage.readGeneralSegment?.(segmentId);
   if (data == null) return;
@@ -56,7 +60,7 @@ export const generalSource: GeneralHistorySource = {
 };
 
 export async function updateGeneralIndex(retry = true): Promise<boolean> {
-  if (!hasGeneralStore()) return true;
+  if (!hasGeneralIndex()) return true;
   const batch: { token: number; changes: GeneralIndexChange[] } = JSON.parse(__bsStorage.prepareGeneralIndex(GENERAL_INDEX_VERSION));
   if (!batch.changes.length) return true;
   const writes: Record<string, string | null> = {};

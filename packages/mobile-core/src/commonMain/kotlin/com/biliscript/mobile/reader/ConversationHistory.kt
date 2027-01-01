@@ -299,6 +299,7 @@ internal class ConversationHistory(private val store: MobileStorage) {
             store.keys(ASSETS).filter { it.startsWith(GENERAL_SUMMARY) }
         } else emptyList()
         store.remove(ASSETS, keys + keys.map(::quizKey) + summaries)
+        if (GENERAL_MAIN_KEY in keys) store.generalMessagesSaved(JsonArray(emptyList()))
         // 保留生成任务占位到 finish，阻止迟到的回答写回已删记录。
         store.updateChatTasks { raw -> if (pending(raw)?.key() in keys) "{}" else raw }
     }
@@ -315,7 +316,10 @@ internal class ConversationHistory(private val store: MobileStorage) {
         require(!append || stream != null)
         if (stream != null) {
             stream.save(row, append, replaceFromId, summaries?.let { Json.parseToJsonElement(it).jsonObject })
-        } else saveRecord(key, data, summaries)
+        } else {
+            saveRecord(key, data, summaries)
+            if (key == GENERAL_MAIN_KEY) store.generalMessagesSaved(row.getValue("messages").jsonArray)
+        }
         val limit = store.historyLimit()
         if (limit <= 0) return emptyList()
         val others = store.keys(ASSETS).filter { it != key && it != GENERAL_MAIN_KEY && it.startsWith(FAMILY) }

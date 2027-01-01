@@ -37,6 +37,7 @@ internal abstract class MobileStorage {
     internal abstract fun remove(scope: String, keys: List<String>)
     internal abstract fun commit(scope: String, rows: List<LocalRecord>, evicted: List<String>)
     internal open val generalStream: GeneralStreamStorage? get() = null
+    internal open fun generalMessagesSaved(messages: JsonArray) = Unit
     internal open fun invalidateReading(key: String, wholeVideo: Boolean) {
         remove("cache", readingKeys(key, wholeVideo) { keys("cache") })
     }

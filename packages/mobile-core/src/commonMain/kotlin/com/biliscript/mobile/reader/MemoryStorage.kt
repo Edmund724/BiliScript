@@ -7,8 +7,19 @@ internal class MemoryStorage(
     private val chat: GeneralChatArchive? = null,
     private val cache: DerivedCacheArchive? = chat as? DerivedCacheArchive,
     private var deferCacheWrites: Boolean = false,
-    private val invalidation: DerivedCacheArchive? = cache
+    private val invalidation: DerivedCacheArchive? = cache,
+    private val recall: GeneralRecallIndex? = null
 ) : MobileStorage() {
+    private val index = recall ?: GeneralRecallIndex()
+    private var indexed = false
+
+    override fun generalMessagesSaved(messages: JsonArray) {
+        // 隔离运行时只暂存当前段，共用的索引由持有完整历史的宿主维护。
+        if (recall != null) return
+        index.replaceStream(messages)
+        indexed = true
+    }
+
     private val touched = mutableMapOf<String, Long>()
     private val removed = mutableSetOf<String>()
     private val CacheMetadata.derived get() = family != "asr-chunk" && family != "asr-preview"
@@ -172,5 +183,14 @@ internal class MemoryStorage(
         entries[key] = row.copy(lastUsedAtMs = maxOf(nowMs, row.lastUsedAtMs))
     }
 
-    fun bind(js: JsRuntimePort) = js.define("__bsStorage") { install(js, this) }
+    fun bind(js: JsRuntimePort) = js.define("__bsStorage") {
+        install(js, this)
+        index.install(this) {
+            if (recall == null && !indexed) {
+                val data = read("user-asset", GENERAL_MAIN_KEY)
+                val messages = data?.let { Json.parseToJsonElement(it).jsonObject["messages"] as? JsonArray }
+                generalMessagesSaved(messages ?: JsonArray(emptyList()))
+            }
+        }
+    }
 }

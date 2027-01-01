@@ -675,6 +675,27 @@ class GeneralChatTest {
         }
     }
 
+    @Test fun freshEngineRecallsEarlySegmentsAfterBackfillAndDropsDeletedText() = runBlocking {
+        val source = Replay(::asset, ::respond) { yield() }
+        val question = Turn("之前你说过的 Tokio 调度器是什么？", segmentId = "new")
+        withEngine(source) { reader ->
+            val old = Turn("介绍 Rust Tokio 调度器", answer = "Tokio 使用 work-stealing 调度器", segmentId = "old")
+            reader.saveGeneral(GENERAL_MAIN_STREAM_ID, TurnHistory(old))
+            val rows = List(52) { StoredTurn(Turn("其他问题 $it", answer = "无关材料 $it", segmentId = "other")) }
+            reader.saveGeneral(GENERAL_MAIN_STREAM_ID, TurnHistory(rows))
+        }
+        withEngine(source) { reader ->
+            reader.backfillGeneralIndex()
+            assertTrue(reader.askGeneral(GENERAL_MAIN_STREAM_ID, question) {})
+            val first = requests.single().getValue("messages").toString()
+            assertTrue(first.contains("old-assistant-0"))
+            assertFalse(first.contains("无关材料"))
+            reader.deleteGeneralSegment("old")
+            assertTrue(reader.askGeneral(GENERAL_MAIN_STREAM_ID, question) {})
+            assertFalse(requests.last().getValue("messages").toString().contains("work-stealing"))
+        }
+    }
+
     @Test fun automaticCompressionRetainsOtherSegmentsForRecallAndPreservesOriginalText() = runBlocking {
         val source = Replay(::asset) { yield() }
         withEngine(source) { reader ->

@@ -46,7 +46,8 @@ import type { ToolStatusPayload } from "@biliscript/core/ai/tool-loop";
 import { normalizePersonalMemories } from "@biliscript/core/settings/personal-memory";
 import { readPersonalMemories, savePersonalMemories } from "./settings";
 import {
-  generalHistory, generalSource, hasGeneralStore, prepareGeneralMessages, prepareGeneralTurn, readGeneralSegment
+  generalHistory, generalSource, hasGeneralIndex, hasGeneralStore, prepareGeneralMessages, prepareGeneralTurn,
+  readGeneralSegment, updateGeneralIndex
 } from "./general-history";
 import { createHistory, GENERAL_CHAT_CONTEXT_KEY } from "./history";
 import { readGenerated } from "./public-reader";
@@ -326,7 +327,8 @@ export async function generate(
     const coverage = formatDanmakuCoverageNotice(chatDanmakuDigest);
     if (coverage) sendEvent({ type: "notice", data: coverage });
     const main = isGeneral && isGeneralMainStreamId(conversationId);
-    const source = main && hasGeneralStore() ? generalSource : undefined;
+    const source = main && hasGeneralIndex() ? generalSource : undefined;
+    if (source && !hasGeneralStore()) await updateGeneralIndex().catch(() => false);
     const turn = main && task.incremental ? prepareGeneralTurn(task, Date.now()) : undefined;
     const general = turn ?? (main ? prepareGeneralMessages(messages, Date.now(), task.activeSegmentId) : undefined);
     const activeSegmentId = general?.segmentId;
