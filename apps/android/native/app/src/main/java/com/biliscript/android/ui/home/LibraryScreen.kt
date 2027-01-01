@@ -155,7 +155,7 @@ internal fun LibraryScreen(
     }
 
     BiliSubpageScaffold(
-        title = topic?.name ?: "本地资料",
+        title = topic?.name ?: "我的资料",
         isScrolled = state.canScrollBackward,
         onBack = ::back,
         modifier = Modifier.imePadding().testTag("library_screen")

@@ -47,7 +47,7 @@ function isState(value: unknown): value is LibraryState {
 async function readState(store: SubtitleIdbStore): Promise<LibraryState> {
   const value = await store.getStoreMeta(LIBRARY_KEY);
   if (value === null) return { favorites: [], topics: [], videos: [] };
-  if (!isState(value)) throw new Error("资料库的收藏与专题记录格式异常，已停止写入。请检查扩展版本。");
+  if (!isState(value)) throw new Error("收藏与专题记录格式异常，已停止写入。请检查扩展版本。");
   return value;
 }
 
@@ -101,7 +101,7 @@ export function createLibraryReader() {
     const text = await read(item);
     if (text) return text;
     if (item.kind === "video") throw new Error("本机没有可用字幕，请打开原视频读取后重试。");
-    throw new Error("资料已移除或没有可用正文，请刷新资料库。");
+    throw new Error("资料已移除或没有可用正文，请刷新我的资料。");
   };
 }
 
@@ -114,7 +114,7 @@ export async function readLibraryChatMessages(
 ): Promise<LibraryChatMessage[]> {
   const messages = await readChatMessages(resolveActiveSubtitleStore(), item);
   if (messages.length) return messages;
-  throw new Error("资料已移除或没有可用正文，请刷新资料库。");
+  throw new Error("资料已移除或没有可用正文，请刷新我的资料。");
 }
 
 export async function updateVideoMeta(item: LibraryItem, meta: { title?: string; coverUrl?: string }): Promise<void> {
@@ -146,7 +146,7 @@ function editLibrary(edit: (state: LibraryState) => void): Promise<void> {
       const indexed = collectVideos(headers, conversations, state.videos);
       state.videos = linkedVideoIds.map(id => {
         const item = indexed.videos.get(id);
-        if (item?.kind !== "video") throw new Error("部分视频已不在本机，请刷新资料库后重新选择。");
+        if (item?.kind !== "video") throw new Error("部分视频已不在本机，请刷新我的资料后重新选择。");
         return item.source;
       });
     } else {
@@ -179,7 +179,7 @@ export function createTopic(name: string, itemIds: string[]): Promise<void> {
 export function updateTopicItems(id: string, itemIds: string[], action: "add" | "remove"): Promise<void> {
   return editLibrary(state => {
     const topic = state.topics.find(entry => entry.id === id);
-    if (!topic) throw new Error("专题已删除，请刷新资料库。");
+    if (!topic) throw new Error("专题已删除，请刷新我的资料。");
     const members = new Set(topic.itemIds);
     for (const item of itemIds) {
       if (action === "add") members.add(item);

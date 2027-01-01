@@ -37,7 +37,7 @@ internal val LocalBottomOverlayPadding = com.biliscript.mobile.navigation.LocalB
 
 private val destinations = listOf(
     MainDestination(MainTab.CHAT),
-    MainDestination(MainTab.COMPANION, "资料", ReaderIcons.bookmark),
+    MainDestination(MainTab.COMPANION, "我的资料", ReaderIcons.bookmark),
     MainDestination(MainTab.ME)
 )
 

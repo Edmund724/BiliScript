@@ -36,7 +36,7 @@ Gradle Wrapper 9.8.2 使用 AGP 9.4.1 的内置 Kotlin 支持，Kotlin、Compose
 通用图标使用 [Material Symbols Outlined](https://github.com/google/material-design-icons) 的本地 24dp 矢量资源，由 Compose 统一着色。新增图标时在 Kotlin 中引用 `R.drawable.ms_<图标名>`，在仓库根目录运行 `pnpm icons:sync` 拉取缺失的 XML 并一同提交。`pnpm icons:check` 离线检查引用、资源版本标记和未使用的图标。品牌与站点图标独立维护。见 [Apache 2.0 许可](../../vendor/material-symbols.LICENSE.txt)。
 
 - **原生界面**：应用主体由 Kotlin + Jetpack Compose 驱动。`MainActivity` 承载首次引导、首页与片单、全屏阅读器、设置中心与 B 站账号登录；`ShareActivity` 作为半透明可拖拽浮层承接系统分享与划词（`ACTION_SEND` / `ACTION_PROCESS_TEXT`）；`BiliLibraryActivity` 运行在独立进程 `:bili_auth`，隔离可选的 B 站登录与网页片单数据。普通手机上请求竖屏，大屏（最小宽度至少 600 dp）自动解锁方向；系统栏与安全区由 `WindowCompat.enableEdgeToEdge(window)` 和 `SyncSystemBars` 统一管理。
-- **主导航**由 `MainNavigator` 管理单一返回栈，`AppNavHost` 通过 `NavDisplay` 显示页面。完成引导后默认打开「对话」。「资料」包含近期书架、「全部资料」和「任务」，「我」管理账号与设置。在收藏夹选择应用内阅读时，视频在「对话」中打开，再次进入收藏夹可恢复目录与搜索条件。分享浮层使用独立的 `InSheetNavigator`。
+- **主导航**由 `MainNavigator` 管理单一返回栈，`AppNavHost` 通过 `NavDisplay` 显示页面。完成引导后默认打开「对话」。「我的资料」包含近期书架、「全部资料」和「任务」，「我」管理账号与设置。在收藏夹选择应用内阅读时，视频在「对话」中打开，再次进入收藏夹可恢复目录与搜索条件。分享浮层使用独立的 `InSheetNavigator`。
 - **QuickJS 核心 Worker**：通过 `packages/mobile-core/tsconfig.worker.json` 编译并打包 `packages/mobile-core/src/core-worker/` 与 `@biliscript/core`，输出 `native/app/src/main/assets/biliscript-core.js`。任务、事件与服务商契约定义在 `packages/mobile-core/src/core-worker/host-contracts.ts` 和 `packages/mobile-core/src/settings-contract.ts`。
 - **数学公式**由 Compose LaTeX 原生排版。行内公式随正文缩放，独立公式按可用宽度换行，超宽矩阵可横向滚动。解析失败时显示源码。
 - 共享 [Compose 图表](../../packages/mobile-ui/README.md#markdown-与图表)使用 Maradona 和 AndroidSVG 绘制 Mermaid 与白名单 SVG。卡片和全屏预览都在本地绘制，失败时可复制源码。

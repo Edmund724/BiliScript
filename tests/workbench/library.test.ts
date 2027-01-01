@@ -139,7 +139,7 @@ describe("工作台本地资料", () => {
     expect(await loadLibrary()).toMatchObject({ topics: [{ itemIds: [] }], favorites: [], items: [discussion] });
   });
 
-  it("页面元数据写入标题和封面，资料库展示封面并在清空字幕缓存后保留收藏标题", async () => {
+  it("页面元数据写入标题和封面，我的资料展示封面并在清空字幕缓存后保留收藏标题", async () => {
     await store.putRawTrack(video);
     const coverUrl = "https://i0.hdslb.com/bfs/archive/cover.jpg";
     await expect(store.updatePageMeta({ bvid, cid, title: "线性代数 第一讲", coverUrl })).resolves.toBe(true);

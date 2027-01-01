@@ -311,7 +311,7 @@ export function mountLibrary(actions: LibraryActions) {
         updateSelection();
         summary.textContent = found.length ? found.length + " 项资料" :
           query.value.trim() || kind.value ? "没有匹配的资料，请更换关键词或类型。" :
-          topic ? "从资料库勾选内容，选择「加入专题」。" :
+          topic ? "从我的资料勾选内容，选择「加入专题」。" :
           scope.value === "saved" ? "收藏的资料会显示在这里。" : "阅读视频、添加高亮或开始对话后，可在这里找回资料。";
         appendRows();
       } catch (error) {
@@ -428,7 +428,7 @@ export function mountLibrary(actions: LibraryActions) {
       await refresh();
       const chat = data.items.find(item => item.kind === "chat" && item.conversationId === conversationId);
       if (chat) openItem(chat);
-      else actions.notify("没有找到对应的总结，请在资料库中检查对话记录。");
+      else actions.notify("没有找到对应的总结，请在我的资料中检查对话记录。");
     }
   };
 }

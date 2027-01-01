@@ -1158,7 +1158,7 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.waitForIdle()
             assertEquals(listOf(HapticFeedbackType.SegmentTick), haptics)
             composeRule.onNodeWithTag("companion_tab_screen").assertIsDisplayed()
-            composeRule.onNodeWithText("资料").assertIsDisplayed()
+            composeRule.onNodeWithText("我的资料").assertIsDisplayed()
 
             // Right tab: Me (我) shows 3-section structure and subpages hide bottom nav
             composeRule.onNodeWithTag("main_tab_me").performClick()
