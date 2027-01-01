@@ -27,6 +27,7 @@ export interface ChatScrollFollowDeps {
   cancelFrame?: (handle: number) => void;
   followThresholdPx?: number;
   buttonThresholdPx?: number;
+  showTurnNavigation?: boolean;
 }
 
 export interface ChatScrollFollowController {
@@ -299,7 +300,10 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
 
   function bindNavigation(): void {
     disposeNavigation?.();
-    if (isHtmlElement(deps.messages)) disposeNavigation = bindTurnNavigation(deps.messages, followThreshold);
+    disposeNavigation = undefined;
+    if (deps.showTurnNavigation !== false && isHtmlElement(deps.messages)) {
+      disposeNavigation = bindTurnNavigation(deps.messages, followThreshold);
+    }
   }
 
   function bind(): void {

@@ -1306,7 +1306,8 @@ const scrollFollow = createScrollFollowController({
   scrollBottomBtn: els.scrollBottomBtn,
   setAutoScroll: (autoScroll) => chatDomain.setAutoScroll(autoScroll),
   scrollToBottom: (smooth) => chatDomain.scrollToBottom(smooth),
-  isProgrammaticFollowActive: () => chatDomain.isScrollFollowActive()
+  isProgrammaticFollowActive: () => chatDomain.isScrollFollowActive(),
+  showTurnNavigation: !general
 });
 
 const noteDraftDrawer = createChatNoteDraftDrawer({

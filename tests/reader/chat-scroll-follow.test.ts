@@ -460,3 +460,52 @@ describe("chat-scroll-follow：清场 reset 与 bind 挂载", () => {
     expect(h.messages.listenerCount("keydown")).toBe(0);
   });
 });
+
+describe("chat-scroll-follow：对话时间线绑定范围", () => {
+  it("通用对话关闭时间线，视频对话保留并在销毁后移除", () => {
+    class StubResizeObserver {
+      observe(): void {}
+      disconnect(): void {}
+    }
+    const original = window.ResizeObserver;
+    Object.defineProperty(window, "ResizeObserver", {
+      value: StubResizeObserver,
+      configurable: true,
+      writable: true
+    });
+    const mount = (showTurnNavigation?: boolean) => {
+      const container = document.createElement("div");
+      const messages = document.createElement("div");
+      messages.className = "chat-messages";
+      container.appendChild(messages);
+      document.body.appendChild(container);
+      const controller = createScrollFollowController({
+        messages,
+        scrollBottomBtn: document.createElement("button"),
+        setAutoScroll: () => {},
+        scrollToBottom: () => {},
+        ...(showTurnNavigation === undefined ? {} : { showTurnNavigation })
+      });
+      controller.bind();
+      return { container, controller };
+    };
+    try {
+      const general = mount(false);
+      expect(general.container.querySelector(".chat-turns")).toBeNull();
+      general.controller.destroy();
+      general.container.remove();
+
+      const video = mount();
+      expect(video.container.querySelector(".chat-turns")).not.toBeNull();
+      video.controller.destroy();
+      expect(video.container.querySelector(".chat-turns")).toBeNull();
+      video.container.remove();
+    } finally {
+      Object.defineProperty(window, "ResizeObserver", {
+        value: original,
+        configurable: true,
+        writable: true
+      });
+    }
+  });
+});
