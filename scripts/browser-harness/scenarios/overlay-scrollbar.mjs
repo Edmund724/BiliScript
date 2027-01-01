@@ -15,7 +15,8 @@ const { outputFiles } = await build({
     resolveDir: REPO_ROOT,
     contents: `
       export { bindReaderScrollbars } from "@biliscript/reader/views/scroll-areas";
-      export { buildReadingSubtitleItemHtml, calibrateReadingSubtitleItemEstimate } from "@biliscript/reader/views/batched-render";
+      export { createChatStreamRenderer } from "@biliscript/reader/chat/chat-stream-render";
+      export { buildReadingSubtitleItemHtml } from "@biliscript/reader/views/batched-render";
       export { confirmDialog } from "@biliscript/reader/ui/confirm-dialog";
       export { linkifyAssistantTimestamps, findSubtitlePreviewAtTime } from "@biliscript/reader/ui/timestamp-nav";
       export { createScrollFollowController } from "./apps/extension/src/reader/chat/scroll-follow.ts";
@@ -467,14 +468,81 @@ await withBrowser({ loadExtension: false }, async ctx => {
     const exit = await run("cancelAnimationFrame(frame); exitFrames");
     check("取消确认时滚动条不滞留", exit.length > 0 && exit.every(sample => sample.railWidth === 0), exit);
     await run(`
+      const summary = '<ol>' + ('<li>' + '选购建议和性能分析，结合评论区的实际反馈。'.repeat(6) + '</li>').repeat(32) + '</ol>';
+      chat.innerHTML = user("总结") + reply(summary) + user("补充评论") + reply(summary)
+        + user("A 级") + reply(summary) + user("S 级") + reply(summary);
+      chat.scrollTo({ top: 0, behavior: "instant" });
+      const lastQuestion = chat.querySelectorAll(".chat-msg-user")[3];
+      nextPaint()
+    `);
+    await until("四轮索引可见", "turns.children.length === 4 && !nav.hidden");
+    const beforeJump = await run("chat.scrollHeight");
+    const lastDot = await run("center(turns.lastElementChild)");
+    await pointer("mouseMoved", lastDot.x, lastDot.y);
+    check("末轮索引可点击", await run(`hitAt(turns.lastElementChild, ${lastDot.x}, ${lastDot.y})`));
+    await pointer("mousePressed", lastDot.x, lastDot.y, 1);
+    await pointer("mouseReleased", lastDot.x, lastDot.y);
+    await until("跳转至末轮", "activeTurn() === 'S 级'");
+    await run("nextPaint()");
+    const landed = await run(`({
+      height: chat.scrollHeight, inset: lastQuestion.offsetTop - chat.scrollTop,
+      thumb: parseFloat(getComputedStyle(chat.nextElementSibling, "::before").translate.split(" ")[1]),
+      travel: bar(chat).track - bar(chat).length
+    })`);
+    check("四轮等长总结跳转保持总高度和末轮位置", beforeJump === landed.height &&
+      Math.abs(landed.inset - 12) <= 1 && Math.abs(landed.thumb / landed.travel - 0.75) < 0.02, {beforeJump, landed});
+    await run(`
+      follow.destroy();
+      const renderer = ScrollUI.createChatStreamRenderer({
+        messages: chat, getTimestampNavDeps: () => ({}), onAutoScrollReset: () => streamFollow.reset()
+      });
+      const streamFollow = ScrollUI.createScrollFollowController({
+        messages: chat, scrollBottomBtn: document.createElement("button"),
+        setAutoScroll: renderer.setAutoScroll, scrollToBottom: renderer.scrollToBottom,
+        isProgrammaticFollowActive: renderer.isScrollFollowActive
+      });
+      streamFollow.bind();
+      const bottomGap = () => chat.scrollHeight - chat.scrollTop - chat.clientHeight;
+      renderer.messageArea.appendUserMessage("一键 AI 总结");
+      const live = renderer.messageArea.appendAssistantMessage();
+      live.setSubtitleContextCount(1955);
+      live.appendThinking("阅读字幕和评论，整理要点。".repeat(90));
+      nextPaint()
+    `);
+    await until("思考内容贴底", "chat.textContent.includes('阅读字幕和评论') && Math.abs(bottomGap()) <= 1");
+    await run(`live.appendToken("正文开始"); nextPaint()`);
+    await until("首段正文贴底", "chat.textContent.includes('正文开始') && Math.abs(bottomGap()) <= 1");
+    await run(`live.appendToken("继续输出。".repeat(120) + "最后一段"); nextPaint()`);
+    await until("思考折叠后继续跟随流式正文", "chat.textContent.includes('最后一段') && Math.abs(bottomGap()) <= 1");
+    const beforeWrap = await run("live.node.offsetHeight");
+    await run(`chat.parentElement.style.width = "288px"; nextPaint()`);
+    await until("流式正文重新排版并贴底", "Math.abs(bottomGap()) <= 1");
+    check("流式等待期间换行后仍贴底", await run("live.node.offsetHeight") > beforeWrap, await run("bottomGap()"));
+    await run(`live.appendToken("后续内容".repeat(64) + "本轮结束"); nextPaint()`);
+    await until("后续内容渲染结束", "chat.textContent.includes('本轮结束') && Math.abs(bottomGap()) <= 1");
+    check("重新排版后继续跟随流式正文", await run("Math.abs(bottomGap()) <= 1"), await run("bottomGap()"));
+    const readingPoint = await run("center(chat)");
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...readingPoint, deltaX: 0, deltaY: -240 });
+    await until("上翻离开底部", "bottomGap() > 160");
+    const readingTop = await run("chat.scrollTop");
+    await run(`live.appendToken("手动阅读期间".repeat(64)); nextPaint()`);
+    await until("上翻后新文字继续渲染", "chat.textContent.includes('手动阅读期间')");
+    await run("nextPaint()");
+    check("手动上翻后新文字不抢位置", await run("chat.scrollTop") === readingTop && !(await run("renderer.isScrollFollowActive()")));
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...readingPoint, deltaX: 0, deltaY: await run("chat.clientHeight + bottomGap()") });
+    await until("手动滚回底部", "Math.abs(bottomGap()) <= 1");
+    await run(`live.appendToken("恢复跟随".repeat(64)); nextPaint()`);
+    await until("回到底部后恢复跟随", "chat.textContent.includes('恢复跟随') && Math.abs(bottomGap()) <= 1");
+    check("回到底部后恢复跟随", await run("Math.abs(bottomGap()) <= 1"), await run("bottomGap()"));
+    await run("streamFollow.destroy(); renderer.messageArea.clear()");
+    await run(`
       const list = document.createElement("div");
       list.className = "biliscript-reading-subtitle";
       list.style.cssText = "width:360px;height:400px;flex:none";
-      list.innerHTML = Array.from({ length: 200 }, (_, index) => ScrollUI.buildReadingSubtitleItemHtml({
-        index, from: index, to: index + 1, content: "第" + index + "条字幕"
+      list.innerHTML = Array.from({ length: 1955 }, (_, index) => ScrollUI.buildReadingSubtitleItemHtml({
+        index, from: index, to: index + 1, content: ("第" + index + "条字幕").repeat(1 + index % 12)
       }, false)).join("");
       root.querySelector(".biliscript-reading-script-panel").replaceChildren(list);
-      ScrollUI.calibrateReadingSubtitleItemEstimate(list);
       const bottomGaps = () => {
         const rail = list.nextElementSibling;
         const thumb = getComputedStyle(rail, "::before");
@@ -486,12 +554,20 @@ await withBrowser({ loadExtension: false }, async ctx => {
     `);
     await until("字幕滚动条就绪", "bar(list)?.track > 0");
     await run("nextPaint()");
+    const initialHeight = await run("list.scrollHeight");
     await run("list.scrollTo({ top: list.scrollHeight / 2, behavior: 'instant' }); nextPaint()");
-    await run("list.scrollTo({ top: list.scrollHeight, behavior: 'instant' }); nextPaint()");
+    const track = await run("bar(list)");
+    const middle = track.y - 6 + track.track / 2;
+    check("字幕滑块中心可拖动", await run(`hitAt(list, ${track.x}, ${middle})`));
+    await pointer("mousePressed", track.x, middle, 1);
+    await pointer("mouseMoved", track.x, track.y + track.track, 1);
+    await pointer("mouseReleased", track.x, track.y + track.track);
     await run("nextPaint()");
     const gaps = await run("bottomGaps()");
+    const endHeight = await run("list.scrollHeight");
+    check("长短字幕混排时滚动范围稳定", initialHeight === endHeight, {initialHeight, endHeight});
     check("滚到字幕末尾时滑块同步到底", Math.abs(gaps.content) <= 1 && Math.abs(gaps.thumb) <= 1, gaps);
-    await run("dispose(); follow.destroy()");
+    await run("dispose()");
     check("卸载恢复原生滚动", await run("!root.querySelector('.chat-turns, [data-biliscript-scrollarea], [data-biliscript-rail]')"));
   } finally {
     await screenshot(cdp, path.join(out, "end.png"));

@@ -87,7 +87,7 @@ function extractScopeBody(cssText: string, scopeHeader: string): string {
   return "";
 }
 
-describe("长回复屏外段落跳过渲染（M13）", () => {
+describe("阅读器长内容布局", () => {
   const BLOCKS = ["p", "h3", "h4", "h5", "h6", "ul", "ol", "pre", "table", "blockquote", "hr"];
 
   const findRule = (cssText: string, selector: string) =>
@@ -101,55 +101,19 @@ describe("长回复屏外段落跳过渲染（M13）", () => {
       );
     });
 
-  it("reader-chat.css 对话区 markdown 块级容器逐块 c-v:auto + auto 记忆占位（流式消息豁免）", () => {
+  it("对话按实际高度排版，折展动画与浮层开启时解除绘制裁剪", () => {
     const chatScope = extractScopeBody(read(CHAT_CSS), "@scope (#biliscript-reading-view .biliscript-reading-chat)");
-    expect(chatScope.length).toBeGreaterThan(0);
-    for (const block of BLOCKS) {
-      const rule = findRule(chatScope, `.chat-msg-assistant:not(.chat-msg-streaming) ${block}`);
-      expect(rule, `chat 分区缺块级 c-v 规则: ${block}`).toBeTruthy();
-      expect(rule).toMatch(/contain-intrinsic-size: auto none auto \d+px;/);
-    }
+    expect(chatScope).not.toContain("contain-intrinsic-size");
+    expect(chatScope).not.toContain("content-visibility: auto");
+    expect(chatScope).toMatch(/\.chat-msg:not\(\.chat-msg-streaming\)[^{}]*\{\s*contain: content;/);
+    expect(chatScope).toMatch(/\.chat-msg:has\([^{}]*\)\s*\{\s*contain: none;/);
   });
 
-  it("reader-chat.css 对话消息、已渲染 Mermaid 与折叠思考块启用离屏隔离，流式态与浮层展开态显式豁免", () => {
-    const chatScope = extractScopeBody(read(CHAT_CSS), "@scope (#biliscript-reading-view .biliscript-reading-chat)");
-    expect(chatScope.length).toBeGreaterThan(0);
-    const completedMsgRule = findRule(chatScope, ".chat-msg:not(.chat-msg-streaming)");
-    expect(completedMsgRule, "缺少已完成对话消息容器 c-v:auto 规则").toBeTruthy();
-    expect(completedMsgRule).toMatch(/contain-intrinsic-size: auto none auto \d+px;/);
-
-    const mermaidRule = findRule(
-      chatScope,
-      '.chat-msg-assistant:not(.chat-msg-streaming) .biliscript-md-mermaid[data-biliscript-mermaid="done"]'
-    );
-    expect(mermaidRule, "缺少已渲染 Mermaid 容器 c-v:auto 规则").toBeTruthy();
-    expect(mermaidRule).toMatch(/contain-intrinsic-size: auto none auto \d+px;/);
-
-    const collapsedThinkingRule = findRule(
-      chatScope,
-      ".chat-msg:not(.chat-msg-streaming) .chat-thinking.chat-thinking-collapsed"
-    );
-    const collapsedThoughtChainRule = findRule(
-      chatScope,
-      ".chat-msg:not(.chat-msg-streaming) .chat-thought-chain.chat-thought-chain-collapsed"
-    );
-    expect(collapsedThinkingRule, "缺少折叠思考块 c-v:auto 规则").toBeTruthy();
-    expect(collapsedThoughtChainRule, "缺少折叠思维链 c-v:auto 规则").toBeTruthy();
-    expect(collapsedThinkingRule).toMatch(/contain-intrinsic-size: auto none auto \d+px;/);
-
-    const visibleRules = (chatScope.replace(/\/\*[\s\S]*?\*\//g, "").match(/[^{}]+\{[^}]*\}/g) || []).filter((rule) =>
-      rule.includes("content-visibility: visible")
-    );
-    const streamingVisible = visibleRules.find((rule) =>
-      rule.includes(".chat-msg.chat-msg-streaming")
-    );
-    expect(streamingVisible, "缺少流式消息显式 content-visibility: visible 豁免").toBeTruthy();
-    expect(streamingVisible).toContain(".chat-msg:has(");
-
+  it("字幕容器和各行都按实际高度排版", () => {
     const findSubtitleContainerContentVisibilityViolations = (cssText: string) => {
       const stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, "");
       const containerRules = (stripped.match(/[^{}]+\{[^}]*\}/g) || []).filter((rule) =>
-        /\.biliscript-reading-subtitle(?![-\w])/.test(rule.split("{")[0])
+        /\.biliscript-reading-(?:subtitle|item)(?![-\w])/.test(rule.split("{")[0])
       );
       return {
         matchedCount: containerRules.length,
@@ -174,16 +138,13 @@ describe("长回复屏外段落跳过渲染（M13）", () => {
     ).toHaveLength(1);
   });
 
-  it("reader.css 解释卡同步逐块 c-v:auto；概览条目统一为 auto 记忆 + none 宽占位", () => {
+  it("解释卡保留逐块离屏渲染", () => {
     const css = read(READER_CSS);
     for (const block of BLOCKS) {
       const rule = findRule(css, `.biliscript-reading-explain-card-answer ${block}`);
       expect(rule, `解释卡缺块级 c-v 规则: ${block}`).toBeTruthy();
       expect(rule).toMatch(/contain-intrinsic-size: auto none auto \d+px;/);
     }
-    expect(css).toMatch(
-      /\.biliscript-reading-item \{[^}]*contain-intrinsic-size: auto none auto var\(--biliscript-reader-item-estimate, 44px\);/s
-    );
   });
 });
 

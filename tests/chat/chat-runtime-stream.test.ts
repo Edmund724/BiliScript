@@ -1623,7 +1623,7 @@ describe("M14 增量：流式滚动瞬时化 / 思考文本滚动合帧 / flush 
     expect(textNode.scrollTop).toBe(500);
   });
 
-  it("流式消息带 chat-msg-streaming 类（豁免 content-visibility），下一次发送上屏时摘除上一条", async () => {
+  it("流式消息带 chat-msg-streaming 类，下一次发送上屏时摘除上一条", async () => {
     const { deps, runtime } = await makeRuntime("问题一");
     const node1 = assistantNode(deps);
     const raf = holdRaf();

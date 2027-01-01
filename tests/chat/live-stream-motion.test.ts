@@ -324,8 +324,8 @@ describe("Phase 4.4 (#175): 实时首条发送建议区退场与用户气泡上�
   });
 });
 
-describe("Phase 4.4 (#175): 思考链防裁切 content-visibility 临时豁免与清理守卫", () => {
-  it("非流式消息思考链整体与单步折展期间临时豁免 content-visibility，仅在 grid-template-rows 落定或兜底后恢复，减少动效/缩放/跨文档零残留", async () => {
+describe("思考链折展期间的绘制裁剪与清理", () => {
+  it("非流式消息思考链整体与单步折展期间临时解除绘制裁剪，仅在 grid-template-rows 落定或兜底后恢复，减少动效/缩放/跨文档零残留", async () => {
     const { view, messages } = mountReaderShell();
     const renderer = createChatStreamRenderer({
       messages,
@@ -598,7 +598,7 @@ describe("Phase 4.4 (#175): 历史用户消息内联编辑临界阻尼 WAAPI FLI
 describe("Phase 4.4 (#175): reader-chat.css 语义令牌与降级守卫静态契约", () => {
   const css = readFileSync(resolve(process.cwd(), "packages/reader/src/styles/reader-chat.css"), "utf8");
 
-  it("思考链与单步折展切换至 --biliscript-motion-spring-crisp 并具备 content-visibility 临时豁免规则", () => {
+  it("思考链与单步折展使用 --biliscript-motion-spring-crisp 并临时解除绘制裁剪", () => {
     const gridTransition = /transition:\s*grid-template-rows var\(--biliscript-motion-duration-spring-crisp\) var\(--biliscript-motion-spring-crisp\)[;,]/;
     const chain = css.match(/^\s*\.chat-thought-chain\s*\{([^{}]*)\}/m)?.[1] ?? "";
     const step = css.match(/^\s*\.chat-thought-step-panel\s*\{([^{}]*)\}/m)?.[1] ?? "";

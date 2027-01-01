@@ -688,11 +688,7 @@ export function createMessageActionsController(deps: MessageActionsDeps): Messag
     }
     deps.messages
       .querySelectorAll<HTMLElement>(".chat-msg-assistant.chat-msg-streaming")
-      .forEach((el) => {
-        const height = el.offsetHeight;
-        if (height > 0) el.style.containIntrinsicBlockSize = `auto ${height}px`;
-        el.classList.remove("chat-msg-streaming");
-      });
+      .forEach((el) => el.classList.remove("chat-msg-streaming"));
     const node = doc.createElement("div");
     node.className = "chat-msg chat-msg-assistant chat-msg-streaming";
     if (runId) node.setAttribute("data-run-id", runId);

@@ -98,7 +98,7 @@ describe("字幕列表分批渲染", () => {
     shell.renderReadingView();
     expect(renderedItemCount()).toBe(120);
     expect(subtitleList().lastElementChild?.getAttribute("data-index")).toBe("119");
-    expect(rafPending.size).toBe(2);
+    expect(rafPending.size).toBe(1);
   });
 
   it("rAF 每帧追加直至完成：800 条不重不漏，按序收尾", () => {
@@ -275,7 +275,7 @@ describe("字幕列表分批渲染", () => {
     transitionReaderShell("open");
     shell.renderReadingView();
     expect(renderedItemCount()).toBe(120);
-    expect(rafPending.size).toBe(2);
+    expect(rafPending.size).toBe(1);
     shell.closeReadingView();
     expect(rafPending.size).toBe(0);
     expect(rafCancelled.length).toBeGreaterThanOrEqual(1);

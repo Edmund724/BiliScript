@@ -637,8 +637,7 @@
     transition-property: background, box-shadow, transform, border-color;
     transition-duration: var(--biliscript-motion-duration-normal), var(--biliscript-motion-duration-normal), var(--bs-tr-instant);
     transition-timing-function: var(--biliscript-ease-out-strong), var(--biliscript-ease-out-strong), var(--bs-tr-out);
-    content-visibility: auto;
-    contain-intrinsic-size: auto none auto var(--biliscript-reader-item-estimate, 44px);
+    contain: content;
   }
 
   .biliscript-reading-time {
@@ -1302,7 +1301,7 @@
   .biliscript-ocr-line {
     --biliscript-reader-time-col: 8ch;
     padding: var(--biliscript-space-sm) 0;
-    content-visibility: visible;
+    contain: none;
   }
 
   .biliscript-ocr-line .biliscript-reading-time {

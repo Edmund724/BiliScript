@@ -151,6 +151,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   const textViewer = createChatTextViewer();
   let shouldAutoScrollMessages = true;
   let pendingLayout: ResizeObserver | undefined;
+  let streamLayout: ResizeObserver | undefined;
 
   const smoothScrollFollower = createSmoothScrollFollower({
     element: deps.messages,
@@ -167,6 +168,26 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
 
   function isScrollFollowActive(): boolean {
     return Boolean(pendingLayout) || smoothScrollFollower.isActive();
+  }
+
+  function stopWatchingStream(observer: ResizeObserver | undefined): void {
+    if (!observer || observer !== streamLayout) return;
+    observer.disconnect();
+    streamLayout = undefined;
+  }
+
+  function watchStreamLayout(node: HTMLDivElement): ResizeObserver | undefined {
+    const { messages } = deps;
+    const Observer = messages.ownerDocument.defaultView?.ResizeObserver;
+    if (!Observer || !node.classList.contains("chat-msg-streaming")) return;
+    streamLayout?.disconnect();
+    streamLayout = new Observer(() => {
+      if (!node.isConnected || !messages.clientHeight || smoothScrollFollower.isActive()) return;
+      scrollToBottom(false, { smoothFollow: true });
+    });
+    streamLayout.observe(node);
+    streamLayout.observe(messages);
+    return streamLayout;
   }
 
   function alignBottomAfterLayout(): void {
@@ -254,6 +275,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
   });
 
   function createTurnHandle(node: HTMLDivElement, opts?: { initialThinking?: string }): ChatAssistantTurn {
+    const layout = watchStreamLayout(node);
     const syncSources = sourceSheet.bindTurn(node);
     function syncToolSources(): void {
       syncSources(thoughtChain.takeSearchSources(node), collectNumberedPages([], thoughtChain.takeBrowserSources(node)));
@@ -309,6 +331,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     }
 
     function settleStream(status: "finished" | "failed" | "cancelled"): void {
+      stopWatchingStream(layout);
       thoughtChain.flushPendingThinking(node);
       tokenStream.cancelFlush();
       tokenStream.clearTailReveal(node);
@@ -415,6 +438,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     }
 
     function discard(): void {
+      stopWatchingStream(layout);
       tokenStream.cancelFlush();
       cancelScrollFollow();
       thoughtChain.settleTools(node, "cancelled");
@@ -543,6 +567,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       textViewer.close(opts?.restoreFocus);
     },
     clear() {
+      stopWatchingStream(streamLayout);
       tokenStream.cancelFlush();
       cancelScrollFollow();
       messageActions.cancelLiveEnterAnimations();

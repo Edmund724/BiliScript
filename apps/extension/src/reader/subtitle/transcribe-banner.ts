@@ -56,7 +56,6 @@ import {
 import {
   SUBTITLE_FIRST_BATCH,
   buildReadingSubtitleItemHtml,
-  calibrateReadingSubtitleItemEstimate,
   cancelReadingSubtitleAppend,
   findFirstVisibleChildIndex,
   startReadingSubtitleAppendTask,
@@ -1144,9 +1143,6 @@ export function projectSubtitleList(options?: { searchQuery?: string }): void {
   syncSubtitleScrollExitLiteState(subtitleList, subtitleItems.length);
   syncScrollTopRecedeState(subtitleList);
   subtitleScrollFollow.guardLayoutReset();
-  calibrateReadingSubtitleItemEstimate(subtitleList, {
-    onBeforeScrollAdjust: () => subtitleScrollFollow.guardLayoutReset()
-  });
   if (firstEnd < subtitleItems.length) {
     startReadingSubtitleAppendTask({
       listEl: subtitleList,

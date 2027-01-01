@@ -136,7 +136,7 @@
     "otherAs": 1
   },
   "packages/reader/src/views/batched-render.ts": {
-    "otherAs": 2
+    "otherAs": 1
   },
   "apps/extension/src/reader/chat/model-panel.ts": {
     "otherAs": 1

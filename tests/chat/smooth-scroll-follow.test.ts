@@ -314,6 +314,32 @@ describe("smooth-scroll-follow：可打断的指数插值平滑追底", () => {
     expect(queue.size).toBe(0);
   });
 
+  it("贴底的 scroll 事件结算前正文增高，下一批流式输出仍能继续跟随", async () => {
+    const { el, setScrollHeight, setScrollTop } = createScrollableEl();
+    const { step } = mockRafQueue();
+    const renderer = createChatStreamRenderer({ messages: el, getTimestampNavDeps: () => ({}) });
+    const controller = createScrollFollowController({
+      messages: el,
+      scrollBottomBtn: document.createElement("button"),
+      setAutoScroll: renderer.setAutoScroll,
+      scrollToBottom: renderer.scrollToBottom,
+      isProgrammaticFollowActive: renderer.isScrollFollowActive
+    });
+    controller.bind();
+    const turn = renderer.messageArea.appendAssistantMessage();
+    setScrollTop(800);
+    el.dispatchEvent(new Event("scroll"));
+    setScrollHeight(1400);
+    step(16);
+    turn.appendToken("下一段正文");
+    step(32);
+    await Promise.resolve();
+    step(48);
+    expect(el.scrollTop).toBeGreaterThan(800);
+    controller.destroy();
+    turn.discard();
+  });
+
   it("联调 createScrollFollowController：流式平滑追底期间距底暂超 40px 时不误关自动滚动，用户上滚后立即停跟", async () => {
     const el = document.createElement("div");
     let currentHeight = 1000;

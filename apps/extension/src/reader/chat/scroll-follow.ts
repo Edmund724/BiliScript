@@ -71,6 +71,7 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
   let scrollBottomHold = false;
   let userInterrupted = false;
   let lastObservedScrollTop = deps.messages.scrollTop;
+  let bottomAtScroll: number | undefined;
 
   function computeDistances(): { nearBottom: boolean; showButton: boolean } {
     const { scrollTop, scrollHeight, clientHeight } = deps.messages;
@@ -187,7 +188,9 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
   function flushScrollAutoScrollSync(): void {
     cancelScheduledFrame = null;
     const currentTop = deps.messages.scrollTop;
-    const { nearBottom, showButton } = computeDistances();
+    const wasAtBottom = bottomAtScroll === currentTop;
+    bottomAtScroll = undefined;
+    const { nearBottom, showButton } = wasAtBottom ? { nearBottom: true, showButton: false } : computeDistances();
     const programmaticFollow = Boolean(deps.isProgrammaticFollowActive?.());
     if (!nearBottom && (scrollBottomHold || programmaticFollow)) {
       lastObservedScrollTop = currentTop;
@@ -232,6 +235,8 @@ export function createScrollFollowController(deps: ChatScrollFollowDeps): ChatSc
 
   function notifyScrolled(): void {
     syncScrollTopRecedeState(deps.messages);
+    const { scrollTop, clientHeight, scrollHeight } = deps.messages;
+    bottomAtScroll = clientHeight > 0 && Math.abs(scrollTop + clientHeight - scrollHeight) <= 1 ? scrollTop : undefined;
     if (cancelScheduledFrame !== null) {
       return;
     }
