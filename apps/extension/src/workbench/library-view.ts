@@ -285,18 +285,13 @@ export function mountLibrary(actions: LibraryActions) {
         ...data.topics.map(topic => new Option(topic.name, topic.id)));
       if (previous === "saved" || data.topics.some(topic => topic.id === previous)) scope.value = previous;
       rebuildCustomSelectOptions(scope);
-      const topics = element("topics");
-      topics.replaceChildren(...data.topics.map(topic => button(topic.name, () => setScope(topic.id))));
-      if (!data.topics.length) topics.append(button("新建专题", () => openTopic("new")));
-      const recent = element("recent");
       const videoSessions = data.items.filter(item => item.kind === "chat" && !item.segmentId);
-      const sidebarItems = videoSessions.length ? videoSessions : data.items.filter(item => item.kind === "video");
-      recent.replaceChildren(...sidebarItems.slice(0, 8).map(item => {
+      element("video-sessions").replaceChildren(...videoSessions.map(item => {
         const link = button(item.title, () => openDetail(item));
         link.title = item.title;
         return link;
       }));
-      element("recent-section").hidden = !sidebarItems.length;
+      element("video-section").hidden = !videoSessions.length;
       render();
     } catch (error) {
       if (id !== loading) return;
@@ -356,7 +351,7 @@ export function mountLibrary(actions: LibraryActions) {
   more.onclick = appendRows;
   ask.onclick = () => void attach(selection());
   element("group").onclick = () => openTopic("add");
-  element("create").onclick = element("new-topic").onclick = () => openTopic("new");
+  element("create").onclick = () => openTopic("new");
   removeTopic.onclick = () => openTopic("delete");
   ungroup.onclick = () => {
     const topic = currentTopic();

@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { buildGeneralSegmentCards } from "@biliscript/core/ai/general-stream";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { element, initializeControls } from "../../apps/extension/src/workbench/controls.js";
-import { mountSidebar } from "../../apps/extension/src/workbench/sidebar.js";
+import { mountSidebar, renderRecent } from "../../apps/extension/src/workbench/sidebar.js";
 
 const markup = readFileSync("apps/extension/public/workbench.html", "utf8");
 const bodyMarkup = new DOMParser().parseFromString(markup, "text/html").body.innerHTML;
@@ -69,4 +70,27 @@ it("拖拽分隔条调整侧栏宽度并持久化，键盘调整受最小最大�
   expect(document.body.style.getPropertyValue("--wb-sidebar-user-width")).toBe("420px");
   expect(resizer.getAttribute("aria-valuenow")).toBe("420");
   expect(window.localStorage.getItem("biliscript.workbench.sidebarWidth")).toBe("420");
+});
+
+it("最近按段 ID 区分同名对话，切换、删除和新聊天后同步当前项", () => {
+  const cards = buildGeneralSegmentCards([
+    { role: "user", content: "操作系统", segmentId: "first", createdAt: 1000 },
+    { role: "user", content: "操作系统", segmentId: "second", createdAt: 2000 }
+  ]);
+  const events: string[] = [];
+  const actions = {
+    select(id: string) { events.push("选择 " + id); },
+    remove(id: string) { events.push("删除 " + id); }
+  };
+  renderRecent(cards, "second", actions);
+  expect(element("recent-section").hidden).toBe(false);
+  expect(element("recent").querySelector("[aria-current]")?.parentElement?.dataset.segmentId).toBe("second");
+  element("recent").querySelector<HTMLButtonElement>('[data-segment-id="first"] button')!.click();
+  element("recent").querySelector<HTMLButtonElement>('[data-segment-id="second"] .remove-segment')!.click();
+  expect(events).toEqual(["选择 first", "删除 second"]);
+  renderRecent(cards, null, actions);
+  expect(element("recent").querySelector("[aria-current]")).toBeNull();
+  renderRecent([], null, actions);
+  expect(element("recent-section").hidden).toBe(true);
+  expect(element("recent").childElementCount).toBe(0);
 });

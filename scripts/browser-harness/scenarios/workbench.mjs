@@ -82,9 +82,10 @@ async function interceptChat(ctx) {
 async function run(ctx) {
   const { cdp } = await attachPage(ctx.browser);
   ctx.cdps = [cdp];
-  const worker = createWorkerSession({ pageCdp: cdp, browser: ctx.browser });
+  const worker = createWorkerSession({
+    pageCdp: cdp, browser: ctx.browser, onReconnect: handle => { ctx.cdps.push(handle.cdp); }
+  });
   await worker.ensureAlive();
-  ctx.cdps.push(worker.handle.cdp);
   const url = await worker.evaluate('chrome.runtime.getURL("workbench.html")');
   await worker.evaluate(`chrome.storage.sync.set({webSearchEnabled:false,aiProviders:[{
     id:"workbench-test",presetId:"custom",name:"本地测试",baseUrl:"https://api.openai.com/v1",
@@ -117,7 +118,7 @@ async function run(ctx) {
     await expect("笔记和高亮聚合", 'document.querySelectorAll("#entries li").length===2');
     await click(cdp, "#kind + .custom-select-trigger");
     await click(cdp, ".custom-select-option[data-value=note]");
-    await expect("按类型筛选笔记", 'document.querySelectorAll("#entries li").length===1 && document.querySelector("#entries .item span").textContent.startsWith("笔记")');
+    await expect("按类型筛选笔记", 'document.querySelectorAll("#entries li").length===1 && document.querySelector("#entries .item-text > span").textContent.startsWith("笔记")');
     await click(cdp, "#kind + .custom-select-trigger");
     await click(cdp, '.custom-select-wrapper:has(#kind) .custom-select-option[data-value=""]');
     await expect("切回所有类型", 'document.querySelectorAll("#entries li").length===2');
@@ -158,8 +159,18 @@ async function run(ctx) {
     await click(cdp, "#chat");
     await expect("切换任务保留对话附件", attached);
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 680, deviceScaleFactor: 1, mobile: false });
+    await click(cdp, "#open-sidebar");
+    await expect("窄屏工作台显示侧栏抽屉", `(async () => {
+      const drawer = document.querySelector("#sidebar-drawer");
+      await Promise.allSettled(drawer.getAnimations().map(a => a.finished));
+      const side = drawer.querySelector("#sidebar");
+      return drawer.matches(":modal") && side.getBoundingClientRect().left === 0 &&
+        side.scrollWidth <= side.clientWidth + 1 && document.elementFromPoint(innerWidth-1, innerHeight/2) === drawer;
+    })()`);
+    await screenshot(cdp, path.join(dir, "compact-sidebar.png"));
     await click(cdp, "#library");
-    await expect("窄屏资料无横向溢出", '["body","#sidebar","#materials","#results"].every(s=>{const n=document.querySelector(s);return n.scrollWidth<=n.clientWidth+1})');
+    await expect("进入资料库后收起抽屉", '!document.querySelector("#sidebar-drawer").open && !document.querySelector("#materials").hidden');
+    await expect("窄屏资料无横向溢出", '["body","#materials","#results"].every(s=>{const n=document.querySelector(s);return n.scrollWidth<=n.clientWidth+1})');
     await captureLibrary(cdp, "compact");
     await click(cdp, "#remove-topic");
     await click(cdp, "#topic-dialog [type=submit]");
@@ -175,6 +186,71 @@ async function run(ctx) {
     assert.ok(requests[0].includes("地址空间") && requests[0].includes("页表记录虚拟地址映射") && requests[0].includes("这两份资料有什么联系？"));
     checks.push("仅在发送后提交选定的两份正文和问题");
     await screenshot(cdp, path.join(dir, "answer.png"));
+    const chat = expression => `(() => {
+      const doc = document.querySelector("#conversation iframe").contentDocument;
+      return (${expression});
+    })()`;
+    const firstTitle = "这两份资料有什么联系？";
+    await expect("主对话同步最近标题和当前段，内嵌页只使用工作台侧栏", chat(`
+      document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}" &&
+      doc.querySelector(".general-chat-title")?.textContent === "${firstTitle}" &&
+      !doc.querySelector(".general-sidebar, .general-sidebar-toggle")
+    `));
+    await click(cdp, "#tasks");
+    await click(cdp, "#start");
+    const blank = chat(`!document.querySelector("#conversation").hidden &&
+      doc.querySelector(".general-chat-title")?.textContent === "新聊天" &&
+      !doc.querySelector(".chat-msg") && !document.querySelector("#recent [aria-current]") &&
+      document.querySelector("#recent").childElementCount === 1`);
+    await expect("工作台新聊天返回空白主区，不产生空历史", blank);
+    await click(cdp, "#recent button:first-child");
+    await expect("选择最近段还原原文与高亮", chat(`doc.body.innerText.includes("已对照两份课程资料") &&
+      document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}"`));
+    await click(cdp, "#biliscript-reading-chat-new-btn", true);
+    await expect("内嵌页新聊天清除侧栏当前项", blank);
+    await click(cdp, "#biliscript-reading-chat-input", true);
+    await cdp.send("Input.insertText", { text: "另一个问题" });
+    await click(cdp, ".chat-send-btn", true);
+    await expect("首条发送后最近增加一段", chat(`doc.body.innerText.includes("已对照两份课程资料") &&
+      document.querySelector("#recent").childElementCount === 2 &&
+      document.querySelector("#recent > :first-child [aria-current]")?.textContent === "另一个问题"`));
+    assert.equal(requests.length, 2);
+    assert.ok(!requests[1].includes(firstTitle));
+    const video = await cdp.evaluate(`chrome.runtime.sendMessage({ type: "subtitle-cache", op: "put-conversation", conversation: {
+      id: "video-chat", kind: "chat", site: "bilibili", bvid: "BV1draft0001", isVideoContext: true,
+      contextRef: { bvid: "BV1draft0001", cid: "702", pageIndex: 2 }, contextTitle: "操作系统", updatedAt: 1000,
+      title: "课程回顾", messages: [{ role: "user", content: "页表有哪些作用？" }]
+    } })`);
+    assert.equal(video.ok, true);
+    await click(cdp, "#library");
+    await expect("视频会话独立列出", 'document.querySelector("#video-sessions")?.textContent === "课程回顾"');
+    await click(cdp, "#video-sessions button");
+    await expect("视频会话沿用资料库详情", 'document.querySelector("#detail").open && document.querySelector("#text").textContent.includes("页表有哪些作用？")');
+    await click(cdp, "#detail [data-close]");
+    await click(cdp, "#recent > :last-child button:first-child");
+    await expect("从资料库选回之前的段", chat(`doc.querySelector(".general-chat-title")?.textContent === "${firstTitle}" &&
+      document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}"`));
+    async function sample(palette, theme) {
+      const name = palette + "-" + theme;
+      await cdp.evaluate(`chrome.storage.sync.set({ readerTheme: "${theme}", readerPalette: "${palette}", readerThemeUserSet: true })`);
+      await expect(name + " 工作台和内嵌页主题一致，当前段高亮", chat(`
+        document.documentElement.matches('[data-palette="${palette}"][data-theme="${theme}"]') &&
+        doc.querySelector('#biliscript-reading-view[data-palette="${palette}"][data-theme="${theme}"]') &&
+        getComputedStyle(document.querySelector("#sidebar")).backgroundColor === doc.defaultView.getComputedStyle(doc.body).backgroundColor &&
+        getComputedStyle(document.querySelector("#recent [aria-current]")).backgroundColor !== "rgba(0, 0, 0, 0)" &&
+        document.querySelector("#settings").getBoundingClientRect().bottom >= innerHeight - 32
+      `));
+      await screenshot(cdp, path.join(dir, "chat-" + name + ".png"));
+    }
+    await sample("flyme", "dark");
+    await sample("editorial", "dark");
+    await sample("editorial", "light");
+    await sample("flyme", "light");
+    await click(cdp, "#recent > :not(:has([aria-current])) .remove-segment");
+    await click(cdp, ".confirm-dialog-confirm-danger", true);
+    await expect("删除另一段后保留当前段和视频会话", chat(`document.querySelector("#recent").childElementCount === 1 &&
+      document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}" &&
+      document.querySelector("#video-sessions")?.textContent === "课程回顾" && doc.body.innerText.includes("已对照两份课程资料")`));
     const sidebarWidth = await cdp.evaluate('document.querySelector("#sidebar").getBoundingClientRect().width');
     const handle = await cdp.evaluate(`(() => {
       const rect = document.querySelector("#sidebar-resizer").getBoundingClientRect();
@@ -228,7 +304,7 @@ async function run(ctx) {
     })()`);
     await expect("工作台右上角菜单隐藏历史对话", `(() => {
       const doc = document.querySelector("#conversation iframe").contentDocument;
-      return getComputedStyle(doc.querySelector("#biliscript-reading-chat-history-btn")).display === "none";
+      return !doc.querySelector("#biliscript-reading-chat-history-btn")?.getClientRects().length;
     })()`);
     await screenshot(cdp, path.join(dir, "settings.png"));
     assert.deepEqual(errors, []);

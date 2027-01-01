@@ -4,7 +4,7 @@ import type { GeneralChatView } from "../general/panel-link.js";
 import { mountLibrary } from "../workbench/library-view.js";
 import { mountTasks } from "../workbench/tasks.js";
 import { element, initializeControls } from "../workbench/controls.js";
-import { mountSidebar } from "../workbench/sidebar.js";
+import { mountSidebar, renderRecent } from "../workbench/sidebar.js";
 
 async function mount() {
   syncPageAppearance();
@@ -17,6 +17,7 @@ async function mount() {
   mountSidebar();
   const conversation = element("conversation");
   const sections = { chat: conversation, library: element("materials"), tasks: element("jobs") };
+  const start = element<HTMLButtonElement>("start");
   const settings = element<HTMLButtonElement>("settings");
   const notice = element("notice");
   const count = element("task-count");
@@ -57,6 +58,10 @@ async function mount() {
   element("tasks").onclick = () => show("tasks");
   element("library").onclick = openLibrarySearch;
   element("search").onclick = openLibrarySearch;
+  start.onclick = () => {
+    show("chat");
+    view?.newSegment();
+  };
   settings.onclick = () => {
     show("chat");
     view?.openSettings();
@@ -72,7 +77,19 @@ async function mount() {
     tabId: tab.id,
     setView(next) {
       view = next;
-      settings.disabled = !next;
+      settings.disabled = start.disabled = !next;
+    },
+    historyChanged(cards, currentId) {
+      renderRecent(cards, currentId, {
+        select(id) {
+          show("chat");
+          view?.selectSegment(id);
+        },
+        remove(id) {
+          show("chat");
+          view?.deleteSegment(id);
+        }
+      });
     }
   });
 }

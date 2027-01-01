@@ -1,5 +1,6 @@
+import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
 import { renderUiIcon, type UiIconName } from "@biliscript/reader/ui/icon-registry";
-import { element } from "./controls.js";
+import { button, element } from "./controls.js";
 
 const WIDTH_STORAGE_KEY = "biliscript.workbench.sidebarWidth";
 const COLLAPSED_STORAGE_KEY = "biliscript.workbench.sidebarCollapsed";
@@ -34,11 +35,36 @@ function renderToggleIcon(button: HTMLButtonElement, collapsed: boolean): void {
   button.insertAdjacentHTML("afterbegin", renderUiIcon(icon, { size: 18 }));
 }
 
+export function renderRecent(
+  cards: readonly GeneralSegmentCard[],
+  currentId: string | null,
+  actions: { select(id: string): void; remove(id: string): void }
+): void {
+  element("recent").replaceChildren(...cards.map(({ segmentId, title }) => {
+    const row = document.createElement("div");
+    row.dataset.segmentId = segmentId;
+    const open = button(title, () => actions.select(segmentId));
+    open.title = title;
+    if (segmentId === currentId) open.setAttribute("aria-current", "true");
+    const remove = button("", () => actions.remove(segmentId));
+    remove.className = "remove-segment";
+    remove.title = "删除这段对话";
+    remove.setAttribute("aria-label", `删除「${title}」`);
+    remove.insertAdjacentHTML("afterbegin", renderUiIcon("trash", { size: 18 }));
+    row.append(open, remove);
+    return row;
+  }));
+  element("recent-section").hidden = !cards.length;
+}
+
 export function mountSidebar(): void {
   const body = document.body;
   const sidebar = element("sidebar");
   const resizer = element("sidebar-resizer");
   const collapse = element<HTMLButtonElement>("collapse");
+  const drawer = element<HTMLDialogElement>("sidebar-drawer");
+  const open = element<HTMLButtonElement>("open-sidebar");
+  const narrow = window.matchMedia?.("(width < 720px)");
 
   function renderedWidth(): number {
     const rect = sidebar.getBoundingClientRect().width;
@@ -88,7 +114,7 @@ export function mountSidebar(): void {
 
   resizer.addEventListener("pointerdown", event => {
     if (event.button !== 0 || body.dataset.sidebarCollapsed === "1") return;
-    if (window.matchMedia?.("(max-width: 720px)")?.matches) return;
+    if (narrow?.matches) return;
     session = { pointerId: event.pointerId, startX: event.clientX, startWidth: renderedWidth() };
     body.dataset.sidebarResizing = "1";
     try {
@@ -114,7 +140,25 @@ export function mountSidebar(): void {
     applyWidth(renderedWidth() + delta, true);
   });
 
-  collapse.onclick = () => setCollapsed(body.dataset.sidebarCollapsed !== "1", true);
+  open.insertAdjacentHTML("afterbegin", renderUiIcon("panelLeftOpen", { size: 18 }));
+  open.onclick = () => {
+    drawer.append(sidebar);
+    syncToggle(false);
+    drawer.showModal();
+  };
+  drawer.onclose = () => {
+    drawer.after(sidebar);
+    syncToggle(body.dataset.sidebarCollapsed === "1");
+  };
+  drawer.addEventListener("click", event => {
+    if (event.target === drawer || (event.target instanceof Element && event.target.closest("button"))) drawer.close();
+  }, true);
+  narrow?.addEventListener("change", () => {
+    if (drawer.open) drawer.close();
+  });
+  collapse.onclick = () => {
+    if (!narrow?.matches) setCollapsed(body.dataset.sidebarCollapsed !== "1", true);
+  };
 
   const storedWidth = Number(readStored(WIDTH_STORAGE_KEY));
   if (Number.isFinite(storedWidth) && storedWidth > 0) applyWidth(storedWidth, false);

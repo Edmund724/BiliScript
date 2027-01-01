@@ -14,7 +14,9 @@
     <link rel="stylesheet" href="./entry/styles/workbench.css" />
   </head>
   <body class="workbench onboarding-page">
-    <aside id="sidebar">
+    <button id="open-sidebar" aria-controls="sidebar-drawer" aria-haspopup="dialog" aria-label="展开工作台侧栏">工作台</button>
+    <dialog id="sidebar-drawer" aria-label="工作台侧栏"></dialog>
+    <aside id="sidebar" aria-label="工作台侧栏">
       <header class="sidebar-header">
         <div class="brand"><img class="brand-logo" src="./icons/brand-mark.svg" alt="" width="26" height="22" /><span class="brand-name">BiliScript</span></div>
         <div class="sidebar-actions">
@@ -22,19 +24,20 @@
           <button id="collapse" data-icon="panelLeftClose" aria-label="收起侧栏" title="收起侧栏" aria-controls="sidebar" aria-expanded="true"></button>
         </div>
       </header>
+      <button id="start" class="primary" data-icon="newChat" aria-label="新聊天" title="新聊天" disabled><span class="label">新聊天</span></button>
       <nav aria-label="工作台">
         <button id="chat" data-icon="messageSquare" aria-current="page" title="主对话"><span class="label">主对话</span></button>
         <button id="library" data-icon="bookMarked" title="资料库"><span class="label">资料库</span></button>
         <button id="tasks" data-icon="batchSummary" title="任务"><span class="label">任务</span><span id="task-count"></span></button>
       </nav>
       <div class="shortcuts">
-        <section>
-          <header><h2>专题</h2><button id="new-topic" data-icon="plus" aria-label="新建专题" title="新建专题"></button></header>
-          <div id="topics"></div>
-        </section>
         <section hidden id="recent-section">
-          <header><h2>视频会话</h2></header>
+          <header><h2>最近</h2></header>
           <div id="recent"></div>
+        </section>
+        <section hidden id="video-section">
+          <header><h2>视频会话</h2></header>
+          <div id="video-sessions"></div>
         </section>
       </div>
       <button id="settings" data-icon="settings" aria-label="设置" title="设置" disabled><span class="label">设置</span></button>
