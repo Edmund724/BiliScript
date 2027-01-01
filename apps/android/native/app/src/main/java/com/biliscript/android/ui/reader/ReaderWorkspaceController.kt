@@ -224,6 +224,9 @@ internal class ReaderWorkspaceController(
         onStarted = { key, task ->
             onRequestNotificationPermission()
             val id = task.conversationId.orEmpty()
+            if (session.conversationId.isBlank() && id.isNotBlank()) {
+                drafts.chatDrafts.remove(key to "")?.let { drafts.chatDrafts[key to id] = it }
+            }
             session = session.copy(conversationId = id, isNewConversation = false)
             lastConversationLoadKey = Triple(key, id, false)
             taskLedger.adoptChat(task)
