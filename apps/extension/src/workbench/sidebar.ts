@@ -57,13 +57,12 @@ export function renderRecent(
   element("recent-section").hidden = !cards.length;
 }
 
-export function mountSidebar(): void {
+export function mountSidebar() {
   const body = document.body;
   const sidebar = element("sidebar");
   const resizer = element("sidebar-resizer");
   const collapse = element<HTMLButtonElement>("collapse");
   const drawer = element<HTMLDialogElement>("sidebar-drawer");
-  const open = element<HTMLButtonElement>("open-sidebar");
   const narrow = window.matchMedia?.("(width < 720px)");
 
   function renderedWidth(): number {
@@ -167,13 +166,15 @@ export function mountSidebar(): void {
     syncToggle(body.dataset.sidebarCollapsed === "1");
   }
 
-  open.insertAdjacentHTML("afterbegin", renderUiIcon("panelLeftOpen", { size: 18 }));
-  open.onclick = () => {
+  const openDrawer = () => {
     restoreToken++;
     clearInstant();
     if (sidebar.parentElement !== drawer) drawer.append(sidebar);
     syncToggle(false);
     if (!drawer.open) drawer.showModal();
+  };
+  const closeDrawer = () => {
+    if (drawer.open) drawer.close();
   };
   drawer.onclose = () => {
     if (narrow && !narrow.matches) {
@@ -218,4 +219,5 @@ export function mountSidebar(): void {
       instantFrame = 0;
     }
   }, { once: true });
+  return { openDrawer, closeDrawer };
 }

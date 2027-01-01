@@ -17,6 +17,7 @@ export interface GeneralChatView {
 
 export interface GeneralPanelLink {
   readonly workbench?: boolean;
+  readonly followActiveTab?: boolean;
   readonly collection?: boolean;
   id: string;
   windowId: number;
@@ -27,6 +28,8 @@ export interface GeneralPanelLink {
   pagesChanged(pages: GeneralPage[]): void;
   segmentChanged(segmentId: string, isParallelWindow?: boolean): void;
   historyChanged(cards: readonly GeneralSegmentCard[], currentId: string | null): void;
+  openSidebar?(): void;
+  isNarrow?(): boolean;
   openWindow?(): Promise<void>;
   open(id?: string): void;
 }
@@ -38,6 +41,8 @@ export interface WorkbenchVideoView {
 
 export interface WorkbenchVideoLink {
   conversationId: string;
+  openSidebar?(): void;
+  isNarrow?(): boolean;
   connect(view: WorkbenchVideoView): void;
   onConversationChanged(info: { id: string; title: string; url: string }): void;
 }

@@ -307,8 +307,8 @@ body.workbench[data-sidebar-resizing="1"] #sidebar-resizer {
   }
 }
 
-main { position: relative; }
-main > section { position: relative; margin: auto; height: 100%; }
+body.workbench main { position: relative; }
+body.workbench main > section { position: relative; margin: auto; height: 100%; }
 #conversation iframe, #video-chat iframe { width: 100%; height: 100%; display: block; border: 0; }
 #materials, #jobs {
   max-width: 1080px;
@@ -479,7 +479,9 @@ main > section { position: relative; margin: auto; height: 100%; }
 #topic-dialog { width: min(420px, calc(100% - 2 * var(--bs-gutter))); }
 #topic-description:empty { display: none; }
 
-#open-sidebar { display: none; }
+.workspace-drawer-btn { display: none; border: 0; width: 36px; min-height: 36px; padding: 0; flex: none; }
+#materials > header, #jobs > header { justify-content: flex-start; }
+#materials > header h1, #jobs > header h1 { flex: 1; min-width: 0; }
 #sidebar-drawer {
   margin: 0;
   width: min(320px, 86vw);
@@ -537,9 +539,9 @@ main > section { position: relative; margin: auto; height: 100%; }
   }
 }
 @media (width < 720px) {
-  body.workbench { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  body.workbench { grid-template-columns: minmax(0, 1fr); }
   body > #sidebar, #sidebar-resizer { display: none; }
-  #open-sidebar { display: inline-flex; justify-self: start; border: 0; }
+  .workspace-drawer-btn { display: inline-flex; }
   #entries li { gap: 0; }
   #entries button { padding-inline: var(--biliscript-space-sm); }
 }
@@ -548,7 +550,7 @@ main > section { position: relative; margin: auto; height: 100%; }
 }
 @media (pointer: coarse) {
   .workbench :is(button, input, select, a) { min-height: 44px; }
-  #sidebar button, #sidebar nav button, #open-sidebar { min-height: 44px; }
+  #sidebar button, #sidebar nav button, .workspace-drawer-btn { min-height: 44px; }
   #recent button:first-child { padding-inline-end: 44px; }
   #recent .remove-segment { width: 44px; }
   .sidebar-actions button { width: 44px; }

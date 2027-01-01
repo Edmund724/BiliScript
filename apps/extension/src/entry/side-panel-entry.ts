@@ -5,7 +5,7 @@ import {
   startSidePanelRuntime,
   startWorkbenchVideoReader
 } from "../side-panel/side-panel-runtime.js";
-import { startGeneralPanel } from "../general/host.js";
+import { mountWorkspace } from "../workbench/workspace.js";
 
 installSidePanelChunkLoader();
 
@@ -21,7 +21,9 @@ function launchSidePanel(root: HTMLElement): void {
     ? startGeneralReader()
     : query.get("workbench-video") === "1" && window.parent !== window
       ? startWorkbenchVideoReader()
-      : isGeneral ? startGeneralPanel(root) : startSidePanelRuntime();
+      : isGeneral
+        ? mountWorkspace({ mode: "side-panel", followActiveTab: true })
+        : startSidePanelRuntime();
   void start.catch(() => {
     renderSidePanelStatus(
       root,

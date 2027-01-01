@@ -116,7 +116,7 @@ export function buildUiHtml(): string {
             <header class="biliscript-reading-header">
               <div class="biliscript-reading-header-copy">
                 ${general ? `
-                  ${document.documentElement.dataset.workbenchChat ? "" : `<button type="button" class="biliscript-reading-icon-btn general-sidebar-toggle" aria-label="展开侧栏">${renderUiIcon("panelLeftOpen")}</button>`}
+                  <button type="button" class="biliscript-reading-icon-btn workspace-sidebar-toggle" aria-label="展开侧栏" title="展开侧栏" aria-controls="sidebar-drawer">${renderUiIcon("panelLeftOpen")}</button>
                   <strong class="general-chat-title">通用对话</strong>` : ""}
                 <div id="${ids.readingMeta}" class="biliscript-reading-meta" hidden></div>
               </div>

@@ -11,19 +11,25 @@ import {
 import type { GeneralChatView, GeneralPanelLink } from "./panel-link.js";
 import type { GeneralPage } from "./pages.js";
 
-interface WorkbenchHost {
-  tabId: number;
+interface WorkspaceChatHost {
+  mode: "workbench" | "side-panel";
+  tabId?: number;
+  followActiveTab: boolean;
   historyChanged: GeneralPanelLink["historyChanged"];
   setView(view: GeneralChatView | undefined): void;
+  openSidebar(): void;
+  isNarrow(): boolean;
 }
 
-export async function startGeneralPanel(root: HTMLElement, workbench?: WorkbenchHost): Promise<void> {
+export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatHost): Promise<void> {
   const win = await chrome.windows.getCurrent();
   const windowId = win.id ?? 0;
   const params = new URLSearchParams(location.search);
-  const collection = !workbench && params.has("collection");
-  const popup = !workbench && params.has("popup");
-  let boundTabId = workbench?.tabId ?? Number(params.get("tabId"));
+  const isWorkbenchTab = host?.mode === "workbench";
+  const followActiveTab = host?.followActiveTab ?? true;
+  const collection = !isWorkbenchTab && params.has("collection");
+  const popup = !isWorkbenchTab && params.has("popup");
+  let boundTabId = host?.tabId ?? Number(params.get("tabId"));
   if (!windowId || win.incognito) {
     root.textContent = "通用对话仅支持普通窗口，请切换到普通窗口后重试。";
     return;
@@ -62,7 +68,7 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     if (!connection) {
       connection = chrome.runtime.connect({ name: GENERAL_PANEL_PORT });
       connection.onMessage.addListener((message: unknown) => {
-        if (!workbench && message && typeof message === "object" && Reflect.get(message, "type") === GENERAL_PANEL_CLOSE) {
+        if (!isWorkbenchTab && message && typeof message === "object" && Reflect.get(message, "type") === GENERAL_PANEL_CLOSE) {
           window.close();
         }
       });
@@ -97,24 +103,25 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     if (selection) selections.set(id, [...(selections.get(id) ?? []), selection]);
     if (seq !== request) return;
     if (current === id) {
-      if (!workbench && JSON.stringify(pages) !== JSON.stringify(session.pages)) {
+      if (followActiveTab && JSON.stringify(pages) !== JSON.stringify(session.pages)) {
         pages = session.pages;
         view?.setPages(pages);
       }
-      if (!workbench) view?.onActiveTabChanged(target);
+      if (followActiveTab) view?.onActiveTabChanged(target);
       flush();
       return;
     }
     view = undefined;
-    workbench?.setView(undefined);
+    host?.setView(undefined);
     current = id;
-    pages = workbench ? [] : session.pages;
+    pages = followActiveTab ? session.pages : [];
     const requested = popup ? params.get("segment") : null;
     activeSegmentId = requested || session.activeSegmentId;
     isParallelWindow = !requested && session.isParallelWindow;
     window.biliscriptGeneralPanel = {
       collection,
-      workbench: !!workbench,
+      workbench: true,
+      followActiveTab,
       id,
       windowId,
       get activeSegmentId() {
@@ -124,17 +131,18 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
         return isParallelWindow;
       },
       currentTab: () => tabId,
+      ...(host ? { openSidebar: host.openSidebar, isNarrow: host.isNarrow } : {}),
       connect(next) {
         if (current !== id) return;
         view = next;
-        workbench?.setView(next);
+        host?.setView(next);
         next.setPages(pages);
         flush();
       },
       pagesChanged(next) {
         if (current !== id) return;
         pages = next;
-        if (!workbench) void setGeneralPages(windowId, next).catch(showError);
+        if (followActiveTab) void setGeneralPages(windowId, next).catch(showError);
       },
       segmentChanged(nextSegmentId, parallel = false) {
         if (current !== id) return;
@@ -145,7 +153,7 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
       historyChanged(cards, selected) {
         if (current !== id) return;
         displayedSegment = selected;
-        workbench?.historyChanged(cards, selected);
+        host?.historyChanged(cards, selected);
       },
       ...(!popup && !collection ? {
         async openWindow() {
@@ -164,8 +172,8 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     const url = new URL(chrome.runtime.getURL("side-panel.html"));
     url.searchParams.set("general", "chat");
     url.searchParams.set("sid", id);
-    if (workbench) url.searchParams.set("workbench", "1");
-    if (session.created && !collection && !popup && !selection && !workbench) url.searchParams.set("share", String(target));
+    url.searchParams.set("workbench", "1");
+    if (session.created && !collection && !popup && !selection && followActiveTab) url.searchParams.set("share", String(target));
     const frame = document.createElement("iframe");
     frame.className = "general-chat-frame";
     frame.title = "通用对话";
@@ -196,7 +204,7 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
       void show(tabId).catch(showError);
     }
   };
-  const dispose = collection || popup || workbench ? undefined : listenGeneralPanel(windowId, (intent) => {
+  const dispose = collection || popup || isWorkbenchTab ? undefined : listenGeneralPanel(windowId, (intent) => {
     void show(boundTabId || intent.tabId, intent.selectionText, intent.conversationId).catch(showError);
   });
   const onRuntimeCloseMessage = (
@@ -210,7 +218,7 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     if (typeof targetWindowId === "number" && targetWindowId !== windowId) return;
     window.close();
   };
-  if (!workbench) chrome.runtime.onMessage.addListener(onRuntimeCloseMessage);
+  if (!isWorkbenchTab) chrome.runtime.onMessage.addListener(onRuntimeCloseMessage);
   chrome.tabs.onActivated.addListener(activate);
   window.addEventListener("focus", trackView);
   chrome.storage.onChanged.addListener(refresh);
@@ -225,5 +233,5 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
     },
     { once: true }
   );
-  if (collection || popup || workbench) await show(boundTabId);
+  if (collection || popup || isWorkbenchTab) await show(boundTabId);
 }

@@ -1,4 +1,4 @@
-#sidebar #start, html[data-general-chat] #biliscript-reading-view .general-sidebar :is(.general-sidebar-new, .general-sidebar-search) {
+#sidebar #start {
   box-sizing: border-box;
   min-height: 44px;
   background: var(--biliscript-reader-card);
@@ -11,6 +11,6 @@
   font-weight: 500;
 }
 
-#sidebar #start:enabled:hover, html[data-general-chat] #biliscript-reading-view .general-sidebar .general-sidebar-new:hover {
+#sidebar #start:enabled:hover {
   border-color: var(--biliscript-reader-muted);
 }

@@ -1,19 +1,16 @@
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { buildGeneralSegmentCards } from "@biliscript/core/ai/general-stream";
 import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { element, initializeControls } from "../../apps/extension/src/workbench/controls.js";
 import { mountSidebar, renderRecent } from "../../apps/extension/src/workbench/sidebar.js";
-
-const markup = readFileSync("apps/extension/public/workbench.html", "utf8");
-const bodyMarkup = new DOMParser().parseFromString(markup, "text/html").body.innerHTML;
+import { WORKSPACE_HTML } from "../../apps/extension/src/workbench/workspace.js";
 
 function renderWorkbench() {
   document.body.className = "workbench onboarding-page";
   delete document.body.dataset.sidebarCollapsed;
   delete document.body.dataset.sidebarResizing;
   document.body.style.removeProperty("--wb-sidebar-user-width");
-  document.body.innerHTML = bodyMarkup;
+  document.body.innerHTML = WORKSPACE_HTML;
   initializeControls();
 }
 

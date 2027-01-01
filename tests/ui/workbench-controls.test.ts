@@ -1,13 +1,11 @@
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { initTextSelect, rebuildCustomSelectOptions } from "@biliscript/reader/ui/custom-select";
 import { renderUiIcon, type UiIconName } from "@biliscript/reader/ui/icon-registry";
 import { element, initializeControls } from "../../apps/extension/src/workbench/controls.js";
-
-const markup = readFileSync("apps/extension/public/workbench.html", "utf8");
+import { WORKSPACE_HTML } from "../../apps/extension/src/workbench/workspace.js";
 
 beforeEach(() => {
-  document.body.innerHTML = new DOMParser().parseFromString(markup, "text/html").body.innerHTML;
+  document.body.innerHTML = WORKSPACE_HTML;
   initializeControls();
 });
 

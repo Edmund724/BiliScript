@@ -173,7 +173,7 @@ async function run(ctx) {
     await click(cdp, "#chat");
     await expect("切换任务保留对话附件", attached);
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 680, deviceScaleFactor: 1, mobile: false });
-    await click(cdp, "#open-sidebar");
+    await click(cdp, ".workspace-sidebar-toggle", true);
     await expect("窄屏工作台显示侧栏抽屉", `(async () => {
       const drawer = document.querySelector("#sidebar-drawer");
       await Promise.allSettled(drawer.getAnimations().map(a => a.finished));
@@ -208,7 +208,7 @@ async function run(ctx) {
     await expect("主对话同步最近标题和当前段，内嵌页只使用工作台侧栏", chat(`
       document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}" &&
       doc.querySelector(".general-chat-title")?.textContent === "${firstTitle}" &&
-      !doc.querySelector(".general-sidebar, .general-sidebar-toggle")
+      !doc.querySelector(".general-sidebar")
     `));
     await click(cdp, "#tasks");
     await click(cdp, "#start");

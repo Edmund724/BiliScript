@@ -1,6 +1,6 @@
 import { state } from "@biliscript/reader/state/page-state";
 import { parseConversationId } from "@biliscript/core/shared/brand";
-import { createGeneralStreamView, mountGeneralSidebar } from "@biliscript/reader/chat/general-stream-view";
+import { createGeneralStreamView } from "@biliscript/reader/chat/general-stream-view";
 import { ensureConversationId } from "@biliscript/reader/chat/chat-state";
 import { createBrowserControl } from "../../browser/scope.js";
 import { buildCanonicalVideoUrl } from "@biliscript/core/bilibili/video-id-shared";
@@ -814,14 +814,13 @@ async function openWorkbenchVideoConversation(id: string): Promise<boolean> {
   return true;
 }
 
-const sidebarToggle = general ? generalRoot?.querySelector<HTMLButtonElement>(".general-sidebar-toggle") : null;
-const generalSidebar = generalRoot && sidebarToggle
-  ? mountGeneralSidebar(generalRoot, sidebarToggle, {
-      newSegment: () => void startNewChatConversation(),
-      selectSegment,
-      deleteSegment
-    })
-  : undefined;
+const sidebarToggle = generalRoot?.querySelector<HTMLButtonElement>(".workspace-sidebar-toggle");
+if (sidebarToggle) {
+  sidebarToggle.onclick = () => {
+    general?.openSidebar?.();
+    workbenchVideo?.openSidebar?.();
+  };
+}
 const generalStreamView = general
   ? createGeneralStreamView({
       activeSegmentId: general.activeSegmentId,
@@ -834,7 +833,6 @@ const generalStreamView = general
           title.title = title.textContent = cards.find(card => card.segmentId === currentId)?.title
             ?? (pending ? "新聊天" : "通用对话");
         }
-        generalSidebar?.update(cards, currentId);
         general.historyChanged(cards, currentId);
       }
     })
@@ -2050,7 +2048,7 @@ export async function startNewChatConversation(): Promise<void> {
 
 export async function openChatHistoryPopover(): Promise<void> {
   await ensureChatTabActivated({ consumeIntent: false });
-  if (general) return generalSidebar?.open();
+  if (general) return general.openSidebar?.();
   chatDomain.stopSpeech();
   dictation.close();
   surfaceStack.open("history");
