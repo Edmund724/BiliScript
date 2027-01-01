@@ -1,3 +1,4 @@
+import AVFoundation
 import BiliScriptKit
 import Foundation
 
@@ -22,7 +23,13 @@ final class AppleBridge: NSObject, VideoEntry, SpeechEntry, SearchEntry {
     func searchServices() -> SearchVault { search }
     func models(transcription: Bool) -> ModelVault { transcription ? speech : chat }
     func audioSource() -> AudioSource { VideoAudio() }
+    func frameSource(address: String) -> VideoFrameSource? {
+        guard let url = URL(string: address) else { return nil }
+        return try? ProgressiveMediaSource(url: url, kind: .video, configuration: .ephemeral)
+    }
 }
+
+extension ProgressiveMediaSource: VideoFrameSource {}
 
 private final class ModelStore: NSObject, SearchVault {
     private let account: ModelProfiles.Account

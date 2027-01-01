@@ -7,14 +7,14 @@
 
 /* Begin PBXBuildFile section */
 		B10000000000000000000020 /* Audio.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000018; };
-		B10000000000000000000061 /* ProgressiveAudioSource.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000059; };
+		B10000000000000000000061 /* ProgressiveMediaSource.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000059; };
 		B10000000000000000000021 /* Library.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015; };
 		B10000000000000000000016 /* PrivacyInfo.xcprivacy */ = {isa = PBXBuildFile; fileRef = F10000000000000000000016; };
 		B10000000000000000000017 /* PrivacyInfo.xcprivacy */ = {isa = PBXBuildFile; fileRef = F10000000000000000000016; };
 		B10000000000000000000018 /* Audio.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000018; };
-		B10000000000000000000059 /* ProgressiveAudioSource.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000059; };
+		B10000000000000000000059 /* ProgressiveMediaSource.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000059; };
 		B10000000000000000000019 /* Audio.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000018; };
-		B10000000000000000000060 /* ProgressiveAudioSource.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000059; };
+		B10000000000000000000060 /* ProgressiveMediaSource.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000059; };
 		B10000000000000000000014 /* Library.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015; };
 		B10000000000000000000015 /* Library.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015; };
 		B10000000000000000000008 /* AppleBridge.swift */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013; };
@@ -76,7 +76,7 @@
 /* Begin PBXFileReference section */
 		F10000000000000000000016 = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F10000000000000000000018 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Audio.swift; sourceTree = "<group>"; };
-		F10000000000000000000059 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressiveAudioSource.swift; sourceTree = "<group>"; };
+		F10000000000000000000059 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressiveMediaSource.swift; sourceTree = "<group>"; };
 		F10000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
 		F10000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleBridge.swift; sourceTree = "<group>"; };
 		F10000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelSettings.swift; sourceTree = "<group>"; };

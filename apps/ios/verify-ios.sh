@@ -21,6 +21,9 @@ xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 iosApp/TransferEnvelope
 xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 iosApp/ConfigurationCommit.swift \
     src/iosTest/swift/ConfigurationCommitSmoke.swift -o "$report/configuration-smoke"
 "$report/configuration-smoke" | tee "$report/configuration-smoke.log"
+xcrun --sdk macosx swiftc -target arm64-apple-macosx13.0 iosApp/ProgressiveMediaSource.swift \
+    src/iosTest/swift/VideoFrameSmoke.swift -o "$report/video-frame-smoke"
+"$report/video-frame-smoke" | tee "$report/video-frame-smoke.log"
 xcrun simctl list -j > "$report/devices-before.json"
 read -r phone tablet runtime < <(python3 - "$report/devices-before.json" <<'PY'
 from pathlib import Path

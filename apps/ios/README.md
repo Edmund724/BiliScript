@@ -90,6 +90,10 @@ xcodebuild -project apps/ios/iosApp/BiliScript.xcodeproj -scheme BiliScript \
 
 iOS 通过连续 Range 请求边下载边解码。AVFoundation 优先读取临时文件中的缓存数据。向前跳过的未下载区间超过 512 KiB 时，应用才会为远处的索引另发请求。服务器忽略 Range 并返回 HTTP 200 时，应用顺序缓存音轨。若响应未声明长度，或解码所需的索引在文件末尾且服务器不支持跳读，首片可能要等下载完成。单条音轨上限为 512 MiB。
 
+### 视频拼图抽帧
+
+主应用从视频聊天生成拼图时，AVFoundation 通过媒体加载器读取 MP4。首次读取和跳转取帧都携带 B 站 `Referer`，不发送登录 Cookie，不跟随重定向。每次请求最多指定 512 KiB 的范围，服务器忽略 Range 时改为顺序读取。单个媒体源最多缓存 512 MiB。读取失败会尝试备用地址，所有候选都失败时提示重试。
+
 ## 在 Apple Silicon Mac 上验收
 
 安装完整 Xcode，并准备同时支持 iPhone 和 iPad 的 iOS 18.5 或更高版本模拟器运行时。

@@ -77,7 +77,7 @@ internal fun AppleWindow(
         LocalQuoteCardExport provides exportCard,
         LocalSubtitlePreferences provides subtitles,
         LocalAttachmentPicker provides picker,
-        LocalVideoFrameSheetFactory provides if (mainApp) ::appleContactSheetService else null,
+        LocalVideoFrameSheetFactory provides if (mainApp) entry::appleContactSheetService else null,
         LocalDictation provides if (!mainApp) null else { chat, speech -> entry.rememberDictation(chat, speech) },
         LocalVisualPreferences provides rememberAppleVisualPreferences(),
         LocalPillEffects provides ApplePillEffects,

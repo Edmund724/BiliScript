@@ -44,6 +44,7 @@ import platform.UIKit.popoverPresentationController
 interface VideoEntry {
     fun models(transcription: Boolean): ModelVault
     fun audioSource(): AudioSource
+    fun frameSource(address: String): VideoFrameSource?
     fun normalizeLink(text: String): String?
     fun finishShare()
 }

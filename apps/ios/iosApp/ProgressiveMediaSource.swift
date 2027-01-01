@@ -1,12 +1,16 @@
 import AVFoundation
 
+enum MediaError: Error { case missingTrack, invalidBuffer, readFailed }
+
 // AVFoundation 和 URLSession 的回调在同一串行队列上访问文件、区间和待完成的请求。
-final class ProgressiveAudioSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDelegate, @unchecked Sendable {
+final class ProgressiveMediaSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDelegate, @unchecked Sendable {
+    enum Kind { case audio, video }
     private static let limit = 512 * 1024 * 1024
     private static let seekThreshold = 512 * 1024
 
     private let url: URL
-    private let queue = DispatchQueue(label: "com.biliscript.audio.loader")
+    private let kind: Kind
+    private let queue = DispatchQueue(label: "com.biliscript.media.loader")
     private let file: FileHandle
     private var session: URLSession?
     private var active: URLSessionDataTask?
@@ -18,11 +22,20 @@ final class ProgressiveAudioSource: NSObject, AVAssetResourceLoaderDelegate, URL
     private var pending: [AVAssetResourceLoadingRequest] = []
     private var failure: Error?
 
-    init(url: URL, configuration: URLSessionConfiguration) throws {
+    private static func accepts(_ url: URL) -> Bool {
+        guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
+              let host = url.host?.lowercased(), host != "mcdn.bilivideo.cn",
+              !host.hasSuffix(".mcdn.bilivideo.cn") else { return false }
+        return [".bilivideo.com", ".bilivideo.cn", ".akamaized.net"].contains { host.hasSuffix($0) }
+    }
+
+    init(url: URL, kind: Kind, configuration: URLSessionConfiguration) throws {
+        guard Self.accepts(url) else { throw URLError(.unsupportedURL) }
+        self.kind = kind
         self.url = url
         let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        guard FileManager.default.createFile(atPath: path.path, contents: nil) else { throw AudioError.readFailed }
-        // 打开后立即移除目录项，取消或进程退出时由系统回收临时音轨。
+        guard FileManager.default.createFile(atPath: path.path, contents: nil) else { throw MediaError.readFailed }
+        // 打开后立即移除目录项，取消或进程退出时由系统回收临时缓存。
         defer { try? FileManager.default.removeItem(at: path) }
         file = try FileHandle(forUpdating: path)
         super.init()
@@ -37,7 +50,8 @@ final class ProgressiveAudioSource: NSObject, AVAssetResourceLoaderDelegate, URL
     }
 
     func asset() -> AVURLAsset {
-        let asset = AVURLAsset(url: URL(string: "biliscript-audio://track/\(UUID().uuidString).m4a")!)
+        let suffix = kind == .video ? "mp4" : "m4a"
+        let asset = AVURLAsset(url: URL(string: "biliscript-media://track/\(UUID().uuidString).\(suffix)")!)
         asset.resourceLoader.setDelegate(self, queue: queue)
         return asset
     }
@@ -79,11 +93,13 @@ final class ProgressiveAudioSource: NSObject, AVAssetResourceLoaderDelegate, URL
     private func fetch(from offset: Int, until limit: Int?) {
         active?.cancel()
         cursor = offset
-        end = limit
+        // 抽帧会反复跳读，限制每次预取，避免在等待解码时继续下载整段视频。
+        let remaining = (limit ?? Int.max) - offset
+        end = kind == .video ? offset + min(remaining, Self.seekThreshold) : limit
         var request = URLRequest(url: url)
         request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        let last = limit.map { String($0 - 1) } ?? ""
+        let last = end.map { String($0 - 1) } ?? ""
         request.setValue("bytes=\(offset)-\(last)", forHTTPHeaderField: "Range")
         active = session?.dataTask(with: request)
         active?.resume()
@@ -100,7 +116,7 @@ final class ProgressiveAudioSource: NSObject, AVAssetResourceLoaderDelegate, URL
         guard dataTask === active else { return completionHandler(.cancel) }
         guard let http = response as? HTTPURLResponse, accept(http) else {
             completionHandler(.cancel)
-            stop(AudioError.readFailed)
+            stop(MediaError.readFailed)
             return
         }
         completionHandler(.allow)
@@ -118,24 +134,27 @@ final class ProgressiveAudioSource: NSObject, AVAssetResourceLoaderDelegate, URL
             guard length == nil, range == nil else { return false }
             // 无 Content-Length 的顺序响应要等到 EOF 才能向 AVFoundation 声明文件长度。
             if bytes > 0 { length = bytes }
+            end = length
         case 206:
             guard let range, let total = Int(range.split(separator: "/").last ?? ""),
-                  (1...Self.limit).contains(total), length == nil || length == total else { return false }
-            let stop = end ?? total
+                  total > cursor, kind == .video || total <= Self.limit,
+                  length == nil || length == total else { return false }
+            let stop = min(end ?? total, total)
             guard range == "bytes \(cursor)-\(stop - 1)/\(total)",
                   bytes < 0 || bytes == stop - cursor else { return false }
             length = total
+            end = stop
             canSeek = true
         default:
             return false
         }
-        end = end ?? length
         return true
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard dataTask === active else { return }
-        guard data.count <= (end ?? Self.limit) - cursor else { return stop(AudioError.readFailed) }
+        guard data.count <= (end ?? Self.limit) - cursor, data.count <= Self.limit - cached.count
+        else { return stop(MediaError.readFailed) }
         do {
             try file.seek(toOffset: UInt64(cursor))
             try file.write(contentsOf: data)
@@ -149,7 +168,7 @@ final class ProgressiveAudioSource: NSObject, AVAssetResourceLoaderDelegate, URL
         guard task === active else { return }
         active = nil
         if let error { return stop(error) }
-        guard cursor > 0, end == nil || cursor == end else { return stop(AudioError.readFailed) }
+        guard cursor > 0, end == nil || cursor == end else { return stop(MediaError.readFailed) }
         if length == nil { length = cursor }
         serve()
     }
@@ -162,7 +181,7 @@ final class ProgressiveAudioSource: NSObject, AVAssetResourceLoaderDelegate, URL
             var missing: Int?
             for request in pending.reversed() {
                 if let info = request.contentInformationRequest {
-                    info.contentType = "com.apple.m4a-audio"
+                    info.contentType = kind == .video ? "public.mpeg-4" : "com.apple.m4a-audio"
                     info.contentLength = Int64(length)
                     info.isByteRangeAccessSupported = true
                 }
@@ -182,17 +201,17 @@ final class ProgressiveAudioSource: NSObject, AVAssetResourceLoaderDelegate, URL
 
     private func respond(to request: AVAssetResourceLoadingDataRequest, length: Int) throws -> Int? {
         let start = Int(request.requestedOffset)
-        guard start >= 0, start <= length, request.requestedLength >= 0 else { throw AudioError.invalidBuffer }
+        guard start >= 0, start <= length, request.requestedLength >= 0 else { throw MediaError.invalidBuffer }
         let stop = request.requestsAllDataToEndOfResource ? length : start + min(request.requestedLength, length - start)
         while request.currentOffset < stop {
             let offset = Int(request.currentOffset)
-            guard offset >= start else { throw AudioError.invalidBuffer }
+            guard offset >= start else { throw MediaError.invalidBuffer }
             guard let range = cached.rangeView.first(where: { $0.contains(offset) }) else { return offset }
             try file.seek(toOffset: UInt64(offset))
             let count = min(stop - offset, range.upperBound - offset, 128 * 1024)
-            guard let data = try file.read(upToCount: count), !data.isEmpty else { throw AudioError.readFailed }
+            guard let data = try file.read(upToCount: count), !data.isEmpty else { throw MediaError.readFailed }
             request.respond(with: data)
-            guard request.currentOffset > offset else { throw AudioError.invalidBuffer }
+            guard request.currentOffset > offset else { throw MediaError.invalidBuffer }
         }
         return nil
     }

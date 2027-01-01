@@ -64,7 +64,6 @@ import platform.CoreText.CTLineDraw
 import platform.CoreText.CTLineGetTypographicBounds
 import platform.CoreText.kCTFontAttributeName
 import platform.CoreText.kCTForegroundColorAttributeName
-import platform.Foundation.NSURL
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 import platform.posix.memcpy
@@ -78,10 +77,15 @@ private const val RENDER_DECODE_MAX_EDGE = 960.0
 private const val PROBE_DECODE_MAX_EDGE = 128.0
 private const val BADGE_FONT_NAME = "HelveticaNeue-Bold"
 
-internal fun appleContactSheetService(urls: List<String>): VideoFrameSheetService? {
+interface VideoFrameSource {
+    fun asset(): AVURLAsset
+    fun close()
+}
+
+internal fun VideoEntry.appleContactSheetService(urls: List<String>): VideoFrameSheetService? {
     val accepted = urls.filter(::isAllowedBiliVideoMediaUrl)
     if (accepted.isEmpty()) return null
-    return VideoFrameSheetService(AppleContactSheetRenderer(accepted))
+    return VideoFrameSheetService(AppleContactSheetRenderer(accepted, ::frameSource))
 }
 
 /**
@@ -90,8 +94,11 @@ internal fun appleContactSheetService(urls: List<String>): VideoFrameSheetServic
  * - 合成画布严格按 ContactSheetLayout 的 32px 对齐尺寸绘制，顶左坐标系显式换算为 CG 底左坐标系。
  */
 internal class AppleContactSheetRenderer(
-    private val candidateUrls: List<String>
+    private val candidateUrls: List<String>,
+    private val openSource: (String) -> VideoFrameSource?
 ) : ContactSheetRendererPort {
+    // AVAssetResourceLoader 弱引用代理，整个抽帧期间都要持有对应的媒体源。
+    private var activeSource: VideoFrameSource? = null
     private var activeGenerator: AVAssetImageGenerator? = null
     private var activeUrlIndex = 0
     private val renderFrameCache = LinkedHashMap<Long, CGImageRef>()
@@ -161,9 +168,8 @@ internal class AppleContactSheetRenderer(
                         CGContextFillRect(context, cellRect)
 
                         val source = loadCachedRenderFrame(frame.timestampSec)
-                        if (source != null) {
-                            drawImageFitted(context, source, cellRect, frame.fitMode)
-                        }
+                            ?: throw AttachmentRejected("无法提取视频画面，请确认视频可播放后重试。")
+                        drawImageFitted(context, source, cellRect, frame.fitMode)
 
                         drawBadge(
                             context = context,
@@ -194,9 +200,15 @@ internal class AppleContactSheetRenderer(
             }
         }
 
-    override fun close() {
+    private fun closeSource() {
         activeGenerator?.cancelAllCGImageGeneration()
         activeGenerator = null
+        activeSource?.close()
+        activeSource = null
+    }
+
+    override fun close() {
+        closeSource()
         for (image in renderFrameCache.values) {
             CGImageRelease(image)
         }
@@ -219,7 +231,7 @@ internal class AppleContactSheetRenderer(
         val time = CMTimeMakeWithSeconds(max(0.0, timestampSec), 600)
         val tolerance = CMTimeMakeWithSeconds(0.25, 600)
         while (activeUrlIndex < candidateUrls.size) {
-            val generator = activeGenerator ?: createGenerator(candidateUrls[activeUrlIndex], maxEdge).also {
+            val generator = activeGenerator ?: createGenerator(candidateUrls[activeUrlIndex]).also {
                 activeGenerator = it
             }
             if (generator == null) {
@@ -232,19 +244,17 @@ internal class AppleContactSheetRenderer(
             val image = generator.copyCGImageAtTime(requestedTime = time, actualTime = null, error = null)
             if (image != null) return image
             // 当前 CDN 节点失败时切换到下一个候选地址。
-            activeGenerator?.cancelAllCGImageGeneration()
-            activeGenerator = null
+            closeSource()
             activeUrlIndex++
         }
         return null
     }
 
-    private fun createGenerator(rawUrl: String, maxEdge: Double): AVAssetImageGenerator? {
-        val url = NSURL.URLWithString(rawUrl) ?: return null
-        val asset = AVURLAsset.URLAssetWithURL(url, options = null)
-        return AVAssetImageGenerator.assetImageGeneratorWithAsset(asset).apply {
+    private fun createGenerator(rawUrl: String): AVAssetImageGenerator? {
+        val source = openSource(rawUrl) ?: return null
+        activeSource = source
+        return AVAssetImageGenerator.assetImageGeneratorWithAsset(source.asset()).apply {
             appliesPreferredTrackTransform = true
-            maximumSize = CGSizeMake(maxEdge, maxEdge)
         }
     }
 
