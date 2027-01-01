@@ -163,10 +163,13 @@ class ConfigurationTest {
              ]}}
         """.trimIndent()
         val preview = worker { previewBackup(local, archive) }
-        assertEquals(listOf("old-account", "private-keen", "local-web"), preview.update.search.map { it.providerId })
-        assertTrue(preview.update.search.first().enabled)
-        assertFalse(preview.update.search.last().enabled)
-        assertTrue(preview.update.search.all { it.replacementKey.isEmpty() })
+        val search = preview.update.search
+        assertEquals(
+            listOf("private-keen" to -1, "old-account" to 0, "local-web" to -1),
+            search.map { it.providerId to it.position }
+        )
+        assertEquals(listOf(existing.providerId), search.filter { it.enabled }.map { it.providerId })
+        assertTrue(search.all { it.replacementKey.isEmpty() })
         assertTrue(preview.update.enableCostGuard)
         assertNull(preview.update.selectedChat)
         assertNull(preview.update.selectedTranscription)
