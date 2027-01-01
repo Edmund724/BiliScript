@@ -32,7 +32,7 @@ internal class GenerationTask(
     var budgetState: JsonObject? = payload.budgetState
         private set
 
-    private val activeSegmentId get() = (fields["activeSegmentId"] as? JsonPrimitive)?.content
+    val activeSegmentId get() = (fields["activeSegmentId"] as? JsonPrimitive)?.content
 
     fun setGeneralSegment(segmentId: String) {
         fields["activeSegmentId"] = JsonPrimitive(segmentId)
@@ -109,6 +109,8 @@ internal class Generation(val task: GenerationTask, val network: NativeHttp) {
             kind = kind,
             requestId = id,
             conversationId = conversationId,
+            segmentId = task.activeSegmentId,
+            offset = offset,
             progress = progress,
             partialText = text.toString(),
             partialThinking = thinking.toString(),

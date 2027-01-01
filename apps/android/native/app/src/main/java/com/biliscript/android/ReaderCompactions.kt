@@ -26,11 +26,9 @@ internal class ReaderCompactions(
 ) {
     private class Pending(val network: NativeHttp, val result: Deferred<Boolean>, val manual: Boolean)
 
-    private val CompactionInput.conversation get() = clipKey to conversationId
     private val CompactionInput.target get() = Triple(clipKey, conversationId, activeSegmentId)
-
-    // 核心在切段时重置前缀估算，保留同一会话、同一模型的上下文上限。
-    private val budgets = LruCache<Pair<String, String>, JsonObject>(64)
+    private val budgets = LruCache<Triple<String, String, String?>, JsonObject>(64)
+    private val limits = LruCache<Pair<String, String>, JsonObject>(32)
     private val pending = ConcurrentHashMap<Triple<String, String, String?>, Pending>()
     private val runtimes = TaskRuntimes<NativeHttp>(context, storage) { current ->
         NativeHttp.bind(this, current)
@@ -48,10 +46,20 @@ internal class ReaderCompactions(
         }
     }
 
-    private fun budget(input: CompactionInput) = budgets.get(input.conversation) ?: JsonObject(emptyMap())
+    private fun budget(input: CompactionInput): JsonObject {
+        val local = budgets.get(input.target)
+        val limit = limits.get(input.clipKey to input.conversationId)
+        if (local == null) return limit ?: JsonObject(emptyMap())
+        if (limit == null || local["scope"] != limit["scope"]) return local
+        return JsonObject(local + limit)
+    }
 
     fun rememberBudget(input: CompactionInput, json: String) {
-        budgets.put(input.conversation, parseWorkerObject(json))
+        val state = parseWorkerObject(json)
+        budgets.put(input.target, state)
+        if (input.activeSegmentId != null && "ceiling" in state) {
+            limits.put(input.clipKey to input.conversationId, JsonObject(state.filterKeys { it == "scope" || it == "ceiling" }))
+        }
     }
 
     suspend fun awaitBackground(input: CompactionInput): Boolean {

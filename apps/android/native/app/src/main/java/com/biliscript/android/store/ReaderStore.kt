@@ -87,8 +87,9 @@ internal class ReaderStore(
     val authManager: BiliAuthManager = BiliAuthManager(context, BiliCredentialStore(host.storage))
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val videoDrafts = ConversationDrafts<SegmentDraft>()
-    private val startingChats = ConcurrentHashMap.newKeySet<String>()
+    val chatDrafts = ConversationDrafts<SegmentDraft>()
+    private data class ChatTopic(val key: String, val conversationId: String, val segmentId: String?)
+    private val startingChats = ConcurrentHashMap<ChatTopic, ActiveTaskItem>()
     val quizzes = QuizProgressStore(context.applicationContext, host.storage.history, scope)
     private val settingsMutex = Mutex()
     private val transfer = AtomicReference<TransferPreview?>()
@@ -592,17 +593,28 @@ internal class ReaderStore(
         parseWatchHistoryPage(raw)
     }
 
-    // 分享页和主窗口共用宿主。准备上下文到宿主接管期间，先占住同一条生成通道。
-    fun chatBusy(key: String) = key in startingChats || host.activeTask(key)?.first == "chat"
+    fun chatBusy(key: String, id: String, segmentId: String? = null): Boolean =
+        startingChats.keys.any { it.key == key && it.conversationId == id && (segmentId == null || it.segmentId == segmentId) } ||
+            host.chatBusy(key, id, segmentId)
 
-    fun beginChatStart(key: String) = !chatBusy(key) && startingChats.add(key)
-
-    fun endChatStart(key: String) {
-        startingChats.remove(key)
+    fun beginChatStart(key: String, task: ActiveTaskItem): Boolean {
+        val topic = ChatTopic(key, checkNotNull(task.conversationId), task.segmentId)
+        if (startingChats.putIfAbsent(topic, task) != null) return false
+        if (!host.chatBusy(key, topic.conversationId, topic.segmentId)) return true
+        startingChats.remove(topic, task)
+        return false
     }
 
-    fun activeChatPreview(contextKey: String): ActiveTaskItem? =
-        host.activeChatPreview(contextKey)?.let(::readActiveTask)
+    fun endChatStart(key: String, task: ActiveTaskItem) {
+        startingChats.remove(ChatTopic(key, checkNotNull(task.conversationId), task.segmentId), task)
+    }
+
+    fun activeChatPreview(contextKey: String, conversationId: String? = null, segmentId: String? = null): ActiveTaskItem? =
+        host.activeChatPreview(contextKey, conversationId, segmentId)?.let(::readActiveTask)
+            ?: startingChats.entries.singleOrNull { (topic, _) ->
+                topic.key == contextKey && (conversationId == null || topic.conversationId == conversationId) &&
+                    (segmentId == null || topic.segmentId == segmentId)
+            }?.value
 
     fun subscribeClip(clipKey: String): Flow<ReaderUiEvent> =
         host.subscribe(clipKey).mapNotNull(ReaderUiEvent::fromReaderEvent)

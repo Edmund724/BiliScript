@@ -60,16 +60,11 @@ internal fun UnifiedChatTab(
     }
     val segments = remember(uiState.messages) { buildGeneralSegmentCards(uiState.messages) }
     val history = remember(segments, videos) { segments + videos.keys }
-    val context = LocalContext.current
-    fun canChangeSegment(): Boolean {
-        if (controller.state.value.activeChatTask == null && workspace?.state?.value?.activeChatTask == null) return true
-        Toast.makeText(context, "请等待回答完成或停止生成后再操作。", Toast.LENGTH_SHORT).show()
-        return false
-    }
-    fun newGeneralChat() {
-        if (!canChangeSegment()) return
+    fun newConversation() {
         ChatSpeech.stopActive()
-        controller.startNewGeneralConversation()
+        val reader = workspace
+        if (reader == null) controller.startNewGeneralConversation()
+        else reader.startNewConversation(switchToChatTab = true)
     }
     val autoRead = remember(session != null) { AutoReadControl() }
     val articleDrafts = viewModel<ChatDrafts>(key = "chat-link")
@@ -90,20 +85,16 @@ internal fun UnifiedChatTab(
         drawer = drawer,
         query = uiState.conversationSearchQuery,
         onQueryChange = controller::updateConversationSearchQuery,
-        onNew = ::newGeneralChat,
+        onNew = ::newConversation,
         onOpen = { item ->
-            if (canChangeSegment()) {
-                ChatSpeech.stopActive()
-                if (item.videoKey == null) controller.selectGeneralSegment(item.id)
-                else controller.openVideoConversation(videos.getValue(item))
-            }
+            ChatSpeech.stopActive()
+            if (item.videoKey == null) controller.selectGeneralSegment(item.id)
+            else controller.openVideoConversation(videos.getValue(item))
         },
         itemActions = { item ->
             ConversationDeleteButton(item) {
-                if (canChangeSegment()) {
-                    if (item.videoKey == null) controller.deleteGeneralSegment(item.id)
-                    else controller.deleteVideoConversation(videos.getValue(item))
-                }
+                if (item.videoKey == null) controller.deleteGeneralSegment(item.id)
+                else controller.deleteVideoConversation(videos.getValue(item))
             }
         },
         modifier = modifier,
@@ -120,7 +111,7 @@ internal fun UnifiedChatTab(
                 route = session.toRoute(),
                 store = store,
                 controller = workspace,
-                onExitVideo = ::newGeneralChat,
+                onExitVideo = controller::returnToGeneralChat,
                 onOpenSettings = onOpenSettings,
                 onOpenAuthLogin = onOpenAuthLogin,
                 onOpenConversationHistoryExternal = LocalVideoHistory.current,
@@ -128,7 +119,7 @@ internal fun UnifiedChatTab(
             )
         } else {
             GeneralChatPanel(
-                controller, store, uiState, onOpenSettings, onNewConversation = ::newGeneralChat,
+                controller, store, uiState, onOpenSettings, onNewConversation = ::newConversation,
                 imeVisibleOverride = imeVisibleOverride,
                 onOpenReading = { target ->
                     when (target) {

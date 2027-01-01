@@ -13,6 +13,8 @@ import androidx.lifecycle.ViewModel
 import com.biliscript.android.ui.reader.PendingTranscription
 import com.biliscript.android.ui.reader.ReaderSessionState
 
+internal fun newSegmentId() = "seg_${java.util.UUID.randomUUID()}"
+
 internal class SegmentDraft {
     val editorId = java.util.UUID.randomUUID().toString()
     val input = MutableStateFlow(ChatComposerDraft())
@@ -31,11 +33,11 @@ internal class ReaderDrafts(private val segments: ConversationDrafts<SegmentDraf
         shared = drafts
     }
 
-    private fun draft(clip: String, id: String): SegmentDraft {
+    fun draft(clip: String?, id: String, create: () -> SegmentDraft = ::SegmentDraft): SegmentDraft {
         val target = shared
-        if (target == null || id.isBlank()) return segments.getOrPut(clip, id, ::SegmentDraft)
+        if (target == null || id.isBlank()) return segments.getOrPut(clip, id, create)
         val restored = segments.take(clip, id)
-        return target.getOrPut(clip, id) { restored ?: SegmentDraft() }
+        return target.getOrPut(clip, id) { restored ?: create() }
     }
 
     fun input(key: Pair<String, String>) = draft(key.first, key.second).input
@@ -45,16 +47,16 @@ internal class ReaderDrafts(private val segments: ConversationDrafts<SegmentDraf
         segments.take(clipKey, "")?.let { (shared ?: segments)[clipKey, id] = it }
     }
 
-    fun forgetConversation(clipKey: String, id: String) {
+    fun forgetConversation(clipKey: String?, id: String) {
         segments.take(clipKey, id)
         shared?.take(clipKey, id)?.input?.value = ChatComposerDraft()
     }
 }
 
 internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
-    private val segments = ConversationDrafts<SegmentDraft>()
+    val reader = ReaderDrafts()
     private var active = SegmentDraft()
-    val reader = ReaderDrafts(segments)
+    val generalInput get() = active.input
     val generalEditorId get() = active.editorId
     val generalQueue get() = active.queue
     var general: ChatComposerDraft
@@ -62,17 +64,17 @@ internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
         set(value) { active.input.value = value }
     var selectedSegmentId: String? = null
     var pendingSegmentId: String? = null
-    var generalConversationId: String? = null
     var conversationSearchQuery = ""
     var article by mutableStateOf<MobileArticle?>(null)
         private set
     var articleChatOpen by mutableStateOf(false)
 
-    fun switchGeneralDraft(from: String?, to: String?, deleted: Boolean = false) {
-        if (!deleted && (active.input.value != ChatComposerDraft() || active.queue.items.isNotEmpty())) {
-            segments[null, from.orEmpty()] = active
-        }
-        active = segments.take(null, to.orEmpty()) ?: SegmentDraft()
+    fun selectDraft(id: String?) {
+        active = if (id.isNullOrBlank()) SegmentDraft() else reader.draft(null, id)
+    }
+
+    fun bindDraft(id: String) {
+        active = reader.draft(null, id) { active }
     }
 
     // 自动切段由 worker 决定，完成本轮后再把生成期间排队的追问绑定到实际话题。
@@ -86,31 +88,28 @@ internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
                 val target = context.target.copy(segmentId = segment)
                 queue.update(item, item.copy(context = AndroidFollowUp(target, context.settings)))
             } else {
-                val stored = segments.take(null, previous) ?: SegmentDraft()
+                val stored = reader.draft(null, previous)
                 stored.queue.enqueue(item)
-                segments[null, previous] = stored
                 queue.update(item, null)
             }
         }
     }
 
     fun forgetSegment(id: String) {
-        segments.take(null, id)
+        reader.forgetConversation(null, id)
     }
 
     fun selectArticle(value: MobileArticle?) {
         article = value
         articleChatOpen = false
-        generalConversationId = ""
         selectedSegmentId = null
-        pendingSegmentId = null
+        pendingSegmentId = value?.let { newSegmentId() }
         active = SegmentDraft()
     }
 
     init {
         savedState.remove<Bundle>("drafts")?.let { state ->
             general = ChatComposerDraft(text = state.getString("general").orEmpty())
-            generalConversationId = state.getString("conversationId")
             selectedSegmentId = state.getString("selectedSegment")
             pendingSegmentId = state.getString("pendingSegment")
             conversationSearchQuery = state.getString("conversationSearch").orEmpty()
@@ -123,7 +122,6 @@ internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
         }
         savedState.setSavedStateProvider("drafts") {
             Bundle().apply {
-                putString("conversationId", generalConversationId)
                 putString("selectedSegment", selectedSegmentId)
                 putString("pendingSegment", pendingSegmentId)
                 putShortText("general", general.text)

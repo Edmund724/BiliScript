@@ -13,7 +13,8 @@ internal data class ReaderTaskEntry(
     val input: String,
     val conversationId: String? = null,
     val progress: String = "处理中",
-    val finished: Boolean = false
+    val finished: Boolean = false,
+    val segmentId: String? = null
 ) {
     val label get() = when (kind) {
         "asr" -> "语音转写"

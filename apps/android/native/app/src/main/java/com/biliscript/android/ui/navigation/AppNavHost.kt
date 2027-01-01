@@ -276,7 +276,8 @@ internal fun AppNavHost(
             )
             TasksRoute -> TasksScreen(store, navigator::back) { item ->
                 if (item.clipKey == GENERAL_CHAT_CONTEXT_KEY) {
-                    unifiedChatController.returnToGeneralChat()
+                    item.segmentId?.let(unifiedChatController::selectGeneralSegment)
+                        ?: unifiedChatController.returnToGeneralChat()
                     selectedTab = MainTab.CHAT
                     navigator.returnToHome(saveFavorites = false)
                 } else {

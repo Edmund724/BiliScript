@@ -1,8 +1,8 @@
 package com.biliscript.android.ui.chat
 
-import com.biliscript.mobile.chat.isGeneralNewChatCommand
 import com.biliscript.mobile.chat.resolveModelChoices
 import androidx.compose.runtime.Immutable
+import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
@@ -21,6 +21,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -65,8 +68,7 @@ internal class UnifiedChatController(
     private var settings: MobileSettings = store.settings.value
     private var aiModelChoices: List<ChatModelChoice> = emptyList()
 
-    private var activeConversationId = GENERAL_MAIN_STREAM_ID
-    private var isNewConversation = false
+    private val activeConversationId = GENERAL_MAIN_STREAM_ID
     private var pendingSegmentId by drafts::pendingSegmentId
     private var selectedSegmentId by drafts::selectedSegmentId
     private var legacyGeneralMigrationStarted: Boolean = false
@@ -77,11 +79,11 @@ internal class UnifiedChatController(
 
     private val chat = ChatSessionEngine(
         store, scope, { _, _ -> drafts.generalQueue },
-        isCurrent = { key, id -> video.value == null && contextKey == key && activeConversationId == id && !isNewConversation },
+        isCurrent = { key, id -> video.value == null && contextKey == key && activeConversationId == id },
         onStarted = { _, task ->
             onRequestNotificationPermission()
-            activeConversationId = task.conversationId.orEmpty()
-            isNewConversation = false
+            pendingSegmentId = null
+            task.segmentId?.let(drafts::bindDraft)
         },
         publish = ::publishState
     )
@@ -96,16 +98,15 @@ internal class UnifiedChatController(
     val state: StateFlow<UnifiedChatUiState> = _state.asStateFlow()
 
     init {
-        if (drafts.generalConversationId == null) {
-            val preview = store.activeChatPreview(contextKey)
-            chat.preview.replace(preview)
-            activeConversationId = preview?.conversationId?.takeIf { it.isNotBlank() } ?: GENERAL_MAIN_STREAM_ID
-            isNewConversation = false
-        } else if (activeConversationId.isNotBlank()) {
-            syncActiveChatPreviewForContext(contextKey, activeConversationId)
+        drafts.reader.attach(store.chatDrafts)
+        if (pendingSegmentId == null) {
+            chat.restorePreview(store.activeChatPreview(contextKey, activeConversationId, selectedSegmentId))
         }
-        if (activeConversationId.isNotBlank()) {
-            loadConversationForContext(contextKey, activeConversationId)
+        loadMainStream()
+        scope.launch {
+            state.map { it.editorId }.distinctUntilChanged().collectLatest {
+                drafts.generalInput.collect { if (state.value.currentDraft != it) publishState() }
+            }
         }
         if (!store.settingsLoaded.value) {
             scope.launch {
@@ -151,20 +152,21 @@ internal class UnifiedChatController(
     }
 
     private val currentSegmentId: String?
-        get() = pendingSegmentId ?: selectedSegmentId ?: findLatestGeneralSegmentId(chat.messages)
+        get() = pendingSegmentId ?: selectedSegmentId ?: chatStream.value?.segmentId ?: findLatestGeneralSegmentId(chat.messages)
 
     private fun switchGeneralSegment(selected: String?) {
-        if (chat.requestId != null) return
         returnToGeneralChat()
         if (selected == null && pendingSegmentId != null) return
-        val previous = currentSegmentId.takeIf { pendingSegmentId == null }
-        if (previous != selected) {
-            chat.pauseFollowUps()
-            drafts.switchGeneralDraft(previous, selected)
-            chat.clearTurnError()
+        if (currentSegmentId != selected) {
+            chat.reset(keepConversation = true)
+            drafts.selectDraft(selected)
         }
         selectedSegmentId = selected
-        pendingSegmentId = if (selected == null) "seg_${java.util.UUID.randomUUID().toString().take(12)}" else null
+        pendingSegmentId = if (selected == null) newSegmentId() else null
+        if (selected != null) {
+            attachPreview(selected)
+            loadMainStream()
+        }
         publishState()
     }
 
@@ -174,7 +176,7 @@ internal class UnifiedChatController(
 
     fun deleteGeneralSegment(segmentId: String) {
         val target = segmentId.trim()
-        if (target.isEmpty() || chat.requestId != null) return
+        if (target.isEmpty() || store.chatBusy(contextKey, activeConversationId)) return
         scope.launch {
             val current = chat.conversation ?: store.loadConversation(GENERAL_MAIN_STREAM_ID, contextKey)
                 .getOrNull()?.let(ChatConversationRecord::fromJson) ?: return@launch
@@ -183,7 +185,8 @@ internal class UnifiedChatController(
             val updated = current.copy(updatedAt = System.currentTimeMillis(), messages = kept)
             store.saveConversation(updated.toJson()).onSuccess {
                 if (currentSegmentId == target) {
-                    drafts.switchGeneralDraft(target, findLatestGeneralSegmentId(kept), deleted = true)
+                    drafts.forgetSegment(target)
+                    drafts.selectDraft(findLatestGeneralSegmentId(kept))
                     selectedSegmentId = null
                     chat.clearTurnError()
                 } else drafts.forgetSegment(target)
@@ -214,6 +217,7 @@ internal class UnifiedChatController(
 
     fun deleteVideoConversation(summary: ConversationSummaryModel) {
         val targetContextKey = summary.contextKey
+        if (store.chatBusy(targetContextKey, summary.id)) return
         scope.launch {
             store.deleteConversation(summary.id, targetContextKey).getOrElse { return@launch }
             drafts.reader.forgetConversation(targetContextKey, summary.id)
@@ -334,12 +338,6 @@ internal class UnifiedChatController(
     )
 
     fun sendMessage() {
-        if (draft.isGeneralNewChatCommand()) {
-            if (chat.requestId != null) return
-            updateDraft(draft.copy(text = ""))
-            startNewGeneralConversation()
-            return
-        }
         val target = sendTarget() ?: return
         chat.send(target, draft, null) { draft = it }
     }
@@ -367,21 +365,19 @@ internal class UnifiedChatController(
         }
     }
 
-    private fun loadConversationForContext(targetContextKey: String, conversationId: String) {
+    private fun attachPreview(segment: String) {
+        if (chat.requestId == null) chat.restorePreview(store.activeChatPreview(contextKey, activeConversationId, segment))
+    }
+
+    private fun loadMainStream() {
         conversationLoadJob?.cancel()
         conversationLoadJob = scope.launch {
-            chat.reload(targetContextKey, conversationId, selected = {
-                contextKey == targetContextKey && activeConversationId == conversationId
-            }) { json ->
-                if (json == null && chat.requestId == null) {
-                    if (conversationId != GENERAL_MAIN_STREAM_ID) {
-                        activeConversationId = GENERAL_MAIN_STREAM_ID
-                    }
-                    isNewConversation = true
-                } else if (json != null) {
-                    isNewConversation = false
-                }
+            chat.reload(contextKey, activeConversationId, selected = { true }) { json ->
                 if (json == null) chat.conversation = null
+                if (pendingSegmentId == null) currentSegmentId?.let { segment ->
+                    drafts.bindDraft(segment)
+                    attachPreview(segment)
+                }
             }
             publishState()
         }
@@ -391,84 +387,73 @@ internal class UnifiedChatController(
         if (eventContextKey != contextKey) return
         when (event) {
             is ReaderUiEvent.Snapshot -> {
-                val chatTask = event.snapshot.activeTasks.firstOrNull { it.kind == "chat" }
-                if (chatTask != null) {
-                    val matchesCurrent = chatTask.requestId == chat.requestId ||
-                        (!isNewConversation && (activeConversationId.isBlank() ||
-                            chatTask.conversationId.isNullOrBlank() ||
-                            chatTask.conversationId == activeConversationId))
-                    if (matchesCurrent) {
-                        chat.preview.replace(chatTask)
-                        val taskConvId = chatTask.conversationId.orEmpty()
-                        if (taskConvId.isNotBlank() && activeConversationId.isBlank()) {
-                            activeConversationId = taskConvId
-                            isNewConversation = false
-                        }
-                    }
-                }
+                val task = event.snapshot.activeTasks.firstOrNull {
+                    it.kind == "chat" && (it.requestId == chat.requestId ||
+                        (chat.requestId == null && it.segmentId == currentSegmentId))
+                } ?: return
+                chat.restorePreview(task)
             }
             is ReaderUiEvent.Progress -> {
                 if (chat.requestId == event.requestId) chat.preview.progress(event.message)
                 return
             }
             is ReaderUiEvent.ChatStream -> {
-                val matchesTask = event.requestId == chat.requestId ||
-                    (chat.requestId == null && !isNewConversation &&
-                        event.frame.conversationId.isNotBlank() && event.frame.conversationId == activeConversationId)
-                if (!matchesTask) return
                 if (event.frame.eventType != "done") {
-                    chat.acceptFrame(event.frame)
+                    if (chat.requestId == null) currentSegmentId?.let(::attachPreview)
+                    if (event.requestId != chat.requestId) return
+                    chat.acceptFrame(event.frame, event.offset)
                     return
                 }
-                activeConversationId = event.frame.conversationId.ifBlank { activeConversationId }
-                if (activeConversationId.isNotBlank()) isNewConversation = false
-                finishChat(eventContextKey, event.requestId, activeConversationId, cancelled = false)
+                finishChat(event.requestId, cancelled = false)
             }
-            is ReaderUiEvent.Cancelled -> {
-                if (!chat.matchesTerminal(event.requestId)) return
-                finishChat(eventContextKey, event.requestId, chatStream.value?.conversationId ?: activeConversationId, cancelled = true)
-            }
+            is ReaderUiEvent.Cancelled -> finishChat(event.requestId, cancelled = true)
             is ReaderUiEvent.Failed -> {
-                if (!chat.matchesTerminal(event.requestId)) return
-                chat.fail(event.error, event.isCostGuardError)
+                if (chat.matchesTerminal(event.requestId)) chat.fail(event.error, event.isCostGuardError)
+                else refreshBackgroundTurn()
             }
             else -> return
         }
         publishState()
     }
 
+    private fun refreshBackgroundTurn() {
+        if (pendingSegmentId == null && selectedSegmentId == null) selectedSegmentId = currentSegmentId
+        loadMainStream()
+    }
+
     private suspend fun refreshGeneralTurn(firstUserId: String): Boolean {
         val record = chat.conversation ?: return false
         val index = record.messages.indexOfLast { it.id == firstUserId }
-        if (index < 0) return false
+        if (index < 0 || record.messages.drop(index).any { it.generalSegmentId() != record.messages[index].generalSegmentId() }) return false
         val turn = store.loadGeneralTurn(firstUserId).getOrNull() ?: return false
         if (chat.conversation === record) chat.conversation = record.copy(messages = record.messages.take(index) + turn)
         return true
     }
 
-    private suspend fun finishChat(key: String, requestId: String, id: String, cancelled: Boolean) {
+    private suspend fun finishChat(requestId: String, cancelled: Boolean) {
+        if (!chat.matchesTerminal(requestId)) return refreshBackgroundTurn()
         val firstUserId = chat.complete()
-        if (id.isNotBlank() && id == activeConversationId) {
-            publishState()
-            if (firstUserId == null || !refreshGeneralTurn(firstUserId)) {
-                chat.reload(key, id, selected = { contextKey == key && activeConversationId == id }) { json ->
-                    if (json == null && cancelled && id == GENERAL_MAIN_STREAM_ID) chat.conversation = null
-                }
+        if (firstUserId == null || !refreshGeneralTurn(firstUserId)) {
+            if (!chat.matchesTerminal(requestId)) return refreshBackgroundTurn()
+            chat.reload(contextKey, activeConversationId, selected = { chat.matchesTerminal(requestId) }) { json ->
+                if (json == null) chat.conversation = null
             }
         }
-        store.listAllConversations("").onSuccess { list ->
-            allConversations = list.sortedByDescending { it.updatedAtMs }
+        if (!chat.matchesTerminal(requestId)) return
+        val segment = chat.messages.lastOrNull { it.id == assistantMessageId(requestId) }?.generalSegmentId()
+        if (segment != null) {
+            if (segment != findLatestGeneralSegmentId(chat.messages)) selectedSegmentId = segment
+            drafts.bindGeneralQueue(segment)
         }
-        if (pendingSegmentId != null && pendingSegmentId == findLatestGeneralSegmentId(chat.messages)) pendingSegmentId = null
-        currentSegmentId?.let(drafts::bindGeneralQueue)
         chat.finish(requestId, cancelled)
+        refreshAllConversations()
     }
 
     private fun sendTarget(): ChatTarget? {
         if (chat.requestId != null || !chat.isLoaded(activeConversationId)) return null
         val targetId = GENERAL_MAIN_STREAM_ID
         val focusedSegId = selectedSegmentId
-        val targetSegmentId = focusedSegId ?: pendingSegmentId
+        val targetSegmentId = focusedSegId ?: pendingSegmentId ?: if (chat.messages.isEmpty()) newSegmentId() else null
         return ChatTarget(
             key = contextKey,
             conversationId = targetId,
@@ -494,13 +479,7 @@ internal class UnifiedChatController(
         return summary.contextKey.trim()
     }
 
-    private fun syncActiveChatPreviewForContext(targetContextKey: String, conversationId: String) {
-        val preview = store.activeChatPreview(targetContextKey)
-        chat.preview.replace(preview?.takeIf { it.conversationId.isNullOrBlank() || it.conversationId == conversationId })
-    }
-
     private fun publishState() {
-        drafts.generalConversationId = activeConversationId
         _state.value = buildUiState()
     }
 
@@ -508,7 +487,7 @@ internal class UnifiedChatController(
         settings = settings,
         aiModelChoices = aiModelChoices,
         activeConversationId = activeConversationId,
-        isNewConversation = isNewConversation,
+        isNewConversation = pendingSegmentId != null || chat.messages.isEmpty(),
         pendingManualSegment = pendingSegmentId != null,
         currentSegmentId = currentSegmentId,
         editorId = drafts.generalEditorId,

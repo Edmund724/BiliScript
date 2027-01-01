@@ -79,7 +79,7 @@
 - Android 的 [NativeStorage](../../apps/android/native/app/src/main/java/com/biliscript/android/NativeStorage.kt) 通过 SQLite 和 Keystore 提供持久化。最近记录、字幕与概览属于派生缓存。移除某一分 P 的历史会同时清除该分 P 的缓存，保留高亮与对话。
 - iOS 和鸿蒙的 [MemoryStorage](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MemoryStorage.kt) 通过 [DerivedCacheArchive](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/DerivedCacheArchive.kt) 读写主应用派生缓存。阅读建档前暂存新内容，进入后提交写入和淘汰。正式宿主按视频代次拒绝删除前的旧会话写入。独立样本和 iOS 分享扩展不接入主应用书架。
 - 鸿蒙的 [ArkVideoArchive](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/ArkVideoArchive.kt) 通过 ArkData 保存视频、分轨位置、标记、概览、译文和转写。回放使用独立数据库，服务配置不写入正式设置。
-- Android 由 `ReaderHost` 持有任务。`ReaderStore` 订阅当前 `clipKey`，草稿与检索词按视频或会话区分。Activity 重建通过保存的页面参数和宿主快照恢复。
+- Android 由 `ReaderHost` 按 `clipKey` 和 `requestId` 持有任务。普通话题按主流分段 ID、视频话题按视频内的对话 ID 防止重复发送。`ReaderStore` 在准备上下文时占用相同话题，已建立话题的草稿和追问队列在进程内共享。历史列表合并同一视频和主流的在途提问，任务各自保存结果、释放缓存占用。切换话题或重建 Activity 时按目标话题恢复预览，跳过快照已包含的增量。
 - iOS 在控制器根组合中持有 `VideoFlow` 和独立的普通对话会话。返回首页或调整窗口保留当前视频会话。切换分 P 时先准备目标，取消或请求失败时保留原页。关闭视频会停止在途请求并释放引擎。
 - `ReaderDrafts` 在窗口内按分 P 保存检索词，按分 P 和字幕轨保存草稿与引用。普通对话按会话标识保留草稿。清除记录时同步移除对应草稿。系统终止进程后只恢复已写入的内容，内存草稿和未完成的流式请求不会自动重建。已归档的译文按字幕修订值和翻译参数匹配。
 - iOS 主应用的 [Library.swift](../../apps/ios/iosApp/Library.swift) 用 SQLite 保存书架、分轨时间、标记、视频对话和概览。概览还要匹配字幕修订值。从最近移除只隐藏入口，删除视频会一并清理关联内容。普通对话通过独立的 `general_chat_assets` 表存放核心生成的用户资产。

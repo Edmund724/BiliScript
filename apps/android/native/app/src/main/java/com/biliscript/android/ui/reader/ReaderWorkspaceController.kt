@@ -1124,7 +1124,7 @@ internal class ReaderWorkspaceController(
             adoptChat = chatStream.value == null,
             adoptOverview = overviewStream.value == null
         )
-        adoption.chat?.let(chat.preview::replace)
+        adoption.chat?.let(chat::restorePreview)
         adoption.overview?.let(overviewPreview::replace)
         adoption.subtitleChange?.let(::applySubtitleTaskLatest)
         applySnapshotTranslation(current, switchedClip)
@@ -1268,7 +1268,7 @@ internal class ReaderWorkspaceController(
     private fun restoreActiveChat(clipKey: String) {
         if (session.isNewConversation || session.conversationId.isBlank() || chat.requestId != null) return
         val preview = store.activeChatPreview(clipKey, session.conversationId) ?: return
-        chat.preview.replace(preview)
+        chat.restorePreview(preview)
         taskLedger.adoptChat(preview)
     }
 
@@ -1351,7 +1351,7 @@ internal class ReaderWorkspaceController(
                     loadedSubtitles = event.snapshot.clip.subtitleBody
                 }
                 applySnapshotTranslation(event.snapshot, switchedClip = false)
-                adoption.chat?.let(chat.preview::replace)
+                adoption.chat?.let(chat::restorePreview)
                 adoption.overview?.let(overviewPreview::replace)
             }
             is ReaderUiEvent.Progress -> {
@@ -1470,6 +1470,10 @@ internal class ReaderWorkspaceController(
                     is TaskTerminal.Subtitle -> {
                         val kind = terminal.latestKind
                         if (kind != null) {
+                            // 宿主先更新恢复进度再发布终态，界面的快照订阅可能晚于终态抵达。
+                            store.host.state.value?.snapshotModel?.takeIf { it.clipKey == clipKey }?.let { snapshot ->
+                                latestSnapshot = snapshot
+                            }
                             subtitleProgress = ""
                             subtitleFraction = null
                             asrPreview = null

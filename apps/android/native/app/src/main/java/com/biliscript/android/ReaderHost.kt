@@ -369,10 +369,14 @@ internal class ReaderHost(
             result.optJSONArray("voices") ?: JSONArray()
         }
 
-    fun activeTask(clipKey: String): Pair<String, String?>? =
-        generations.activeTask(clipKey) ?: subtitleTasks[clipKey]?.let { it.kind to null }
+    fun activeTask(clipKey: String, conversationId: String? = null): Pair<String, String?>? =
+        generations.activeTask(clipKey, conversationId?.takeIf(String::isNotBlank)) ?: subtitleTasks[clipKey]?.let { it.kind to null }
 
-    fun activeChatPreview(clipKey: String): JSONObject? = generations.activeChatPreview(clipKey)
+    fun chatBusy(key: String, conversationId: String, segmentId: String?) =
+        generations.chatBusy(key, conversationId, segmentId)
+
+    fun activeChatPreview(clipKey: String, conversationId: String? = null, segmentId: String? = null): JSONObject? =
+        generations.activeChatPreview(clipKey, conversationId, segmentId)
 
     fun subscribe(clipKey: String) = flow {
         // 订阅建立后、快照取出前到达的增量已包含在快照中。

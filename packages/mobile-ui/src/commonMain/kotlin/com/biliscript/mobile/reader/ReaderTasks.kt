@@ -22,7 +22,9 @@ internal data class ActiveTaskItem(
     val chatNotice: String? = null,
     val processStartedAtMs: Long? = null,
     val processElapsedMs: Long? = null,
-    val fraction: Double? = null
+    val fraction: Double? = null,
+    val segmentId: String? = null,
+    val offset: Long = 0
 ) : ChatProgress {
     val subtitleKind: SubtitleTaskKind?
         get() = SubtitleTaskKind.entries.firstOrNull { it.wire == kind }

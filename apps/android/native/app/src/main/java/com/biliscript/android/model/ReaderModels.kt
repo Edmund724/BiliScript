@@ -195,6 +195,8 @@ internal fun readActiveTask(json: JSONObject): ActiveTaskItem = ActiveTaskItem(
     hasConclusion = json.optBoolean("hasConclusion"),
     partialThinking = json.optStringOrDefault("partialThinking", ""),
     conversationId = json.optNullableString("conversationId"),
+    segmentId = json.optNullableString("segmentId"),
+    offset = json.optLong("offset", 0),
     chatNotice = json.optNullableString("chatNotice"),
     processStartedAtMs = json.optLong("processStartedAtMs", -1L).takeIf { it >= 0 },
     processElapsedMs = json.optLong("processElapsedMs", -1L).takeIf { it >= 0 },
@@ -481,7 +483,8 @@ internal sealed interface ReaderUiEvent {
     @Immutable
     data class ChatStream(
         override val clipKey: String,
-        val frame: ChatFrame
+        val frame: ChatFrame,
+        val offset: Long = 0
     ) : ReaderUiEvent {
         override val requestId get() = frame.requestId
     }
@@ -560,6 +563,7 @@ internal sealed interface ReaderUiEvent {
                 }
                 "chat" -> ChatStream(
                     clipKey = clipKey,
+                    offset = event.offset,
                     frame = decodeChatFrame(
                         payload = payload.toKotlinJsonObject() ?: return null,
                         fallbackRequestId = requestId

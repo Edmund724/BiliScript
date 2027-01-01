@@ -197,6 +197,8 @@ internal data class GenerationPreview(
     val kind: String,
     val requestId: String,
     val conversationId: String? = null,
+    val segmentId: String? = null,
+    val offset: Long,
     val progress: String,
     val partialText: String,
     val partialThinking: String,

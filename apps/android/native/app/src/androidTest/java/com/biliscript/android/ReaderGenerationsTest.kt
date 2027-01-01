@@ -254,9 +254,9 @@ class ReaderGenerationsTest {
         return record.put("messages", history)
     }
 
-    private fun generalQuestion(requestId: String, content: String): JSONObject {
+    private fun generalQuestion(requestId: String, content: String, segmentId: String = "seg-b"): JSONObject {
         val user = JSONObject().put("role", "user").put("content", content)
-            .put("id", requestId).put("segmentId", "seg-b")
+            .put("id", requestId).put("segmentId", segmentId)
         return chat(GENERAL_CHAT_CONTEXT_KEY).put("conversationId", GENERAL_MAIN_STREAM_ID)
             .put("requestId", requestId).put("incremental", true).put("messages", JSONArray().put(user))
     }
@@ -508,6 +508,79 @@ class ReaderGenerationsTest {
             assertEquals(null, checkNotNull(state.value?.snapshotModel).conversationId)
             assertEquals("[]", dispatch("listConversations", JSONArray()))
         }
+    }
+
+    @Test
+    fun stoppingOneGeneralSegmentKeepsItsSiblingLiveAndPreservesBothAnswers() {
+        val first = Pipe(8192)
+        val second = Pipe(8192)
+        val responses = ArrayDeque(listOf(first, second))
+        val client = client { responses.removeFirst().chatStream(it.request()) }.eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                if (call.request().url.host == "service.test") first.cancel()
+            }
+        }).build()
+        exercise(client) {
+            try {
+                val key = GENERAL_CHAT_CONTEXT_KEY
+                val a = generalQuestion("chat-a", "甲的问题", "seg-a")
+                next(a, "token")
+                next(generalQuestion("chat-b", "乙的问题"), "token")
+                val active = checkNotNull(subscribe(key).first().snapshotModel).activeTasks
+                assertEquals(mapOf("chat-a" to "seg-a", "chat-b" to "seg-b"), active.associate { it.requestId to it.segmentId })
+                assertTrue(runCatching {
+                    dispatch("startTask", JSONArray().put(generalQuestion("chat-duplicate", "不能重复")))
+                }.isFailure)
+                dispatch("cancelTask", JSONArray().put(a))
+                assertEquals("chat-b", checkNotNull(subscribe(key).first().snapshotModel).activeTasks.single().requestId)
+                finishPipe(second, "chat-b")
+                val saved = JSONObject(dispatch("loadConversation", JSONArray().put(GENERAL_MAIN_STREAM_ID).put(key)))
+                val messages = saved.getJSONArray("messages")
+                assertEquals(4, messages.length())
+                assertEquals("seg-a", messages.getJSONObject(1).getString("segmentId"))
+                assertTrue(messages.getJSONObject(1).getBoolean("stopped"))
+                assertEquals("seg-b", messages.getJSONObject(3).getString("segmentId"))
+                assertFalse(messages.getJSONObject(3).optBoolean("stopped"))
+            } finally {
+                first.cancel()
+                second.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun videoTopicsCanFinishOutOfOrderWithoutOverwritingThePendingQuestion() {
+        val first = Pipe(8192)
+        val replies = ArrayDeque(listOf(
+            Interceptor { first.chatStream(it.request()) },
+            Interceptor { it.request().reply(200, (sse("第二个回答") + CHAT_DONE).toByteArray(), "Content-Type", "text/event-stream") }
+        ))
+        exercise(client { replies.removeFirst().intercept(it) }.build()) {
+            try {
+                next(chat(), "token")
+                val duplicate = chat().put("requestId", "chat-duplicate")
+                assertTrue(runCatching { dispatch("startTask", JSONArray().put(duplicate)) }.isFailure)
+                next(chat().put("requestId", "chat-2").put("conversationId", "conv-2"), "done")
+                assertEquals("chat-1", subscribe(KEY).first().snapshotModel!!.activeTasks.single().requestId)
+                val second = JSONObject(dispatch("loadConversation", JSONArray().put("conv-2")))
+                assertEquals("第二个回答", second.getJSONArray("messages").getJSONObject(1).getString("content"))
+                finishPipe(first, "chat-1")
+                val saved = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1")))
+                assertEquals("部分回答", saved.getJSONArray("messages").getJSONObject(1).getString("content"))
+            } finally {
+                first.cancel()
+            }
+        }
+    }
+
+    private suspend fun ReaderHost.finishPipe(pipe: Pipe, requestId: String) = coroutineScope {
+        val terminal = async(start = CoroutineStart.UNDISPATCHED) {
+            events.first { it.requestId == requestId && (it.type == "failed" || it.payload.optJSONObject("event")?.optString("type") == "done") }
+        }
+        val end = Buffer().writeUtf8(CHAT_DONE)
+        pipe.sink.write(end, end.size)
+        pipe.sink.close()
+        assertEquals("chat", terminal.await().type)
     }
 
     @Test

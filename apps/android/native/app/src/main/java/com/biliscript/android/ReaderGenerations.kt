@@ -46,7 +46,7 @@ internal class ReaderGenerations(
 ) {
     private val lifetime = SupervisorJob()
     private val scope = CoroutineScope(lifetime + Dispatchers.Default)
-    private val active = ConcurrentHashMap<Pair<String, String>, Generation>()
+    private val active = ConcurrentHashMap<TaskIdentity, Generation>()
     private val feedback = storage.feedback
     private val compactions = ReaderCompactions(context, storage, http, scope, runtimeAccess, evaluate)
 
@@ -124,18 +124,29 @@ internal class ReaderGenerations(
         } else request
         if (compactions.awaitBackground(target)) return "true"
         return runtimeAccess.withLock {
-            check(lifetime.isActive && active[key to "chat"]?.conversationId != id) {
+            check(lifetime.isActive && !chatBusy(key, id, target.activeSegmentId)) {
                 "当前对话正在生成，请等待完成后再压缩。"
             }
             compactions.schedule(target, manual = true)
         }.await().toString()
     }
 
-    fun activeTask(key: String): Pair<String, String?>? =
-        (active[key to "chat"] ?: active[key to "overview"])?.let { it.kind to it.conversationId }
+    private fun chats(key: String, conversationId: String?, segmentId: String?) =
+        active.values.asSequence().filter {
+            it.kind == "chat" && it.key == key &&
+                (conversationId == null || it.conversationId == conversationId) &&
+                (segmentId == null || it.task.activeSegmentId == segmentId)
+        }
 
-    fun activeChatPreview(clipKey: String): JSONObject? =
-        active[clipKey to "chat"]?.preview(mutableMapOf())
+    fun chatBusy(key: String, conversationId: String, segmentId: String?) =
+        chats(key, conversationId, segmentId).any()
+
+    fun activeTask(key: String, conversationId: String?): Pair<String, String?>? =
+        (chats(key, conversationId, null).singleOrNull()
+            ?: active.values.find { it.key == key && it.kind == "overview" })?.let { it.kind to it.conversationId }
+
+    fun activeChatPreview(key: String, conversationId: String?, segmentId: String?): JSONObject? =
+        chats(key, conversationId, segmentId).singleOrNull()?.preview(mutableMapOf())
 
     private fun generalChatClipJson(): JsonObject = buildJsonObject {
         put("isVideoContext", false)
@@ -150,6 +161,7 @@ internal class ReaderGenerations(
         val key = payload.clipKey
         val kind = payload.kind
         val id = payload.requestId
+        val identity = TaskIdentity(key, id)
         val isGeneralChat = key == GENERAL_CHAT_CONTEXT_KEY && kind == "chat"
         fun available(): ReaderEvent? {
             val snapshot = if (isGeneralChat) {
@@ -159,8 +171,10 @@ internal class ReaderGenerations(
                 require(currentSnapshot != null && currentSnapshot.clipKey == key) { "当前视频已切换，请重新打开视频。" }
                 currentSnapshot
             }
-            check(lifetime.isActive && !active.containsKey(key to kind) &&
-                active.values.none { it.key == key && it.id == id }) { "当前任务仍在生成，请等待完成或先停止生成。" }
+            val busy = if (kind == "chat") {
+                !isGeneralChat && chatBusy(key, checkNotNull(payload.conversationId), null)
+            } else active.values.any { it.key == key && it.kind == kind }
+            check(lifetime.isActive && !active.containsKey(identity) && !busy) { "当前任务仍在生成，请等待完成或先停止生成。" }
             return snapshot
         }
         if (kind == "chat") {
@@ -170,7 +184,7 @@ internal class ReaderGenerations(
             }
         }
         val inputFields = LinkedHashMap<String, JsonElement>(input)
-        inputFields.remove("activeSegmentId")
+        if (!isGeneralChat) inputFields.remove("activeSegmentId")
         val clip = if (isGeneralChat) {
             available()
             generalChatClipJson()
@@ -208,11 +222,7 @@ internal class ReaderGenerations(
                     } catch (cancelled: CancellationException) {
                         // beginGeneration 可能已取得缓存锁，但任务尚未交给后台执行。
                         withContext(NonCancellable) {
-                            finish(buildJsonArray {
-                                add(JsonPrimitive(key))
-                                add(JsonPrimitive(kind))
-                                add(JsonNull)
-                            })
+                            finish(generation, null)
                         }
                         throw cancelled
                     }
@@ -223,27 +233,31 @@ internal class ReaderGenerations(
                 generation.job = scope.launch(start = CoroutineStart.LAZY) {
                     publish(run(generation, clip, lease))
                 }
-                active[key to kind] = generation
+                active[identity] = generation
                 taskList.start(ReaderTaskEntry(
                     key, id, kind, clip.stringOrNull("title").orEmpty(), clip.stringOrNull("url").orEmpty(),
-                    generation.conversationId
+                    generation.conversationId, segmentId = task.activeSegmentId
                 ))
                 generation.job.start()
             }
         }
     }
 
-    private suspend fun finish(args: JsonArray) = evaluate(
+    private suspend fun finish(task: Generation, result: JsonElement?) = evaluate(
         WorkerScript.call("biliscriptCore.reader.history.finish"),
         "无法保存生成结果，请检查存储空间。",
-        args.toJsonText()
+        buildJsonArray {
+            add(JsonPrimitive(task.key))
+            add(JsonPrimitive(task.kind))
+            add(result ?: JsonNull)
+            add(task.transcriptMode?.let(::JsonPrimitive) ?: JsonNull)
+            add(task.danmakuDigest ?: JsonNull)
+            add(JsonPrimitive(task.id))
+        }.toJsonText()
     )
 
     suspend fun cancel(task: TaskIdentity): Boolean {
-        val key = task.clipKey
-        val id = task.requestId
-        fun find() = active.values.find { it.key == key && it.id == id }
-        val generation = find() ?: runtimeAccess.withLock { find() } ?: return false
+        val generation = active[task] ?: runtimeAccess.withLock { active[task] } ?: return false
         generation.stop()
         generation.job.join()
         return true
@@ -254,22 +268,21 @@ internal class ReaderGenerations(
         if (tasks.isEmpty()) return event
         return event.editSnapshot { snapshot ->
             val activeTasks = snapshot.editActiveTasks()
-            for (task in tasks) {
-                task.conversationId?.let { snapshot.put("conversationId", it) }
-                activeTasks.put(task.preview(offsets))
-            }
+            tasks.filter { it.kind == "chat" }.singleOrNull()?.let { snapshot.put("conversationId", it.conversationId) }
+            tasks.forEach { activeTasks.put(it.preview(offsets)) }
         }
     }
 
     fun replayActiveEvent(clipKey: String, offsets: MutableMap<String, Long>): ReaderEvent? {
         if (clipKey != GENERAL_CHAT_CONTEXT_KEY) return null
-        val task = active[clipKey to "chat"] ?: return null
+        val tasks = chats(clipKey, null, null).toList()
+        if (tasks.isEmpty()) return null
         val snapshot = JSONObject()
             .put("clip", generalChatClipJson().toOrgJsonObject())
             .put("asrEligible", false)
-            .put("conversationId", task.conversationId)
+            .put("conversationId", GENERAL_MAIN_STREAM_ID)
             .put("highlights", JSONArray())
-            .put("activeTasks", JSONArray().put(task.preview(offsets)))
+            .put("activeTasks", JSONArray(tasks.map { it.preview(offsets) }))
         return ReaderEvent(
             JSONObject()
                 .put("type", "snapshot")
@@ -304,13 +317,7 @@ internal class ReaderGenerations(
                     }
                 } else task.result(terminal)
                 if (task.kind == "chat") {
-                    val saved = finish(buildJsonArray {
-                        add(JsonPrimitive(task.key))
-                        add(JsonPrimitive(task.kind))
-                        add(result ?: JsonNull)
-                        add(task.transcriptMode?.let(::JsonPrimitive) ?: JsonNull)
-                        add(task.danmakuDigest ?: JsonNull)
-                    })
+                    val saved = finish(task, result)
                     if (saved == "null") return@withLock
                     if (result != null) scheduleGeneralIndex()
                     if (lifetime.isActive && saved == "true" && terminal.payload.event?.checkHistory == true) {
@@ -329,7 +336,7 @@ internal class ReaderGenerations(
             } catch (_: Exception) {
                 terminal = task.failed("无法保存生成结果，请检查设备存储空间后重试。")
             } finally {
-                active.remove(task.key to task.kind, task)
+                active.remove(TaskIdentity(task.key, task.id), task)
             }
         }
         ReaderEvent(terminal.toJsonObject().toOrgJsonObject()).also {

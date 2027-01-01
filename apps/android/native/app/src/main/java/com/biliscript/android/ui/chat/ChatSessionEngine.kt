@@ -98,6 +98,24 @@ internal class ChatSessionEngine(
     var costGuard: String? = null
         private set
     private var pending: Request? = null
+    private val detached = mutableMapOf<String, Request>()
+
+    init {
+        scope.launch {
+            store.host.tasks.collect { tasks ->
+                if (detached.isNotEmpty()) tasks.filter { it.finished }.forEach { detached.remove(it.requestId) }
+            }
+        }
+    }
+
+    fun restorePreview(task: ActiveTaskItem?) {
+        preview.replace(task)
+        if (task == null) return
+        val request = detached.remove(task.requestId) ?: return
+        pending = request
+        store.host.bindChatSteers(task.requestId) { takeSteers(task.requestId, request) }
+    }
+
     val requestId get() = preview.state.value?.requestId
 
     fun isLoaded(id: String) = id.isBlank() || id == GENERAL_MAIN_STREAM_ID || conversation?.id == id
@@ -119,15 +137,16 @@ internal class ChatSessionEngine(
         onLoaded(json)
     }
 
-    fun acceptFrame(frame: ChatFrame) {
+    fun acceptFrame(frame: ChatFrame, offset: Long = 0) {
+        val active = preview.state.value
+        if (active != null && (active.requestId != frame.requestId || offset in 1..active.offset)) return
         preview.acceptChat(frame) { name, query ->
             val label = ChatToolStep(id = "", name = name).displayName
             query?.let { "正在$label：$it" } ?: "正在$label"
         }
     }
 
-    fun matchesTerminal(id: String): Boolean = requestId?.let { it == id }
-        ?: (pending != null && id.startsWith("chat-"))
+    fun matchesTerminal(id: String): Boolean = requestId == id
 
     fun selectThinkingLevel(level: String) {
         store.saveChatThinkingLevel(level) {
@@ -144,7 +163,7 @@ internal class ChatSessionEngine(
     }
 
     fun pauseFollowUps() {
-        requestId?.let { store.host.bindChatSteers(it, null) }
+        if (pending != null) requestId?.let { store.host.bindChatSteers(it, null) }
         conversation?.let { queueFor(it.contextKey, it.id).pause() }
     }
 
@@ -152,9 +171,11 @@ internal class ChatSessionEngine(
         if (pending != null) pauseFollowUps()
     }
 
-    fun reset() {
+    fun reset(keepConversation: Boolean = false) {
+        val request = pending
+        if (request != null) requestId?.let { detached[it] = request }
         detach()
-        conversation = null
+        if (!keepConversation) conversation = null
         preview.replace(null)
         clearTurnError()
     }
@@ -186,7 +207,7 @@ internal class ChatSessionEngine(
     fun fail(message: String, isCostGuard: Boolean = false) {
         pauseFollowUps()
         preview.replace(null)
-        if (isCostGuard || message.startsWith("费用确认：")) {
+        if (pending != null && (isCostGuard || message.startsWith("费用确认："))) {
             costGuard = message
             error = null
         } else {
@@ -197,7 +218,7 @@ internal class ChatSessionEngine(
     }
 
     fun complete(): String? {
-        requestId?.let { store.host.bindChatSteers(it, null) }
+        if (pending != null) requestId?.let { store.host.bindChatSteers(it, null) }
         preview.flush()
         error = null
         val firstUserId = pending?.questions?.firstOrNull()?.id
@@ -209,8 +230,8 @@ internal class ChatSessionEngine(
         if (requestId != this.requestId) return
         preview.replace(null)
         val record = conversation
-        val reply = record?.messages?.lastOrNull()
-        if (cancelled || reply?.id != assistantMessageId(requestId)) {
+        val reply = record?.messages?.lastOrNull { it.id == assistantMessageId(requestId) }
+        if (cancelled || reply == null) {
             pauseFollowUps()
             return
         }
@@ -241,10 +262,11 @@ internal class ChatSessionEngine(
     private fun drain() {
         if (requestId != null || costGuard != null) return
         val record = conversation ?: return
-        if (!isCurrent(record.contextKey, record.id) || store.chatBusy(record.contextKey)) return
+        if (!isCurrent(record.contextKey, record.id)) return
         val queue = queueFor(record.contextKey, record.id)
         val next = queue.next() ?: return
         val context = next.context
+        if (store.chatBusy(record.contextKey, record.id, context.target.segmentId)) return
         val draft = next.draft.copy(overrideProviderId = context.settings.providerId, overrideModel = context.settings.model)
         blockedProviderId = providerMissingKey(draft)?.id
         if (blockedProviderId != null) {
@@ -418,19 +440,20 @@ internal class ChatSessionEngine(
     private fun dispatch(request: Request, confirmed: Boolean, consume: () -> Unit = {}) {
         val record = request.record
         val key = record.contextKey
-        if (!store.beginChatStart(key)) {
+        val task = ActiveTaskItem(
+            requestId = "chat-${UUID.randomUUID()}",
+            kind = "chat",
+            progress = "正在思考",
+            conversationId = record.id,
+            segmentId = if (request.questions != null) findLatestGeneralSegmentId(record.messages) else null
+        )
+        if (!store.beginChatStart(key, task)) {
             error = "当前对话正在生成，请等待完成后再发送。"
             publish()
             return
         }
         consume()
         conversation = record
-        val task = ActiveTaskItem(
-            requestId = "chat-${UUID.randomUUID()}",
-            kind = "chat",
-            progress = "正在思考",
-            conversationId = record.id
-        )
         error = null
         costGuard = null
         pending = request
@@ -447,6 +470,7 @@ internal class ChatSessionEngine(
                 throw cancelled
             } catch (failure: Exception) {
                 store.host.bindChatSteers(task.requestId, null)
+                detached.remove(task.requestId)
                 onStartFailed(task.requestId)
                 if (requestId == task.requestId) {
                     if (isCurrent(key, record.id)) {
@@ -457,6 +481,6 @@ internal class ChatSessionEngine(
                 }
                 publish()
             }
-        }.invokeOnCompletion { store.endChatStart(key) }
+        }.invokeOnCompletion { store.endChatStart(key, task) }
     }
 }

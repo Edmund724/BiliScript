@@ -13,6 +13,7 @@ import com.biliscript.mobile.chat.rememberChatComposer
 import com.biliscript.mobile.chat.ChatSelection
 import com.biliscript.mobile.chat.videoQuestions
 import com.biliscript.mobile.chat.rememberChatFollow
+import com.biliscript.mobile.chat.isGeneralNewChatCommand
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -157,20 +158,25 @@ internal fun ChatPanel(
         input.onNewConversation()
     }
 
+    val newChat = input.draft.isGeneralNewChatCommand()
     val composer = key(conversationKey) {
         rememberChatComposer(
             draft = input.draft,
             onDraftChange = ::changeDraft,
             voice = voice,
             ready = input.conversationReady,
-            busy = busy,
-            isVideoContext = input.isVideoContext,
+            busy = busy && !newChat,
             followUps = input.followUps?.takeIf { input.activeChatTask != null && input.transcription == null },
             beforeSend = {
                 attachmentWarning = null
                 follow.resume()
             },
-            onSend = input.onSendMessage
+            onSend = {
+                if (newChat) {
+                    changeDraft(input.draft.copy(text = ""))
+                    newConversation()
+                } else input.onSendMessage()
+            }
         )
     }
 
