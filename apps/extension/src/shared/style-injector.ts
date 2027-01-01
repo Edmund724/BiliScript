@@ -564,9 +564,9 @@ const READER_CHAT_STYLE_PATHS = [
   "entry/styles/reader-chat.css"
 ];
 
-export function ensureReaderChatStyles(): void {
+export function ensureReaderChatStyles(): Promise<void> {
   ensureMirrorRuntime();
-  void mountStyles(READER_CHAT_STYLE_PATHS);
+  return mountStyles(READER_CHAT_STYLE_PATHS);
 }
 
 const SCREENSHOT_OVERLAY_STYLE_PATHS = [

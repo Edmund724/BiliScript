@@ -285,7 +285,8 @@ const SEARCH_FAMILY: FamilyRowDeclaration = {
   },
   editor: {
     title: "搜索平台",
-    defaultPresetId: (presets) => presets.find((p) => p.id === "tavily")?.id || "tavily",
+    defaultPresetId: (presets) =>
+      presets.find((p) => p.id === DEFAULT_SEARCH_PROVIDER_PRESET.id)?.id || DEFAULT_SEARCH_PROVIDER_PRESET.id,
     apiKeyPlaceholder: (preset, hasSavedKey) =>
       hasSavedKey ? "已保存" : searchKeyRequired(preset) ? "API Key" : "API Key（可选）",
     isKeyRequired: searchKeyRequired,

@@ -16,7 +16,7 @@ const EXPECTED_KEYLESS_RECORDS = KEYLESS_PRESETS.map((preset) => ({
 }));
 
 describe("planSearchPresetsAutoActivation 决策", () => {
-  it("未置位：补齐四条 keyless 记录 + 写智能哨兵 + 置 flag（§10 第 84 行）", () => {
+  it("未置位：补齐 keyless 记录 + 写智能哨兵 + 置 flag（§10 第 84 行）", () => {
     const decision = planSearchPresetsAutoActivation({}, []);
 
     expect(decision.providersToAdd).toEqual(EXPECTED_KEYLESS_RECORDS);
@@ -28,6 +28,7 @@ describe("planSearchPresetsAutoActivation 决策", () => {
     const decision = planSearchPresetsAutoActivation({}, [{ id: "my-firecrawl", presetId: "firecrawl" }]);
 
     expect(decision.providersToAdd.map((record) => record.id)).toEqual([
+      "search_keenable",
       "search_tavily"
     ]);
   });
@@ -146,7 +147,7 @@ beforeEach(() => {
 });
 
 describe("onInstalled 免 Key 预设自动激活接线", () => {
-  it("首次安装：补齐四条 keyless 记录 + 写智能哨兵，flag 最后写，且不写任何 Key", async () => {
+  it("首次安装：补齐 keyless 记录 + 写智能哨兵，flag 最后写，且不写任何 Key", async () => {
     const onInstalled = await importOnInstalledListener();
 
     await onInstalled();
@@ -182,6 +183,7 @@ describe("onInstalled 免 Key 预设自动激活接线", () => {
     ]);
     expect(records.map((record) => record.id)).toEqual([
       "tavily-picked",
+      "search_keenable",
       "search_firecrawl"
     ]);
   });

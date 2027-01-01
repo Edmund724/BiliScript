@@ -375,15 +375,23 @@ export interface SearchProviderPreset {
 }
 
 export const DEFAULT_SEARCH_PROVIDER_PRESET: SearchProviderPreset = {
-  id: "tavily",
-  name: "Tavily",
-  type: "tavily",
-  baseUrl: "https://api.tavily.com",
-  access: "keyless"
+  id: "keenable",
+  name: "Keenable",
+  type: "keenable",
+  baseUrl: "https://api.keenable.ai",
+  access: "keyless",
+  note: "免 Key 共享 IP 限流，填写 API Key 后使用账号额度"
 };
 
 export const SEARCH_PROVIDER_PRESETS: readonly SearchProviderPreset[] = [
   DEFAULT_SEARCH_PROVIDER_PRESET,
+  {
+    id: "tavily",
+    name: "Tavily",
+    type: "tavily",
+    baseUrl: "https://api.tavily.com",
+    access: "keyless"
+  },
   {
     id: "exa",
     name: "Exa",
@@ -409,6 +417,7 @@ export const RETIRED_SEARCH_PRESET_IDS: readonly string[] = [
 ];
 
 export const DEFAULT_SEARCH_PROVIDER_ORDER: readonly string[] = [
+  "keenable",
   "tavily",
   "exa",
   "firecrawl"

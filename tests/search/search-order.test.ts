@@ -51,14 +51,20 @@ describe("normalizeSearchProviderOrder 归一（spec §12.2 / §10 第 65 行）
 
 describe("providerOrderRank 排序键（spec §12.2 / §10 第 63–65 行）", () => {
   it("在 order 中 → [order 下标, 预设默认序下标]（首键即用户拖拽位次）", () => {
-    expect(providerOrderRank("search_tavily", "tavily", ["search_tavily", "search_exa"])).toEqual([0, 0]);
-    expect(providerOrderRank("search_exa", "exa", ["search_tavily", "search_exa"])).toEqual([1, 1]);
+    expect(providerOrderRank("search_tavily", "tavily", ["search_tavily", "search_exa"])).toEqual([
+      0,
+      DEFAULT_SEARCH_PROVIDER_ORDER.indexOf("tavily")
+    ]);
+    expect(providerOrderRank("search_exa", "exa", ["search_tavily", "search_exa"])).toEqual([
+      1,
+      DEFAULT_SEARCH_PROVIDER_ORDER.indexOf("exa")
+    ]);
   });
 
   it("不在 order 中 → 首键 +Infinity（排到所有在组记录之后），次键仍按内置默认序", () => {
     expect(providerOrderRank("search_exa", "exa", ["search_tavily"])).toEqual([
       Number.POSITIVE_INFINITY,
-      1
+      DEFAULT_SEARCH_PROVIDER_ORDER.indexOf("exa")
     ]);
     expect(providerOrderRank("search_firecrawl", "firecrawl", [])).toEqual([
       Number.POSITIVE_INFINITY,

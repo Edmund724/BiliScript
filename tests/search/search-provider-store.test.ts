@@ -62,12 +62,17 @@ describe("searchProviderStore", () => {
     expect(await readSearchHealth()).toEqual({});
   });
 
-  it("已保存的豆包搜索改用免 Key 平台后移除旧凭据，不恢复已淘汰的豆包配置", async () => {
+  it("已保存的豆包搜索改用免 Key 平台后移除旧凭据，不恢复已淘汰的豆包配置；Keenable 保留可选 Key", async () => {
     await searchProviderStore.saveProviders([
       { id: "source", type: "volcengine", presetId: "volcengine", apiKey: crypto.randomUUID(), baseUrl: "https://open.feedcoopapi.com" },
       { id: "old", type: "doubao", presetId: "doubao", baseUrl: "https://open.feedcoopapi.com" }
     ]);
     expect(await searchProviderStore.loadProviders()).toMatchObject([{ id: "source", hasSavedKey: true }]);
+    await searchProviderStore.saveProviders([
+      { id: "source", type: "keenable", presetId: "keenable", baseUrl: "https://api.keenable.ai", apiKey: "keen-key" }
+    ]);
+    expect(await searchProviderStore.loadProviders()).toMatchObject([{ type: "keenable", hasSavedKey: true }]);
+    expect((localStorage.searchProviderKeys as Record<string, string>).source).toBe("keen-key");
     await searchProviderStore.saveProviders([
       { id: "source", type: "you", presetId: "you", baseUrl: "https://api.you.com" }
     ]);

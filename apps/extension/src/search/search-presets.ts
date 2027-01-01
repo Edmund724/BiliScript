@@ -6,7 +6,6 @@ export const EXTENSION_HTTP_SEARCH_PRESETS: readonly SearchProviderPreset[] = [
   ...SEARCH_PROVIDER_PRESETS,
   { id: "you", name: "You.com", type: "you", baseUrl: "https://api.you.com", access: "keyless", credentialMode: "none" },
   { id: "contextdev", name: "Context.dev", type: "contextdev", baseUrl: "https://api.context.dev", access: "keyless", credentialMode: "none" },
-  { id: "keenable", name: "Keenable", type: "keenable", baseUrl: "https://api.keenable.ai", access: "keyless", credentialMode: "none" },
   {
     id: "searxng", name: "SearXNG", type: "searxng", baseUrl: "", access: "keyless", credentialMode: "none",
     note: "填写已开启 JSON 搜索的实例地址"

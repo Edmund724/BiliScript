@@ -66,7 +66,7 @@ export interface StyleInjectorContract {
   removeReaderStyles(): void;
   ensureReaderSettingsStyles(): void;
   whenReaderSettingsStylesReady(): Promise<void>;
-  ensureReaderChatStyles(): void;
+  ensureReaderChatStyles(): Promise<void>;
   ensureCustomSelectStyles(): void;
   ensureToggleSwitchStyles(): void;
   ensureBilingualSubtitleStyles(): void;

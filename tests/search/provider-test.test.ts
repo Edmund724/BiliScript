@@ -153,12 +153,12 @@ describe("testSearchConnection", () => {
     mocks.executeWebSearch.mockRejectedValueOnce(Object.assign(new Error("HTTP 429"), { status: 429 }));
     await expect(
       testSearchConnection({ presetId: "tavily", type: "tavily", baseUrl: "https://api.tavily.com" })
-    ).resolves.toEqual({ ok: false, error: "额度已用尽" });
+    ).resolves.toEqual({ ok: false, error: "免 Key 搜索已限流或额度用尽，请稍后重试或换用其他平台" });
 
     mocks.executeWebSearch.mockRejectedValueOnce(Object.assign(new Error("HTTP 401"), { status: 401 }));
     await expect(
       testSearchConnection({ presetId: "tavily", type: "tavily", baseUrl: "https://api.tavily.com" })
-    ).resolves.toEqual({ ok: false, error: "Key 无效或无权限" });
+    ).resolves.toEqual({ ok: false, error: "该平台拒绝了免 Key 搜索，请检查服务地址或更换平台" });
 
     mocks.executeWebSearch.mockRejectedValueOnce(new Error("network timeout"));
     await expect(

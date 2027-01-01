@@ -237,15 +237,16 @@ Android 对话和分享伴读右上角的扬声器控制自动朗读，带斜杠
 
 | 平台 | 接入形态 | 免费额度 / 计费说明 |
 | :--- | :--- | :--- |
-| **Tavily（默认链首）** | 内置免 Key | 开箱直连，无须注册账号；填入自有 Key 后享每月 1,000 credits |
+| **Keenable（默认链首）** | 内置免 Key | 开箱直连，无须注册账号；免 Key 共享 IP 限流，填入自有 Key 后改走账号额度 |
+| **Tavily** | 内置免 Key | 开箱直连，无须注册账号；填入自有 Key 后享每月 1,000 credits |
 | Exa | 自备 Key | 每月 10 美元赠送额度（新号另赠 10 美元），7 美元 / 1,000 次 |
 | Firecrawl | 内置免 Key | 开箱直连，无须注册账号；亦支持填入自有 Key |
-| You.com、Context.dev、Keenable（扩展） | 手动添加，免 Key | 直连各自的搜索服务，受平台额度和限流规则约束 |
+| You.com、Context.dev（扩展） | 手动添加，免 Key | 直连各自的搜索服务，受平台额度和限流规则约束 |
 | SearXNG（扩展） | 自备实例地址，免 Key | 实例需支持 [JSON 搜索](https://docs.searxng.org/dev/search_api) |
 | 豆包搜索（扩展） | [火山引擎 Custom 版](https://www.volcengine.com/docs/87772/2272953) Key | 有免费额度，超额后可能计费 |
 | MCP（扩展） | 本机 Bridge | 手动添加，额度与计费取决于所选服务 |
 
-在「设置 → 总结与对话 → 联网搜索 → 添加平台」选择平台。You.com、Context.dev、Keenable 的默认域名在扩展清单中声明常驻权限。SearXNG 请填实例地址，例如 `https://search.example.org`。这些直连平台不需要安装 Magpie 或开启 Bridge。
+在「设置 → 总结与对话 → 联网搜索 → 添加平台」选择平台。Keenable、You.com、Context.dev 的默认域名在扩展清单中声明常驻权限。SearXNG 请填实例地址，例如 `https://search.example.org`。这些直连平台不需要安装 Magpie 或开启 Bridge。
 
 「测试」会消耗一次搜索额度。豆包搜索在智能模式下需要打开「允许智能搜索使用付费平台」。单选或测试豆包搜索会直接使用该平台的 Key。
 

@@ -6,6 +6,8 @@
 
 {{chapterRule}}
 
+{{asrCorrectionBlock}}
+
 {{stateRelayCardBlock}}
 
 输出纯 JSON（不要加 markdown 代码围栏）：

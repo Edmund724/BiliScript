@@ -50,11 +50,16 @@ export const contextDevAdapter: SearchAdapter = {
 export const keenableAdapter: SearchAdapter = {
   type: "keenable",
   name: "Keenable",
-  build({ baseUrl, query, count }) {
+  build({ baseUrl, apiKey, query, count }) {
+    const key = String(apiKey || "").trim();
     return {
-      url: `${baseUrl.replace(/\/+$/, "")}/v1/search/public`,
+      url: `${baseUrl.replace(/\/+$/, "")}/v1/search${key ? "" : "/public"}`,
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Keenable-Title": "BiliScript" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Keenable-Title": "BiliScript",
+        ...(key ? { "X-API-Key": key } : {})
+      },
       body: JSON.stringify({ query, max_results: count, snippet_max_length: SEARCH_SNIPPET_MAX_LENGTH })
     };
   },

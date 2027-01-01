@@ -163,7 +163,7 @@ class ConfigurationTest {
              ]}}
         """.trimIndent()
         val preview = worker { previewBackup(local, archive) }
-        assertEquals(listOf("old-account", "local-web"), preview.update.search.map { it.providerId })
+        assertEquals(listOf("old-account", "private-keen", "local-web"), preview.update.search.map { it.providerId })
         assertTrue(preview.update.search.first().enabled)
         assertFalse(preview.update.search.last().enabled)
         assertTrue(preview.update.search.all { it.replacementKey.isEmpty() })
@@ -171,9 +171,9 @@ class ConfigurationTest {
         assertNull(preview.update.selectedChat)
         assertNull(preview.update.selectedTranscription)
         assertEquals("""{"readerPalette":"editorial"}""".asObject(), preview.writes())
-        assertTrue(preview.description.contains("联网搜索平台 2 个，不导入联网或付费授权。"))
-        assertTrue(preview.description.contains("本机不支持 6 个搜索服务，将跳过这些服务。"))
-        assertEquals("已跳过本机不支持的 6 个搜索服务，其余兼容配置已导入。", preview.successMessage)
+        assertTrue(preview.description.contains("联网搜索平台 3 个，不导入联网或付费授权。"))
+        assertTrue(preview.description.contains("本机不支持 5 个搜索服务，将跳过这些服务。"))
+        assertEquals("已跳过本机不支持的 5 个搜索服务，其余兼容配置已导入。", preview.successMessage)
         assertFalse(preview.description.contains("写入本机钥匙串"))
         assertFalse(preview.description.contains("private-"))
         assertFalse(preview.description.contains("old-account"))
