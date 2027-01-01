@@ -144,7 +144,9 @@ export function encodePostings(rows: Posting[], block: number): string {
   return JSON.stringify(result);
 }
 
-export function postingGroups(raw: string | undefined): [string, ...number[]][] {
+export type PostingGroup = [term: string, ...pairs: number[]];
+
+export function postingGroups(raw: string | undefined): PostingGroup[] {
   const groups = parseIndexValue(raw);
   if (!Array.isArray(groups) || !groups.length) throw new DamagedIndex();
   const seen = groups.length > 1 ? new Set<string>() : undefined;
@@ -165,14 +167,21 @@ export function postingGroups(raw: string | undefined): [string, ...number[]][] 
   return groups;
 }
 
+export function visitPostings(group: PostingGroup, visit: (offset: number, tf: number) => void) {
+  let offset = -1;
+  for (let i = 1; i < group.length; i += 2) {
+    const delta = group[i];
+    const tf = group[i + 1];
+    if (typeof delta !== "number" || typeof tf !== "number") throw new DamagedIndex();
+    offset += delta;
+    visit(offset, tf);
+  }
+}
+
 export function postings(raw: string | undefined, block: number): Posting[] {
   const rows: Posting[] = [];
   for (const group of postingGroups(raw)) {
-    let seq = block * PAGE_SIZE;
-    for (let i = 1; i < group.length; i += 2) {
-      seq += group[i] as number;
-      rows.push([group[0], seq, group[i + 1] as number]);
-    }
+    visitPostings(group, (offset, tf) => rows.push([group[0], block * PAGE_SIZE + offset + 1, tf]));
   }
   return rows;
 }

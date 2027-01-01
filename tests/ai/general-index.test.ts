@@ -156,9 +156,8 @@ describe("通用历史全局排序", () => {
     expect(filtered.seqs).toEqual([4094, 4093, 4092]);
   });
 
-  it("40 个查询词中两个词共用倒排分片时，稀疏块中每个命中词都只计一次", async () => {
+  it("40 个查询词中 token679 与 token712 共用倒排分片时，稀疏块中每个命中词都只计一次", async () => {
     const store = storage();
-    // token679 与 token712 共用分片，分处查询的前 32 个词和后 8 个词。
     const terms = Array.from({ length: 40 }, (_, i) => "token" + (673 + i));
     const query = terms.join(" ");
     const history = Array.from({ length: 32 }, (_, block) =>

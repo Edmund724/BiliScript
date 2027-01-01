@@ -1,6 +1,8 @@
 import type { GeneralIndexStore } from "./general-history-port.js";
 import type { GeneralHistoryScope } from "./general-index.js";
-import { DamagedIndex, lengths, locations, PAGE_SIZE, postingGroups, type Location } from "./general-index-codec.js";
+import {
+  DamagedIndex, lengths, locations, PAGE_SIZE, postingGroups, visitPostings, type Location, type PostingGroup
+} from "./general-index-codec.js";
 import {
   directory, DOMAIN_PREFIX, ENTITY_PREFIX, header, pageKey, shardOf, visitBlocks,
   type Directory, type Header
@@ -8,6 +10,8 @@ import {
 
 const TERM_LIMIT = 40;
 const DIRECTORY_LIMIT = 128;
+const FIRST_BATCH = 4;
+const BATCH_KEY_BUDGET = 1024;
 
 export interface GeneralIndexCandidate extends Location {
   score: number;
@@ -118,7 +122,7 @@ interface ScoredBlock {
   plan: Plan;
   sizes: number[];
   scores: Float64Array;
-  groups: [string, ...number[]][];
+  groups: PostingGroup[];
 }
 
 function scoreBlock(
@@ -128,23 +132,21 @@ function scoreBlock(
   const { block, terms } = plan;
   const sizes = lengths(raw["l:" + block]);
   scores.fill(0);
-  const groups: [string, ...number[]][] = [];
+  const groups: PostingGroup[] = [];
   let best = 0;
   for (const term of terms) {
     const page = postingGroups(raw[pageKey(block, term.shard)]);
     const group = page.find(row => row[0] === term.key);
     if (!group) throw new DamagedIndex();
     groups.push(group);
-    let offset = -1;
-    for (let i = 1; i < group.length; i += 2) {
-      offset += group[i] as number;
+    visitPostings(group, (offset, tf) => {
       const length = sizes[offset];
-      const tf = group[i + 1] as number;
-      if (!length) throw new DamagedIndex();
-      const value = (scores[offset] as number) + score(term, tf, length, average);
+      const previous = scores[offset];
+      if (!length || previous === undefined) throw new DamagedIndex();
+      const value = previous + score(term, tf, length, average);
       scores[offset] = value;
       if (value > best) best = value;
-    }
+    });
   }
   if (threshold && compare({ ...plan, score: best }, threshold) >= 0) return;
   return { plan, sizes, scores, groups };
@@ -186,17 +188,15 @@ function collectHits(
   for (const [index, term] of plan.terms.entries()) {
     const group = groups[index];
     if (!group || term.key.startsWith(DOMAIN_PREFIX)) continue;
-    let offset = -1;
-    for (let i = 1; i < group.length; i += 2) {
-      offset += group[i] as number;
+    visitPostings(group, offset => {
       const hit = hits.get(offset);
-      if (!hit) continue;
+      if (!hit) return;
       if (term.entity) hit.hasVeryRareEntity = true;
       if (!hit.matchedTerms.includes(term.word)) {
         hit.matchedTerms.push(term.word);
         if (term.rare) hit.rareCount++;
       }
-    }
+    });
   }
   for (const hit of hits.values()) {
     if (trustedMatch(hit.rareCount, hit.hasVeryRareEntity, filter.trust)) includeCandidate(candidates, hit, limit);
@@ -225,12 +225,13 @@ export async function rankGeneralIndex(
   }
   const limit = Math.min(64, Math.max(1, Math.floor(filter.limit ?? 24)));
   let scores = new Float64Array(PAGE_SIZE);
-  let batch = 4;
+  const maxBatch = Math.min(256, Math.floor(BATCH_KEY_BUDGET / (Math.min(keys.length, TERM_LIMIT) + 2)));
+  let batch = FIRST_BATCH;
   for (let start = 0; start < ranked.length;) {
     const threshold = filter.exhaustive ? undefined : candidates[limit - 1];
     const active = ranked.slice(start, start + batch).filter(plan => !threshold || compare(plan, threshold) < 0);
     if (!active.length) break;
-    const defer = threshold && active.length > 4;
+    const defer = threshold && active.length > FIRST_BATCH;
     const needed = new Set<string>();
     for (const { block, terms } of active) {
       needed.add("l:" + block);
@@ -259,7 +260,7 @@ export async function rankGeneralIndex(
       }
     }
     start += active.length;
-    batch = Math.min(256, batch * 4);
+    batch = Math.min(maxBatch, batch * 4);
   }
   return { candidates, partial, ...(repair.length ? { repair } : {}) };
 }
