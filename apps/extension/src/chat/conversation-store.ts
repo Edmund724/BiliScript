@@ -4,7 +4,6 @@ import {
   buildConversationTitle,
   generateConversationId,
   normalizeConversations,
-  normalizeImageParts,
   retainLatestImage,
   resolveConversationStorageKey,
   normalizeConversationTitle,
@@ -24,7 +23,6 @@ import { supportsLiveCompanion } from "../shared/runtime-capabilities.js";
 import { detectSiteFromUrl, normalizeSiteId, type SiteId } from "@biliscript/reader/shared/site";
 import { isStorageArea, type StorageArea } from "@biliscript/core/shared/storage-area";
 import { parseVideoRef } from "@biliscript/core/shared/video-ref";
-import { normalizeTextAttachmentParts } from "@biliscript/core/shared/text-attachments";
 import {
   CONVERSATIONS_SYNC_SIGNAL_KEY,
   HISTORY_STORAGE_KEY,
@@ -55,16 +53,8 @@ import {
 } from "@biliscript/reader/chat/chat-state";
 import {
   isLiveTextToolSummary,
-  normalizeChatMessageQuote,
-  normalizeSlashSkillMeta,
   toConversationSummaryItem,
-  type ChatSessionAssistantMessage,
-  type ChatSessionMessage,
-  type ChatSessionMessageMeta,
   type ChatSessionSavedConversation,
-  type ChatSessionToolMessage,
-  type ChatSessionUserMessage,
-  type ConversationSummaryAnchor,
   type ConversationSummaryItem,
   type OrdinaryConversation
 } from "@biliscript/reader/chat/conversation-types";
@@ -126,98 +116,11 @@ export function isPinnedYoutubeCacheEvicted(meta: CurrentConversationMeta | null
   return resolveConversationSite(meta.contextRef, meta.contextUrl) === "youtube";
 }
 
-function normalizeHistoryMessage(item: ChatSessionMessage): ChatSessionMessage {
-  const meta: ChatSessionMessageMeta = {};
-  if (typeof item.id === "string" && item.id.trim()) {
-    meta.id = item.id.trim();
-  }
-  if (typeof item.contextKey === "string" && item.contextKey.trim()) {
-    meta.contextKey = item.contextKey;
-  }
-  const content = String(item.content || "");
-  switch (item.role) {
-    case "user": {
-      const userMsg: ChatSessionUserMessage = { role: "user", content, ...meta };
-      if (item.webSources?.length) userMsg.webSources = item.webSources;
-      const images = normalizeImageParts(item.images);
-      if (images) {
-        userMsg.images = images;
-      }
-      const slashSkill = normalizeSlashSkillMeta(item.slashSkill);
-      if (slashSkill) {
-        userMsg.slashSkill = slashSkill;
-        if (typeof item.userInput === "string") {
-          userMsg.userInput = item.userInput;
-        }
-      }
-      const quote = normalizeChatMessageQuote(item.quote);
-      if (quote) {
-        userMsg.quote = quote;
-      }
-      const attachments = normalizeTextAttachmentParts(item.attachments);
-      if (attachments) {
-        userMsg.attachments = attachments;
-      }
-      if (typeof item.thoughtSignature === "string" && item.thoughtSignature) {
-        userMsg.thoughtSignature = item.thoughtSignature;
-      }
-      return userMsg;
-    }
-    case "assistant": {
-      const assistantMsg: ChatSessionAssistantMessage = { role: "assistant", content, ...meta };
-      if (typeof item.thoughtSignature === "string" && item.thoughtSignature) {
-        assistantMsg.thoughtSignature = item.thoughtSignature;
-      }
-      if (Array.isArray(item.thinkingBlocks) && item.thinkingBlocks.length) {
-        assistantMsg.thinkingBlocks = item.thinkingBlocks;
-      }
-      if (typeof item.thinking === "string" && item.thinking.trim()) {
-        assistantMsg.thinking = item.thinking;
-      }
-      if (item.processElapsedMs !== undefined) {
-        assistantMsg.processElapsedMs = item.processElapsedMs;
-      }
-      if (item.stopped === true) {
-        assistantMsg.stopped = true;
-      }
-      if (item.questions?.length) assistantMsg.questions = item.questions;
-      if (item.turnKind === "user" || item.turnKind === "player-ai" || item.turnKind === "video-note") {
-        assistantMsg.turnKind = item.turnKind;
-      }
-      if (Array.isArray(item.tool_calls) && item.tool_calls.length) {
-        assistantMsg.tool_calls = item.tool_calls;
-      }
-      return assistantMsg;
-    }
-    case "tool": {
-      const toolMsg: ChatSessionToolMessage = { role: "tool", content, ...meta };
-      if (typeof item.tool_call_id === "string" && item.tool_call_id) {
-        toolMsg.tool_call_id = item.tool_call_id;
-      }
-      return toolMsg;
-    }
-    default: {
-      const _exhaustive: never = item;
-      return _exhaustive;
-    }
-  }
-}
-
-export interface ConversationMeta {
-  id: ConversationId;
-  title: string;
-  createdAt: number;
-  updatedAt: number;
-  contextKey: string;
-  contextTitle: string;
-  contextUrl: string;
-  isVideoContext: boolean;
-  pinnedContext: boolean;
-  contextRef: AiContext | null;
-  resolvedContext?: AiContext | null;
-  transcriptMode?: ChatTranscriptMode;
-  summaryAnchor?: ConversationSummaryAnchor;
-  danmakuDigest?: DanmakuDigest | null;
+function conversationMeta(
+  { kind: _kind, messages: _messages, ...meta }: OrdinaryConversation,
+  resolvedContext: AiContext | null
+): CurrentConversationMeta {
+  return { ...meta, pinnedContext: true, resolvedContext };
 }
 
 export interface LoadContextStateOptions {
@@ -488,31 +391,10 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
     const liveData = chatSessionState.liveContextData;
     const liveKey = chatSessionState.liveContextKey;
     const matchesLive = Boolean(liveData && conversation.contextKey && conversation.contextKey === liveKey);
-    const persistedDanmakuDigest = compactDanmakuDigest(conversation.danmakuDigest);
-    const meta: CurrentConversationMeta = {
-      id: conversation.id,
-      title: conversation.title,
-      createdAt: conversation.createdAt,
-      updatedAt: conversation.updatedAt,
-      contextKey: conversation.contextKey,
-      contextTitle: conversation.contextTitle,
-      contextUrl: conversation.contextUrl,
-      isVideoContext: conversation.isVideoContext !== false,
-      pinnedContext: true,
-      contextRef: conversation.contextRef || null,
-      resolvedContext: matchesLive && liveData ? { ...liveData } : null,
-      ...(conversation.transcriptMode ? { transcriptMode: conversation.transcriptMode } : {}),
-      ...(conversation.summaryAnchor && isSummaryAnchorValidForMessages(conversation.messages, conversation.summaryAnchor)
-        ? { summaryAnchor: { ...conversation.summaryAnchor } }
-        : {}),
-      ...(persistedDanmakuDigest ? { danmakuDigest: persistedDanmakuDigest } : {})
-    };
     applyConversationIdentity({
       id: conversation.id,
-      meta,
-      history: Array.isArray(conversation.messages)
-        ? conversation.messages.map((item) => normalizeHistoryMessage(item))
-        : []
+      meta: conversationMeta(conversation, matchesLive ? { ...liveData } : null),
+      history: conversation.messages
     });
     if (matchesLive && liveData) {
       clearPinnedYoutubeCacheEvicted(conversation.contextKey);
@@ -665,28 +547,10 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       return;
     }
     const now = Date.now();
-    let currentId = chatSessionState.currentConversationId;
-    let meta = chatSessionState.currentConversationMeta;
+    const currentId = chatSessionState.currentConversationId || generateConversationId();
+    const meta = chatSessionState.currentConversationMeta;
     const resolvedTranscriptMode = opts?.transcriptMode ?? meta?.transcriptMode;
-    if (!currentId) {
-      currentId = generateConversationId();
-      meta = {
-        id: currentId,
-        title: buildConversationTitle(context),
-        createdAt: now,
-        updatedAt: now,
-        contextKey: chatSessionState.currentContextKey,
-        contextTitle: String(context.title || "").trim(),
-        contextUrl: String(context.url || "").trim(),
-        isVideoContext: context.isVideoContext !== false,
-        pinnedContext: true,
-        contextRef: buildAiContextRef(context),
-        resolvedContext: { ...context },
-        ...(resolvedTranscriptMode ? { transcriptMode: resolvedTranscriptMode } : {})
-      };
-      applyConversationIdentity({ id: currentId, meta });
-    }
-    const normalizedMessages = retainLatestImage(chat.map((item) => normalizeHistoryMessage(item)));
+    const normalizedMessages = retainLatestImage([...chat]);
     const rawAnchor = meta?.summaryAnchor;
     const anchorValid = !opts?.clearSummaryAnchor && isSummaryAnchorValidForMessages(normalizedMessages, rawAnchor);
     const nextSummaryAnchor = anchorValid && rawAnchor ? { ...rawAnchor } : undefined;
@@ -713,22 +577,8 @@ export function createConversationStore(deps: CreateConversationStoreDeps): Conv
       ...(nextDanmakuDigest ? { danmakuDigest: nextDanmakuDigest } : {})
     };
     applyConversationIdentity({
-      meta: {
-        id: nextConversation.id,
-        title: nextConversation.title,
-        createdAt: nextConversation.createdAt,
-        updatedAt: nextConversation.updatedAt,
-        contextKey: nextConversation.contextKey,
-        contextTitle: nextConversation.contextTitle,
-        contextUrl: nextConversation.contextUrl,
-        isVideoContext: nextConversation.isVideoContext,
-        pinnedContext: true,
-        contextRef: nextConversation.contextRef,
-        resolvedContext: meta?.resolvedContext ? { ...meta.resolvedContext } : { ...context },
-        ...(resolvedTranscriptMode ? { transcriptMode: resolvedTranscriptMode } : {}),
-        ...(nextSummaryAnchor ? { summaryAnchor: nextSummaryAnchor } : {}),
-        ...(nextDanmakuDigest ? { danmakuDigest: nextDanmakuDigest } : {})
-      }
+      id: currentId,
+      meta: conversationMeta(nextConversation, { ...(meta?.resolvedContext ?? context) })
     });
     await savePersistedConversation(nextConversation, {
       ...(shouldClearSummaryAnchor ? { clearSummaryAnchor: true } : {})
@@ -1025,35 +875,10 @@ export async function applyConversationSyncSignal(
           !isLiveTextToolHistoryEntry(refreshed) &&
           chatSessionState.currentConversationId === summary.id
         ) {
-          const prevMeta = chatSessionState.currentConversationMeta;
-          const nextMeta: CurrentConversationMeta = {
-            ...prevMeta,
-            id: refreshed.id,
-            title: refreshed.title,
-            createdAt: refreshed.createdAt,
-            updatedAt: refreshed.updatedAt,
-            contextKey: refreshed.contextKey,
-            contextTitle: refreshed.contextTitle,
-            contextUrl: refreshed.contextUrl,
-            isVideoContext: refreshed.isVideoContext !== false,
-            contextRef: refreshed.contextRef || prevMeta?.contextRef || null,
-            ...(refreshed.transcriptMode ? { transcriptMode: refreshed.transcriptMode } : {})
-          };
-          if (refreshed.summaryAnchor && isSummaryAnchorValidForMessages(refreshed.messages, refreshed.summaryAnchor)) {
-            nextMeta.summaryAnchor = { ...refreshed.summaryAnchor };
-          } else {
-            delete nextMeta.summaryAnchor;
-          }
-          const refreshedDanmakuDigest = compactDanmakuDigest(refreshed.danmakuDigest);
-          if (refreshedDanmakuDigest) {
-            nextMeta.danmakuDigest = refreshedDanmakuDigest;
-          } else {
-            delete nextMeta.danmakuDigest;
-          }
-          applyConversationIdentity({
-            meta: nextMeta,
-            history: refreshed.messages.map((item) => normalizeHistoryMessage(item))
-          });
+          const previous = chatSessionState.currentConversationMeta;
+          const meta = conversationMeta(refreshed, previous?.resolvedContext ?? null);
+          meta.contextRef ??= previous?.contextRef ?? null;
+          applyConversationIdentity({ meta, history: refreshed.messages });
           opts.onCurrentUpdated?.();
           currentChanged = true;
         }

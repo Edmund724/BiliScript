@@ -134,6 +134,27 @@ afterEach(() => {
 });
 
 describe("loadAll / 命中项补水 / persistCurrent 的 change 时序", () => {
+  it("打开与跨窗口刷新都保留话题边界、时间和来源", async () => {
+    const { saveConversationEntry, CONVERSATIONS_SYNC_SIGNAL_KEY } = await import("../../apps/extension/src/chat/conversation-storage.js");
+    const { applyConversationSyncSignal } = await import("../../apps/extension/src/chat/conversation-store.js");
+    const { store, storage } = makeHarness();
+    const id = mustConversationId("general-main-stream");
+    const pageAnchor = { url: "https://example.com/page", title: "资料", origin: "https://example.com" };
+    const first = { id: "q1", role: "user" as const, content: "上一段", segmentId: "a", createdAt: 100, pageAnchor };
+    const second = { id: "q2", role: "user" as const, content: "下一段", segmentId: "b", createdAt: 200 };
+    const chat = {
+      ...makeConversation(id), isVideoContext: false, contextRef: null, contextKey: "general",
+      contextUrl: "", contextTitle: "", messages: [first]
+    };
+    await saveConversationEntry(chat, { storage });
+    await store.loadAll();
+    await store.applyById(id);
+    expect(chatSessionState.chatHistory).toEqual([first]);
+    await saveConversationEntry({ ...chat, messages: [first, second] }, { storage, clientId: "other" });
+    await applyConversationSyncSignal(storage.data.get(CONVERSATIONS_SYNC_SIGNAL_KEY), { storage });
+    expect(chatSessionState.chatHistory).toEqual([first, second]);
+  });
+
   it("loadAll:change 恰一次且 detail 为空(无上下文写入)", async () => {
     const { store, deps } = makeHarness();
     const log = makeOrderLog(deps);
@@ -250,7 +271,7 @@ describe("loadAll / 命中项补水 / persistCurrent 的 change 时序", () => {
     const restored = await reopened.restoreLatest();
 
     expect(restored).toBe(true);
-    expect(chatSessionState.chatHistory).toEqual(persisted);
+    expect(chatSessionState.chatHistory).toEqual(savedHydrated?.messages);
   });
 });
 

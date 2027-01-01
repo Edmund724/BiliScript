@@ -112,6 +112,7 @@ describe("伴看记录与普通会话共享历史事务", () => {
     expect(chatSessionState.chatHistory).toEqual(currentHistory);
     expect(await stored()).toHaveLength(2);
 
+    const restoredHistory = currentHistory.map(message => ({ ...message, segmentId: "video:" + currentId }));
     const reopened = makeStore(storage);
     await reopened.store.loadAll();
     expect(chatSessionState.savedConversations).toHaveLength(2);
@@ -119,13 +120,13 @@ describe("伴看记录与普通会话共享历史事务", () => {
     chatSessionStateForTests.liveContextKey = `video:${VIDEO.bvid}|${VIDEO.cid}`;
     await expect(reopened.store.restoreLatest()).resolves.toBe(true);
     expect(chatSessionState.currentConversationId).toBe(currentId);
-    expect(chatSessionState.chatHistory).toEqual(currentHistory);
+    expect(chatSessionState.chatHistory).toEqual(restoredHistory);
 
     const liveEntry = chatSessionState.savedConversations.find(isLiveTextToolSummary);
     expect(liveEntry).toBeDefined();
     reopened.store.applyById(liveEntry!.id);
     expect(chatSessionState.currentConversationId).toBe(currentId);
-    expect(chatSessionState.chatHistory).toEqual(currentHistory);
+    expect(chatSessionState.chatHistory).toEqual(restoredHistory);
 
     await reopened.store.deleteById(liveEntry!.id);
     expect(await stored()).toHaveLength(1);

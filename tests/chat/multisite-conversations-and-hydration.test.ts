@@ -676,8 +676,8 @@ describe("YouTube IDB 水合、分P守卫与缓存淘汰只读守卫", () => {
     await store.hydratePinned({ silent: true });
 
     expect(chatSessionState.chatHistory).toEqual([
-      { role: "user", content: "总结这个视频" },
-      { role: "assistant", content: "这是只读历史回答" }
+      { role: "user", content: "总结这个视频", segmentId: "video:" + ytConv.id },
+      { role: "assistant", content: "这是只读历史回答", segmentId: "video:" + ytConv.id }
     ]);
     expect(notices.some((n) => n.kind === "error")).toBe(false);
     expect(isPinnedYoutubeCacheEvicted(chatSessionState.currentConversationMeta)).toBe(true);
