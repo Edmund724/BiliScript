@@ -308,7 +308,7 @@ describe("permission-grant.html / permission-grant.ts 扩展授权页", () => {
   it("包含品牌标识、favicon、授权原因说明，并跟随扩展 readerTheme / readerPalette 配色", async () => {
     installPermissionGrantDom(PERMISSION_GRANT_HTML);
     expect(document.title).toContain("BiliScript");
-    expect(document.querySelector('link[rel="icon"]')?.getAttribute("href")).toBe("../icons/icon32.png");
+    expect(document.querySelector('link[rel="icon"]')?.getAttribute("href")).toBe("../icons/icon32.png?v=2");
     expect(document.querySelector(".grant-brand-title")?.textContent).toContain("BiliScript");
     expect(document.querySelector(".grant-reason")?.textContent).toContain("自定义或本地域名");
 

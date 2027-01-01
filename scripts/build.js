@@ -966,7 +966,8 @@ function assertHtmlReferences() {
       if (/^(https?:)?\/\//.test(ref) || ref.startsWith("#") || ref.startsWith("data:")) {
         continue;
       }
-      const resolved = path.relative(distDir, path.resolve(baseDir, ref)).split(path.sep).join("/");
+      const refPath = ref.replace(/[?#].*$/, "");
+      const resolved = path.relative(distDir, path.resolve(baseDir, refPath)).split(path.sep).join("/");
       if (!fs.existsSync(path.join(distDir, resolved))) {
         missing.push(`${rel} -> ${ref}`);
       }
