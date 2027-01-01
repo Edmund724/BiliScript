@@ -114,7 +114,7 @@ html[data-biliscript-side-panel="1"][data-workbench-chat="1"] #biliscript-readin
   background: var(--wb-chat-surface);
 }
 
-html[data-workbench-chat="1"] #biliscript-reading-settings-btn {
+html[data-workbench-chat="1"] :is(#biliscript-reading-settings-btn, #biliscript-reading-chat-history-btn) {
   display: none;
 }
 
