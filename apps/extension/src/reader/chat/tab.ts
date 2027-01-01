@@ -468,7 +468,7 @@ const atMentionsUi = createChatAtMentionsUi({
       listCurrentBiliParts: loadCurrentBiliPartsForMentions
     });
   },
-  onAttachedChange: () => composer.autosizeInput(),
+  onAttachedChange: () => { composer.autosizeInput(); generalDraftChanged(); },
   onInputMutated: () => {
     slashSkillsUi.syncFromInput();
     composer.autosizeInput();
@@ -833,6 +833,7 @@ const generalStreamView = general
           title.title = title.textContent = cards.find(card => card.segmentId === currentId)?.title
             ?? (pending ? "新聊天" : "通用对话");
         }
+        chatDomain.syncGeneralSegment(currentId ?? "");
         general.historyChanged(cards, currentId);
       }
     })
@@ -841,6 +842,10 @@ const generalStreamView = general
 function canChangeSegment(): boolean {
   if (chatDomain.isTurnActive()) {
     inputNotice.show("请等回复完成或停止生成后再切换或删除聊天。", 4000);
+    return false;
+  }
+  if (inputImages.isPending() || inputTextFiles.isPending()) {
+    inputNotice.show("附件正在处理，请稍后再切换聊天。", 4000);
     return false;
   }
   dictation.close();
@@ -1794,12 +1799,17 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
       input: els.input,
       images: inputImages,
       files: inputTextFiles,
+      getMentions: atMentionsUi.getAttachedMentions,
+      setMentions(items) {
+        atMentionsUi.clearAttachedMentions();
+        atMentionsUi.restoreAttachedMentions(items);
+      },
       getQuote: chatQuoteUi.getQuote,
       setQuote: quote => quote ? chatQuoteUi.restoreQuote(quote) : chatQuoteUi.clearQuote(),
       openSettings: () => {
         if (!state.reader.readingSettingsExpanded) activeById(ids.readingSettingsBtn)?.click();
       },
-      resize: () => { composer.autosizeInput(); composer.updateSendBtnState(); },
+      resize: () => { slashSkillsUi.syncFromInput(); composer.autosizeInput(); composer.updateSendBtnState(); },
       notice: text => messagesNotice.show(text, 5000)
     });
     els.toolsMenu?.querySelector(".general-page-add")?.addEventListener("click", (event) => {
@@ -2032,6 +2042,7 @@ export async function runVideoNotePrompt(): Promise<boolean> {
 
 async function startFreshConversation(): Promise<boolean> {
   if (general) {
+    if (!canChangeSegment()) return false;
     chatDomain.startGeneralNewSegment();
     return true;
   }

@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GeneralClientMessage } from "../../apps/extension/src/general/session-protocol.js";
+import type { ChatFollowUpState } from "@biliscript/reader/chat/send-options";
 import { mustConversationId } from "../helpers/brand-fixtures.js";
 import { resetModuleState } from "../setup.js";
 
-function createFakePort() {
+function createFakePort(autoReserve = false) {
   const messageListeners = new Set<(msg: unknown) => void>();
   const disconnectListeners = new Set<() => void>();
   const posted: unknown[] = [];
@@ -12,6 +14,12 @@ function createFakePort() {
     posted,
     postMessage: vi.fn((msg: unknown) => {
       posted.push(msg);
+      const message = msg as GeneralClientMessage;
+      if (autoReserve && message.action === "reserve") {
+        queueMicrotask(() => messageListeners.forEach(send => send({
+          type: "reserved", turnId: message.turnId, accepted: true
+        })));
+      }
     }),
     onMessage: {
       addListener: (fn: (msg: unknown) => void) => messageListeners.add(fn),
@@ -27,14 +35,14 @@ function createFakePort() {
   };
 }
 
-function installChromeStub(options: { autoAck?: boolean } = {}) {
+function installChromeStub(options: { autoAck?: boolean; autoReserve?: boolean } = {}) {
   const connections: Array<ReturnType<typeof createFakePort>> = [];
   const sendMessage = vi.fn((message: { type?: string }, callback?: (resp: unknown) => void) => {
     callback?.(message?.type === "ensure-offscreen" ? { ok: true, ensured: true } : { ok: true });
     return undefined;
   });
   const connect = vi.fn((info: { name: string }) => {
-    const port = createFakePort();
+    const port = createFakePort(options.autoReserve);
     port.name = info.name;
     connections.push(port);
     if (options.autoAck) {
@@ -53,12 +61,68 @@ function installChromeStub(options: { autoAck?: boolean } = {}) {
   return { connect, connections, sendMessage };
 }
 
+async function openGeneralRuntime() {
+  const { connections } = installChromeStub({ autoAck: true, autoReserve: true });
+  const { applyContextToMain, applyConversationIdentity, chatSessionState } = await import("@biliscript/reader/chat/chat-state");
+  const { createGeneralStreamView } = await import("@biliscript/reader/chat/general-stream-view");
+  const { createChatRuntime } = await import("../../apps/extension/src/chat/chat-runtime.js");
+  const { createChatInputImages } = await import("@biliscript/reader/chat/chat-input-images");
+  const { createChatInputTextAttachments } = await import("@biliscript/reader/chat/chat-input-attachments");
+  const { initGeneralComposer, generalDraftChanged } = await import("../../apps/extension/src/general/composer.js");
+  const input = document.createElement("textarea");
+  const options = { onReject: vi.fn(), strip: null, onChange: generalDraftChanged };
+  const images = createChatInputImages(options);
+  const files = createChatInputTextAttachments(options);
+  initGeneralComposer({ pagesChanged: vi.fn() } as never, {
+    input, images, files, getQuote: () => null, setQuote: vi.fn(), notice: vi.fn(),
+    getMentions: () => [], setMentions: vi.fn(), resize: vi.fn()
+  } as never);
+  const id = mustConversationId("general-main-stream");
+  applyContextToMain({ isVideoContext: false }, "general");
+  applyConversationIdentity({ id, history: [
+    { role: "user", content: "此前话题", segmentId: "old", createdAt: 10 },
+    { role: "assistant", content: "原回答", segmentId: "old", createdAt: 20 }
+  ] });
+  const view = createGeneralStreamView({
+    activeSegmentId: "old", parallel: false, onSegmentChanged: vi.fn(),
+    onRequestReplay: () => { view.refresh(chatSessionState.chatHistory); },
+    onHistoryChanged: (_cards, current) => { runtime.syncGeneralSegment(current ?? ""); }
+  });
+  const runtime = createChatRuntime({
+    messages: document.createElement("div"), input, generalStreamView: view,
+    store: { isCurrent: current => current === id, persistCurrent: async () => {} },
+    ui: {
+      inputNotice: { show: vi.fn(), clear: vi.fn() }, messagesNotice: { show: vi.fn(), clear: vi.fn() },
+      setStreamingUiState: vi.fn(), hideHistoryPopover: vi.fn(), removeCenteredState: vi.fn(),
+      removeSuggestions: vi.fn(), showSetupBlockedState: vi.fn(), autosizeInput: vi.fn()
+    },
+    ensureCurrentContextForSend: async () => ({ pass: true }),
+    getProviderId: () => "p", getSelectedModel: () => "m", getTimestampNavDeps: () => ({}),
+    getInputImages: images.getImages, getInputAttachments: files.getAttachments,
+    takeInputImages: images.takeImages, takeInputAttachments: files.takeAttachments,
+    connectPort: () => { throw new Error("通用对话应复用离屏会话"); }
+  });
+  const binding = runtime.bindGeneralSession(1);
+  await flushAsync();
+  const port = connections[0];
+  port.emitMessage({ type: "bound", browser: false, latest: null });
+  await binding;
+  const starts = () => (port.posted as GeneralClientMessage[]).filter(item => item.action === "start");
+  function finish(index: number, stopped = false) {
+    const { turnId } = starts()[index];
+    port.emitMessage({ type: "event", turnId, event: { type: "token", data: "已回答" } });
+    port.emitMessage({ type: "event", turnId, event: stopped ? { type: "stopped", reason: "用户停止" } : { type: "done" } });
+  }
+  return { input, images, files, view, runtime, starts, finish };
+}
+
 async function createClient(sessionId = "conv-general-test") {
   const { createGeneralSession } = await import("../../apps/extension/src/general/session.js");
   const inputNotice = { show: vi.fn(), clear: vi.fn() };
   const client = createGeneralSession({
     sessionId: mustConversationId(sessionId),
     windowId: 1,
+    segmentId: "current",
     messages: document.createElement("div"),
     messageArea: {
       appendUserMessage: vi.fn(),
@@ -96,6 +160,65 @@ afterEach(() => {
 });
 
 describe("GENERAL_SESSION 离屏客户端接线", () => {
+  it("切换话题分别恢复草稿和附件，新聊天发出后不再恢复已发送内容", async () => {
+    const { input, images, files, view, runtime, finish } = await openGeneralRuntime();
+    const file = { name: "a.txt", mime: "text/plain", content: "abc", byteLength: 3 };
+    const image = { mime: "image/png", data: "aGVsbG8=" };
+    input.value = "原稿";
+    images.restoreImages([image]);
+    files.restoreAttachments([file]);
+    runtime.startGeneralNewSegment();
+    expect([input.value, images.count(), files.count()]).toEqual(["", 0, 0]);
+    input.value = "新稿";
+    view.selectSegment("old");
+    expect(input.value).toBe("原稿");
+    expect(images.getImages()).toEqual([image]);
+    expect(files.getAttachments()).toEqual([file]);
+    runtime.startGeneralNewSegment();
+    expect(input.value).toBe("新稿");
+    await runtime.sendManualTurn(input.value);
+    finish(0);
+    await vi.waitFor(() => expect(runtime.isTurnActive()).toBe(false));
+    runtime.startGeneralNewSegment();
+    expect(input.value).toBe("");
+    view.selectSegment("old");
+    expect(input.value).toBe("原稿");
+    runtime.unbindGeneralSession();
+    window.dispatchEvent(new Event("pagehide"));
+  });
+
+  it("超时自动分段后只在该段发送排队追问，暂停队列不跨段，删除后清除", async () => {
+    const { input, view, runtime, starts, finish } = await openGeneralRuntime();
+    const states: ChatFollowUpState[] = [];
+    runtime.followUps.subscribe(state => states.push(state));
+    input.value = "讲讲编译原理";
+    await runtime.sendManualTurn(input.value);
+    const current = view.currentId;
+    expect(current).not.toBe("old");
+    await runtime.sendManualTurn("编译器如何优化？");
+    runtime.startGeneralNewSegment();
+    expect(view.currentId).toBe(current);
+    expect(starts()).toHaveLength(1);
+    input.value = "草稿";
+    finish(0);
+    await vi.waitFor(() => expect(starts()).toHaveLength(2));
+    expect(starts()[1].request).toMatchObject({ activeSegmentId: current, prompt: "编译器如何优化？" });
+    expect(input.value).toBe("草稿");
+    await runtime.sendManualTurn("下一个");
+    finish(1, true);
+    await vi.waitFor(() => expect(runtime.isTurnActive()).toBe(false));
+    view.selectSegment("old");
+    expect(states.at(-1)?.items).toEqual([]);
+    view.selectSegment(current);
+    expect(states.at(-1)).toMatchObject({ paused: true, items: [{ text: "下一个" }] });
+    view.selectSegment("old");
+    runtime.forgetGeneralSegment(current);
+    view.selectSegment(current);
+    expect([input.value, states.at(-1)?.items]).toEqual(["", []]);
+    runtime.unbindGeneralSession();
+    window.dispatchEvent(new Event("pagehide"));
+  });
+
   it("分段快照隔离交错追加，编辑替换后按新历史读取", async () => {
     const { appendChatHistory, applyConversationIdentity } = await import("@biliscript/reader/chat/chat-state");
     const { snapshotGeneralSegment } = await import("../../apps/extension/src/general/segment-history.js");
@@ -121,12 +244,13 @@ describe("GENERAL_SESSION 离屏客户端接线", () => {
       images: { getImages: () => [] },
       files: { getAttachments: () => [] },
       getQuote: () => null,
+      getMentions: () => [],
       notice: vi.fn()
     } as never);
     const { client } = await createClient("general-main-stream");
     const binding = client.bind();
     await flushAsync();
-    connections[0].emitMessage({ type: "bound", browser: false, draft: null, latest: null });
+    connections[0].emitMessage({ type: "bound", browser: false, latest: null });
     await binding;
     const question = {
       role: "user" as const, id: "q", segmentId: "current", createdAt: 100, content: "查看图片",

@@ -171,13 +171,16 @@ function connectGeneralMainStream() {
     })
   });
   const registry = createOffscreenPortRegistry({ descriptors: createOffscreenPortDescriptors(deps) });
-  const port = createFakeChromePort({
-    name: GENERAL_SESSION_PORT,
-    sender: makeSender({ url: chrome.runtime.getURL("side-panel.html?general=chat&sid=" + GENERAL_MAIN_STREAM_ID) })
-  });
-  registry.handleConnect(port);
-  port.emitMessage({ action: "bind", windowId: 1, sessionId: GENERAL_MAIN_STREAM_ID });
-  return { port, store, ops };
+  function connect(windowId: number) {
+    const port = createFakeChromePort({
+      name: GENERAL_SESSION_PORT,
+      sender: makeSender({ url: chrome.runtime.getURL("side-panel.html?general=chat&sid=" + GENERAL_MAIN_STREAM_ID) })
+    });
+    registry.handleConnect(port);
+    port.emitMessage({ action: "bind", windowId, sessionId: GENERAL_MAIN_STREAM_ID });
+    return port;
+  }
+  return { port: connect(1), connect, store, ops };
 }
 
 async function flushMicrotasks(times = 4): Promise<void> {
@@ -770,6 +773,31 @@ describe("离屏声明式端口描述符", () => {
     expect(client.close).toHaveBeenCalledTimes(1);
     port.emitDisconnect();
     expect(client.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("离屏草稿按窗口和话题隔离，重连只恢复仍有内容的草稿", () => {
+    const { port, connect } = connectGeneralMainStream();
+    const draft = { text: "第一段", images: [], attachments: [], mentions: [] };
+    const next = { ...draft, text: "第二段" };
+    port.emitMessage({ action: "draft", segmentId: "A", draft });
+    port.emitMessage({ action: "draft", segmentId: "B", draft: next });
+    const parallel = connect(2);
+    const same = connect(1);
+    expect(parallel.posted).toEqual([OFFSCREEN_PORT_ACK_FRAME, expect.objectContaining({ type: "bound" })]);
+    expect(same.posted.slice(1, 3)).toEqual([
+      { type: "draft", segmentId: "A", draft }, { type: "draft", segmentId: "B", draft: next }
+    ]);
+    port.emitMessage({ action: "draft", segmentId: "A", draft: null });
+    expect(same.posted.at(-1)).toEqual({ type: "draft", segmentId: "A", draft: null });
+    port.emitDisconnect();
+    same.emitDisconnect();
+    parallel.emitDisconnect();
+    const resumed = connect(1);
+    expect(resumed.posted).toEqual([
+      OFFSCREEN_PORT_ACK_FRAME, { type: "draft", segmentId: "B", draft: next }, expect.objectContaining({ type: "bound" })
+    ]);
+    resumed.emitMessage({ action: "draft", segmentId: "B", draft: null });
+    resumed.emitDisconnect();
   });
 
   it("主流离屏发送按需读取、保留其他分段，落盘问题使用附件引用", async () => {

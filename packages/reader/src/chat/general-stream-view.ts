@@ -41,6 +41,7 @@ export function createGeneralStreamView(deps: GeneralStreamViewDeps) {
   return {
     refresh,
     get pending() { return pending; },
+    get currentId() { return pending || parallel ? "" : current; },
     get selectedId() { return explicit ? current : null; },
     newSegment() {
       pending = true;

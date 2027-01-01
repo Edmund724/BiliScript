@@ -504,7 +504,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     return permissionRecovery.recheck();
   }
 
+  const segment = () => deps.generalStreamView?.currentId ?? "";
   const queue = createFollowUpQueue({
+    segment,
     conversation: () => chatSessionState.currentConversationId,
     mode: () => deps.getFollowUpMode?.() ?? DEFAULT_SETTINGS.chatFollowUpMode,
     busy: isTurnActive,
@@ -531,20 +533,22 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   async function sendManualTurn(text: string, options: SendTurnOptions = {}, reverse = false): Promise<SendVerdict> {
     const input = options.followUpEdit?.text ?? (options.slashSkill ? options.userInput ?? "" : text);
-    if (isGeneralChat() && !options.slashSkill && !options.quote && isGeneralNewSegmentCommand(input)) {
+    if (isGeneralChat() && !options.slashSkill && !options.quote && !options.outgoingPrompt &&
+        isGeneralNewSegmentCommand(input) && !deps.getInputImages?.().length && !deps.getInputAttachments?.().length) {
       if (isTurnActive()) {
         deps.ui.inputNotice.show("当前回复尚未完成，请等回复完成或停止生成后再开启新话题。", 4000);
         return "blocked";
       }
       deps.input.value = "";
       deps.ui.autosizeInput();
+      generalSession?.publish();
       startGeneralNewSegment();
       deps.input.focus({ preventScroll: true });
       return "accepted";
     }
     if (!isTurnActive()) return sendTurn(text, options, { text: input });
-    if (isGeneralChat()) {
-      deps.ui.inputNotice.show("当前回复尚未完成，草稿已保留。请等回复完成或停止生成后再发送。", 4000);
+    if (generalSession?.isRemote()) {
+      deps.ui.inputNotice.show("另一处正在生成回答，请在发起提问的窗口排队，或等回答结束后再发送。", 4000);
       return "blocked";
     }
     const conversationId = chatSessionState.currentConversationId;
@@ -563,7 +567,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       ...attachments.map(file => file.name)
     ].filter(Boolean).join(" · ");
     queue.enqueue({
-      conversationId, selection: snapshot, options, detail,
+      conversationId, segmentId: segment(), selection: snapshot, options, detail,
       text: options.followUpEdit?.text ?? text,
       prompt: text.trim(),
       context: chatSessionState.contextData ? { ...chatSessionState.contextData } : null,
@@ -575,6 +579,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (attachments.length) deps.takeInputAttachments?.(attachments);
     if (options.slashSkill) deps.consumeAttachedSlashSkill?.(options.slashSkill.id);
     deps.ui.autosizeInput();
+    generalSession?.publish();
     return "accepted";
   }
 
@@ -804,6 +809,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       unbindGeneralSession();
       generalSession = createGeneralSession({
         sessionId,
+        segmentId: segment(),
         windowId,
         messages: deps.messages,
         messageArea,
@@ -817,11 +823,21 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           setGeneralBrowserLocked(enabled);
           deps.browserControl?.sync(enabled);
         },
-        isSegmentVisible: id => !deps.generalStreamView?.pending && id === generalPanel()?.activeSegmentId,
+        isSegmentVisible: id => id === segment(),
         onHistoryChange: () => deps.onGeneralHistoryChange?.()
       });
     }
     await generalSession.bind();
+  }
+
+  function syncGeneralSegment(id: string): void {
+    generalSession?.selectSegment(id);
+    queue.publish();
+  }
+
+  function forgetGeneralSegment(id: string): void {
+    generalSession?.forgetSegment(id);
+    queue.forgetSegment(id);
   }
 
   function startGeneralNewSegment(): void {
@@ -1665,7 +1681,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         releaseReservation = () => general.release(turnId);
         if (epoch !== acceptanceEpoch || general !== generalSession || !deps.store.isCurrent(general.sessionId)) return "blocked";
       }
-      if (queued && (!deps.store.isCurrent(queued.conversationId) || snapshot.contextKey !== chatSessionState.currentContextKey)) {
+      if (queued && (!deps.store.isCurrent(queued.conversationId) || queued.segmentId !== segment() ||
+          snapshot.contextKey !== chatSessionState.currentContextKey)) {
         deps.ui.inputNotice.show("待发送消息所属的对话或视频已变化，请回到原对话继续发送。", 5000);
         return "blocked";
       }
@@ -1691,7 +1708,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       let generalSegmentId: string | undefined;
       let generalSegmentBoundary: GeneralSegmentBoundary | undefined;
       let generalActiveHistory: ChatSessionMessage[] | undefined;
-      const focusedSegmentId = isMainGeneralStream ? deps.generalStreamView?.selectedId ?? null : null;
+      const focusedSegmentId = isMainGeneralStream ? queued?.segmentId || deps.generalStreamView?.selectedId : null;
       if (isMainGeneralStream && generalEdit) {
         generalSegmentId = generalEdit.segmentId;
         generalSegmentBoundary = generalEdit.boundary;
@@ -1819,6 +1836,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           (deps.getInputImages?.().length ?? 0) > 0 || (deps.getInputAttachments?.().length ?? 0) > 0;
       }
 
+      if (general && generalSegmentId) {
+        if (preserveInputDraft) general.selectSegment(generalSegmentId);
+        else general.beginSegment(generalSegmentId);
+      }
       setStreamingUiState(true);
       if (!chatSessionState.currentConversationId) {
         ensureConversationId(generateConversationId());
@@ -2642,6 +2663,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     bindGeneralSession,
     unbindGeneralSession,
     startGeneralNewSegment,
+    syncGeneralSegment,
+    forgetGeneralSegment,
     canCompactConversation: compaction.canCompactConversation,
     compactConversation: compaction.compactConversation,
     sendTurn,
