@@ -17,6 +17,7 @@ internal class GeneralRecallIndex {
     }
 
     private val mutex = Mutex()
+    private val videos = mutableMapOf<String, VideoTopic>()
     private val segments = mutableMapOf<String, List<String>>()
     private val rows = mutableListOf<Row?>()
     private val byId = mutableMapOf<String, Row>()
@@ -24,6 +25,7 @@ internal class GeneralRecallIndex {
     private val queue = mutableListOf<String>()
     private val pages = mutableMapOf<String, String>()
     private var version: String? = null
+    private var streamLoaded = false
     private var revision = 0L
 
     // JS 同步桥接和宿主写入可以位于不同线程。锁内只操作内存，不跨回调持锁。
@@ -37,12 +39,40 @@ internal class GeneralRecallIndex {
         revision++
     }
 
+    fun loadStream(archive: GeneralChatArchive) {
+        val data = archive.readChatAsset(GENERAL_MAIN_KEY)
+        val messages = data?.let { Json.parseToJsonElement(it).jsonObject["messages"] as? JsonArray }
+        locked {
+            if (!streamLoaded) {
+                replace(messages ?: JsonArray(emptyList()), null)
+                streamLoaded = true
+            }
+        }
+    }
+
+    fun replaceVideo(topic: VideoTopic, messages: JsonArray) = locked {
+        replace(messages, topic.id)
+        if (topic.id in segments) videos[topic.id] = topic else videos.remove(topic.id)
+        Unit
+    }
+
+    fun removeVideo(topic: VideoTopic) = replaceVideo(topic, JsonArray(emptyList()))
+
+    fun removeClip(clip: String) = locked {
+        for ((id, topic) in videos.toMap()) {
+            if (topic.clip != clip) continue
+            replace(JsonArray(emptyList()), id)
+            videos.remove(id)
+        }
+    }
+
     fun replaceSegment(segmentId: String, messages: JsonArray) = locked {
         replace(messages, segmentId)
     }
 
     fun replaceStream(messages: JsonArray) = locked {
         replace(messages, null)
+        streamLoaded = true
     }
 
     private fun replace(messages: JsonArray, target: String?) {
@@ -76,7 +106,7 @@ internal class GeneralRecallIndex {
             byId[id] = row
             mark(row)
         }
-        for (segment in if (target == null) segments.keys + ids.keys else setOf(target)) {
+        for (segment in if (target == null) (segments.keys - videos.keys) + ids.keys else setOf(target)) {
             val before = segments[segment].orEmpty()
             val next = ids[segment].orEmpty()
             if (before.size > next.size || before.indices.any { before[it] != next[it] }) {
@@ -104,9 +134,10 @@ internal class GeneralRecallIndex {
         }
         val target = byId[query.getValue("around").jsonPrimitive.content] ?: return emptyList()
         val radius = query.getValue("radius").jsonPrimitive.int
-        val before = rows.subList(0, target.seq - 1).asReversed().asSequence().filterNotNull().take(radius)
-        val after = rows.subList(target.seq, rows.size).asSequence().filterNotNull().take(radius)
-        return before.toList().asReversed() + target + after
+        val segment = target.message?.get("segmentId")?.jsonPrimitive?.content ?: return emptyList()
+        val group = segments.getValue(segment)
+        val index = group.indexOf(target.id)
+        return group.subList(maxOf(0, index - radius), minOf(group.size, index + radius + 1)).mapNotNull(byId::get)
     }
 
     private fun rebuild() {

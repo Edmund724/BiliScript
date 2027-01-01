@@ -323,7 +323,7 @@ export async function generate(
     const allPrior: ChatSessionMessage[] = (general?.messages ?? messages).slice(0, -1);
     const previous = allPrior.length && (!main || !source) ? await createHistory().loadConversation(clipKey, conversationId) : turn?.previous;
     const { history, summaryAnchor } = historyForMessages(allPrior, activeSegmentId, previous?.summaryAnchor);
-    const recallSegment = isGeneral ? activeSegmentId : videoSegmentId(`${clipKey}:${conversationId}`);
+    const recallSegment = isGeneral ? activeSegmentId : task.historySegmentId ?? videoSegmentId(`${clipKey}:${conversationId}`);
     const scope = {
       ...(recallSegment ? { activeSegmentId: recallSegment } : {}),
       ...(summaryAnchor ? { coveredMessageCount: summaryAnchor.coveredMessageCount } : {}),

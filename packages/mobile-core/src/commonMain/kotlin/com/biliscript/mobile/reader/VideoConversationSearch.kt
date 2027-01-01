@@ -12,13 +12,14 @@ private class SearchNotes(val turns: List<SearchTurn>)
 
 @Serializable
 private class SearchTurn(
-    val question: String, val answer: String, val toolMessages: List<SearchMessage> = emptyList()
+    val question: String, val answer: String, val toolMessages: List<SearchMessage> = emptyList(),
+    val followUps: List<String> = emptyList()
 )
 
 @Serializable
 private class SearchMessage(val role: String, val content: String? = null)
 
-private fun searchMessages(data: String) = buildJsonArray {
+internal fun videoRecallMessages(data: String) = buildJsonArray {
     fun message(role: String, text: String) = addJsonObject {
         put("role", role)
         put("content", text)
@@ -28,6 +29,7 @@ private fun searchMessages(data: String) = buildJsonArray {
         for (part in turn.toolMessages) {
             if (part.role == "user") message("user", checkNotNull(part.content))
         }
+        for (question in turn.followUps) message("user", question)
         message("assistant", turn.answer)
     }
 }
@@ -47,7 +49,7 @@ internal suspend fun <T> searchVideoConversations(
             context.ensureActive()
             val data = read(row) ?: return@mapNotNull null
             context.ensureActive()
-            val messages = searchMessages(data)
+            val messages = videoRecallMessages(data)
             // 读取目录后被删除的轨道不能再显示之前的预览。
             if (messages.isEmpty()) null else row to messages
         }

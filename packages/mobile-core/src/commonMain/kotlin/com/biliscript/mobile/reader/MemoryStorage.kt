@@ -8,15 +8,15 @@ internal class MemoryStorage(
     private val cache: DerivedCacheArchive? = chat as? DerivedCacheArchive,
     private var deferCacheWrites: Boolean = false,
     private val invalidation: DerivedCacheArchive? = cache,
-    private val recall: GeneralRecallIndex? = null
+    private val recall: GeneralRecallIndex? = null,
+    val historyIndex: GeneralRecallIndex = recall ?: GeneralRecallIndex()
 ) : MobileStorage() {
-    private val index = recall ?: GeneralRecallIndex()
     private var indexed = false
 
     override fun generalMessagesSaved(messages: JsonArray) {
         // 隔离运行时只暂存当前段，共用的索引由持有完整历史的宿主维护。
         if (recall != null) return
-        index.replaceStream(messages)
+        historyIndex.replaceStream(messages)
         indexed = true
     }
 
@@ -185,7 +185,7 @@ internal class MemoryStorage(
 
     fun bind(js: JsRuntimePort) = js.define("__bsStorage") {
         install(js, this)
-        index.install(this) {
+        historyIndex.install(this) {
             if (recall == null && !indexed) {
                 val data = read("user-asset", GENERAL_MAIN_KEY)
                 val messages = data?.let { Json.parseToJsonElement(it).jsonObject["messages"] as? JsonArray }

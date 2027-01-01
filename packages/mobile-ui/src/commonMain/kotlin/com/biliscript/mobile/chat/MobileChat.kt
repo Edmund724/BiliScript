@@ -169,6 +169,7 @@ internal fun MobileChat(
     )
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     fun sendQuestion(text: String) = start { video?.onAsk?.invoke(text) }
+    val newChat = draft.isGeneralNewChatCommand()
     val composer = rememberChatComposer(
         draft = draft,
         onDraftChange = {
@@ -177,8 +178,8 @@ internal fun MobileChat(
         },
         voice = voice,
         ready = !blocked && unconfigured == null,
-        busy = busy,
-        followUps = followUps?.takeIf { video != null || !draft.isGeneralNewChatCommand() },
+        busy = busy && !newChat,
+        followUps = followUps,
         beforeSend = {
             selection.exit()
             follow.resume()

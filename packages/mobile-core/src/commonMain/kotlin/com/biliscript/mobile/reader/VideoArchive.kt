@@ -1,5 +1,7 @@
 package com.biliscript.mobile.reader
 
+import kotlin.uuid.Uuid
+
 // 由宿主区分可清理的最近阅读记录和长期保存的用户数据。
 interface ReadingArchive {
     fun visit(clip: String, title: String, author: String, url: String, coverUrl: String): String?
@@ -31,6 +33,38 @@ interface GeneralChatArchive {
     fun removeChatAssets(keys: String): Boolean
 }
 
+// 默认话题与阅读笔记共用原行。新话题只扩展归档键，播放器始终使用真实字幕轨。
+internal data class VideoTopic(val clip: String, val track: String, val topic: String? = null) {
+    val storageTrack get() = if (topic == null) track else "$PREFIX${topic.length}:$topic:$track"
+    val id get() = "video:${clip.length}:$clip:$storageTrack"
+
+    companion object {
+        private const val PREFIX = "bs-topic:"
+
+        fun create(clip: String, track: String) = VideoTopic(clip, track, Uuid.random().toString())
+
+        fun fromStorage(clip: String, storageTrack: String): VideoTopic {
+            val (topic, track) = splitKey(storageTrack, PREFIX) ?: return VideoTopic(clip, storageTrack)
+            return VideoTopic(clip, track, topic)
+        }
+
+        fun parse(id: String): VideoTopic? {
+            val (clip, track) = splitKey(id, "video:") ?: return null
+            return fromStorage(clip, track)
+        }
+
+        private fun splitKey(key: String, prefix: String): Pair<String, String>? {
+            if (!key.startsWith(prefix)) return null
+            val separator = key.indexOf(':', prefix.length)
+            if (separator < 0) return null
+            val length = key.substring(prefix.length, separator).toIntOrNull() ?: return null
+            val start = separator + 1
+            if (length !in 1 until key.length - start || key[start + length] != ':') return null
+            return key.substring(start, start + length) to key.substring(start + length + 1)
+        }
+    }
+}
+
 class VideoConversation(
     val clip: String,
     val track: String,
@@ -39,7 +73,7 @@ class VideoConversation(
     val messageCount: Int,
     val matchedQuery: String? = null
 ) {
-    val id: String get() = "video:${clip.length}:$clip:$track"
+    val id: String get() = VideoTopic.fromStorage(clip, track).id
 }
 
 // 只在主应用提供。null 表示读取失败，空列表表示没有视频对话。
