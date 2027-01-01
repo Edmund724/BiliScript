@@ -151,6 +151,7 @@ export function projectReaderSettingsMode(options: { onExitSettled?: () => void 
   }
 
   if (scriptPanel && supportsWebAnimations(settingsPanel)) {
+    settingsPanel.inert = true;
     settingsPanel.setAttribute("data-biliscript-settings-leaving", "1");
     settingsPanel.hidden = true;
     const incomingMain = collectActiveMainLayers(scriptPanel);
@@ -165,6 +166,7 @@ export function projectReaderSettingsMode(options: { onExitSettled?: () => void 
       enterDelayMs: 30,
       onExitDone: () => {
         settingsPanel.removeAttribute("data-biliscript-settings-leaving");
+        settingsPanel.inert = false;
         options.onExitSettled?.();
       },
       onAllDone: () => {

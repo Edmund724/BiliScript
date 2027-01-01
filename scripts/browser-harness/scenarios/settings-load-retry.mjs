@@ -55,6 +55,25 @@ try {
     await click(cdp, "body[data-biliscript-reader-mode='1'] #openAiProvidersBtn");
     assert.equal(await worker.evaluate("settingsProbe.successes"), 1);
     console.log("PASS 阅读器首次打开不注入设置，注入失败后重新打开可操作");
+    await cdp.evaluate(`document.querySelector(${JSON.stringify(settings)}).addEventListener("click", () => {
+      requestAnimationFrame(() => {
+        const panel = document.querySelector("[data-biliscript-settings-leaving]");
+        const tab = document.querySelector(".biliscript-reading-tab-body.is-active");
+        performance.mark("settings-exit", { detail: {
+          leaving: Boolean(panel),
+          inert: panel?.inert,
+          height: tab.getBoundingClientRect().height
+        } });
+      });
+    }, { once: true, capture: true })`);
+    await click(cdp, settings);
+    const exit = await waitFor("设置退场首帧", () => cdp.evaluate('performance.getEntriesByName("settings-exit").at(-1)?.detail'));
+    await waitFor("设置退场结束", () => cdp.evaluate('!document.querySelector("[data-biliscript-settings-motion]")'));
+    const height = await cdp.evaluate('document.querySelector(".biliscript-reading-tab-body.is-active").getBoundingClientRect().height');
+    assert.equal(exit.leaving, true);
+    assert.equal(exit.height, height, "设置退场时挤压了当前标签");
+    assert.equal(exit.inert, true, "设置退场时仍接受焦点");
+    console.log("PASS 设置退场期间释放交互并保留主面板高度");
   });
 } finally {
   await proxy.close();

@@ -169,6 +169,7 @@ describe("设置导航水平过渡（主视图 ↔ 设置面板 & 总览 ↔ 多
       closeReaderSettingsMode();
       expect(settingsPanelEl.hidden).toBe(true);
       expect(settingsPanelEl.getAttribute("data-biliscript-settings-leaving")).toBe("1");
+      expect(settingsPanelEl.inert).toBe(true);
       expect(scriptPanel.getAttribute("data-biliscript-settings-motion")).toBe("closing");
       expect(onClose).not.toHaveBeenCalled();
 
@@ -182,6 +183,7 @@ describe("设置导航水平过渡（主视图 ↔ 设置面板 & 总览 ↔ 多
 
       settingsExit!.finish();
       expect(settingsPanelEl.getAttribute("data-biliscript-settings-leaving")).toBeNull();
+      expect(settingsPanelEl.inert).toBe(false);
       expect(onClose).toHaveBeenCalledTimes(1);
 
       tabsEnter!.finish();
@@ -208,11 +210,13 @@ describe("设置导航水平过渡（主视图 ↔ 设置面板 & 总览 ↔ 多
 
       closeReaderSettingsMode();
       expect(settingsPanelEl.getAttribute("data-biliscript-settings-leaving")).toBe("1");
+      expect(settingsPanelEl.inert).toBe(true);
       expect(onClose).not.toHaveBeenCalled();
 
       openReaderSettingsMode();
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(settingsPanelEl.getAttribute("data-biliscript-settings-leaving")).toBeNull();
+      expect(settingsPanelEl.inert).toBe(false);
       expect(settingsPanelEl.hidden).toBe(false);
       expect(scriptPanel.getAttribute("data-biliscript-settings-motion")).toBe("opening");
     } finally {

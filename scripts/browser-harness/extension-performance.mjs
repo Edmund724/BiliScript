@@ -177,7 +177,18 @@ async function firefox(proxy, benchmark) {
     const policy = await waitForChromeExtensionReady(client, EXPECTED_EXTENSION_ID);
     await client.setContext("content");
     const handle = await client.getWindowHandle();
-    const click = async selector => {
+    const click = async (selector, pos) => {
+      if (mode === "reader" && pos && (selector === settings || selector.startsWith("#biliscript-reading-tab-"))) {
+        await client.send("WebDriver:PerformActions", { actions: [{
+          type: "pointer", id: "reader", parameters: { pointerType: "mouse" },
+          actions: [
+            { type: "pointerMove", origin: "viewport", duration: 0, ...pos },
+            { type: "pointerDown", button: 0 },
+            { type: "pointerUp", button: 0 }
+          ]
+        }] });
+        return;
+      }
       const el = await client.send("WebDriver:FindElement", { using: "css selector", value: selector });
       const id = (el.value ?? el)["element-6066-11e4-a52e-4f735466cecf"];
       await client.send("WebDriver:ElementClick", { id });
