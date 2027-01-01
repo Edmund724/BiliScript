@@ -42,8 +42,8 @@ private fun SQLiteDatabase.header(key: String): JsonObject? =
 
 internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : GeneralStreamStorage {
     companion object {
-        private const val FIELDS = "id, seq, position, pageTitle, pageOrigin, CASE WHEN length(value) < 1048576 THEN value END"
-        private const val VISIBLE = "role IN ('user','assistant')"
+        private const val FIELDS = "id,seq,position,pageTitle,pageOrigin,CASE WHEN length(value)<1048576 THEN value END,assetKey"
+        private val recallFields = setOf("role", "content", "userInput", "segmentId", "createdAt", "pageAnchor")
         private const val BATCH = 100
 
         private fun createMessages(db: SQLiteDatabase) = with(db) {
@@ -53,10 +53,42 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
                 hasImages INTEGER NOT NULL, value BLOB NOT NULL, assetKey TEXT NOT NULL,
                 UNIQUE(assetKey,id), UNIQUE(assetKey,segmentId,position)
             )""")
-            // 自动检索、主动记忆和通用聊天只读取主流，显式打开其他分段时才按原会话键取正文。
+            // 主流上下文和主动记忆保留原消息 ID，历史检索另用跨视频唯一的投影。
             execSQL("CREATE VIEW general_stream AS SELECT * FROM general_messages WHERE assetKey='$GENERAL_MAIN_KEY'")
             execSQL("CREATE INDEX general_images ON general_messages(assetKey) WHERE hasImages = 1")
-            execSQL("CREATE INDEX general_visible ON general_messages(assetKey,seq) WHERE $VISIBLE")
+        }
+
+        private fun SQLiteDatabase.rebuild() {
+            delete("general_index", null, null)
+            delete("general_pending", null, null)
+            execSQL("INSERT INTO general_pending SELECT id,seq,position FROM history_messages")
+            execSQL("UPDATE general_state SET token = token + 1")
+        }
+
+        private fun installRecall(db: SQLiteDatabase) = with(db) {
+            val searchable = "role IN ('user','assistant') AND (assetKey='$GENERAL_MAIN_KEY' OR segmentId GLOB 'video:*')"
+            val alias = "CASE WHEN assetKey='$GENERAL_MAIN_KEY' AND id NOT GLOB '~*' THEN id ELSE '~'||seq END"
+            execSQL("""CREATE VIEW history_messages AS
+                SELECT $alias AS id,seq,segmentId,position,role,pageTitle,pageOrigin,value,assetKey
+                FROM general_messages WHERE $searchable""")
+            execSQL("CREATE UNIQUE INDEX history_ids ON general_messages($alias) WHERE $searchable")
+            execSQL("CREATE INDEX history_visible ON general_messages(seq) WHERE $searchable")
+            // SQLite REPLACE 隐式删除冲突行，不保证触发 DELETE。先登记被替换的 ID，再登记新行。
+            val enqueue = "INSERT OR REPLACE INTO general_pending SELECT id,seq,position FROM history_messages WHERE"
+            execSQL("""CREATE TRIGGER history_replace BEFORE INSERT ON general_messages
+                WHEN NEW.assetKey!='$GENERAL_MAIN_KEY' BEGIN
+                $enqueue seq IN (
+                    SELECT seq FROM general_messages WHERE assetKey=NEW.assetKey AND id=NEW.id
+                    UNION ALL
+                    SELECT seq FROM general_messages WHERE assetKey=NEW.assetKey AND segmentId=NEW.segmentId AND position=NEW.position
+                );
+            END""")
+            execSQL("""CREATE TRIGGER history_delete BEFORE DELETE ON general_messages BEGIN
+                $enqueue seq=OLD.seq;
+            END""")
+            execSQL("""CREATE TRIGGER history_add AFTER INSERT ON general_messages BEGIN
+                $enqueue seq=NEW.seq;
+            END""")
         }
 
         fun create(db: SQLiteDatabase) = with(db) {
@@ -66,16 +98,22 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
             execSQL("CREATE TABLE general_state (version TEXT NOT NULL, token INTEGER NOT NULL)")
             execSQL("INSERT INTO general_state VALUES ('', 0)")
             execSQL("CREATE TABLE general_index (name TEXT PRIMARY KEY NOT NULL, value BLOB NOT NULL)")
+            installRecall(db)
         }
 
         fun upgrade(db: SQLiteDatabase, oldVersion: Int) = with(db) {
-            if (oldVersion == 3) {
-                execSQL("ALTER TABLE general_messages RENAME TO previous_messages")
-                execSQL("DROP INDEX general_images")
+            if (oldVersion >= 3) {
                 execSQL("DROP INDEX general_visible")
-                createMessages(db)
-                execSQL("INSERT INTO general_messages SELECT *, '$GENERAL_MAIN_KEY' FROM previous_messages")
-                execSQL("DROP TABLE previous_messages")
+                if (oldVersion == 3) {
+                    execSQL("ALTER TABLE general_messages RENAME TO previous_messages")
+                    execSQL("DROP INDEX general_images")
+                    createMessages(db)
+                    execSQL("INSERT INTO general_messages SELECT *, '$GENERAL_MAIN_KEY' FROM previous_messages")
+                    execSQL("DROP TABLE previous_messages")
+                }
+                installRecall(db)
+                rebuild()
+                if (oldVersion == 4) return@with
             } else {
                 execSQL("DROP TABLE IF EXISTS general_index")
                 create(db)
@@ -91,11 +129,7 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
 
         private fun clearMessages(db: SQLiteDatabase, key: String) = with(db) {
             delete("general_messages", "assetKey=?", arrayOf(key))
-            if (key == GENERAL_MAIN_KEY) {
-                delete("general_pending", null, null)
-                delete("general_index", null, null)
-                execSQL("UPDATE general_state SET token = token + 1")
-            }
+            execSQL("UPDATE general_state SET token = token + 1")
         }
 
         fun clear(db: SQLiteDatabase, key: String) {
@@ -120,7 +154,6 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
                 }
             val where = "assetKey=? AND segmentId=? AND position>=?"
             val args = arrayOf(GENERAL_MAIN_KEY, segment, start.toString())
-            db.execSQL("INSERT OR REPLACE INTO general_pending SELECT id,seq,position FROM general_stream WHERE $where", args)
             return db.delete("general_messages", where, args)
         }
 
@@ -174,49 +207,41 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
             """
             db.compileStatement(insert).use { statement ->
                 statement.bindString(9, key)
-                db.compileStatement("INSERT OR REPLACE INTO general_pending VALUES (?,?,?)").use { enqueue ->
-                    for (item in messages) {
-                        val raw = item.jsonObject
-                        val role = raw.text("role")
-                        val explicit = segmentId ?: raw.text("segmentId")
-                        if (role == "user") owner = explicit.ifBlank { "legacy" }
-                        lastSegment = explicit.ifBlank { owner }
-                        if (count < covered) {
-                            if (count == 0) legacySegment = lastSegment
-                            if (legacySegment != lastSegment) legacySegment = null
-                        }
-                        val state = segments.getOrPut(lastSegment) { if (append) previous(db, lastSegment) else Segment() }
-                        val page = raw["pageAnchor"] as? JsonObject
-                        if (role == "user" && page != null) {
-                            state.title = page.text("title")
-                            state.origin = page.text("origin").ifBlank { page.text("url") }
-                        }
-                        val supplied = raw.text("id")
-                        val id = when {
-                            supplied.isNotBlank() && usedIds.add(supplied) -> supplied
-                            !append && "m_$count" !in suppliedIds -> "m_$count"
-                            else -> UUID.randomUUID().toString()
-                        }
-                        val entry = JsonObject(raw + mapOf("id" to JsonPrimitive(id), "segmentId" to JsonPrimitive(lastSegment)))
-                        val position = state.position.toLong()
-                        state.position++
-                        statement.bindString(1, id)
-                        statement.bindString(2, lastSegment)
-                        statement.bindLong(3, position)
-                        statement.bindString(4, role)
-                        statement.bindString(5, state.title)
-                        statement.bindString(6, state.origin)
-                        statement.bindLong(7, if ((raw["images"] as? JsonArray).isNullOrEmpty()) 0L else 1L)
-                        statement.bindBlob(8, entry.toString().encodeToByteArray())
-                        val seq = statement.executeInsert()
-                        if (main) {
-                            enqueue.bindString(1, id)
-                            enqueue.bindLong(2, seq)
-                            enqueue.bindLong(3, position)
-                            enqueue.executeInsert()
-                        }
-                        count++
+                for (item in messages) {
+                    val raw = item.jsonObject
+                    val role = raw.text("role")
+                    val explicit = segmentId ?: raw.text("segmentId")
+                    if (role == "user") owner = explicit.ifBlank { "legacy" }
+                    lastSegment = explicit.ifBlank { owner }
+                    if (count < covered) {
+                        if (count == 0) legacySegment = lastSegment
+                        if (legacySegment != lastSegment) legacySegment = null
                     }
+                    val state = segments.getOrPut(lastSegment) { if (append) previous(db, lastSegment) else Segment() }
+                    val page = raw["pageAnchor"] as? JsonObject
+                    if (role == "user" && page != null) {
+                        state.title = page.text("title")
+                        state.origin = page.text("origin").ifBlank { page.text("url") }
+                    }
+                    val supplied = raw.text("id")
+                    val id = when {
+                        supplied.isNotBlank() && usedIds.add(supplied) -> supplied
+                        !append && "m_$count" !in suppliedIds -> "m_$count"
+                        else -> UUID.randomUUID().toString()
+                    }
+                    val entry = JsonObject(raw + mapOf("id" to JsonPrimitive(id), "segmentId" to JsonPrimitive(lastSegment)))
+                    val position = state.position.toLong()
+                    state.position++
+                    statement.bindString(1, id)
+                    statement.bindString(2, lastSegment)
+                    statement.bindLong(3, position)
+                    statement.bindString(4, role)
+                    statement.bindString(5, state.title)
+                    statement.bindString(6, state.origin)
+                    statement.bindLong(7, if ((raw["images"] as? JsonArray).isNullOrEmpty()) 0L else 1L)
+                    statement.bindBlob(8, entry.toString().encodeToByteArray())
+                    statement.executeInsert()
+                    count++
                 }
             }
             val hasImages = db.rawQuery("SELECT 1 FROM general_messages WHERE assetKey=? AND hasImages=1 LIMIT 1",
@@ -229,6 +254,7 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
             }
             val put = "INSERT OR REPLACE INTO user_assets VALUES (?,?)"
             db.execSQL(put, arrayOf(key, meta.toString().encodeToByteArray()))
+            if (append || !main) db.execSQL("UPDATE general_state SET token = token + 1")
             if (!main) return
             summaries?.get("invalidated")?.jsonArray?.forEach {
                 db.delete("user_assets", "name=?", arrayOf(GENERAL_SUMMARY + it.jsonPrimitive.content))
@@ -241,7 +267,6 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
                 db.execSQL("INSERT OR IGNORE INTO user_assets VALUES (?,?)",
                     arrayOf(GENERAL_SUMMARY + segment, anchor.toString().encodeToByteArray()))
             }
-            if (append) db.execSQL("UPDATE general_state SET token = token + 1")
         }
     }
 
@@ -249,7 +274,11 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
         database().inWrite { write(this, key, row, append, replaceFromId, summaries) }
     }
 
-    private fun messages(sql: String, args: Array<String>, changes: Boolean = false): List<JsonElement> {
+    private enum class Projection { Raw, Segment, Recall }
+
+    private fun messages(
+        sql: String, args: Array<String>, projection: Projection = Projection.Raw
+    ): List<JsonElement> {
         val db = database()
         return db.rawQuery(sql, args).use { cursor ->
             buildList {
@@ -261,16 +290,26 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
                         else -> checkNotNull(db.readBlob("general_messages", cursor.getString(1), "seq"))
                     }
                     val message = bytes?.let { Json.parseToJsonElement(it.decodeToString()) }
-                    if (changes) add(buildJsonObject {
+                    if (projection == Projection.Raw) {
+                        add(checkNotNull(message))
+                        continue
+                    }
+                    add(buildJsonObject {
                         put("id", id)
                         put("seq", cursor.getLong(1))
                         put("segmentPosition", cursor.getInt(2))
                         if (message != null) {
-                            put("message", message)
+                            if (cursor.getString(6) != GENERAL_MAIN_KEY) {
+                                put("videoKey", cursor.getString(6).removePrefix(CONVERSATION_PREFIX))
+                            }
+                            if (projection == Projection.Segment) put("message", message) else {
+                                val body = message.jsonObject.filterKeys { it in recallFields }
+                                put("message", JsonObject(body + ("id" to JsonPrimitive(id))))
+                            }
                             if (cursor.getString(3).isNotEmpty()) put("pageTitle", cursor.getString(3))
                             if (cursor.getString(4).isNotEmpty()) put("pageOrigin", cursor.getString(4))
                         }
-                    }) else add(checkNotNull(message))
+                    })
                 }
             }
         }
@@ -308,15 +347,15 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
     }
 
     private fun dirty(limit: Int) = messages(
-        """SELECT p.id,p.seq,p.position,m.pageTitle,m.pageOrigin,CASE WHEN length(m.value)<1048576 THEN m.value END
-           FROM general_pending p LEFT JOIN general_stream m ON m.id=p.id ORDER BY p.seq DESC LIMIT ?""",
-        arrayOf(limit.toString()), true
+        """SELECT p.id,p.seq,p.position,m.pageTitle,m.pageOrigin,CASE WHEN length(m.value)<1048576 THEN m.value END,m.assetKey
+           FROM general_pending p LEFT JOIN history_messages m ON m.id=p.id ORDER BY p.seq DESC LIMIT ?""",
+        arrayOf(limit.toString()), Projection.Recall
     ).asReversed()
 
     private fun byKeys(column: String, keys: JsonArray) =
         keys.map { it.jsonPrimitive.content }.distinct().chunked(300).flatMap { batch ->
             val slots = batch.joinToString(",") { "?" }
-            messages("SELECT $FIELDS FROM general_stream WHERE $column IN ($slots)", batch.toTypedArray(), true)
+            messages("SELECT $FIELDS FROM history_messages WHERE $column IN ($slots)", batch.toTypedArray(), Projection.Recall)
         }.sortedBy { it.jsonObject.getValue("seq").jsonPrimitive.long }
 
     fun query(request: JsonObject): String {
@@ -325,33 +364,28 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
             "sequences" in request -> byKeys("seq", request.getValue("sequences").jsonArray)
             "segmentId" in request -> messages(
                 "SELECT $FIELDS FROM general_stream WHERE segmentId=? ORDER BY position",
-                arrayOf(request.text("segmentId")), true
+                arrayOf(request.text("segmentId")), Projection.Segment
             )
             "dirty" in request -> dirty(request.getValue("dirty").jsonPrimitive.int.coerceAtLeast(0))
             "recent" in request -> messages(
-                "SELECT $FIELDS FROM general_stream WHERE $VISIBLE AND seq < ? ORDER BY seq DESC LIMIT ?",
+                "SELECT $FIELDS FROM history_messages WHERE seq < ? ORDER BY seq DESC LIMIT ?",
                 arrayOf(
                     (request["before"]?.jsonPrimitive?.longOrNull ?: Long.MAX_VALUE).toString(),
                     request.getValue("recent").jsonPrimitive.int.coerceAtLeast(0).toString()
-                ), true
+                ), Projection.Recall
             ).asReversed()
             else -> {
                 val id = request.text("around")
                 val radius = request.getValue("radius").jsonPrimitive.int.coerceAtLeast(0)
-                val select = "SELECT $FIELDS FROM general_stream WHERE $VISIBLE AND seq"
-                val target = "(SELECT seq FROM general_stream WHERE id=?) ORDER BY seq"
-                messages("$select <= $target DESC LIMIT ?", arrayOf(id, (radius + 1).toString()), true).asReversed() +
-                    messages("$select > $target LIMIT ?", arrayOf(id, radius.toString()), true)
+                val select = """SELECT $FIELDS FROM history_messages
+                    WHERE (assetKey,segmentId)=(SELECT assetKey,segmentId FROM history_messages WHERE id=?)
+                    AND position"""
+                val target = "(SELECT position FROM history_messages WHERE id=?) ORDER BY position"
+                messages("$select <= $target DESC LIMIT ?", arrayOf(id, id, (radius + 1).toString()), Projection.Recall).asReversed() +
+                    messages("$select > $target LIMIT ?", arrayOf(id, id, radius.toString()), Projection.Recall)
             }
         }
         return JsonArray(rows).toString()
-    }
-
-    private fun SQLiteDatabase.rebuild() {
-        delete("general_index", null, null)
-        delete("general_pending", null, null)
-        execSQL("INSERT INTO general_pending SELECT id,seq,position FROM general_stream")
-        execSQL("UPDATE general_state SET token = token + 1")
     }
 
     private var lastRepair: Long? = null
@@ -367,7 +401,7 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
         database().inWrite {
             for (batch in sequences.chunked(300)) {
                 val slots = batch.joinToString(",") { "?" }
-                execSQL("INSERT OR REPLACE INTO general_pending SELECT id,seq,position FROM general_stream WHERE seq IN ($slots)",
+                execSQL("INSERT OR REPLACE INTO general_pending SELECT id,seq,position FROM history_messages WHERE seq IN ($slots)",
                     batch.toTypedArray())
             }
             execSQL("UPDATE general_state SET token = token + 1")

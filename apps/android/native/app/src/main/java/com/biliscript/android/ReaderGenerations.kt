@@ -312,7 +312,7 @@ internal class ReaderGenerations(
                         add(task.danmakuDigest ?: JsonNull)
                     })
                     if (saved == "null") return@withLock
-                    if (task.conversationId == GENERAL_MAIN_STREAM_ID && result != null) scheduleGeneralIndex()
+                    if (result != null) scheduleGeneralIndex()
                     if (lifetime.isActive && saved == "true" && terminal.payload.event?.checkHistory == true) {
                         compactions.schedule(task.compactionInput(), manual = false)
                     }

@@ -6,37 +6,45 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.biliscript.mobile.core.MobileArticle
 import com.biliscript.mobile.chat.ChatFollowUpQueue
-import com.biliscript.mobile.chat.ChatFollowUps
 import com.biliscript.mobile.reader.ConversationDrafts
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.biliscript.android.ui.reader.PendingTranscription
 import com.biliscript.android.ui.reader.ReaderSessionState
 
-internal class ReaderDrafts {
-    val followUps = ChatFollowUps(AndroidFollowUp::compatibleWith)
-    val chatDrafts = mutableMapOf<Pair<String, String>, ChatComposerDraft>()
+internal class SegmentDraft {
+    val editorId = java.util.UUID.randomUUID().toString()
+    var input = ChatComposerDraft()
+    val queue = ChatFollowUpQueue(AndroidFollowUp::compatibleWith)
+}
+
+internal class ReaderDrafts(private val segments: ConversationDrafts<SegmentDraft> = ConversationDrafts()) {
     val subtitleQueries = mutableMapOf<String, String>()
     val attemptedOverviews = mutableSetOf<String>()
     var session: ReaderSessionState? = null
     var pendingTranscription: PendingTranscription? = null
 
+    operator fun get(key: Pair<String, String>) = segments[key.first, key.second]?.input
+
+    operator fun set(key: Pair<String, String>, input: ChatComposerDraft) {
+        segments.getOrPut(key.first, key.second, ::SegmentDraft).input = input
+    }
+
+    fun queue(clipKey: String, id: String) = segments.getOrPut(clipKey, id, ::SegmentDraft).queue
+
+    fun bindConversation(clipKey: String, id: String) {
+        segments.take(clipKey, "")?.let { segments[clipKey, id] = it }
+    }
+
     fun forgetConversation(clipKey: String, id: String) {
-        chatDrafts.remove(clipKey to id)
-        followUps.delete(clipKey, id)
+        segments.take(clipKey, id)
     }
 }
 
 internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
-    private class SegmentDraft {
-        val editorId = java.util.UUID.randomUUID().toString()
-        var input = ChatComposerDraft()
-        val queue = ChatFollowUpQueue(AndroidFollowUp::compatibleWith)
-    }
-
     private val segments = ConversationDrafts<SegmentDraft>()
     private var active = SegmentDraft()
-    val reader = ReaderDrafts()
+    val reader = ReaderDrafts(segments)
     val generalEditorId get() = active.editorId
     val generalQueue get() = active.queue
     var general: ChatComposerDraft
@@ -98,7 +106,7 @@ internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
             conversationSearchQuery = state.getString("conversationSearch").orEmpty()
             state.getString("clipKey")?.let { key ->
                 val id = state.getString("videoConversation").orEmpty()
-                state.getString("video")?.let { reader.chatDrafts[key to id] = ChatComposerDraft(text = it) }
+                state.getString("video")?.let { reader[key to id] = ChatComposerDraft(text = it) }
                 state.getString("subtitleSearch")?.let { reader.subtitleQueries[key] = it }
                 if (state.getBoolean("attempted")) reader.attemptedOverviews.add(key)
             }
@@ -114,7 +122,7 @@ internal class ChatDrafts(savedState: SavedStateHandle) : ViewModel() {
                     putString("clipKey", key)
                     val id = reader.session?.conversationId.orEmpty()
                     putString("videoConversation", id)
-                    putShortText("video", reader.chatDrafts[key to id]?.text.orEmpty())
+                    putShortText("video", reader[key to id]?.text.orEmpty())
                     putShortText("subtitleSearch", reader.subtitleQueries[key].orEmpty())
                     putBoolean("attempted", key in reader.attemptedOverviews)
                 }

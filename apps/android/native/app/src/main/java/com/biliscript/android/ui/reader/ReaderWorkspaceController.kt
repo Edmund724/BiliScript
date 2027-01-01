@@ -217,16 +217,14 @@ internal class ReaderWorkspaceController(
     private var conversations: List<ConversationSummaryModel> = emptyList()
     private var conversationsLoading: Boolean = false
     private val chat = ChatSessionEngine(
-        store, scope, drafts.followUps::forConversation,
+        store, scope, drafts::queue,
         isCurrent = { key, id ->
             currentMatchedSnapshot()?.clipKey == key && session.conversationId == id && !session.isNewConversation
         },
         onStarted = { key, task ->
             onRequestNotificationPermission()
             val id = task.conversationId.orEmpty()
-            if (session.conversationId.isBlank() && id.isNotBlank()) {
-                drafts.chatDrafts.remove(key to "")?.let { drafts.chatDrafts[key to id] = it }
-            }
+            if (session.conversationId.isBlank() && id.isNotBlank()) drafts.bindConversation(key, id)
             session = session.copy(conversationId = id, isNewConversation = false)
             lastConversationLoadKey = Triple(key, id, false)
             taskLedger.adoptChat(task)
@@ -709,7 +707,7 @@ internal class ReaderWorkspaceController(
                 if (!chat.isLoaded(session.conversationId)) return
                 pendingTranscription = null
                 chat.submitReady(turn) {
-                    if (currentChatDraft() == turn.draft) drafts.chatDrafts[activeDraftKey()] = it
+                    if (currentChatDraft() == turn.draft) drafts[activeDraftKey()] = it
                 }
             }
             is AfterTranscription.Delivery -> Unit
@@ -796,7 +794,7 @@ internal class ReaderWorkspaceController(
     fun selectChatModel(choice: ChatModelChoice) = chat.selectModel(choice)
 
     fun updateChatDraft(next: ChatComposerDraft) {
-        drafts.chatDrafts[activeDraftKey()] = next
+        drafts[activeDraftKey()] = next
         publishState()
     }
 
@@ -925,7 +923,7 @@ internal class ReaderWorkspaceController(
 
     fun sendChatMessage(quickPromptOverride: String? = null) {
         chat.send(chatTarget() ?: return, currentChatDraft(), quickPromptOverride) {
-            drafts.chatDrafts[activeDraftKey()] = it
+            drafts[activeDraftKey()] = it
         }
     }
 
@@ -1675,7 +1673,7 @@ internal class ReaderWorkspaceController(
     private fun activeDraftKey() = activeDraftClipKey() to session.conversationId
 
     private fun currentChatDraft(): ChatComposerDraft =
-        drafts.chatDrafts[activeDraftKey()] ?: ChatComposerDraft()
+        drafts[activeDraftKey()] ?: ChatComposerDraft()
 
     private fun publishState() {
         drafts.session = session
