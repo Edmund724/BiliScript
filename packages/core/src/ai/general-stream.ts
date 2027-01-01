@@ -348,9 +348,8 @@ function cleanSnippetText(raw: string): string {
     .trim();
 }
 
-function extractCardTitle(msg: ChatSessionUserMessage | undefined, anchor: GeneralPageAnchor | undefined): string {
-  const raw = (msg?.userInput ?? msg?.content ?? "").trim();
-  const firstLine = raw.split(/\r?\n/, 1)[0] ?? "";
+export function generalSegmentTitle(raw: string, anchor?: GeneralPageAnchor): string {
+  const firstLine = raw.trim().split(/\r?\n/, 1)[0] ?? "";
   const cleaned = cleanSnippetText(firstLine);
   if (cleaned) {
     const end = cleaned.search(/[。！？]|[.?!](?=\s|$)/);
@@ -461,7 +460,7 @@ export function buildGeneralSegmentCards(
     if (messageCount === 0) continue;
     const resolvedCreatedAt = Number.isFinite(createdAt) ? createdAt : (updatedAt || nowMs);
     const resolvedUpdatedAt = updatedAt || resolvedCreatedAt;
-    const title = extractCardTitle(firstUser, pageAnchor);
+    const title = generalSegmentTitle(firstUser?.userInput ?? firstUser?.content ?? "", pageAnchor);
     const summary = extractCardSummary(list);
     const thumbnailDataUrl = extractCardThumbnail(list);
     if (pageAnchor?.title) searchParts.push(pageAnchor.title);
