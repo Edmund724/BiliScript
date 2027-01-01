@@ -18,7 +18,7 @@ internal abstract class MobileStorage {
     internal val settings = MobileSettings()
     val history = ReadingHistory(this)
     private val leases = mutableMapOf<Any, MutableList<String>>()
-    private data class Task(val kind: String, val key: String) {
+    private data class Task(val kind: String, val key: String, val requestId: String? = null) {
         val protectsClip get() = kind != "transfer"
     }
     private val tasks = mutableMapOf<Any, MutableMap<Task, String>>()
@@ -129,10 +129,16 @@ internal abstract class MobileStorage {
 
     internal fun historyLimit(): Int = setting("chatHistoryMaxCount")?.takeIf { it in historyLimits } ?: 0
 
-    internal fun chatTask(owner: Any, clip: String) = tasks[owner]?.get(Task("chat", clip))
+    internal fun chatTask(owner: Any, clip: String, requestId: String?) = tasks[owner]?.get(Task("chat", clip, requestId))
 
-    internal fun activeChatTask(clip: String): String? =
-        tasks.values.firstNotNullOfOrNull { it[Task("chat", clip)] }
+    internal fun activeChatTasks(clip: String?) = tasks.values.asSequence()
+        .flatMap { it.asSequence() }
+        .filter { (task, _) -> task.kind == "chat" && (clip == null || task.key == clip) }
+        .map { it.value }
+
+    internal fun updateChatTask(owner: Any, clip: String, requestId: String, data: String) {
+        tasks.getValue(owner)[Task("chat", clip, requestId)] = data
+    }
 
     internal fun updateChatTasks(edit: (String) -> String) {
         for (rows in tasks.values) {
@@ -184,12 +190,22 @@ internal abstract class MobileStorage {
         function("pending") { args ->
             serialized { tasks[owner]?.get(Task(args[0] as String, args[1] as String)) }
         }
+        function("pendingChats") { args ->
+            serialized {
+                val clip = args.single() as String
+                tasks[owner].orEmpty().asSequence().filter { (task, _) -> task.kind == "chat" && task.key == clip }
+                    .joinToString(prefix = "[", postfix = "]") { it.value }
+            }
+        }
         function("stage") { args ->
-            serialized { tasks.getOrPut(owner) { mutableMapOf() }[Task(args[0] as String, args[1] as String)] = args[2] as String }
+            serialized {
+                val task = Task(args[0] as String, args[1] as String, args.getOrNull(3) as? String)
+                tasks.getOrPut(owner) { mutableMapOf() }[task] = args[2] as String
+            }
         }
         function("finish") { args ->
             serialized {
-                val task = Task(args[0] as String, args[1] as String)
+                val task = Task(args[0] as String, args[1] as String, args.getOrNull(2) as? String)
                 val rows = tasks[owner] ?: return@serialized
                 rows.remove(task)
                 if (rows.isEmpty()) tasks.remove(owner)
