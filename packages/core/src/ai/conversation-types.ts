@@ -40,6 +40,10 @@ export interface SlashSkillMeta {
   source: SlashSkillSource;
 }
 
+export function conversationScopeKey(conversationId: string, segmentId?: string) {
+  return segmentId ? JSON.stringify([conversationId, segmentId]) : conversationId;
+}
+
 const PARSED_GENERAL_MAIN_STREAM_ID = parseConversationId("general-main-stream");
 if (!PARSED_GENERAL_MAIN_STREAM_ID) {
   throw new Error("Invalid GENERAL_MAIN_STREAM_ID");

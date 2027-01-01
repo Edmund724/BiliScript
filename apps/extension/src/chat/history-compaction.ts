@@ -1,5 +1,5 @@
 import { canCompactHistory, isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
-import { isGeneralMainStreamId } from "@biliscript/core/ai/conversation-types";
+import { conversationScopeKey, isGeneralMainStreamId } from "@biliscript/core/ai/conversation-types";
 import { findLatestSegmentId, generalSegmentAnchor } from "@biliscript/core/ai/general-stream";
 import { generalPanel } from "../general/panel-link.js";
 import { snapshotGeneralSegment } from "../general/segment-history.js";
@@ -26,16 +26,12 @@ export function createHistoryCompaction(deps: CreateChatRuntimeDeps, isTurnActiv
   const manual = new Set<string>();
   const background = new Set<string>();
 
-  function pendingKey(id: string, segmentId?: string): string {
-    return segmentId ? JSON.stringify([id, segmentId]) : id;
-  }
-
   function manualSnapshot() {
     const id = chatSessionState.currentConversationId;
     if (!id || isTurnActive() || deps.generalStreamView?.pending) return;
     const general = isGeneralMainStreamId(id);
     const segmentId = general ? generalPanel()?.activeSegmentId || findLatestSegmentId(chatSessionState.chatHistory) : undefined;
-    if (manual.has(pendingKey(id, segmentId))) return;
+    if (manual.has(conversationScopeKey(id, segmentId))) return;
     const history = general ? snapshotGeneralSegment(segmentId) : chatSessionState.chatHistory;
     const summaryAnchor = general ? undefined : chatSessionState.currentConversationMeta?.summaryAnchor;
     if (!canCompactHistory(history, summaryAnchor)) return;
@@ -60,11 +56,11 @@ export function createHistoryCompaction(deps: CreateChatRuntimeDeps, isTurnActiv
     const { conversationId, history, summaryAnchor } = snapshot;
     if (!conversationId || !canCompactHistory(history, summaryAnchor)) return;
     const pending = mode === "manual" ? manual : background;
-    const key = pendingKey(conversationId, snapshot.segmentId);
+    const key = conversationScopeKey(conversationId, snapshot.segmentId);
     if (pending.has(key)) return;
     pending.add(key);
     const notice = deps.ui.inputNotice;
-    const tag = "compact-" + conversationId;
+    const tag = "compact-" + key;
     if (mode === "manual") notice.show("正在压缩对话…", 0, { spinner: true, tag });
     let port: ChatRuntimePort | undefined;
     let finished = false;

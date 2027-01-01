@@ -1,3 +1,4 @@
+import { conversationScopeKey } from "./conversation-types.js";
 import type { ChatCompletionInput } from "./completion.js";
 import type { ChatMessage, ProviderRequest } from "./types.js";
 import { resolveModelLimits } from "./model-limits.js";
@@ -17,10 +18,6 @@ export interface ConversationBudgetState {
 
 const sessions = createLruCache<string, ConversationBudgetState>(128);
 const generalCeilings = createLruCache<number, number>(32);
-
-export function conversationScopeKey(conversationId: string, segmentId: string | undefined) {
-  return segmentId ? JSON.stringify([conversationId, segmentId]) : conversationId;
-}
 
 export function conversationBudgetState(
   provider: ProviderRequest, conversationId: string, external?: ConversationBudgetState, segmentId?: string
@@ -60,11 +57,9 @@ export function conversationBudget(provider: ProviderRequest, state: Conversatio
   const reserve = Math.min(output, Math.floor(windowSize / 4));
   const inputLimit = Math.max(1, Math.floor(Math.min(windowSize * 0.95, windowSize - Math.min(1024, reserve) - 256)));
   const trigger = Math.floor(Math.min(inputLimit, (windowSize - reserve) * 0.95, state.ceiling ?? Infinity));
-  const background = state.segmentId
-    ? Math.min(trigger, Math.floor((windowSize - reserve) * 0.6))
-    : Math.floor(trigger * 0.9);
+  const background = Math.min(trigger, Math.floor((windowSize - reserve) * 0.6));
   return {
-    trigger, background, target: state.segmentId ? Math.floor(background * 0.2) : Math.floor(trigger * 0.6),
+    trigger, background, target: Math.floor(background * 0.2),
     inputLimit, windowSize, output, knownWindow: limits !== undefined
   };
 }

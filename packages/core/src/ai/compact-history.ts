@@ -1,3 +1,4 @@
+import { conversationScopeKey } from "./conversation-types.js";
 import {
   getUserTurnStartIndexes, historyFingerprint, historyTranscript,
   isCompleteUserTurnBoundary, isSummaryPrefixValid, sliceActiveHistory,
@@ -5,7 +6,7 @@ import {
 } from "./compaction.js";
 import { chatCompletion } from "./completion.js";
 import {
-  conversationBudget, conversationBudgetState, conversationScopeKey, type ConversationBudgetState
+  conversationBudget, conversationBudgetState, type ConversationBudgetState
 } from "./conversation-budget.js";
 import { estimateCompactPromptTokens as countTokens } from "./l0-bm25.js";
 import type { ConversationSummaryAnchor, ProviderRequest } from "./types.js";
@@ -60,14 +61,12 @@ function plan(input: CompactHistoryInput, state: ConversationBudgetState, pressu
     end = next;
     size = consumed;
     if (input.mode === "manual") continue;
-    const projected = input.segmentId
-      ? historySize - size + Math.min(4096, Math.max(512, Math.ceil((size + previousSize) / 10)))
-      : tokens - size + Math.min(4096, Math.ceil(size * 0.1));
-    if (projected <= target && (!input.segmentId || tokens - size < budget.trigger)) break;
+    const projected = historySize - size + Math.min(4096, Math.max(512, Math.ceil((size + previousSize) / 10)));
+    if (projected <= target && tokens - size < budget.trigger) break;
     if (remaining === 2 && !pressure?.force && tokens - size < budget.trigger) break;
   }
   if (!end || (!pressure?.force && size < 128)) return null;
-  const summaryLimit = input.segmentId ? Math.max(512, target - (historySize - size)) : 4096;
+  const summaryLimit = Math.max(512, target - (historySize - size));
   const output = Math.min(budget.output, Math.floor(budget.windowSize / 8), 4096, summaryLimit,
     Math.max(512, Math.ceil((size + previousSize) / 10)));
   const batchLimit = budget.inputLimit - output * 2 - 512;
@@ -135,7 +134,7 @@ async function summarize(input: CompactHistoryInput, pressure?: Pressure): Promi
     if (!text || countTokens(text) > task.output * 2) throw new Error("对话摘要为空或过长，请重试。");
   }
   if (!text || countTokens(text) + 32 >= task.originalSize) return null;
-  const ids = input.segmentId ? input.history.slice(0, task.coveredMessageCount).map(message => message.id) : [];
+  const ids = input.history.slice(0, task.coveredMessageCount).map(message => message.id);
   return {
     ...(ids.length && ids.every((id): id is string => typeof id === "string" && !!id) ? { coveredMessageIds: ids } : {}),
     text, updatedAt: Date.now(), coveredMessageCount: task.coveredMessageCount, boundaryHash: task.boundaryHash

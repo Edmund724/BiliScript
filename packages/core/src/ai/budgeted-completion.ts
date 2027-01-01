@@ -1,10 +1,11 @@
+import { conversationScopeKey } from "./conversation-types.js";
 import type { chatCompletion, ChatCompletionInput } from "./completion.js";
 import { pendingSummary, runConversationCompaction } from "./compact-history.js";
 import {
   isSummaryAnchorValidForMessages, isSummaryPrefixValid, TOOL_RESULT_FOLD_MIN_CHARS, type HistoryItem, type SummaryAnchorLike
 } from "./compaction.js";
 import {
-  conversationBudget, conversationBudgetState, conversationScopeKey, measureRequest, tightenConversationBudget,
+  conversationBudget, conversationBudgetState, measureRequest, tightenConversationBudget,
   type ConversationBudgetState
 } from "./conversation-budget.js";
 import { isOverflowError } from "./output-budget.js";
@@ -65,34 +66,24 @@ export function createBudgetedTurn(turn: Turn) {
       });
     };
     const measure = (messages: ChatMessage[]) => measureRequest({ ...req, messages }, state, turn.videoDuration);
-    const accept = async (next: ConversationSummaryAnchor, replacement: ChatMessage[]) => {
-      if (req.signal?.aborted) throw makeAbortedError();
-      anchor = next;
-      prefix = replacement;
-      await turn.onSummaryAnchor?.(next);
-    };
-    const pending = turn.segmentId ? null : await pendingSummary(id, turn.history, anchor).catch(() => null);
-    if (pending) await accept(pending, turn.build(pending));
     let messages = project(prefix);
     let usage = measure(messages);
     state.fixedTokens = usage.fixedTokens;
 
     const reduce = async (force: boolean) => {
       const before = usage.tokens;
-      if (turn.segmentId) {
-        const key = conversationScopeKey(id, turn.segmentId);
-        const candidate = await (turn.waitForBackground?.() ?? pendingSummary(key, turn.history, anchor)).catch(() => null);
-        if (isSummaryPrefixValid(turn.history, candidate) && candidate.coveredMessageCount > (anchor?.coveredMessageCount ?? 0)) {
-          const rebuilt = turn.build(candidate);
-          const projected = project(rebuilt);
-          const after = measure(projected);
-          if (after.tokens < usage.tokens) {
-            anchor = candidate;
-            prefix = rebuilt;
-            messages = projected;
-            usage = after;
-            if (usage.tokens < (force ? budget.background : budget.trigger)) return true;
-          }
+      const key = conversationScopeKey(id, turn.segmentId);
+      const candidate = await (turn.waitForBackground?.() ?? pendingSummary(key, turn.history, anchor)).catch(() => null);
+      if (isSummaryPrefixValid(turn.history, candidate) && candidate.coveredMessageCount > (anchor?.coveredMessageCount ?? 0)) {
+        const rebuilt = turn.build(candidate);
+        const projected = project(rebuilt);
+        const after = measure(projected);
+        if (after.tokens < usage.tokens) {
+          anchor = candidate;
+          prefix = rebuilt;
+          messages = projected;
+          usage = after;
+          if (usage.tokens < (force ? budget.background : budget.trigger)) return true;
         }
       }
       const trimmed = trimToolResults(messages, prefix.length - 1, budget.target);
@@ -109,11 +100,14 @@ export function createBudgetedTurn(turn: Turn) {
         ...(req.http ? { http: req.http } : {})
       }, { tokens: usage.tokens, force });
       if (!next) return usage.tokens < before;
-      const candidate = turn.build(next);
-      const reduced = trimToolResults(project(candidate), candidate.length - 1, budget.target);
+      const rebuilt = turn.build(next);
+      const reduced = trimToolResults(project(rebuilt), rebuilt.length - 1, budget.target);
       const after = measure(reduced);
       if (after.tokens < usage.tokens) {
-        await accept(next, candidate);
+        if (req.signal?.aborted) throw makeAbortedError();
+        anchor = next;
+        prefix = rebuilt;
+        await turn.onSummaryAnchor?.(next);
         messages = reduced;
         usage = after;
       }

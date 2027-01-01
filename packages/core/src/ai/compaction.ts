@@ -33,10 +33,7 @@ export interface HistoryItem {
 }
 
 export function isSummaryPrefixValid(history: readonly HistoryItem[], anchor: SummaryAnchorLike | null | undefined): anchor is SummaryAnchorLike {
-  if (!anchor?.boundaryHash || !isSummaryAnchorValidForMessages(history, anchor)) return false;
-  const ids = anchor.coveredMessageIds;
-  return !ids || (Array.isArray(ids) && ids.length === anchor.coveredMessageCount &&
-    ids.every((id, index) => id === history[index]?.id));
+  return !!anchor?.boundaryHash && isSummaryAnchorValidForMessages(history, anchor);
 }
 
 function attachmentKey(value: unknown): string {
@@ -127,6 +124,9 @@ export function isSummaryAnchorValidForMessages(
   if (summaryText !== undefined && typeof summaryText !== "string") {
     return false;
   }
+  const ids = "coveredMessageIds" in anchor ? anchor.coveredMessageIds : undefined;
+  if (ids !== undefined && (!Array.isArray(ids) || ids.length !== anchor.coveredMessageCount ||
+      !ids.every((id, index) => typeof id === "string" && id === messages[index]?.id))) return false;
   const summaryCandidate: SummaryAnchorLike = {
     coveredMessageCount: anchor.coveredMessageCount,
     ...(text !== undefined ? { text } : {}),

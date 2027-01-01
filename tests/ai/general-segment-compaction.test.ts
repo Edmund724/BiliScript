@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createBrowserHttpStreamPort } from "../../apps/extension/src/shared/browser-http-stream.js";
-import { historyFingerprint } from "@biliscript/core/ai/compaction";
+import { historyFingerprint, sliceActiveHistory } from "@biliscript/core/ai/compaction";
 import { conversationBudget, conversationBudgetState } from "@biliscript/core/ai/conversation-budget";
 import { GENERAL_MAIN_STREAM_ID as id, type ChatSessionMessage } from "@biliscript/core/ai/conversation-types";
 import { generalSegmentAnchor, migrateGeneralAnchor, restoreGeneralSegments } from "@biliscript/core/ai/general-stream";
@@ -37,21 +37,23 @@ function endpoint() {
   return { http, summaries, prompts };
 }
 
-describe("通用主流分段压缩", () => {
-  it("同一 32K 模型以有效窗口的 60% 调度，保留视频策略", async () => {
+describe("聊天分段压缩", () => {
+  it("同一 32K 模型下视频和普通段都在有效窗口的 60% 调度，摘要绑定原消息", async () => {
     const { http, summaries } = endpoint();
     const history = segment("A", 15000);
     const shared = { provider, history, mode: "background" as const, http };
     const video = await runConversationCompaction({ ...shared, conversationId: "video" });
     const general = await runConversationCompaction({ ...shared, conversationId: id, segmentId: "A" });
-    expect(video).toBeNull();
+    expect(video?.coveredMessageIds).toEqual(["A1u", "A1a"]);
+    const replaced = [{ ...history[0], id: "replacement" }, ...history.slice(1)];
+    expect(sliceActiveHistory(replaced, video).anchorText).toBe("");
     expect(general?.coveredMessageIds).toEqual(["A1u", "A1a"]);
-    expect(summaries).toHaveLength(1);
+    expect(summaries).toHaveLength(2);
     expect(summaries[0]).not.toContain("A2答");
     expect(conversationBudget(provider, { segmentId: "A" })).toMatchObject({
       trigger: 23347, background: 14745, target: 2949
     });
-    expect(conversationBudget(provider, {})).toMatchObject({ trigger: 23347, background: 21012, target: 14008 });
+    expect(conversationBudget(provider, {})).toEqual(conversationBudget(provider, { segmentId: "A" }));
   });
 
   it("相同内容跨段独立压缩，同段并发共享结果，追加保留，替换失效", async () => {
@@ -86,13 +88,16 @@ describe("通用主流分段压缩", () => {
     })).toBeUndefined();
   });
 
-  it("普通追问不等后台，请求前超限时复用已完成的段摘要", async () => {
+  it.each([
+    { conversationId: id, activeSegmentId: "C", context: { isVideoContext: false } },
+    { conversationId: "clip-1", context: { isVideoContext: true, title: "视频", subtitleBody: [{ from: 0, to: 1, content: "字幕" }] } }
+  ])("$conversationId 追问不等后台，请求前超限时复用已完成的段摘要", async session => {
     const { http, prompts, summaries } = endpoint();
     const history = segment("C", 15000);
     const events: ChatPortMessage[] = [];
     let waits = 0;
     const ask = (prompt: string) => runLadderChat({
-      msg: { conversationId: id, activeSegmentId: "C", context: { isVideoContext: false }, history, prompt },
+      msg: { ...session, history, prompt },
       port: { postMessage: e => events.push(e) }, provider, signal: null
     }, {
       http, askCostGuard: async () => true,

@@ -277,7 +277,8 @@ describe("动态对话摘要与历史边界", () => {
     expect(a).toEqual(b);
     expect(a?.text).toContain("03:15");
     expect(requests).toHaveLength(2);
-    expect(requests[0].max_tokens).toBeGreaterThan(3000);
+    expect(requests[0].max_tokens).toBeGreaterThan(2800);
+    expect(requests[0].max_tokens).toBeLessThanOrEqual(2949);
     expect(requests[1].messages[1].content).toContain("最后一句");
     expect(requests[1].messages[1].content).toContain("关键结论保留于 03:15");
   });
