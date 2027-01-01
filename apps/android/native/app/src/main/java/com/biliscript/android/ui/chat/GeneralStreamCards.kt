@@ -9,9 +9,6 @@ import java.time.ZoneId
 
 private const val LEGACY_GENERAL_SEGMENT_ID = "legacy"
 
-internal fun isGeneralNewSegmentCommand(input: String): Boolean =
-    input.trim().equals("/new", ignoreCase = true)
-
 internal fun ChatMessageRecord.generalSegmentId(): String =
     rawExtraJson?.optString("segmentId", "")?.trim().orEmpty().ifEmpty { LEGACY_GENERAL_SEGMENT_ID }
 

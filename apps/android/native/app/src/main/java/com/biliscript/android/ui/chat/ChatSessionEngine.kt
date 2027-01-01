@@ -2,7 +2,7 @@ package com.biliscript.android.ui.chat
 
 import com.biliscript.mobile.chat.ChatFollowUp
 import com.biliscript.mobile.chat.ChatFollowUpActions
-import com.biliscript.mobile.chat.ChatFollowUps
+import com.biliscript.mobile.chat.ChatFollowUpQueue
 import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.mobile.chat.chatQuestion
 import com.biliscript.android.assistantMessageId
@@ -47,7 +47,7 @@ internal data class ChatTurn(
 internal class ChatSessionEngine(
     private val store: ReaderStore,
     private val scope: CoroutineScope,
-    private val followUps: ChatFollowUps<AndroidFollowUp>,
+    private val queueFor: (String, String) -> ChatFollowUpQueue<AndroidFollowUp>,
     private val isCurrent: (String, String) -> Boolean,
     private val onStarted: (String, ActiveTaskItem) -> Unit,
     private val publish: () -> Unit,
@@ -119,14 +119,18 @@ internal class ChatSessionEngine(
 
     fun pauseFollowUps() {
         requestId?.let { store.host.bindChatSteers(it, null) }
-        conversation?.let { followUps.forConversation(it.contextKey, it.id).pause() }
+        conversation?.let { queueFor(it.contextKey, it.id).pause() }
     }
 
     fun reset() {
         pauseFollowUps()
         conversation = null
-        blockedProviderId = null
         preview.replace(null)
+        clearTurnError()
+    }
+
+    fun clearTurnError() {
+        blockedProviderId = null
         error = null
         dismissCostGuard()
     }
@@ -189,10 +193,12 @@ internal class ChatSessionEngine(
         consume: (ChatComposerDraft) -> Unit
     ): ChatFollowUpActions<AndroidFollowUp>? {
         if (target.conversationId.isBlank()) return null
-        val queue = followUps.forConversation(target.key, target.conversationId)
+        val queue = queueFor(target.key, target.conversationId)
         return ChatFollowUpActions(queue, store.settings.value.chatFollowUpMode == "steer", { steer ->
             val draft = currentDraft()
-            if (draft.hasPayload && isCurrent(target.key, target.conversationId)) {
+            if (draft.hasPayload && isCurrent(target.key, target.conversationId) &&
+                queue === queueFor(target.key, target.conversationId)
+            ) {
                 val context = AndroidFollowUp(target, ChatTurnSettings(store.settings.value, draft))
                 queue.enqueue(ChatFollowUp(context, draft, steer))
                 consume(draft.cleared())
@@ -205,7 +211,7 @@ internal class ChatSessionEngine(
         if (requestId != null || costGuard != null) return
         val record = conversation ?: return
         if (!isCurrent(record.contextKey, record.id)) return
-        val queue = followUps.forConversation(record.contextKey, record.id)
+        val queue = queueFor(record.contextKey, record.id)
         val next = queue.next() ?: return
         val context = next.context
         val draft = next.draft.copy(overrideProviderId = context.settings.providerId, overrideModel = context.settings.model)
@@ -226,7 +232,7 @@ internal class ChatSessionEngine(
     private fun takeSteers(id: String, request: Request): JSONArray {
         val record = conversation ?: return JSONArray()
         if (requestId != id || request.record.id != record.id || !isCurrent(record.contextKey, record.id)) return JSONArray()
-        val queue = followUps.forConversation(record.contextKey, record.id)
+        val queue = queueFor(record.contextKey, record.id)
         val batch = queue.takeSteers(AndroidFollowUp(request.target, request.settings))
         if (batch.isEmpty()) return JSONArray()
         val additions = batch.map { userMessage(it.context.target, it.draft) }
