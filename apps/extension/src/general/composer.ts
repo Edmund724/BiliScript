@@ -87,6 +87,10 @@ export function setGeneralBrowserLocked(locked: boolean): void {
   pages?.setBrowserLocked(locked);
 }
 
+export function getGeneralPageSelection(): string {
+  return pages.selectionKey();
+}
+
 export function getGeneralPrimaryPageAnchor() {
   return pages?.getPrimaryPageAnchor();
 }

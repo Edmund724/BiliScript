@@ -471,6 +471,9 @@ export function createGeneralPages({ root, input, notice, onChange, addImage, pi
     followTab,
     setBrowserLocked,
     getPrimaryPageAnchor,
+    selectionKey: () => JSON.stringify(pages.map(page => [
+      page.tabId, localPaths.get(page.tabId) ?? page.url, paused.has(page.tabId)
+    ])),
     prepare,
     screenshot,
     openPicker,

@@ -47,6 +47,7 @@ import {
 import type { GeneralStreamViewController } from "@biliscript/reader/chat/general-stream-view";
 import { buildBrowserScope, currentBrowserTarget, type BrowserControl } from "../browser/scope.js";
 import {
+  getGeneralPageSelection,
   getGeneralPrimaryPageAnchor,
   prepareGeneralTurn,
   setGeneralBrowserLocked
@@ -560,6 +561,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
     const images = deps.getInputImages?.() ?? [];
     const attachments = deps.getInputAttachments?.() ?? [];
+    if (generalSession) snapshot.generalPages = getGeneralPageSelection();
     const detail = [
       options.slashSkill && "/" + options.slashSkill.command,
       options.quote && "引用",
@@ -568,6 +570,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     ].filter(Boolean).join(" · ");
     queue.enqueue({
       conversationId, segmentId: segment(), selection: snapshot, options, detail,
+      ...(generalSession && snapshot.browserEnabled && (!options.turnKind || options.turnKind === "user")
+        ? { browserTarget: currentBrowserTarget() } : {}),
       text: options.followUpEdit?.text ?? text,
       prompt: text.trim(),
       context: chatSessionState.contextData ? { ...chatSessionState.contextData } : null,
@@ -1673,7 +1677,17 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         deps.ui.inputNotice.show("通用对话正在连接，请稍后重试", 4000);
         return "blocked";
       }
-      const page = general ? await prepareGeneralTurn(Boolean(browserEnabled), biliVideos) : undefined;
+      const queuedTarget = queued?.browserTarget ? await queued.browserTarget : undefined;
+      if (epoch !== acceptanceEpoch) return "blocked";
+      const sourcesChanged = () => general && queued && (
+        snapshot.generalPages !== getGeneralPageSelection() ||
+        queuedTarget?.tabId !== browserTarget?.tabId || queuedTarget?.url !== browserTarget?.url
+      );
+      const page = general && !sourcesChanged() ? await prepareGeneralTurn(Boolean(browserEnabled), biliVideos) : undefined;
+      if (sourcesChanged()) {
+        deps.ui.inputNotice.show("排队期间共享网页或操作目标发生变化，请切回原网页后继续发送，或删除待发消息重新提问。", 6000);
+        return "blocked";
+      }
       if (page === null || epoch !== acceptanceEpoch) return "blocked";
       const turnId = general ? await general.reserve() : undefined;
       if (general && !turnId) return "blocked";

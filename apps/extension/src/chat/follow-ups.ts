@@ -7,6 +7,7 @@ import { biliChatInputs } from "@biliscript/core/bilibili/chat-input";
 import type { TextAttachmentPart } from "@biliscript/core/shared/text-attachments";
 import type { NativeVideoContextPayload } from "@biliscript/core/ai/youtube-native-video";
 import type { resolveChatThinkingLevel } from "@biliscript/core/settings/thinking-levels";
+import type { BrowserTarget } from "../browser/protocol.js";
 import type { ChatMcpSelection } from "./mcp-prefs.js";
 
 export interface RequestSelection {
@@ -15,6 +16,7 @@ export interface RequestSelection {
   thinkingLevel: ReturnType<typeof resolveChatThinkingLevel>;
   webSearchEnabled: boolean;
   browserEnabled?: boolean;
+  generalPages?: string;
   mcpSelection: ChatMcpSelection | null;
   nativeVideo: NativeVideoContextPayload | null;
   contextKey: string;
@@ -23,6 +25,7 @@ export interface RequestSelection {
 export interface PendingMessage extends ChatFollowUpItem {
   conversationId: string;
   segmentId: string;
+  browserTarget?: Promise<BrowserTarget | undefined>;
   paused: boolean;
   prompt: string;
   options: SendTurnOptions;
@@ -54,7 +57,7 @@ function canAppend(item: PendingMessage, target: RequestSelection): boolean {
     selection.contextKey === target.contextKey && selection.providerId === target.providerId &&
     selection.model === target.model && selection.thinkingLevel === target.thinkingLevel &&
     selection.webSearchEnabled === target.webSearchEnabled &&
-    !selection.browserEnabled && !target.browserEnabled &&
+    selection.generalPages === target.generalPages && !selection.browserEnabled && !target.browserEnabled &&
     JSON.stringify(selection.mcpSelection) === JSON.stringify(target.mcpSelection) &&
     JSON.stringify(selection.nativeVideo) === JSON.stringify(target.nativeVideo);
 }
