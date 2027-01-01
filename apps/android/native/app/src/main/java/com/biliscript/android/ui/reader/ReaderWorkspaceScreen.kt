@@ -332,6 +332,7 @@ internal fun ReaderWorkspaceScreen(
         }
     }
     val openAsrSettings = { section: SettingsSection -> onOpenSettings(section.wireKey) }
+    val newConversation = { activeController.startNewConversation(switchToChatTab = true) }
     val openConversationHistory: () -> Unit = {
         activeController.refreshConversations()
         if (onOpenConversationHistoryExternal != null) {
@@ -349,6 +350,7 @@ internal fun ReaderWorkspaceScreen(
         onSelectTab = activeController::selectTab,
         onRetryLoad = activeController::retryLoad,
         onExitVideo = onExitVideo,
+        onNewConversation = newConversation,
         onOpenMultiPagePicker = { showMultiPagePicker = true },
         onJumpToBilibili = jumpToBilibili,
         onTransferToMain = onTransferToMain,
@@ -497,9 +499,7 @@ internal fun ReaderWorkspaceScreen(
                     onConfirmCostGuard = activeController::confirmChatCostGuard,
                     onDismissCostGuard = activeController::dismissChatCostGuard,
                     onCancelTask = activeController::cancelTask,
-                    onNewConversation = if (shareFocusChatMode) {
-                        { activeController.startNewConversation(switchToChatTab = false) }
-                    } else onExitVideo,
+                    onNewConversation = newConversation,
                     onJumpToTime = jumpToBilibili,
                     onRequestFullSheet = onRequestFullSheet,
                     isVideoContext = true,
@@ -562,6 +562,7 @@ internal fun ReaderWorkspaceContent(
     shareFocusChatMode: Boolean = false,
     sheetIsFullscreen: Boolean = false,
     onToggleSheetFullscreen: (() -> Unit)? = null,
+    onNewConversation: () -> Unit = onExitVideo,
     onOpenConversationHistory: () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -634,7 +635,7 @@ internal fun ReaderWorkspaceContent(
                 ) { _, source ->
                     UnifiedChatTopBar(
                         onOpenHistory = onOpenConversationHistory,
-                        onNewConversation = onExitVideo,
+                        onNewConversation = onNewConversation,
                         autoRead = autoRead,
                         center = source
                     )

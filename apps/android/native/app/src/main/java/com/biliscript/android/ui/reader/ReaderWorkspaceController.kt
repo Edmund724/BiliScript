@@ -66,8 +66,6 @@ import org.json.JSONObject
 
 private fun ReaderSessionState.chatFilter(): ChatTaskFilter = ChatTaskFilter(isNewConversation, conversationId)
 
-private fun ReaderSessionState.matchesChat(task: ActiveTaskItem): Boolean = chatFilter().matches(task)
-
 internal sealed interface AfterTranscription {
     data class Overview(val forceRefresh: Boolean, val costConfirmed: Boolean, val deep: Boolean = false) : AfterTranscription
     data class Question(val turn: ChatTurn) : AfterTranscription
@@ -112,6 +110,7 @@ internal data class ReaderWorkspaceUiState(
     val showTranslatedSubtitles: Boolean = false,
     val effectiveOverview: OverviewAnalysisModel? = null,
     val activeTasks: List<ActiveTaskItem> = emptyList(),
+    val activeChatTask: ActiveTaskItem? = null,
     val subtitleProgress: String = "",
     val subtitleFraction: Double? = null,
     val asrPreview: AsrPreviewSnapshot? = null,
@@ -147,9 +146,6 @@ internal data class ReaderWorkspaceUiState(
 
     val activeOverviewTask: ActiveTaskItem?
         get() = activeTasks.firstOrNull { it.taskKind == TaskKind.Overview }
-
-    val activeChatTask: ActiveTaskItem?
-        get() = activeTasks.firstOrNull { session.matchesChat(it) }
 }
 
 /**
@@ -165,7 +161,7 @@ internal class ReaderWorkspaceController(
     private val onRequestNotificationPermission: () -> Unit = {},
     drafts: ReaderDrafts = ReaderDrafts()
 ) {
-    private val drafts = drafts.apply { attach(store.videoDrafts) }
+    private val drafts = drafts.apply { attach(store.chatDrafts) }
     private val scope = CoroutineScope(
         parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job])
     )
@@ -983,18 +979,19 @@ internal class ReaderWorkspaceController(
     private fun resetConversation() {
         if (pendingTranscription?.action is AfterTranscription.Question) pendingTranscription = null
         conversationLoadJob?.cancel()
+        lastConversationLoadKey = null
         chat.reset()
         activeConversationJson = ""
-        taskLedger.removeKind(TaskKind.Chat)
     }
 
     fun startNewConversation(switchToChatTab: Boolean = false) {
+        resetConversation()
+        openAtOverview = false
         session = session.copy(
             activeTab = if (switchToChatTab) READER_TAB_CHAT else session.activeTab,
             conversationId = "",
             isNewConversation = true
         )
-        resetConversation()
         currentMatchedSnapshot()?.clipKey?.let { key ->
             lastConversationLoadKey = Triple(key, "", true)
         }
@@ -1003,10 +1000,13 @@ internal class ReaderWorkspaceController(
 
     fun deleteConversation(conversationId: String) {
         val clipKey = currentMatchedSnapshot()?.clipKey ?: return
+        if (taskLedger.activeTasks.any { it.taskKind == TaskKind.Chat && it.conversationId == conversationId } ||
+            store.activeChatPreview(clipKey, conversationId) != null) return
+        val selected = session.conversationId
         scope.launch {
             store.deleteConversation(conversationId, clipKey).getOrElse {
                 if (it is CancellationException) throw it
-                if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
+                if (currentMatchedSnapshot()?.clipKey != clipKey || session.conversationId != selected) return@launch
                 chat.error = "删除对话失败，请重新打开对话历史后重试。"
                 publishState()
                 return@launch
@@ -1014,14 +1014,7 @@ internal class ReaderWorkspaceController(
             if (currentMatchedSnapshot()?.clipKey != clipKey) return@launch
             drafts.forgetConversation(clipKey, conversationId)
             conversations = conversations.filterNot { it.id == conversationId }
-            if (session.conversationId == conversationId) {
-                session = session.copy(conversationId = "", isNewConversation = true)
-                resetConversation()
-                currentMatchedSnapshot()?.clipKey?.let { key ->
-                    lastConversationLoadKey = Triple(key, "", true)
-                }
-            }
-            publishState()
+            if (session.conversationId == conversationId) startNewConversation() else publishState()
         }
     }
 
@@ -1273,8 +1266,8 @@ internal class ReaderWorkspaceController(
         store.host.activeTask(clipKey)?.takeIf { it.first == TaskKind.Chat.wire }?.second?.takeIf { it.isNotBlank() }
 
     private fun restoreActiveChat(clipKey: String) {
-        val preview = store.activeChatPreview(clipKey)?.takeIf(session::matchesChat) ?: return
-        if (chat.requestId == preview.requestId) return
+        if (session.isNewConversation || session.conversationId.isBlank() || chat.requestId != null) return
+        val preview = store.activeChatPreview(clipKey, session.conversationId) ?: return
         chat.preview.replace(preview)
         taskLedger.adoptChat(preview)
     }
@@ -1319,7 +1312,7 @@ internal class ReaderWorkspaceController(
             onFailure = { lastConversationLoadKey = null }
         ) { json ->
             if (json != null) activeConversationJson = json.toString()
-            else if (store.activeChatPreview(clipKey)?.conversationId != id) startNewConversation()
+            else if (store.activeChatPreview(clipKey, id) == null) startNewConversation()
         }
     }
 
@@ -1334,12 +1327,23 @@ internal class ReaderWorkspaceController(
         }
     }
 
+    private suspend fun finishChat(clipKey: String, requestId: String, cancelled: Boolean) {
+        val id = session.conversationId
+        chat.complete()
+        publishState()
+        reloadConversation(clipKey, id)
+        if (session.conversationId == id && currentMatchedSnapshot()?.clipKey == clipKey) {
+            chat.finish(requestId, cancelled)
+        }
+    }
+
     private suspend fun handleClipEvent(clipKey: String, event: ReaderUiEvent) {
         when (event) {
             is ReaderUiEvent.Snapshot -> {
                 val adoption = taskLedger.applyEventSnapshot(
                     tasks = event.snapshot.activeTasks,
-                    chat = session.chatFilter()
+                    chat = session.chatFilter(),
+                    chatRequestId = chat.requestId
                 )
                 adoption.subtitleChange?.let(::applySubtitleTaskLatest)
                 event.snapshot.overview?.let { liveOverview = it }
@@ -1353,7 +1357,10 @@ internal class ReaderWorkspaceController(
             is ReaderUiEvent.Progress -> {
                 when (taskLedger.progressTarget(event.requestId)) {
                     TaskProgressTarget.Overview -> return overviewPreview.progress(event.message)
-                    TaskProgressTarget.Chat -> return chat.preview.progress(event.message)
+                    TaskProgressTarget.Chat -> {
+                        if (chat.requestId == event.requestId) chat.preview.progress(event.message)
+                        return
+                    }
                     TaskProgressTarget.Subtitle -> {
                         subtitleProgress = event.message
                         event.fraction?.let { subtitleFraction = it }
@@ -1417,26 +1424,24 @@ internal class ReaderWorkspaceController(
                 taskLedger.complete(TaskKind.Overview, event.requestId)
             }
             is ReaderUiEvent.ChatStream -> {
-                if (session.isNewConversation || (event.frame.conversationId.isNotBlank() &&
-                        session.conversationId.isNotBlank() && event.frame.conversationId != session.conversationId)) return
-                if (event.frame.eventType != "done") {
-                    chat.acceptFrame(event.frame)
-                    return
-                }
-                if (chatStream.value?.let { it.requestId != event.requestId } == true) return
-                chat.complete()
-                taskLedger.complete(TaskKind.Chat, event.requestId)
-                val convId = event.frame.conversationId.ifBlank { session.conversationId }
-                if (convId.isNotBlank()) {
-                    session = session.copy(conversationId = convId, isNewConversation = false)
-                    lastConversationLoadKey = Triple(clipKey, convId, false)
-                    publishState()
-                    reloadConversation(clipKey, convId)
-                    store.listConversations(clipKey).onSuccess { list ->
-                        if (currentMatchedSnapshot()?.clipKey == clipKey) conversations = list
+                val frame = event.frame
+                val selected = !session.isNewConversation && session.conversationId.isNotBlank() &&
+                    frame.conversationId == session.conversationId
+                if (frame.eventType == "done") {
+                    taskLedger.remove(event.requestId)
+                    if (selected && chat.matchesTerminal(event.requestId)) {
+                        finishChat(clipKey, event.requestId, cancelled = false)
                     }
+                    refreshConversations()
+                } else {
+                    if (!selected || chat.requestId?.let { it != event.requestId } == true) return
+                    val attaching = chat.requestId == null
+                    chat.acceptFrame(frame, event.offset)
+                    if (!attaching) return
+                    chatStream.value?.let(taskLedger::adoptChat)
+                    publishState()
+                    reloadConversation(clipKey, frame.conversationId)
                 }
-                chat.finish(event.requestId, cancelled = false)
             }
             is ReaderUiEvent.Cancelled, is ReaderUiEvent.Failed -> {
                 val requestId = event.requestId
@@ -1452,19 +1457,15 @@ internal class ReaderWorkspaceController(
                         }
                     }
                     is TaskTerminal.Chat -> {
-                        if (failure == null) {
-                            if (!chat.matchesTerminal(requestId)) return
-                            chat.complete()
-                            val convId = terminal.removedTask?.conversationId ?: session.conversationId
-                            if (convId.isNotBlank()) {
-                                publishState()
-                                reloadConversation(clipKey, convId)
+                        if (chat.matchesTerminal(requestId)) {
+                            if (failure == null) {
+                                finishChat(clipKey, requestId, cancelled = true)
+                            } else {
+                                if (!chat.isLoaded(session.conversationId)) startNewConversation()
+                                chat.fail(failure.error, failure.isCostGuardError)
                             }
-                            chat.finish(requestId, cancelled = true)
-                        } else if (chat.matchesTerminal(requestId)) {
-                            if (!chat.isLoaded(session.conversationId)) startNewConversation()
-                            chat.fail(failure.error, failure.isCostGuardError)
                         }
+                        refreshConversations()
                     }
                     is TaskTerminal.Subtitle -> {
                         val kind = terminal.latestKind
@@ -1715,6 +1716,7 @@ internal class ReaderWorkspaceController(
             showTranslatedSubtitles = showTranslatedSubtitles,
             effectiveOverview = effectiveOverview(matched),
             activeTasks = taskLedger.activeTasks,
+            activeChatTask = chatStream.value,
             subtitleProgress = subtitleProgress,
             subtitleFraction = subtitleFraction,
             asrPreview = asrPreview,

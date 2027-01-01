@@ -712,6 +712,83 @@ class ReaderWorkspaceControllerTest {
     }
 
     @Test
+    fun concurrentVideoTopicsRestoreDraftAndPreviewWithoutTakingFocusOnCompletion(): Unit = runBlocking {
+        val first = okio.Pipe(4096)
+        val second = okio.Pipe(4096)
+        val calls = AtomicInteger()
+        val client = PublicVideoServer().client.newBuilder().apply {
+            interceptors().add(0) { chain ->
+                val request = chain.request()
+                if (request.url.host != "service.test") return@add chain.proceed(request)
+                val pipe = if (calls.incrementAndGet() == 1) first else second
+                pipe.chatStream(request)
+            }
+        }.build()
+        val database = "workspace-topics-${UUID.randomUUID()}.db"
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        try {
+            host.configureAi()
+            val _ = store.updateSettings(JSONObject().put("autoGenerateOverview", false)).getOrThrow()
+            val reader = ReaderWorkspaceController(store, scope, ReaderRoute(input = "BV1mAam6tEL8"))
+            withTimeout(30_000L) {
+                reader.state.first { it.effectiveSubtitles.isNotEmpty() && it.conversationReady }
+                reader.sendChatMessage(quickPromptOverride = "甲的问题")
+                val a = checkNotNull(reader.chatStream.first { it?.partialText == "部分回答" })
+                val topicA = checkNotNull(a.conversationId)
+                val draftA = ChatComposerDraft(text = "准备追问甲")
+                reader.updateChatDraft(draftA)
+                reader.startNewConversation(switchToChatTab = true)
+                assertNull(reader.state.value.activeChatTask)
+                assertNull(reader.chatStream.value)
+                reader.sendChatMessage(quickPromptOverride = "乙的问题")
+                val b = checkNotNull(reader.chatStream.first { it?.partialText == "部分回答" })
+                val topicB = checkNotNull(b.conversationId)
+                assertTrue(topicA != topicB)
+                val draftB = ChatComposerDraft(text = "准备追问乙")
+                reader.updateChatDraft(draftB)
+                val clipKey = reader.state.value.session.clipKey
+                assertNull(store.activeChatPreview(clipKey))
+                reader.selectConversation(topicA)
+                val resumed = reader.state.first { it.conversationReady && it.session.conversationId == topicA }
+                assertEquals(draftA, resumed.currentChatDraft)
+                assertEquals("甲的问题", resumed.chatMessages.single().content)
+                assertEquals(a.requestId, resumed.activeChatTask?.requestId)
+                assertEquals("部分回答", reader.chatStream.value?.partialText)
+
+                second.sink.buffer().use { it.writeUtf8(sse("乙") + CHAT_DONE) }
+                val stayed = reader.state.first { ui ->
+                    ui.conversations.any { it.id == topicB && it.messageCount == 2 }
+                }
+                assertEquals(topicA, stayed.session.conversationId)
+                assertEquals(a.requestId, stayed.activeChatTask?.requestId)
+                assertEquals("部分回答", reader.chatStream.value?.partialText)
+                reader.selectConversation(topicB)
+                val finished = reader.state.first { it.chatMessages.lastOrNull()?.role == "assistant" }
+                assertEquals("部分回答乙", finished.chatMessages.last().content)
+                assertEquals(draftB, finished.currentChatDraft)
+                assertNull(finished.activeChatTask)
+                reader.selectConversation(topicA)
+                reader.state.first { it.conversationReady && it.session.conversationId == topicA }
+                first.sink.buffer().use { it.writeUtf8(sse("甲") + CHAT_DONE) }
+                val done = reader.state.first { it.chatMessages.lastOrNull()?.role == "assistant" }
+                assertEquals("部分回答甲", done.chatMessages.last().content)
+                assertEquals(draftA, done.currentChatDraft)
+                assertEquals(2, calls.get())
+            }
+            reader.close()
+        } finally {
+            first.cancel()
+            second.cancel()
+            scope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
     fun followUpsSteerAfterToolsAndRespectEditOrderAndUnsentDraft(): Unit = runBlocking {
         val requested = CompletableDeferred<Unit>()
         val pipe = okio.Pipe(4096)
@@ -974,16 +1051,8 @@ class ReaderWorkspaceControllerTest {
             assertEquals("第一问", restored.getJSONObject(0).getString("content"))
             assertEquals("重生成后的第一答", restored.getJSONObject(1).getString("content"))
 
-            // Cost-guard error populates chatCostGuardMessage and confirmChatCostGuard retries cleanly
-            host.publish(
-                ReaderEvent(
-                    JSONObject()
-                        .put("type", "failed")
-                        .put("clipKey", snap.clipKey)
-                        .put("requestId", "chat-cost-guard-1")
-                        .put("error", "费用确认：上下文较长，请确认继续。")
-                )
-            )
+            val _ = store.updateSettings(JSONObject().put("enableCostGuard", true)).getOrThrow()
+            activeController.editAndResendChatMessage(regenerated.chatMessages.first(), "x".repeat(200_000))
             val guarded = withTimeout(10_000L) {
                 activeController.state.first { it.chatCostGuardMessage != null }
             }

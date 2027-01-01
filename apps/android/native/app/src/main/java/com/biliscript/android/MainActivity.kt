@@ -186,7 +186,7 @@ open class MainActivity : ComponentActivity() {
             val saved = ReaderSessionState.fromBundle(savedInstanceState)
             if (saved != null && saved.hasTarget()) {
                 val resolved = if (saved.clipKey.isNotBlank()) {
-                    saved.resolveWithActiveTask(app.reader.activeTask(saved.clipKey))
+                    saved.resolveWithActiveTask(app.reader.activeTask(saved.clipKey, saved.conversationId.ifBlank { null }))
                 } else {
                     saved
                 }
