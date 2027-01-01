@@ -2,38 +2,10 @@ package com.biliscript.reader
 
 import com.biliscript.mobile.reader.VideoConversation
 import com.biliscript.mobile.reader.VideoConversationArchive
+import com.biliscript.mobile.reader.searchVideoConversations
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.*
-
-// 只向搜索 worker 提供问题、追加提问与最终回答。附件、引用和工具结果不参与检索。
-@Serializable
-private class SearchNotes(val turns: List<SearchTurn>)
-
-@Serializable
-private class SearchTurn(
-    val question: String, val answer: String, val toolMessages: List<SearchMessage> = emptyList()
-)
-
-@Serializable
-private class SearchMessage(val role: String, val content: String? = null)
-
-private fun searchMessages(data: String) = buildJsonArray {
-    fun message(role: String, text: String) = addJsonObject {
-        put("role", role)
-        put("content", text)
-    }
-    for (turn in subtitleJson.decodeFromString<SearchNotes>(data).turns) {
-        message("user", turn.question)
-        for (part in turn.toolMessages) {
-            if (part.role == "user") message("user", checkNotNull(part.content))
-        }
-        message("assistant", turn.answer)
-    }
-}
 
 internal fun VideoConversationArchive.conversationRows(videoKey: String?): List<VideoConversation>? {
     val rows = listVideoConversations() ?: return null
@@ -47,35 +19,13 @@ internal suspend fun CoreReader.videoConversations(
         val rows = archive.conversationRows(videoKey) ?: return@withContext null
         val keyword = query.trim()
         if (keyword.isEmpty()) return@withContext rows
-        val results = mutableListOf<VideoConversation>()
-        // 分批交给同一个 worker，避免一次保留书架上全部对话的正文。
-        for (batch in rows.chunked(16)) {
-            val records = batch.mapNotNull { row ->
-                ensureActive()
-                val data = archive.read(row.clip, row.track) ?: return@mapNotNull null
-                ensureActive()
-                val messages = searchMessages(data)
-                // 读取目录后被删除的轨道没有正文，不能再显示之前的预览。
-                if (messages.isEmpty()) null else row to messages
-            }
-            if (records.isEmpty()) continue
-            val result = evaluateWorker(buildJsonObject {
-                put("keyword", keyword)
-                put("threads", JsonArray(records.map { it.second }))
-            }, """
-                return JSON.stringify(input.threads.map(messages =>
-                    biliscriptCore.findConversationExcerpt(messages, input.keyword)));
-            """)
-            val excerpts = Json.parseToJsonElement(result).jsonArray
-            check(excerpts.size == records.size)
-            records.forEachIndexed { index, (row, _) ->
-                val excerpt = excerpts[index].jsonPrimitive.contentOrNull
-                results += if (excerpt == null) row else VideoConversation(
-                    row.clip, row.track, excerpt, row.updated, row.messageCount, matchedQuery = keyword
-                )
-            }
+        searchVideoConversations(
+            rows, keyword,
+            read = { archive.read(it.clip, it.track) },
+            evaluate = { input, script -> evaluateWorker(input, script) }
+        ) { row, excerpt ->
+            VideoConversation(row.clip, row.track, excerpt, row.updated, row.messageCount, matchedQuery = keyword)
         }
-        results
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {

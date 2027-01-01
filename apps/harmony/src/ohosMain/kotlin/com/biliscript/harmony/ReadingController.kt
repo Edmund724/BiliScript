@@ -244,22 +244,30 @@ internal class ReadingController(
         flow.open(input, destination)?.join()
     }
 
-    suspend fun videoConversations(keyword: String, clip: String?): List<ConversationEntry> =
-        withContext(scope.coroutineContext.minusKey(Job)) {
+    suspend fun videoConversations(keyword: String, clip: String?): List<ConversationEntry> {
+        val storage = scope.coroutineContext.minusKey(Job)
+        val rows = withContext(storage) {
             archive.videoChatRows().mapNotNull { row ->
                 ensureActive()
                 if (clip != null && row.id.clip != clip) return@mapNotNull null
-                val match = if (keyword.isEmpty()) null else archive.chatTurns(row.id).firstNotNullOfOrNull { turn ->
-                    (listOf(turn.question) + turn.followUpQuestions + turn.answer).firstOrNull { it.contains(keyword, true) }
-                }
                 ConversationEntry(
-                    id = row.id.thread, videoKey = row.id.clip, title = row.title,
-                    excerpt = match?.take(120) ?: row.preview, matchedQuery = match?.let { keyword },
+                    id = row.id.thread, videoKey = row.id.clip, title = row.title, excerpt = row.preview,
                     contextTitle = listOf(row.author, row.id.thread).filter(String::isNotBlank).joinToString(" · "),
                     url = row.url, updatedAtMs = row.updatedAtMs, updatedLabel = harmonyLocalDate(row.updatedAtMs)
                 )
             }
         }
+        if (keyword.isEmpty() || rows.isEmpty()) return rows
+        return withIsolatedJsvm(checkNotNull(workerSource()), "BiliScript-VideoSearch") { js ->
+            searchVideoConversations(
+                rows, keyword,
+                read = { row -> withContext(storage) { archive.read(checkNotNull(row.videoKey), row.id) } },
+                evaluate = js::evaluateWorkerJson
+            ) { row, excerpt ->
+                row.copy(excerpt = excerpt, matchedQuery = keyword)
+            }
+        }
+    }
 
     fun openVideoConversation(entry: ConversationEntry): Job {
         val clip = checkNotNull(entry.videoKey)
