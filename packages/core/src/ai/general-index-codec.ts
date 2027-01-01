@@ -82,26 +82,71 @@ export function encodeLocations(rows: Location[]): string {
   return JSON.stringify(rows.map(fields));
 }
 
+const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const sextet = new Uint8Array(128).fill(255);
+for (let i = 0; i < ALPHABET.length; i++) sextet[ALPHABET.charCodeAt(i)] = i;
+
+// QuickJS 的 atob/btoa 需跨宿主调用。每次查询可能解码数千个短块。
+function base64(bytes: Uint8Array): string {
+  let result = "";
+  let bits = 0;
+  let held = 0;
+  for (const byte of bytes) {
+    bits = (bits << 8) | byte;
+    held += 8;
+    while (held >= 6) {
+      held -= 6;
+      result += ALPHABET.charAt((bits >>> held) & 63);
+    }
+  }
+  if (held) result += ALPHABET.charAt((bits << (6 - held)) & 63) + (held === 2 ? "==" : "=");
+  return result;
+}
+
+function binary(raw: string | undefined): DataView {
+  if (!raw || raw.length % 4) throw new DamagedIndex();
+  const padding = raw.endsWith("==") ? 2 : raw.endsWith("=") ? 1 : 0;
+  const end = raw.length - padding;
+  const bytes = new Uint8Array(raw.length / 4 * 3 - padding);
+  let offset = 0;
+  for (let i = 0; i < end; i += 4) {
+    const a = sextet[raw.charCodeAt(i)] ?? 255;
+    const b = sextet[raw.charCodeAt(i + 1)] ?? 255;
+    const c = i + 2 < end ? sextet[raw.charCodeAt(i + 2)] ?? 255 : 0;
+    const d = i + 3 < end ? sextet[raw.charCodeAt(i + 3)] ?? 255 : 0;
+    if ((a | b | c | d) > 63 || (i + 2 === end && (b & 15)) || (i + 3 === end && (c & 3))) {
+      throw new DamagedIndex();
+    }
+    bytes[offset++] = (a << 2) | (b >>> 4);
+    if (i + 2 < end) bytes[offset++] = (b << 4) | (c >>> 2);
+    if (i + 3 < end) bytes[offset++] = (c << 6) | d;
+  }
+  return new DataView(bytes.buffer);
+}
+
 export function encodeLengths(rows: Location[], block: number): string {
-  const values = new Array<number>(PAGE_SIZE).fill(0);
+  const values = new DataView(new ArrayBuffer(PAGE_SIZE * 8));
   let size = 0;
   for (const { seq, docLen } of rows) {
     const offset = seq - block * PAGE_SIZE - 1;
-    if (values[offset] !== 0) throw new DamagedIndex("历史索引消息不属于当前块或重复。");
-    values[offset] = docLen;
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset >= PAGE_SIZE || values.getFloat64(offset * 8, true) ||
+        !Number.isFinite(docLen) || docLen < 1) throw new DamagedIndex();
+    values.setFloat64(offset * 8, docLen, true);
     size = Math.max(size, offset + 1);
   }
-  values.length = size;
-  return JSON.stringify(values);
+  return base64(new Uint8Array(values.buffer, 0, size * 8));
 }
 
 export function lengths(raw: string | undefined): number[] {
-  const values = parseIndexValue(raw);
-  if (!Array.isArray(values) || !values.length || values.length > PAGE_SIZE ||
-      values[values.length - 1] === 0) throw new DamagedIndex();
-  for (const length of values) {
-    if (length !== 0 && !(Number.isFinite(length) && length >= 1)) throw new DamagedIndex();
+  const data = binary(raw);
+  if (data.byteLength % 8 || data.byteLength > PAGE_SIZE * 8) throw new DamagedIndex();
+  const values: number[] = [];
+  for (let i = 0; i < data.byteLength; i += 8) {
+    const length = data.getFloat64(i, true);
+    if (length !== 0 && (!Number.isFinite(length) || length < 1)) throw new DamagedIndex();
+    values.push(length);
   }
+  if (values[values.length - 1] === 0) throw new DamagedIndex();
   return values;
 }
 
@@ -122,6 +167,15 @@ export function locations(raw: string | undefined, block: number, docLengths: nu
   });
 }
 
+function writeUint(bytes: number[], value: number) {
+  if (!Number.isSafeInteger(value) || value <= 0) throw new DamagedIndex();
+  while (value >= 128) {
+    bytes.push((value & 127) | 128);
+    value = Math.floor(value / 128);
+  }
+  bytes.push(value);
+}
+
 export function encodePostings(rows: Posting[], block: number): string {
   const groups = new Map<string, Posting[]>();
   for (const row of rows) {
@@ -129,40 +183,87 @@ export function encodePostings(rows: Posting[], block: number): string {
     if (group) group.push(row);
     else groups.set(row[0], [row]);
   }
-  const result: (string | number)[][] = [];
+  const bytes: number[] = [];
+  let fraction: DataView | undefined;
   for (const [term, group] of groups) {
-    const packed: (string | number)[] = [term];
+    writeUint(bytes, term.length);
+    for (let i = 0; i < term.length; i++) {
+      const code = term.charCodeAt(i);
+      bytes.push(code & 255, code >>> 8);
+    }
+    // 每块最多 64 条，命中数和序号差都是单字节 ULEB128。
+    bytes.push(group.length);
     let previous = block * PAGE_SIZE;
     group.sort((a, b) => a[1] - b[1]);
     for (const [, seq, tf] of group) {
-      if (seq <= previous || seq > (block + 1) * PAGE_SIZE) throw new DamagedIndex("历史索引序号冲突。");
-      packed.push(seq - previous, tf);
+      if (!Number.isSafeInteger(seq) || seq <= previous || seq > (block + 1) * PAGE_SIZE) throw new DamagedIndex();
+      bytes.push(seq - previous);
+      if (Number.isInteger(tf)) {
+        writeUint(bytes, tf);
+      } else {
+        if (!isPositive(tf)) throw new DamagedIndex();
+        fraction ??= new DataView(new ArrayBuffer(8));
+        fraction.setFloat64(0, tf, true);
+        bytes.push(0);
+        for (let i = 0; i < 8; i++) bytes.push(fraction.getUint8(i));
+      }
       previous = seq;
     }
-    result.push(packed);
   }
-  return JSON.stringify(result);
+  return base64(new Uint8Array(bytes));
 }
 
 export type PostingGroup = [term: string, ...pairs: number[]];
 
 export function postingGroups(raw: string | undefined): PostingGroup[] {
-  const groups = parseIndexValue(raw);
-  if (!Array.isArray(groups) || !groups.length) throw new DamagedIndex();
-  const seen = groups.length > 1 ? new Set<string>() : undefined;
-  for (const group of groups) {
-    if (!Array.isArray(group) || group.length < 3 || group.length % 2 !== 1) throw new DamagedIndex();
-    const term = group[0];
-    if (typeof term !== "string" || !term || seen?.has(term)) throw new DamagedIndex();
-    seen?.add(term);
-    let seq = 0;
-    for (let i = 1; i < group.length; i += 2) {
-      const delta = group[i];
-      const tf = group[i + 1];
-      if (!Number.isSafeInteger(delta) || delta <= 0 || !isPositive(tf)) throw new DamagedIndex();
-      seq += delta;
-      if (seq > PAGE_SIZE) throw new DamagedIndex();
+  const data = binary(raw);
+  let cursor = 0;
+  function readUint() {
+    let value = 0;
+    let scale = 1;
+    while (cursor < data.byteLength && scale <= Number.MAX_SAFE_INTEGER) {
+      const byte = data.getUint8(cursor++);
+      value += (byte & 127) * scale;
+      if (byte < 128) {
+        if ((scale > 1 && byte === 0) || !Number.isSafeInteger(value)) throw new DamagedIndex();
+        return value;
+      }
+      scale *= 128;
     }
+    throw new DamagedIndex();
+  }
+  const groups: PostingGroup[] = [];
+  let seen: Set<string> | undefined;
+  while (cursor < data.byteLength) {
+    const size = readUint();
+    const end = cursor + size * 2;
+    if (!size || end >= data.byteLength) throw new DamagedIndex();
+    let term = "";
+    for (; cursor < end; cursor += 2) term += String.fromCharCode(data.getUint16(cursor, true));
+    const count = data.getUint8(cursor++);
+    if (!count || count > PAGE_SIZE) throw new DamagedIndex();
+    const group: PostingGroup = [term];
+    let seq = 0;
+    for (let i = 0; i < count; i++) {
+      if (cursor >= data.byteLength) throw new DamagedIndex();
+      const delta = data.getUint8(cursor++);
+      seq += delta;
+      if (!delta || seq > PAGE_SIZE) throw new DamagedIndex();
+      let tf = readUint();
+      if (!tf) {
+        if (cursor + 8 > data.byteLength) throw new DamagedIndex();
+        tf = data.getFloat64(cursor, true);
+        cursor += 8;
+        if (!isPositive(tf) || Number.isInteger(tf)) throw new DamagedIndex();
+      }
+      group.push(delta, tf);
+    }
+    if (cursor < data.byteLength || seen) {
+      seen ??= new Set();
+      if (seen.has(term)) throw new DamagedIndex();
+      seen.add(term);
+    }
+    groups.push(group);
   }
   return groups;
 }
