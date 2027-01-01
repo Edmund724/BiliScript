@@ -53,7 +53,7 @@ internal fun AppleConversations(
     val chats = if (page == null || drawer.open) general.value.conversations else null
     val date = remember { NSDateFormatter().apply { dateFormat = "yyyy-MM-dd" } }
     fun localDate(ms: Long) = date.stringFromDate(NSDate.dateWithTimeIntervalSince1970(ms / 1000.0))
-    val segments by remember(chats) { derivedStateOf { chats?.entries(::localDate).orEmpty() } }
+    val segments by remember(chats) { derivedStateOf { chats?.entries(drawer.open, ::localDate).orEmpty() } }
     LaunchedEffect(chats, revision, keyword) {
         if (revision > 0) chats?.refresh(keyword)
     }

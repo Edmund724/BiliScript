@@ -22,9 +22,9 @@ internal class GeneralChatState(
     initial: TurnHistory,
     private val onPruned: (Set<String>) -> Unit = {},
     private val onSaved: (TurnHistory) -> Unit = {},
-    var selected: Boolean = false,
     private val onSplit: (String, ConversationDraft) -> Unit = { _, _ -> }
 ) : ConversationState(runtime, scope, initial, elapsed, ordinaryId = id) {
+    var selected = false
     var saved by mutableStateOf(initial.isNotEmpty())
         private set
     var activeSegmentId by mutableStateOf(
@@ -114,12 +114,12 @@ internal class GeneralConversations(
     private val drafts = ConversationDrafts<ConversationDraft>()
     private val background = mutableStateListOf<GeneralChatState>()
     private var stream by mutableStateOf<List<StoredTurn>>(emptyList())
-    private fun main(segment: String? = null, selected: Boolean = false): GeneralChatState {
+    private fun main(segment: String? = null): GeneralChatState {
         val initial = TurnHistory(stream.filter { it.turn.generalSegment == segment })
         return GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, initial, ::forget, { saved ->
             stream = stream.filterNot { it.turn.generalSegment == saved.last().generalSegment } + saved.rows
             updateIndex()
-        }, selected) { id, draft -> drafts[null, id] = draft }
+        }) { id, draft -> drafts[null, id] = draft }
     }
 
     var current by mutableStateOf(main())
@@ -165,8 +165,10 @@ internal class GeneralConversations(
         }
     }
 
-    fun entries(localDate: (Long) -> String) = generalSegmentEntries(buildList {
-        val pending = (background + current).filter { it.activeSegmentId != null && it.turns.isNotEmpty() }
+    fun entries(includeLive: Boolean = true, localDate: (Long) -> String) = generalSegmentEntries(buildList {
+        val pending = if (includeLive) (background + current).filter {
+            it.activeSegmentId != null && it.turns.isNotEmpty()
+        } else emptyList()
         val segments = pending.mapTo(mutableSetOf()) { it.entryId }
         val visible = stream.filterNot { it.turn.generalSegment in segments } + pending.flatMap { it.turns.rows }
         for ((turn) in visible) {

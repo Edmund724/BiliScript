@@ -42,11 +42,14 @@ import com.biliscript.mobile.widgets.AnkiAction
 import com.biliscript.mobile.widgets.LocalWidgetHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 // 切换视频时保留当前窗口的检索词和未发送内容，不延长网络请求和 QuickJS 的寿命。
 internal class ReaderDrafts {
     private val saved = ConversationDrafts<ConversationDraft>()
+    private val unsent = ConversationDrafts<VideoTopic>()
+    private val last = mutableMapOf<String, VideoTopic>()
     private val queries = mutableMapOf<String, String>()
     private val attemptedOverviews = mutableSetOf<String>()
 
@@ -57,30 +60,42 @@ internal class ReaderDrafts {
     }
 
     fun leave(page: ReaderSessionState) {
+        val clip = page.video.clipKey
         val query = page.query.value
-        if (query.isNotEmpty()) queries[page.video.clipKey] = query
+        if (query.isNotEmpty()) queries[clip] = query
+        last[clip] = page.activeTopic
         page.chats.forEach { (track, chat) ->
             chat.session.detach()
             if (chat.input.hasPayload || chat.draft.isNotEmpty() || chat.queue.hasItems) {
-                saved[page.video.clipKey, track] = chat.captureDraft()
+                saved[clip, track] = chat.captureDraft()
+                if (chat.turns.isEmpty()) unsent[clip, chat.track.code] = chat.topic
             }
         }
     }
 
+    fun lastTopic(clip: String) = last.remove(clip)
+
+    fun takeUnsent(clip: String, track: String) = unsent.take(clip, track)
+
     fun takeSearch(clip: String) = queries.remove(clip).orEmpty()
 
     fun restore(clip: String, chat: ChatState) {
-        saved.take(clip, chat.topic.storageTrack)?.let(chat::restoreDraft)
+        val previous = saved.take(clip, chat.topic.storageTrack) ?: return
+        if (chat.turns.isEmpty()) unsent.take(clip, chat.track.code)
+        chat.restoreDraft(previous)
     }
 
     fun forgetConversation(clip: String, track: String) {
         saved.take(clip, track)
+        if (last[clip]?.storageTrack == track) last.remove(clip)
     }
 
     fun forget(clip: String) {
         queries.remove(clip)
         attemptedOverviews.remove(clip)
+        last.remove(clip)
         saved.forgetVideo(clip)
+        unsent.forgetVideo(clip)
     }
 }
 
@@ -108,9 +123,11 @@ internal class ReaderSessionState(
     val tracks = video.tracks.toMutableStateList()
     var active by mutableIntStateOf(0)
     val chats = mutableStateMapOf<String, ChatState>()
-    var switchingTasks: List<kotlinx.coroutines.Job?> = emptyList()
+    var switchingTasks: List<Job?> = emptyList()
     private val shared = mutableMapOf<String, TrackChatState>()
-    private val selected = mutableStateMapOf<String, VideoTopic>()
+    private val selected = mutableStateMapOf<String, VideoTopic>().apply {
+        drafts?.lastTopic(video.clipKey)?.let { put(it.track, it) }
+    }
     val activeTopic get() = tracks[active].code.let { selected[it] ?: VideoTopic(video.clipKey, it) }
 
     fun chat(reader: Reader, elapsed: () -> Long): ChatState {
@@ -127,7 +144,8 @@ internal class ReaderSessionState(
     fun newConversation() {
         val track = tracks[active].code
         val blank = chats.values.firstOrNull { it.track.code == track && it.turns.isEmpty() && !it.generating }
-        visit((blank?.topic ?: VideoTopic.create(video.clipKey, track)).visit())
+        val topic = drafts?.takeUnsent(video.clipKey, track) ?: blank?.topic ?: VideoTopic.create(video.clipKey, track)
+        visit(topic.visit())
     }
 
     fun forgetConversation(storageTrack: String) {
@@ -428,7 +446,7 @@ private fun Workspace(
                 )
             },
             companionContent = { index ->
-                key(chat.topic.id) {
+                key(chat) {
                     chat.Chat(index, video.title, video.duration, onModels, openVideo,
                         video.initialQuestions, video.sourceChapters, overviewRequest,
                         onNew = state::newConversation,

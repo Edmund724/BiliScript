@@ -136,6 +136,32 @@ class ConversationLifecycleTest {
         }
     }
 
+    @Test fun unsentTopicSurvivesLeavingTheVideoAndDoesNotReplaceTheOriginalDraft() = runBlocking {
+        DesktopSession { yield() }.use { host ->
+            val video = host.reader.open()
+            val track = video.tracks.first()
+            val drafts = ReaderDrafts()
+            val reading = ReadingState(shelf, video)
+            reading.notes(track).save(TurnHistory(Turn("原话题", answer = "回答")))
+            val page = ReaderSessionState(video, reading, this, drafts)
+            val original = page.chat(host.reader) { 0L }
+            original.draft = "原话题的追问"
+            page.newConversation()
+            val fresh = checkNotNull(page.pendingVisit?.topic)
+            page.selectTopic(fresh)
+            page.chat(host.reader) { 0L }.draft = "新话题的首问"
+            page.selectTopic(original.topic)
+            drafts.leave(page)
+            val returned = ReaderSessionState(video, ReadingState(shelf, video), this, drafts)
+            assertEquals("原话题的追问", returned.chat(host.reader) { 0L }.draft)
+            returned.newConversation()
+            val requested = checkNotNull(returned.pendingVisit?.topic)
+            assertEquals(fresh, requested)
+            returned.selectTopic(requested)
+            assertEquals("新话题的首问", returned.chat(host.reader) { 0L }.draft)
+        }
+    }
+
     @Test fun newCommandCanSendAnotherTopicOnTheSameTrackWhileTheFirstStreams() {
         DesktopSession(pauseAfterFirstEvent()).use { host ->
             val video = runBlocking { host.reader.open() }
