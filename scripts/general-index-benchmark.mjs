@@ -26,7 +26,14 @@ async function bundle(ref, contents, indexVersion) {
         }));
         builder.onLoad({ filter: /.*/, namespace: "snapshot" }, args => {
           let source = git("show", ref + ":" + args.path);
-          if (args.path.endsWith("/general-index.ts")) source += "\nexport { queryWeights };";
+          if (args.path.endsWith("/general-index.ts")) {
+            source += "\nexport { queryWeights };";
+            if (indexVersion) {
+              const call = "tokenize(doc);";
+              assert.equal(source.split(call).length, 2);
+              source = source.replace(call, "doc.tokens = new Map(change.tokens); doc.docLen = change.docLen;");
+            }
+          }
           if (indexVersion && args.path.endsWith("/general-index-directory.ts")) {
             const declaration = /export const GENERAL_INDEX_VERSION = [^;]+;/;
             assert.match(source, declaration);
@@ -45,10 +52,9 @@ async function load(ref) {
   return import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 }
 
-function deviceProbe(rankGeneralIndex, cases) {
-  async function run(read, i) {
-    const { query, domain, weights, expected } = cases[i];
-    const result = await rankGeneralIndex({ read }, {}, new Map(weights), { limit: 5, domain });
+function deviceProbe(rankGeneralIndex, applyGeneralIndexChanges, cases, updates) {
+  async function check(read, { query, domain, weights, expected }, scoreBlocks) {
+    const result = await rankGeneralIndex({ read, scoreBlocks }, {}, new Map(weights), { limit: 5, domain });
     const hits = result.candidates.map(({ msgId, score }) => ({ msgId, score }));
     if (result.partial || result.repair || result.unavailable || hits.length !== expected.length ||
         hits.some(({ msgId, score }, j) => msgId !== expected[j].msgId || !Number.isFinite(score) ||
@@ -57,16 +63,41 @@ function deviceProbe(rankGeneralIndex, cases) {
     }
     return hits;
   }
-  return { cases, run };
+  function run(read, i, scoreBlocks) {
+    return check(read, cases[i], scoreBlocks);
+  }
+  function change(read, write, kind, restore) {
+    const mutation = updates[kind];
+    return applyGeneralIndexChanges({ read, write }, [restore ? mutation.undo : mutation.action]);
+  }
+  function verify(read, kind, restore, scoreBlocks) {
+    const mutation = updates[kind];
+    return check(read, restore ? mutation.restored : mutation.changed, scoreBlocks);
+  }
+  return { cases, run, mutations: Object.keys(updates), change, verify };
 }
 
-async function writeProbe(ref, api, label, cases) {
-  const queries = cases.map(({ kind, query, targetId, domain, exhaustive }) => ({
+async function writeProbe(ref, api, label, { n, cases, mutations }) {
+  const prepareQuery = ({ kind, query, targetId, domain, exhaustive }) => ({
     kind, query, targetId, domain, expected: exhaustive, weights: [...api.queryWeights(query, domain ?? "")]
-  }));
+  });
+  function prepareChange(change) {
+    if (!change.message) return change;
+    const [doc] = api.buildChangedDocuments([change]);
+    return { ...change, tokens: [...doc.tokens], docLen: doc.docLen };
+  }
+  const updates = {};
+  for (const { kind, action, undo } of changes(n)) {
+    updates[kind] = {
+      action: prepareChange(action), undo: prepareChange(undo),
+      changed: prepareQuery(mutations[kind].changed), restored: prepareQuery(mutations[kind].restored)
+    };
+  }
   const source = await bundle(ref, [
     'import { rankGeneralIndex } from "./general-index-ranking.js";',
-    "globalThis.generalIndexProbe = (" + deviceProbe + ")(rankGeneralIndex, " + JSON.stringify(queries) + ");"
+    'import { applyGeneralIndexChanges } from "./general-index.js";',
+    "globalThis.generalIndexProbe = (" + deviceProbe + ")(rankGeneralIndex, applyGeneralIndexChanges,",
+    JSON.stringify(cases.map(prepareQuery)) + ", " + JSON.stringify(updates) + ");"
   ].join("\n"), api.GENERAL_INDEX_VERSION);
   await writeFile(path.join(output, label + ".js"), source);
 }
@@ -82,9 +113,9 @@ const topics = [
   "在 Firefox 重新打开长视频，观察字幕加载进度和本地缓存命中率。"
 ];
 
-const [requested = "HEAD", output = ".scratch/p16-results"] = process.argv.slice(2);
+const [requested = "HEAD", output = ".scratch/p19-results"] = process.argv.slice(2);
 const target = revision(requested);
-const baseline = revision("9b70e23bb3e032fc0dd414a6d480626362c5f9b8");
+const baseline = revision("0a07e331e35d8bfd7873cd9fceaa6b1196cdea53");
 const sizes = [10000, 50000, 100000];
 const warmups = 2;
 const samples = 9;
@@ -119,6 +150,19 @@ function row(i) {
   };
 }
 
+function changes(n) {
+  const inserted = row(n);
+  const old = row(510);
+  const edited = { ...old, message: { ...old.message, content: old.message.content.replace("P-510", "P-777777") } };
+  const deleted = row(530);
+  const remove = ({ id, seq, segmentPosition }) => ({ id, seq, segmentPosition });
+  return [
+    { kind: "append", action: inserted, undo: remove(inserted), query: n + " 611 612 613 614" },
+    { kind: "edit", action: edited, undo: old, query: "510 777777 511 512 513 514" },
+    { kind: "delete", action: remove(deleted), undo: deleted, query: "530 531 532 533 534" }
+  ];
+}
+
 function memory(count) {
   const kv = new Map();
   const rows = Array.from({ length: count }, (_, i) => row(i));
@@ -137,7 +181,7 @@ function memory(count) {
         if (key.startsWith("b:")) {
           stats.metadataBlocks++;
           stats.metadataBytes += bytes;
-        } else if (key.startsWith("l:")) {
+        } else if (key.startsWith("l:") || key.startsWith("L:")) {
           stats.scoreBlocks++;
           stats.scoreBytes += bytes;
         }
@@ -145,6 +189,7 @@ function memory(count) {
       return values;
     },
     async write(changes) {
+      stats.writeCalls++;
       for (const [key, value] of Object.entries(changes)) {
         stats.writtenKeys++;
         if (value === null) kv.delete(key);
@@ -158,13 +203,13 @@ function memory(count) {
       if (q.dirty) return [];
       assert.ok(q.ids, "健康索引仅应读取候选消息");
       stats.messages += q.ids.length;
-      return q.ids.map(id => rows[Number(id.slice(1))]);
+      return q.ids.map(id => rows[Number(id.slice(1))]).filter(row => row?.message);
     },
     async repair() { stats.repaired = true; }
   };
   async function measure(action) {
     stats = {
-      messages: 0, readCalls: 0, readKeys: 0, writtenKeys: 0, readBytes: 0, writtenBytes: 0,
+      messages: 0, readCalls: 0, writeCalls: 0, readKeys: 0, writtenKeys: 0, readBytes: 0, writtenBytes: 0,
       metadataBlocks: 0, metadataBytes: 0, scoreBlocks: 0, scoreBytes: 0
     };
     const start = performance.now();
@@ -221,7 +266,7 @@ async function sample(db, action, reset) {
   for (let i = 0; i < warmups + samples; i++) {
     const { data } = await db.measure(action);
     if (i >= warmups) runs.push(data);
-    if (reset) await db.measure(reset);
+    if (reset) await reset();
   }
   const median = runs.slice().sort((a, b) => a.ms - b.ms)[Math.floor(runs.length / 2)];
   return { ...median, samplesMs: runs.map(run => run.ms) };
@@ -242,6 +287,41 @@ async function rank(api, db, { query, domain }, exhaustive) {
   });
 }
 
+async function checkQuery(api, db, probe, reference, context) {
+  const { result: ids } = await db.measure(() => search(api, db, probe));
+  const { result: scores } = await db.measure(() => rank(api, db, probe, false));
+  const exhaustive = reference?.exhaustive ?? (await db.measure(() => rank(api, db, probe, true))).result;
+  const expected = exhaustive.map(item => item.msgId);
+  assert.deepEqual(scores, exhaustive, context);
+  assert.deepEqual(ids, expected, context);
+  return { ...probe, ids, expected, scores, exhaustive, exact: true };
+}
+
+async function measureChanges(api, db, n, metrics, reference) {
+  const mutations = {};
+  for (const { kind, action, undo, query } of changes(n)) {
+    const update = change => api.applyGeneralIndexChanges(db.source, [change]);
+    async function verify(change, expected) {
+      db.rows[change.seq - 1] = change.message ? change : undefined;
+      const result = await checkQuery(api, db, { query }, expected, kind + " " + query);
+      assert.equal(result.ids.includes(change.id), !!change.message);
+      assert.equal(result.ids.length, change.message ? 5 : 4);
+      return result;
+    }
+    let changed = reference?.[kind].changed;
+    let restored = reference?.[kind].restored;
+    metrics[kind] = await sample(db, () => update(action), async () => {
+      changed = await verify(action, changed);
+      await db.measure(() => update(undo));
+      restored = await verify(undo, restored);
+    });
+    assert.ok(metrics[kind].writtenBytes);
+    assert.notDeepEqual(changed.scores, restored.scores);
+    mutations[kind] = { id: action.id, changed, restored, rounds: warmups + samples };
+  }
+  return mutations;
+}
+
 async function benchmark(api, name, n, reference) {
   const db = memory(n);
   const { kv, source, rows, measure } = db;
@@ -258,18 +338,10 @@ async function benchmark(api, name, n, reference) {
   for (const [i, p] of probes.entries()) {
     const timing = p.kind === "mixed" || !metrics[p.kind] ? await sample(db, () => search(api, db, p)) : undefined;
     if (timing && !metrics[p.kind]) metrics[p.kind] = timing;
-    const { result: ids } = await measure(() => search(api, db, p));
-    const { result: scores } = await measure(() => rank(api, db, p, false));
-    const exhaustive = reference ? reference[i].exhaustive : (await measure(() => rank(api, db, p, true))).result;
-    const expected = exhaustive.map(item => item.msgId);
     const context = JSON.stringify({ name, n, ...p });
-    assert.ok(expected.includes(p.targetId), context);
-    assert.deepEqual(scores, exhaustive, context);
-    assert.deepEqual(ids, expected, context);
-    cases.push({
-      ...p, ids, expected, scores, exhaustive, timing,
-      recalled: ids.includes(p.targetId), exact: true
-    });
+    const result = await checkQuery(api, db, p, reference?.cases[i], context);
+    assert.ok(result.expected.includes(p.targetId), context);
+    cases.push({ ...result, timing, recalled: result.ids.includes(p.targetId) });
   }
   const tokio = probes.find(item => item.query === "Tokio");
   metrics.precheck = await sample(db, async () => {
@@ -278,25 +350,25 @@ async function benchmark(api, name, n, reference) {
     });
     assert.ok(reply.pointers.some(p => p.msgId === tokio.targetId));
   });
-  const inserted = row(n);
-  const removed = { id: inserted.id, seq: inserted.seq, segmentPosition: inserted.segmentPosition };
-  metrics.append = await sample(db, () => api.applyGeneralIndexChanges(source, [inserted]),
-    () => api.applyGeneralIndexChanges(source, [removed]));
-  assert.ok(metrics.append.writtenBytes);
+  const mutations = await measureChanges(api, db, n, metrics, reference?.mutations);
+  for (const [i, probe] of probes.entries()) {
+    await checkQuery(api, db, probe, cases[i], label + " 恢复后 " + probe.query);
+  }
   const recalled = cases.filter(item => item.recalled).length;
   const exact = cases.filter(item => item.exact).length;
   console.log(label, "sqlite", sqlite.diskBytes, "recall", recalled, "exact", exact, "out of", cases.length);
-  return { name, n, cold, bytes, keys: kv.size, sqlite, metrics, recalled, exact, cases };
+  return { name, n, cold, bytes, keys: sqlite.n, sqlite, metrics, recalled, exact, cases, mutations, restored: probes.length };
 }
 
 const report = {
   node: process.version, cpu: cpus()[0].model.trim(), icu: process.versions.icu, esbuild: version,
   baseline, target, warmups, samples, sizes,
   command: "node --max-old-space-size=8192 scripts/general-index-benchmark.mjs " + target,
-  scope: "Node 内存 KV 与合成历史。建索引从空库起每批 100 条，由新到旧。冷建单次，其余计时为预热后 9 次中位数。查询运行 conversation_search 工具，含候选回读、格式化和结果 ID 提取。追加只计索引写入，不含删除复原。均不含设备、磁盘、跨进程和模型。",
+  scope: "Node 内存 KV 与合成历史。建索引从空库起每批 100 条，由新到旧。冷建单次，其余计时为预热后 9 次中位数。查询运行 conversation_search 工具，含候选回读、格式化和结果 ID 提取。均不含设备、磁盘、跨进程和模型。",
+  changes: "append 追加一条，edit 修改第 511 条正文里的编号，delete 删除第 531 条。只计相应索引更新，含分词与 KV 读写。每次变更与复原后均用目标编号加四个对照编号查验排名，对照基线首次完整评分。全部复原后复测 24 例。",
   probes: "前 461 条内植入 24 个早期目标，按高频、多词、域名限定、稀有词各 6 个查询。每条查询指定 1 个目标，recalled 统计进入前 5 的数量。每条查询均校验工具返回 ID 与排序、优化评分和 exhaustive 完整评分的 Top-5 ID、顺序和未取整分值，并跨版本对照。metrics 取各类第 1 个查询，cases[].timing 包含全部多词查询。",
-  reads: "readCalls 统计 KV 读取次数，metadataBlocks 和 scoreBlocks 分别计 b: 与 l: 命中块次，字节按 UTF-8 值计算，messages 只计读取的消息条次。",
-  device: "设备脚本固定快照的分词版本，重放对应版本的查询词权重，按实际数据库读取与评分。Top-5 ID 和顺序须与基线 exhaustive 完全相同，跨引擎分值允许 1e-12 相对误差。Node 逐项严格比较。",
+  reads: "readCalls、writeCalls 统计 KV 读写次数，metadataBlocks 统计 b: 命中键次，scoreBlocks 统计 l: 和 L: 命中键次，合并的长度页计一次。readBytes、writtenBytes 按 UTF-8 值计算，删除键计入 writtenKeys，写入字节记零。messages 只计请求的消息条次。",
+  device: "设备脚本固定快照的分词版本，重放查询词权重和变更文档的分词，实测索引更新、数据库读写与评分。Top-5 ID 和顺序须与基线 exhaustive 完全相同，跨引擎分值允许 1e-12 相对误差。Node 逐项严格比较。",
   storage: "bytes 为 UTF-8 值长度。sqlite.diskBytes 为与 Android general_index 同表结构的桌面 SQLite 文件大小。空库以 4096 字节页一次写入全部活跃索引键值，提交关闭后统计，不含消息原文、应用其他表、增量写入碎片和日志。",
   results: []
 };
@@ -304,9 +376,9 @@ await mkdir(output, { recursive: true });
 for (const [name, ref] of Object.entries({ before: baseline, after: target })) {
   const api = await load(ref);
   for (const n of sizes) {
-    const reference = report.results.find(item => item.n === n)?.cases;
+    const reference = report.results.find(item => item.n === n);
     const data = await benchmark(api, name, n, reference);
-    await writeProbe(ref, api, name + "-" + n, data.cases);
+    await writeProbe(ref, api, name + "-" + n, data);
     report.results.push(data);
     await writeFile(path.join(output, "benchmark.json"), JSON.stringify(report, null, 2) + "\n");
   }
