@@ -9,7 +9,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.window.Dialog
-import com.biliscript.mobile.chat.ChatCostGuardDialog
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.mobile.chat.LocalElapsedRealtime
 import com.biliscript.mobile.chat.LocalStreamBoundaries
@@ -156,7 +155,9 @@ internal class ReaderSessionState(
     }
 
     fun selectTopic(topic: VideoTopic) {
-        if (topic.clip == video.clipKey && topic.track == tracks[active].code) selected[topic.track] = topic
+        if (topic.clip != video.clipKey || topic.track != tracks[active].code || topic == activeTopic) return
+        chats[activeTopic.storageTrack]?.queue?.pause()
+        selected[topic.track] = topic
     }
 
     var pendingVisit by mutableStateOf(
@@ -282,14 +283,7 @@ private fun Workspace(
     }
     var overviewRequest by rememberSaveable(video.clipKey) { mutableLongStateOf(0L) }
     var jump by remember(state) { mutableStateOf<ReaderJump?>(null) }
-    val cost by reader.costPrompt.collectAsState()
-    cost?.let { prompt ->
-        ChatCostGuardDialog(
-            message = prompt.message,
-            onConfirm = { prompt.decision.complete(true) },
-            onDismiss = { prompt.decision.complete(false) }
-        )
-    }
+    reader.ConfirmCost()
     var pagesOpen by rememberSaveable(video.clipKey) { mutableStateOf(false) }
     val pageLabel = if (onSelectPage != null && video.pages.size > 1) {
         "P${video.pageIndex}/${video.pages.size}"
@@ -333,6 +327,7 @@ private fun Workspace(
             if (next.cues.isEmpty()) tracks[target] = reader.loadTrack(next)
             jump = null
             overviewRequest = 0L
+            chat.queue.pause()
             state.active = target
             reading?.activate(tracks[target])
         } catch (e: CancellationException) {

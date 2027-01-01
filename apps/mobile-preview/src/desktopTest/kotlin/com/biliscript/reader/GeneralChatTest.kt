@@ -443,7 +443,7 @@ class GeneralChatTest {
                 device.host.observeTap { restored = it }
                 device.host.handleTap(token)
                 device.authorizations.removeFirst()(true)
-                assertEquals(TaskTarget(TaskKind.GENERAL_CHAT, chat.id), restored)
+                assertEquals(TaskTarget(TaskKind.GENERAL_CHAT, chat.id, chat.activeSegmentId), restored)
                 chat.followUps().resume()
                 chat.awaitReply()
                 assertEquals("等到前台", chat.turns.last().question)

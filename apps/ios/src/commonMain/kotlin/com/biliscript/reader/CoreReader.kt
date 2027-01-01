@@ -774,38 +774,43 @@ internal class CoreReader(
             }
             if (topics.compareAndSet(current, current + (key to generation))) break
         }
-        val worker = CoreReader(dispatcher, source, platform, generalChat = generalChat,
-            storage = storage.forTopic(generalChat), parent = this)
-        try {
-            worker.active.value = generation
-            worker.clipKey = clipKey
-            worker.chatSettings = chatSettings
-            worker.chatTranscript = chatTranscript
-            if (!generalChat) {
-                val data = if (track == null) buildJsonObject { put("clipKey", clipKey) } else {
-                    danmaku(track)?.let { worker.digests[track.code] = it }
-                    evaluateWorker(buildJsonObject { put("track", track.code) }, """
-                        return JSON.stringify({clipKey:session.clipKey, clip:session.clip,
-                            code:input.track, selected:loadedTracks.get(input.track)});
-                    """).asObject()
+        // 页面退出后 UI 调度器可能不再工作，运行时释放和停止确认都在引擎线程完成。
+        return coroutineScope {
+            val task = async(dispatcher) {
+                val worker = CoreReader(dispatcher, source, platform, generalChat = generalChat,
+                    storage = storage.forTopic(generalChat), parent = this@CoreReader)
+                try {
+                    worker.active.value = generation
+                    worker.clipKey = clipKey
+                    worker.chatSettings = chatSettings
+                    worker.chatTranscript = chatTranscript
+                    if (!generalChat) {
+                        val data = if (track == null) buildJsonObject { put("clipKey", clipKey) } else {
+                            danmaku(track)?.let { worker.digests[track.code] = it }
+                            evaluateWorker(buildJsonObject { put("track", track.code) }, """
+                                return JSON.stringify({clipKey:session.clipKey, clip:session.clip,
+                                    code:input.track, selected:loadedTracks.get(input.track)});
+                            """).asObject()
+                        }
+                        worker.evaluateWorker(data, """
+                            globalThis.session = {clipKey:input.clipKey, clip:input.clip};
+                            globalThis.loadedTracks = new Map([[input.code, input.selected]]);
+                            return "ready";
+                        """)
+                    }
+                    if (generation.stop.isCompleted) return@async null
+                    val result = worker.run()
+                    if (track != null) worker.danmaku(track)?.let { digests[track.code] = it }
+                    result
+                } finally {
+                    withContext(NonCancellable) { worker.close() }
                 }
-                worker.evaluateWorker(data, """
-                    globalThis.session = {clipKey:input.clipKey, clip:input.clip};
-                    globalThis.loadedTracks = new Map([[input.code, input.selected]]);
-                    return "ready";
-                """)
             }
-            if (generation.stop.isCompleted) return null
-            val result = worker.run()
-            if (track != null) worker.danmaku(track)?.let { digests[track.code] = it }
-            return result
-        } finally {
-            try {
-                withContext(NonCancellable) { worker.close() }
-            } finally {
+            task.invokeOnCompletion {
                 topics.update { it - key }
                 generation.finished.complete(Unit)
             }
+            task.await()
         }
     }
 
@@ -848,7 +853,7 @@ internal class CoreReader(
                 put("kind", "chat")
                 if (track != null) put("historySegmentId", key)
                 put("search", model.search.workerConfig())
-                val prior = history.promptMessages()
+                val prior = history.promptMessages(if (track == null) key else null)
                 history.context.transcriptMode?.let { put("transcriptMode", it) }
                 if (track != null && chatSettings.summaryIncludeDanmaku) {
                     val digest = history.context.danmakuDigest ?: danmaku(track)

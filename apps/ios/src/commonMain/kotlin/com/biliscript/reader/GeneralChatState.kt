@@ -10,7 +10,7 @@ import kotlinx.coroutines.*
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
-internal const val GENERAL_MAIN_STREAM_ID = "general-main-stream"
+internal const val GENERAL_MAIN_STREAM_ID = com.biliscript.mobile.reader.GENERAL_MAIN_STREAM_ID
 
 private val Turn.generalSegment get() = segmentId?.trim()?.takeIf { it.isNotEmpty() } ?: "legacy"
 
@@ -212,6 +212,7 @@ internal class GeneralConversations(
         if (next === previous) return
         if (!deleted) {
             if (previous.generating) {
+                previous.queue.pause()
                 background.add(previous)
                 scope.launch {
                     previous.awaitReply()

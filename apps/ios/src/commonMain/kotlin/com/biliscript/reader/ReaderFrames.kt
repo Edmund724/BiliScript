@@ -149,20 +149,25 @@ internal fun JsonObjectBuilder.writeQuestion(turn: Turn, current: Boolean) {
     writeSegment(turn)
 }
 
-internal fun TurnHistory.promptMessages() = buildJsonArray {
+internal fun TurnHistory.promptMessages(id: String? = null) = messages(id, archive = false)
+
+internal fun TurnHistory.generalMessages(id: String) = messages(id, archive = true)
+
+private fun TurnHistory.messages(id: String?, archive: Boolean) = buildJsonArray {
     rows.forEachIndexed { index, (turn, tools) ->
-        if (!turn.stopped) {
-            addJsonObject {
-                turn.segmentId?.let { put("id", "$it-user-$index") }
-                writeQuestion(turn, current = false)
-            }
-            tools.forEach { add(it.inSegment(turn)) }
-            addJsonObject {
-                turn.segmentId?.let { put("id", "$it-assistant-$index") }
-                put("role", "assistant")
-                put("content", turn.answer)
-                writeSegment(turn)
-            }
+        if (turn.stopped && !archive) return@forEachIndexed
+        val segment = turn.segmentId ?: id
+        addJsonObject {
+            segment?.let { put("id", "$it-user-$index") }
+            writeQuestion(turn, current = false)
+        }
+        tools.forEach { add(it.inSegment(turn)) }
+        addJsonObject {
+            segment?.let { put("id", "$it-assistant-$index") }
+            put("role", "assistant")
+            put("content", turn.answer)
+            writeSegment(turn)
+            if (archive) writeReply(turn)
         }
     }
 }
@@ -170,23 +175,6 @@ internal fun TurnHistory.promptMessages() = buildJsonArray {
 private fun JsonObject.inSegment(turn: Turn) = if (turn.segmentId == null) this else buildJsonObject {
     this@inSegment.forEach { (key, value) -> put(key, value) }
     writeSegment(turn)
-}
-
-internal fun TurnHistory.generalMessages(id: String) = buildJsonArray {
-    rows.forEachIndexed { index, (turn, tools) ->
-        addJsonObject {
-            put("id", "$id-user-$index")
-            writeQuestion(turn, current = false)
-        }
-        tools.forEach { add(it.inSegment(turn)) }
-        addJsonObject {
-            put("id", "$id-assistant-$index")
-            put("role", "assistant")
-            put("content", turn.answer)
-            writeSegment(turn)
-            writeReply(turn)
-        }
-    }
 }
 
 internal fun JsonArray.generalTurns(): TurnHistory {

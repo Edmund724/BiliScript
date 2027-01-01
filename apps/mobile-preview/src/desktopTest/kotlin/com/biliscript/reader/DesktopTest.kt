@@ -637,7 +637,7 @@ class DesktopTest {
                 onNodeWithTag("answer-0").assertTextContains("这条字幕",substring = true)
                 onNodeWithTag("reader-tab").performClick()
                 onNodeWithTag("subtitle_search_match_count").assertTextEquals("1/20")
-                onNodeWithTag("en").assertIsNotEnabled()
+                onNodeWithTag("en").assertIsEnabled()
                 onNodeWithTag("chat-tab").performClick()
                 onNodeWithTag("stop").assertIsDisplayed()
                 frames.close()

@@ -117,7 +117,7 @@ class TranscriptionTest {
                         assertEquals(0, fixture.opened)
                         val stopped = async { reader.askGeneral("stopped", question) {} }
                         fixture.firstRead.await()
-                        reader.stop()
+                        reader.stop("stopped")
                         assertFalse(stopped.await())
                         assertEquals(0, fixture.uploads)
                         assertTrue(fixture.transcripts.isEmpty())

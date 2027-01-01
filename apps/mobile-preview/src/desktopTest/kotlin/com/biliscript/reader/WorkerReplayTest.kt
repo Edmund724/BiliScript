@@ -1,5 +1,6 @@
 package com.biliscript.reader
 
+import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.core.replayWorkerRound
 import java.io.File
 import kotlinx.coroutines.*
@@ -54,7 +55,7 @@ class WorkerReplayTest {
             val received = mutableListOf<String>()
             assertFalse(host.reader.ask(Turn(sample.question), track, 0) {
                 received += "delta:" + it.data
-                host.reader.stop()
+                host.reader.stop(VideoTopic(host.reader.clipKey, track.code).id)
             })
             assertEquals(sample.expected("cancelled"), received + "cancelled")
             assertTrue(replay.idle)

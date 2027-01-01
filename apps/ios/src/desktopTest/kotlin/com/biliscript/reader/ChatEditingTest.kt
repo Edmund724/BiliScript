@@ -29,12 +29,20 @@ class ChatEditingTest {
         waitUntil(timeoutMillis = 15000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    // 输入框保留草稿时，生成过程中也能发送追问。
+    private fun ComposeUiTest.waitForCompletion() {
+        waitUntil(timeoutMillis = 15000) {
+            onAllNodesWithTag("stop").fetchSemanticsNodes().isEmpty() &&
+                onAllNodesWithTag("send").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     private fun ComposeUiTest.editSecondQuestion(text: String) {
         onNodeWithTag("chat_msg_user_menu_question-1").performTouchInput { longClick() }
         onNodeWithTag("chat_msg_edit_question-1").performClick()
         onNodeWithTag("chat_msg_edit_input_question-1").performTextReplacement(text)
         onNodeWithTag("chat_msg_edit_submit_question-1").performClick()
-        waitFor("send")
+        waitForCompletion()
     }
 
     @Test fun editingAnEarlierQuestionKeepsItsQuoteAndTimestampButDiscardsLaterContext() {
@@ -91,12 +99,12 @@ class ChatEditingTest {
                 onNodeWithTag("chat_msg_edit_question-1").assertIsNotEnabled()
                 onNodeWithTag("chat_user_copy_question-1").performClick()
                 onNodeWithTag("stop").performClick()
-                waitFor("send")
+                waitForCompletion()
                 val stopped = ReadingState(archive, clip).notes(track).history
                 assertEquals(2, stopped.size)
                 assertTrue(stopped.last().stopped)
                 onNodeWithTag("retry-1").performClick()
-                waitFor("send")
+                waitForCompletion()
                 onNodeWithTag("question").assertTextContains("还在输入")
                 onNodeWithTag("answer-2").assertDoesNotExist()
                 val saved = ReadingState(archive, clip).notes(track).history
@@ -129,11 +137,11 @@ class ChatEditingTest {
                 onNodeWithTag("reader-tab").performClick()
                 onNodeWithTag("chat-tab").performClick()
                 onNodeWithTag("context").performClick()
-                waitFor("send")
+                waitForCompletion()
                 onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
                 onNodeWithTag("question").assertTextContains("草稿").performTextClearance()
                 onNodeWithTag("send").assertIsEnabled().performClick()
-                waitFor("send")
+                waitForCompletion()
                 onNodeWithTag("reader_chat_quote_banner").assertDoesNotExist()
                 val saved = ReadingState(archive, clip).notes(track).history
                 assertEquals(2, saved.size)

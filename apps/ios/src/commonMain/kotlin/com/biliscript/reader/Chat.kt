@@ -10,7 +10,6 @@ import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.mobile.chat.isGeneralNewChatCommand
 import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.chat.OverviewFrame
-import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.VideoChatContext
 import com.biliscript.mobile.reader.ContactSheetAttachmentMeta
 import com.biliscript.mobile.reader.OverviewChapter
@@ -163,14 +162,6 @@ internal fun ChatState.Chat(
     canCaptureFrames: Boolean = false, onNew: () -> Unit = {}, jump: (Int) -> Unit
 ) {
     val jumpToTime: (Double) -> Unit = openVideo ?: { jump(track.indexAt(it)) }
-    val speech = LocalSpeech.current
-    val voice = dictation(speech)
-    AutoReadReplies(speech, completedReplies, voice)
-    DisposableEffect(speech, track) {
-        onDispose {
-            if (speech?.active != "quote") speech?.stop()
-        }
-    }
     val display = translation.display
     val currentCue = if (reader.sample) null else remember(reader.clipKey, display, selected) {
         buildSubtitleQuoteDraft(reader.clipKey, listOf(selected), display.cues) { it.end }
@@ -185,20 +176,10 @@ internal fun ChatState.Chat(
             else if (!showOverview) AiSetupPrompt(onOpenSettings = onModels, actionModifier = Modifier.testTag("setup-chat"))
         }
     }
-    MobileChat(
-        turns = turns,
-        busy = busy,
-        draft = input,
-        error = attachmentError ?: error,
-        conversationKey = topic.id,
-        onDraft = { input = it },
-        onSubmit = { submit(it, selected, onNew) },
-        onEdit = { index, text -> resend(index, text) },
-        onStop = ::stop,
-        onRetry = { index ->
-            speech?.stop()
-            resend(index)
-        },
+    ConversationPanel(
+        key = topic.id, onModels = onModels, setup = setup,
+        blocked = summarizing || translation.running, notice = null,
+        send = { submit(it, selected, onNew) },
         video = VideoChatContext(
             selectedSeconds = track.cues[selected].from,
             trackLabel = track.label,
@@ -224,19 +205,6 @@ internal fun ChatState.Chat(
             } else null,
             headerAction = { ReadingScaleMenu() }
         ),
-        composerAction = reader.modelAction(onModels, generating || voice?.active == true),
-        sendOnEnter = reader.chatSettings.chatSendOnEnter,
-        followUps = followUps(track.cues[selected].from),
-        onEditFollowUp = ::editFollowUp,
-        blocked = summarizing || translation.running || selectingAttachments || compacting,
-        compaction = compaction(LocalReaderNotice.current),
-        attachmentActions = attachmentActions(),
-        imageDecoder = LocalAttachmentPicker.current?.decode,
-        listState = scroll,
-        unconfigured = setup,
-        voice = voice,
-        autoReadMenu = videoFrameSheetMenu(duration, canCaptureFrames, speech?.autoReadMenu()),
-        activeSpeechId = speech?.active,
-        onRead = speech?.let { it::toggle }
+        menu = videoFrameSheetMenu(duration, canCaptureFrames, LocalSpeech.current?.autoReadMenu())
     )
 }
