@@ -165,13 +165,15 @@ export function mountLibrary(actions: LibraryActions) {
     };
     const title = button("", () => openDetail(item));
     title.className = "item";
-    const cover = document.createElement("img");
+    const cover = document.createElement("span");
     cover.className = "item-cover";
-    cover.alt = "";
-    cover.loading = "lazy";
-    cover.decoding = "async";
-    cover.referrerPolicy = "no-referrer";
-    cover.addEventListener("error", () => { cover.hidden = true; });
+    const coverImage = document.createElement("img");
+    coverImage.alt = "";
+    coverImage.loading = "lazy";
+    coverImage.decoding = "async";
+    coverImage.referrerPolicy = "no-referrer";
+    coverImage.addEventListener("error", () => { coverImage.hidden = true; });
+    cover.append(coverImage);
     const body = document.createElement("span");
     body.className = "item-text";
     const heading = document.createElement("strong");
@@ -195,11 +197,11 @@ export function mountLibrary(actions: LibraryActions) {
       check.setAttribute("aria-label", "选择 " + item.title);
       save.setAttribute("aria-label", (saved ? "取消收藏 " : "收藏 ") + item.title);
       if (item.coverUrl) {
-        if (cover.getAttribute("src") !== item.coverUrl) cover.src = item.coverUrl;
-        cover.hidden = false;
+        if (coverImage.getAttribute("src") !== item.coverUrl) coverImage.src = item.coverUrl;
+        coverImage.hidden = false;
       } else {
-        cover.hidden = true;
-        cover.removeAttribute("src");
+        coverImage.hidden = true;
+        coverImage.removeAttribute("src");
       }
     };
     paint();

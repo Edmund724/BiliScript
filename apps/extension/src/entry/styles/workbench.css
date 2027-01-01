@@ -265,13 +265,20 @@ main > section { margin: auto; height: 100%; }
   gap: var(--bs-gap-related);
 }
 .item-cover {
+  display: block;
   width: 76px;
   aspect-ratio: 16 / 9;
   flex: none;
-  object-fit: cover;
+  overflow: hidden;
   border-radius: var(--biliscript-radius-sm);
   border: 1px solid var(--biliscript-reader-border);
   background: var(--biliscript-reader-card);
+}
+.item-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .item-text {
   display: grid;
