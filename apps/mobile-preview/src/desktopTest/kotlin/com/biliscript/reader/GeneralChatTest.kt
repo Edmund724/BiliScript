@@ -636,6 +636,7 @@ class GeneralChatTest {
                 reopened.ensureMainStreamLoaded()
                 assertEquals(second.entryId, reopened.current.entryId)
                 assertEquals("未发送的新问题", reopened.current.turns.single().question)
+                reopened.refresh("")
                 assertEquals(2, reopened.entries { "2027-01-01" }.size)
                 reopened.selectSegment(first.entryId)
                 assertEquals(2, reopened.current.turns.size)
@@ -672,6 +673,27 @@ class GeneralChatTest {
             assertTrue(source.messages.last().jsonObject.string("content").contains("引用内容"))
             chats.selectSegment(first)
             assertEquals("", chats.current.draft)
+        }
+    }
+
+    @Test fun directorySearchCombinesWordsAcrossTurnsAndOpensOnlyTheMatchedSegment() = runBlocking {
+        withEngine(Replay(::asset) { yield() }) { reader ->
+            val chats = GeneralConversations(reader, this) { 0L }
+            chats.ensureMainStreamLoaded()
+            chats.submit("冬季旅行")
+            chats.current.awaitReply()
+            val first = chats.current.entryId
+            chats.submit("如何打包行李")
+            chats.current.awaitReply()
+            chats.newConversation()
+            chats.submit("夏季旅行")
+            chats.current.awaitReply()
+            chats.refresh("冬季 行李")
+            val result = chats.entries(includeLive = false) { "2027-01-01" }.single()
+            assertEquals(first, result.id)
+            assertEquals("冬季 行李", result.matchedQuery)
+            chats.selectSegment(first)
+            assertEquals(listOf("冬季旅行", "如何打包行李"), chats.current.turns.map { it.question })
         }
     }
 

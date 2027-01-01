@@ -63,7 +63,7 @@ internal fun AppleConversations(
     ) { term, _ ->
         val storage = archive as? VideoConversationArchive ?: return@rememberConversationSearch null
         if (term.isEmpty()) withContext(Dispatchers.Default) { storage.conversationRows() }
-        else appleConfiguration { videoConversations(storage, term) }
+        else appleConfiguration { videoConversations(storage, term, flow.store) }
     }
     val problem = if (results?.failed == true) "无法读取视频对话，请重新打开历史记录。" else null
     val activePage = flow.session?.page
@@ -133,8 +133,7 @@ internal fun AppleConversations(
             if (item.videoKey != null) {
                 byVideo[item.id]?.let(::openVideo)
             } else {
-                if (item.id.startsWith("chat:")) general.value.open(item.id.removePrefix("chat:"))
-                else general.value.conversations.selectSegment(item.id)
+                general.value.open(item.id)
                 showChat()
             }
         },

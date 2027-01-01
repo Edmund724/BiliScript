@@ -151,6 +151,7 @@ internal class ChatState(
     override suspend fun save(history: TurnHistory) {
         notes?.save(history)
         check(notes?.failed != true)
+        if (notes != null && reader is CoreReader && reader.chatStore != null) reader.updateIndex(scope)
     }
 }
 

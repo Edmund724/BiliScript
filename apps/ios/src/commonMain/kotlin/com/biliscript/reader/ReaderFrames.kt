@@ -151,11 +151,12 @@ internal fun JsonObjectBuilder.writeQuestion(turn: Turn, current: Boolean) {
 
 internal fun TurnHistory.promptMessages(id: String? = null) = messages(id, archive = false)
 
-internal fun TurnHistory.generalMessages(id: String) = messages(id, archive = true)
+internal fun TurnHistory.generalMessages(id: String, range: IntRange = indices) = messages(id, archive = true, range)
 
-private fun TurnHistory.messages(id: String?, archive: Boolean) = buildJsonArray {
-    rows.forEachIndexed { index, (turn, tools) ->
-        if (turn.stopped && !archive) return@forEachIndexed
+private fun TurnHistory.messages(id: String?, archive: Boolean, range: IntRange = indices) = buildJsonArray {
+    for (index in range) {
+        val (turn, tools) = rows[index]
+        if (turn.stopped && !archive) continue
         val segment = turn.segmentId ?: id
         addJsonObject {
             segment?.let { put("id", "$it-user-$index") }

@@ -12,8 +12,6 @@ import kotlin.uuid.Uuid
 
 internal const val GENERAL_MAIN_STREAM_ID = com.biliscript.mobile.reader.GENERAL_MAIN_STREAM_ID
 
-private val Turn.generalSegment get() = segmentId?.trim()?.takeIf { it.isNotEmpty() } ?: "legacy"
-
 internal class GeneralChatState(
     private val runtime: CoreReader,
     scope: CoroutineScope,
@@ -25,8 +23,8 @@ internal class GeneralChatState(
     private val onSplit: (String, ConversationDraft) -> Unit = { _, _ -> }
 ) : ConversationState(runtime, scope, initial, elapsed, ordinaryId = id) {
     var selected = false
-    var saved by mutableStateOf(initial.isNotEmpty())
-        private set
+    private var persisted = initial.size
+    val saved get() = persisted > 0
     var activeSegmentId by mutableStateOf(
         if (id == GENERAL_MAIN_STREAM_ID) initial.lastOrNull()?.generalSegment ?: "seg_${Uuid.random()}" else null
     )
@@ -70,7 +68,7 @@ internal class GeneralChatState(
                 retained.forEach { queue.pending.update(it, null) }
                 rows.clear()
                 activeSegmentId = next
-                saved = false
+                persisted = 0
             }
             send(turn, turns.size, clearDraft = input == submitted)
         }
@@ -91,8 +89,9 @@ internal class GeneralChatState(
         val last = history.last()
         // 首次请求在出字前被取消或拒绝计费时，只保留本地重试入口。
         if (!saved && last.stopped && last.answer.isEmpty() && last.thinking == null && last.toolSteps.isEmpty()) return
-        val (pruned, canCompact) = runtime.saveGeneral(id, history)
-        saved = true
+        val (pruned, canCompact) = runtime.saveGeneral(id, history, persisted)
+        persisted = history.size
+        runtime.updateIndex(scope)
         if (activeSegmentId != null) onSaved(history)
         if (pruned.isNotEmpty()) onPruned(pruned)
         if (!canCompact || last.stopped || activeSegmentId == null || queue.hasItems) return
@@ -113,14 +112,12 @@ internal class GeneralConversations(
 ) {
     private val drafts = ConversationDrafts<ConversationDraft>()
     private val background = mutableStateListOf<GeneralChatState>()
-    private var stream by mutableStateOf<List<StoredTurn>>(emptyList())
-    private fun main(segment: String? = null): GeneralChatState {
-        val initial = TurnHistory(stream.filter { it.turn.generalSegment == segment })
-        return GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, initial, ::forget, { saved ->
-            stream = stream.filterNot { it.turn.generalSegment == saved.last().generalSegment } + saved.rows
-            updateIndex()
+    private var segments by mutableStateOf<Map<String, GeneralChatSummary>>(emptyMap())
+    private fun main(initial: TurnHistory = TurnHistory()): GeneralChatState =
+        GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, initial, ::forget, { saved ->
+            val summary = saved.segmentSummary()
+            segments = segments + (checkNotNull(summary.segment) to summary)
         }) { id, draft -> drafts[null, id] = draft }
-    }
 
     var current by mutableStateOf(main())
         private set
@@ -133,15 +130,13 @@ internal class GeneralConversations(
     var listing by mutableStateOf(false)
         private set
     private var lookup: Job? = null
-    private var indexing: Job? = null
     private var resumeLatest = true
     private val loading = scope.launch {
         try {
-            val loaded = reader.loadGeneral(GENERAL_MAIN_STREAM_ID) ?: return@launch
-            stream = loaded.rows
-            updateIndex()
-            if (resumeLatest && current.turns.isEmpty() && !current.input.hasPayload && !current.generating && loaded.isNotEmpty()) {
-                switch(main(loaded.last().generalSegment))
+            reader.updateIndex(scope)
+            val loaded = reader.loadSegment(null) ?: return@launch
+            if (resumeLatest && current.turns.isEmpty() && !current.input.hasPayload && !current.generating) {
+                switch(main(loaded))
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -152,33 +147,31 @@ internal class GeneralConversations(
 
     suspend fun ensureMainStreamLoaded() = loading.join()
 
-    private fun updateIndex() {
-        if (indexing?.isActive == true) return
-        indexing = scope.launch {
-            try {
-                reader.backfillGeneralIndex()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // 待处理项由存储层保留，下一次消息变动时继续。
-            }
-        }
-    }
-
     fun entries(includeLive: Boolean = true, localDate: (Long) -> String) = generalSegmentEntries(buildList {
-        val pending = if (includeLive) (background + current).filter {
+        val active = if (includeLive) (background + current).filter {
             it.activeSegmentId != null && it.turns.isNotEmpty()
         } else emptyList()
-        val segments = pending.mapTo(mutableSetOf()) { it.entryId }
-        val visible = stream.filterNot { it.turn.generalSegment in segments } + pending.flatMap { it.turns.rows }
-        for ((turn) in visible) {
-            val segment = turn.generalSegment
-            val createdAt = turn.createdAtMs ?: 0L
-            add(GeneralSegmentMessage(segment, "user", turn.question, createdAt))
-            for (extra in turn.followUpQuestions) add(GeneralSegmentMessage(segment, "user", extra, createdAt))
-            add(GeneralSegmentMessage(segment, "assistant", turn.answer, createdAt))
+        val pending = active.mapTo(mutableSetOf()) { it.entryId }
+        for ((id, row) in segments) {
+            if (id in pending) continue
+            add(GeneralSegmentMessage(id, "user", row.title, row.updatedAtMs))
+            add(GeneralSegmentMessage(id, "assistant", row.excerpt, row.updatedAtMs))
         }
-    }, localDate)
+        for (chat in active) {
+            for (turn in chat.turns) {
+                val createdAt = turn.createdAtMs ?: 0L
+                add(GeneralSegmentMessage(chat.entryId, "user", turn.question, createdAt))
+                for (extra in turn.followUpQuestions) add(GeneralSegmentMessage(chat.entryId, "user", extra, createdAt))
+                add(GeneralSegmentMessage(chat.entryId, "assistant", turn.answer, createdAt))
+            }
+        }
+    }, localDate).map { item ->
+        val saved = segments[item.id]
+        if (saved == null) item else item.copy(
+            messageCount = maxOf(item.messageCount ?: 0, saved.messageCount),
+            matchedQuery = saved.matchedQuery
+        )
+    }
 
     suspend fun refresh(query: String) = coroutineScope {
         lookup?.cancel()
@@ -186,9 +179,10 @@ internal class GeneralConversations(
         lookup = search
         listing = true
         try {
-            val rows = reader.generalConversations(query)
+            val rows = reader.generalTopics(query)
             ensureActive()
-            history = rows.filterNot { it.id == GENERAL_MAIN_STREAM_ID }
+            segments = rows.filter { it.segment != null }.associateBy { checkNotNull(it.segment) }
+            history = rows.filter { it.segment == null }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -226,8 +220,13 @@ internal class GeneralConversations(
         current = next
     }
 
-    private fun resolveSegment(id: String?): GeneralChatState =
-        background.firstOrNull { it.activeSegmentId != null && it.activeSegmentId == id } ?: main(id)
+    private suspend fun resolveSegment(id: String?): GeneralChatState? {
+        if (id != null) background.firstOrNull { it.activeSegmentId == id }?.let { return it }
+        val loaded = reader.loadSegment(id) ?: return null
+        val segment = loaded.last().generalSegment
+        if (current.activeSegmentId == segment) return current
+        return background.firstOrNull { it.activeSegmentId == segment } ?: main(loaded)
+    }
 
     private fun canSwitch(): Boolean {
         if (changing) return false
@@ -259,33 +258,27 @@ internal class GeneralConversations(
         if (current.turns.isNotEmpty()) switch(main())
     }
 
-    fun selectSegment(segment: String) {
-        if (!canSwitch()) return
-        if (current.activeSegmentId != segment) {
-            if (background.none { it.activeSegmentId == segment } && stream.none { it.turn.generalSegment == segment }) return
-            switch(resolveSegment(segment))
-        }
-        current.selected = true
-    }
+    suspend fun selectSegment(segment: String) = open(GENERAL_MAIN_STREAM_ID, segment)
 
-    suspend fun open(id: String) {
+    suspend fun open(id: String, segment: String? = null) {
         ensureMainStreamLoaded()
         if (!canSwitch()) return
-        if (id == GENERAL_MAIN_STREAM_ID) {
-            val latest = stream.lastOrNull()?.turn?.generalSegment
-            if (latest != current.activeSegmentId) switch(resolveSegment(latest))
-            return
-        }
-        if (id == current.id) return
-        background.firstOrNull { it.id == id }?.let { return switch(it) }
         changing = true
         try {
-            val history = reader.loadGeneral(id)
-            if (history == null) {
+            val next = when {
+                id == GENERAL_MAIN_STREAM_ID && segment == current.activeSegmentId && segment != null -> current
+                id == GENERAL_MAIN_STREAM_ID -> resolveSegment(segment) ?: if (segment == null) main() else null
+                id == current.id -> current
+                else -> background.firstOrNull { it.id == id } ?: reader.loadGeneral(id)?.let {
+                    GeneralChatState(reader, scope, elapsed, id, it, ::forget)
+                }
+            }
+            if (next == null) {
                 error = "未找到这条普通对话，请刷新历史记录。"
                 return
             }
-            switch(GeneralChatState(reader, scope, elapsed, id, history, ::forget))
+            if (segment != null) next.selected = true
+            switch(next)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -320,9 +313,8 @@ internal class GeneralConversations(
             } else {
                 reader.deleteGeneralSegment(entryId)
                 reader.taskHost?.forgetChat(TaskTarget(TaskKind.GENERAL_CHAT, GENERAL_MAIN_STREAM_ID, entryId))
-                stream = stream.filterNot { it.turn.generalSegment == entryId }
-                updateIndex()
-                if (stream.isEmpty()) forget(setOf(GENERAL_MAIN_STREAM_ID))
+                segments = segments - entryId
+                reader.updateIndex(scope)
             }
             return true
         }
@@ -332,7 +324,7 @@ internal class GeneralConversations(
                 chat.session.delete(::remove)
                 background.remove(chat)
             } else remove()
-            if (active) switch(resolveSegment(stream.lastOrNull()?.turn?.generalSegment), deleted = true)
+            if (active) switch(resolveSegment(null) ?: main(), deleted = true)
             drafts.take(null, entryId)
         } catch (e: CancellationException) {
             throw e

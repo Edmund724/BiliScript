@@ -22,8 +22,7 @@ internal class ReadingState(
         url = video.url,
         coverUrl = video.coverUrl,
         requestedTrack = requestedTrack
-    ),
-    private val history: VideoHistory? = null
+    )
 ) {
     private val clip = video.clipKey
 
@@ -47,12 +46,12 @@ internal class ReadingState(
     }
 
     fun notes(track: Transcript, topic: VideoTopic = VideoTopic(clip, track.code)) =
-        sessions.getOrPut(topic.storageTrack) { TrackNotes(archive, clip, track, topic, history) }
+        sessions.getOrPut(topic.storageTrack) { TrackNotes(archive, clip, track, topic) }
 }
 
 internal class TrackNotes(
     private val archive: ReadingArchive, private val clip: String, private val track: Transcript,
-    val topic: VideoTopic = VideoTopic(clip, track.code), private val recall: VideoHistory? = null
+    val topic: VideoTopic = VideoTopic(clip, track.code)
 ) {
     private var highlights by mutableStateOf<List<HighlightItem>>(emptyList())
     val marked by derivedStateOf { indexSubtitleHighlights(highlights, track.cues) }
@@ -131,8 +130,6 @@ internal class TrackNotes(
             putJsonArray("turns") { history.rows.forEach { add(it.record()) } }
         }
         val preview = history.lastOrNull()?.question.orEmpty().take(80)
-        val serialized = data.toString()
-        failed = !archive.save(clip, topic.storageTrack, serialized, preview, conversationChanged)
-        if (!failed && conversationChanged) recall?.replace(topic, serialized)
+        failed = !archive.save(clip, topic.storageTrack, data.toString(), preview, conversationChanged)
     }
 }
