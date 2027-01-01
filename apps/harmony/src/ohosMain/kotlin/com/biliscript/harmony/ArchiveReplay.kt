@@ -78,6 +78,14 @@ private fun ArkVideoArchive.restoreArchive() {
     val tracker = openPart(first)
     check(tracker.preferredTrack == "zh" && tracker.savedTime("zh") == 22.25 && tracker.savedTime("en") == 9.0) { "书架 分轨恢复" }
     check(read(first, "zh") == notes && read(first, "en") == englishNotes) { "书架 标记与对话" }
+    val chinese = videoChatRows().single()
+    check(chinese.id == HarmonyThreadId(first, "zh") && chinese.updatedAtMs > 0) { "书架 排除仅含标记的轨道" }
+    check(save(first, "en", notes, "英文会话", true)) { "书架 追加同视频会话" }
+    check(videoChatRows().map { it.id.thread }.toSet() == setOf("zh", "en")) { "书架 同视频多轨对话" }
+    check(removeVideoChat(chinese.id) && videoChatRows().single().id.thread == "en") { "书架 仅移除选中轨道的会话" }
+    val retained = Json.parseToJsonElement(checkNotNull(read(first, "zh"))).jsonObject
+    check(retained["marks"] == Json.parseToJsonElement(notes).jsonObject["marks"] &&
+        retained.getValue("turns").jsonArray.isEmpty()) { "书架 删除会话保留高亮" }
     check(readOverview(first, "zh", "r2") == "概览" && readOverview(first, "zh", "r1") == null) { "书架 概览修订值" }
     check(readTranslation(first, "zh", "en") == "reading") { "书架 译文恢复" }
     check(readTranscription(first) == "成稿" && readChunks(first) == listOf("其他配置")) { "书架 成稿与分片" }

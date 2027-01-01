@@ -4,6 +4,7 @@ package com.biliscript.harmony
 
 import com.biliscript.mobile.chat.ChatComposerDraft
 import com.biliscript.mobile.core.BILI_API_ORIGIN
+import com.biliscript.mobile.reader.READER_TAB_CHAT
 import com.biliscript.mobile.settings.VideoOpenMode
 import kotlin.uuid.Uuid
 import kotlinx.cinterop.COpaquePointer
@@ -198,10 +199,12 @@ internal suspend fun replayContinue(
                 awaitChatTurn(nativeVideoThread, 1, "回答完成_video-link")
 
                 // 9. 复用已有成稿与已有原生字幕（零新识别上传）：p=1 再次提问与总结、p=4 再次复制、p=5 再次分享、p=6 普通对话发链接、p=13 普通对话发链接。
-                controller.open("$CONTINUE_LINK?p=1").join()
+                val history = controller.videoConversations("核心观点", null).single { it.matchedQuery == "核心观点" }
+                check(history.videoKey == page1.clip.clipKey && history.id == page1.track.id)
+                controller.openVideoConversation(history).join()
                 controller.awaitIdle()
                 val reusedPage1 = checkNotNull(controller.state.value.page)
-                check(reusedPage1.track.id == "asr")
+                check(reusedPage1.tabRequest?.tab == READER_TAB_CHAT && reusedPage1.track.id == "asr")
                 reusedHits++
                 controller.askCurrent(ChatComposerDraft("ask-p1-reuse 复用成稿再问")).join()
                 awaitChatTurn(chat.video(reusedPage1), 2, "回答完成_ask-reuse")

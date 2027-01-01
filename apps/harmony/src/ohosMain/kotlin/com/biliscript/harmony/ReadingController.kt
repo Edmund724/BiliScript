@@ -3,6 +3,7 @@
 package com.biliscript.harmony
 
 import com.biliscript.mobile.chat.ChatComposerDraft
+import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.core.MobileArticle
 import com.biliscript.mobile.core.optFiniteDouble
 import com.biliscript.mobile.core.optRawString
@@ -15,13 +16,15 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.*
 
+internal class ReaderTabRequest(val tab: String)
+
 internal data class ReaderPage(
     val clip: PublicVideo, val track: VideoTrack, val index: Int, val marks: Set<Int>,
     val loadOfficialSummary: (suspend () -> OfficialSummary?)? = null,
     val sourceChapters: List<OverviewChapter> = emptyList(),
     val searchParts: (suspend (PartSearchRequest) -> List<PartSearchResult>)? = null,
     val partJump: ReaderJump? = null,
-    val initialTab: String = READER_TAB_SUBTITLES,
+    val tabRequest: ReaderTabRequest? = null,
     val openOverview: Boolean = false
 )
 
@@ -241,6 +244,32 @@ internal class ReadingController(
         flow.open(input, destination)?.join()
     }
 
+    suspend fun videoConversations(keyword: String, clip: String?): List<ConversationEntry> =
+        withContext(scope.coroutineContext.minusKey(Job)) {
+            archive.videoChatRows().mapNotNull { row ->
+                ensureActive()
+                if (clip != null && row.id.clip != clip) return@mapNotNull null
+                val match = if (keyword.isEmpty()) null else archive.chatTurns(row.id).firstNotNullOfOrNull { turn ->
+                    (listOf(turn.question) + turn.followUpQuestions + turn.answer).firstOrNull { it.contains(keyword, true) }
+                }
+                ConversationEntry(
+                    id = row.id.thread, videoKey = row.id.clip, title = row.title,
+                    excerpt = match?.take(120) ?: row.preview, matchedQuery = match?.let { keyword },
+                    contextTitle = listOf(row.author, row.id.thread).filter(String::isNotBlank).joinToString(" · "),
+                    url = row.url, updatedAtMs = row.updatedAtMs, updatedLabel = harmonyLocalDate(row.updatedAtMs)
+                )
+            }
+        }
+
+    fun openVideoConversation(entry: ConversationEntry): Job {
+        val clip = checkNotNull(entry.videoKey)
+        return load(entry.id, allowAutomatic = false, chatClip = clip) {
+            if (state.value.page?.clip?.clipKey != clip) {
+                flow.open(entry.url, VideoOpenMode.READER, ReadingVisitRequest(entry.id))?.join()
+            }
+        }
+    }
+
     // 系统分享入口：严格校验链接与分 P，按打开方式进入应用内阅读、复制或分享；无聊天模型也能运行。
     fun openShared(rawText: String): Boolean {
         val parsed = extractSharedBiliLink(rawText) ?: return false
@@ -447,14 +476,13 @@ internal class ReadingController(
             }
             return
         }
-        val initialTab = if (continuation?.action is HarmonyContinuation.Question) READER_TAB_CHAT else READER_TAB_SUBTITLES
         val openOverview = continuation?.action is HarmonyContinuation.Overview
         val page = enterReaderPage(
             session = session,
             requested = null,
             allowAutomatic = continuation == null,
             partHit = false,
-            initialTab = initialTab,
+            openChat = continuation?.action is HarmonyContinuation.Question,
             openOverview = openOverview
         )
         state.value = state.value.copy(loading = false, error = archive.error ?: state.value.error)
@@ -549,7 +577,7 @@ internal class ReadingController(
         requested: String?,
         allowAutomatic: Boolean,
         partHit: Boolean,
-        initialTab: String = READER_TAB_SUBTITLES,
+        openChat: Boolean = false,
         openOverview: Boolean = false
     ): ReaderPage? {
         val current = flow.state.value
@@ -584,7 +612,7 @@ internal class ReadingController(
             sourceChapters = video.chapters,
             searchParts = if (!video.offline && video.bvid.startsWith("BV")) session::searchParts else null,
             partJump = if (partHit) ReaderJump(index) else null,
-            initialTab = initialTab,
+            tabRequest = if (openChat) ReaderTabRequest(READER_TAB_CHAT) else null,
             openOverview = openOverview
         )
         analysis?.open(page, allowAutomatic)
@@ -603,6 +631,7 @@ internal class ReadingController(
         transcribing: Boolean = false,
         allowAutomatic: Boolean = true,
         partHit: Boolean = false,
+        chatClip: String? = null,
         begin: suspend () -> Unit
     ): Job = scope.launch {
             if (action != null) return@launch
@@ -632,11 +661,16 @@ internal class ReadingController(
                     )
                     return@launch
                 }
+                if (chatClip != null && current.activeClip?.clipKey != chatClip) {
+                    state.value = state.value.copy(error = current.error ?: "原视频已变更，请从伴读记录重新打开。")
+                    return@launch
+                }
                 enterReaderPage(
                     session = current.session as PublicReadingSession,
                     requested = requested,
                     allowAutomatic = allowAutomatic,
-                    partHit = partHit
+                    partHit = partHit,
+                    openChat = chatClip != null
                 )
             } catch (e: CancellationException) {
                 throw e

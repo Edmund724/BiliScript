@@ -8,6 +8,15 @@ import kotlin.time.Clock
 import kotlin.uuid.Uuid
 import kotlinx.serialization.json.*
 
+internal data class HarmonyVideoChatRow(
+    val id: HarmonyThreadId,
+    val title: String,
+    val author: String,
+    val url: String,
+    val preview: String,
+    val updatedAtMs: Long
+)
+
 // 每个阅读或转写会话独占一个实例，旧任务保留原实例。
 internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, DerivedCacheArchive {
     private val generations = mutableMapOf<String, String?>()
@@ -102,6 +111,22 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, Deri
     }
 
     override fun read(clip: String, track: String) = db.value("notes", "body", "clip" to clip, "track" to track)
+
+    fun videoChatRows() = db.query("""
+        SELECT n.clip, n.track, v.title, v.author, v.url, n.preview, n.updated
+        FROM notes n JOIN videos v ON v.clip=n.clip WHERE n.preview<>''
+    """).map {
+        HarmonyVideoChatRow(HarmonyThreadId(it[0], it[1]), it[2], it[3], it[4], it[5], (it[6].toDouble() * 1000).toLong())
+    }
+
+    fun removeVideoChat(id: HarmonyThreadId): Boolean = write {
+        val clip = checkNotNull(id.clip)
+        if (clip in generations) check(generations[clip] == db.value("videos", "generation", "clip" to clip))
+        val row = read(clip, id.thread)?.let { Json.parseToJsonElement(it).jsonObject } ?: return@write
+        val next = JsonObject(row + ("turns" to JsonArray(emptyList())))
+        db.insert("notes", "clip" to clip, "track" to id.thread, "body" to next.toString(),
+            "preview" to "", "updated" to now())
+    }
 
     override fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean) =
         writeVideo(clip) {
