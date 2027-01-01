@@ -22,7 +22,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -90,10 +89,6 @@ internal data class ChatPanelInput(
     val imeVisibleOverride: Boolean? = null,
     val contactSheetActions: ContactSheetActions? = null,
     val quizHistory: ((String) -> QuizHistory)? = null,
-    val header: (@Composable () -> Unit)? = null,
-    val beforeMessages: (LazyListScope.() -> Unit)? = null,
-    val pendingSegmentDividerLabel: String? = null,
-    val hasTimelineContent: Boolean = false
 )
 
 
@@ -291,10 +286,6 @@ internal fun ChatPanel(
         bannerError = voice?.warning ?: input.errorMessage?.takeIf { it.isNotBlank() } ?: attachmentWarning,
         modifier = modifier,
         overview = input.overview,
-        header = input.header,
-        beforeMessages = input.beforeMessages,
-        pendingSegmentDividerLabel = input.pendingSegmentDividerLabel,
-        hasTimelineContent = input.hasTimelineContent,
         setup = input.onConfigureAi?.takeUnless { input.isVideoContext }?.let { configure -> { AiSetupPrompt(configure) } },
         libraryAvailable = true,
         transcription = input.transcription?.let { ChatTranscription(it.progress, input.transcriptionFraction) }

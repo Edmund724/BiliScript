@@ -3,7 +3,6 @@ package com.biliscript.mobile.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,8 +41,6 @@ import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.theme.BiliScriptRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
-import com.biliscript.mobile.theme.BiliScriptTouchMin
-import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.LocalVisualPreferences
 import com.biliscript.mobile.theme.ReaderIcons
@@ -93,8 +90,6 @@ internal fun GeneralChatWorkspace(
     historyEmptyMessage: String? = null,
     headerFeedback: (@Composable () -> Unit)? = null,
     headerAction: (@Composable () -> Unit)? = null,
-    readOnlyArchive: Boolean = false,
-    showNewConversation: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
@@ -125,7 +120,7 @@ internal fun GeneralChatWorkspace(
         blurBackground = blurBackground,
         modifier = modifier,
         handleBack = handleBack,
-        drawerContent = { close ->
+        drawerContent = { visible, close ->
             // 导航可能在关合动画前移除本页，必须在保存页面状态前提交关闭。
             fun leave() {
                 finishClose()
@@ -146,7 +141,7 @@ internal fun GeneralChatWorkspace(
                     .widthIn(max = 360.dp)
                     .testTag("unified_chat_history_drawer")
             ) {
-                ChatArchive(
+                if (visible) ChatArchive(
                     items = items,
                     query = query,
                     onQueryChange = onQueryChange,
@@ -159,7 +154,7 @@ internal fun GeneralChatWorkspace(
                     videoKey = videoKey,
                     currentVideoOnly = drawer.currentVideoOnly,
                     onFilter = if (videoKey.isNullOrBlank()) null else ({ drawer.currentVideoOnly = it }),
-                    onNewConversation = videoKey?.let { { leave(); onNew() } },
+                    onNewConversation = { leave(); onNew() },
                     onClose = if (showCloseButton) close else null
                 )
             }
@@ -178,7 +173,7 @@ internal fun GeneralChatWorkspace(
             if (videoKey != null) {
                 CompositionLocalProvider(LocalVideoHistory provides openHistory) { content() }
             } else {
-                GeneralChatPage(title, openHistory, onNew, headerAction, readOnlyArchive, showNewConversation) { panel ->
+                GeneralChatPage(title, openHistory, onNew, headerAction) { panel ->
                     Box(panel) { content() }
                 }
                 headerFeedback?.invoke()
@@ -193,8 +188,6 @@ private fun GeneralChatPage(
     onOpenHistory: () -> Unit,
     onNew: () -> Unit,
     headerAction: (@Composable () -> Unit)?,
-    readOnlyArchive: Boolean = false,
-    showNewConversation: Boolean = true,
     content: @Composable (Modifier) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -202,52 +195,20 @@ private fun GeneralChatPage(
             onOpenHistory = onOpenHistory,
             onNewConversation = onNew,
             headerAction = headerAction,
-            newConversationLabel = if (readOnlyArchive) "返回通用对话" else "新起一段",
-            showNewConversation = showNewConversation,
+            video = false,
             modifier = Modifier.safeTopPadding()
         ) {
             Text(
-                text = title.ifBlank { "对话" },
+                text = title.ifBlank { "新聊天" },
                 style = BiliScriptTheme.typography.strongTitle,
                 color = BiliScriptTheme.colors.textPrimary,
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.Start,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = if (headerAction == null) 0.dp else BiliScriptTouchMin + BiliScriptSpacing.detail)
                     .testTag("unified_chat_top_title")
             )
-        }
-        if (readOnlyArchive) {
-            Surface(
-                color = BiliScriptTheme.colors.surface2,
-                shape = RoundedCornerShape(BiliScriptRadius.md),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BiliScriptTheme.pageGutter, vertical = BiliScriptSpacing.detail)
-                    .testTag("general_archive_readonly_banner")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = BiliScriptSpacing.item, vertical = BiliScriptSpacing.detail),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "旧通用对话仅支持查看与删除",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = BiliScriptTheme.colors.textSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    BiliSecondaryButton(
-                        text = "返回通用对话",
-                        onClick = onNew,
-                        modifier = Modifier.testTag("general_archive_return_button")
-                    )
-                }
-            }
         }
         content(
             Modifier.weight(1f)

@@ -33,13 +33,9 @@ internal data class UnifiedChatUiState(
     val settings: MobileSettings = MobileSettings(),
     val aiModelChoices: List<ChatModelChoice> = emptyList(),
     val activeConversationId: String = GENERAL_MAIN_STREAM_ID,
-    val activeConversationTitle: String = "",
     val isNewConversation: Boolean = true,
     val pendingManualSegment: Boolean = false,
-    val pendingSegmentDividerLabel: String? = null,
-    val selectedSegmentId: String? = null,
-    val expandedSegmentIds: Set<String> = emptySet(),
-    val generalSearchQuery: String = "",
+    val currentSegmentId: String? = null,
     val messages: List<ChatMessageRecord> = emptyList(),
     val allConversations: List<ConversationSummaryModel> = emptyList(),
     val conversationsLoading: Boolean = false,
@@ -72,11 +68,7 @@ internal class UnifiedChatController(
     private var activeConversationId = GENERAL_MAIN_STREAM_ID
     private var isNewConversation = false
     private var pendingSegmentId: String? = null
-    private var pendingSegmentDividerLabel: String? = null
     private var selectedSegmentId: String? = null
-    private var expandedSegmentIds: Set<String> = emptySet()
-    private var generalSearchQuery: String = ""
-    private var initialStreamPrepared: Boolean = false
     private var legacyGeneralMigrationStarted: Boolean = false
     private var allConversations: List<ConversationSummaryModel> = emptyList()
     private var conversationsLoading: Boolean = false
@@ -159,43 +151,23 @@ internal class UnifiedChatController(
     }
 
     fun startNewGeneralConversation() {
-        if (video.value == null && activeConversationId == GENERAL_MAIN_STREAM_ID) {
-            val prevSegId = pendingSegmentId ?: findLatestGeneralSegmentId(chat.messages)
-            selectedSegmentId = null
-            if (!prevSegId.isNullOrBlank()) {
-                expandedSegmentIds = expandedSegmentIds + prevSegId
-            }
-            if (pendingSegmentId == null) {
-                val nextSegId = "seg_${java.util.UUID.randomUUID().toString().take(12)}"
-                pendingSegmentId = nextSegId
-                expandedSegmentIds = expandedSegmentIds + nextSegId
-            }
-            pendingSegmentDividerLabel = "新起一段 · 独立上下文"
-            publishState()
-            return
-        }
-        openGeneralConversation(GENERAL_MAIN_STREAM_ID)
-    }
-
-    fun selectGeneralSegment(segmentId: String?) {
-        val clean = segmentId?.trim()?.takeIf { it.isNotEmpty() }
-        if (selectedSegmentId == clean) return
-        selectedSegmentId = clean
-        if (clean != null) {
-            pendingSegmentDividerLabel = null
-        }
+        returnToGeneralChat()
+        if (chat.requestId != null || pendingSegmentId != null) return
+        selectedSegmentId = null
+        pendingSegmentId = "seg_${java.util.UUID.randomUUID().toString().take(12)}"
         publishState()
     }
 
-    fun updateGeneralSearchQuery(query: String) {
-        if (generalSearchQuery == query) return
-        generalSearchQuery = query
+    fun selectGeneralSegment(segmentId: String) {
+        if (chat.requestId != null || selectedSegmentId == segmentId) return
+        pendingSegmentId = null
+        selectedSegmentId = segmentId
         publishState()
     }
 
     fun deleteGeneralSegment(segmentId: String) {
         val target = segmentId.trim()
-        if (target.isEmpty()) return
+        if (target.isEmpty() || chat.requestId != null) return
         scope.launch {
             val current = chat.conversation ?: store.loadConversation(GENERAL_MAIN_STREAM_ID, contextKey)
                 .getOrNull()?.let(ChatConversationRecord::fromJson) ?: return@launch
@@ -205,14 +177,13 @@ internal class UnifiedChatController(
             store.saveConversation(updated.toJson()).onSuccess {
                 chat.conversation = updated
                 if (selectedSegmentId == target) selectedSegmentId = null
-                expandedSegmentIds = expandedSegmentIds - target
                 publishState()
                 refreshAllConversations()
             }
         }
     }
 
-    private fun openGeneralConversation(id: String) {
+    private fun openGeneralConversation() {
         val targetId = GENERAL_MAIN_STREAM_ID
         video.value?.close()
         video.value = null
@@ -222,6 +193,7 @@ internal class UnifiedChatController(
         activeConversationId = targetId
         isNewConversation = false
         selectedSegmentId = null
+        pendingSegmentId = null
         chat.reset()
         syncActiveChatPreviewForContext(contextKey, targetId)
         loadConversationForContext(contextKey, targetId)
@@ -230,7 +202,7 @@ internal class UnifiedChatController(
 
     fun openConversation(summary: ConversationSummaryModel) {
         if (!summary.isVideoContext || summary.contextKey == contextKey || summary.contextKey.isBlank()) {
-            openGeneralConversation(summary.id)
+            openGeneralConversation()
             return
         }
         openVideoForChat(
@@ -366,10 +338,12 @@ internal class UnifiedChatController(
     }
 
     fun returnToGeneralChat() {
-        if (video.value != null) openGeneralConversation(GENERAL_MAIN_STREAM_ID)
+        if (video.value != null) openGeneralConversation()
     }
 
-    fun followUpActions() = chat.followUpActions(ChatTarget(contextKey, activeConversationId, null), { draft }, ::updateDraft)
+    fun followUpActions() = chat.followUpActions(
+        ChatTarget(contextKey, activeConversationId, null, segmentId = selectedSegmentId), { draft }, ::updateDraft
+    )
 
     fun sendMessage() {
         if (draft.quote == null && draft.images.isEmpty() && draft.attachments.isEmpty() && isGeneralNewSegmentCommand(draft.text)) {
@@ -379,13 +353,8 @@ internal class UnifiedChatController(
             return
         }
         val target = sendTarget() ?: return
-        val activeSeg = target.segmentId
         chat.send(target, draft, null) {
             pendingSegmentId = null
-            pendingSegmentDividerLabel = null
-            if (!activeSeg.isNullOrBlank() && selectedSegmentId == null) {
-                expandedSegmentIds = expandedSegmentIds + activeSeg
-            }
             draft = it
         }
     }
@@ -428,20 +397,6 @@ internal class UnifiedChatController(
                     isNewConversation = false
                 }
                 chat.conversation = json?.let(ChatConversationRecord::fromJson)
-                if (!initialStreamPrepared && conversationId == GENERAL_MAIN_STREAM_ID) {
-                    initialStreamPrepared = true
-                    val loadedMessages = chat.conversation?.messages.orEmpty()
-                    val latestSegId = findLatestGeneralSegmentId(loadedMessages)
-                    if (shouldAutoStartGeneralSegmentOnOpen(loadedMessages, latestSegId, reopened = true)) {
-                        expandedSegmentIds = emptySet()
-                        val nextSegId = "seg_${java.util.UUID.randomUUID().toString().take(12)}"
-                        pendingSegmentId = nextSegId
-                        expandedSegmentIds = setOf(nextSegId)
-                        pendingSegmentDividerLabel = "新话题 · 独立上下文"
-                    } else if (!latestSegId.isNullOrBlank()) {
-                        expandedSegmentIds = setOf(latestSegId)
-                    }
-                }
             }.onFailure {
                 if (it is CancellationException) throw it
                 chat.error = "对话加载失败，请从历史记录重新打开。"
@@ -565,17 +520,6 @@ internal class UnifiedChatController(
         chat.preview.replace(preview?.takeIf { it.conversationId.isNullOrBlank() || it.conversationId == conversationId })
     }
 
-    private fun resolvedActiveConversationTitle(): String {
-        if (activeConversationId.isBlank()) return ""
-        val matched = allConversations.firstOrNull {
-            it.id == activeConversationId &&
-                it.contextKey.ifBlank { GENERAL_CHAT_CONTEXT_KEY } == contextKey
-        } ?: allConversations.firstOrNull { it.id == activeConversationId }
-        return matched?.title?.takeIf { it.isNotBlank() }
-            ?: chat.conversation?.takeIf { it.id == activeConversationId }?.title?.takeIf { it.isNotBlank() }
-            ?: ""
-    }
-
     private fun publishState() {
         drafts.generalConversationId = activeConversationId
         _state.value = buildUiState()
@@ -585,13 +529,9 @@ internal class UnifiedChatController(
         settings = settings,
         aiModelChoices = aiModelChoices,
         activeConversationId = activeConversationId,
-        activeConversationTitle = "主对话",
         isNewConversation = isNewConversation,
         pendingManualSegment = pendingSegmentId != null,
-        pendingSegmentDividerLabel = pendingSegmentDividerLabel,
-        selectedSegmentId = selectedSegmentId,
-        expandedSegmentIds = expandedSegmentIds,
-        generalSearchQuery = generalSearchQuery,
+        currentSegmentId = pendingSegmentId ?: selectedSegmentId ?: findLatestGeneralSegmentId(chat.messages),
         messages = chat.messages,
         allConversations = allConversations,
         conversationsLoading = conversationsLoading,

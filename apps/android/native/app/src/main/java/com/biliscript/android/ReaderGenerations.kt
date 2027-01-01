@@ -112,7 +112,7 @@ internal class ReaderGenerations(
         val request = decodeWorker<CompactionInput>(input)
         val id = request.conversationId
         val key = request.clipKey
-        val target = if (id == GENERAL_MAIN_STREAM_ID && key == GENERAL_CHAT_CONTEXT_KEY) {
+        val target = if (id == GENERAL_MAIN_STREAM_ID && key == GENERAL_CHAT_CONTEXT_KEY && request.activeSegmentId.isNullOrBlank()) {
             val segmentId = runtimeAccess.withLock {
                 evaluate(
                     WorkerScript.call("biliscriptCore.reader.history.latestGeneralSegment", "id => id ?? ''"),

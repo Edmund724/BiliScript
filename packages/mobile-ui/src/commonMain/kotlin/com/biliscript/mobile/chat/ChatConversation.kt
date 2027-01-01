@@ -1,7 +1,6 @@
 package com.biliscript.mobile.chat
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -86,9 +85,6 @@ internal fun ChatConversation(
     modifier: Modifier = Modifier,
     overview: (@Composable (Modifier) -> Unit)? = null,
     header: (@Composable () -> Unit)? = null,
-    beforeMessages: (LazyListScope.() -> Unit)? = null,
-    pendingSegmentDividerLabel: String? = null,
-    hasTimelineContent: Boolean = false,
     emptyContent: (@Composable () -> Unit)? = null,
     setup: (@Composable () -> Unit)? = null,
     libraryAvailable: Boolean = false,
@@ -101,18 +97,16 @@ internal fun ChatConversation(
         ConversationSources(rows, selected, actions.onOpenUrl) { sourceRow = null }
     }
     val empty = rows.count == 0
-    val hasScrollableContent = !empty || hasTimelineContent || !pendingSegmentDividerLabel.isNullOrBlank()
     val keyboardQuestions = questions.isNotEmpty() && imeVisible
     Column(modifier.fillMaxSize().testTag("reader_chat_panel").then(selection.dismissOnOutsideTap())) {
         header?.invoke()
-        ChatMessages(messages, follow, hasScrollableContent, Modifier.weight(1f)) {
+        ChatMessages(messages, follow, !empty, Modifier.weight(1f)) {
             if (overview != null) {
                 item(key = "video_overview") {
                     overview(if (empty && transcription == null) Modifier.fillParentMaxHeight() else Modifier)
                 }
             }
-            beforeMessages?.invoke(this)
-            if (empty && !hasTimelineContent && pendingSegmentDividerLabel.isNullOrBlank() && overview == null) {
+            if (empty && overview == null) {
                 if (videoTitle == null) {
                     item(key = "chat_empty") {
                         GeneralChatEmpty(
@@ -131,7 +125,7 @@ internal fun ChatConversation(
                 when (val row = rows.read(index)) {
                     null -> Unit
                     is ChatRow.Question -> Column(Modifier.fillMaxWidth()) {
-                        row.segmentLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                        row.segmentLabel?.takeIf { videoTitle != null && it.isNotBlank() }?.let { label ->
                             ChatSegmentDivider(label)
                         }
                         ChatUserMessageView(
@@ -205,11 +199,6 @@ internal fun ChatConversation(
             }
             if (questions.isNotEmpty() && !keyboardQuestions) {
                 item(key = "chat_questions") { ChatQuickPromptsColumn(questions, onQuestion) }
-            }
-            pendingSegmentDividerLabel?.takeIf { it.isNotBlank() }?.let { label ->
-                item(key = "pending_segment_divider") {
-                    ChatSegmentDivider(label)
-                }
             }
         }
         ChatError(bannerError)
