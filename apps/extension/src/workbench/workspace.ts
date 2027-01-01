@@ -2,7 +2,6 @@ import type { WorkbenchPage } from "../shared/general-panel.js";
 import type { GeneralSegmentCard } from "@biliscript/core/ai/general-stream";
 import { buildSidebarTemplateHtml } from "@biliscript/reader/views/sidebar";
 import { bindOverlayScrollbars } from "@biliscript/reader/ui/overlay-scrollbar";
-import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { syncPageAppearance } from "../shared/page-appearance.js";
 import { startGeneralPanel } from "../general/host.js";
 import type { GeneralChatView } from "../general/panel-link.js";
@@ -177,10 +176,6 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   }
 
   narrow?.addEventListener("change", syncAllFrameViewports);
-  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-open-sidebar]")) {
-    btn.insertAdjacentHTML("afterbegin", renderUiIcon("panelLeftOpen", { size: 18 }));
-    btn.onclick = () => sidebar.openDrawer();
-  }
 
   function openGeneralChat(id: string) {
     if (!view) return pages.notify("通用对话正在加载，请稍后重试。");
@@ -242,7 +237,7 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
     if (activeChat === "video") void reader.flush();
   }
   const pages = mountWorkspacePages(document.body, {
-    back: returnToChat,
+    openSidebar: sidebar.openDrawer,
     openGeneralChat,
     openVideoChat,
     videoChatsChanged(chats) {

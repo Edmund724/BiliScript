@@ -288,7 +288,6 @@
   .workspace-drawer-btn { display: none; border: 0; width: 36px; min-height: 36px; padding: 0; flex: none; }
   [data-workspace-id="materials"] > header, [data-workspace-id="jobs"] > header { justify-content: flex-start; }
   [data-workspace-id="materials"] > header h1, [data-workspace-id="jobs"] > header h1 { flex: 1; min-width: 0; }
-  button[data-workspace-back] { border: 0; width: 36px; min-height: 36px; padding: 0; flex: none; }
   @media (width < 720px) {
     .workspace-drawer-btn { display: inline-flex; }
   }
@@ -304,6 +303,6 @@
     :is(button, input, select, a) { min-height: 44px; }
     .custom-select-option { min-height: 44px; }
     .custom-select-search-input { height: 44px; }
-    .workspace-drawer-btn, button[data-workspace-back] { min-height: 44px; }
+    .workspace-drawer-btn { min-height: 44px; }
   }
 }

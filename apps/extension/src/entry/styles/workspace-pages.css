@@ -7,3 +7,7 @@
   background: var(--biliscript-reader-surface);
   overflow: hidden;
 }
+
+#biliscript-reading-view .biliscript-workspace-pages .workspace-drawer-btn {
+  display: inline-flex;
+}

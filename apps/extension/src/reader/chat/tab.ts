@@ -1826,6 +1826,7 @@ const workspace = createReaderWorkspace({
   attachMaterial: composerDraft.attachMaterial,
   openGeneralChat: segmentId => void openGeneralChat({ segmentId }),
   openVideoChat: id => void openVideoConversation(id),
+  openSidebar: () => void openChatHistoryPopover(),
   back() {
     if (getReaderActiveScriptTab() !== "chat") void activateScriptTab("chat", { consumeIntent: false });
     else els.input.focus({ preventScroll: true });

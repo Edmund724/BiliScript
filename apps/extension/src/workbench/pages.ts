@@ -7,7 +7,7 @@ import { mountLibrary } from "./library-view.js";
 import { mountTasks } from "./tasks.js";
 
 interface WorkspacePageActions {
-  back(): void;
+  openSidebar(): void;
   openGeneralChat(id: string): void;
   openVideoChat(id: string): void;
   attach(file: File): void;
@@ -18,11 +18,9 @@ interface WorkspacePageActions {
 export function buildWorkspacePagesHtml(embedded: boolean): string {
   const prefix = embedded ? "biliscript-workspace-" : "";
   const control = (key: string) => `id="${prefix}${key}" data-workspace-id="${key}"`;
-  const drawer = embedded ? "" : `<button type="button" class="workspace-drawer-btn" data-open-sidebar aria-controls="sidebar-drawer" aria-haspopup="dialog" aria-label="展开侧栏" title="展开侧栏"></button>`;
-  const back = embedded
-    ? `<button type="button" data-workspace-back aria-label="回到对话" title="回到对话">${renderUiIcon("arrowLeft", { size: 18 })}</button>`
-    : "";
-  const navigation = [drawer, back].filter(Boolean).join("\n        ");
+  const controls = embedded ? "" : ' aria-controls="sidebar-drawer"';
+  const drawer = `<button type="button" class="workspace-drawer-btn" data-open-sidebar${controls} aria-haspopup="dialog" aria-label="展开侧栏" title="展开侧栏">${renderUiIcon("panelLeftOpen", { size: 18 })}</button>`;
+  const navigation = drawer;
   return `
     <section ${control("materials")} hidden>
       <header>
@@ -118,8 +116,8 @@ export function mountWorkspacePages(root: HTMLElement, actions: WorkspacePageAct
     if (!document.hidden && !materials.hidden && !root.hidden) void library.refresh();
   };
   document.addEventListener("visibilitychange", onVisible);
-  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-workspace-back]")) {
-    button.onclick = () => actions.back();
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-open-sidebar]")) {
+    button.onclick = () => actions.openSidebar();
   }
   return {
     open(page: WorkbenchPage) {
@@ -131,7 +129,7 @@ export function mountWorkspacePages(root: HTMLElement, actions: WorkspacePageAct
         element("query").focus();
         void library.refresh();
       } else {
-        (jobs.querySelector<HTMLElement>("[data-workspace-back]") ?? jobs.querySelector<HTMLElement>("h1"))?.focus();
+        jobs.querySelector<HTMLElement>("h1")?.focus();
       }
     },
     notify,

@@ -10,6 +10,7 @@ export function createReaderWorkspace(chat: {
   attachMaterial(file: File): boolean;
   openGeneralChat(id: string): void;
   openVideoChat(id: string): void;
+  openSidebar(): void;
   back(): void;
 }) {
   let mounted: ReturnType<typeof mount> | undefined;
@@ -33,7 +34,10 @@ export function createReaderWorkspace(chat: {
     root.innerHTML = buildWorkspacePagesHtml(true);
     panel.append(root);
     const pages = mountWorkspacePages(root, {
-      back,
+      openSidebar() {
+        hide();
+        chat.openSidebar();
+      },
       openGeneralChat(id) { hide(); chat.openGeneralChat(id); },
       openVideoChat(id) { hide(); chat.openVideoChat(id); },
       attach: file => attachToChat(chat, file, back)

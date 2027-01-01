@@ -50,10 +50,12 @@ it("折叠按钮切换图标、标签并持久化展开状态", () => {
   expect(window.localStorage.getItem("biliscript.workbench.sidebarCollapsed")).toBe("0");
 });
 
-it("工作台资料和任务页不显示返回箭头，内嵌文摘保留返回", () => {
-  expect(document.querySelector("[data-workspace-back]")).toBeNull();
-  document.body.innerHTML = buildWorkspacePagesHtml(true);
-  expect(document.querySelectorAll("[data-workspace-back]")).toHaveLength(2);
+it("工作台与内嵌文摘的资料和任务页共用抽屉按钮，不显示返回箭头", () => {
+  for (const embedded of [false, true]) {
+    document.body.innerHTML = buildWorkspacePagesHtml(embedded);
+    expect(document.querySelector("[data-workspace-back]")).toBeNull();
+    expect(document.querySelectorAll("[data-open-sidebar]")).toHaveLength(2);
+  }
 });
 
 it("拖拽分隔条调整侧栏宽度并持久化，键盘调整受最小最大宽度约束", () => {

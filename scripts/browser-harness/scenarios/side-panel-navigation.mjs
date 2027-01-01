@@ -170,7 +170,10 @@ try {
     async function visitPage(button, section) {
       await click(initial.cdp, "#biliscript-reading-chat-history-btn");
       await click(initial.cdp, "#biliscript-reading-chat-history-" + button + "-btn");
-      await click(initial.cdp, `[data-workspace-id="${section}"] [data-workspace-back]`);
+      await click(initial.cdp, `[data-workspace-id="${section}"] .workspace-drawer-btn`);
+      await check(button + " 页头抽屉打开历史", () => initial.cdp.evaluate(
+        '!document.querySelector(".biliscript-workspace-pages:not([hidden])") && !document.querySelector(".chat-history-popover").hidden'));
+      await click(initial.cdp, "#biliscript-reading-chat-history-back-btn");
       await check(button + " 返回原侧栏", async () => !(await targets()).some(t => t.url.includes("/workbench.html")));
     }
     await visitPage("library", "materials");

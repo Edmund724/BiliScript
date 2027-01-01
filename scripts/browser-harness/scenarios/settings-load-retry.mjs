@@ -85,7 +85,10 @@ async function checkReaderNavigation(cdp) {
   async function visitPage(button, section) {
     await clickReader(cdp, "#biliscript-reading-chat-history-btn");
     await clickReader(cdp, "#biliscript-reading-chat-history-" + button + "-btn");
-    await clickReader(cdp, `[data-workspace-id="${section}"] [data-workspace-back]`);
+    await clickReader(cdp, `[data-workspace-id="${section}"] .workspace-drawer-btn`);
+    await waitFor("页头抽屉打开历史", () => cdp.evaluate(
+      '!document.querySelector(".biliscript-workspace-pages:not([hidden])") && !document.querySelector("#biliscript-reading-chat-history-popover").hidden'));
+    await clickReader(cdp, "#biliscript-reading-chat-history-back-btn");
     await checkReadingMode(cdp, "chat");
     assert.equal(await cdp.evaluate(`document.querySelector("${input}").value`), draft);
   }

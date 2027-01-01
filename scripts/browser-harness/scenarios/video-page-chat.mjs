@@ -151,17 +151,17 @@ try {
       await check("换片前移除引用", "video-chat", "!(" + attached + ")");
       await click(panel, input, "video-chat");
       await panel.send("Input.insertText", { text: "视频草稿" });
-      async function visitPage(button) {
+      async function visitPage(button, section) {
         await click(panel, ".workspace-sidebar-toggle", "video-chat");
         await click(panel, button);
         await waitFor(button + " 页面不显示返回箭头", () => panel.evaluate('!document.querySelector("[data-workspace-back]")'));
-        await click(panel, ".workspace-drawer-btn");
+        await click(panel, section + " .workspace-drawer-btn");
         await click(panel, "#chat");
         await check(button + " 返回视频会话保留草稿和移除状态", "video-chat",
           `d.querySelector("${input}")?.value === "视频草稿" && !(${attached})`);
       }
-      await visitPage("#library");
-      await visitPage("#tasks");
+      await visitPage("#library", "#materials");
+      await visitPage("#tasks", "#jobs");
       await click(panel, input, "video-chat");
       await panel.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", modifiers: 2, windowsVirtualKeyCode: 65 });
       await panel.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", windowsVirtualKeyCode: 8 });
