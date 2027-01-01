@@ -41,13 +41,14 @@ async function seedHistory(name, id, version) {
     const db = open.result;
     const meta = db.createObjectStore("conversation_meta", { keyPath: "id" });
     const bodies = db.createObjectStore("conversation_messages", { keyPath: "id" });
-    for (const record of [body(id, messages), video, archive]) {
+    for (const record of version === 6 ? [video, archive] : [body(id, messages), video, archive]) {
       meta.put({
         id: record.id, kind: "chat", contextKey: record === video ? "bilibili|BV1mAam6tEL8|101" : "general",
         title: "旧对话", isVideoContext: record === video, messageCount: record.messages.length, createdAt: 1, updatedAt: 2
       });
       bodies.put(record);
     }
+    if (version === 6) return;
     db.createObjectStore("general_segment_anchors", { keyPath: "segmentId" }).put({ segmentId: "seg-a", anchor });
     const index = db.createObjectStore("general_search_index", { keyPath: "key" });
     index.put({ key: "obsolete", value: "旧缓存" });
@@ -116,9 +117,32 @@ async function verifyUpgrade(version) {
     const inspect = fn => cdp.evaluate(`(${fn})(${JSON.stringify(database)}, ${JSON.stringify(mainId)}, ${version})`);
     const send = (op, params) => cdp.evaluate(`chrome.runtime.sendMessage(${JSON.stringify({ type: "subtitle-cache", op, ...params })})`);
     const before = await inspect(seedHistory);
+    if (version === 6) {
+      const { conversation: video } = await send("get-conversation", { id: "conv-video" });
+      check("3.2.0 视频按旧 ID 恢复", video.messages, [{ ...before.video.messages[0], segmentId: "video:conv-video" }]);
+      const migrated = await inspect(readStoredRows);
+      check("3.2.0 会话只保存一份正文", [migrated.version, migrated.count, migrated.video.messages, migrated.archive.messages],
+        [10, 2, [], []]);
+      const reply = { role: "assistant", id: "a1", content: "视频回答" };
+      await send("upsert-conversation-atomic", { conversation: { ...video, messages: [...video.messages, reply] } });
+      const { rows } = await send("read-general-messages", { query: { recent: 5 } });
+      check("普通聊天不自动召回视频段", rows, []);
+      const { conversation: resumed } = await send("get-conversation", { id: video.id });
+      check("升级后能在原段追问", resumed.messages, [...video.messages, { ...reply, segmentId: "video:conv-video" }]);
+      await send("delete-conversation-atomic", { ids: [video.id] });
+      const { conversation: archive } = await send("get-conversation", { id: before.archive.id });
+      check("删除视频保留旧普通段同名消息", archive.messages[0].content, before.archive.messages[0].content);
+      check("删除视频只清理目标段", (await inspect(readStoredRows)).count, 1);
+      return;
+    }
     const first = await send("read-general-index", { keys: ["meta", "obsolete", "l:0"] });
     check(`v${version} 首次检索已切换到新编码`, [JSON.parse(first.entries.meta).version, first.entries.obsolete], ["5-intl", undefined]);
-    check("长度块包含每条消息的双精度长度", Buffer.from(first.entries["l:0"], "base64").length, before.messages.length * 8);
+    const block = Buffer.from(first.entries["l:0"], "base64");
+    const { rows: recent } = await send("read-general-messages", { query: { recent: 10 } });
+    const occupied = Array.from({ length: block.length / 8 }, (_, i) => block.readDoubleLE(i * 8) > 0);
+    check("自动检索只包含普通主流消息", recent.map(row => row.id), before.messages.map(message => message.id));
+    check("长度块按共享序号记录双精度长度，其他段的位置留空",
+      occupied, Array.from({ length: recent.at(-1).seq }, (_, i) => recent.some(row => row.seq === i + 1)));
     const { rows } = await send("read-general-messages", { query: { ids: ["a1"] } });
     check("按 ID 读取一条旧段消息并恢复段号", rows?.map(({ id, message }) =>
       [id, message.segmentId, message.content]), [["a1", "seg-a", before.messages[1].content]]);
@@ -136,13 +160,19 @@ async function verifyUpgrade(version) {
     });
     check("新索引包含每条通用主流消息", keys.filter(key => entries[key]), keys);
     const saved = await inspect(readStoredRows);
-    check("数据库 v9 已持久化消息和索引", [saved.version, saved.count, saved.indexed], [9, 6, true]);
+    check("数据库 v10 已持久化消息和索引", [saved.version, saved.count, saved.indexed], [10, 8, true]);
     check("主流元数据不再存放原文，时间不变", [saved.main.messages, saved.main.updatedAt], [[], 2]);
-    check("视频与其他通用会话仍保留旧记录", [saved.video, saved.archive], [before.video, before.archive]);
+    check("视频只保留分段引用，旧普通记录等待读取时合并",
+      [saved.video.messages, saved.video.segmentId, saved.archive.messages, saved.archive.segmentId],
+      [[], "video:conv-video", [], "legacy:conv-archive"]);
+    const { conversation: video } = await send("get-conversation", { id: "conv-video" });
+    check("视频和普通段复用消息 ID 后仍各自可读", video.messages,
+      [{ ...before.video.messages[0], segmentId: "video:conv-video" }]);
   });
 }
 
 try {
+  await verifyUpgrade(6);
   await verifyUpgrade(8);
   await verifyUpgrade(9);
 } finally {

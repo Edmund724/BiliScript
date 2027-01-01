@@ -32,7 +32,7 @@ import {
 import type { PersistedTextAttachmentEntry } from "@biliscript/core/shared/text-attachments";
 
 export const SUBTITLE_IDB_NAME = "biliscript-subtitle-store";
-export const SUBTITLE_IDB_VERSION = 9;
+export const SUBTITLE_IDB_VERSION = 10;
 
 export const SUBTITLE_IDB_STORE = "subtitle_pages";
 export const SUBTITLE_IDB_LAST_USED_INDEX = "by_lastUsed";
@@ -60,6 +60,7 @@ export const GENERAL_MESSAGES_IDB_STORE = "general_messages";
 export const GENERAL_SEGMENTS_IDB_STORE = "general_segments";
 export const GENERAL_REF_COUNTS_IDB_STORE = "general_ref_counts";
 export const GENERAL_PENDING_IDB_STORE = "general_pending";
+export const GENERAL_SCOPE_INDEX = "by_scope";
 export const GENERAL_SEQUENCE_INDEX = "by_seq";
 export const GENERAL_SEGMENT_INDEX = "by_segment";
 export const GENERAL_SEGMENT_ANCHORS_IDB_STORE = "general_segment_anchors";
@@ -572,6 +573,7 @@ export type ConversationMessagesRecord =
   | {
       id: ConversationId;
       kind: "chat";
+      segmentId?: string;
       messages: PersistedConversationMessage[];
       summaryAnchor?: ConversationSummaryAnchor;
       danmakuDigest?: DanmakuDigest;

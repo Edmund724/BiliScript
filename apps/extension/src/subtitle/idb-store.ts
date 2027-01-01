@@ -1,4 +1,4 @@
-import { isSummaryAnchorValidForMessages, summaryForWrite } from "@biliscript/core/ai/compaction";
+import { isSummaryAnchorValidForMessages } from "@biliscript/core/ai/compaction";
 import {
   GENERAL_MAIN_STREAM_ID,
   isGeneralMainStreamId,
@@ -9,8 +9,9 @@ import { applyGeneralIndexChanges, DamagedIndex } from "@biliscript/core/ai/gene
 import type { GeneralIndexStore } from "@biliscript/core/ai/general-history-port";
 import { generalSegmentAnchor, restoreGeneralSegments } from "@biliscript/core/ai/general-stream";
 import {
-  appendGeneralTurn, prepareGeneralIndexBatch, clearGeneralStream, GENERAL_INDEX_STORES,
-  GENERAL_STORES, loadGeneralBody, readGeneralMessages, replaceGeneralStream, requeueGeneralIndex, segmentPrefix
+  appendGeneralTurn, prepareGeneralIndexBatch, clearChatStreams, GENERAL_INDEX_STORES,
+  CHAT_STREAM_STORES, loadChatBody, readGeneralMessages, replaceChatStream, requeueGeneralIndex, segmentPrefix,
+  deleteChatStream, isSingleSegment, scopeRange, writeChatRows
 } from "./idb-general.js";
 import { idbReq, walkCursor, walkKeyCursor } from "./idb-request.js";
 import { quizMessageId, type QuizProgress } from "@biliscript/core/ai/quiz-progress";
@@ -43,6 +44,7 @@ import {
   GENERAL_REF_COUNTS_IDB_STORE,
   GENERAL_PENDING_IDB_STORE,
   GENERAL_SEQUENCE_INDEX,
+  GENERAL_SCOPE_INDEX,
   GENERAL_SEGMENT_INDEX,
   GENERAL_SEGMENT_ANCHORS_IDB_STORE,
   GENERAL_SEARCH_INDEX_IDB_STORE,
@@ -105,6 +107,7 @@ import {
   type ClearVideoResult,
   type ConversationMessagesRecord,
   type ConversationMetaRecord,
+  type ConversationSearchHit,
   type ConversationSummaryAnchor,
   type DeleteConversationAtomicResult,
   type MigrateLegacyConversationsInput,
@@ -603,6 +606,7 @@ function normalizeConversationMessagesRecord(raw: unknown): ConversationMessages
     return {
       id,
       kind: "chat",
+      ...(typeof raw.segmentId === "string" && isSingleSegment(raw.segmentId) && { segmentId: raw.segmentId }),
       messages: isGeneralMainStreamId(id) ? restoreGeneralSegments(raw.messages) : raw.messages,
       ...(summaryAnchor ? { summaryAnchor } : {}),
       ...(danmakuDigest ? { danmakuDigest } : {}),
@@ -1000,12 +1004,14 @@ function writeQuizProgress(tx: IDBTransaction, id: string, progress: QuizProgres
   else store.delete(id);
 }
 
-function putConversationRows(tx: IDBTransaction, meta: ConversationMetaRecord, body: ConversationMessagesRecord) {
-  if (isGeneralMainStreamId(meta.id) && body.kind === "chat") {
-    return replaceGeneralStream(tx, body, meta);
+async function putConversationRows(
+  tx: IDBTransaction, meta: ConversationMetaRecord, body: ConversationMessagesRecord, clearAnchor = false
+) {
+  if (body.kind === "chat") {
+    return replaceChatStream(tx, body, meta, clearAnchor);
   }
   tx.objectStore(CONVERSATION_META_IDB_STORE).put(measuredConversationMeta(meta, body));
-  return tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE).put(body);
+  await idbReq(tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE).put(body));
 }
 
 async function readGeneralAnchor(tx: IDBTransaction, segmentId: string): Promise<ConversationSummaryAnchor | null> {
@@ -1101,7 +1107,9 @@ const IDB_STORE_SCHEMAS: ReadonlyArray<readonly [string, string, ReadonlyArray<r
   [CHAT_IMAGES_IDB_STORE, "id", [[CHAT_IMAGES_INDEX_CONVERSATION_ID, "conversationId"], [CHAT_IMAGES_INDEX_BVID, "bvid"]]],
   [CONVERSATION_META_IDB_STORE, "id", [[CONVERSATION_META_INDEX_UPDATED_AT, "updatedAt"], [CONVERSATION_META_INDEX_CONTEXT_KEY, "contextKey"]]],
   [CONVERSATION_MESSAGES_IDB_STORE, "id", []],
-  [GENERAL_MESSAGES_IDB_STORE, "id", [[GENERAL_SEQUENCE_INDEX, "seq"], [GENERAL_SEGMENT_INDEX, ["segmentId", "seq"]]]],
+  [GENERAL_MESSAGES_IDB_STORE, "id", [
+    [GENERAL_SEQUENCE_INDEX, "seq"], [GENERAL_SEGMENT_INDEX, ["segmentId", "seq"]], [GENERAL_SCOPE_INDEX, ["scope", "seq"]]
+  ]],
   [GENERAL_SEGMENTS_IDB_STORE, "segmentId", []],
   [GENERAL_REF_COUNTS_IDB_STORE, "id", []],
   [GENERAL_PENDING_IDB_STORE, "id", [[GENERAL_SEQUENCE_INDEX, "seq"]]],
@@ -1222,18 +1230,39 @@ function migrateSchemaOnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion:
     metaStore.put(createEmptyLedger(nowTs));
     return;
   }
+  let lastSeq = 0;
   if (oldVersion >= 4) {
-    const req = requireStore(CONVERSATION_MESSAGES_IDB_STORE).get(GENERAL_MAIN_STREAM_ID);
-    req.onsuccess = () => {
-      if (req.result === undefined) return;
-      const body = normalizeConversationMessagesRecord(req.result);
-      if (body?.kind !== "chat") {
-        tx.abort();
-        return;
-      }
-      const meta = requireStore(CONVERSATION_META_IDB_STORE).get(GENERAL_MAIN_STREAM_ID);
-      meta.onsuccess = () => replaceGeneralStream(tx, body, meta.result);
+    const migrateChats = () => {
+      const meta = requireStore(CONVERSATION_META_IDB_STORE);
+      const req = requireStore(CONVERSATION_MESSAGES_IDB_STORE).openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        const raw = cursor.value;
+        if (raw.totals || raw.kind === "live-text-tool") { cursor.continue(); return; }
+        const header = meta.get(cursor.primaryKey);
+        header.onsuccess = () => {
+          if (cursor.primaryKey === GENERAL_MAIN_STREAM_ID || header.result?.kind === "chat") {
+            const body = normalizeConversationMessagesRecord(raw);
+            if (body?.kind !== "chat") { tx.abort(); return; }
+            if (body.id === GENERAL_MAIN_STREAM_ID) requireStore(GENERAL_SEARCH_INDEX_IDB_STORE).clear();
+            lastSeq = writeChatRows(tx, body, header.result, lastSeq, []);
+          }
+          cursor.continue();
+        };
+      };
     };
+    if (oldVersion < 9) migrateChats();
+    else {
+      const rows = requireStore(GENERAL_MESSAGES_IDB_STORE).openCursor();
+      rows.onsuccess = () => {
+        const cursor = rows.result;
+        if (!cursor) { migrateChats(); return; }
+        lastSeq = Math.max(lastSeq, cursor.value.seq);
+        cursor.update({ ...cursor.value, scope: GENERAL_MAIN_STREAM_ID });
+        cursor.continue();
+      };
+    }
   }
   if (oldVersion >= 6) return;
   if (oldVersion >= 4) {
@@ -1349,7 +1378,12 @@ function migrateSchemaOnUpgrade(db: IDBDatabase, tx: IDBTransaction, oldVersion:
       const cursor = convReq.result;
       if (!cursor) { db.deleteObjectStore(LEGACY_CONVERSATIONS_IDB_STORE); return; }
       const split = splitConversationRecord(cursor.value);
-      if (split) putConversationRows(tx, split.meta, split.body);
+      if (split?.body.kind === "chat") {
+        lastSeq = writeChatRows(tx, split.body, split.meta, lastSeq, []);
+      } else if (split) {
+        requireStore(CONVERSATION_META_IDB_STORE).put(measuredConversationMeta(split.meta, split.body));
+        requireStore(CONVERSATION_MESSAGES_IDB_STORE).put(split.body);
+      }
       cursor.continue();
     };
   }
@@ -1483,7 +1517,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
   }
 
   const IMG_META_STORES = [CHAT_IMAGES_IDB_STORE, STORE_META_IDB_STORE];
-  const CONV_STORES = [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, ...GENERAL_STORES];
+  const CONV_STORES = [CONVERSATION_META_IDB_STORE, CONVERSATION_MESSAGES_IDB_STORE, ...CHAT_STREAM_STORES];
   const CONV_IMG_META_STORES = [...CONV_STORES, ...IMG_META_STORES, QUIZ_PROGRESS_IDB_STORE];
 
   const indexBatchSize = 100;
@@ -1699,8 +1733,12 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
     const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
     const quizzes = tx.objectStore(QUIZ_PROGRESS_IDB_STORE);
-    if (convIds.some(isGeneralMainStreamId)) clearGeneralStream(tx);
-    for (const id of convIds) { metaStore.delete(id); msgStore.delete(id); quizzes.delete(id); }
+    for (const id of convIds) {
+      await deleteChatStream(tx, id);
+      metaStore.delete(id);
+      msgStore.delete(id);
+      quizzes.delete(id);
+    }
     return deleteChatImagesForConvIdsInTx(tx, convIds, ts);
   }
 
@@ -1717,7 +1755,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
     if (collectImgs) await walkKeyCursor(imgStore, undefined, (pk) => { removedImageIds.push(String(pk)); });
     metaStore.clear();
     tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE).clear();
-    clearGeneralStream(tx);
+    clearChatStreams(tx);
     tx.objectStore(QUIZ_PROGRESS_IDB_STORE).clear();
     imgStore.clear();
     resetAttachmentLedger(tx, ts);
@@ -1770,7 +1808,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       if (!meta?.isVideoContext || meta.kind !== "chat" || meta.updatedAt !== updatedAt ||
           meta.site !== next.site || !next.bvid || meta.bvid !== next.bvid ||
           (next.site !== "youtube" && (!next.cid || meta.cid !== next.cid))) continue;
-      const previous = normalizeConversationMessagesRecord(await idbReq(msgStore.get(id)));
+      const previous = await loadChatBody(tx, normalizeConversationMessagesRecord(await idbReq(msgStore.get(id))));
       if (previous?.kind === "chat" && previous.updatedAt === updatedAt && isReplaceableSummary(previous)) {
         replaced.add(id);
       }
@@ -1824,7 +1862,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
         for (const rec of records) {
           const split = splitConversationRecord(rec);
           if (!split) continue;
-          putConversationRows(tx, split.meta, split.body);
+          await putConversationRows(tx, split.meta, split.body);
           if (isGeneralMainStreamId(split.meta.id)) scheduleIndexRefresh(true);
         }
       });
@@ -2936,7 +2974,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       })),
 
     getGeneralSegmentAnchor: segmentId => enqueue(() =>
-      withTx(GENERAL_SEGMENT_ANCHORS_IDB_STORE, "readonly", tx => readGeneralAnchor(tx, segmentId))
+      isSingleSegment(segmentId) ? Promise.resolve(null) :
+        withTx(GENERAL_SEGMENT_ANCHORS_IDB_STORE, "readonly", tx => readGeneralAnchor(tx, segmentId))
     ),
     readGeneralIndex: async keys => {
       scheduleIndexRefresh(false);
@@ -2962,7 +3001,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           ]);
           const meta = normalizeConversationMetaRecord(metaRaw);
           return meta
-            ? assembleConversationRecord(meta, await loadGeneralBody(tx, normalizeConversationMessagesRecord(bodyRaw)))
+            ? assembleConversationRecord(meta, await loadChatBody(tx, normalizeConversationMessagesRecord(bodyRaw)))
             : null;
         });
       }),
@@ -2980,21 +3019,21 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       enqueue(async () => {
         const keys = cleanIdList(ids);
         if (!keys.length || !query.trim()) return [];
-        return withTx([CONVERSATION_MESSAGES_IDB_STORE, GENERAL_MESSAGES_IDB_STORE], "readonly", async (tx) => {
-          const store = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
-          const hits = await Promise.all(keys.map(async (key) => {
-            const body = normalizeConversationMessagesRecord(await idbReq(store.get(key)));
-            if (body?.kind !== "chat") return null;
-            let excerpt: string | null = null;
-            if (isGeneralMainStreamId(key)) {
-              await walkCursor(tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SEQUENCE_INDEX), undefined, cursor => {
-                excerpt = findConversationExcerpt([cursor.value.message], query);
-                return !excerpt;
-              });
-            } else excerpt = findConversationExcerpt(body.messages, query);
-            return excerpt ? { id: body.id, excerpt } : null;
+        return withTx(GENERAL_MESSAGES_IDB_STORE, "readonly", async (tx) => {
+          const index = tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SCOPE_INDEX);
+          const hits = await Promise.all(keys.map(async key => {
+            const id = parseConversationId(key);
+            const matches: ConversationSearchHit[] = [];
+            if (!id) return matches;
+            await walkCursor(index, scopeRange(id), cursor => {
+              const excerpt = findConversationExcerpt([cursor.value.message], query);
+              if (!excerpt) return;
+              matches.push({ id, excerpt });
+              return false;
+            });
+            return matches;
           }));
-          return hits.filter(hit => hit !== null);
+          return hits.flat();
         });
       }),
 
@@ -3007,7 +3046,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
           return Promise.all(metas.map(async meta => {
             const body = normalizeConversationMessagesRecord(await idbReq(msgStore.get(meta.id)));
-            return assembleConversationRecord(meta, await loadGeneralBody(tx, body));
+            return assembleConversationRecord(meta, await loadChatBody(tx, body));
           }));
         })
       ),
@@ -3075,7 +3114,6 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           CONV_IMG_META_STORES,
           "readwrite",
           async (tx) => {
-            const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
             const imgStore = tx.objectStore(CHAT_IMAGES_IDB_STORE);
             const replacement = input.replaceSummaries !== undefined
               ? await planSummaryReplacement(tx, split.meta, split.body, input.replaceSummaries, limit)
@@ -3084,15 +3122,6 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             const delta = append && split.body.kind === "chat"
               ? await appendGeneralTurn(tx, split.body, split.meta, append.replaceMessageId?.trim())
               : undefined;
-            const explicitlyClearedAnchor = input?.conversation?.summaryAnchor === null;
-            if (!isGeneralMainStreamId(split.meta.id) && split.body.kind === "chat" && !explicitlyClearedAnchor) {
-              const prevBodyRaw: unknown = await idbReq(msgStore.get(split.meta.id));
-              const prevBody = normalizeConversationMessagesRecord(prevBodyRaw);
-              const anchor = summaryForWrite(split.body.messages, split.body.summaryAnchor,
-                prevBody?.kind === "chat" ? prevBody : undefined);
-              if (anchor) split.body.summaryAnchor = cloneValue(anchor);
-              else delete split.body.summaryAnchor;
-            }
 
             if (preparedImages.length > 0) {
               await mutateAttachmentsWithLedger(tx, ts, async (s, d) => {
@@ -3125,7 +3154,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               }
             }
 
-            if (!delta) await idbReq(putConversationRows(tx, split.meta, split.body));
+            if (!delta) await putConversationRows(tx, split.meta, split.body, input.conversation.summaryAnchor === null);
             if (isGeneralMainStreamId(split.meta.id)) scheduleIndexRefresh(true);
 
             if (replacement) {
@@ -3199,24 +3228,20 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           const msgStore = tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE);
           const rawBody: unknown = await idbReq(msgStore.get(cleanId));
           const bodyRaw = normalizeConversationMessagesRecord(rawBody);
-          if (!bodyRaw || bodyRaw.kind !== "chat" || !Array.isArray(bodyRaw.messages)) {
-            return { updated: false };
-          }
-          const segmentId = isGeneralMainStreamId(cleanId) ? input.segmentId?.trim() : undefined;
-          if (isGeneralMainStreamId(cleanId) && !segmentId) return { updated: false };
-          const messages = segmentId ? await segmentPrefix(tx, segmentId, covered) : bodyRaw.messages;
-          const prevAnchor = segmentId
-            ? await readGeneralAnchor(tx, segmentId)
-            : isSummaryAnchorValidForMessages(bodyRaw.messages, bodyRaw.summaryAnchor)
-              ? bodyRaw.summaryAnchor
-              : undefined;
+          if (bodyRaw?.kind !== "chat") return { updated: false };
+          const main = isGeneralMainStreamId(cleanId);
+          const segmentId = main ? input.segmentId?.trim() : bodyRaw.segmentId;
+          if (!segmentId || (main && isSingleSegment(segmentId))) return { updated: false };
+          const messages = await segmentPrefix(tx, segmentId, covered);
+          const prevAnchor = await readGeneralAnchor(tx, segmentId);
           const fail = (): PatchConversationSummaryAnchorResult => ({
             updated: false,
             ...(prevAnchor ? { summaryAnchor: cloneValue(prevAnchor) } : {})
           });
           const prevCount = Number(prevAnchor?.coveredMessageCount) || 0;
           if (covered <= prevCount || !isSummaryAnchorValidForMessages(messages, nextAnchor)) return fail();
-          if (segmentId && !generalSegmentAnchor(messages, segmentId, nextAnchor)) return fail();
+          if ((main || nextAnchor.boundaryHash) &&
+              !generalSegmentAnchor(messages, segmentId, nextAnchor)) return fail();
           if (Array.isArray(input.expectedCoveredMessageIds) && input.expectedCoveredMessageIds.length > 0) {
             if (input.expectedCoveredMessageIds.length !== covered) return fail();
             for (let i = 0; i < covered; i += 1) {
@@ -3231,17 +3256,8 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             if (String(boundaryContent ?? "") !== input.expectedBoundaryContent) return fail();
           }
           const patched = cloneValue(nextAnchor);
-          if (segmentId) {
-            tx.objectStore(GENERAL_SEGMENT_ANCHORS_IDB_STORE).put({ segmentId, anchor: patched });
-            return { updated: true, summaryAnchor: patched };
-          }
-          bodyRaw.summaryAnchor = patched;
-          const metaStore = tx.objectStore(CONVERSATION_META_IDB_STORE);
-          const meta = normalizeConversationMetaRecord(await idbReq(metaStore.get(cleanId)));
-          if (!meta) return fail();
-          metaStore.put(measuredConversationMeta(meta, bodyRaw));
-          msgStore.put(bodyRaw);
-          return { updated: true, summaryAnchor: cloneValue(patched) };
+          tx.objectStore(GENERAL_SEGMENT_ANCHORS_IDB_STORE).put({ segmentId, anchor: patched });
+          return { updated: true, summaryAnchor: patched };
         });
       }),
 
@@ -3302,7 +3318,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               const existingMetaRaw: unknown = await idbReq(metaStore.get(split.meta.id));
               const existingMeta = normalizeConversationMetaRecord(existingMetaRaw);
               if (!existingMeta || split.meta.updatedAt > (Number(existingMeta.updatedAt) || 0)) {
-                putConversationRows(tx, split.meta, split.body);
+                await putConversationRows(tx, split.meta, split.body);
                 if (isGeneralMainStreamId(split.meta.id)) scheduleIndexRefresh(true);
                 importedCount += 1;
               }

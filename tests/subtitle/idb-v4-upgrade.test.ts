@@ -15,6 +15,7 @@ import {
   CONVERSATION_META_IDB_STORE,
   CONVERSATION_META_INDEX_CONTEXT_KEY,
   CONVERSATION_META_INDEX_UPDATED_AT,
+  GENERAL_MESSAGES_IDB_STORE,
   NOTE_DRAFTS_IDB_STORE,
   NOTE_HIGHLIGHTS_IDB_STORE,
   NOTE_HIGHLIGHTS_INDEX_UPDATED_AT,
@@ -90,7 +91,7 @@ afterEach(() => {
 
 describe("IndexedDB v3 -> v4 全域原子升级与数据无损迁移", () => {
   it("无损拆写 chat 与 live-text-tool 会话、拆出 subtitle_tracks、Base64 附图转原生 Blob 并精确初始化 ledger", async () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(9);
+    expect(SUBTITLE_IDB_VERSION).toBe(10);
     const { factory, databases } = createFakeIdbEnvironment();
     const dbName = "biliscript-v3-to-v4-test";
 
@@ -401,7 +402,7 @@ describe("用户字幕与视频缓存分表", () => {
           keyPath: "trackId", indexes: new Map(), records: new Map(rows.map(row => [row.trackId, row]))
         }],
         [STORE_META_IDB_STORE, { keyPath: "key", indexes: new Map(), records: new Map([[ledger.key, ledger]]) }],
-        [CONVERSATION_META_IDB_STORE, { keyPath: "id", indexes: new Map(), records: new Map([[meta.id, meta]]) }],
+        [CONVERSATION_META_IDB_STORE, { keyPath: "id", indexes: new Map(), records: new Map([[meta.id, { ...meta, historyBytes: estimateJsonBytes(meta) + estimateJsonBytes(body) }]]) }],
         [CONVERSATION_MESSAGES_IDB_STORE, { keyPath: "id", indexes: new Map(), records: new Map([[body.id, body]]) }]
       ])
     });
@@ -416,7 +417,13 @@ describe("用户字幕与视频缓存分表", () => {
     expect(page?.preferredTrackId).toBe("ocr-v1");
     expect(Object.keys(page!.rawTracks).sort()).toEqual(["id_fusion-v1", "id_manual-v1", "id_ocr-v1", "id_srt-v1"]);
     expect((await reopened.getVideoCacheUsage()).totalBytes).toBe(0);
-    expect(await reopened.getConversationBytes()).toBe(estimateJsonBytes(meta) + estimateJsonBytes(body));
+    const tables = databases.get(dbName)?.stores;
+    const chatHeader = tables?.get(CONVERSATION_MESSAGES_IDB_STORE)?.records.get(meta.id);
+    const [message] = tables?.get(GENERAL_MESSAGES_IDB_STORE)?.records.values() ?? [];
+    expect(message).toMatchObject({ message: body.messages[0] });
+    expect(await reopened.getConversationBytes()).toBe(
+      estimateJsonBytes({ ...meta, messageCount: 1, hasImages: false }) + estimateJsonBytes(chatHeader) + estimateJsonBytes(message)
+    );
     await reopened.deleteConversationAtomic(["old"]);
     expect(await reopened.getConversationBytes()).toBe(0);
   });

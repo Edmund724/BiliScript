@@ -169,8 +169,12 @@ describe("通用主流按段持久化摘要与索引", () => {
       ])
     });
     const store = createSubtitleIdbStore({ indexedDB: factory });
-    expect(await store.getConversation(archive.id)).toMatchObject(archive);
-    expect(await store.getConversation(video.id)).toMatchObject(video);
+    expect(await store.getConversation(archive.id)).toMatchObject({
+      ...archive, messages: archive.messages.map(message => ({ ...message, segmentId: "legacy:" + archive.id }))
+    });
+    expect(await store.getConversation(video.id)).toMatchObject({
+      ...video, messages: b.map(message => ({ ...message, segmentId: "video:conv-video" }))
+    });
     expect(await store.getConversation(id)).toBeNull();
     expect(await store.readGeneralMessages({ recent: 5 })).toEqual([]);
     expect(await store.readGeneralIndex(["meta", "d:A1u", "d:B1u"])).toEqual({});
@@ -204,8 +208,12 @@ describe("通用主流按段持久化摘要与索引", () => {
     expect(result.candidates.map(candidate => candidate.msgId)).toContain("A1u");
     expect(await reopened.getGeneralSegmentAnchor("A")).toEqual(anchor(a));
     expect(await reopened.getConversation(id)).toEqual(saved);
-    expect(await reopened.getConversation(video.id)).toMatchObject(video);
-    expect(await reopened.getConversation(archive.id)).toMatchObject(archive);
+    expect(await reopened.getConversation(video.id)).toMatchObject({
+      ...video, messages: b.map(message => ({ ...message, segmentId: "video:conv-video" }))
+    });
+    expect(await reopened.getConversation(archive.id)).toMatchObject({
+      ...archive, messages: archive.messages.map(message => ({ ...message, segmentId: "legacy:" + archive.id }))
+    });
     expect(await reopened.readGeneralIndex(["d:B1u", "d:D1u"])).toEqual({});
     expect(spies.putCalls.filter(call => call.storeName === GENERAL_MESSAGES_IDB_STORE)).toEqual([]);
   });

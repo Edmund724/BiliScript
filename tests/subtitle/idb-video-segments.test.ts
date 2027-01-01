@@ -47,7 +47,7 @@ function table(rows: { id: string }[]): FakeIdbStoreState {
 }
 
 function releaseDatabase() {
-  const { factory, databases } = createFakeIdbEnvironment();
+  const { factory, databases, spies } = createFakeIdbEnvironment();
   const image = {
     id: "img1", conversationId: videoId, bvid: clip.bvid, kind: "image", mime: "image/png",
     blob: new Blob(["abc"]), byteLength: 3, createdAt: 1, updatedAt: 2
@@ -64,7 +64,7 @@ function releaseDatabase() {
   databases.set(SUBTITLE_IDB_NAME, { version: 6, stores });
   const open = () => createSubtitleIdbStore({ indexedDB: factory });
   const rows = () => Array.from(stores.get(GENERAL_MESSAGES_IDB_STORE)?.records.values() ?? []);
-  return { metadata: metadata.records, bodies: bodies.records, open, rows };
+  return { metadata: metadata.records, bodies: bodies.records, open, rows, spies };
 }
 
 afterEach(() => configureSubtitleCacheStoreForTests(null));
@@ -83,6 +83,24 @@ describe("3.2.0 视频会话迁入聊天分段", () => {
       { message: { segmentId, content: "如何理解图表" } },
       { message: { segmentId, content: "视频专属答案" } }
     ]);
+  });
+
+  it("续聊保留原消息序号和摘要，只有新消息写入共享表，普通召回不读取视频分段", async () => {
+    const db = releaseDatabase();
+    const store = db.open();
+    await store.getConversation(videoId);
+    const previous = db.rows();
+    db.spies.reset();
+    const followup = { id: "q2", role: "user", content: "再解释一下" };
+    const messages = [...videoMessages, followup];
+    await store.upsertConversationAtomic({ conversation: { ...video, messages }, images: [] });
+    expect(db.spies.putCalls.filter(call => call.storeName === GENERAL_MESSAGES_IDB_STORE)).toHaveLength(1);
+    expect(db.rows().slice(0, 2)).toEqual(previous);
+    expect(await db.open().getConversation(videoId)).toMatchObject({ messages, summaryAnchor: anchor });
+    expect(await store.readGeneralMessages({ segmentId })).toEqual([]);
+    expect(await store.readGeneralMessages({ sequences: [1, 2, 3] })).toEqual([]);
+    expect(await store.readGeneralMessages({ dirty: 5 })).toEqual([]);
+    expect(await store.getGeneralSegmentAnchor(segmentId)).toBeNull();
   });
 
   it("旧普通聊天合并为主流后仍保留视频和伴看，替换或删除普通历史仅影响普通段", async () => {

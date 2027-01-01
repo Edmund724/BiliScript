@@ -46,7 +46,7 @@ describe("单视频合成笔记草稿存储（独立永久资产表与幂等迁�
   });
 
   it("草稿持久化至独立 note_drafts 资产表，不进入 ai_artifacts 且零占用视频缓存字节账本", async () => {
-    expect(SUBTITLE_IDB_VERSION).toBe(9);
+    expect(SUBTITLE_IDB_VERSION).toBe(10);
     const fakeIdb = createFakeIdbEnvironment();
     const dbName = "biliscript-note-draft-ledger-test";
     const store = createSubtitleIdbStore({

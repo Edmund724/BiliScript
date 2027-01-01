@@ -207,8 +207,8 @@ describe("loadAll / 命中项补水 / persistCurrent 的 change 时序", () => {
     expect("messages" in chatSessionState.savedConversations[0]).toBe(false);
     const hydrated = await readConversationById(chatSessionState.savedConversations[0].id, storage);
     expect(hydrated && "messages" in hydrated ? hydrated.messages : []).toEqual([
-      { role: "user", content: "这张图里是什么", images },
-      { role: "assistant", content: "是截图" }
+      { role: "user", content: "这张图里是什么", images, segmentId: "video:" + chatSessionState.currentConversationId },
+      { role: "assistant", content: "是截图", segmentId: "video:" + chatSessionState.currentConversationId }
     ]);
   });
 
@@ -236,7 +236,9 @@ describe("loadAll / 命中项补水 / persistCurrent 的 change 时序", () => {
     ];
     expect(chatSessionState.savedConversations[0]).toMatchObject({ hasImages: true, messageCount: 4 });
     const savedHydrated = await readConversationById(chatSessionState.savedConversations[0].id, storage);
-    expect(savedHydrated && "messages" in savedHydrated ? savedHydrated.messages : []).toEqual(persisted);
+    expect(savedHydrated && "messages" in savedHydrated ? savedHydrated.messages : []).toEqual(
+      persisted.map(message => ({ ...message, segmentId: "video:" + chatSessionState.currentConversationId }))
+    );
 
     const { store: reopened } = makeHarness({ storage });
     chatSessionStateForTests.currentContextKey = "";
