@@ -10,12 +10,12 @@ import { isNativeSidePanelHost } from "../../shared/runtime-capabilities.js";
 import type {
   SidePanelMigrationChatDraft,
   SidePanelMigrationDraftImage,
-  SidePanelMigrationSnapshot,
-  SidePanelMigrationTab
+  SidePanelMigrationSnapshot
 } from "../../shared/side-panel-protocol.js";
 import { ensureReaderChatTab } from "../chat/lazy-tab.js";
 import { ensureReaderShell } from "../lazy-shell.js";
 import { activateScriptTab } from "../script-tab-activation.js";
+import { normalizeReaderScriptTab } from "../script-tab-persistence.js";
 import { closeReaderSettingsMode, openReaderSettingsMode } from "../settings-mode.js";
 
 export interface ChatMigrationHooks {
@@ -101,13 +101,6 @@ function detectSettingsSectionFromDom(): string | undefined {
   return resolveSettingsViewFromDomId(visible.id);
 }
 
-function normalizeMigrationTab(tab: SidePanelMigrationTab | undefined): ReaderScriptTab {
-  if (tab === "overview" || tab === "chat") {
-    return tab;
-  }
-  return "subtitle";
-}
-
 export function captureReaderMigrationSnapshot(): SidePanelMigrationSnapshot {
   const slot = getHooksSlot();
   const activeTab: ReaderScriptTab = getReaderActiveScriptTab();
@@ -148,7 +141,7 @@ export function captureReaderMigrationSnapshot(): SidePanelMigrationSnapshot {
 export async function applyReaderMigrationSnapshot(
   snapshot: SidePanelMigrationSnapshot
 ): Promise<void> {
-  const targetTab = normalizeMigrationTab(snapshot.activeTab);
+  const targetTab = normalizeReaderScriptTab(snapshot.activeTab);
   await activateScriptTab(targetTab, { consumeIntent: false, persist: true });
 
   const hasChatDraft = Boolean(

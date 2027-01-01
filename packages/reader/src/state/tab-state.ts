@@ -2,7 +2,9 @@ import { state } from "./page-state.js";
 
 export type ReaderScriptTab = "subtitle" | "overview" | "chat";
 
-let readingActiveScriptTab: ReaderScriptTab = "subtitle";
+export const DEFAULT_READER_SCRIPT_TAB: ReaderScriptTab = "chat";
+
+let readingActiveScriptTab: ReaderScriptTab = DEFAULT_READER_SCRIPT_TAB;
 
 export function setReaderActiveScriptTab(tab: ReaderScriptTab) {
   readingActiveScriptTab = tab;

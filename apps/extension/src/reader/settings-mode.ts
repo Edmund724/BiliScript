@@ -2,7 +2,6 @@ import { state } from "@biliscript/reader/state/page-state";
 import { activeById, getActiveReaderDocument } from "@biliscript/reader/shared/active-host";
 import { isHtmlElement } from "@biliscript/reader/shared/cross-doc";
 import { ids } from "@biliscript/reader/shared/dom-ids";
-import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
 import { hasReaderSettingsDropdownOpen } from "@biliscript/reader/views/settings-dropdown-open";
 import { invalidateReaderSetupFlows } from "./setup-resume.js";
 
@@ -14,12 +13,6 @@ import {
   supportsWebAnimations
 } from "@biliscript/reader/ui/nav-motion";
 import { cancelPanelOverlapTransition } from "@biliscript/reader/ui/panel-switch-motion";
-
-const TAB_BUTTON_IDS = {
-  subtitle: ids.readingTabSubtitle,
-  overview: ids.readingTabOverview,
-  chat: ids.readingTabChat
-} as const;
 
 type SettingsBackInterceptor = () => boolean;
 type SettingsCloseListener = () => void;
@@ -73,24 +66,25 @@ export function focusWithoutScroll(element: HTMLElement | null): void {
   element?.focus({ preventScroll: true });
 }
 
-function collectActiveMainLayers(scriptPanel: HTMLElement | null): HTMLElement[] {
-  if (!scriptPanel) return [];
-  const layers: HTMLElement[] = [];
-  const tabsRow = scriptPanel.querySelector<HTMLElement>(":scope > .biliscript-reading-tabs-row");
-  const activeTabBody = scriptPanel.querySelector<HTMLElement>(
-    ":scope > .biliscript-reading-tab-body.is-active:not([hidden])"
-  );
-  const chatHistoryOpen = Boolean(
-    activeTabBody?.id === ids.readingTabBodyChat
-      && activeTabBody.querySelector(".chat-history-popover:not([hidden]), .chat-note-draft-drawer:not([hidden])")
-  );
-  if (tabsRow && !tabsRow.hidden && !chatHistoryOpen) {
-    layers.push(tabsRow);
+function tryFocusReaderControl(control: HTMLElement | null): boolean {
+  if (!control?.isConnected || control.closest("[hidden], [inert], [aria-hidden='true']")) return false;
+  focusWithoutScroll(control);
+  return control.ownerDocument.activeElement === control;
+}
+
+export function focusReaderNavigation(): void {
+  if (tryFocusReaderControl(activeById(ids.readingChatHistoryBtn))) return;
+  const sidebar = activeById(ids.readingView)?.querySelector<HTMLElement>(".workspace-sidebar-toggle");
+  if (tryFocusReaderControl(sidebar ?? null)) return;
+  if (!tryFocusReaderControl(activeById(ids.readingChatInput))) {
+    focusWithoutScroll(activeById(ids.readingCloseBtn));
   }
-  if (activeTabBody) {
-    layers.push(activeTabBody);
-  }
-  return layers;
+}
+
+function collectActiveMainLayers(scriptPanel: HTMLElement): HTMLElement[] {
+  return Array.from(scriptPanel.querySelectorAll<HTMLElement>(
+    ":scope > .biliscript-reading-header:not([hidden]), :scope > .biliscript-reading-tab-body.is-active:not([hidden])"
+  ));
 }
 
 export function projectReaderSettingsMode(options: { onExitSettled?: () => void } = {}): void {
@@ -189,7 +183,9 @@ export function openReaderSettingsMode(): void {
   if (!state.reader.readingSettingsExpanded) {
     for (const listener of settingsOpenedObservers) listener();
     const activeElement = activeDoc.activeElement;
-    settingsReturnFocus = isHtmlElement(activeElement) && activeElement !== activeDoc.body
+    settingsReturnFocus = isHtmlElement(activeElement)
+      && activeElement.id !== ids.readingSettingsBtn
+      && activeById(ids.readingView)?.contains(activeElement)
       ? activeElement
       : null;
   }
@@ -222,10 +218,7 @@ export function closeReaderSettingsMode({ restoreFocus = true }: { restoreFocus?
     }
   }
   if (restoreFocus) {
-    const returnTarget = settingsReturnFocus?.isConnected ? settingsReturnFocus : null;
-    if (returnTarget) {
-      focusWithoutScroll(returnTarget);
-    } else {
+    if (!tryFocusReaderControl(settingsReturnFocus)) {
       const activeDoc = getActiveReaderDocument();
       const settingsPanel = activeById(ids.readingSettingsPanel);
       const active = activeDoc.activeElement;
@@ -234,7 +227,7 @@ export function closeReaderSettingsMode({ restoreFocus = true }: { restoreFocus?
         && active !== activeDoc.body
         && (!settingsPanel || !settingsPanel.contains(active));
       if (!focusAlreadyOutsideSettings) {
-        focusWithoutScroll(activeById(TAB_BUTTON_IDS[getReaderActiveScriptTab()]));
+        focusReaderNavigation();
       }
     }
   }

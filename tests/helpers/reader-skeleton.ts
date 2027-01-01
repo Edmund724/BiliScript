@@ -68,6 +68,9 @@ export function mountReaderSkeleton(ids: typeof readerIds) {
 
   const readingHeader = doc.createElement("header");
   readingHeader.className = "biliscript-reading-header";
+  const historyButton = doc.createElement("button");
+  historyButton.id = ids.readingChatHistoryBtn;
+  readingHeader.appendChild(historyButton);
   scriptPanel.appendChild(readingHeader);
 
   const readingSubtitleNotice = doc.createElement("p");

@@ -43,6 +43,7 @@ import {
 } from "../core/detached-bounds-store.js";
 import { normalizeDetachedWindowMode } from "@biliscript/core/settings/validators";
 import { clipState, getReaderShellState, isReaderViewOpen, state, transitionReaderShell } from "@biliscript/reader/state/page-state";
+import { getReaderActiveScriptTab } from "@biliscript/reader/state/tab-state";
 import { ids } from "@biliscript/reader/shared/dom-ids";
 import { clearAutoOpenSuppression } from "./auto-open-suppression.js";
 import { rememberClosedCollection } from "./auto-open-collection.js";
@@ -212,7 +213,9 @@ async function runReaderEntrySequence(options: ReaderEntrySequenceOptions): Prom
   pendingDetachedExitFocusRestore = false;
   const opening = !isReaderViewOpen();
   const [restoredTab] = await Promise.all([
-    opening && !generalPanel() && !isWorkbenchVideoReader() ? loadReaderScriptTab() : undefined,
+    opening && options.intent === "restore" && !generalPanel() && !isWorkbenchVideoReader()
+      ? loadReaderScriptTab()
+      : undefined,
     opening ? ensureReaderStyles() : undefined,
     ensureUiReady()
   ]);
@@ -237,7 +240,8 @@ async function runReaderEntrySequence(options: ReaderEntrySequenceOptions): Prom
   }
   if (!isReaderViewOpen()) {
     const reader = await ensureReaderDomain();
-    await reader.enterReaderMode(options.intent === "restore" ? "restore" : "open", restoredTab);
+    const firstTab = options.intent === "overview" || options.intent === "chat" ? options.intent : restoredTab;
+    await reader.enterReaderMode(options.intent === "restore" ? "restore" : "open", firstTab);
   } else if (options.intent === "open") {
     const reader = await ensureReaderDomain();
     reader.focusReadingView();
@@ -556,11 +560,15 @@ async function dispatchChatEntryIntent(options: {
     }
     return;
   }
-  await activateScriptTab("chat", { consumeIntent: false });
+  if (getReaderActiveScriptTab() !== "chat" || state.reader.readingSettingsExpanded) {
+    await activateScriptTab("chat", { consumeIntent: false });
+  }
 }
 
 async function dispatchOverviewEntryIntent(): Promise<void> {
-  await activateScriptTab("overview", { consumeIntent: false });
+  if (getReaderActiveScriptTab() !== "overview" || state.reader.readingSettingsExpanded) {
+    await activateScriptTab("overview", { consumeIntent: false });
+  }
   const reader = await ensureReaderDomain();
   void reader.triggerReaderOverviewGeneration({ manual: true });
 }

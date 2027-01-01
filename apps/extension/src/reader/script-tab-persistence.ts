@@ -1,5 +1,5 @@
 import { logWarn } from "@biliscript/core/shared/logging";
-import type { ReaderScriptTab } from "@biliscript/reader/state/tab-state";
+import { DEFAULT_READER_SCRIPT_TAB, type ReaderScriptTab } from "@biliscript/reader/state/tab-state";
 
 export const READER_ACTIVE_TAB_KEY = "readerActiveScriptTab";
 
@@ -10,7 +10,7 @@ export function isReaderScriptTab(value: unknown): value is ReaderScriptTab {
 }
 
 export function normalizeReaderScriptTab(value: unknown): ReaderScriptTab {
-  return isReaderScriptTab(value) ? value : "subtitle";
+  return isReaderScriptTab(value) ? value : DEFAULT_READER_SCRIPT_TAB;
 }
 
 function storageLocal(): chrome.storage.StorageArea | undefined {
@@ -24,7 +24,7 @@ function storageLocal(): chrome.storage.StorageArea | undefined {
 export async function loadReaderScriptTab(): Promise<ReaderScriptTab> {
   const area = storageLocal();
   if (!area) {
-    return "subtitle";
+    return DEFAULT_READER_SCRIPT_TAB;
   }
   try {
     const stored: unknown = await area.get(READER_ACTIVE_TAB_KEY);
@@ -35,7 +35,7 @@ export async function loadReaderScriptTab(): Promise<ReaderScriptTab> {
     return normalizeReaderScriptTab(raw);
   } catch (error) {
     logWarn("[BILISCRIPT] reader active tab load failed", error);
-    return "subtitle";
+    return DEFAULT_READER_SCRIPT_TAB;
   }
 }
 

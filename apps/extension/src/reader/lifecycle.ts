@@ -41,7 +41,7 @@ import { clearSubtitleNotice, showSubtitleNotice } from "./subtitle/notice.js";
 import { cancelAllPanelOverlapTransitions } from "@biliscript/reader/ui/panel-switch-motion";
 
 import { ids } from "@biliscript/reader/shared/dom-ids";
-import { getReaderActiveScriptTab, type ReaderScriptTab } from "@biliscript/reader/state/tab-state";
+import { DEFAULT_READER_SCRIPT_TAB, getReaderActiveScriptTab, type ReaderScriptTab } from "@biliscript/reader/state/tab-state";
 import { persistReaderReloadRestoreState } from "./page-guard.js";
 import {
   beginClosingScriptHost,
@@ -57,6 +57,7 @@ import {
   projectReaderSettingsMode,
   openReaderSettingsMode,
   closeReaderSettingsMode,
+  focusReaderNavigation,
   focusWithoutScroll
 } from "./settings-mode.js";
 import { showPanelToast } from "@biliscript/reader/ui/panel-toast";
@@ -487,12 +488,6 @@ export function handleReaderPresenterNotification(event: ReaderPresenterEvent): 
   }
 }
 
-const READER_TAB_BUTTON_IDS = {
-  subtitle: ids.readingTabSubtitle,
-  overview: ids.readingTabOverview,
-  chat: ids.readingTabChat
-} as const;
-
 let readerReturnFocus: HTMLElement | null = null;
 let restoreReaderFocusOnClose = false;
 let readerFocusRestorePending = false;
@@ -515,8 +510,16 @@ function requireReadingView(): HTMLElement {
 }
 
 export function focusReadingView(): void {
-  const tabId = READER_TAB_BUTTON_IDS[getReaderActiveScriptTab()];
-  focusWithoutScroll(activeById(tabId) ?? activeById(ids.readingCloseBtn));
+  if (state.reader.readingSettingsExpanded) {
+    focusWithoutScroll(activeById(ids.readingSettingsBackBtn));
+    return;
+  }
+  const tab = getReaderActiveScriptTab();
+  if (tab === "chat") {
+    focusReaderNavigation();
+    return;
+  }
+  focusWithoutScroll(activeById(tab === "subtitle" ? ids.readingTabSubtitle : ids.readingTabOverview));
 }
 
 function captureReaderReturnFocus(readingView: HTMLElement): void {
@@ -591,7 +594,7 @@ function bindReloadRestoreOnPageHide(): void {
 
 export async function enterReaderMode(
   mode: "open" | "restore" = "open",
-  restoredTab?: ReaderScriptTab
+  initialTab?: ReaderScriptTab
 ) {
   if (!isNativeSidePanelHost()) {
     persistReaderReloadRestoreState(false);
@@ -621,8 +624,11 @@ export async function enterReaderMode(
     await activateScriptTab("chat", { persist: false, consumeIntent: false });
     return;
   }
-  const restoredScriptTab = restoredTab ?? await loadReaderScriptTab();
-  await activateScriptTab(restoredScriptTab, { persist: false });
+  const tab = initialTab ?? (mode === "restore" ? await loadReaderScriptTab() : DEFAULT_READER_SCRIPT_TAB);
+  await activateScriptTab(tab, {
+    persist: mode === "open",
+    consumeIntent: mode === "restore" || initialTab === undefined
+  });
   await waitForScriptAnchor();
   openScriptHost();
   openReaderViewShell(readingView, mode);
@@ -648,9 +654,7 @@ async function syncNoteDraftTriggerIndicator(): Promise<void> {
   }
   const btn = activeById(ids.readingChatNoteDraftBtn, "button");
   const badge = activeById(ids.readingChatNoteDraftBadge);
-  const moreBtn = activeById(ids.readingChatMoreBtn, "button");
-  const moreNoteDraftBtn = activeById(ids.readingChatMoreNoteDraftBtn, "button");
-  if (!btn && !moreBtn && !moreNoteDraftBtn) return;
+  if (!btn) return;
   const seq = ++noteDraftIndicatorSeq;
   const bvid = String(state.clip.bvid || "").trim();
   const url = String(state.clip.currentUrl || (typeof location !== "undefined" ? location.href : "")).trim();
@@ -661,9 +665,7 @@ async function syncNoteDraftTriggerIndicator(): Promise<void> {
   syncNoteDraftHeaderUi(
     {
       triggerBtn: btn,
-      triggerBadge: badge,
-      moreBtn,
-      moreNoteDraftBtn
+      triggerBadge: badge
     },
     countVideoNoteDraftChars(rec?.markdown ?? "")
   );

@@ -249,7 +249,7 @@ function init(): void {
           await hydrateReaderStateFromSettings(settings);
           await applyReadingViewPresentation();
           const reader = await ensureReaderDomain();
-          await reader.enterReaderMode();
+          await reader.enterReaderMode(shouldEnterReaderMode ? "restore" : "open");
         } catch (error) {
           rollbackEntering();
           logWarn("[BILISCRIPT] reader mode direct entry failed", error);

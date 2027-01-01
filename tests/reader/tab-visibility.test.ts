@@ -83,14 +83,26 @@ describe("字幕 tab body 可见性谓词（候选 06）", () => {
     expect(readerState.isReadingSubtitleBodyVisible(), "抽屉收起回落").toBe(true);
   });
 
-  it("B. 投影一致锁：状态谓词与 DOM 三通道逐次相符", async () => {
+  it("恢复阅读器时保留上次打开的字幕页", async () => {
+    await chrome.storage.local.set({ readerActiveScriptTab: "subtitle" });
+    await reader.enterReaderMode("restore");
+
+    expect(readerState.isReadingSubtitleBodyVisible()).toBe(true);
+    expect(domSaysSubtitleBodyVisible()).toBe(true);
+    expect(document.activeElement).toBe(document.getElementById(ids.readingTabSubtitle));
+  });
+
+  it("常规打开默认对话，切换页面时字幕可见性与 DOM 一致", async () => {
+    await chrome.storage.local.set({ readerActiveScriptTab: "subtitle" });
     state.clip.subtitleBody = [{ from: 0, to: 10, content: "大家好" }];
     document.documentElement.setAttribute("data-biliscript-reader-mode", "1");
     document.body.setAttribute("data-biliscript-reader-mode", "1");
     await reader.enterReaderMode();
 
-    expect(readerState.isReadingSubtitleBodyVisible(), "打开默认为字幕 tab").toBe(true);
-    expect(domSaysSubtitleBodyVisible(), "DOM 同口径").toBe(true);
+    expect(readerState.getReaderActiveScriptTab()).toBe("chat");
+    expect(await chrome.storage.local.get("readerActiveScriptTab")).toEqual({ readerActiveScriptTab: "chat" });
+    expect(readerState.isReadingSubtitleBodyVisible(), "默认对话隐藏字幕").toBe(false);
+    expect(domSaysSubtitleBodyVisible(), "DOM 同口径").toBe(false);
 
     await activation.activateScriptTab("overview");
     expect(readerState.isReadingSubtitleBodyVisible(), "切到概览后谓词").toBe(false);

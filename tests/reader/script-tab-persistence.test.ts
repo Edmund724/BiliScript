@@ -20,14 +20,14 @@ beforeEach(async () => {
 });
 
 describe("reader 当前标签持久化叶子", () => {
-  it("normalizeReaderScriptTab：三个合法标签原样返回，其余值回落 subtitle", () => {
+  it("normalizeReaderScriptTab：三个合法标签原样返回，其余值回落 chat", () => {
     expect(persistence.normalizeReaderScriptTab("subtitle")).toBe("subtitle");
     expect(persistence.normalizeReaderScriptTab("overview")).toBe("overview");
     expect(persistence.normalizeReaderScriptTab("chat")).toBe("chat");
-    expect(persistence.normalizeReaderScriptTab("ghost")).toBe("subtitle");
-    expect(persistence.normalizeReaderScriptTab(undefined)).toBe("subtitle");
-    expect(persistence.normalizeReaderScriptTab(3)).toBe("subtitle");
-    expect(persistence.normalizeReaderScriptTab({ tab: "chat" })).toBe("subtitle");
+    expect(persistence.normalizeReaderScriptTab("ghost")).toBe("chat");
+    expect(persistence.normalizeReaderScriptTab(undefined)).toBe("chat");
+    expect(persistence.normalizeReaderScriptTab(3)).toBe("chat");
+    expect(persistence.normalizeReaderScriptTab({ tab: "chat" })).toBe("chat");
   });
 
   it("isReaderScriptTab：三个合法标签为真，其余（含非字符串）为假", () => {
@@ -46,19 +46,19 @@ describe("reader 当前标签持久化叶子", () => {
     expect(storageLocal().get).toHaveBeenCalledWith(persistence.READER_ACTIVE_TAB_KEY);
   });
 
-  it("load：缺失值 → subtitle", async () => {
+  it("load：缺失值 → chat", async () => {
     storageLocal().get.mockResolvedValue({});
-    await expect(persistence.loadReaderScriptTab()).resolves.toBe("subtitle");
+    await expect(persistence.loadReaderScriptTab()).resolves.toBe("chat");
   });
 
-  it("load：非法值 → subtitle（不把存储里的脏值当标签）", async () => {
+  it("load：非法值 → chat（不把存储里的脏值当标签）", async () => {
     storageLocal().get.mockResolvedValue({ [persistence.READER_ACTIVE_TAB_KEY]: "ghost" });
-    await expect(persistence.loadReaderScriptTab()).resolves.toBe("subtitle");
+    await expect(persistence.loadReaderScriptTab()).resolves.toBe("chat");
   });
 
-  it("load：读取抛错 → subtitle，不向调用方抛（进入阅读模式不得因此失败）", async () => {
+  it("load：读取抛错 → chat，不向调用方抛（进入阅读模式不得因此失败）", async () => {
     storageLocal().get.mockRejectedValue(new Error("storage unavailable"));
-    await expect(persistence.loadReaderScriptTab()).resolves.toBe("subtitle");
+    await expect(persistence.loadReaderScriptTab()).resolves.toBe("chat");
   });
 
   it("save：按同一键写入 local", () => {

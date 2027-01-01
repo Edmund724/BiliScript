@@ -128,6 +128,7 @@ beforeEach(async () => {
   document.body.innerHTML = "";
   await loadReaderModules();
   mountReaderSkeleton(ids);
+  readerState.setReaderActiveScriptTab("subtitle");
   video = mountPlayerChain();
   installFakeRaf();
   Element.prototype.scrollIntoView = () => {};

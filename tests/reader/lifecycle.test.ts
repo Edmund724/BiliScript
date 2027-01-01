@@ -105,20 +105,20 @@ describe("reader 生命周期", () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
   });
 
-  it("页内文摘按钮打开：按钮摘除后聚焦当前标签，关闭归还到新补回的按钮", async () => {
+  it("页内文摘按钮打开：按钮摘除后聚焦对话历史入口，关闭归还到新补回的按钮", async () => {
     state.clip.bvid = "BV1test000000";
     const source = document.createElement("button");
     source.id = "biliscript-script-button";
     document.body.appendChild(source);
     source.focus();
-    const activeTab = document.getElementById(ids.readingTabSubtitle) as HTMLButtonElement;
-    const focusSpy = vi.spyOn(activeTab, "focus");
+    const historyButton = document.getElementById(ids.readingChatHistoryBtn) as HTMLButtonElement;
+    const focusSpy = vi.spyOn(historyButton, "focus");
 
     const entering = shell.enterReaderMode();
     source.remove();
     await entering;
 
-    expect(document.activeElement).toBe(activeTab);
+    expect(document.activeElement).toBe(historyButton);
     expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
 
     const replacement = document.createElement("button");
@@ -174,13 +174,13 @@ describe("reader 生命周期", () => {
     expect(document.activeElement).toBe(source);
   });
 
-  it("URL 等无可靠来源：打开聚焦当前标签，无新按钮时关闭聚焦安全宿主", async () => {
+  it("URL 等无可靠来源：打开聚焦对话历史入口，无新按钮时关闭聚焦安全宿主", async () => {
     state.clip.bvid = "BV1test000000";
     expect(document.activeElement).toBe(document.body);
 
     await shell.enterReaderMode();
 
-    expect(document.activeElement).toBe(document.getElementById(ids.readingTabSubtitle));
+    expect(document.activeElement).toBe(document.getElementById(ids.readingChatHistoryBtn));
     shell.closeReadingView();
     shell.restoreReadingViewFocus();
 
@@ -199,7 +199,7 @@ describe("reader 生命周期", () => {
 
     const video = document.querySelector("video") as HTMLVideoElement;
     video.currentTime = 0;
-    await shell.enterReaderMode();
+    await shell.enterReaderMode("open", "subtitle");
     shell.closeReadingView();
 
     video.currentTime = 600;
@@ -214,7 +214,7 @@ describe("reader 生命周期", () => {
     const windowScrollSpy = vi.fn();
     window.scrollTo = windowScrollSpy;
 
-    await shell.enterReaderMode();
+    await shell.enterReaderMode("restore", "subtitle");
 
     const active = document.querySelector(".biliscript-reading-item.is-active") as HTMLElement;
     expect(active?.dataset.index).toBe("300");
