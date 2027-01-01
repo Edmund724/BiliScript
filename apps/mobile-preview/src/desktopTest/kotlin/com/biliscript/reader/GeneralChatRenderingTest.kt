@@ -173,7 +173,8 @@ class GeneralChatRenderingTest {
             val menu = onNodeWithTag("unified_chat_drawer_button").fetchSemanticsNode().boundsInRoot
             val newChat = onNodeWithTag("unified_chat_new_button").fetchSemanticsNode().boundsInRoot
             val title = onNodeWithTag("unified_chat_top_title").assertTextEquals("如何理解数据")
-            assertTrue(menu.right <= newChat.left && newChat.right <= title.fetchSemanticsNode().boundsInRoot.left)
+            val titleBounds = title.fetchSemanticsNode().boundsInRoot
+            assertTrue(menu.right <= titleBounds.left && titleBounds.right <= newChat.left)
             onNodeWithTag("unified_chat_drawer_search").assertDoesNotExist()
             onNodeWithTag("unified_chat_drawer_button").performSemanticsAction(SemanticsActions.OnClick)
             onNodeWithContentDescription("收起侧栏").assertIsDisplayed()

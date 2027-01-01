@@ -147,7 +147,6 @@ export async function startGeneralPanel(root: HTMLElement, workbench?: Workbench
         displayedSegment = selected;
         workbench?.historyChanged(cards, selected);
       },
-      ...(!workbench ? { close: () => window.close() } : {}),
       ...(!popup && !collection ? {
         async openWindow() {
           const url = new URL(chrome.runtime.getURL("side-panel.html"));

@@ -58,10 +58,6 @@ html[data-general-chat] #biliscript-reading-view {
 
   .biliscript-reading-actions { display: none; }
 
-  .biliscript-reading-script-panel:has(.general-close) {
-    --general-actions-width: 72px;
-  }
-
   .biliscript-reading-icon-btn {
     flex: none;
   }

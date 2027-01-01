@@ -1674,11 +1674,6 @@ async function initChatTab({ consumeIntent }: { consumeIntent: boolean }): Promi
   chatDomain.renderInitialState();
   syncToolsVideoContextItems();
   if (general) {
-    const close = generalRoot?.querySelector<HTMLButtonElement>(".general-close");
-    if (close && general.close) {
-      close.hidden = false;
-      close.onclick = general.close;
-    }
     const popout = generalRoot?.querySelector<HTMLButtonElement>(".general-popout");
     if (popout && general.openWindow) {
       const openWindow = general.openWindow;

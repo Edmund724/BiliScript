@@ -51,8 +51,8 @@ internal fun ChatWorkspaceTopBar(
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
         ConversationHistoryButton(onOpenHistory)
-        if (!video) NewChatButton()
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center() }
+        if (!video) NewChatButton()
         headerAction?.invoke()
         if (video) NewChatButton()
     }

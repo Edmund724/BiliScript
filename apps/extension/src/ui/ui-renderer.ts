@@ -117,7 +117,6 @@ export function buildUiHtml(): string {
               <div class="biliscript-reading-header-copy">
                 ${general ? `
                   ${document.documentElement.dataset.workbenchChat ? "" : `<button type="button" class="biliscript-reading-icon-btn general-sidebar-toggle" aria-label="展开侧栏">${renderUiIcon("panelLeftOpen")}</button>`}
-                  <button id="${ids.readingChatNewBtn}" type="button" class="biliscript-reading-icon-btn" title="新聊天" aria-label="新聊天">${renderUiIcon("newChat")}</button>
                   <strong class="general-chat-title">通用对话</strong>` : ""}
                 <div id="${ids.readingMeta}" class="biliscript-reading-meta" hidden></div>
               </div>
@@ -205,7 +204,6 @@ export function buildUiHtml(): string {
                   </div>
                   <button id="${ids.readingChatDisplaySettingsBtn}" type="button" class="biliscript-reading-chat-more-item biliscript-reading-chat-more-link"><span>更多显示设置</span>${renderUiIcon("chevronRight", { size: 15 })}</button>
                 </div>
-                ${general && !document.documentElement.dataset.workbenchChat ? `<button type="button" class="biliscript-reading-icon-btn general-close" title="关闭" aria-label="关闭">${READING_HEADER_ICONS.close}</button>` : ""}
                 ${supportsBatchSummary ? buildChatBatchPopoverHtml() : ""}
               </div>
             </div>

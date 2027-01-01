@@ -195,8 +195,8 @@ async function checkLayout(panel, width) {
     const tools = buttons.map(el => el.getBoundingClientRect());
     return card.width >= width - 48 && Math.abs(card.x * 2 + card.width - width) < 4 &&
       d.querySelector("#biliscript-reading-chat-more-btn").getAttribute("aria-label") === "更多" &&
-      buttons.length === 4 && buttons.at(-1).matches(".general-close") && buttons[0].matches(".general-sidebar-toggle") &&
-      buttons[1].getAttribute("aria-label") === "新聊天" &&
+      buttons.length === 2 && buttons[0].matches(".general-sidebar-toggle") &&
+      buttons[1].matches("#biliscript-reading-chat-more-btn") &&
       tools.every((r, i) => r.x >= 0 && r.right <= width && tools.slice(0,i).every(t =>
         r.x >= t.right || r.y >= t.bottom || r.bottom <= t.y)) &&
       input.clientWidth > width * .72 && Math.abs(heading.x * 2 + heading.width - width) < 4 &&
@@ -258,6 +258,17 @@ async function openDrawer(panel) {
   `)));
 }
 
+async function startNewChat(panel) {
+  const open = await panel.evaluate(child('!!d.querySelector(".general-sidebar[open]")'));
+  if (!open) {
+    await click(panel, ".general-sidebar-toggle");
+    await waitFor("侧栏展开", () => panel.evaluate(child(`
+      d.querySelector(".general-sidebar[open]") && !d.querySelector(".general-sidebar").getAnimations().length
+    `)));
+  }
+  await click(panel, ".general-sidebar-new");
+}
+
 async function checkPopup(ctx, panel, worker) {
   const segment = await panel.evaluate("window.biliscriptGeneralPanel.activeSegmentId");
   const suffix = "side-panel.html?general=1&popup=1&segment=" + encodeURIComponent(segment);
@@ -269,7 +280,8 @@ async function checkPopup(ctx, panel, worker) {
     d.querySelector(".chat-messages").innerText.includes("已收到问题 2")
   `)));
   await screenshot(popup, path.join(out, "popup.png"));
-  await click(popup, ".general-close");
+  const popupWindowId = await popup.evaluate("window.biliscriptGeneralPanel.windowId");
+  await worker.evaluate(`chrome.windows.remove(${popupWindowId})`);
   await waitFor("独立窗口关闭", () => worker.evaluate(`chrome.tabs.query({}).then(tabs => !tabs.some(tab => tab.url?.endsWith("${suffix}")))`));
   check("关闭独立窗口后侧栏仍显示原段", await panel.evaluate(child('d.querySelector(".chat-messages").innerText.includes("已收到问题 2")')));
 }
@@ -431,7 +443,7 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
   await click(panel, menu);
   await send(panel, "Tokio 调度器采用任务窃取策略", 5);
   const previousSegment = await panel.evaluate("window.biliscriptGeneralPanel.activeSegmentId");
-  await click(panel, "#biliscript-reading-chat-new-btn");
+  await startNewChat(panel);
   await waitFor("新聊天先显示欢迎态和分割线", () => panel.evaluate(child(`
     !d.querySelector(".chat-msg") && !!d.querySelector(".chat-center-error") &&
     d.querySelector("[data-pending-segment-divider]")?.innerText === "新话题 · 独立上下文"
@@ -496,7 +508,7 @@ async function checkCompaction(panel, fixture, worker, sourceId, otherId) {
     calls.length === 9 && calls[7].includes("模拟超限") && calls[8].includes("模拟超限") &&
     calls[8].includes("归档结果5") && summaries[4].includes("归档结果4") &&
     recovered.messages.length === 16 && recovered.messages[2].content === "早期事实");
-  await click(panel, "#biliscript-reading-chat-new-btn");
+  await startNewChat(panel);
   await send(panel, "独立段的内容", 13);
   await openDrawer(panel);
   await click(panel, ".general-segment-title", "早期事实");
@@ -762,7 +774,7 @@ try {
       await resizePanel(panel, 216);
       await openChatMenu(panel, "compact-menu.png");
       await click(panel, "#biliscript-reading-chat-more-btn");
-      await click(panel, "#biliscript-reading-chat-new-btn");
+      await startNewChat(panel);
       await waitFor("新聊天显示空白欢迎态", () => panel.evaluate(child('!d.querySelector(".chat-msg") && !!d.querySelector(".chat-center-error")')));
       await clearMain(panel);
       check("未选网页时不占用输入框上方空间", await panel.evaluate(child('d.querySelector(".general-page-bar").offsetHeight === 0')));
@@ -774,7 +786,7 @@ try {
       await checkCompaction(panel, compaction, worker, sourceId, other.id);
       await clearMain(panel);
       await checkBrowserOperations({
-        ctx, panel, cdp, worker, offscreen, listen: handler => { browse = handler; }, out, check, child, click, send
+        ctx, panel, cdp, worker, offscreen, listen: handler => { browse = handler; }, out, check, child, click, send, startNewChat
       });
       const winId = await panel.evaluate("window.biliscriptGeneralPanel.windowId");
       await worker.evaluate(`chrome.sidePanel.close({windowId:${winId}})`);

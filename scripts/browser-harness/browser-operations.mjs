@@ -40,7 +40,7 @@ function operationFixture(offscreen, tools, answer, pauseAt) {
   return { requests, respond, resume: gate.resolve };
 }
 
-export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen, listen, out, check, child, click, send}) {
+export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen, listen, out, check, child, click, send, startNewChat}) {
   const interceptor = await CDP.connect(ctx.browser.version.webSocketDebuggerUrl);
   ctx.cdps.push(interceptor);
   const visited = [];
@@ -61,7 +61,7 @@ export async function checkBrowserOperations({ctx, panel, cdp, worker, offscreen
   await cdp.evaluate("document.body.innerHTML = " + JSON.stringify(fixture));
   const model = operationFixture(offscreen, readTools, 12);
   listen(model.respond);
-  await click(panel, "#biliscript-reading-chat-new-btn");
+  await startNewChat(panel);
   await waitFor("切换到浏览任务", () => panel.evaluate(child('!!input && !!d.querySelector("[data-pending-segment-divider]")')));
   const isEnabled = () => panel.evaluate(child(`d.querySelector("${toggle}").getAttribute("aria-pressed") === "true"`));
   check("新对话默认关闭浏览器操作", !await isEnabled());

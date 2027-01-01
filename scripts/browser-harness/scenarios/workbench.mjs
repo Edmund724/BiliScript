@@ -206,8 +206,8 @@ async function run(ctx) {
     await click(cdp, "#recent button:first-child");
     await expect("选择最近段还原原文与高亮", chat(`doc.body.innerText.includes("已对照两份课程资料") &&
       document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}"`));
-    await click(cdp, "#biliscript-reading-chat-new-btn", true);
-    await expect("内嵌页新聊天清除侧栏当前项", blank);
+    await click(cdp, "#start");
+    await expect("工作台新聊天清除侧栏当前项", blank);
     await click(cdp, "#biliscript-reading-chat-input", true);
     await cdp.send("Input.insertText", { text: "另一个问题" });
     await click(cdp, ".chat-send-btn", true);

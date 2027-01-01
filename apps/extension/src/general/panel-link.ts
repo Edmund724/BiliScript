@@ -28,7 +28,6 @@ export interface GeneralPanelLink {
   segmentChanged(segmentId: string, isParallelWindow?: boolean): void;
   historyChanged(cards: readonly GeneralSegmentCard[], currentId: string | null): void;
   openWindow?(): Promise<void>;
-  close?(): void;
   open(id?: string): void;
 }
 

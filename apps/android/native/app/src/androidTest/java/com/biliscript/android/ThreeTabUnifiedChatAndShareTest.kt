@@ -626,7 +626,7 @@ class ThreeTabUnifiedChatAndShareTest {
         val newChat = composeRule.onNodeWithTag("unified_chat_new_button").getUnclippedBoundsInRoot()
         val history = composeRule.onNodeWithTag("unified_chat_drawer_button").getUnclippedBoundsInRoot()
         val title = composeRule.onNodeWithTag("unified_chat_top_title").getUnclippedBoundsInRoot()
-        assertTrue(history.right <= newChat.left && newChat.right <= title.left && title.right <= speaker.left)
+        assertTrue(history.right <= title.left && title.right <= newChat.left && newChat.right <= speaker.left)
         startStreaming("第一问")
         composeRule.onNodeWithContentDescription("开启自动朗读").performTouchInput { click() }
         val hint = composeRule.onNodeWithText("自动朗读已开启").assertIsDisplayed().getUnclippedBoundsInRoot()
