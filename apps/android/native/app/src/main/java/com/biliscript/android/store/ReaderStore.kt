@@ -531,6 +531,21 @@ internal class ReaderStore(
         host.storage.latestGeneralTurn(firstUserId)?.let { ChatMessageRecord.listFromJsonArray(JSONArray(it)) }
     }
 
+    suspend fun loadGeneralSegment(id: String?): Result<JSONObject?> = safeCall {
+        host.storage.history.loadGeneralSegment(id)?.let(::JSONObject)
+    }
+
+    suspend fun generalTopics() = safeCall { host.storage.generalTopics() }
+
+    suspend fun mergeLegacy(ids: List<String>) = safeCall {
+        host.storage.mergeLegacy(ids)
+        host.scheduleGeneralIndex()
+    }
+
+    suspend fun deleteGeneralSegment(id: String) = safeCall {
+        host.storage.deleteGeneralSegment(id).also { if (it) host.scheduleGeneralIndex() }
+    }
+
     suspend fun saveConversation(conversation: JSONObject): Result<Unit> = safeCall {
         host.dispatch("saveConversation", JSONArray().put(conversation))
     }

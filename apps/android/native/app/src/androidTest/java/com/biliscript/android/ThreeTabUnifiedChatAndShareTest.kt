@@ -222,7 +222,11 @@ class ThreeTabUnifiedChatAndShareTest {
                 store.openVideo("BV1mAam6tEL8").getOrThrow()
             }
             val record = compactionRecord(opened.clipKey, original)
-            runBlocking { store.saveConversation(record).getOrThrow() }
+            val before = runBlocking {
+                store.saveConversation(record).getOrThrow()
+                store.loadConversation(record.getString("id"), opened.clipKey).getOrThrow()!!.getJSONArray("messages")
+            }
+            assertEquals("video:conv-1", before.getJSONObject(0).getString("segmentId"))
             val launch = MainLaunchRequest(
                 requestId = 1, input = opened.clip.url, clipKey = opened.clipKey,
                 conversationId = record.getString("id"), skipAutoOverview = true
@@ -247,7 +251,7 @@ class ThreeTabUnifiedChatAndShareTest {
             }
             val saved = runBlocking { store.loadConversation(launch.conversationId, opened.clipKey).getOrThrow()!! }
             assertEquals(2L, saved.getLong("updatedAt"))
-            assertEquals(record.getJSONArray("messages").toString(), saved.getJSONArray("messages").toString())
+            assertEquals(before.toString(), saved.getJSONArray("messages").toString())
             assertEquals(2, saved.getJSONObject("summaryAnchor").getInt("coveredMessageCount"))
             assertTrue(server.summaries.single().contains(original))
             assertTrue(server.requests.isEmpty())

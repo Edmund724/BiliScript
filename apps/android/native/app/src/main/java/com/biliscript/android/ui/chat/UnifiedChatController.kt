@@ -1,6 +1,7 @@
 package com.biliscript.android.ui.chat
 
 import com.biliscript.mobile.chat.resolveModelChoices
+import com.biliscript.mobile.chat.ConversationEntry
 import androidx.compose.runtime.Immutable
 import com.biliscript.android.assistantMessageId
 import com.biliscript.android.model.ActiveTaskItem
@@ -40,6 +41,7 @@ internal data class UnifiedChatUiState(
     val pendingManualSegment: Boolean = false,
     val currentSegmentId: String? = null,
     val messages: List<ChatMessageRecord> = emptyList(),
+    val topics: List<ConversationEntry> = emptyList(),
     val allConversations: List<ConversationSummaryModel> = emptyList(),
     val conversationsLoading: Boolean = false,
     val conversationSearchQuery: String = "",
@@ -71,8 +73,8 @@ internal class UnifiedChatController(
     private val activeConversationId = GENERAL_MAIN_STREAM_ID
     private var pendingSegmentId by drafts::pendingSegmentId
     private var selectedSegmentId by drafts::selectedSegmentId
-    private var legacyGeneralMigrationStarted: Boolean = false
     private var allConversations: List<ConversationSummaryModel> = emptyList()
+    private var topics: List<ConversationEntry> = emptyList()
     private var conversationsLoading: Boolean = false
     private var conversationSearchQuery by drafts::conversationSearchQuery
     private var draft by drafts::general
@@ -158,7 +160,8 @@ internal class UnifiedChatController(
         returnToGeneralChat()
         if (selected == null && pendingSegmentId != null) return
         if (currentSegmentId != selected) {
-            chat.reset(keepConversation = true)
+            conversationLoadJob?.cancel()
+            chat.reset()
             drafts.selectDraft(selected)
         }
         selectedSegmentId = selected
@@ -176,24 +179,18 @@ internal class UnifiedChatController(
 
     fun deleteGeneralSegment(segmentId: String) {
         val target = segmentId.trim()
-        if (target.isEmpty() || store.chatBusy(contextKey, activeConversationId)) return
+        if (target.isEmpty() || store.chatBusy(contextKey, activeConversationId, target)) return
         scope.launch {
-            val current = chat.conversation ?: store.loadConversation(GENERAL_MAIN_STREAM_ID, contextKey)
-                .getOrNull()?.let(ChatConversationRecord::fromJson) ?: return@launch
-            val kept = current.messages.filterNot { it.generalSegmentId() == target }
-            if (kept.size == current.messages.size) return@launch
-            val updated = current.copy(updatedAt = System.currentTimeMillis(), messages = kept)
-            store.saveConversation(updated.toJson()).onSuccess {
-                if (currentSegmentId == target) {
-                    drafts.forgetSegment(target)
-                    drafts.selectDraft(findLatestGeneralSegmentId(kept))
-                    selectedSegmentId = null
-                    chat.clearTurnError()
-                } else drafts.forgetSegment(target)
-                chat.conversation = updated
-                publishState()
-                refreshAllConversations()
+            if (store.deleteGeneralSegment(target).getOrNull() != true) return@launch
+            drafts.forgetSegment(target)
+            topics = topics.filterNot { it.id == target }
+            if (currentSegmentId == target) {
+                selectedSegmentId = null
+                drafts.selectDraft(null)
+                chat.reset()
+                loadMainStream()
             }
+            refreshAllConversations()
         }
     }
 
@@ -241,6 +238,13 @@ internal class UnifiedChatController(
                 .onSuccess { list ->
                     allConversations = list.sortedByDescending { it.updatedAtMs }
                     migrateLegacyGeneralConversationsIfNeeded(list)
+                    if (conversationSearchQuery.isBlank()) {
+                        store.generalTopics().onSuccess { topics = topicCards(it) }
+                    } else {
+                        store.loadConversation(GENERAL_MAIN_STREAM_ID, contextKey).onSuccess { record ->
+                            topics = buildGeneralSegmentCards(record?.let(ChatConversationRecord::fromJson)?.messages.orEmpty())
+                        }
+                    }
                 }
             conversationsLoading = false
             publishState()
@@ -248,67 +252,21 @@ internal class UnifiedChatController(
     }
 
     private suspend fun migrateLegacyGeneralConversationsIfNeeded(list: List<ConversationSummaryModel>) {
-        if (legacyGeneralMigrationStarted) return
         val legacy = list.filter {
             it.contextKey == contextKey && !it.isVideoContext && it.id.isNotBlank() && it.id != GENERAL_MAIN_STREAM_ID
         }
-        if (legacy.isEmpty()) {
-            legacyGeneralMigrationStarted = true
-            return
-        }
-        legacyGeneralMigrationStarted = true
-        val mainRecord = chat.conversation ?: store.loadConversation(GENERAL_MAIN_STREAM_ID, contextKey)
-            .getOrNull()?.let(ChatConversationRecord::fromJson)
-        val existingSegIds = mainRecord?.messages?.mapTo(mutableSetOf()) { it.generalSegmentId() } ?: mutableSetOf()
-        val migratedMessages = mutableListOf<ChatMessageRecord>()
-        val migratedIds = mutableListOf<String>()
-        for (summary in legacy.sortedBy { it.updatedAtMs }) {
-            val legacyRecord = store.loadConversation(summary.id, contextKey)
-                .getOrNull()?.let(ChatConversationRecord::fromJson) ?: continue
-            migratedIds.add(summary.id)
-            if (summary.id in existingSegIds || legacyRecord.messages.isEmpty()) continue
-            val baseTs = legacyRecord.createdAt.takeIf { it > 0L } ?: summary.updatedAtMs
-            legacyRecord.messages.forEachIndexed { idx, msg ->
-                val extra = msg.rawExtraJson?.let { org.json.JSONObject(it.toString()) } ?: org.json.JSONObject()
-                extra.put("segmentId", summary.id)
-                if (extra.optLong("createdAt", 0L) <= 0L) extra.put("createdAt", baseTs + idx)
-                migratedMessages.add(msg.copy(rawExtraJson = extra))
-            }
-            existingSegIds.add(summary.id)
-        }
-        if (migratedMessages.isNotEmpty()) {
-            val now = System.currentTimeMillis()
-            val merged = (mainRecord ?: ChatConversationRecord(
-                id = GENERAL_MAIN_STREAM_ID,
-                title = "通用对话",
-                contextKey = contextKey,
-                contextTitle = "",
-                contextUrl = "",
-                createdAt = now,
-                updatedAt = now,
-                messages = emptyList()
-            )).copy(
-                updatedAt = now,
-                messages = migratedMessages + mainRecord?.messages.orEmpty()
-            )
-            store.saveConversation(merged.toJson()).getOrElse {
-                legacyGeneralMigrationStarted = false
-                return
-            }
-            chat.conversation = merged
-        }
-        for (id in migratedIds) {
-            store.deleteConversation(id, contextKey)
-        }
-        if (migratedIds.isNotEmpty()) {
-            allConversations = allConversations.filterNot { it.contextKey == contextKey && it.id in migratedIds }
-            publishState()
-        }
+        if (legacy.isEmpty()) return
+        val ids = legacy.sortedBy { it.updatedAtMs }.map { it.id }
+        store.mergeLegacy(ids).getOrElse { return }
+        allConversations = allConversations.filterNot { it.contextKey == contextKey && it.id in ids }
+        loadMainStream()
     }
 
     fun updateConversationSearchQuery(query: String) {
         if (conversationSearchQuery == query) return
+        val changedScope = conversationSearchQuery.isBlank() != query.isBlank()
         conversationSearchQuery = query
+        if (changedScope) refreshAllConversations()
         publishState()
     }
 
@@ -372,7 +330,7 @@ internal class UnifiedChatController(
     private fun loadMainStream() {
         conversationLoadJob?.cancel()
         conversationLoadJob = scope.launch {
-            chat.reload(contextKey, activeConversationId, selected = { true }) { json ->
+            chat.reload(contextKey, activeConversationId, selected = { true }, segmentId = selectedSegmentId) { json ->
                 if (json == null) chat.conversation = null
                 if (pendingSegmentId == null) currentSegmentId?.let { segment ->
                     drafts.bindDraft(segment)
@@ -435,7 +393,8 @@ internal class UnifiedChatController(
         val firstUserId = chat.complete()
         if (firstUserId == null || !refreshGeneralTurn(firstUserId)) {
             if (!chat.matchesTerminal(requestId)) return refreshBackgroundTurn()
-            chat.reload(contextKey, activeConversationId, selected = { chat.matchesTerminal(requestId) }) { json ->
+            chat.reload(contextKey, activeConversationId, selected = { chat.matchesTerminal(requestId) },
+                segmentId = selectedSegmentId ?: chatStream.value?.segmentId) { json ->
                 if (json == null) chat.conversation = null
             }
         }
@@ -492,6 +451,7 @@ internal class UnifiedChatController(
         currentSegmentId = currentSegmentId,
         editorId = drafts.generalEditorId,
         messages = chat.messages,
+        topics = topics,
         allConversations = allConversations,
         conversationsLoading = conversationsLoading,
         conversationSearchQuery = conversationSearchQuery,
