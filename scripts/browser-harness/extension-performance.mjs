@@ -112,7 +112,7 @@ async function measure({ evaluate, click, navigate, enter, base, version }, prox
     await click(close, await hit(close));
     await waitFor("关闭阅读器", () => evaluate(`!document.querySelector('#biliscript-reading-view.open')`));
     await navigate(base + "workbench.html");
-    row.workbench = await sample("workbench", null, "#start:enabled");
+    row.workbench = await sample("workbench", null, "#settings:enabled");
     row.library = await sample("library", "#library", "#scope + button", "全部资料");
     if (i === 0) await capture(["#library", "#scope + button", "#query"]);
     rows.push(row);
