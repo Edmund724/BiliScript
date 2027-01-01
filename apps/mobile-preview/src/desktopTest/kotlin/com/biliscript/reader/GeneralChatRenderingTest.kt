@@ -158,10 +158,10 @@ class GeneralChatRenderingTest {
     private fun segmentDrawer(mode: ReaderThemeMode, palette: ReaderPalette) {
         val now = System.currentTimeMillis()
         val entries = generalSegmentEntries(listOf(
-            GeneralSegmentMessage("first", "user", "如何理解数据\n举个例子", now - 86_400_000L),
-            GeneralSegmentMessage("first", "assistant", "**关联**不代表因果", now - 86_399_000L),
-            GeneralSegmentMessage("second", "user", "自然笔记", now),
-            GeneralSegmentMessage("second", "assistant", "北方的鸟类迁徙", now),
+            GeneralSegmentMessage("second", "user", "自然笔记", now - 86_400_000L),
+            GeneralSegmentMessage("second", "assistant", "北方的鸟类迁徙", now - 86_400_000L),
+            GeneralSegmentMessage("first", "user", "如何理解数据？举个例子", now - 172_800_000L),
+            GeneralSegmentMessage("first", "assistant", "**关联**不代表因果", now - 172_800_000L),
             GeneralSegmentMessage("first", "user", "补充统计方法", now)
         )) { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }
         val page = ChatPage().apply {
@@ -172,16 +172,18 @@ class GeneralChatRenderingTest {
             setContent { SampleTheme(mode, palette) { page.Show() } }
             val menu = onNodeWithTag("unified_chat_drawer_button").fetchSemanticsNode().boundsInRoot
             val newChat = onNodeWithTag("unified_chat_new_button").fetchSemanticsNode().boundsInRoot
-            val title = onNodeWithTag("unified_chat_top_title").assertTextEquals("如何理解数据")
+            val title = onNodeWithTag("unified_chat_top_title").assertTextEquals("如何理解数据？")
             val titleBounds = title.fetchSemanticsNode().boundsInRoot
             assertTrue(menu.right <= titleBounds.left && titleBounds.right <= newChat.left)
             onNodeWithTag("unified_chat_drawer_search").assertDoesNotExist()
             onNodeWithTag("unified_chat_drawer_button").performSemanticsAction(SemanticsActions.OnClick)
             onNodeWithContentDescription("收起侧栏").assertIsDisplayed()
+            onNodeWithText("最近").assertIsDisplayed()
             val today = onNodeWithText("今天").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val yesterday = onNodeWithText("昨天").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            assertTrue(today.bottom <= yesterday.top)
-            onNodeWithTag("unified_chat_item_first").assertIsSelected().assertTextContains("关联不代表因果")
+            val resumed = onNodeWithTag("unified_chat_item_first").assertIsSelected().assertTextContains("关联不代表因果")
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue(today.bottom <= resumed.top && resumed.bottom <= yesterday.top)
             onNodeWithText("3 条消息").assertIsDisplayed()
             capture("general-drawer-360-${palette.name.lowercase()}-${mode.name.lowercase()}")
             onNodeWithTag("unified_chat_drawer_search").performTextInput("统计   因果")
@@ -244,7 +246,11 @@ class GeneralChatRenderingTest {
             setContent { SampleTheme { page.Show() } }
             onNodeWithTag("unified_chat_drawer_button").performClick()
             onNodeWithTag("unified_chat_drawer_search").performTextInput(keyword)
-            runOnIdle { page.items = listOf(firstChat, secondChat.copy(matchedQuery = keyword)) }
+            runOnIdle {
+                page.items = listOf(firstChat, secondChat.copy(
+                    excerpt = "最新一轮", dateLabel = "昨天", searchText = "自然笔记\n最新一轮", matchedQuery = keyword
+                ))
+            }
             onNodeWithTag("unified_chat_item_second").assertIsDisplayed()
             onNodeWithTag("unified_chat_item_first").assertDoesNotExist()
             onNodeWithTag("unified_chat_drawer_search").performTextReplacement("数据")

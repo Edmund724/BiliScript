@@ -52,9 +52,12 @@ class ConversationDrawerTest {
         DesktopSession {}.use { host ->
             val clip = runBlocking { host.reader.open() }
             val video = ConversationEntry("video", clip.title, "比较原文", videoKey = clip.clipKey)
-            val ordinary = ConversationEntry("chat", "普通记录", "另一个话题")
+            val ordinary = ConversationEntry(video.id, "普通记录", "另一个话题")
             runDesktopComposeUiTest(width = 390, height = 800) {
                 var active by mutableStateOf<ConversationEntry?>(video)
+                val row = hasTestTag("unified_chat_item_video")
+                val videoRow = onNode(row and hasText(video.excerpt))
+                val ordinaryRow = onNode(row and hasText(ordinary.excerpt))
                 setContent {
                     SampleTheme(ReaderThemeMode.LIGHT) {
                         val pages = rememberSaveableStateHolder()
@@ -62,7 +65,7 @@ class ConversationDrawerTest {
                         pages.SaveableStateProvider(if (reader) "reader" else "home") {
                             var query by rememberSaveable { mutableStateOf("") }
                             GeneralChatWorkspace(
-                                title = active?.title.orEmpty(), items = if (reader) listOf(video) else listOf(ordinary),
+                                title = active?.title.orEmpty(), items = listOf(video, ordinary),
                                 currentId = active?.id, videoKey = active?.videoKey,
                                 query = query, onQueryChange = { query = it }, itemActions = {},
                                 onNew = { active = null }, onOpen = { active = it }
@@ -74,21 +77,28 @@ class ConversationDrawerTest {
                     }
                 }
                 history()
+                onNodeWithText("最近").assertIsDisplayed()
+                onNodeWithText("视频会话").assertIsDisplayed()
+                videoRow.assertIsSelected()
+                ordinaryRow.assertIsNotSelected()
                 onNodeWithText("当前视频").performClick()
+                ordinaryRow.assertDoesNotExist()
                 search.performTextInput("原文")
                 onNodeWithTag("drawer_new_conversation").performClick()
                 onNodeWithText("普通对话").assertIsDisplayed()
                 history()
-                onNodeWithTag("unified_chat_item_video").assertDoesNotExist()
-                onNodeWithTag("unified_chat_item_chat").performClick()
+                videoRow.assertIsDisplayed()
+                ordinaryRow.performClick()
                 onNodeWithTag("unified_chat_top_title").assertTextEquals("普通记录").assertIsDisplayed()
-                runOnIdle { active = video }
+                history()
+                ordinaryRow.assertIsSelected()
+                videoRow.assertIsNotSelected().performClick()
                 onNodeWithTag("reader-back").assertIsDisplayed()
                 search.assertDoesNotExist()
                 history()
                 onNodeWithText("全部").assertIsSelected()
-                onNodeWithTag("unified_chat_item_chat").assertDoesNotExist()
-                onNodeWithTag("unified_chat_item_video").assertIsDisplayed()
+                ordinaryRow.assertIsDisplayed()
+                videoRow.assertIsDisplayed()
             }
         }
     }

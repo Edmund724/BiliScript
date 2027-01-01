@@ -18,6 +18,7 @@ private val MD_LINK_RE = Regex("\\[([^\\]]+)]\\([^)]*\\)")
 private val MD_PREFIX_RE = Regex("(?m)^\\s{0,3}(?:#{1,6}\\s+|[-*+]\\s+|\\d+\\.\\s+|>\\s+)")
 private val MD_EMPH_RE = Regex("[*_~]+")
 private val MULTI_SPACE_RE = Regex("\\s+")
+private val SENTENCE_END_RE = Regex("[。！？]|[.?!](?=\\s|$)")
 
 private fun cleanCardSnippet(raw: String): String =
     raw.replace(CODE_FENCE_RE, " ")
@@ -42,11 +43,13 @@ internal fun generalSegmentEntries(
         val visible = segment.filter { it.role == "user" || it.role == "assistant" }
         if (visible.isEmpty()) return@mapNotNull null
         val first = visible.firstOrNull { it.role == "user" }?.text.orEmpty().trim().lineSequence().first()
+        val line = cleanCardSnippet(first)
+        val title = SENTENCE_END_RE.find(line)?.let { line.take(it.range.last + 1) } ?: line
         val summary = visible.asSequence().filter { it.role == "assistant" }
             .map { cleanCardSnippet(it.text) }.firstOrNull { it.isNotBlank() }.orEmpty()
         val created = segment.asSequence().map { it.createdAtMs }.filter { it > 0L }.minOrNull() ?: now
         val updated = segment.maxOf { it.createdAtMs }.coerceAtLeast(created)
-        val label = when (val date = localDate(created)) {
+        val label = when (val date = localDate(updated)) {
             today -> "今天"
             yesterday -> "昨天"
             else -> {
@@ -57,7 +60,7 @@ internal fun generalSegmentEntries(
         }
         ConversationEntry(
             id = id,
-            title = cleanCardSnippet(first).take(48).ifBlank { "通用对话" },
+            title = title.take(48).ifBlank { "通用对话" },
             excerpt = summary.take(96),
             messageCount = visible.size,
             createdAtMs = created,
@@ -65,7 +68,7 @@ internal fun generalSegmentEntries(
             dateLabel = label,
             searchText = visible.joinToString("\n") { it.text }.lowercase()
         )
-    }.sortedWith(compareByDescending<ConversationEntry> { it.createdAtMs }.thenByDescending { it.updatedAtMs })
+    }
 }
 
 internal fun ConversationEntry.matchesSegment(terms: List<String>): Boolean = terms.all {

@@ -95,8 +95,9 @@ internal fun ChatArchive(
         val terms = segmentSearchTerms(keyword)
         if (keyword.isEmpty() && !currentVideoOnly) items else items.filter {
             if (currentVideoOnly && it.videoKey != videoKey) return@filter false
-            if (it.dateLabel.isNotEmpty()) return@filter it.matchesSegment(terms)
-            keyword.isEmpty() || it.matchedQuery == keyword || it.title.contains(keyword, true) || it.excerpt.contains(keyword, true) ||
+            if (keyword.isEmpty() || it.matchedQuery == keyword) return@filter true
+            if (it.searchText.isNotEmpty()) return@filter it.matchesSegment(terms)
+            it.title.contains(keyword, true) || it.excerpt.contains(keyword, true) ||
                 it.contextTitle.contains(keyword, true) || it.url.contains(keyword, true)
         }
     }
@@ -147,6 +148,10 @@ private fun ConversationList(
 ) {
     val colors = BiliScriptTheme.colors
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
+    val sections = remember(entries) {
+        val (recent, videos) = entries.sortedByDescending { it.updatedAtMs }.partition { it.videoKey == null }
+        listOf("最近" to recent, "视频会话" to videos).filter { it.second.isNotEmpty() }
+    }
     Column(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -269,16 +274,21 @@ private fun ConversationList(
                     }
                 }
             } else {
-                entries.groupBy { it.dateLabel }.forEach { (date, group) ->
-                    if (date.isNotEmpty()) item(key = "date:$date") {
-                        Text(
-                            text = date,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.textSecondary,
-                            modifier = Modifier.padding(horizontal = BiliScriptSpacing.item)
-                        )
+                sections.forEach { (title, section) ->
+                    if (!currentVideoOnly) item(key = "section:$title") {
+                        BiliSectionHeader(title, Modifier.padding(horizontal = BiliScriptSpacing.item))
                     }
-                    items(group, key = { it.listKey }) { row(it) }
+                    section.groupBy { it.dateLabel }.forEach { (date, group) ->
+                        if (date.isNotEmpty()) item(key = "date:$title:$date") {
+                            Text(
+                                text = date,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = BiliScriptSpacing.item)
+                            )
+                        }
+                        items(group, key = { it.listKey }) { row(it) }
+                    }
                 }
             }
         }

@@ -36,6 +36,9 @@ internal data class ChatComposerDraft(
             attachments.isNotEmpty()
 }
 
+internal fun ChatComposerDraft.isGeneralNewChatCommand(): Boolean =
+    quote == null && images.isEmpty() && attachments.isEmpty() && text.trim().equals("/new", ignoreCase = true)
+
 internal fun chatQuestion(text: String, quote: ChatQuoteAttachment?, video: Boolean): String =
     text.trim().ifEmpty {
         when {
