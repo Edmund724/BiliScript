@@ -740,13 +740,9 @@ final class ReaderTests: XCTestCase {
         capture("伴读首页")
         sample.tap()
         element("unified_chat_drawer_button").tap()
-        let onlyThisVideo = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label == %@", "当前视频")
-        ).firstMatch
-        XCTAssertTrue(onlyThisVideo.waitForExistence(timeout: 10))
-        onlyThisVideo.tap()
+        _ = element("unified_chat_drawer_search")
         _ = element("drawer_new_conversation")
-        capture("视频内会话筛选")
+        capture("视频内对话记录")
         element("unified_chat_drawer_close").tap()
         element("en").tap()
         element("subtitle_cue_body_1").tap()

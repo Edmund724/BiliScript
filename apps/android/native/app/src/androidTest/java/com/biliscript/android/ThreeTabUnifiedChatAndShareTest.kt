@@ -1707,7 +1707,7 @@ class ThreeTabUnifiedChatAndShareTest {
     }
 
     @Test
-    fun drawerSearchOpensGeneralAndVideoConversationsAndFiltersCurrentVideo() = withSearchableConversations { store, opened ->
+    fun drawerSearchOpensGeneralAndVideoConversationsInTheSameList() = withSearchableConversations { store, opened ->
         val launch = MainLaunchRequest(1, input = opened.clip.url, clipKey = opened.clipKey, isNewConversation = true)
         composeRule.setContent {
             BiliScriptTheme(ReaderThemeMode.LIGHT, ReaderPalette.FLYME) {
@@ -1718,6 +1718,10 @@ class ThreeTabUnifiedChatAndShareTest {
             composeRule.onAllNodesWithTag("unified_chat_drawer_button").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("unified_chat_drawer_button").performClick()
+        composeRule.onNodeWithText("当前视频").assertDoesNotExist()
+        composeRule.onNodeWithText("全部").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_new_conversation").assertIsDisplayed()
+        composeRule.onNodeWithTag("unified_chat_drawer_close").assertIsDisplayed()
         composeRule.onNodeWithTag("unified_chat_drawer_search").performTextInput("轨道周期")
         Espresso.closeSoftKeyboard()
         composeRule.waitUntil(5_000) {
@@ -1728,16 +1732,10 @@ class ThreeTabUnifiedChatAndShareTest {
         }
         composeRule.onNodeWithText("解释轨道周期", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("轨道周期与半长轴有关", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("当前视频").performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("轨道周期与半长轴有关", substring = true).fetchSemanticsNodes().isNotEmpty() &&
-                composeRule.onAllNodesWithTag("unified_chat_item_general").fetchSemanticsNodes().isEmpty()
-        }
         composeRule.onNodeWithTag("unified_chat_item_other").assertDoesNotExist()
         composeRule.onNodeWithTag("unified_chat_drawer_search_clear").performClick()
         composeRule.onNodeWithTag("unified_chat_item_other").assertIsDisplayed()
-        composeRule.onNodeWithTag("unified_chat_item_general").assertDoesNotExist()
-        composeRule.onNodeWithText("全部").performClick()
+        composeRule.onNodeWithTag("unified_chat_item_general").assertIsDisplayed()
         composeRule.onNodeWithTag("unified_chat_drawer_search").performTextInput("需要哪些条件")
         Espresso.closeSoftKeyboard()
         composeRule.onNodeWithTag("unified_chat_item_general").performClick()

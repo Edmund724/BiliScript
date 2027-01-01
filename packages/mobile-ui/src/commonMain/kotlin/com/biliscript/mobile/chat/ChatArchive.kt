@@ -43,8 +43,6 @@ import com.biliscript.mobile.theme.inputRadius
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSectionHeader
-import com.biliscript.mobile.theme.BiliSegmentOption
-import com.biliscript.mobile.theme.BiliSegmentedControl
 import com.biliscript.mobile.theme.BiliSurfaceCard
 import com.biliscript.mobile.theme.BiliTouchIconButton
 import com.biliscript.mobile.theme.ReaderIcons
@@ -85,17 +83,14 @@ internal fun ChatArchive(
     error: String? = null,
     emptyMessage: String? = null,
     videoKey: String? = null,
-    currentVideoOnly: Boolean = false,
-    onFilter: ((Boolean) -> Unit)? = null,
     onNewConversation: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null
 ) {
     val keyword = query.trim()
-    val matches = remember(items, keyword, currentVideoOnly, videoKey) {
+    val matches = remember(items, keyword) {
         val terms = segmentSearchTerms(keyword)
-        if (keyword.isEmpty() && !currentVideoOnly) items else items.filter {
-            if (currentVideoOnly && it.videoKey != videoKey) return@filter false
-            if (keyword.isEmpty() || it.matchedQuery == keyword) return@filter true
+        if (keyword.isEmpty()) items else items.filter {
+            if (it.matchedQuery == keyword) return@filter true
             if (it.searchText.isNotEmpty()) return@filter it.matchesSegment(terms)
             it.title.contains(keyword, true) || it.excerpt.contains(keyword, true) ||
                 it.contextTitle.contains(keyword, true) || it.url.contains(keyword, true)
@@ -106,14 +101,8 @@ internal fun ChatArchive(
         entries = matches,
         query = query,
         onQueryChange = onQueryChange,
-        emptyMessage = emptyMessage ?: when {
-            keyword.isNotEmpty() -> "没有找到匹配的对话。"
-            currentVideoOnly -> "当前视频暂无历史对话。"
-            else -> "暂无历史对话。"
-        },
+        emptyMessage = emptyMessage ?: if (keyword.isNotEmpty()) "没有找到匹配的对话。" else "暂无历史对话。",
         error = error,
-        currentVideoOnly = currentVideoOnly,
-        onFilter = onFilter,
         onNewConversation = onNewConversation,
         modifier = modifier.imePadding(),
         loading = loading,
@@ -140,8 +129,6 @@ private fun ConversationList(
     modifier: Modifier = Modifier,
     loading: Boolean = false,
     error: String? = null,
-    currentVideoOnly: Boolean = false,
-    onFilter: ((Boolean) -> Unit)? = null,
     onNewConversation: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
     row: @Composable (ConversationEntry) -> Unit
@@ -163,7 +150,7 @@ private fun ConversationList(
                 ),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
-            if (onFilter == null && onNewConversation != null) {
+            if (onNewConversation != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
@@ -192,24 +179,14 @@ private fun ConversationList(
                 }
             } else {
                 BiliSectionHeader(
-                    title = if (onFilter == null) "全部对话" else "对话历史",
-                    trailing = if (onNewConversation != null || entries.isNotEmpty() || onClose != null) {
+                    title = "全部对话",
+                    trailing = if (entries.isNotEmpty() || onClose != null) {
                         {
-                            if (onNewConversation != null) Text(
-                                text = "新建对话",
-                                color = colors.tintedAccentText,
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier
-                                    .clickable(role = Role.Button, onClick = onNewConversation)
-                                    .testTag("drawer_new_conversation")
-                                    .padding(vertical = BiliScriptSpacing.item)
-                            ) else if (entries.isNotEmpty()) {
-                                Text(
-                                    text = "${entries.size}",
-                                    style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                    color = colors.textFaint
-                                )
-                            }
+                            if (entries.isNotEmpty()) Text(
+                                text = "${entries.size}",
+                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                                color = colors.textFaint
+                            )
                             if (onClose != null) CloseHistoryButton(onClose, general = false)
                         }
                     } else {
@@ -217,18 +194,11 @@ private fun ConversationList(
                     }
                 )
             }
-            if (onFilter != null) {
-                BiliSegmentedControl(
-                    options = listOf(BiliSegmentOption(false, "全部"), BiliSegmentOption(true, "当前视频")),
-                    selected = currentVideoOnly,
-                    onSelect = onFilter
-                )
-            }
             ConversationSearchField(
                 query = query,
                 onQueryChange = onQueryChange,
                 tag = "unified_chat_drawer_search",
-                placeholder = if (onFilter == null) "搜索聊天" else "搜索标题、链接或消息正文"
+                placeholder = "搜索聊天"
             )
         }
 
@@ -275,7 +245,7 @@ private fun ConversationList(
                 }
             } else {
                 sections.forEach { (title, section) ->
-                    if (!currentVideoOnly) item(key = "section:$title") {
+                    item(key = "section:$title") {
                         BiliSectionHeader(title, Modifier.padding(horizontal = BiliScriptSpacing.item))
                     }
                     section.groupBy { it.dateLabel }.forEach { (date, group) ->

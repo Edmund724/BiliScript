@@ -49,22 +49,16 @@ import com.biliscript.mobile.theme.safeTopPadding
 internal val LocalVideoHistory = compositionLocalOf<(() -> Unit)?> { null }
 
 internal class ConversationDrawerState(
-    private val videoKey: String?,
-    expanded: MutableState<Boolean>,
-    filter: MutableState<Boolean>
+    private val expanded: MutableState<Boolean>
 ) {
     var open by expanded
         internal set
-    var currentVideoOnly by filter
-        internal set
-    val videoScope get() = videoKey?.takeIf { currentVideoOnly && it.isNotBlank() }
 }
 
 @Composable
-internal fun rememberConversationDrawerState(videoKey: String?): ConversationDrawerState {
+internal fun rememberConversationDrawerState(): ConversationDrawerState {
     val expanded = rememberSaveable { mutableStateOf(false) }
-    val filter = rememberSaveable(videoKey) { mutableStateOf(false) }
-    return remember(videoKey, expanded, filter) { ConversationDrawerState(videoKey, expanded, filter) }
+    return remember(expanded) { ConversationDrawerState(expanded) }
 }
 
 @Composable
@@ -84,9 +78,8 @@ internal fun GeneralChatWorkspace(
     onOpenHistory: (() -> Unit)? = null,
     onCloseHistory: (() -> Unit)? = null,
     handleBack: (@Composable (Boolean, () -> Unit) -> Unit)? = null,
-    drawer: ConversationDrawerState = rememberConversationDrawerState(videoKey),
+    drawer: ConversationDrawerState = rememberConversationDrawerState(),
     blurSupported: Boolean = true,
-    showCloseButton: Boolean = true,
     historyEmptyMessage: String? = null,
     headerFeedback: (@Composable () -> Unit)? = null,
     headerAction: (@Composable () -> Unit)? = null,
@@ -107,7 +100,6 @@ internal fun GeneralChatWorkspace(
     fun finishClose() {
         if (!drawer.open) return
         drawer.open = false
-        drawer.currentVideoOnly = false
         if (query.isNotEmpty()) onQueryChange("")
         keyboard?.hide()
         onCloseHistory?.invoke()
@@ -152,10 +144,8 @@ internal fun GeneralChatWorkspace(
                     error = historyError,
                     emptyMessage = historyEmptyMessage,
                     videoKey = videoKey,
-                    currentVideoOnly = drawer.currentVideoOnly,
-                    onFilter = if (videoKey.isNullOrBlank()) null else ({ drawer.currentVideoOnly = it }),
                     onNewConversation = { leave(); onNew() },
-                    onClose = if (showCloseButton) close else null
+                    onClose = close
                 )
             }
         }

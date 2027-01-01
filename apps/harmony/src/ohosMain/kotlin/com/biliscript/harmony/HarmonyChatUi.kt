@@ -78,12 +78,12 @@ internal fun HarmonyChatWorkspace(
     val revision by chat.videoRevision.collectAsState()
     val scope = rememberCoroutineScope()
     val videoKey = page?.clip?.clipKey
-    val drawer = rememberConversationDrawerState(videoKey)
+    val drawer = rememberConversationDrawerState()
     var deleting by remember { mutableStateOf<ConversationEntry?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     val currentId = page?.track?.id ?: current?.id?.entryId
-    val videos = if (!drawer.open) null else rememberConversationSearch(reader, revision, query, drawer.videoScope) { keyword, clip ->
-        reader.videoConversations(keyword, clip)
+    val videos = if (!drawer.open) null else rememberConversationSearch(reader, revision, query, null) { keyword, _ ->
+        reader.videoConversations(keyword)
     }
     LaunchedEffect(chat, drawer.open) {
         if (current == null && (page == null || drawer.open)) chat.openGeneral()

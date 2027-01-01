@@ -27,6 +27,7 @@ class ConversationSearchTest {
         override fun read(clip: String, track: String) = when (clip) {
             "playing" -> """{"turns":[{"question":"原文","answer":"第一轮   答复"},
                 {"question":"最后一问","answer":"最近一轮"}]}"""
+            "other" -> """{"turns":[{"question":"另一问题","answer":"旧记录答复"}]}"""
             else -> "{"
         }
         override fun visit(clip: String, title: String, author: String, url: String, coverUrl: String) = null
@@ -37,38 +38,24 @@ class ConversationSearchTest {
         override fun save(clip: String, track: String, data: String, preview: String, conversationChanged: Boolean) = false
     }
 
-    @Test fun unrelatedUnreadableNotesDoNotHideMatchesOnTheCurrentVideo() = runBlocking {
-        val shelf = Shelf()
-        withConfigurationWorker({ asset("biliscript-core.js") }, ::installPlatform) {
-            val keyword = "第一轮   答复"
-            val rows = videoConversations(shelf, keyword, videoKey = "playing")
-            assertNotNull(rows)
-            val match = checkNotNull(rows).single()
-            assertEquals("en", match.track)
-            assertEquals("第一轮 答复", match.preview)
-            assertEquals(keyword, match.matchedQuery)
-            assertNull(videoConversations(shelf, keyword))
-        }
-    }
-
     private fun ComposeUiTest.awaitLabel(label: String) {
         waitUntil(timeoutMillis = 10_000) { onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText(label).assertIsDisplayed()
     }
 
-    @Test fun scopeAndKeywordChangesKeepOnlyTheWorkerMatchForTheActiveSearch() =
+    @Test fun keywordChangesKeepOnlyTheWorkerMatchForTheActiveSearch() =
         runDesktopComposeUiTest(width = 390, height = 740) {
             val shelf = Shelf()
             setContent {
                 SampleTheme {
-                    val drawer = rememberConversationDrawerState("playing")
+                    val drawer = rememberConversationDrawerState()
                     var query by remember { mutableStateOf("") }
                     val matches = if (!drawer.open) null else rememberConversationSearch(
-                        shelf, 1, query, drawer.videoScope
-                    ) { term, scope ->
-                        if (term.isEmpty()) shelf.conversationRows(scope)
+                        shelf, 1, query, null
+                    ) { term, _ ->
+                        if (term.isEmpty()) shelf.conversationRows()
                         else withConfigurationWorker({ asset("biliscript-core.js") }, ::installPlatform) {
-                            videoConversations(shelf, term, scope)
+                            videoConversations(shelf, term)
                         }
                     }
                     val items = matches?.items.orEmpty().map {
@@ -84,18 +71,18 @@ class ConversationSearchTest {
                 }
             }
             onNodeWithTag("unified_chat_drawer_button").performClick()
-            onNodeWithText("当前视频").performClick()
+            onNodeWithText("当前视频").assertDoesNotExist()
+            onNodeWithText("全部").assertDoesNotExist()
             val search = onNodeWithTag("unified_chat_drawer_search")
             search.performTextInput("第一轮   答复")
             awaitLabel("第一轮 答复")
-            onNodeWithText("全部").performClick()
-            awaitLabel("无法读取历史")
-            onNodeWithText("第一轮 答复").assertDoesNotExist()
-            onNodeWithText("当前视频").performClick()
+            onNodeWithText("旧记录").assertDoesNotExist()
             search.performTextReplacement("最近")
             awaitLabel("最近一轮")
-            onNodeWithText("无法读取历史").assertDoesNotExist()
             onNodeWithText("第一轮 答复").assertDoesNotExist()
+            search.performTextReplacement("旧记录答复")
+            awaitLabel("旧记录答复")
+            onNodeWithText("最近一轮").assertDoesNotExist()
         }
 
     @Test fun leavingHistoryWhileTheChatWorkerIsBusyCancelsOnlyTheLookup() = runBlocking {

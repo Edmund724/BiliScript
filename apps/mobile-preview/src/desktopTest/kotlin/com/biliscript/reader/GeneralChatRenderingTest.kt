@@ -199,7 +199,7 @@ class GeneralChatRenderingTest {
         }
     }
 
-    @Test fun videoDrawerFiltersTheCurrentClipAndResetsWhenReopenedWithoutLosingTheSelectedCue() {
+    @Test fun videoDrawerSharesTheGeneralLayoutAndKeepsTheSelectedCue() {
         DesktopSession {}.use { host ->
             val clip = runBlocking { host.reader.open() }
             val active = firstChat.copy(videoKey = clip.clipKey)
@@ -221,10 +221,14 @@ class GeneralChatRenderingTest {
                 onNodeWithTag("reader-back").assertIsDisplayed()
                 onNodeWithTag("subtitle_cue_body_1").performClick()
                 onNodeWithTag("unified_chat_drawer_button").performClick()
+                onNodeWithText("当前视频").assertDoesNotExist()
+                onNodeWithText("对话历史").assertDoesNotExist()
+                onNodeWithText("新聊天").assertIsDisplayed()
+                onNodeWithContentDescription("收起侧栏").assertIsDisplayed()
+                onNodeWithTag("unified_chat_item_first").assertIsSelected()
                 onNodeWithTag("unified_chat_item_second").assertIsDisplayed()
-                onNodeWithText("当前视频").performClick()
-                onNodeWithTag("unified_chat_item_second").assertDoesNotExist()
                 onNodeWithTag("unified_chat_drawer_search").performTextInput("数据")
+                onNodeWithTag("unified_chat_item_second").assertDoesNotExist()
                 onNodeWithTag("unified_chat_item_first").performClick()
                 runOnIdle { assertEquals(firstChat.id, chosen) }
                 onNodeWithTag("unified_chat_drawer_button").performClick()

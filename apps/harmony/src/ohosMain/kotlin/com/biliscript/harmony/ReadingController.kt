@@ -244,12 +244,11 @@ internal class ReadingController(
         flow.open(input, destination)?.join()
     }
 
-    suspend fun videoConversations(keyword: String, clip: String?): List<ConversationEntry> {
+    suspend fun videoConversations(keyword: String): List<ConversationEntry> {
         val storage = scope.coroutineContext.minusKey(Job)
         val rows = withContext(storage) {
             archive.videoChatRows().mapNotNull { row ->
                 ensureActive()
-                if (clip != null && row.id.clip != clip) return@mapNotNull null
                 ConversationEntry(
                     id = row.id.thread, videoKey = row.id.clip, title = row.title, excerpt = row.preview,
                     contextTitle = listOf(row.author, row.id.thread).filter(String::isNotBlank).joinToString(" · "),

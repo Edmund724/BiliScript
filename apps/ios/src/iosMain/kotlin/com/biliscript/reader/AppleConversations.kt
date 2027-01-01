@@ -50,7 +50,7 @@ internal fun AppleConversations(
     var query by rememberSaveable { mutableStateOf("") }
     val keyword = query.trim()
     val videoKey = page?.video?.clipKey
-    val drawer = rememberConversationDrawerState(videoKey)
+    val drawer = rememberConversationDrawerState()
     val chats = if (page == null || drawer.open) general.value.conversations else null
     val date = remember { NSDateFormatter().apply { dateFormat = "yyyy-MM-dd" } }
     fun localDate(ms: Long) = date.stringFromDate(NSDate.dateWithTimeIntervalSince1970(ms / 1000.0))
@@ -60,11 +60,11 @@ internal fun AppleConversations(
     }
     var clips by remember { mutableStateOf(emptyMap<String, LibraryItem>()) }
     val results = if (revision == 0) null else rememberConversationSearch(
-        archive, revision, keyword, drawer.videoScope
-    ) { term, scope ->
+        archive, revision, keyword, null
+    ) { term, _ ->
         val storage = archive as? VideoConversationArchive ?: return@rememberConversationSearch null
-        if (term.isEmpty()) withContext(Dispatchers.Default) { storage.conversationRows(scope) }
-        else appleConfiguration { videoConversations(storage, term, scope) }
+        if (term.isEmpty()) withContext(Dispatchers.Default) { storage.conversationRows() }
+        else appleConfiguration { videoConversations(storage, term) }
     }
     val problem = if (results?.failed == true) "无法读取视频对话，请重新打开历史记录。" else null
     val byVideo = remember(results) { results?.items.orEmpty().associateBy { it.id } }

@@ -7,16 +7,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal fun VideoConversationArchive.conversationRows(videoKey: String?): List<VideoConversation>? {
-    val rows = listVideoConversations() ?: return null
-    return if (videoKey == null) rows else rows.filter { it.clip == videoKey }
-}
+internal fun VideoConversationArchive.conversationRows(): List<VideoConversation>? =
+    listVideoConversations()
 
 internal suspend fun CoreReader.videoConversations(
-    archive: VideoConversationArchive, query: String, videoKey: String? = null
+    archive: VideoConversationArchive, query: String
 ): List<VideoConversation>? = withContext(Dispatchers.Default) {
     try {
-        val rows = archive.conversationRows(videoKey) ?: return@withContext null
+        val rows = archive.conversationRows() ?: return@withContext null
         val keyword = query.trim()
         if (keyword.isEmpty()) return@withContext rows
         searchVideoConversations(

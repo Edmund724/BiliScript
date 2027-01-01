@@ -46,13 +46,13 @@ internal fun UnifiedChatTab(
     val workspace by controller.videoWorkspace.collectAsState()
     val session = workspace?.state?.collectAsState()?.value?.session
     val videoKey = session?.clipKey
-    val drawer = rememberConversationDrawerState(videoKey)
+    val drawer = rememberConversationDrawerState()
     val keyword = if (drawer.open) uiState.conversationSearchQuery.trim() else ""
     val results = rememberConversationResults(
         store = store,
         conversations = uiState.allConversations,
         loading = uiState.conversationsLoading,
-        clipKey = drawer.videoScope,
+        clipKey = null,
         query = keyword
     )
     val videos = remember(results.items, keyword) {
@@ -110,7 +110,6 @@ internal fun UnifiedChatTab(
         historyBusy = results.loading,
         historyEmptyMessage = results.emptyMessage,
         blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-        showCloseButton = session == null,
         handleBack = { enabled, close -> BackHandler(enabled = enabled, onBack = close) },
         onOpenHistory = controller::refreshAllConversations,
         headerAction = { autoRead.Button() },
