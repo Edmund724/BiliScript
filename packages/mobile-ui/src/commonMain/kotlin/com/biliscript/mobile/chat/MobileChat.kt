@@ -169,7 +169,7 @@ internal fun MobileChat(
     )
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     fun sendQuestion(text: String) = start { video?.onAsk?.invoke(text) }
-    val newChat = draft.isGeneralNewChatCommand()
+    val replying = busy && !draft.isGeneralNewChatCommand()
     val composer = rememberChatComposer(
         draft = draft,
         onDraftChange = {
@@ -178,7 +178,7 @@ internal fun MobileChat(
         },
         voice = voice,
         ready = !blocked && unconfigured == null,
-        busy = busy && !newChat,
+        busy = replying,
         followUps = followUps,
         beforeSend = {
             selection.exit()
@@ -308,7 +308,7 @@ internal fun MobileChat(
                 else -> "问问这个视频"
             },
             sendOnEnter = sendOnEnter,
-            onStop = if (busy || compaction?.compacting == true) onStop else null,
+            onStop = if (replying || compaction?.compacting == true) onStop else null,
             attachments = attachmentActions,
             preview = preview,
             compaction = compaction,

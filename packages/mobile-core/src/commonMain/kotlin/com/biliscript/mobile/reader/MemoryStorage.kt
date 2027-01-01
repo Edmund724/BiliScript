@@ -11,7 +11,6 @@ internal class MemoryStorage(
     private val recall: GeneralRecallIndex? = null,
     val historyIndex: GeneralRecallIndex = recall ?: GeneralRecallIndex()
 ) : MobileStorage() {
-    private var indexed = false
 
     fun forTopic(general: Boolean) = if (general) {
         MemoryStorage(chat, cache, historyIndex = historyIndex)
@@ -21,7 +20,6 @@ internal class MemoryStorage(
         // 隔离运行时只暂存当前段，共用的索引由持有完整历史的宿主维护。
         if (recall != null) return
         historyIndex.replaceStream(messages)
-        indexed = true
     }
 
     private val touched = mutableMapOf<String, Long>()
@@ -190,11 +188,7 @@ internal class MemoryStorage(
     fun bind(js: JsRuntimePort) = js.define("__bsStorage") {
         install(js, this)
         historyIndex.install(this) {
-            if (recall == null && !indexed) {
-                val data = read("user-asset", GENERAL_MAIN_KEY)
-                val messages = data?.let { Json.parseToJsonElement(it).jsonObject["messages"] as? JsonArray }
-                generalMessagesSaved(messages ?: JsonArray(emptyList()))
-            }
+            if (chat != null) historyIndex.loadStream(chat)
         }
     }
 }
