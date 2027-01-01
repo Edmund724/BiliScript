@@ -99,7 +99,7 @@ async function run(ctx) {
   };
   try {
     await cdp.send("Page.navigate", { url });
-    await expect("工作台通用对话连接", 'document.querySelector("#settings:enabled")');
+    await expect("工作台通用对话连接", 'document.querySelector("#settings:enabled") && document.querySelector("#open-workbench")?.hidden');
     await expect("重复打开复用当前窗口的工作台", `(async () => {
       const result = await chrome.runtime.sendMessage({ type: "open-workbench" });
       const tabs = await chrome.tabs.query({ currentWindow: true });

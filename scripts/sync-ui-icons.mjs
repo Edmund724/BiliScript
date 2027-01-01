@@ -368,7 +368,10 @@ syncFile(path.join(uiDir, "player-icons.generated.ts"), `${playerIcons.join("\n"
 export const PLAYER_ICON_PATHS = { ${Object.keys(PLAYER_ICON_SOURCES).join(", ")} } as const;
 `);
 
-const workbench = JSDOM.fragment(fs.readFileSync(path.join(rootDir, "apps/extension/public/workbench.html"), "utf8"));
+const workspaceSource = fs.readFileSync(path.join(rootDir, "apps/extension/src/workbench/workspace.ts"), "utf8");
+const workspaceMatch = workspaceSource.match(/export const WORKSPACE_HTML = `([\s\S]*?)`;/);
+if (!workspaceMatch) throw new Error("无法从 workspace.ts 提取 WORKSPACE_HTML。");
+const workbench = JSDOM.fragment(workspaceMatch[1]);
 const controlKeys = new Set(["chevronDown", ...Array.from(workbench.querySelectorAll("[data-icon]"), node => node.dataset.icon)]);
 const playerControls = Object.keys(PLAYER_ICON_SOURCES).filter(key => controlKeys.has(key));
 const controls = Array.from(controlKeys, key => {

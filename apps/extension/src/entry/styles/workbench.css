@@ -104,12 +104,12 @@ body.workbench {
 .sidebar-actions button { width: 32px; min-height: 32px; padding: 0; border: 0; }
 
 #sidebar nav { display: grid; align-content: start; gap: var(--bs-gap-detail); }
-#sidebar nav button, #start, #settings {
+#sidebar nav button, #start, .sidebar-footer button {
   min-height: 36px;
   padding: 0 var(--biliscript-space-md);
 }
-#sidebar nav button, #settings { border: 0; justify-content: start; }
-#sidebar nav button .label, #settings .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sidebar nav button, .sidebar-footer button { border: 0; justify-content: start; }
+#sidebar nav button .label, .sidebar-footer button .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 #sidebar nav [aria-current], #recent [aria-current], #video-sessions [aria-current], #entries [aria-pressed="true"] {
   font-weight: 600;
@@ -125,7 +125,7 @@ body.workbench {
 
 #start { flex: none; }
 #sidebar .shortcuts { display: flex; flex-direction: column; flex: 1; gap: var(--bs-gap-item); }
-#settings { flex: none; margin-top: auto; }
+.sidebar-footer { display: grid; align-content: end; gap: var(--bs-gap-detail); flex: none; margin-top: auto; }
 .shortcuts section { position: relative; display: flex; flex-direction: column; }
 .shortcuts section > div { overflow-y: auto; overscroll-behavior: contain; }
 .shortcuts header { padding-inline-start: var(--biliscript-space-md); min-height: 32px; }
@@ -202,7 +202,7 @@ body.workbench[data-sidebar-resizing="1"] #sidebar-resizer {
       left var(--biliscript-motion-duration-medium) var(--biliscript-ease-out-strong),
       opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
   }
-  body.workbench :is(#start, #sidebar nav button, #settings) {
+  body.workbench :is(#start, #sidebar nav button, .sidebar-footer button) {
     overflow: hidden;
     transition:
       padding-inline var(--biliscript-motion-duration-medium) var(--biliscript-ease-out-strong),
@@ -284,7 +284,7 @@ body.workbench[data-sidebar-resizing="1"] #sidebar-resizer {
   body.workbench[data-sidebar-collapsed="1"] .sidebar-header:has(#collapse:focus-visible) #collapse { opacity: 1; }
   body.workbench[data-sidebar-collapsed="1"] #start,
   body.workbench[data-sidebar-collapsed="1"] #sidebar nav button,
-  body.workbench[data-sidebar-collapsed="1"] #settings {
+  body.workbench[data-sidebar-collapsed="1"] .sidebar-footer button {
     position: relative;
     padding-inline: 12.5px;
     gap: 0;
@@ -531,7 +531,7 @@ body.workbench main > section { position: relative; margin: auto; height: 100%; 
   body.workbench,
   body.workbench #sidebar,
   body.workbench #sidebar-resizer,
-  body.workbench :is(#start, #sidebar nav button, #settings),
+  body.workbench :is(#start, #sidebar nav button, .sidebar-footer button),
   body.workbench :is(.brand-name, #sidebar .label, #sidebar .shortcuts, #search),
   #sidebar-drawer,
   #sidebar-drawer::backdrop {

@@ -3,6 +3,7 @@ import { renderUiIcon } from "@biliscript/reader/ui/icon-registry";
 import { syncPageAppearance } from "../shared/page-appearance.js";
 import { startGeneralPanel } from "../general/host.js";
 import type { GeneralChatView, WorkbenchVideoView } from "../general/panel-link.js";
+import { OPEN_WORKBENCH } from "../shared/general-panel.js";
 import { element, initializeControls } from "./controls.js";
 import { mountLibrary } from "./library-view.js";
 import { mountSidebar, renderRecent } from "./sidebar.js";
@@ -34,7 +35,10 @@ export const WORKSPACE_HTML = `
         <div id="video-sessions"></div>
       </section>
     </div>
-    <button id="settings" data-icon="settings" aria-label="设置" title="设置" disabled><span class="label">设置</span></button>
+    <div class="sidebar-footer">
+      <button id="open-workbench" data-icon="externalLink" aria-label="在标签页打开" title="在标签页打开" hidden><span class="label">在标签页打开</span></button>
+      <button id="settings" data-icon="settings" aria-label="设置" title="设置" disabled><span class="label">设置</span></button>
+    </div>
   </aside>
   <div id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度" aria-valuemin="200" aria-valuemax="420" aria-valuenow="256" tabindex="0"></div>
   <main>
@@ -139,7 +143,9 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   const sections = { chat: conversation, video: videoChat, library: element("materials"), tasks: element("jobs") };
   const navIds = ["chat", "library", "tasks"] as const;
   const start = element<HTMLButtonElement>("start");
+  const openWorkbenchBtn = element<HTMLButtonElement>("open-workbench");
   const settings = element<HTMLButtonElement>("settings");
+  openWorkbenchBtn.hidden = options.mode !== "side-panel";
   const notice = element("notice");
   const count = element("task-count");
   let timer: number;
@@ -309,6 +315,12 @@ export async function mountWorkspace(options: MountWorkspaceOptions): Promise<vo
   settings.onclick = () => {
     show("chat");
     view?.openSettings();
+  };
+  openWorkbenchBtn.onclick = async () => {
+    const result = await chrome.runtime.sendMessage({ type: OPEN_WORKBENCH }).catch(() => null);
+    if (!result || typeof result !== "object" || !("ok" in result) || !result.ok) {
+      notify("无法在标签页打开，请从普通窗口的扩展图标右键菜单重试。");
+    }
   };
   const dispose = mountTasks(element("task-list"), total => {
     count.textContent = total > 0 ? String(total) : "";

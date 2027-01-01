@@ -2170,7 +2170,7 @@ function bindEvents(): void {
     surfaceStack.close("more");
     const result = await chrome.runtime.sendMessage({ type: OPEN_WORKBENCH }).catch(() => null);
     if (!result || typeof result !== "object" || !("ok" in result) || !result.ok) {
-      messagesNotice.show("无法打开工作台，请从普通窗口的扩展图标右键菜单重试。", 5000);
+      messagesNotice.show("无法在标签页打开，请从普通窗口的扩展图标右键菜单重试。", 5000);
     }
   });
   els.nativeVideoToggle?.addEventListener("click", () => {

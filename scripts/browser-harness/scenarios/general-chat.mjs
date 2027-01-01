@@ -219,7 +219,7 @@ async function openChatMenu(panel, file) {
     const r = menu.getBoundingClientRect();
     const actions = [...menu.querySelectorAll(".biliscript-reading-chat-more-actions button")];
     return r.left >= 0 && r.right <= d.documentElement.clientWidth && r.bottom <= d.documentElement.clientHeight &&
-      actions.map(b => b.innerText.trim()).join() === "打开工作台,切换主题,弹出独立窗口" && menu.innerText.includes("显示设置") &&
+      actions.map(b => b.innerText.trim()).join() === "在标签页打开,切换主题,弹出独立窗口" && menu.innerText.includes("显示设置") &&
       d.querySelectorAll("#biliscript-reading-chat-compact-btn").length === 1 &&
       !!d.querySelector(".chat-tools-menu #biliscript-reading-chat-compact-btn");
   })()`)));
@@ -724,9 +724,11 @@ try {
           return r.width >= 14 && r.width <= 28 && r.height >= 14 && r.height <= 28;
         });
         const start = sidebar.querySelector("#start");
+        const openWorkbench = sidebar.querySelector("#open-workbench");
         const settings = sidebar.querySelector("#settings");
         return small && Boolean(sidebar.querySelector("#collapse")) &&
-          start.offsetHeight <= 52 && settings.offsetHeight <= 52;
+          Boolean(openWorkbench && !openWorkbench.hidden && openWorkbench.textContent?.trim() === "在标签页打开") &&
+          start.offsetHeight <= 52 && openWorkbench.offsetHeight <= 52 && settings.offsetHeight <= 52;
       })()`));
       check("抽屉列出最近段标题，流内不重复显示", await panel.evaluate(`(() => {
         const d = document.querySelector("#conversation iframe")?.contentDocument;

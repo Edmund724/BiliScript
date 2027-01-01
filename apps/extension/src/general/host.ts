@@ -120,7 +120,7 @@ export async function startGeneralPanel(root: HTMLElement, host?: WorkspaceChatH
     isParallelWindow = !requested && session.isParallelWindow;
     window.biliscriptGeneralPanel = {
       collection,
-      workbench: true,
+      workbench: isWorkbenchTab,
       followActiveTab,
       id,
       windowId,
