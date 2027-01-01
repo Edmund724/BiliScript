@@ -55,7 +55,6 @@ export function buildChatBatchPopoverHtml(): string {
             <input type="checkbox" data-batch-field="skipNoSubtitle" />
             <span>跳过无字幕视频</span>
           </label>
-          <span class="chat-batch-label" data-batch-cost hidden></span>
         </div>
         <div class="chat-batch-error" role="alert" hidden></div>
         <div class="chat-batch-actions">
@@ -220,12 +219,6 @@ export function createChatBatchUi(deps: CreateChatBatchUiDeps): ChatBatchUiHandl
     startBtn.disabled = isBatchRunning || submitting || remaining === 0;
     startBtn.textContent = isBatchRunning ? "批量总结运行中" : submitting ? "正在提交…"
       : directory && remaining ? `后台总结 ${remaining} ${directory.unit}` : selected.length ? "所选视频均有总结" : "请选择视频";
-    const cost = deps.popoverEl?.querySelector<HTMLElement>("[data-batch-cost]");
-    if (cost) {
-      cost.hidden = !directory;
-      cost.textContent = getField<HTMLInputElement>("skipNoSubtitle")?.checked
-        ? "后台总结可能产生费用。" : "后台总结和按需转写可能产生费用。";
-    }
   }
 
   function disposeDirectory(): void {

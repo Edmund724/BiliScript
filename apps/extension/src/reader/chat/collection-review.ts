@@ -187,7 +187,7 @@ export async function reviewCollection({ root, intent, batch, models, defaultPro
     else if (summary && !model.value) status.textContent = "请先选择模型，或在设置中配置 AI 平台。";
     else if (over) status.textContent = `一次最多引用 ${MAX_ATTACHED_AT_MENTIONS} 项，请减少选择。`;
     else if (summary && picked.length && !count) status.textContent = "所选分 P 已有总结。";
-    else if (summary) status.textContent = skip.checked ? "总结可能产生费用。" : "总结和按需转写可能产生费用。";
+    else if (summary) status.textContent = "";
     else if (action === "ask") status.textContent = "加入对话草稿，发送时读取视频。";
     else status.textContent = action === "notes" ? "合并本地已有的笔记和总结，不生成新内容。" : "仅读取已有字幕，多个文件打包为 ZIP。";
   }
