@@ -1,8 +1,9 @@
 @import "@biliscript/reader/styles/components/sidebar.css";
 @import "../../workbench/tasks.css";
 
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
+body.workbench,
+body.workbench * { box-sizing: border-box; }
+body.workbench [hidden] { display: none !important; }
 
 body.workbench {
   --wb-sidebar-width: var(--wb-sidebar-user-width, 256px);
