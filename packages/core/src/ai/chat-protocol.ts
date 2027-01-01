@@ -145,7 +145,7 @@ type PortErrorEvent = StreamErrorEvent & { code?: string };
 
 type PortStreamResetEvent = StreamResetEvent & { generation?: number };
 
-type PortNoticeEvent = StreamNoticeEvent & { code?: "truncated" };
+type PortNoticeEvent = StreamNoticeEvent & { code?: "truncated" | "retry" };
 
 export interface ChatCostGuardEvent {
   type: "cost-guard";

@@ -209,6 +209,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
         if (kind === "empty") {
           port.postMessage({
             type: "notice",
+            code: "retry",
             data: `模型未返回内容，正在重试（${attempt}/${maxRetries}）...`
           } satisfies ChatPortMessage);
           return;
@@ -216,12 +217,14 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
         if (kind === "stream") {
           port.postMessage({
             type: "notice",
+            code: "retry",
             data: `${error.message}，正在重试（${attempt}/${maxRetries}）...`
           } satisfies ChatPortMessage);
           return;
         }
         port.postMessage({
           type: "notice",
+          code: "retry",
           data: kind === "http"
             ? `${error.message}，正在重试...`
             : `连接中断，正在重新连接（${attempt}/${maxRetries}）...`

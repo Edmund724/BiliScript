@@ -114,7 +114,7 @@ import {
 } from "@biliscript/reader/notes/turn-frame-cache";
 
 const STREAM_SLOW_NOTICE_MS = 15000;
-export const STREAM_SLOW_NOTICE_TAG = "stream-slow";
+const STREAM_SLOW_NOTICE_TEXT = "模型响应较慢，可能正在思考，请稍候…";
 
 export type { ChatTurnKind, ChatTranscriptMode };
 
@@ -1145,6 +1145,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       case "notice":
         if (msg.code === "truncated") {
           current.truncatedNotice = String(msg.data || "");
+        } else if (msg.code === "retry") {
+          clearStreamSlowNoticeTimer(current);
+          current.assistant.setStatusNotice?.(msg.data);
+          scrollToBottom(false, { smoothFollow: true });
         } else {
           deps.ui.messagesNotice.show(msg.data, 4000);
         }
@@ -1156,7 +1160,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         const requestConvId = current.conversationId;
         current.pendingApprovalIds.add(msg.requestId);
         clearStreamSlowNoticeTimer(current);
-        deps.ui.messagesNotice.clear(STREAM_SLOW_NOTICE_TAG);
+        current.assistant.setStatusNotice?.(null);
         current.assistant.showToolApproval?.(msg, (decision) => {
           current.pendingApprovalIds.delete(msg.requestId);
           if (decision === "allow-session" && requestConvId) {
@@ -1194,7 +1198,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         if (msg.status === "searching") {
           current.toolCalls.add(activityId);
           clearStreamSlowNoticeTimer(current);
-          deps.ui.messagesNotice.clear(STREAM_SLOW_NOTICE_TAG);
+          current.assistant.setStatusNotice?.(null);
         } else {
           current.toolCalls.delete(activityId);
           if (!current.toolCalls.size && !current.pendingApprovalIds.size && !current.firstTokenReceived) {
@@ -1877,7 +1881,6 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       if (generalSegmentId && !branched) {
         deps.generalStreamView?.refresh([...chatSessionState.chatHistory, ...prefix, userMessageForHistory(current)]);
       }
-      deps.ui.messagesNotice.clear(STREAM_SLOW_NOTICE_TAG);
       armStreamSlowNoticeTimer(current);
       if (preserveSnapshotNotice) {
         deps.ui.messagesNotice.show("已发送原文，保留了后来修改的草稿与图片", 4000);
@@ -2584,7 +2587,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       ) {
         return;
       }
-      deps.ui.messagesNotice.show("模型响应较慢，可能正在思考，请稍候…", 0, { tag: STREAM_SLOW_NOTICE_TAG });
+      current.assistant.setStatusNotice?.(STREAM_SLOW_NOTICE_TEXT);
+      scrollToBottom(false, { smoothFollow: true });
     }, STREAM_SLOW_NOTICE_MS);
   }
 
@@ -2598,7 +2602,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
   function clearStreamRuntimeState(current: ActiveTurnState): void {
     clearStreamSlowNoticeTimer(current);
-    deps.ui.messagesNotice.clear(STREAM_SLOW_NOTICE_TAG);
+    current.assistant.setStatusNotice?.(null);
   }
 
   function isStreaming(): boolean {

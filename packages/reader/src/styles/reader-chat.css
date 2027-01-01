@@ -2094,6 +2094,28 @@
     margin: var(--bs-gap-group) 0;
   }
 
+  .chat-thought-chain:has(+ .chat-stream-status) {
+    margin-bottom: var(--bs-gap-detail);
+  }
+
+  .chat-stream-status {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--biliscript-reader-muted);
+    font-family: var(--biliscript-reader-font-sans);
+    font-size: var(--biliscript-font-size-sm);
+    line-height: 1.5;
+    word-break: break-word;
+  }
+
+  .chat-msg-assistant[data-has-stream-status="1"] > .chat-msg-cursor {
+    display: none;
+  }
+
   .chat-msg-cursor {
     display: inline-flex;
     align-items: center;

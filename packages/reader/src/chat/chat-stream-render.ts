@@ -134,6 +134,7 @@ export interface ChatAssistantTurn {
   showToolApproval?: (request: ToolApprovalRequest, onDecision: (decision: ToolApprovalDecision) => void) => void;
   cancelToolApproval?: (requestId?: string) => void;
   attachSearchTimelineCard: (turn: HistorySearchTurn) => void;
+  setStatusNotice?: (text: string | null) => void;
 }
 
 export interface ChatStreamRenderer {
@@ -283,17 +284,50 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     let accumulatedThinking = opts?.initialThinking || "";
     let segmentThinking = opts?.initialThinking || "";
     let terminalHistoryIndex: number | undefined;
+    let statusNotice: string | null = null;
+    let statusNoticeEl: HTMLDivElement | null = null;
+
+    function syncStatusNotice(): void {
+      if (!statusNotice) {
+        statusNoticeEl?.remove();
+        statusNoticeEl = null;
+        delete node.dataset.hasStreamStatus;
+        return;
+      }
+      if (!statusNoticeEl) {
+        const doc = node.ownerDocument;
+        statusNoticeEl = doc.createElement("div");
+        statusNoticeEl.className = "chat-stream-status";
+        statusNoticeEl.setAttribute("role", "status");
+        statusNoticeEl.setAttribute("aria-live", "polite");
+      }
+      statusNoticeEl.textContent = statusNotice;
+      const chainRoot = node.querySelector(":scope > .chat-thought-chain");
+      const anchor = chainRoot ? chainRoot.nextSibling : node.firstChild;
+      if (statusNoticeEl.parentNode !== node || statusNoticeEl.previousSibling !== chainRoot) {
+        node.insertBefore(statusNoticeEl, anchor);
+      }
+      node.dataset.hasStreamStatus = "1";
+    }
+
+    function setStatusNotice(text: string | null): void {
+      const normalized = typeof text === "string" ? text.trim() : "";
+      statusNotice = normalized || null;
+      syncStatusNotice();
+    }
 
     function setSubtitleContextCount(count: number): void {
       thoughtChain.setSubtitleContextCount(node, count);
     }
 
     function appendToken(token: unknown): void {
+      setStatusNotice(null);
       thinkingEnded = true;
       tokenStream.appendToken(node, token);
     }
 
     function appendThinking(text: unknown): void {
+      setStatusNotice(null);
       const chunk = String(text ?? "");
       accumulatedThinking += chunk;
       segmentThinking += chunk;
@@ -326,9 +360,11 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       syncSources([], new Map());
       tokenStream.resetStreamPreservingCursor(node);
       thinkingEnded = false;
+      syncStatusNotice();
     }
 
     function settleStream(status: "finished" | "failed" | "cancelled"): void {
+      setStatusNotice(null);
       stopWatchingStream(layout);
       thoughtChain.flushPendingThinking(node);
       tokenStream.cancelFlush();
@@ -414,6 +450,9 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     }
 
     function applySearchStatus(msg: ChatToolStatusEvent): void {
+      if (msg.status === "searching") {
+        setStatusNotice(null);
+      }
       thoughtChain.applySearchStatus(node, msg);
       if (msg.status === "done") syncToolSources();
       scrollToBottom(false, { smoothFollow: true });
@@ -423,6 +462,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       request: ToolApprovalRequest,
       onDecision: (decision: ToolApprovalDecision) => void
     ): void {
+      setStatusNotice(null);
       thoughtChain.showToolApproval(node, request, onDecision);
       scrollToBottom(false, { smoothFollow: true });
     }
@@ -436,6 +476,7 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
     }
 
     function discard(): void {
+      setStatusNotice(null);
       stopWatchingStream(layout);
       tokenStream.cancelFlush();
       cancelScrollFollow();
@@ -467,7 +508,8 @@ export function createChatStreamRenderer(deps: ChatStreamRendererDeps): ChatStre
       applySearchStatus,
       showToolApproval,
       cancelToolApproval,
-      attachSearchTimelineCard
+      attachSearchTimelineCard,
+      setStatusNotice
     };
   }
 

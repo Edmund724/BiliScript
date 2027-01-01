@@ -573,9 +573,11 @@ describe("createChatTabDomain 任务级接口行为", () => {
     await sending2;
     h.feedback.inputNotice.show("输入槽提示", 0);
     vi.advanceTimersByTime(15000);
-    expect(h.messages.querySelector(".chat-context-notice")?.textContent).toContain("模型响应较慢");
+    expect(h.messages.querySelector(".chat-context-notice")).toBeNull();
+    expect(h.messages.querySelector(".chat-stream-status")?.textContent).toContain("模型响应较慢");
 
     h.ports[1].messageListeners.forEach((fn) => fn({ type: "token", data: "迟到首字" }));
+    expect(h.messages.querySelector(".chat-stream-status")).toBeNull();
     expect(h.messages.querySelector(".chat-context-notice")).toBeNull();
     expect(h.inputCard.querySelector(".chat-context-notice")?.textContent).toBe("输入槽提示");
   });

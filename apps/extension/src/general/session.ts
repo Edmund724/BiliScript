@@ -140,7 +140,10 @@ export function createGeneralSession(options: GeneralClientOptions) {
       case "token": turn.appendToken(evt.data); break;
       case "token-batch": turn.appendToken(evt.data.join("")); break;
       case "reasoning": turn.appendThinking(evt.data); break;
-      case "notice": ui.messagesNotice.show(evt.data, 4000); break;
+      case "notice":
+        if (evt.code === "retry") turn.setStatusNotice?.(evt.data);
+        else ui.messagesNotice.show(evt.data, 4000);
+        break;
       case "tool-status": turn.applySearchStatus(evt); break;
       case "tool-turn": turn.consumeSegmentThinking?.(); break;
       case "tool-approval-request":

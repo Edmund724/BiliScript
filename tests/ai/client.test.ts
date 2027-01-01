@@ -33,6 +33,7 @@ interface PortMessage {
   type: string;
   data?: unknown;
   error?: string;
+  code?: string;
   reason?: string;
   status?: string;
   query?: string;
@@ -143,7 +144,11 @@ describe("streamChat port 协议：事件序列与旧实现一致", () => {
     expect(errors[0].error).toBe("HTTP 500: [openai] Server Error");
     const notices = port.messages.filter((m) => m.type === "notice");
     expect(notices).toHaveLength(3);
-    expect(notices[0].data).toBe("HTTP 500: [openai] Server Error，正在重试...");
+    expect(notices[0]).toMatchObject({
+      type: "notice",
+      code: "retry",
+      data: "HTTP 500: [openai] Server Error，正在重试..."
+    });
     expect(port.messages.some((m) => m.type === "done")).toBe(false);
 
     vi.stubGlobal("fetch", vi.fn(async () => textResponse("Unauthorized", false, 401)));
@@ -176,6 +181,7 @@ describe("streamChat port 协议：事件序列与旧实现一致", () => {
     });
 
     const notices = port.messages.filter((m) => m.type === "notice");
+    expect(notices.every((n) => n.code === "retry")).toBe(true);
     expect(notices.map((n) => n.data)).toEqual([
       "连接中断，正在重新连接（1/3）...",
       "连接中断，正在重新连接（2/3）...",
@@ -201,7 +207,9 @@ describe("streamChat port 协议：事件序列与旧实现一致", () => {
 
     expect(result).toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(port.messages.filter((m) => m.type === "notice").map((m) => m.data)).toEqual([
+    const emptyNotices = port.messages.filter((m) => m.type === "notice");
+    expect(emptyNotices.every((n) => n.code === "retry")).toBe(true);
+    expect(emptyNotices.map((n) => n.data)).toEqual([
       "模型未返回内容，正在重试（1/3）...",
       "模型未返回内容，正在重试（2/3）...",
       "模型未返回内容，正在重试（3/3）..."

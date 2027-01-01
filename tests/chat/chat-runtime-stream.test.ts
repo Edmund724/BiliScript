@@ -915,6 +915,35 @@ describe("notice 与 cost-guard 分派（流中非终态）", () => {
     expect(runtime.isStreaming()).toBe(true);
   });
 
+  it("notice code=retry：不弹顶部通知条，在底部无底框位置显示，stream-reset 保留并在正文或思考到达后清除", async () => {
+    const { deps, runtime } = await makeRuntime();
+    const node = assistantNode(deps);
+
+    feed(runtime, { type: "notice", code: "retry", data: "连接中断，正在重新连接（1/3）..." });
+
+    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
+    expect(node.querySelector(".chat-stream-status")?.textContent).toBe("连接中断，正在重新连接（1/3）...");
+    expect(node.dataset.hasStreamStatus).toBe("1");
+
+    feed(runtime, { type: "stream-reset" });
+    expect(node.querySelector(".chat-stream-status")?.textContent).toBe("连接中断，正在重新连接（1/3）...");
+
+    feed(runtime, { type: "reasoning", data: "开始思考" });
+    expect(node.querySelector(".chat-stream-status")).toBeNull();
+    expect(node.dataset.hasStreamStatus).toBeUndefined();
+
+    feed(runtime, { type: "notice", code: "retry", data: "连接中断，正在重新连接（2/3）..." });
+    const chain = node.querySelector(":scope > .chat-thought-chain");
+    const status = node.querySelector(":scope > .chat-stream-status");
+    expect(chain).not.toBeNull();
+    expect(status?.textContent).toBe("连接中断，正在重新连接（2/3）...");
+    expect(chain?.nextElementSibling).toBe(status);
+
+    feed(runtime, { type: "token", data: "已恢复" });
+    expect(node.querySelector(".chat-stream-status")).toBeNull();
+    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
+  });
+
   it("notice code=truncated：不走通知条，done 收尾在正文后挂常驻截断徽标", async () => {
     const { deps, runtime } = await makeRuntime("总结一下");
     const node = assistantNode(deps);
@@ -1048,62 +1077,68 @@ describe("stream-reset 代际重放（读流中断重试：整体重放）", () 
 });
 
 describe("慢响应提示计时器（fake timers）", () => {
-  it("发送后 15s 仍无首 token → 显示慢响应 notice；首个 token 到达后移除且不再重弹", async () => {
+  it("发送后 15s 仍无首 token → 在底部无底框位置显示慢响应提示且不弹顶部 notice；首个 token 到达后移除且不再重弹", async () => {
     vi.useFakeTimers();
     const { deps, runtime } = await makeRuntime();
+    const node = assistantNode(deps);
 
     vi.advanceTimersByTime(15000);
-    expect(deps.ui.messagesNotice.show).toHaveBeenCalledWith(SLOW_NOTICE_TEXT, 0, { tag: "stream-slow" });
+    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
+    expect(node.querySelector(".chat-stream-status")?.textContent).toBe(SLOW_NOTICE_TEXT);
 
     feed(runtime, { type: "token", data: "第一帧" });
-    expect(deps.ui.messagesNotice.clear).toHaveBeenCalled();
+    expect(node.querySelector(".chat-stream-status")).toBeNull();
 
     vi.advanceTimersByTime(60000);
-    expect(deps.ui.messagesNotice.show).toHaveBeenCalledTimes(1);
+    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
+    expect(node.querySelector(".chat-stream-status")).toBeNull();
   });
 
-  it("15s 内收到首 token → 计时器被清，此后再久也不弹慢响应 notice", async () => {
+  it("15s 内收到首 token → 计时器被清，此后再久也不显示慢响应提示", async () => {
     vi.useFakeTimers();
     const { deps, runtime } = await makeRuntime();
+    const node = assistantNode(deps);
 
     feed(runtime, { type: "token", data: "很快就来了" });
     vi.advanceTimersByTime(60000);
 
     expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
+    expect(node.querySelector(".chat-stream-status")).toBeNull();
   });
 
-  it("done 收尾清计时器：收尾后不再弹慢响应 notice", async () => {
+  it("done 收尾清计时器：收尾后不再显示慢响应提示", async () => {
     vi.useFakeTimers();
     const { deps, runtime, session } = await makeRuntime();
+    const node = assistantNode(deps);
 
     feed(runtime, { type: "done" });
     vi.advanceTimersByTime(30000);
 
     expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
+    expect(node.querySelector(".chat-stream-status")).toBeNull();
     expect(session.port.disconnect).toHaveBeenCalled();
   });
 
-  it("终态收尾不重置首 token 标志：收尾后迟到的 reasoning 不再触发清理、下一条消息慢响应提示照常", async () => {
+  it("终态收尾不重置首 token 标志：下一条消息慢响应提示照常在底部显示", async () => {
     vi.useFakeTimers();
     const { deps, runtime } = await makeRuntime("问题一");
-    const removeSpy = deps.ui.messagesNotice.clear;
 
     feed(runtime, { type: "reasoning", data: "思考" });
     feed(runtime, { type: "done" });
-    expect(removeSpy).toHaveBeenCalledTimes(3);
-
-    feed(runtime, { type: "reasoning", data: "" });
-    expect(removeSpy).toHaveBeenCalledTimes(3);
 
     deps.input.value = "问题二";
     await runtime.sendTurn(deps.input.value);
+    const assistants = deps.messages.querySelectorAll<HTMLElement>(".chat-msg-assistant");
+    const secondNode = assistants[assistants.length - 1]!;
     vi.advanceTimersByTime(15000);
-    expect(deps.ui.messagesNotice.show).toHaveBeenCalledWith(SLOW_NOTICE_TEXT, 0, { tag: "stream-slow" });
+    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
+    expect(secondNode.querySelector(".chat-stream-status")?.textContent).toBe(SLOW_NOTICE_TEXT);
 
     feed(runtime, { type: "token", data: "回答" });
-    expect(removeSpy.mock.calls.length).toBeGreaterThan(3);
+    expect(secondNode.querySelector(".chat-stream-status")).toBeNull();
     vi.advanceTimersByTime(60000);
-    expect(deps.ui.messagesNotice.show).toHaveBeenCalledTimes(1);
+    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
+    expect(secondNode.querySelector(".chat-stream-status")).toBeNull();
   });
 });
 
@@ -1227,7 +1262,7 @@ describe("sendMessage 受理结论与闸拦截的提前返回", () => {
     expect(runtime.isStreaming()).toBe(false);
     expect(runtime.hasPendingUserPrompt()).toBe(false);
     expect(deps.ui.setStreamingUiState).toHaveBeenLastCalledWith(false, expect.anything());
-    expect(deps.ui.messagesNotice.clear).toHaveBeenCalled();
+    expect(node.querySelector(".chat-stream-status")).toBeNull();
 
     expect(deps.ports).toHaveLength(0);
     expect(deps.connectPort).toHaveBeenCalledTimes(1);
@@ -1932,16 +1967,19 @@ describe("历史截帧的回合生命周期与慢响应守卫", () => {
   it("截帧活动覆盖 15 秒阈值与 45 秒等待时不误报模型响应较慢", async () => {
     vi.useFakeTimers();
     const { deps, runtime } = await makeRuntime();
+    const node = assistantNode(deps);
     feed(runtime, searching);
 
     vi.advanceTimersByTime(45000);
-    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalledWith(SLOW_NOTICE_TEXT, 0, { tag: "stream-slow" });
+    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
+    expect(node.querySelector(".chat-stream-status")).toBeNull();
     expect(deps.messages.querySelector(".chat-thought-step-detail")!.textContent).toBe("00:12 附近");
   });
 
   it("最后一个工具终态后重新武装慢响应提示，首 token 正常撤下", async () => {
     vi.useFakeTimers();
     const { deps, runtime } = await makeRuntime();
+    const node = assistantNode(deps);
     feed(runtime, searching);
     vi.advanceTimersByTime(45000);
     feed(runtime, {
@@ -1957,11 +1995,13 @@ describe("历史截帧的回合生命周期与慢响应守卫", () => {
     });
 
     vi.advanceTimersByTime(14999);
-    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalledWith(SLOW_NOTICE_TEXT, 0, { tag: "stream-slow" });
+    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
+    expect(node.querySelector(".chat-stream-status")).toBeNull();
     vi.advanceTimersByTime(1);
-    expect(deps.ui.messagesNotice.show).toHaveBeenCalledWith(SLOW_NOTICE_TEXT, 0, { tag: "stream-slow" });
+    expect(deps.ui.messagesNotice.show).not.toHaveBeenCalled();
+    expect(node.querySelector(".chat-stream-status")?.textContent).toBe(SLOW_NOTICE_TEXT);
     feed(runtime, { type: "token", data: "继续回答" });
-    expect(deps.ui.messagesNotice.clear).toHaveBeenCalled();
+    expect(node.querySelector(".chat-stream-status")).toBeNull();
   });
 
   it("旧端口在新回合后的迟到消息与断连不影响新回合", async () => {
