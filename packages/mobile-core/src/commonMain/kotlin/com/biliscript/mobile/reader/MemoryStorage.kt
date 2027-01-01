@@ -8,18 +8,19 @@ internal class MemoryStorage(
     private val cache: DerivedCacheArchive? = chat as? DerivedCacheArchive,
     private var deferCacheWrites: Boolean = false,
     private val invalidation: DerivedCacheArchive? = cache,
-    private val recall: GeneralRecallIndex? = null,
-    val historyIndex: GeneralRecallIndex = recall ?: GeneralRecallIndex()
+    private val recall: RecallIndex? = null,
+    val store: ChatStore? = (chat as? StoredChats)?.conversationStore ?: chat as? ChatStore,
+    val historyIndex: RecallIndex = store?.recall ?: recall ?: GeneralRecallIndex()
 ) : MobileStorage() {
+    override val generalStream = store?.stream?.takeIf { chat != null }
 
     fun forTopic(general: Boolean) = if (general) {
-        MemoryStorage(chat, cache, historyIndex = historyIndex)
+        MemoryStorage(chat, cache, store = store, historyIndex = historyIndex)
     } else MemoryStorage(cache = cache, recall = historyIndex)
 
     override fun generalMessagesSaved(messages: JsonArray) {
         // 隔离运行时只暂存当前段，共用的索引由持有完整历史的宿主维护。
-        if (recall != null) return
-        historyIndex.replaceStream(messages)
+        if (recall == null && historyIndex is GeneralRecallIndex) historyIndex.replaceStream(messages)
     }
 
     private val touched = mutableMapOf<String, Long>()
@@ -188,7 +189,7 @@ internal class MemoryStorage(
     fun bind(js: JsRuntimePort) = js.define("__bsStorage") {
         install(js, this)
         historyIndex.install(this) {
-            if (chat != null) historyIndex.loadStream(chat)
+            if (chat != null && historyIndex is GeneralRecallIndex) historyIndex.loadStream(chat)
         }
     }
 }
