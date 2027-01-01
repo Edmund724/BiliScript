@@ -4,8 +4,9 @@ import { initTextSelect, rebuildCustomSelectOptions, setCustomSelectValue } from
 import { renderMarkdown } from "@biliscript/reader/ui/markdown";
 import { button, element } from "./controls.js";
 import {
-  createTopic, deleteTopic, loadLibrary, readLibraryChatMessages, readLibraryItem, searchLibrary, toggleFavorite,
-  updateTopicItems, updateVideoMeta, type LibraryChatMessage, type LibraryItem, type LibrarySnapshot
+  createTopic, deleteTopic, loadLibrary, loadRecentVideoChats, readLibraryChatMessages, readLibraryItem, searchLibrary,
+  toggleFavorite, updateTopicItems, updateVideoMeta, watchVideoChats, type LibraryChatMessage, type LibraryItem,
+  type LibrarySnapshot, type RecentVideoChat
 } from "./library.js";
 import { buildMaterialFile } from "./materials.js";
 import { fetchBiliVideoSummary, type BiliVideoSummary } from "./video-meta.js";
@@ -14,7 +15,7 @@ interface LibraryActions {
   show(): void;
   openGeneralChat(segmentId: string): void;
   openVideoChat(conversationId: string): void;
-  getActiveVideoChatId(): string | null;
+  videoChatsChanged(chats: readonly RecentVideoChat[]): void;
   attach(file: File): void;
   notify(message: string): void;
 }
@@ -54,6 +55,7 @@ export function mountLibrary(actions: LibraryActions) {
   let data: LibrarySnapshot = { items: [], topics: [], favorites: [] };
   let matches: LibraryItem[] = [];
   let loading = 0;
+  let videoRevision = 0;
   let search: AbortController | undefined;
   let debounce: number;
   let preview = 0;
@@ -333,6 +335,7 @@ export function mountLibrary(actions: LibraryActions) {
 
   async function refresh() {
     const id = ++loading;
+    const revision = ++videoRevision;
     try {
       const snapshot = await loadLibrary();
       if (id !== loading) return;
@@ -345,15 +348,7 @@ export function mountLibrary(actions: LibraryActions) {
       const videoSessions = data.items.filter(
         (item): item is Extract<LibraryItem, { kind: "chat" }> => item.kind === "chat" && !item.segmentId
       );
-      const activeVideoId = actions.getActiveVideoChatId();
-      element("video-sessions").replaceChildren(...videoSessions.map(item => {
-        const link = button(item.title, () => actions.openVideoChat(item.conversationId));
-        link.title = item.title;
-        link.dataset.conversationId = item.conversationId;
-        if (item.conversationId === activeVideoId) link.setAttribute("aria-current", "true");
-        return link;
-      }));
-      element("video-section").hidden = !videoSessions.length;
+      if (revision === videoRevision) actions.videoChatsChanged(videoSessions);
       render();
     } catch (error) {
       if (id !== loading) return;
@@ -421,6 +416,16 @@ export function mountLibrary(actions: LibraryActions) {
     void updateTopicItems(topic.id, [...selected], "remove").then(refresh, error => actions.notify(errorText(error)));
   };
   element("refresh").onclick = () => void refresh();
+  const stopWatching = watchVideoChats(async () => {
+    const revision = ++videoRevision;
+    try {
+      const chats = await loadRecentVideoChats();
+      if (revision === videoRevision) actions.videoChatsChanged(chats);
+    } catch (error) {
+      if (revision === videoRevision) actions.notify(errorText(error));
+    }
+  });
+  window.addEventListener("pagehide", stopWatching, { once: true });
   void refresh();
   return {
     refresh,

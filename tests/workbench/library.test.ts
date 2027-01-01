@@ -6,7 +6,8 @@ import { buildMaterialFile } from "../../apps/extension/src/workbench/materials.
 import { createSubtitleIdbStore, type SubtitleIdbStore } from "../../apps/extension/src/subtitle/idb-store.js";
 import { configureSubtitleCacheStoreForTests } from "../../apps/extension/src/subtitle/store-client.js";
 import {
-  createLibraryReader, createTopic, deleteTopic, loadLibrary, readLibraryItem, searchLibrary, toggleFavorite, updateTopicItems
+  createLibraryReader, createTopic, deleteTopic, loadLibrary, loadRecentVideoChats, readLibraryItem, searchLibrary,
+  toggleFavorite, updateTopicItems
 } from "../../apps/extension/src/workbench/library.js";
 import { parseBiliVideoSummary } from "../../apps/extension/src/workbench/video-meta.js";
 
@@ -78,6 +79,16 @@ describe("工作台本地资料", () => {
     await expect(searchLibrary(items, "工具内部消息")).resolves.toEqual([]);
     await expect(searchLibrary(items, "草案")).resolves.toEqual([]);
     await expect(store.listPageHeaders()).resolves.toEqual(headers);
+  });
+
+  it("最近的视频记录跟随追问更新时间，不重复列出主流会话", async () => {
+    await store.putConversation({ id: GENERAL_MAIN_STREAM_ID, isVideoContext: false, updatedAt: 20,
+      messages: [{ role: "user", segmentId: "topic", content: "课程笔记" }] });
+    await store.putConversation(chat);
+    await store.putConversation({ ...chat, updatedAt: 30, messages: [...chat.messages, { role: "user", content: "继续" }] });
+    await expect(loadRecentVideoChats()).resolves.toEqual([
+      { conversationId: chat.id, title: chat.title, updatedAt: 30 }
+    ]);
   });
 
   it("同一条主流中多个窗口交错追加的逻辑段独立显示、检索和引用", async () => {

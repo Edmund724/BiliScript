@@ -69,25 +69,34 @@ it("拖拽分隔条调整侧栏宽度并持久化，键盘调整受最小最大�
   expect(window.localStorage.getItem("biliscript.workbench.sidebarWidth")).toBe("420");
 });
 
-it("最近按段 ID 区分同名对话，切换、删除和新聊天后同步当前项", () => {
+it("最近按更新时间混排，区分同名同 ID 的话题和视频，切换、删除和新聊天后同步当前项", () => {
   const cards = buildGeneralSegmentCards([
     { role: "user", content: "操作系统", segmentId: "first", createdAt: 1000 },
     { role: "user", content: "操作系统", segmentId: "second", createdAt: 2000 }
   ]);
   const events: string[] = [];
+  const videos = [{ conversationId: "second", title: "操作系统", updatedAt: 1500 }];
   const actions = {
     select(id: string) { events.push("选择 " + id); },
+    selectVideo(id: string) { events.push("视频 " + id); },
     remove(id: string) { events.push("删除 " + id); }
   };
-  renderRecent(cards, "second", actions);
+  renderRecent(cards, videos, { segmentId: "second" }, actions);
   expect(element("recent-section").hidden).toBe(false);
+  expect(element("recent").firstElementChild?.getAttribute("data-segment-id")).toBe("second");
+  expect(element("recent").lastElementChild?.getAttribute("data-segment-id")).toBe("first");
+  expect(element("recent").querySelectorAll("[aria-current]")).toHaveLength(1);
   expect(element("recent").querySelector("[aria-current]")?.parentElement?.dataset.segmentId).toBe("second");
   element("recent").querySelector<HTMLButtonElement>('[data-segment-id="first"] button')!.click();
   element("recent").querySelector<HTMLButtonElement>('[data-segment-id="second"] .remove-segment')!.click();
-  expect(events).toEqual(["选择 first", "删除 second"]);
-  renderRecent(cards, null, actions);
+  element("recent").querySelector<HTMLButtonElement>('[data-conversation-id="second"]')!.click();
+  expect(events).toEqual(["选择 first", "删除 second", "视频 second"]);
+  renderRecent(cards, videos, { conversationId: "second" }, actions);
+  expect(element("recent").querySelectorAll("[aria-current]")).toHaveLength(1);
+  expect(element("recent").querySelector("[aria-current]")?.getAttribute("data-conversation-id")).toBe("second");
+  renderRecent(cards, videos, { segmentId: null }, actions);
   expect(element("recent").querySelector("[aria-current]")).toBeNull();
-  renderRecent([], null, actions);
+  renderRecent([], [], { segmentId: null }, actions);
   expect(element("recent-section").hidden).toBe(true);
   expect(element("recent").childElementCount).toBe(0);
 });

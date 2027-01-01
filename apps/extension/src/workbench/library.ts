@@ -1,13 +1,30 @@
 import { isRecord } from "@biliscript/core/shared/record";
 import { isVideoRef, toLegacyVideoStoragePair } from "@biliscript/core/shared/video-ref";
 import type { SubtitleIdbStore } from "../subtitle/idb-leaf.js";
+import { CONVERSATIONS_SYNC_SIGNAL_KEY } from "../shared/messaging-protocol.js";
+import { watchStorageKeys } from "../shared/watch-storage-keys.js";
 import { resolveActiveSubtitleStore } from "../subtitle/store-client.js";
 import {
-  applyVideoMeta, collectLibraryItems, collectVideos, createBodyReader, readChatMessages, videoId,
-  type LibraryChatMessage, type LibraryItem, type SavedVideo
+  applyVideoMeta, collectLibraryItems, collectRecentVideoChats, collectVideos, createBodyReader, readChatMessages, videoId,
+  type LibraryChatMessage, type LibraryItem, type RecentVideoChat, type SavedVideo
 } from "./library-records.js";
 
-export type { LibraryChatMessage, LibraryItem };
+export type { LibraryChatMessage, LibraryItem, RecentVideoChat };
+
+export function watchVideoChats(refresh: () => void) {
+  return watchStorageKeys(changes => {
+    const signal = changes[CONVERSATIONS_SYNC_SIGNAL_KEY]?.newValue;
+    if (!isRecord(signal)) return;
+    if (signal.op === "clear" || signal.op === "delete") return refresh();
+    if (signal.op !== "upsert") return;
+    const video = isRecord(signal.summary) && signal.summary.kind === "chat" && signal.summary.isVideoContext;
+    if (video || (Array.isArray(signal.prunedIds) && signal.prunedIds.length)) refresh();
+  }, { local: [CONVERSATIONS_SYNC_SIGNAL_KEY] });
+}
+
+export function loadRecentVideoChats() {
+  return collectRecentVideoChats(resolveActiveSubtitleStore());
+}
 
 export interface LibraryTopic {
   id: string;

@@ -114,7 +114,7 @@ body.workbench {
 #sidebar nav button, .sidebar-footer button { border: 0; justify-content: start; }
 #sidebar nav button .label, .sidebar-footer button .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-#sidebar nav [aria-current], #recent [aria-current], #video-sessions [aria-current], #entries [aria-pressed="true"] {
+#sidebar nav [aria-current], #recent [aria-current], #entries [aria-pressed="true"] {
   font-weight: 600;
   background: var(--biliscript-reader-accent-soft);
 }
