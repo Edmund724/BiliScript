@@ -16,6 +16,8 @@ import com.biliscript.mobile.chat.ChatModelSelector
 import com.biliscript.mobile.chat.ConversationDeleteButton
 import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.GeneralChatWorkspace
+import com.biliscript.mobile.chat.GeneralSegmentMessage
+import com.biliscript.mobile.chat.generalSegmentEntries
 import com.biliscript.mobile.chat.MobileChat
 import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.chat.VideoChatContext
@@ -27,6 +29,8 @@ import com.biliscript.mobile.theme.ReaderThemeMode
 import com.biliscript.mobile.theme.VisualPreferences
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
 import javax.imageio.ImageIO
 import org.junit.Assert.*
 import org.junit.Test
@@ -114,7 +118,7 @@ class GeneralChatRenderingTest {
                     CompositionLocalProvider(LocalBottomOverlayPadding provides 72.dp) { page.Show() }
                 }
             }
-            onNodeWithTag("unified_chat_top_title").assertTextEquals("对话")
+            onNodeWithTag("unified_chat_top_title").assertTextEquals("新聊天")
             onNodeWithText("有什么可以帮你？").assertIsDisplayed()
             onNodeWithText("查询收藏", substring = true).assertDoesNotExist()
             onNodeWithTag("selected").assertDoesNotExist()
@@ -145,6 +149,51 @@ class GeneralChatRenderingTest {
         }
     }
 
+    @Test fun flymeLightSegmentDrawer() = segmentDrawer(ReaderThemeMode.LIGHT, ReaderPalette.FLYME)
+    @Test fun flymeDarkSegmentDrawer() = segmentDrawer(ReaderThemeMode.DARK, ReaderPalette.FLYME)
+    @Test fun editorialLightSegmentDrawer() = segmentDrawer(ReaderThemeMode.LIGHT, ReaderPalette.EDITORIAL)
+    @Test fun editorialDarkSegmentDrawer() = segmentDrawer(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL)
+
+    private fun segmentDrawer(mode: ReaderThemeMode, palette: ReaderPalette) {
+        val now = System.currentTimeMillis()
+        val entries = generalSegmentEntries(listOf(
+            GeneralSegmentMessage("first", "user", "如何理解数据\n举个例子", now - 86_400_000L),
+            GeneralSegmentMessage("first", "assistant", "**关联**不代表因果", now - 86_399_000L),
+            GeneralSegmentMessage("second", "user", "自然笔记", now),
+            GeneralSegmentMessage("second", "assistant", "北方的鸟类迁徙", now),
+            GeneralSegmentMessage("first", "user", "补充统计方法", now)
+        )) { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }
+        val page = ChatPage().apply {
+            items = entries
+            active = entries.single { it.id == "first" }
+        }
+        runDesktopComposeUiTest(width = 360, height = 760) {
+            setContent { SampleTheme(mode, palette) { page.Show() } }
+            val menu = onNodeWithTag("unified_chat_drawer_button").fetchSemanticsNode().boundsInRoot
+            val newChat = onNodeWithTag("unified_chat_new_button").fetchSemanticsNode().boundsInRoot
+            val title = onNodeWithTag("unified_chat_top_title").assertTextEquals("如何理解数据")
+            assertTrue(menu.right <= newChat.left && newChat.right <= title.fetchSemanticsNode().boundsInRoot.left)
+            onNodeWithTag("unified_chat_drawer_search").assertDoesNotExist()
+            onNodeWithTag("unified_chat_drawer_button").performClick()
+            val today = onNodeWithText("今天").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val yesterday = onNodeWithText("昨天").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(today.bottom <= yesterday.top)
+            onNodeWithTag("unified_chat_item_first").assertIsSelected().assertTextContains("关联不代表因果")
+            onNodeWithText("3 条消息").assertIsDisplayed()
+            capture("general-drawer-360-${palette.name.lowercase()}-${mode.name.lowercase()}")
+            onNodeWithTag("unified_chat_drawer_search").performTextInput("统计   因果")
+            onNodeWithTag("unified_chat_item_first").assertIsDisplayed()
+            onNodeWithTag("unified_chat_item_second").assertDoesNotExist()
+            onNodeWithTag("drawer_new_conversation").performClick()
+            onNodeWithTag("chat_empty_general").assertIsDisplayed()
+            runOnIdle {
+                assertEquals("", page.query)
+                assertEquals(entries, page.items)
+                assertNull(page.active)
+            }
+        }
+    }
+
     @Test fun videoDrawerFiltersTheCurrentClipAndResetsWhenReopenedWithoutLosingTheSelectedCue() {
         DesktopSession {}.use { host ->
             val clip = runBlocking { host.reader.open() }
@@ -156,7 +205,7 @@ class GeneralChatRenderingTest {
                 setContent {
                     SampleTheme(ReaderThemeMode.DARK, ReaderPalette.EDITORIAL, 130) {
                         GeneralChatWorkspace(
-                            title = "", items = listOf(active, secondChat), currentId = active.id,
+                            title = "", items = listOf(active, secondChat.copy(videoKey = "other")), currentId = active.id,
                             query = query, onQueryChange = { query = it }, onOpen = { chosen = it.id },
                             videoKey = clip.clipKey, onNew = { created = true }, itemActions = {}
                         ) {
@@ -243,7 +292,7 @@ class GeneralChatRenderingTest {
             onNodeWithTag("reader_chat_quote_banner").assertIsDisplayed()
             onNodeWithTag("question").assertTextContains("继续说明")
             onNodeWithTag("unified_chat_new_button").performClick()
-            onNodeWithTag("unified_chat_top_title").assertTextEquals("对话")
+            onNodeWithTag("unified_chat_top_title").assertTextEquals("新聊天")
             onNodeWithTag("reader_chat_quote_banner").assertDoesNotExist()
             onNodeWithTag("unified_chat_drawer_button").performClick()
             onNodeWithTag("unified_chat_delete_second").performClick()

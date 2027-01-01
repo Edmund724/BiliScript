@@ -49,17 +49,25 @@ internal fun UnifiedChatTab(
     val videoKey = session?.clipKey
     val drawer = rememberConversationDrawerState(videoKey)
     val keyword = if (drawer.open) uiState.conversationSearchQuery.trim() else ""
-    val videoConversations = remember(uiState.allConversations) {
-        uiState.allConversations.filter { it.isVideoContext }
-    }
-    val results = rememberConversationResults(
+    val results = if (session == null) null else rememberConversationResults(
         store = store,
-        conversations = videoConversations,
+        conversations = uiState.allConversations,
         loading = uiState.conversationsLoading,
         clipKey = drawer.videoScope,
         query = keyword
     )
-    val history = remember(results.items, keyword) { results.drawerEntries(keyword) }
+    val videos = remember(results?.items, keyword) {
+        results?.drawerEntries(keyword).orEmpty().filterValues { it.isVideoContext }
+    }
+    val history = if (session == null) {
+        remember(uiState.messages) { buildGeneralSegmentCards(uiState.messages) }
+    } else remember(videos) { videos.keys.toList() }
+    val context = LocalContext.current
+    fun canChangeSegment(): Boolean {
+        if (controller.state.value.activeChatTask == null) return true
+        Toast.makeText(context, "请等待回答完成或停止生成后再操作。", Toast.LENGTH_SHORT).show()
+        return false
+    }
     val autoRead = remember(session != null) { AutoReadControl() }
     val articleDrafts = viewModel<ChatDrafts>(key = "chat-link")
     if (session == null) articleDrafts.article?.let { article ->
@@ -70,44 +78,47 @@ internal fun UnifiedChatTab(
         )
         return
     }
-    BackHandler(enabled = session != null, onBack = controller::startNewGeneralConversation)
-    BackHandler(enabled = session == null && uiState.selectedSegmentId != null) {
-        controller.selectGeneralSegment(null)
-    }
-
+    BackHandler(enabled = session != null, onBack = controller::returnToGeneralChat)
     GeneralChatWorkspace(
-        title = uiState.activeConversationTitle,
-        items = remember(history) { history.keys.toList() },
-        currentId = session?.conversationId ?: uiState.activeConversationId,
+        title = history.firstOrNull { it.id == uiState.currentSegmentId }?.title.orEmpty(),
+        items = history,
+        currentId = session?.conversationId ?: uiState.currentSegmentId,
         videoKey = videoKey,
         drawer = drawer,
         query = uiState.conversationSearchQuery,
         onQueryChange = controller::updateConversationSearchQuery,
         onNew = {
-            ChatSpeech.stopActive()
-            controller.startNewGeneralConversation()
+            if (canChangeSegment()) {
+                ChatSpeech.stopActive()
+                controller.startNewGeneralConversation()
+            }
         },
-        onOpen = { controller.openConversation(history.getValue(it)) },
+        onOpen = { item ->
+            if (session != null) controller.openConversation(videos.getValue(item))
+            else if (canChangeSegment()) controller.selectGeneralSegment(item.id)
+        },
         itemActions = { item ->
-            ConversationDeleteButton(item) { controller.deleteConversation(history.getValue(item)) }
+            ConversationDeleteButton(item) {
+                if (session != null) controller.deleteConversation(videos.getValue(item))
+                else if (canChangeSegment()) controller.deleteGeneralSegment(item.id)
+            }
         },
         modifier = modifier,
-        historyBusy = results.loading,
-        historyEmptyMessage = results.emptyMessage,
+        historyBusy = results?.loading ?: uiState.conversationsLoading,
+        historyEmptyMessage = results?.emptyMessage,
         blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
         showCloseButton = false,
         handleBack = { enabled, close -> BackHandler(enabled = enabled, onBack = close) },
         onOpenHistory = controller::refreshAllConversations,
         headerAction = { autoRead.Button() },
-        headerFeedback = { autoRead.Feedback() },
-        showNewConversation = false
+        headerFeedback = { autoRead.Feedback() }
     ) {
         if (session != null) {
             ReaderWorkspaceScreen(
                 route = session.toRoute(),
                 store = store,
                 controller = workspace,
-                onExitVideo = controller::startNewGeneralConversation,
+                onExitVideo = controller::returnToGeneralChat,
                 onOpenSettings = onOpenSettings,
                 onOpenAuthLogin = onOpenAuthLogin,
                 onOpenConversationHistoryExternal = LocalVideoHistory.current,
@@ -143,24 +154,8 @@ internal fun GeneralChatPanel(
 ) {
     val modelPicker = rememberChatModelPicker(store, uiState.aiModelChoices, uiState.settings)
     val conversationId = uiState.activeConversationId
-    val selectedSegmentId = uiState.selectedSegmentId
-    val allHistoryCards = remember(uiState.messages, uiState.expandedSegmentIds, selectedSegmentId) {
-        if (selectedSegmentId != null) emptyList()
-        else buildGeneralSegmentCards(uiState.messages, excludeSegmentIds = uiState.expandedSegmentIds)
-    }
-    val groupedHistoryCards = remember(allHistoryCards, uiState.generalSearchQuery) {
-        filterAndGroupGeneralCards(allHistoryCards, uiState.generalSearchQuery)
-    }
-    val visibleMessages = remember(uiState.messages, selectedSegmentId, uiState.expandedSegmentIds) {
-        if (selectedSegmentId != null) {
-            uiState.messages.filter { it.generalSegmentId() == selectedSegmentId }
-        } else {
-            uiState.messages.filter { it.generalSegmentId() in uiState.expandedSegmentIds }
-        }
-    }
-    val selectedCardTitle = remember(uiState.messages, selectedSegmentId) {
-        if (selectedSegmentId == null) ""
-        else buildGeneralSegmentCards(uiState.messages).firstOrNull { it.segmentId == selectedSegmentId }?.title ?: "通用对话"
+    val visibleMessages = remember(uiState.messages, uiState.currentSegmentId) {
+        uiState.messages.filter { it.generalSegmentId() == uiState.currentSegmentId }
     }
     ChatPanel(
         modifier = modifier,
@@ -173,7 +168,7 @@ internal fun GeneralChatPanel(
             }
         },
         compactionTarget = if (uiState.pendingManualSegment) null
-            else ChatCompactionTarget(store.host, GENERAL_CHAT_CONTEXT_KEY, conversationId),
+            else ChatCompactionTarget(store.host, GENERAL_CHAT_CONTEXT_KEY, conversationId, uiState.currentSegmentId),
         dictationTarget = DictationTarget(store.host, conversationId) {
             controller.state.value.takeIf {
                 controller.videoWorkspace.value == null && it.activeConversationId == conversationId
@@ -208,30 +203,7 @@ internal fun GeneralChatPanel(
             onNewConversation = onNewConversation,
             isVideoContext = false,
             autoFocusInput = false,
-            imeVisibleOverride = imeVisibleOverride,
-            header = if (selectedSegmentId != null) {
-                {
-                    GeneralSegmentDetailHeader(
-                        title = selectedCardTitle,
-                        onBack = { controller.selectGeneralSegment(null) },
-                        onDelete = { controller.deleteGeneralSegment(selectedSegmentId) }
-                    )
-                }
-            } else null,
-            beforeMessages = if (selectedSegmentId == null && allHistoryCards.isNotEmpty()) {
-                {
-                    generalSegmentCardsItems(
-                        allCards = allHistoryCards,
-                        groups = groupedHistoryCards,
-                        searchQuery = uiState.generalSearchQuery,
-                        onSearchQueryChange = controller::updateGeneralSearchQuery,
-                        onOpenSegment = controller::selectGeneralSegment,
-                        onDeleteSegment = controller::deleteGeneralSegment
-                    )
-                }
-            } else null,
-            pendingSegmentDividerLabel = if (selectedSegmentId == null) uiState.pendingSegmentDividerLabel else null,
-            hasTimelineContent = allHistoryCards.isNotEmpty()
+            imeVisibleOverride = imeVisibleOverride
         )
     )
 }
@@ -272,6 +244,7 @@ internal fun UnifiedChatTopBar(
         onOpenHistory = onOpenHistory,
         onNewConversation = onNewConversation,
         headerAction = { autoRead.Button() },
+        video = true,
         modifier = modifier,
         center = center
     )

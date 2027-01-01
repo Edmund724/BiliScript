@@ -349,6 +349,13 @@ internal class ChatSessionEngine(
         val existing = conversation?.takeIf { it.id == id && it.contextKey == target.key }
         val now = System.currentTimeMillis()
         val clip = target.clip
+        val main = target.key == GENERAL_CHAT_CONTEXT_KEY && id == GENERAL_MAIN_STREAM_ID
+        // 自动切段由 worker 判定。生成完成前沿用可见段，提交的问题仍保留原始字段。
+        val currentSegment = if (main && target.segmentId == null && !truncate) findLatestGeneralSegmentId(messages) else null
+        val questions = if (main) next.takeLast(turn.questionCount) else null
+        val visible = if (currentSegment == null || questions == null) next else messages + questions.map {
+            it.copy(rawExtraJson = JSONObject(it.rawExtraJson?.toString() ?: "{}").put("segmentId", currentSegment))
+        }
         val record = ChatConversationRecord(
             id = id,
             title = if (id == GENERAL_MAIN_STREAM_ID) "通用对话"
@@ -360,14 +367,13 @@ internal class ChatSessionEngine(
             contextUrl = if (clip == null) "" else existing?.contextUrl?.takeIf { it.isNotBlank() } ?: clip.url,
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,
-            messages = next,
+            messages = visible,
             rawExtraJson = existing?.rawExtraJson
         )
         conversation = record
-        val main = target.key == GENERAL_CHAT_CONTEXT_KEY && id == GENERAL_MAIN_STREAM_ID
         val request = Request(
             record, target, turn.settings, turn.queued,
-            questions = if (main) next.takeLast(turn.questionCount) else null,
+            questions = questions,
             replaceFromId = if (main && truncate) next.last().id else null,
             previous = if (main) existing else null
         )

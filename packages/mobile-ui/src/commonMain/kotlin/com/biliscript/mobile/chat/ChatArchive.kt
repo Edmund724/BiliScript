@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.biliscript.mobile.navigation.LocalBottomOverlayPadding
 import com.biliscript.mobile.theme.BiliLazyColumn
+import com.biliscript.mobile.theme.BiliSecondaryButton
 import com.biliscript.mobile.theme.BiliScriptSpacing
 import com.biliscript.mobile.theme.BiliScriptTheme
 import com.biliscript.mobile.theme.BiliSectionHeader
@@ -57,7 +58,11 @@ internal data class ConversationEntry(
     val url: String = "",
     val videoKey: String? = null,
     // 核心会折叠空白并截短预览，命中的正文可能没有完整显示在摘录中。
-    val matchedQuery: String? = null
+    val matchedQuery: String? = null,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
+    val dateLabel: String = "",
+    val searchText: String = ""
 ) {
     // 不同视频与普通对话允许使用相同 id，列表键还要能由 Android Bundle 保存。
     val listKey: String get() = if (videoKey == null) "chat:$id" else "video:${videoKey.length}:$videoKey:$id"
@@ -83,8 +88,10 @@ internal fun ChatArchive(
 ) {
     val keyword = query.trim()
     val matches = remember(items, keyword, currentVideoOnly, videoKey) {
+        val terms = segmentSearchTerms(keyword)
         if (keyword.isEmpty() && !currentVideoOnly) items else items.filter {
             if (currentVideoOnly && it.videoKey != videoKey) return@filter false
+            if (it.dateLabel.isNotEmpty()) return@filter it.matchesSegment(terms)
             keyword.isEmpty() || it.matchedQuery == keyword || it.title.contains(keyword, true) || it.excerpt.contains(keyword, true) ||
                 it.contextTitle.contains(keyword, true) || it.url.contains(keyword, true)
         }
@@ -147,40 +154,47 @@ private fun ConversationList(
                 ),
             verticalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related)
         ) {
-            BiliSectionHeader(
-                title = if (onFilter == null) "全部对话" else "对话历史",
-                trailing = if (onNewConversation != null || entries.isNotEmpty() || onClose != null) {
-                    {
-                        if (onNewConversation != null) Text(
-                            text = "新建对话",
-                            color = colors.tintedAccentText,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier
-                                .clickable(role = Role.Button, onClick = onNewConversation)
-                                .testTag("drawer_new_conversation")
-                                .padding(vertical = BiliScriptSpacing.item)
-                        ) else if (entries.isNotEmpty()) {
-                            Text(
-                                text = "${entries.size}",
-                                style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
-                                color = colors.textFaint
-                            )
-                        }
-                        if (onClose != null) {
-                            BiliTouchIconButton(
-                                onClick = onClose,
-                                contentDescription = "关闭全部对话",
-                                modifier = Modifier.testTag("unified_chat_drawer_close")
-                            ) {
-                                Icon(ReaderIcons.close, contentDescription = null)
-                            }
-                        }
-                    }
-                } else {
-                    null
+            if (onFilter == null && onNewConversation != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.related),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BiliSecondaryButton(
+                        text = "新聊天",
+                        onClick = onNewConversation,
+                        modifier = Modifier.weight(1f).testTag("drawer_new_conversation"),
+                        leadingIcon = { NewChatComposeIcon(colors.textPrimary, Modifier.size(20.dp)) }
+                    )
+                    if (onClose != null) CloseHistoryButton(onClose)
                 }
-            )
-
+            } else {
+                BiliSectionHeader(
+                    title = if (onFilter == null) "全部对话" else "对话历史",
+                    trailing = if (onNewConversation != null || entries.isNotEmpty() || onClose != null) {
+                        {
+                            if (onNewConversation != null) Text(
+                                text = "新建对话",
+                                color = colors.tintedAccentText,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier
+                                    .clickable(role = Role.Button, onClick = onNewConversation)
+                                    .testTag("drawer_new_conversation")
+                                    .padding(vertical = BiliScriptSpacing.item)
+                            ) else if (entries.isNotEmpty()) {
+                                Text(
+                                    text = "${entries.size}",
+                                    style = tabularNumberStyle(MaterialTheme.typography.bodySmall),
+                                    color = colors.textFaint
+                                )
+                            }
+                            if (onClose != null) CloseHistoryButton(onClose)
+                        }
+                    } else {
+                        null
+                    }
+                )
+            }
             if (onFilter != null) {
                 BiliSegmentedControl(
                     options = listOf(BiliSegmentOption(false, "全部"), BiliSegmentOption(true, "当前视频")),
@@ -191,7 +205,8 @@ private fun ConversationList(
             ConversationSearchField(
                 query = query,
                 onQueryChange = onQueryChange,
-                tag = "unified_chat_drawer_search"
+                tag = "unified_chat_drawer_search",
+                placeholder = if (onFilter == null) "搜索聊天" else "搜索标题、链接或消息正文"
             )
         }
 
@@ -237,9 +252,30 @@ private fun ConversationList(
                     }
                 }
             } else {
-                items(entries, key = { it.listKey }) { row(it) }
+                entries.groupBy { it.dateLabel }.forEach { (date, group) ->
+                    if (date.isNotEmpty()) item(key = "date:$date") {
+                        Text(
+                            text = date,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = BiliScriptSpacing.item)
+                        )
+                    }
+                    items(group, key = { it.listKey }) { row(it) }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun CloseHistoryButton(onClose: () -> Unit) {
+    BiliTouchIconButton(
+        onClick = onClose,
+        contentDescription = "关闭全部对话",
+        modifier = Modifier.testTag("unified_chat_drawer_close")
+    ) {
+        Icon(ReaderIcons.close, contentDescription = null)
     }
 }
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,7 +50,7 @@ internal fun ChatHistoryDrawer(
     blurBackground: Boolean,
     modifier: Modifier,
     handleBack: (@Composable (Boolean, () -> Unit) -> Unit)?,
-    drawerContent: @Composable (close: () -> Unit) -> Unit,
+    drawerContent: @Composable (visible: Boolean, close: () -> Unit) -> Unit,
     content: @Composable (open: () -> Unit) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -142,7 +143,8 @@ internal fun ChatHistoryDrawer(
                     }
                 }
         ) {
-            drawerContent(close)
+            val visible by remember { derivedStateOf { progress > 0f } }
+            drawerContent(visible, close)
         }
     }
 }

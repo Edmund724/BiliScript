@@ -8,10 +8,13 @@ import org.json.JSONObject
 internal data class ChatCompactionTarget(
     private val host: ReaderHost,
     private val key: String,
-    private val id: String
+    private val id: String,
+    private val segmentId: String? = null
 ) {
     suspend fun available(): Boolean = try {
-        id.isNotBlank() && host.dispatch("canCompactConversation", JSONArray().put(key).put(id)) == "true"
+        val args = JSONArray().put(key).put(id)
+        segmentId?.let { args.put(it) }
+        id.isNotBlank() && host.dispatch("canCompactConversation", args) == "true"
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
@@ -22,6 +25,7 @@ internal data class ChatCompactionTarget(
         val input = JSONObject()
             .put("clipKey", key).put("conversationId", id)
             .put("providerId", choice.providerId).put("model", choice.model)
+        segmentId?.let { input.put("activeSegmentId", it) }
         return try {
             if (host.dispatch("compactConversation", JSONArray().put(input)) == "true") {
                 "对话已压缩，原始记录已保留"

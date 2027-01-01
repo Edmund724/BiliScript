@@ -27,12 +27,22 @@ internal fun ChatWorkspaceTopBar(
     onOpenHistory: () -> Unit,
     onNewConversation: () -> Unit,
     headerAction: (@Composable () -> Unit)?,
+    video: Boolean,
     modifier: Modifier = Modifier,
-    newConversationLabel: String = "新建对话",
-    showNewConversation: Boolean = true,
     center: @Composable () -> Unit
 ) {
     val colors = BiliScriptTheme.colors
+    @Composable
+    fun NewChatButton() {
+        BiliTouchIconButton(
+            onClick = onNewConversation,
+            contentDescription = if (video) "新建对话" else "新聊天",
+            tint = colors.textPrimary,
+            modifier = Modifier.testTag("unified_chat_new_button")
+        ) {
+            NewChatComposeIcon(colors.textPrimary, Modifier.size(20.dp))
+        }
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -41,21 +51,10 @@ internal fun ChatWorkspaceTopBar(
         horizontalArrangement = Arrangement.spacedBy(BiliScriptSpacing.detail)
     ) {
         ConversationHistoryButton(onOpenHistory)
+        if (!video) NewChatButton()
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { center() }
         headerAction?.invoke()
-        if (showNewConversation) {
-            BiliTouchIconButton(
-                onClick = onNewConversation,
-                contentDescription = newConversationLabel,
-                tint = colors.textPrimary,
-                modifier = Modifier.testTag("unified_chat_new_button")
-            ) {
-                NewChatComposeIcon(
-                    color = colors.textPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
+        if (video) NewChatButton()
     }
 }
 
@@ -101,7 +100,7 @@ private fun AsymmetricDrawerIcon(
 }
 
 @Composable
-private fun NewChatComposeIcon(
+internal fun NewChatComposeIcon(
     color: Color,
     modifier: Modifier = Modifier
 ) {
