@@ -3,6 +3,8 @@ package com.biliscript.android.ui.chat
 import com.biliscript.mobile.chat.ChatFollowUp
 import com.biliscript.mobile.chat.ChatFollowUpActions
 import com.biliscript.mobile.chat.ChatFollowUpQueue
+import com.biliscript.mobile.chat.ChatFrame
+import com.biliscript.mobile.chat.ChatToolStep
 import com.biliscript.mobile.chat.GenerationStream
 import com.biliscript.mobile.chat.chatQuestion
 import com.biliscript.android.assistantMessageId
@@ -100,6 +102,30 @@ internal class ChatSessionEngine(
 
     fun isLoaded(id: String) = id.isBlank() || id == GENERAL_MAIN_STREAM_ID || conversation?.id == id
 
+    suspend fun reload(
+        key: String, id: String, selected: () -> Boolean, onFailure: () -> Unit = {}, onLoaded: (JSONObject?) -> Unit
+    ) {
+        val turn = requestId
+        val result = store.loadConversation(id, key)
+        if (!selected() || turn != requestId) return
+        val json = result.getOrElse {
+            if (it is CancellationException) throw it
+            error = "对话加载失败，请从历史记录重新打开。"
+            onFailure()
+            return
+        }
+        error = null
+        if (json != null) conversation = ChatConversationRecord.fromJson(json)
+        onLoaded(json)
+    }
+
+    fun acceptFrame(frame: ChatFrame) {
+        preview.acceptChat(frame) { name, query ->
+            val label = ChatToolStep(id = "", name = name).displayName
+            query?.let { "正在$label：$it" } ?: "正在$label"
+        }
+    }
+
     fun matchesTerminal(id: String): Boolean = requestId?.let { it == id }
         ?: (pending != null && id.startsWith("chat-"))
 
@@ -136,14 +162,15 @@ internal class ChatSessionEngine(
     }
 
     fun dismissCostGuard() {
-        if (costGuard != null) restoreGeneralConversation()
+        if (costGuard != null) restoreConversation()
         costGuard = null
         pending = null
     }
 
-    private fun restoreGeneralConversation() {
+    private fun restoreConversation() {
         val request = pending ?: return
-        if (request.questions != null && conversation?.id == request.record.id) conversation = request.previous
+        if (conversation?.id != request.record.id || conversation?.contextKey != request.record.contextKey) return
+        if (request.previous != null || request.questions != null) conversation = request.previous
     }
 
     fun confirmCostGuard() {
@@ -159,7 +186,7 @@ internal class ChatSessionEngine(
             costGuard = message
             error = null
         } else {
-            restoreGeneralConversation()
+            restoreConversation()
             costGuard = null
             error = message
         }
@@ -376,23 +403,18 @@ internal class ChatSessionEngine(
             messages = visible,
             rawExtraJson = existing?.rawExtraJson
         )
-        conversation = record
         val request = Request(
             record, target, turn.settings, turn.queued,
             questions = questions,
             replaceFromId = if (main && truncate) next.last().id else null,
-            previous = if (main) existing else null
+            previous = existing
         )
-        if (main || !truncate) return dispatch(request, confirmed = false)
-        publish()
-        scope.launch {
-            store.saveConversation(record.toJson())
-            if (conversation === record && isCurrent(target.key, id)) dispatch(request, confirmed = false)
-        }
+        dispatch(request, confirmed = false)
     }
 
     private fun dispatch(request: Request, confirmed: Boolean) {
         val record = request.record
+        conversation = record
         val key = record.contextKey
         val task = ActiveTaskItem(
             requestId = "chat-${UUID.randomUUID()}",

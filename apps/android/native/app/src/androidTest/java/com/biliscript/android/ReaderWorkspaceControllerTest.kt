@@ -921,11 +921,14 @@ class ReaderWorkspaceControllerTest {
             }
             assertEquals(2, regenerated.chatMessages.size)
 
-            // Dispatch a turn that fails so pendingChatTaskForCostRetry is populated and JS task is idle
-            activeController.sendChatMessage(quickPromptOverride = "触发费用确认")
-            withTimeout(15_000L) {
+            activeController.editAndResendChatMessage(regenerated.chatMessages.first(), "未提交的修改")
+            val failed = withTimeout(15_000L) {
                 activeController.state.first { it.activeChatTask == null && it.chatError != null }
             }
+            assertEquals(regenerated.chatMessages, failed.chatMessages)
+            val restored = checkNotNull(store.loadConversation("conv-edit-1", snap.clipKey).getOrThrow()).getJSONArray("messages")
+            assertEquals("第一问", restored.getJSONObject(0).getString("content"))
+            assertEquals("重生成后的第一答", restored.getJSONObject(1).getString("content"))
 
             // Cost-guard error populates chatCostGuardMessage and confirmChatCostGuard retries cleanly
             host.publish(

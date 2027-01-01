@@ -95,7 +95,9 @@ internal fun compactionRecord(key: String, original: String): JSONObject {
         .put("createdAt", 1L).put("updatedAt", 2L).put("messages", messages)
 }
 
-internal class CompactionServer(private val rejectFirst: Boolean = false, firstAnswer: String = "根据记录回答") {
+internal class CompactionServer(
+    private val rejectFirst: Boolean = false, firstAnswer: String = "根据记录回答", holdFirst: CountDownLatch? = null
+) {
     val summaries = CopyOnWriteArrayList<String>()
     val requests = CopyOnWriteArrayList<String>()
     val summaryRequested = CompletableDeferred<Unit>()
@@ -104,7 +106,7 @@ internal class CompactionServer(private val rejectFirst: Boolean = false, firstA
         val body = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
         if (body.contains("对话记忆归档助手")) {
             summaries.add(body)
-            summaryRequested.complete(Unit)
+            if (summaryRequested.complete(Unit) && holdFirst != null) check(holdFirst.await(10, TimeUnit.SECONDS))
             val data = """{"choices":[{"message":{"role":"assistant","content":"归档结论：轨道周期九十分钟"},"finish_reason":"stop"}]}"""
             request.reply(200, data.toByteArray(), "Content-Type", "application/json")
         } else {
@@ -165,6 +167,38 @@ class ReaderGenerationsTest {
             assertEquals(original, saved.getJSONArray("messages").getJSONObject(0).getString("content"))
             assertEquals(2, saved.getJSONObject("summaryAnchor").getInt("coveredMessageCount"))
             assertEquals(8, saved.getJSONArray("messages").length())
+        }
+    }
+
+    @Test
+    fun videoCompactionDoesNotBlockSmallRequestsOrOtherVideosWithTheSameId() {
+        val release = CountDownLatch(1)
+        val server = CompactionServer(holdFirst = release)
+        val other = "youtube|abcdefghijk|0"
+        fun compactArgs(key: String) = JSONArray().put(JSONObject().put("clipKey", key).put("conversationId", "conv-1"))
+        exercise(server.client) {
+            val first = compactionRecord(KEY, "卫星轨道".repeat(200))
+            val second = compactionRecord(other, "着陆地点".repeat(200)).put("isVideoContext", true)
+            dispatch("saveConversation", JSONArray().put(first))
+            dispatch("saveConversation", JSONArray().put(second))
+            coroutineScope {
+                val held = async { dispatch("compactConversation", compactArgs(KEY)) }
+                try {
+                    server.summaryRequested.await()
+                    assertEquals("true", dispatch("compactConversation", compactArgs(other)))
+                    val followup = first.getJSONArray("messages").put(JSONObject().put("role", "user").put("content", "继续分析"))
+                    next(chat().put("messages", followup), "done")
+                    assertTrue(server.requests.single().contains("卫星轨道"))
+                    assertTrue(server.summaries.last().contains("着陆地点"))
+                    assertFalse(held.isCompleted)
+                } finally {
+                    release.countDown()
+                }
+                assertEquals("true", held.await())
+            }
+            val saved = JSONObject(dispatch("loadConversation", JSONArray().put("conv-1").put(KEY)))
+            assertEquals(8, saved.getJSONArray("messages").length())
+            assertEquals("""["q1","a1"]""", saved.getJSONObject("summaryAnchor").getJSONArray("coveredMessageIds").toString())
         }
     }
 

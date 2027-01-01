@@ -26,34 +26,36 @@ internal class ReaderCompactions(
 ) {
     private class Pending(val network: NativeHttp, val result: Deferred<Boolean>, val manual: Boolean)
 
-    // 每轮生成都会重建 QuickJS 模块，跨轮仅保留共享核心返回的用量校准数据。
-    private val budgets = LruCache<String, JsonObject>(64)
-    private val pending = ConcurrentHashMap<Pair<String, String?>, Pending>()
+    private val CompactionInput.conversation get() = clipKey to conversationId
+    private val CompactionInput.target get() = Triple(clipKey, conversationId, activeSegmentId)
+
+    // 核心在切段时重置前缀估算，保留同一会话、同一模型的上下文上限。
+    private val budgets = LruCache<Pair<String, String>, JsonObject>(64)
+    private val pending = ConcurrentHashMap<Triple<String, String, String?>, Pending>()
     private val runtimes = TaskRuntimes<NativeHttp>(context, storage) { current ->
         NativeHttp.bind(this, current)
     }
 
-    suspend fun prepare(task: Generation) {
-        val id = task.conversationId ?: return
-        if (task.activeSegmentId == null) waitForSummary(task)
-        task.setBudgetState(budgets.get(id) ?: JsonObject(emptyMap()))
+    fun prepare(task: Generation) {
+        if (task.conversationId != null) task.setBudgetState(budget(task.compactionInput()))
     }
 
     suspend fun waitForSummary(task: Generation) {
-        val id = task.conversationId ?: return
-        val job = pending[id to task.activeSegmentId] ?: return
+        val job = pending[task.compactionInput().target] ?: return
         select<Unit> {
             job.result.onJoin {}
             task.finished.onAwait {}
         }
     }
 
-    fun rememberBudget(id: String, json: String) {
-        budgets.put(id, parseWorkerObject(json))
+    private fun budget(input: CompactionInput) = budgets.get(input.conversation) ?: JsonObject(emptyMap())
+
+    fun rememberBudget(input: CompactionInput, json: String) {
+        budgets.put(input.conversation, parseWorkerObject(json))
     }
 
     suspend fun awaitBackground(input: CompactionInput): Boolean {
-        val target = input.conversationId to input.activeSegmentId
+        val target = input.target
         val job = pending[target]?.takeUnless { it.manual } ?: return false
         val compressed = job.result.await()
         pending.remove(target, job)
@@ -76,7 +78,7 @@ internal class ReaderCompactions(
     // 由持有 runtimeAccess 的调用方登记。网络请求在独立引擎执行，不占用历史读写锁。
     fun schedule(input: CompactionInput, manual: Boolean): Deferred<Boolean> {
         val id = input.conversationId
-        val target = id to input.activeSegmentId
+        val target = input.target
         pending[target]?.let { return it.result }
         val key = input.clipKey
         val task = CompactionTask(
@@ -85,7 +87,7 @@ internal class ReaderCompactions(
             activeSegmentId = input.activeSegmentId,
             providerId = input.providerId,
             model = input.model,
-            budgetState = budgets.get(id) ?: JsonObject(emptyMap())
+            budgetState = budget(input)
         )
         val network = http.fork()
         val result = scope.async(start = CoroutineStart.LAZY) {

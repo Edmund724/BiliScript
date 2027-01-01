@@ -8,7 +8,6 @@ import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.SubtitleTaskKind
 import com.biliscript.android.model.AsrPreviewSnapshot
 import com.biliscript.android.model.AsrRecovery
-import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
 import com.biliscript.mobile.chat.ChatQuoteAttachment
 import com.biliscript.android.model.ConversationSummaryModel
@@ -1305,21 +1304,13 @@ internal class ReaderWorkspaceController(
     }
 
     private suspend fun reloadConversation(clipKey: String, id: String) {
-        val result = store.loadConversation(id, clipKey)
-        if (session.conversationId != id || currentMatchedSnapshot()?.clipKey != clipKey) return
-        val json = result.getOrElse {
-            if (it is CancellationException) throw it
-            lastConversationLoadKey = null
-            chat.error = "对话加载失败，请从历史记录重新打开。"
-            return
+        chat.reload(clipKey, id,
+            selected = { session.conversationId == id && currentMatchedSnapshot()?.clipKey == clipKey },
+            onFailure = { lastConversationLoadKey = null }
+        ) { json ->
+            if (json != null) activeConversationJson = json.toString()
+            else if (store.activeChatPreview(clipKey)?.conversationId != id) startNewConversation()
         }
-        if (json == null) {
-            if (store.activeChatPreview(clipKey)?.conversationId != id) startNewConversation()
-            return
-        }
-        chat.error = null
-        chat.conversation = ChatConversationRecord.fromJson(json)
-        activeConversationJson = json.toString()
     }
 
     private fun ensureClipEventSubscription(clipKey: String) {
@@ -1419,9 +1410,7 @@ internal class ReaderWorkspaceController(
                 if (session.isNewConversation || (event.frame.conversationId.isNotBlank() &&
                         session.conversationId.isNotBlank() && event.frame.conversationId != session.conversationId)) return
                 if (event.frame.eventType != "done") {
-                    chat.preview.acceptChat(event.frame) { _, query ->
-                        query?.let { "正在检索：$it" } ?: "正在查询资料"
-                    }
+                    chat.acceptFrame(event.frame)
                     return
                 }
                 if (chatStream.value?.let { it.requestId != event.requestId } == true) return

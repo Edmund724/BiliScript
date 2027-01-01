@@ -6,7 +6,6 @@ import androidx.compose.runtime.Immutable
 import com.biliscript.android.model.ActiveTaskItem
 import com.biliscript.android.model.ChatConversationRecord
 import com.biliscript.android.model.ChatMessageRecord
-import com.biliscript.mobile.chat.ChatToolStep
 import com.biliscript.android.model.ConversationSummaryModel
 import com.biliscript.android.model.GENERAL_CHAT_CONTEXT_KEY
 import com.biliscript.android.model.GENERAL_MAIN_STREAM_ID
@@ -15,7 +14,6 @@ import com.biliscript.android.model.ReaderUiEvent
 import com.biliscript.android.store.ReaderStore
 import com.biliscript.android.ui.navigation.ReaderRoute
 import com.biliscript.android.ui.reader.ReaderWorkspaceController
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -372,9 +370,9 @@ internal class UnifiedChatController(
     private fun loadConversationForContext(targetContextKey: String, conversationId: String) {
         conversationLoadJob?.cancel()
         conversationLoadJob = scope.launch {
-            val result = store.loadConversation(conversationId, targetContextKey)
-            if (contextKey != targetContextKey || activeConversationId != conversationId) return@launch
-            result.onSuccess { json ->
+            chat.reload(targetContextKey, conversationId, selected = {
+                contextKey == targetContextKey && activeConversationId == conversationId
+            }) { json ->
                 if (json == null && chat.requestId == null) {
                     if (conversationId != GENERAL_MAIN_STREAM_ID) {
                         activeConversationId = GENERAL_MAIN_STREAM_ID
@@ -383,10 +381,7 @@ internal class UnifiedChatController(
                 } else if (json != null) {
                     isNewConversation = false
                 }
-                chat.conversation = json?.let(ChatConversationRecord::fromJson)
-            }.onFailure {
-                if (it is CancellationException) throw it
-                chat.error = "对话加载失败，请从历史记录重新打开。"
+                if (json == null) chat.conversation = null
             }
             publishState()
         }
@@ -422,10 +417,7 @@ internal class UnifiedChatController(
                         event.frame.conversationId.isNotBlank() && event.frame.conversationId == activeConversationId)
                 if (!matchesTask) return
                 if (event.frame.eventType != "done") {
-                    chat.preview.acceptChat(event.frame) { name, query ->
-                        val label = ChatToolStep(id = "", name = name).displayName
-                        query?.let { "正在$label：$it" } ?: "正在$label"
-                    }
+                    chat.acceptFrame(event.frame)
                     return
                 }
                 activeConversationId = event.frame.conversationId.ifBlank { activeConversationId }
@@ -459,10 +451,8 @@ internal class UnifiedChatController(
         if (id.isNotBlank() && id == activeConversationId) {
             publishState()
             if (firstUserId == null || !refreshGeneralTurn(firstUserId)) {
-                store.loadConversation(id, key).onSuccess { json ->
-                    if (contextKey == key && activeConversationId == id && (json != null || cancelled && id == GENERAL_MAIN_STREAM_ID)) {
-                        chat.conversation = json?.let(ChatConversationRecord::fromJson)
-                    }
+                chat.reload(key, id, selected = { contextKey == key && activeConversationId == id }) { json ->
+                    if (json == null && cancelled && id == GENERAL_MAIN_STREAM_ID) chat.conversation = null
                 }
             }
         }
