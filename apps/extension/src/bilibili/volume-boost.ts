@@ -11,7 +11,7 @@ const LAST_VOLUME_LOCAL_STORAGE_KEY = "biliscript:last-volume";
 export const LAST_VOLUME_STORAGE_KEY = "biliscript_last_volume_v1";
 
 export const VOLUME_BOOST_MIN = 0;
-export const VOLUME_BOOST_MAX = 200;
+export const VOLUME_BOOST_MAX = 300;
 
 const VOD_HOST_SELECTOR = ".bpx-player-ctrl-volume";
 const LIVE_HOST_SELECTOR = "#live-player .control-area .volume";

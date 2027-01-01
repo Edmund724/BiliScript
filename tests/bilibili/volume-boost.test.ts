@@ -167,7 +167,7 @@ function notifyMuted(video: HTMLVideoElement, muted: boolean): void {
   video.dispatchEvent(new Event("volumechange"));
 }
 
-describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", () => {
+describe("bilibili/volume-boost 原生音量控件接管与 300% 非线性增益", () => {
   const originalChrome = (globalThis as { chrome?: unknown }).chrome;
   let storage: StorageStub;
 
@@ -200,7 +200,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     vi.restoreAllMocks();
   });
 
-  it("接管 VOD 原生音量容器且不新增底栏兄弟，挂载 0–200 滑块并保留原生弹层节点", () => {
+  it("接管 VOD 原生音量容器且不新增底栏兄弟，挂载 0–300 滑块并保留原生弹层节点", () => {
     const { container, host, nativeBox, video } = createVodPlayer();
 
     startVolumeBoost();
@@ -219,7 +219,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     expect(popover.querySelector(".biliscript-volume-value")?.textContent).toBe("100");
 
     const slider = popover.querySelector<HTMLInputElement>(".biliscript-volume-slider")!;
-    expect(slider.valueAsNumber).toBeCloseTo(0.707107, 5);
+    expect(slider.valueAsNumber).toBeCloseTo(Math.sqrt(100 / VOLUME_BOOST_MAX), 5);
     expect(slider.getAttribute("aria-label")).toBe("音量");
     expect(slider.getAttribute("aria-valuetext")).toBe("100%");
     expect(video.volume).toBe(1);
@@ -238,7 +238,7 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     expect(video.volume).toBe(1);
   });
 
-  it("滑轨按平方曲线映射到 0–200%，超过 100% 才创建 Web Audio 增益节点", () => {
+  it("滑轨按平方曲线映射到 0–300%，超过 100% 才创建 Web Audio 增益节点", () => {
     const { host, video } = createVodPlayer();
     startVolumeBoost();
 
@@ -246,30 +246,32 @@ describe("bilibili/volume-boost 原生音量控件接管与 200% 线性增益", 
     const valueEl = host.querySelector<HTMLElement>(".biliscript-volume-value")!;
 
     setSliderPosition(host, 0.2);
-    expect(video.volume).toBeCloseTo(0.08, 5);
+    expect(video.volume).toBeCloseTo(0.12, 5);
     setSliderPosition(host, 0.5);
-    expect(video.volume).toBeCloseTo(0.5, 5);
-    expect(valueEl.textContent).toBe("50");
-    expect(slider.getAttribute("aria-valuetext")).toBe("50%");
+    expect(video.volume).toBeCloseTo(0.75, 5);
+    expect(valueEl.textContent).toBe("75");
+    expect(slider.getAttribute("aria-valuetext")).toBe("75%");
     expect(slider.style.getPropertyValue("--slider-progress")).toBe("50%");
-    setSliderPosition(host, 0.707);
+    setSliderPosition(host, Math.sqrt(100 / VOLUME_BOOST_MAX));
     expect(video.volume).toBe(1);
     expect(FakeAudioContext.instances).toHaveLength(0);
 
     setSliderPosition(host, 0.866);
     const context = getFakeContext();
     expect(video.volume).toBe(1);
-    expect(valueEl.textContent).toBe("150");
+    expect(valueEl.textContent).toBe("225");
     expect(context.createMediaElementSource).toHaveBeenCalledTimes(1);
     expect(context.createMediaElementSource).toHaveBeenCalledWith(video);
     expect(context.gains).toHaveLength(1);
-    expect(context.gains[0]?.gain.value).toBe(1.5);
+    expect(context.gains[0]?.gain.value).toBe(2.25);
     expect(context.sources[0]?.node.connect).toHaveBeenCalledWith(context.gains[0]);
     expect(context.gains[0]?.connect).toHaveBeenCalledWith(context.destination);
 
     setSliderPosition(host, 1);
     expect(video.volume).toBe(1);
-    expect(context.gains[0]?.gain.value).toBe(2);
+    expect(valueEl.textContent).toBe("300");
+    expect(slider.getAttribute("aria-valuetext")).toBe("300%");
+    expect(context.gains[0]?.gain.value).toBe(3);
 
     setSliderValue(host, 100);
     expect(video.volume).toBe(1);
