@@ -82,7 +82,6 @@ internal class Replay(
     private var replyNumber = 0
     private val requests = mutableMapOf<String,Response>()
     private var answer = ""
-    private var overview = false
     private var trackCode = ""
     var messages = JsonArray(emptyList())
         private set
@@ -93,12 +92,19 @@ internal class Replay(
 
     override fun loadSource() = asset("biliscript-core.js")
 
-    fun prepare(question: String, track: Transcript, index: Int) {
-        messages = JsonArray(emptyList())
-        overview = false
-        trackCode = track.code
+    // 同一份离线素材服务多个并发请求，每个 JS 绑定只读取自己的答案和字幕轨。
+    fun forQuestion(question: String, track: Transcript, index: Int): ReaderSource {
+        val reply = sampleReply(question, track, index)
+        return object : ReaderSource by this {
+            override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
+                bindRequests(js, generationModel, track.code, reply)
+            }
+        }
+    }
+
+    private fun sampleReply(question: String, track: Transcript, index: Int): String {
         if (richMedia) {
-            answer = """
+            return """
                 离线公式与字幕流程
 
                 $$
@@ -110,7 +116,6 @@ internal class Replay(
                   A[原文] --> B[译文]
                 ```
             """.trimIndent()
-            return
         }
         val cues = track.cues
         val query = when {
@@ -126,14 +131,13 @@ internal class Replay(
         val intro = if (matches.isEmpty()) {
             "以下是 " + formatTimestampSeconds(cues[index].from) + " 附近的原文。"
         } else "这条字幕轨中有 " + matches.size + " 个阅读段包含「" + query + "」。"
-        answer = intro + "\n\n" + sample.joinToString("\n\n") {
+        return intro + "\n\n" + sample.joinToString("\n\n") {
             formatTimestampSeconds(it.value.from) + "  " + it.value.content
         }
     }
 
     fun prepareOverview(track: Transcript) {
         trackCode = track.code
-        overview = true
         answer = """
             {"summary":"离线样本讨论了 AI 幻觉与核实信息的方法。","chapters":[
                 {"title":"AI 幻觉","timestamp":"0:00","timestampSeconds":0,"summary":"模型可能生成错误信息。"},
@@ -143,7 +147,6 @@ internal class Replay(
     }
 
     private fun sampleAnswer(prompt: String): String {
-        if (!overview) return answer
         val supplement = buildJsonArray {
             if (SAMPLE_COMMENT in prompt) add("离线热评样本建议核对资料出处和字幕原文。")
             if (SAMPLE_DANMAKU in prompt) add("离线弹幕样本在 0:12 提醒核对原始资料。")
@@ -152,7 +155,7 @@ internal class Replay(
         return JsonObject(answer.asObject() + ("communitySupplement" to supplement)).toString()
     }
 
-    private fun model(body: ByteArray): Response {
+    private fun model(body: ByteArray, trackCode: String, reply: String?): Response {
         val request = body.decodeToString().asObject()
         if (request["stream"]?.jsonPrimitive?.boolean != true) {
             val prompt = request.getValue("messages").jsonArray.last().jsonObject.string("content")
@@ -187,7 +190,7 @@ internal class Replay(
             val marker = if (trackCode == "zh") "中文第1段" else "EN-1"
             val prompt = messages.toString()
             check(marker in prompt) { "请求未包含所选字幕轨" }
-            sampleAnswer(prompt)
+            reply ?: sampleAnswer(prompt)
         }
         val chunks = ArrayDeque<ByteArray>()
         val width = if (translation) 256 else 4
@@ -241,7 +244,10 @@ internal class Replay(
 
     private fun jsonResponse(data: String) = Response(ArrayDeque(listOf(data.encodeToByteArray())), null)
 
-    override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
+    override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) =
+        bindRequests(js, generationModel, null, null)
+
+    private fun bindRequests(js: JsRuntimePort, generationModel: () -> ChatModel, track: String?, replyText: String?) {
         js.function("__httpReserve") { (++serial).toString() }
         js.asyncFunction("__httpOpen") { args ->
             val url = (args[1] as String).asObject().string("url")
@@ -255,7 +261,7 @@ internal class Replay(
                 jsonResponse("""{"data":[{"id":"model-a"},{"id":"model-b"},{"id":"fixture-secret"}]}""")
             } else if (url.startsWith("https://service.test/")) {
                 check(url == generationModel().baseUrl + "/chat/completions")
-                model(args[2] as ByteArray)
+                model(args[2] as ByteArray, track ?: trackCode, replyText)
             } else video(url)
             requests[args[0] as String] = reply
             buildJsonObject {

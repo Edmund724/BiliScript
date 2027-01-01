@@ -729,9 +729,13 @@ internal class CoreReader(
         turn: Turn, track: Transcript, index: Int, history: TurnHistory,
         overview: Overview?, onTools: (List<JsonObject>) -> Unit, takeSteers: TakeSteers?,
         topicId: String?, emit: (ChatFrame) -> Unit
-    ): Boolean = chat(topicId ?: VideoTopic(clipKey, track.code).id, track, turn, history, onTools, takeSteers, emit) {
-        if (source is Replay) source.prepare(turn.followUpQuestions.lastOrNull() ?: turn.prompt, track, index)
-        overview?.let { put("overview", it.analysis) }
+    ): Boolean {
+        val key = topicId ?: VideoTopic(clipKey, track.code).id
+        val network = if (source is Replay) source.forQuestion(turn.followUpQuestions.lastOrNull() ?: turn.prompt, track, index)
+            else source
+        return chat(key, network, track, turn, history, onTools, takeSteers, emit) {
+            overview?.let { put("overview", it.analysis) }
+        }
     }
 
     // 表达式由宿主提供，来自文件、网络和用户的内容只通过 payload 传递。
@@ -760,7 +764,7 @@ internal class CoreReader(
 
     // 每个在途话题独占 JS 全局变量和网络回调。归档读写仍在所属阅读器的单线程调度器上执行。
     private suspend fun <T> inTopic(
-        key: String, track: Transcript?, generation: Generation, run: suspend CoreReader.() -> T
+        key: String, network: ReaderSource, track: Transcript?, generation: Generation, run: suspend CoreReader.() -> T
     ): T? {
         while (true) {
             val current = topics.value
@@ -777,7 +781,7 @@ internal class CoreReader(
         // 页面退出后 UI 调度器可能不再工作，运行时释放和停止确认都在引擎线程完成。
         return coroutineScope {
             val task = async(dispatcher) {
-                val worker = CoreReader(dispatcher, source, platform, generalChat = generalChat,
+                val worker = CoreReader(dispatcher, network, platform, generalChat = generalChat,
                     storage = storage.forTopic(generalChat), parent = this@CoreReader)
                 try {
                     worker.active.value = generation
@@ -825,7 +829,7 @@ internal class CoreReader(
     private suspend fun compact(id: String?, history: TurnHistory, key: String, background: Boolean): JsonObject? {
         check(generalChat == (id != null))
         val model = checkNotNull(source.model)
-        return inTopic(key, null, Generation(model, background = background)) {
+        return inTopic(key, source, null, Generation(model, background = background)) {
             val value = evaluateWorker(history.compactionInput(id, model, background), COMPACT_HISTORY)
             value.takeUnless { it == "null" }?.asObject()
         }
@@ -834,19 +838,19 @@ internal class CoreReader(
     suspend fun askGeneral(
         conversationId: String, turn: Turn, history: TurnHistory = TurnHistory(),
         onTools: (List<JsonObject>) -> Unit = {}, takeSteers: TakeSteers? = null, emit: (ChatFrame) -> Unit
-    ): Boolean = chat(turn.segmentId ?: conversationId, null, turn, history, onTools, takeSteers, emit) {
+    ): Boolean = chat(turn.segmentId ?: conversationId, source, null, turn, history, onTools, takeSteers, emit) {
         require(conversationId.isNotBlank())
         put("conversationId", conversationId)
         turn.segmentId?.let { put("activeSegmentId", it) }
     }
 
     private suspend fun chat(
-        key: String, track: Transcript?, turn: Turn, history: TurnHistory,
+        key: String, network: ReaderSource, track: Transcript?, turn: Turn, history: TurnHistory,
         onTools: (List<JsonObject>) -> Unit, takeSteers: TakeSteers?, emit: (ChatFrame) -> Unit,
         context: JsonObjectBuilder.() -> Unit
     ): Boolean {
         val generation = Generation(checkNotNull(source.model), takeSteers, accountLibrary?.invoke())
-        return inTopic(key, track, generation) {
+        return inTopic(key, network, track, generation) {
             var finished = false
             val done = generate(track, { model ->
                 context()

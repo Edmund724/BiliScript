@@ -255,7 +255,6 @@ private class QuickJsFlowSession(
     }
 
     fun startStreamingReply(scope: CoroutineScope, track: Transcript, question: String): JobActiveTask {
-        replay.prepare(question, track, 0)
         val job = scope.launch {
             reader.ask(Turn(question), track, 0) {}
         }
