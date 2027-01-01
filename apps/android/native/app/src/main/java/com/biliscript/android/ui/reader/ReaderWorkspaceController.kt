@@ -163,8 +163,9 @@ internal class ReaderWorkspaceController(
     initialSession: ReaderSessionState = initialRoute?.let(ReaderSessionState::fromRoute) ?: ReaderSessionState(),
     private val navigationMutex: Mutex? = null,
     private val onRequestNotificationPermission: () -> Unit = {},
-    private val drafts: ReaderDrafts = ReaderDrafts()
+    drafts: ReaderDrafts = ReaderDrafts()
 ) {
+    private val drafts = drafts.apply { attach(store.videoDrafts) }
     private val scope = CoroutineScope(
         parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job])
     )
@@ -267,6 +268,14 @@ internal class ReaderWorkspaceController(
     val state: StateFlow<ReaderWorkspaceUiState> = _state.asStateFlow()
 
     init {
+        scope.launch {
+            state.map { it.session.clipKey to it.session.conversationId }.distinctUntilChanged().collectLatest { key ->
+                if (key.second.isBlank()) return@collectLatest
+                drafts.input(key).collect { input ->
+                    if (activeDraftKey() == key && state.value.currentChatDraft != input) publishState()
+                }
+            }
+        }
         val restored = pendingTranscription
         if (restored != null && restored.clipKey != session.clipKey) pendingTranscription = null
         if (!settingsLoaded) {
@@ -317,7 +326,7 @@ internal class ReaderWorkspaceController(
 
     fun close() {
         contactSheetJob?.cancel()
-        chat.pauseFollowUps()
+        chat.detach()
         scope.cancel()
     }
 
@@ -707,7 +716,7 @@ internal class ReaderWorkspaceController(
                 if (!chat.isLoaded(session.conversationId)) return
                 pendingTranscription = null
                 chat.submitReady(turn) {
-                    if (currentChatDraft() == turn.draft) drafts[activeDraftKey()] = it
+                    if (currentChatDraft() == turn.draft) drafts.input(activeDraftKey()).value = it
                 }
             }
             is AfterTranscription.Delivery -> Unit
@@ -794,7 +803,7 @@ internal class ReaderWorkspaceController(
     fun selectChatModel(choice: ChatModelChoice) = chat.selectModel(choice)
 
     fun updateChatDraft(next: ChatComposerDraft) {
-        drafts[activeDraftKey()] = next
+        drafts.input(activeDraftKey()).value = next
         publishState()
     }
 
@@ -923,7 +932,7 @@ internal class ReaderWorkspaceController(
 
     fun sendChatMessage(quickPromptOverride: String? = null) {
         chat.send(chatTarget() ?: return, currentChatDraft(), quickPromptOverride) {
-            drafts[activeDraftKey()] = it
+            drafts.input(activeDraftKey()).value = it
         }
     }
 
@@ -1673,7 +1682,7 @@ internal class ReaderWorkspaceController(
     private fun activeDraftKey() = activeDraftClipKey() to session.conversationId
 
     private fun currentChatDraft(): ChatComposerDraft =
-        drafts[activeDraftKey()] ?: ChatComposerDraft()
+        drafts.input(activeDraftKey()).value
 
     private fun publishState() {
         drafts.session = session

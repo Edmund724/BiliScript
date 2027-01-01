@@ -614,6 +614,48 @@ class ReaderWorkspaceControllerTest {
     }
 
     @Test
+    fun twoWindowsShareSavedDraftAndOnlyOneCanStartTheSameTurn(): Unit = runBlocking {
+        val server = CompactionServer()
+        val database = "chat-windows-${UUID.randomUUID()}.db"
+        val host = ReaderHost(context, NativeStorage(context, database), NativeHttp(server.client))
+        val store = ReaderStore(context, host, UiBootstrapPrefs(context))
+        val scope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(Job))
+        try {
+            host.configureAi()
+            val _ = store.updateSettings(JSONObject().put("autoGenerateOverview", false)).getOrThrow()
+            val video = store.openVideo("BV1mAam6tEL8").getOrThrow()
+            store.saveConversation(compactionRecord(video.clipKey, "已有消息")).getOrThrow()
+            val route = ReaderRoute(input = video.clip.url, clipKey = video.clipKey, conversationId = "conv-1")
+            val main = ReaderWorkspaceController(store, scope, route)
+            val share = ReaderWorkspaceController(store, scope, route)
+            withTimeout(15_000) {
+                main.state.first { it.chatMessages.size == 6 }
+                share.state.first { it.chatMessages.size == 6 }
+                val draft = ChatComposerDraft(text = "主窗口正在编辑")
+                main.updateChatDraft(draft)
+                share.state.first { it.currentChatDraft == draft }
+                share.sendChatMessage()
+                val next = ChatComposerDraft(text = "第二条未发送草稿")
+                main.updateChatDraft(next)
+                main.sendChatMessage()
+                assertNull(main.state.value.activeChatTask)
+                assertEquals(next, main.state.value.currentChatDraft)
+                share.state.first { it.chatMessages.size == 8 && it.currentChatDraft == next }
+                main.state.first { it.chatMessages.size == 8 && it.currentChatDraft == next }
+                assertTrue(server.requests.single().contains(draft.text))
+                main.startNewConversation()
+                main.updateChatDraft(ChatComposerDraft(text = "新建会话只在当前窗口"))
+                assertEquals(next, share.state.value.currentChatDraft)
+            }
+        } finally {
+            scope.cancel()
+            store.close()
+            host.close()
+            deleteDatabaseAndKey(database)
+        }
+    }
+
+    @Test
     fun reopeningFollowsLiveTurnUnlessHistoryWasExplicitlySelected(): Unit = runBlocking {
         val pipe = okio.Pipe(4096)
         val client = PublicVideoServer().client.newBuilder().apply {

@@ -16,6 +16,8 @@ import com.biliscript.mobile.me.parseWatchHistoryPage
 import com.biliscript.android.export.ArtifactExporter
 import com.biliscript.android.model.VideoClip
 import com.biliscript.android.model.isAiProviderConfigured
+import com.biliscript.android.ui.chat.SegmentDraft
+import com.biliscript.mobile.reader.ConversationDrafts
 import com.biliscript.android.ui.home.BiliCoverImageLoader
 import com.biliscript.mobile.settings.AboutInfoModel
 import com.biliscript.android.model.ActiveTaskItem
@@ -51,6 +53,7 @@ import com.biliscript.android.model.TransferPreview
 import com.biliscript.android.model.WatchHistoryCursor
 import com.biliscript.android.model.WatchHistoryPage
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -84,6 +87,8 @@ internal class ReaderStore(
     val authManager: BiliAuthManager = BiliAuthManager(context, BiliCredentialStore(host.storage))
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val videoDrafts = ConversationDrafts<SegmentDraft>()
+    private val startingChats = ConcurrentHashMap.newKeySet<String>()
     val quizzes = QuizProgressStore(context.applicationContext, host.storage.history, scope)
     private val settingsMutex = Mutex()
     private val transfer = AtomicReference<TransferPreview?>()
@@ -585,6 +590,15 @@ internal class ReaderStore(
             }
         val raw = host.dispatch("queryWatchHistory", JSONArray().put(query))
         parseWatchHistoryPage(raw)
+    }
+
+    // 分享页和主窗口共用宿主。准备上下文到宿主接管期间，先占住同一条生成通道。
+    fun chatBusy(key: String) = key in startingChats || host.activeTask(key)?.first == "chat"
+
+    fun beginChatStart(key: String) = !chatBusy(key) && startingChats.add(key)
+
+    fun endChatStart(key: String) {
+        startingChats.remove(key)
     }
 
     fun activeChatPreview(contextKey: String): ActiveTaskItem? =
