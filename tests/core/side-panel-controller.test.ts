@@ -1130,21 +1130,25 @@ describe("通用对话入口", () => {
     dispose();
   });
 
-  it("文摘侧栏从历史打开通用对话时保留会话标识，下次使用文摘快捷键仍回到视频", async () => {
+  it.each([
+    { conversationId: "general-8" },
+    { target: { segmentId: "seg-8" } },
+    { target: { newChat: true } }
+  ])("文摘侧栏传递聊天请求 %j，下次使用文摘快捷键仍回到视频", async (request) => {
     const { panel, controller, sidePanel } = setupGeneralPanel();
     await controller.initialize();
     controller.setModeEnabled(true);
     const onIntent = vi.fn();
     const reply = vi.fn();
     panel.handleMessage(
-      { type: "open-general-chat", tabId: 41, windowId: 5, conversationId: "general-8" },
+      { type: "open-general-chat", tabId: 41, windowId: 5, ...request },
       { id: "biliscript", url: chrome.runtime.getURL(SIDE_PANEL_PAGE_PATH) },
       reply
     );
     expect(sidePanel.open).toHaveBeenCalledWith({ tabId: 41 });
     const dispose = listenGeneralPanel(5, onIntent);
     await vi.waitFor(() => expect(reply).toHaveBeenCalledWith({ ok: true }));
-    expect(onIntent).toHaveBeenCalledWith({ tabId: 41, explicit: true, conversationId: "general-8" });
+    expect(onIntent).toHaveBeenCalledWith({ tabId: 41, explicit: true, ...request });
     controller.handleCommand("toggle-reader", { id: 41, windowId: 5, url: BILI_VIDEO_A });
     expect(sidePanel.open).toHaveBeenLastCalledWith({ tabId: 41 });
     dispose();

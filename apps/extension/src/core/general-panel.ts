@@ -12,6 +12,7 @@ import {
   WORKBENCH_PATH,
   OPEN_GENERAL_CHAT,
   TAKE_GENERAL_INTENT,
+  parseGeneralChatTarget,
   type GeneralPanelIntent
 } from "../shared/general-panel.js";
 import { SIDE_PANEL_PAGE_PATH } from "../shared/side-panel-protocol.js";
@@ -73,7 +74,8 @@ export function createGeneralPanel(controller: SidePanelController) {
 
   async function open(
     tab?: chrome.tabs.Tab,
-    options: { selectionText?: string; conversationId?: string; fromPage?: boolean; provisional?: boolean } = {}
+    options: Pick<GeneralPanelIntent, "selectionText" | "conversationId" | "target"> &
+      { fromPage?: boolean; provisional?: boolean } = {}
   ) {
     if (!tab) {
       [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
@@ -82,10 +84,11 @@ export function createGeneralPanel(controller: SidePanelController) {
       return { ok: false, error: "请在普通浏览器窗口中打开通用对话。" };
     }
     const { id: tabId, windowId } = tab;
-    const { selectionText, conversationId, fromPage, provisional } = options;
+    const { selectionText, conversationId, target, fromPage, provisional } = options;
     const intent = {
       tabId, explicit: true,
       ...(conversationId ? { conversationId } : {}),
+      ...(target ? { target } : {}),
       ...(selectionText ? { selectionText } : {}),
       ...(selectionText && tab.url?.startsWith("file:") ? { local: true } : {})
     };
@@ -175,8 +178,10 @@ export function createGeneralPanel(controller: SidePanelController) {
       const tab = sender.tab ?? (isPanel && typeof tabId === "number" && typeof windowId === "number"
         ? { id: tabId, windowId } : undefined);
       const conversationId: unknown = Reflect.get(message, "conversationId");
+      const target = parseGeneralChatTarget(Reflect.get(message, "target"));
       void open(tab, {
         fromPage: true,
+        ...(target ? { target } : {}),
         ...(typeof conversationId === "string" && conversationId.trim() ? { conversationId } : {})
       }).then(reply);
       return true;

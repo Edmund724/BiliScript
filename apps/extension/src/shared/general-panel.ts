@@ -10,9 +10,20 @@ export const GENERAL_INTENT_READY = "general-intent-ready";
 export const GENERAL_PANEL_PORT = "general-panel";
 export const GENERAL_PANEL_CLOSE = "general-panel-close";
 
+export type GeneralChatTarget = { segmentId: string } | { newChat: true };
+
+export function parseGeneralChatTarget(value: unknown): GeneralChatTarget | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  if ("segmentId" in value && typeof value.segmentId === "string" && value.segmentId.trim()) {
+    return { segmentId: value.segmentId.trim() };
+  }
+  return "newChat" in value && value.newChat === true ? { newChat: true } : undefined;
+}
+
 export interface GeneralPanelIntent {
   tabId: number;
   explicit: boolean;
   selectionText?: string;
   conversationId?: string;
+  target?: GeneralChatTarget;
 }
