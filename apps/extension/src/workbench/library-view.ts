@@ -12,6 +12,7 @@ import { fetchBiliVideoSummary, type BiliVideoSummary } from "./video-meta.js";
 
 interface LibraryActions {
   show(): void;
+  openGeneralChat(segmentId: string): void;
   openVideoChat(conversationId: string): void;
   getActiveVideoChatId(): string | null;
   attach(file: File): void;
@@ -198,11 +199,9 @@ export function mountLibrary(actions: LibraryActions) {
   }
 
   function openItem(item: LibraryItem) {
-    if (item.kind === "chat" && !item.segmentId) {
-      actions.openVideoChat(item.conversationId);
-      return;
-    }
-    openDetail(item);
+    if (item.kind !== "chat") return openDetail(item);
+    if (item.segmentId) return actions.openGeneralChat(item.segmentId);
+    actions.openVideoChat(item.conversationId);
   }
 
   function row(item: LibraryItem, saved: boolean) {
@@ -258,7 +257,13 @@ export function mountLibrary(actions: LibraryActions) {
     };
     paint();
     renderedRows.set(item.id, paint);
-    li.append(check, title, save);
+    li.append(check, title);
+    if (item.kind === "chat" && item.segmentId) {
+      const details = button("详情", () => openDetail(item));
+      details.setAttribute("aria-label", "查看详情 " + item.title);
+      li.append(details);
+    }
+    li.append(save);
     return li;
   }
 

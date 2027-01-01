@@ -230,6 +230,34 @@ async function run(ctx) {
       document.querySelector("#recent > :first-child [aria-current]")?.textContent === "另一个问题"`));
     assert.equal(requests.length, 2);
     assert.ok(!requests[1].includes(firstTitle));
+    await click(cdp, "#search");
+    await click(cdp, "#query");
+    await cdp.send("Input.insertText", { text: firstTitle });
+    await expect("搜索命中通用对话旧段", `document.querySelectorAll("#entries li").length === 1 &&
+      document.querySelector("#entries strong")?.textContent === "${firstTitle}"`);
+    await click(cdp, '#entries [aria-label^="查看详情"]');
+    await expect("通用对话详情可查看和引用原文", `document.querySelector("#detail").open &&
+      document.querySelector("#text .detail-message-plain")?.textContent.includes("${firstTitle}") &&
+      document.querySelector("#text .markdown-body")?.textContent.includes("已对照两份课程资料") &&
+      !document.querySelector("#cite").disabled`);
+    await click(cdp, "#detail [data-close]");
+    await click(cdp, "#entries .item");
+    await expect("点击搜索结果直接回到对应话题", chat(`
+      !document.querySelector("#conversation").hidden && !document.querySelector("#detail").open &&
+      document.querySelector("#recent [aria-current]")?.textContent === "${firstTitle}" &&
+      doc.body.innerText.includes("${firstTitle}") && !doc.body.innerText.includes("另一个问题")
+    `));
+    await click(cdp, "#biliscript-reading-chat-input", true);
+    await cdp.send("Input.insertText", { text: "接着对照课程内容" });
+    await click(cdp, ".chat-send-btn", true);
+    await expect("旧话题续聊后排到最近首位", chat(`
+      document.querySelector("#recent").childElementCount === 2 &&
+      document.querySelector("#recent > :first-child [aria-current]")?.textContent === "${firstTitle}" &&
+      doc.querySelectorAll(".chat-msg-assistant").length === 2 &&
+      doc.querySelectorAll(".chat-msg-assistant")[1].innerText.includes("已对照两份课程资料")
+    `));
+    assert.equal(requests.length, 3);
+    assert.ok(requests[2].includes(firstTitle) && !requests[2].includes("另一个问题"));
     const longAssistant = [
       "## 核心结论",
       "",
@@ -285,7 +313,7 @@ async function run(ctx) {
       );
     })()`);
     await screenshot(cdp, path.join(dir, "video-chat.png"));
-    await click(cdp, "#recent > :last-child button:first-child");
+    await click(cdp, "#recent > :first-child button:first-child");
     await expect("切回主对话时保留原有段并清除视频会话高亮", chat(`
       !document.querySelector("#conversation").hidden &&
       document.querySelector("#video-chat").hidden &&

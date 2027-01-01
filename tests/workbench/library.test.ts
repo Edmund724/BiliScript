@@ -84,13 +84,14 @@ describe("工作台本地资料", () => {
     const messages = [
       { role: "user", content: "旧话题" },
       { role: "user", segmentId: "first", content: "第一讲", createdAt: 10 },
-      { role: "user", segmentId: "second", content: "第二讲", createdAt: 20 },
+      { role: "user", segmentId: "second", content: "**第二讲**。补充说明", createdAt: 20 },
       { role: "assistant", segmentId: "second", content: "并行计算", createdAt: 30 },
       { role: "assistant", segmentId: "first", content: "内存管理", createdAt: 40 }
     ];
     await store.putConversation({ id: GENERAL_MAIN_STREAM_ID, updatedAt: 40, isVideoContext: false, messages });
     const { items } = await loadLibrary();
-    expect(items.map(item => item.title)).toEqual(["第一讲", "第二讲", "旧话题"]);
+    expect(items.map(item => item.title)).toEqual(["第一讲", "第二讲。", "旧话题"]);
+    await expect(searchLibrary(items, "补充说明")).resolves.toEqual([items[1]]);
     await expect(searchLibrary(items, "并行计算")).resolves.toEqual([items[1]]);
     const read = createLibraryReader();
     await expect(read(items[0])).resolves.toBe("用户\n第一讲\n\n助手\n内存管理");
