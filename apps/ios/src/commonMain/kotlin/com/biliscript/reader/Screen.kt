@@ -34,6 +34,7 @@ import com.biliscript.mobile.reader.SubtitlePicker
 import com.biliscript.mobile.reader.SubtitleSelectionActions
 import com.biliscript.mobile.reader.ReaderJump
 import com.biliscript.mobile.reader.VideoReader
+import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.sample.SampleTheme
 import com.biliscript.mobile.settings.SettingsOption
 import com.biliscript.mobile.theme.*
@@ -69,7 +70,7 @@ internal class ReaderDrafts {
     fun takeSearch(clip: String) = queries.remove(clip).orEmpty()
 
     fun restore(clip: String, chat: ChatState) {
-        saved.take(clip, chat.track.code)?.let(chat::restoreDraft)
+        saved.take(clip, chat.topic.storageTrack)?.let(chat::restoreDraft)
     }
 
     fun forgetConversation(clip: String, track: String) {
@@ -83,11 +84,15 @@ internal class ReaderDrafts {
     }
 }
 
-internal class ReaderVisit(val track: String?, val destination: ReaderDestination?, val seconds: Double? = null)
+internal data class ReaderVisit(
+    val track: String?, val destination: ReaderDestination?, val seconds: Double? = null, val topic: VideoTopic? = null
+)
+
+internal fun VideoTopic.visit() = ReaderVisit(track, ReaderDestination.CHAT, topic = this)
 
 internal fun TaskTarget.readerVisit(): ReaderVisit? = when (kind) {
     TaskKind.TRANSCRIPTION -> ReaderVisit(track, ReaderDestination.SUBTITLES)
-    TaskKind.VIDEO_CHAT -> ReaderVisit(track, ReaderDestination.CHAT)
+    TaskKind.VIDEO_CHAT -> track?.let { VideoTopic.fromStorage(id, it).visit() } ?: ReaderVisit(null, ReaderDestination.CHAT)
     TaskKind.OVERVIEW -> ReaderVisit(track, ReaderDestination.OVERVIEW)
     TaskKind.GENERAL_CHAT -> null
 }
@@ -102,10 +107,43 @@ internal class ReaderSessionState(
     val query = mutableStateOf(drafts?.takeSearch(video.clipKey).orEmpty())
     val tracks = video.tracks.toMutableStateList()
     var active by mutableIntStateOf(0)
-    val chats = mutableMapOf<String, ChatState>()
+    val chats = mutableStateMapOf<String, ChatState>()
+    var switchingTasks: List<kotlinx.coroutines.Job?> = emptyList()
+    private val shared = mutableMapOf<String, TrackChatState>()
+    private val selected = mutableStateMapOf<String, VideoTopic>()
+    val activeTopic get() = tracks[active].code.let { selected[it] ?: VideoTopic(video.clipKey, it) }
+
+    fun chat(reader: Reader, elapsed: () -> Long): ChatState {
+        val topic = activeTopic
+        val track = tracks[active]
+        return chats.getOrPut(topic.storageTrack) {
+            val assets = shared.getOrPut(track.code) { TrackChatState(reader, scope, track, reading?.notes(track)) }
+            ChatState(reader, scope, track, reading?.notes(track, topic), topic, assets, elapsed).also {
+                drafts?.restore(video.clipKey, it)
+            }
+        }
+    }
+
+    fun newConversation() {
+        val track = tracks[active].code
+        val blank = chats.values.firstOrNull { it.track.code == track && it.turns.isEmpty() && !it.generating }
+        visit((blank?.topic ?: VideoTopic.create(video.clipKey, track)).visit())
+    }
+
+    fun forgetConversation(storageTrack: String) {
+        val topic = VideoTopic.fromStorage(video.clipKey, storageTrack)
+        chats.remove(storageTrack)
+        reading?.forgetConversation(storageTrack)
+        if (selected[topic.track] == topic) selected.remove(topic.track)
+    }
+
+    fun selectTopic(topic: VideoTopic) {
+        if (topic.clip == video.clipKey && topic.track == tracks[active].code) selected[topic.track] = topic
+    }
+
     var pendingVisit by mutableStateOf(
-        reading?.preferred?.let { ReaderVisit(initialVisit?.track ?: it, initialVisit?.destination, initialVisit?.seconds) }
-            ?: initialVisit
+        initialVisit?.let { it.copy(track = it.track ?: reading?.preferred) }
+            ?: reading?.preferred?.let { ReaderVisit(it, null) }
     )
     var allowAutoOverview by mutableStateOf(!video.offline && initialVisit == null && reading?.opensConversation == false)
         private set
@@ -206,9 +244,7 @@ private fun Workspace(
     val scope = rememberCoroutineScope()
     val notes = reading?.notes(track)
     val elapsed = LocalElapsedRealtime.current
-    val chat = state.chats.getOrPut(track.code) {
-        ChatState(reader, state.scope, track, notes, elapsed).also { state.drafts?.restore(video.clipKey, it) }
-    }
+    val chat = state.chat(reader, elapsed)
     LaunchedEffect(chat, state.pendingVisit, reader.configured, reader.chatSettings.autoGenerateOverview) {
         if (!reader.sample && state.pendingVisit == null && state.allowAutoOverview) {
             state.drafts?.startOverview(video.clipKey, chat)
@@ -271,7 +307,7 @@ private fun Workspace(
             trackError = "原字幕轨已不可用，请选择其他字幕轨。"
             return
         }
-        if (switching || exporting || chat.generating || target == state.active) return
+        if (switching || exporting || target == state.active) return
         switching = true
         trackError = null
         try {
@@ -296,6 +332,7 @@ private fun Workspace(
         val destination = visit.destination
         if (destination != null && (visit.track == null || tracks[state.active].code == visit.track)) {
             trackError = null
+            visit.topic?.let(state::selectTopic)
             tab.value = destination.tab
             visit.seconds?.let { jump = ReaderJump(tracks[state.active].indexAt(it)) }
             overviewRequest = if (destination == ReaderDestination.OVERVIEW) state.nextOverviewRequest() else 0L
@@ -311,7 +348,8 @@ private fun Workspace(
             linkFailed -> BiliStatusDot("无法打开原视频，请检查系统浏览器。", tone = BiliStatusTone.WARN)
             notes?.failed == true -> BiliStatusDot("无法保存本轨记录，请检查本机存储。", tone = BiliStatusTone.WARN)
         }
-        val idle = !chat.generating && !switching && !exporting
+        val canSwitch = !switching && !exporting && !chat.summarizing && !translation.running
+        val idle = canSwitch && !chat.generating
         val notice = LocalReaderNotice.current
         val shareText = share?.let { action ->
             { text: String ->
@@ -329,7 +367,7 @@ private fun Workspace(
             cues = display.cues,
             translated = translated,
             translationAvailable = translation.translationAvailable,
-            canSwitch = idle,
+            canSwitch = canSwitch,
             onSwitch = selectTrack,
             tracks = choices,
             quickSwitch = reader.sample,
@@ -378,7 +416,7 @@ private fun Workspace(
                     pageLabel = if (LocalCompactVideoReader.current) pageLabel else null,
                     onOpenPages = { pagesOpen = true },
                     tracks = if (onOpenVideo == null || choices.size < 2) null else SubtitlePicker(
-                        choices.map { SettingsOption(it.value, it.label) }, track.code, idle, selectTrack
+                        choices.map { SettingsOption(it.value, it.label) }, track.code, canSwitch, selectTrack
                     ),
                     canTranslate = idle && reader.translationProfile != null,
                     onCopy = { copy(video.summaryText(display)) },
@@ -390,9 +428,10 @@ private fun Workspace(
                 )
             },
             companionContent = { index ->
-                key(track.code) {
+                key(chat.topic.id) {
                     chat.Chat(index, video.title, video.duration, onModels, openVideo,
                         video.initialQuestions, video.sourceChapters, overviewRequest,
+                        onNew = state::newConversation,
                         canCaptureFrames = !reader.sample && !video.offline && video.bvid.isNotBlank() && video.cid.isNotBlank()
                     ) { jump = ReaderJump(it) }
                 }

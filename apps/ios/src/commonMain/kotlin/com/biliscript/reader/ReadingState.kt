@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import com.biliscript.mobile.reader.HighlightItem
 import com.biliscript.mobile.reader.ReadingArchive
 import com.biliscript.mobile.reader.TrackPositionTracker
+import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.reader.indexSubtitleHighlights
 import com.biliscript.mobile.reader.toggleSubtitleHighlights
 import kotlin.time.Clock
@@ -21,7 +22,8 @@ internal class ReadingState(
         url = video.url,
         coverUrl = video.coverUrl,
         requestedTrack = requestedTrack
-    )
+    ),
+    private val history: VideoHistory? = null
 ) {
     private val clip = video.clipKey
 
@@ -44,13 +46,13 @@ internal class ReadingState(
         sessions.remove(track)
     }
 
-    fun notes(track: Transcript) = sessions.getOrPut(track.code) {
-        TrackNotes(archive, clip, track)
-    }
+    fun notes(track: Transcript, topic: VideoTopic = VideoTopic(clip, track.code)) =
+        sessions.getOrPut(topic.storageTrack) { TrackNotes(archive, clip, track, topic, history) }
 }
 
 internal class TrackNotes(
-    private val archive: ReadingArchive, private val clip: String, private val track: Transcript
+    private val archive: ReadingArchive, private val clip: String, private val track: Transcript,
+    val topic: VideoTopic = VideoTopic(clip, track.code), private val recall: VideoHistory? = null
 ) {
     private var highlights by mutableStateOf<List<HighlightItem>>(emptyList())
     val marked by derivedStateOf { indexSubtitleHighlights(highlights, track.cues) }
@@ -68,7 +70,7 @@ internal class TrackNotes(
     private var conversationEpoch: String? = null
 
     init {
-        archive.read(clip, track.code)?.let { data ->
+        archive.read(clip, topic.storageTrack)?.let { data ->
             try {
                 val record = data.asObject()
                 conversationEpoch = record["conversationEpoch"]?.jsonPrimitive?.contentOrNull
@@ -129,6 +131,8 @@ internal class TrackNotes(
             putJsonArray("turns") { history.rows.forEach { add(it.record()) } }
         }
         val preview = history.lastOrNull()?.question.orEmpty().take(80)
-        failed = !archive.save(clip, track.code, data.toString(), preview, conversationChanged)
+        val serialized = data.toString()
+        failed = !archive.save(clip, topic.storageTrack, serialized, preview, conversationChanged)
+        if (!failed && conversationChanged) recall?.replace(topic, serialized)
     }
 }

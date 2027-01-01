@@ -13,10 +13,10 @@ import com.biliscript.mobile.chat.rememberConversationDrawerState
 import com.biliscript.mobile.chat.rememberConversationSearch
 import com.biliscript.mobile.navigation.MainTab
 import com.biliscript.mobile.reader.LibraryItem
-import com.biliscript.mobile.reader.ReaderDestination
 import com.biliscript.mobile.reader.VideoArchive
 import com.biliscript.mobile.reader.VideoConversation
 import com.biliscript.mobile.reader.VideoConversationArchive
+import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.settings.VideoOpenMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,7 +31,7 @@ private fun conversations(
         val item = videos[thread.clip] ?: return@mapNotNull null
         ConversationEntry(
             id = id, title = item.title, excerpt = thread.preview,
-            contextTitle = listOf(item.author, thread.track).filter(String::isNotBlank).joinToString(" · "),
+            contextTitle = listOf(item.author, VideoTopic.fromStorage(thread.clip, thread.track).track).filter(String::isNotBlank).joinToString(" · "),
             updatedAtMs = (thread.updated * 1000).toLong(), updatedLabel = date(thread.updated),
             url = item.url, messageCount = thread.messageCount,
             videoKey = thread.clip, matchedQuery = thread.matchedQuery
@@ -45,7 +45,6 @@ internal fun AppleConversations(
     page: ReaderSessionState?, modifier: Modifier = Modifier, content: @Composable () -> Unit
 ) {
     val focus = LocalFocusManager.current
-    val notice = LocalReaderNotice.current
     var revision by remember { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     val keyword = query.trim()
@@ -67,7 +66,18 @@ internal fun AppleConversations(
         else appleConfiguration { videoConversations(storage, term) }
     }
     val problem = if (results?.failed == true) "无法读取视频对话，请重新打开历史记录。" else null
-    val byVideo = remember(results) { results?.items.orEmpty().associateBy { it.id } }
+    val activePage = flow.session?.page
+    val byVideo by remember(results, activePage, keyword, revision) {
+        derivedStateOf {
+            val rows = results?.items.orEmpty().associateBy { it.id }.toMutableMap()
+            if (revision > 0 && keyword.isEmpty()) {
+                for (row in activePage?.liveConversations().orEmpty()) {
+                    if ((rows[row.id]?.updated ?: 0.0) < row.updated) rows[row.id] = row
+                }
+            }
+            rows
+        }
+    }
     val items = remember(clips, byVideo, segments, chats?.history, keyword) {
         val summaries = chats?.history.orEmpty().filter { it.matchedQuery.orEmpty() == keyword }.associateBy { "chat:" + it.id }
         val independent = generalSegmentEntries(summaries.flatMap { (id, item) ->
@@ -80,9 +90,7 @@ internal fun AppleConversations(
         }
         segments + independent + conversations(clips, byVideo)
     }
-    val currentId = if (page == null) chats?.current?.entryId else {
-        byVideo.values.firstOrNull { it.clip == page.video.clipKey && it.track == page.tracks[page.active].code }?.id
-    }
+    val currentId = page?.activeTopic?.id ?: chats?.current?.entryId
     fun showChat() {
         if (page != null) flow.back()
         navigation.tab.value = MainTab.CHAT
@@ -90,13 +98,7 @@ internal fun AppleConversations(
     fun openVideo(thread: VideoConversation) {
         val item = clips[thread.clip] ?: return
         val current = flow.session?.page
-        val active = current?.let { it.chats[it.tracks[it.active].code] }
-        if (current?.video?.clipKey == thread.clip && active?.generating == true &&
-            active.track.code != thread.track) {
-            notice("另一个视频任务仍在进行，请完成或停止后再切换对话。")
-            return
-        }
-        val visit = ReaderVisit(thread.track, ReaderDestination.CHAT)
+        val visit = VideoTopic.fromStorage(thread.clip, thread.track).visit()
         if (current?.video?.clipKey == thread.clip) {
             flow.resume(visit)
         } else {
@@ -121,8 +123,10 @@ internal fun AppleConversations(
         onCloseHistory = { revision = 0 },
         onNew = {
             focus.clearFocus()
-            general.value.conversations.newConversation()
-            showChat()
+            if (page != null) page.newConversation() else {
+                general.value.conversations.newConversation()
+                showChat()
+            }
         },
         onOpen = { item ->
             focus.clearFocus()

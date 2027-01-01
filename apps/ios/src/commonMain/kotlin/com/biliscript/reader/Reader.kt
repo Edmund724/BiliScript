@@ -145,7 +145,7 @@ internal interface Reader {
     val modelName: String?
     val configured: Boolean get() = modelName != null
     suspend fun canCompact(id: String?, history: TurnHistory): Boolean
-    suspend fun compact(id: String?, history: TurnHistory): JsonObject?
+    suspend fun compact(id: String?, history: TurnHistory, topicId: String? = null): JsonObject?
     suspend fun open(): Video
     suspend fun textAttachmentLimits(): TextAttachmentLimits
     suspend fun readTextAttachment(name: String, mime: String, bytes: ByteArray, existingCount: Int): ChatTextAttachment
@@ -160,7 +160,8 @@ internal interface Reader {
     suspend fun ask(
         turn: Turn, track: Transcript, index: Int, history: TurnHistory = TurnHistory(),
         overview: Overview? = null, onTools: (List<JsonObject>) -> Unit = {}, takeSteers: TakeSteers? = null,
-        emit: (ChatFrame) -> Unit
+        topicId: String? = null, emit: (ChatFrame) -> Unit
     ): Boolean
+    fun stop(topicId: String) = stop()
     fun stop()
 }

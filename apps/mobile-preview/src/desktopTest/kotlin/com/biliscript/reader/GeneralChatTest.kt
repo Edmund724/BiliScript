@@ -385,7 +385,7 @@ class GeneralChatTest {
                 source.model = original
                 val cancelled = request()
                 prompt()
-                reader.stop()
+                reader.stop("ordinary")
                 assertFalse(cancelled.await())
                 assertNull(reader.costPrompt.value)
                 assertTrue(requests.isEmpty())

@@ -95,8 +95,9 @@ class TaskHost(private val system: TaskSystem) {
         remove(tickets.filter { it.target.id == id }.map { it.token })
     }
 
-    internal fun forgetVideoChat(clip: String, track: String) {
-        val target = TaskTarget(TaskKind.VIDEO_CHAT, clip, track)
+    internal fun forgetVideoChat(clip: String, track: String) = forgetChat(TaskTarget(TaskKind.VIDEO_CHAT, clip, track))
+
+    internal fun forgetChat(target: TaskTarget) {
         active.forEach { it.deletedChats.add(target) }
         remove(tickets.filter { it.target == target }.map { it.token })
     }

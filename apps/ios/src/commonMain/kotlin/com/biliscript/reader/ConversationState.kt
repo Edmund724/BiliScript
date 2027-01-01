@@ -54,7 +54,8 @@ internal abstract class ConversationState(
         private set
     open val generating get() = busy || compacting
     val queue = ConversationQueue()
-    val session = ConversationSession(scope, reader::stop, queue::pause)
+    protected abstract val topicId: String
+    val session = ConversationSession(scope, { reader.stop(topicId) }, queue::pause)
     val reply get() = session.reply
     private val stopping get() = session.stopping
     val acceptsFollowUp get() = busy && !stopping && !selectingAttachments && session.available
@@ -100,7 +101,7 @@ internal abstract class ConversationState(
         error = null
         session.launchReply {
             try {
-                val anchor = reader.compact(ordinaryId, snapshot())
+                val anchor = reader.compact(ordinaryId, snapshot(), topicId)
                 if (anchor != null) {
                     if (video) {
                         val compressed = turns.context.copy(summaryAnchor = anchor)
