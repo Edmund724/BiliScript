@@ -10,7 +10,7 @@ import {
 
 const TERM_LIMIT = 40;
 const DIRECTORY_LIMIT = 128;
-const FIRST_BATCH = 4;
+const SMALL_BATCH = 4;
 const BATCH_KEY_BUDGET = 1024;
 
 export interface GeneralIndexCandidate extends Location {
@@ -115,7 +115,8 @@ function selectBlocks(
   }
   const ranked = Array.from(plans.values()).filter(plan => filter.exhaustive || !filter.trust ||
     trustedMatch(plan.terms.filter(term => term.rare).length, plan.terms.some(term => term.entity), filter.trust));
-  return { ranked: ranked.sort(compare), truncated: terms.length > TERM_LIMIT || weights.size > keys.length };
+  const singleWord = terms.every(({ term }) => term.word === terms[0]?.term.word);
+  return { ranked: ranked.sort(compare), singleWord, truncated: terms.length > TERM_LIMIT || weights.size > keys.length };
 }
 
 interface ScoredBlock {
@@ -212,7 +213,7 @@ export async function rankGeneralIndex(
   if (initial.meta === undefined) return { candidates: [], partial: true, unavailable: true };
   const meta = header(initial.meta);
   const average = Math.max(1, meta.length / meta.count);
-  const { ranked, truncated } = selectBlocks(initial, meta, weights, keys, average, filter);
+  const { ranked, singleWord, truncated } = selectBlocks(initial, meta, weights, keys, average, filter);
   const candidates: GeneralIndexCandidate[] = [];
   const repair: number[] = [];
   let partial = truncated || (!ranked.length && keys.some(key => key.startsWith(DOMAIN_PREFIX)));
@@ -226,12 +227,12 @@ export async function rankGeneralIndex(
   const limit = Math.min(64, Math.max(1, Math.floor(filter.limit ?? 24)));
   let scores = new Float64Array(PAGE_SIZE);
   const maxBatch = Math.min(256, Math.floor(BATCH_KEY_BUDGET / (Math.min(keys.length, TERM_LIMIT) + 2)));
-  let batch = FIRST_BATCH;
+  let batch = singleWord ? Math.min(8, limit) : SMALL_BATCH;
   for (let start = 0; start < ranked.length;) {
     const threshold = filter.exhaustive ? undefined : candidates[limit - 1];
     const active = ranked.slice(start, start + batch).filter(plan => !threshold || compare(plan, threshold) < 0);
     if (!active.length) break;
-    const defer = threshold && active.length > FIRST_BATCH;
+    const defer = threshold && active.length > SMALL_BATCH;
     const needed = new Set<string>();
     for (const { block, terms } of active) {
       needed.add("l:" + block);

@@ -156,6 +156,17 @@ describe("通用历史全局排序", () => {
     expect(filtered.seqs).toEqual([4094, 4093, 4092]);
   });
 
+  it("单个中文词在每块各命中一次时，首批取齐前五名，同分旧块无需回读", async () => {
+    const store = storage();
+    const history = Array.from({ length: 32 }, (_, i) => timed(i * 64 + 1, i, "字幕"));
+    await applyGeneralIndexChanges(store, history);
+    const reopened = storage(store.values);
+    const result = await queryGeneralIndex(reopened, {}, "字幕", { limit: 5 });
+    expect(result.candidates.map(row => row.createdAt)).toEqual([31, 30, 29, 28, 27]);
+    expect(reopened.reads).toHaveLength(2);
+    expect(reopened.reads.flat().filter(key => key.startsWith("b:"))).toHaveLength(5);
+  });
+
   it("40 个查询词中 token679 与 token712 共用倒排分片时，稀疏块中每个命中词都只计一次", async () => {
     const store = storage();
     const terms = Array.from({ length: 40 }, (_, i) => "token" + (673 + i));
