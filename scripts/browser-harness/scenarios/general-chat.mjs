@@ -745,9 +745,9 @@ try {
       })()`);
       check("历史只保存来源与对话", saved);
       await clickHost(panel, "#search");
-      await waitFor("搜索打开资料库并聚焦输入框", () => panel.evaluate('!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")'));
+      await waitFor("搜索打开我的资料并聚焦输入框", () => panel.evaluate('!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")'));
       await panel.send("Input.insertText", { text: "已收到问题 2" });
-      await waitFor("按回复正文搜索资料库", () => panel.evaluate('document.querySelectorAll("#entries li").length === 1'));
+      await waitFor("按回复正文搜索我的资料", () => panel.evaluate('document.querySelectorAll("#entries li").length === 1'));
       await screenshot(panel, path.join(out, "history-search.png"));
       await clickHost(panel, "#query");
       await panel.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: 2, windowsVirtualKeyCode: 65 });

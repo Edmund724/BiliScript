@@ -115,7 +115,20 @@ async function run(ctx) {
     ]).then(results=>results.every(r=>r?.ok))`);
     assert.equal(saved, true);
     await click(cdp, "#library");
+    await expect("导航和页面标题显示我的资料", 'document.querySelector("#library .label").textContent==="我的资料" && document.querySelector("#materials h1").textContent==="我的资料"');
     await expect("笔记和高亮聚合", 'document.querySelectorAll("#entries li").length===2');
+    await click(cdp, "#scope + .custom-select-trigger");
+    await expect("资料范围菜单与触发器等宽且选项留白一致", `(() => {
+      const trigger = document.querySelector("#scope + .custom-select-trigger");
+      const dropdown = trigger.closest(".custom-select-wrapper").querySelector(".custom-select-dropdown");
+      const option = dropdown.querySelector(".custom-select-option");
+      const t = trigger.getBoundingClientRect(), d = dropdown.getBoundingClientRect(), o = option.getBoundingClientRect();
+      const style = getComputedStyle(option);
+      return !dropdown.hidden && Math.abs(d.left - t.left) <= 1 && d.width >= t.width - 1 &&
+        o.height >= 36 && parseFloat(style.paddingTop) >= 4 && parseFloat(style.paddingLeft) >= 8;
+    })()`);
+    await screenshot(cdp, path.join(dir, "scope-menu.png"));
+    await click(cdp, "#scope + .custom-select-trigger");
     await click(cdp, "#kind + .custom-select-trigger");
     await click(cdp, ".custom-select-option[data-value=note]");
     await expect("按类型筛选笔记", 'document.querySelectorAll("#entries li").length===1 && document.querySelector("#entries .item-text > span").textContent.startsWith("笔记")');
@@ -183,7 +196,7 @@ async function run(ctx) {
     })()`);
     await screenshot(cdp, path.join(dir, "compact-sidebar.png"));
     await click(cdp, "#library");
-    await expect("进入资料库后收起抽屉", '!document.querySelector("#sidebar-drawer").open && !document.querySelector("#materials").hidden');
+    await expect("进入我的资料后收起抽屉", '!document.querySelector("#sidebar-drawer").open && !document.querySelector("#materials").hidden');
     await expect("窄屏资料无横向溢出", '["body","#materials","#results"].every(s=>{const n=document.querySelector(s);return n.scrollWidth<=n.clientWidth+1})');
     await captureLibrary(cdp, "compact");
     await click(cdp, "#remove-topic");
@@ -368,7 +381,7 @@ async function run(ctx) {
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: handle.x + 48, y: handle.y, button: "left", buttons: 0, clickCount: 1 });
     await expect("拖动侧栏分隔条调整宽度", `Math.abs(document.querySelector("#sidebar").getBoundingClientRect().width - (${sidebarWidth} + 48)) < 2 && Boolean(localStorage.getItem("biliscript.workbench.sidebarWidth"))`);
     await click(cdp, "#search");
-    await expect("侧栏搜索按钮打开资料库并聚焦搜索框", '!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")');
+    await expect("侧栏搜索按钮打开我的资料并聚焦搜索框", '!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")');
     await expect("工作台浅色统一柔和底色", `(() => {
       const probe = document.createElement("canvas");
       probe.width = probe.height = 1;

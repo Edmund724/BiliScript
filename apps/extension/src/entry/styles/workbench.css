@@ -7,6 +7,9 @@
 body.workbench {
   --wb-sidebar-width: var(--wb-sidebar-user-width, 256px);
   --wb-surface: var(--biliscript-reader-surface);
+  --select-trigger-radius: var(--biliscript-radius-md);
+  --select-dropdown-radius: var(--biliscript-radius-lg);
+  --select-option-radius: max(0px, calc(var(--biliscript-radius-lg) - var(--biliscript-space-xs) - 1px));
   position: relative;
   margin: 0;
   display: grid;
@@ -335,6 +338,43 @@ body.workbench main > section { position: relative; margin: auto; height: 100%; 
 #query { width: 100%; border: 0; outline: none; color: var(--biliscript-reader-text); }
 .filters { flex-wrap: wrap; }
 .filters .custom-select-wrapper { max-width: min(100%, 280px); }
+.workbench .custom-select-trigger { justify-content: space-between; }
+.workbench .custom-select-dropdown {
+  min-width: 100%;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 2 * var(--bs-gutter)));
+  max-height: 280px;
+  padding: var(--biliscript-space-xs);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.workbench .custom-select-option {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: var(--biliscript-space-xs) var(--bs-gap-related);
+  line-height: 28px;
+  text-align: start;
+}
+.workbench .custom-select-search-item {
+  top: calc(-1 * var(--biliscript-space-xs));
+  background: var(--select-dropdown-bg);
+}
+.workbench .custom-select-search-input {
+  height: 32px;
+  min-height: 0;
+  padding: 0 var(--biliscript-space-md);
+  border: 1px solid var(--biliscript-reader-border);
+  border-radius: var(--biliscript-radius-pill);
+  background: var(--biliscript-reader-surface);
+  color: var(--biliscript-reader-text);
+  font-size: var(--biliscript-font-size-base);
+}
+.workbench .custom-select-search-input:focus {
+  outline: none;
+  border-color: var(--biliscript-reader-accent);
+  box-shadow: var(--biliscript-shadow-focus-accent);
+}
 #entries { padding: 0; margin: var(--bs-gap-item) 0; }
 #entries li {
   display: flex;
@@ -550,6 +590,8 @@ body.workbench main > section { position: relative; margin: auto; height: 100%; 
 }
 @media (pointer: coarse) {
   .workbench :is(button, input, select, a) { min-height: 44px; }
+  .workbench .custom-select-option { min-height: 44px; }
+  .workbench .custom-select-search-input { height: 44px; }
   #sidebar button, #sidebar nav button, .workspace-drawer-btn { min-height: 44px; }
   #recent button:first-child { padding-inline-end: 44px; }
   #recent .remove-segment { width: 44px; }

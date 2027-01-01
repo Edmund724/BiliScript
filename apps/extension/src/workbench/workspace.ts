@@ -22,7 +22,7 @@ export const WORKSPACE_HTML = `
     <button id="start" class="general-sidebar-new" data-icon="newChat" aria-label="新聊天" title="新聊天" disabled><span class="label">新聊天</span></button>
     <nav aria-label="工作台">
       <button id="chat" data-icon="messageSquare" aria-current="page" title="主对话"><span class="label">主对话</span></button>
-      <button id="library" data-icon="bookMarked" title="资料库"><span class="label">资料库</span></button>
+      <button id="library" data-icon="bookMarked" title="我的资料"><span class="label">我的资料</span></button>
       <button id="tasks" data-icon="batchSummary" title="任务"><span class="label">任务</span><span id="task-count"></span></button>
     </nav>
     <div class="shortcuts">
@@ -47,7 +47,7 @@ export const WORKSPACE_HTML = `
     <section id="materials" hidden>
       <header>
         <button type="button" class="workspace-drawer-btn" data-open-sidebar aria-controls="sidebar-drawer" aria-haspopup="dialog" aria-label="展开侧栏" title="展开侧栏"></button>
-        <h1>资料库</h1>
+        <h1>我的资料</h1>
         <button id="refresh" data-icon="reset" title="刷新资料" aria-label="刷新资料"></button>
       </header>
       <label class="search" data-icon="search">
