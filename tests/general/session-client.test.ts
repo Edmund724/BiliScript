@@ -95,8 +95,9 @@ async function openGeneralRuntime() {
     onRequestReplay: () => { view.refresh(chatSessionState.chatHistory); },
     onHistoryChanged: (_cards, current) => { runtime.syncGeneralSegment(current ?? ""); }
   });
+  const messages = document.createElement("div");
   const runtime = createChatRuntime({
-    messages: document.createElement("div"), input, generalStreamView: view,
+    messages, input, generalStreamView: view,
     store: { isCurrent: current => current === id, persistCurrent: async () => {} },
     ui: {
       inputNotice: { show: vi.fn(), clear: vi.fn() }, messagesNotice: { show: vi.fn(), clear: vi.fn() },
@@ -120,7 +121,7 @@ async function openGeneralRuntime() {
     port.emitMessage({ type: "event", turnId, event: { type: "token", data: "已回答" } });
     port.emitMessage({ type: "event", turnId, event: stopped ? { type: "stopped", reason: "用户停止" } : { type: "done" } });
   }
-  return { input, images, files, view, runtime, starts, finish, setPages, port, chatSessionState };
+  return { messages, input, images, files, view, runtime, starts, finish, setPages, port, chatSessionState };
 }
 
 async function createClient(sessionId = "conv-general-test") {
@@ -222,6 +223,51 @@ describe("GENERAL_SESSION 离屏客户端接线", () => {
     runtime.forgetGeneralSegment(current);
     view.selectSegment(current);
     expect([input.value, states.at(-1)?.items]).toEqual(["", []]);
+    runtime.unbindGeneralSession();
+    window.dispatchEvent(new Event("pagehide"));
+  });
+
+  it("编辑失败后重试仍替换原提问，保留交错话题和同名草稿", async () => {
+    vi.useRealTimers();
+    const { input, messages, runtime, starts, finish, view, port, chatSessionState } = await openGeneralRuntime();
+    const { applyConversationIdentity } = await import("@biliscript/reader/chat/chat-state");
+    const { createConversationReplay } = await import("@biliscript/reader/chat/replay");
+    applyConversationIdentity({ history: [
+      { role: "user", id: "q1", content: "首问", segmentId: "old" },
+      { role: "assistant", id: "a1", content: "首答", segmentId: "old" },
+      { role: "user", id: "q2", content: "旧提问", segmentId: "old" },
+      { role: "assistant", id: "a2", content: "旧答案", segmentId: "old" },
+      { role: "user", id: "q3", content: "另一话题", segmentId: "other" },
+      { role: "assistant", id: "a3", content: "另一答案", segmentId: "other" }
+    ] });
+    const replay = createConversationReplay({
+      renderer: runtime, generalStreamView: view, updateLayout() {}, clearSuggestions() {}
+    });
+    replay.render();
+    await replay.inFlight;
+    input.value = "改写提问";
+    const node = messages.querySelectorAll<HTMLDivElement>(".chat-msg-user")[1]!;
+    node.querySelector<HTMLButtonElement>(".chat-msg-edit-btn")!.click();
+    const area = node.querySelector<HTMLTextAreaElement>(".chat-msg-edit-textarea")!;
+    area.value = "改写提问";
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    node.querySelector<HTMLButtonElement>(".chat-msg-edit-submit-btn")!.click();
+    await vi.waitFor(() => expect(starts()).toHaveLength(1));
+    port.emitMessage({ type: "event", turnId: starts()[0].turnId, event: { type: "error", error: "失败" } });
+    await vi.waitFor(() => expect(runtime.isTurnActive()).toBe(false));
+    expect(chatSessionState.chatHistory).toHaveLength(6);
+    messages.querySelector<HTMLButtonElement>(".chat-msg-retry-btn")!.click();
+    await vi.waitFor(() => expect(starts()).toHaveLength(2));
+    expect(starts()[1]).toMatchObject({
+      view: { replaceMessageId: "q2", replaceFrom: 2 },
+      request: { activeSegmentId: "old", history: [{ content: "首问" }, { content: "首答" }] }
+    });
+    finish(1);
+    await vi.waitFor(() => expect(runtime.isTurnActive()).toBe(false));
+    expect(input.value).toBe("改写提问");
+    expect(chatSessionState.chatHistory.map(item => item.content)).toEqual([
+      "首问", "首答", "另一话题", "另一答案", "改写提问", "已回答"
+    ]);
     runtime.unbindGeneralSession();
     window.dispatchEvent(new Event("pagehide"));
   });

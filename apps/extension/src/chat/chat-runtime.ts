@@ -353,7 +353,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     contextOverride: TurnContextOverride | undefined;
     contextKey: string;
     generalMessageId?: string;
-    generalEdit?: GeneralEdit;
+    edit?: PendingEdit;
     generalSegmentId?: string;
     generalSegmentBoundary?: GeneralSegmentBoundary;
     generalPageAnchor?: GeneralPageAnchor;
@@ -374,8 +374,14 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     toolCalls: Set<string>;
   }
 
-  type GeneralEdit = { replaceMessageId: string; replaceFrom: number; segmentId: string; boundary?: GeneralSegmentBoundary };
-  type TurnSubmission = { options: SendTurnOptions; biliVideos?: string[]; generalEdit?: GeneralEdit } & (
+  interface PendingEdit {
+    conversationId: string;
+    replaceFrom: number;
+    original: ChatSessionUserMessage;
+    originalLength: number;
+    kept: ChatSessionMessage[];
+  }
+  type TurnSubmission = { options: SendTurnOptions; biliVideos?: string[]; edit?: PendingEdit } & (
     | { batch?: PendingMessage[]; retryDraft?: never }
     | { batch?: never; retryDraft: Pick<ActiveTurnState, "images" | "attachments"> }
   );
@@ -1310,14 +1316,14 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   }
 
   async function sendTurn(text: string, options?: SendTurnOptions, manual?: {
-    text: string; batch?: PendingMessage[]; generalEdit?: GeneralEdit
+    text: string; batch?: PendingMessage[]; edit?: PendingEdit
   }): Promise<SendVerdict> {
     messageArea.setRegenerationDisabled(true);
     try {
       return await sendTurnInternal(text, {
         options: options ?? {},
         ...(manual?.batch ? { batch: manual.batch } : {}),
-        ...(manual?.generalEdit ? { generalEdit: manual.generalEdit } : {}),
+        ...(manual?.edit ? { edit: manual.edit } : {}),
         ...(manual && (options?.turnKind ?? "user") === "user" ? {
           biliVideos: biliChatInputs([manual.text, ...options?.collectionLinks ?? []].join("\n"))
         } : {})
@@ -1467,13 +1473,12 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
 
     const originalHistory = [...chatSessionState.chatHistory];
-    const currentMeta = chatSessionState.currentConversationMeta;
-    const originalMeta = currentMeta
-      ? {
-          ...currentMeta,
-          ...(currentMeta.summaryAnchor ? { summaryAnchor: { ...currentMeta.summaryAnchor } } : {})
-        }
-      : null;
+    const original = originalHistory[payload.historyIndex];
+    if (original?.role !== "user") return false;
+    if (isGeneralMainStreamId(initialConversationId) && !original.id) {
+      deps.ui.messagesNotice.show("找不到原消息的标识，请重新打开对话再编辑。", 4000);
+      return false;
+    }
 
     const branchContext = resolveBranchContext(originalHistory, payload.historyIndex);
     if (!branchContext) {
@@ -1498,7 +1503,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
 
     const plan = planUserMessageTruncate(
       originalHistory,
-      originalMeta?.summaryAnchor,
+      chatSessionState.currentConversationMeta?.summaryAnchor,
       payload.historyIndex
     );
     if (!plan) {
@@ -1556,66 +1561,27 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       return false;
     }
 
-    const editEpoch = acceptanceEpoch;
-    const isStillSameConversation = (): boolean =>
-      editEpoch === acceptanceEpoch &&
-      chatSessionState.currentConversationId === initialConversationId;
+    const edit: PendingEdit = {
+      conversationId: initialConversationId,
+      replaceFrom: payload.historyIndex,
+      original,
+      originalLength: originalHistory.length,
+      kept: isGeneralMainStreamId(initialConversationId)
+        ? historyBeforeGeneralReplacement(originalHistory, payload.historyIndex)
+        : plan.truncatedHistory
+    };
+    return await sendTurn(historyContent, sendOpts, { text: payload.text, edit }) === "accepted";
+  }
 
-    const original = originalHistory[payload.historyIndex];
-    const generalEdit = isGeneralMainStreamId(initialConversationId) && original?.role === "user" && original.id
-      ? {
-          replaceMessageId: original.id,
-          replaceFrom: payload.historyIndex,
-          segmentId: getMessageSegmentId(original),
-          ...(original.segmentBoundary ? { boundary: original.segmentBoundary } : {})
-        }
-      : undefined;
-    const kept = generalEdit ? historyBeforeGeneralReplacement(originalHistory, payload.historyIndex) : plan.truncatedHistory;
-    if (plan.shouldClearSummaryAnchor && originalMeta) {
-      const nextMeta = { ...originalMeta };
-      delete nextMeta.summaryAnchor;
-      applyConversationIdentity({ meta: nextMeta, history: kept });
-    } else {
-      applyConversationIdentity({ history: kept });
-    }
-    if (!generalEdit && plan.truncatedHistory.length > 0) {
-      await Promise.resolve(
-        deps.store.persistCurrent(plan.shouldClearSummaryAnchor ? { clearSummaryAnchor: true } : undefined)
-      ).catch(() => {});
-    }
-
-    if (!isStillSameConversation()) {
-      return false;
-    }
-
-    if (kept.length > payload.historyIndex) deps.onEditRollbackReplay?.();
-    else messageArea.removeMessagesFrom?.(payload.node);
-
-    const verdict = await sendTurn(historyContent, sendOpts, { text: payload.text, ...(generalEdit ? { generalEdit } : {}) });
-    if (verdict !== "accepted") {
-      if (!isStillSameConversation()) {
-        return false;
-      }
-      applyConversationIdentity({
-        ...(originalMeta ? { meta: originalMeta } : {}),
-        history: originalHistory
-      });
-      if (!generalEdit && originalHistory.length > 0) {
-        await Promise.resolve(deps.store.persistCurrent()).catch(() => {});
-      }
-      if (!isStillSameConversation()) {
-        return false;
-      }
-      deps.onEditRollbackReplay?.();
-      return false;
-    }
-
-    return true;
+  function editIsCurrent(edit: PendingEdit): boolean {
+    const history = chatSessionState.chatHistory;
+    return deps.store.isCurrent(edit.conversationId) && history.length === edit.originalLength &&
+      history[edit.replaceFrom] === edit.original;
   }
 
   async function runAcceptance(
     text: string,
-    { options: sendOptions, batch = [], retryDraft, biliVideos = [], generalEdit }: TurnSubmission
+    { options: sendOptions, batch = [], retryDraft, biliVideos = [], edit }: TurnSubmission
   ): Promise<SendVerdict> {
     const queued = batch.at(-1);
     const epoch = acceptanceEpoch;
@@ -1660,9 +1626,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : preserveInputDraft
             ? []
             : (retryDraft ? retryDraft.images : (deps.getInputImages?.() ?? []));
-      const attachmentSnapshot = queued ? queued.attachments : branched || preserveInputDraft || hasOverrideImages
-        ? []
-        : (retryDraft ? retryDraft.attachments : (deps.getInputAttachments?.() ?? []));
+      const attachmentSnapshot = edit ? edit.original.attachments ?? []
+        : queued ? queued.attachments
+        : branched || preserveInputDraft || hasOverrideImages ? []
+        : retryDraft ? retryDraft.attachments : deps.getInputAttachments?.() ?? [];
       if (!videoContextRemoved && branch?.contextMismatched) {
         const confirmBranchContext = deps.confirmRegenerationContext || ((message: string) => confirmDialog({
           message,
@@ -1712,6 +1679,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         deps.ui.inputNotice.show("待发送消息所属的对话或视频已变化，请回到原对话继续发送。", 5000);
         return "blocked";
       }
+      if (edit && !editIsCurrent(edit)) {
+        deps.ui.inputNotice.show("原对话已更新，请重新选择消息编辑。", 5000);
+        return "blocked";
+      }
       if (!queued) snapshot.contextKey = chatSessionState.currentContextKey;
       const currentMeta = chatSessionState.currentConversationMeta;
       if (!branched && !effectiveContextOverride && !currentMeta?.pinnedContext && currentMeta?.contextKey && currentMeta.contextKey !== chatSessionState.currentContextKey) {
@@ -1735,10 +1706,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       let generalSegmentBoundary: GeneralSegmentBoundary | undefined;
       let generalActiveHistory: ChatSessionMessage[] | undefined;
       const focusedSegmentId = isMainGeneralStream ? queued?.segmentId || deps.generalStreamView?.selectedId : null;
-      if (isMainGeneralStream && generalEdit) {
-        generalSegmentId = generalEdit.segmentId;
-        generalSegmentBoundary = generalEdit.boundary;
-        generalActiveHistory = snapshotGeneralSegment(generalEdit.segmentId);
+      if (isMainGeneralStream && edit) {
+        generalSegmentId = getMessageSegmentId(edit.original);
+        generalSegmentBoundary = edit.original.segmentBoundary;
+        generalActiveHistory = extractSegmentMessages(edit.kept, generalSegmentId);
       } else if (isMainGeneralStream && focusedSegmentId && !branched) {
         generalSegmentId = focusedSegmentId;
         generalActiveHistory = snapshotGeneralSegment(focusedSegmentId);
@@ -1780,6 +1751,10 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       let preserveSnapshotNotice = false;
       let userNode: HTMLDivElement | null = null;
       if (!branched) {
+        if (edit) {
+          const previous = deps.messages.querySelector<HTMLDivElement>(`.chat-msg-user[data-history-index="${edit.replaceFrom}"]`);
+          if (previous) messageArea.removeMessagesFrom?.(previous);
+        }
         messageArea.clearUncommittedFailedTurns?.();
         for (const message of prefix) {
           const node = messageArea.appendUserMessage(message.content, { source: "live" });
@@ -1848,7 +1823,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             : retryDraft
               ? retryDraft.images
               : deps.takeInputImages?.(imageSnapshot) ?? [];
-      const attachments = queued ? queued.attachments : branch
+      const attachments = edit || queued ? attachmentSnapshot : branch
         ? (branch.kind !== "continue-append" && branchUserMsg?.role === "user"
             ? branchUserMsg.attachments ?? []
             : [])
@@ -1906,7 +1881,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : undefined,
         contextKey: "",
         ...(isMainGeneralStream ? { generalMessageId: crypto.randomUUID(), generalCreatedAt: nowTurnMs } : {}),
-        ...(generalEdit ? { generalEdit } : {}),
+        ...(edit ? { edit } : {}),
         ...(generalSegmentId ? { generalSegmentId } : {}),
         ...(generalSegmentBoundary ? { generalSegmentBoundary } : {}),
         ...(generalPageAnchor ? { generalPageAnchor } : {}),
@@ -1926,7 +1901,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       };
       activeTurnState = current;
       if (generalSegmentId && !branched) {
-        deps.generalStreamView?.refresh([...chatSessionState.chatHistory, ...prefix, userMessageForHistory(current)]);
+        deps.generalStreamView?.refresh([...(edit?.kept ?? chatSessionState.chatHistory), ...prefix, userMessageForHistory(current)]);
       }
       armStreamSlowNoticeTimer(current);
       if (preserveSnapshotNotice) {
@@ -2112,7 +2087,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
           : persistedTranscriptMode);
       current.transcriptMode = requestedTranscriptMode;
 
-      const baseHistory = branch ? buildBranchRequestHistory(branch) : current.generalActiveHistory ?? chatSessionState.chatHistory;
+      const baseHistory = branch ? buildBranchRequestHistory(branch) : current.generalActiveHistory ?? edit?.kept ?? chatSessionState.chatHistory;
       const requestHistory = branch && current.generalSegmentId
         ? extractSegmentMessages(baseHistory, current.generalSegmentId)
         : !branch && prefix.length ? [...baseHistory, ...prefix] : baseHistory;
@@ -2124,6 +2099,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         : Number.POSITIVE_INFINITY;
       const effectiveSummaryAnchor =
         rawAnchor &&
+        !current.clearSummaryAnchorOnCommit &&
         !isMainGeneralStream &&
         !shouldInvalidateSummaryAnchor(rawAnchor, branchMutationIndex, requestHistory) &&
         isSummaryAnchorValidForMessages(requestHistory, rawAnchor)
@@ -2220,11 +2196,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     if (!branch) {
       const questions = [...current.prefix, userMessageForHistory(current)]
         .filter((item): item is ChatSessionUserMessage => item.role === "user");
-      const edit = current.generalEdit;
+      const edit = current.edit;
       return general.turnPort(turnId, {
         questions, initialRaw: "", initialThinking: "",
-        ...(edit ? { replaceFrom: edit.replaceFrom, replaceMessageId: edit.replaceMessageId } : {})
-      }, () => [...chatSessionState.chatHistory, ...questions], current.clearSummaryAnchorOnCommit);
+        ...(edit?.original.id ? { replaceFrom: edit.replaceFrom, replaceMessageId: edit.original.id } : {})
+      }, () => [...(edit?.kept ?? chatSessionState.chatHistory), ...questions], current.clearSummaryAnchorOnCommit);
     }
     const history = branch.originalHistory.slice(0, getBranchSliceEnd(branch));
     const question = updateBranchSources(current, branch, history);
@@ -2269,7 +2245,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
   function getActiveAssistantHistoryIndex(current: ActiveTurnState): number {
     const baseIndex = activeBranch
       ? getBranchSliceEnd(activeBranch)
-      : chatSessionState.chatHistory.length + current.prefix.length + 1;
+      : (current.edit?.kept ?? chatSessionState.chatHistory).length + current.prefix.length + 1;
     return baseIndex + current.toolMessages.length;
   }
 
@@ -2377,10 +2353,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         return false;
       }
       let history = activeBranch.originalHistory.slice(0, getBranchSliceEnd(activeBranch));
-      if (current.port?.name === GENERAL_SESSION_PORT) {
-        const question = updateBranchSources(current, activeBranch, history);
-        if (segId) history = [...historyBeforeGeneralReplacement(activeBranch.originalHistory, activeBranch.userIndex), question];
-      }
+      const question = updateBranchSources(current, activeBranch, history);
+      if (segId) history = [...historyBeforeGeneralReplacement(activeBranch.originalHistory, activeBranch.userIndex), question];
       history.push(...stampedTools, assistantMsg);
       const mutationIndex =
         activeBranch.kind === "continue-append" ? activeBranch.historyIndex : activeBranch.userIndex;
@@ -2401,6 +2375,19 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
     }
 
     if (current.userPrompt && deps.store.isCurrent(current.conversationId)) {
+      if (current.edit) {
+        if (!editIsCurrent(current.edit) || (isStopped && !hasContent && !hasThinking)) {
+          deps.onEditRollbackReplay?.();
+          return false;
+        }
+        const meta = chatSessionState.currentConversationMeta;
+        if (current.clearSummaryAnchorOnCommit && meta?.summaryAnchor) {
+          const nextMeta = { ...meta };
+          delete nextMeta.summaryAnchor;
+          applyConversationIdentity({ meta: nextMeta });
+        }
+        applyConversationIdentity({ history: current.edit.kept });
+      }
       const committedUserIndex = chatSessionState.chatHistory.length;
       appendChatHistory(
         ...current.prefix,
@@ -2487,6 +2474,7 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
       if (isTurnActive()) return;
       invalidatePermissionRecovery();
       const options: SendTurnOptions = {
+        ...(current.edit ? { preserveInputDraft: true, overrideImages: failedImages } : {}),
         ...(failedSlashSkill ? { slashSkill: failedSlashSkill, userInput: failedUserInput } : {}),
         ...(failedQuote ? { quote: { ...failedQuote } } : {}),
         ...(failedOutgoingPrompt ? { outgoingPrompt: failedOutgoingPrompt } : {}),
@@ -2501,7 +2489,9 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         attachments: failedAttachments.map(att => ({ ...att }))
       };
       messageArea.setRegenerationDisabled(true);
-      void sendTurnInternal(failedPrompt, { options, retryDraft, biliVideos: current.biliVideos }).finally(() => {
+      void sendTurnInternal(failedPrompt, {
+        options, retryDraft, biliVideos: current.biliVideos, ...(current.edit ? { edit: current.edit } : {})
+      }).finally(() => {
         if (!isTurnActive()) messageArea.setRegenerationDisabled(false);
       });
     };
@@ -2530,6 +2520,11 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
         ...(onGrantPermission ? { onGrantPermission, grantingPermission: false } : {}),
         ...(opts?.searchStatus ? { searchStatus: opts.searchStatus } : {})
       });
+      if (current.edit && editIsCurrent(current.edit)) {
+        deps.onEditRollbackReplay?.();
+        if (failedUserNode) deps.messages.append(failedUserNode);
+        if (turn.node) deps.messages.append(turn.node);
+      }
       if (wasNativeVideoTurn && turn.node) {
         turn.node.dataset.nativeVideoTurn = "1";
       }
@@ -2547,7 +2542,8 @@ export function createChatRuntime(deps: CreateChatRuntimeDeps) {
             ...(failedAttachments.length ? { attachments: failedAttachments } : {}),
             isSetupError,
             ...(wasNativeVideoTurn ? { wasNativeVideoTurn: true } : {}),
-            ...(failedSlashSkill ? { slashSkill: failedSlashSkill, userInput: failedUserInput } : {}),
+            ...(current.edit ? { preserveInputDraft: true, overrideImages: failedImages } : {}),
+        ...(failedSlashSkill ? { slashSkill: failedSlashSkill, userInput: failedUserInput } : {}),
             ...(failedQuote ? { quote: failedQuote } : {})
           });
         }
