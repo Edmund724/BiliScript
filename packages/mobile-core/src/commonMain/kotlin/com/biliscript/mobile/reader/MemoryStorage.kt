@@ -13,6 +13,10 @@ internal class MemoryStorage(
 ) : MobileStorage() {
     private var indexed = false
 
+    fun forTopic(general: Boolean) = if (general) {
+        MemoryStorage(chat, cache, historyIndex = historyIndex)
+    } else MemoryStorage(cache = cache, recall = historyIndex)
+
     override fun generalMessagesSaved(messages: JsonArray) {
         // 隔离运行时只暂存当前段，共用的索引由持有完整历史的宿主维护。
         if (recall != null) return

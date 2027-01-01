@@ -9,6 +9,8 @@ import com.biliscript.mobile.core.decodeOfficialSummary
 import com.biliscript.mobile.core.decodeOverviewChapter
 import com.biliscript.mobile.core.decodeReadingInput
 import com.biliscript.mobile.reader.GeneralChatArchive
+import com.biliscript.mobile.reader.GeneralRecallIndex
+import com.biliscript.mobile.reader.VideoTopic
 import com.biliscript.mobile.reader.MemoryStorage
 import com.biliscript.mobile.reader.OfficialSummary
 import com.biliscript.mobile.reader.OverviewChapter
@@ -27,7 +29,7 @@ import com.biliscript.mobile.reader.formatNoSubtitleReason
 import com.biliscript.mobile.core.JsRuntimePort
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,8 +73,10 @@ internal class CoreReader(
     private val platform: (JsRuntimePort) -> Unit,
     generalArchive: GeneralChatArchive? = null,
     private val generalChat: Boolean = generalArchive != null,
-    private val storage: MemoryStorage = MemoryStorage(generalArchive)
+    private val storage: MemoryStorage = MemoryStorage(generalArchive),
+    private val parent: CoreReader? = null
 ) : Reader {
+    val historyIndex: GeneralRecallIndex get() = storage.historyIndex
     override val sample get() = source is Replay
     override val activeChatModel get() = source.model
     override val modelName get() = activeChatModel?.name
@@ -128,7 +132,10 @@ internal class CoreReader(
     }
     override var translations: TranslationStore? = null
     override val translationProfile get() = source.translator?.translationProfile
-    override val costPrompt = MutableStateFlow<CostPrompt?>(null)
+    override val costPrompt: MutableStateFlow<CostPrompt?> = parent?.costPrompt ?: MutableStateFlow(null)
+    private val confirmations: MutableList<CostPrompt> = parent?.confirmations ?: mutableListOf()
+    private var evaluations = 0
+    private val topics = MutableStateFlow<Map<String, Generation>>(emptyMap())
     private val mutex = Mutex()
     private val timers = CoroutineScope(dispatcher + SupervisorJob())
     private class Generation(
@@ -136,6 +143,7 @@ internal class CoreReader(
         val playbackConfirmed: Boolean = false, val background: Boolean = false
     ) {
         val stop = CompletableDeferred<Boolean>()
+        val finished = CompletableDeferred<Unit>()
         var transcriptMode: String? = null
         var digest: JsonObject? = null
         var anchor: JsonObject? = null
@@ -234,7 +242,8 @@ internal class CoreReader(
         js.asyncFunction("__aiConfirmCost") { args ->
             val generation = checkNotNull(active.value)
             val prompt = CostPrompt(args.single() as String)
-            costPrompt.value = prompt
+            confirmations.add(prompt)
+            costPrompt.value = confirmations.first()
             try {
                 val approved = select {
                     generation.stop.onAwait { false }
@@ -243,7 +252,8 @@ internal class CoreReader(
                 approved && if (generation.model.forSubtitles) source.permits(generation.model)
                 else generation.model.matches(source.model)
             } finally {
-                costPrompt.value = null
+                confirmations.remove(prompt)
+                costPrompt.value = confirmations.firstOrNull()
             }
         }
         js.function("__aiComplete") { checkNotNull(active.value).stop.complete(false) }
@@ -296,15 +306,21 @@ internal class CoreReader(
         input = payload.toString()
         output = null
         failure = null
-        js.evaluate("""
-            void __winterEvaluate(async () => {
-                const input = JSON.parse(__winterInput());
-                $expression
-            }).then(__winterResolve, e => __winterReject(String(e) + "\n" + e?.stack))
-        """, "reader.js")
+        val owner = parent ?: this
+        owner.evaluations++
+        try {
+            js.evaluate("""
+                void __winterEvaluate(async () => {
+                    const input = JSON.parse(__winterInput());
+                    $expression
+                }).then(__winterResolve, e => __winterReject(String(e) + "\n" + e?.stack))
+            """, "reader.js")
+        } finally {
+            owner.evaluations--
+        }
         failure?.let { error(it) }
         storage.assertIdle()
-        check(source.idle) { "仍有未关闭的请求" }
+        check(owner.evaluations != 0 || source.idle) { "仍有未关闭的请求" }
         return checkNotNull(output) { "阅读脚本未返回结果" }
     }
 
@@ -367,7 +383,6 @@ internal class CoreReader(
             reader.finishOpen(s.clipKey);
             const {clip} = s;
             globalThis.session = s;
-            globalThis.conversations = new Map();
             globalThis.loadedTracks = new Map();
             if (input.english) {
                 loadedTracks.set("en", await reader.loadSubtitles(s.clipKey, input.english));
@@ -712,8 +727,9 @@ internal class CoreReader(
 
     override suspend fun ask(
         turn: Turn, track: Transcript, index: Int, history: TurnHistory,
-        overview: Overview?, onTools: (List<JsonObject>) -> Unit, takeSteers: TakeSteers?, emit: (ChatFrame) -> Unit
-    ): Boolean = chat(track, turn, history, onTools, takeSteers, emit) {
+        overview: Overview?, onTools: (List<JsonObject>) -> Unit, takeSteers: TakeSteers?,
+        topicId: String?, emit: (ChatFrame) -> Unit
+    ): Boolean = chat(topicId ?: VideoTopic(clipKey, track.code).id, track, turn, history, onTools, takeSteers, emit) {
         if (source is Replay) source.prepare(turn.followUpQuestions.lastOrNull() ?: turn.prompt, track, index)
         overview?.let { put("overview", it.analysis) }
     }
@@ -727,7 +743,6 @@ internal class CoreReader(
 
     internal suspend fun generalHistory(payload: JsonObject, script: String): String {
         check(generalChat)
-        interruptBackgroundCompaction()
         val config = WorkerSettings(buildJsonObject {
             putJsonObject("settings") { put("chatHistoryMaxCount", chatHistoryLimit) }
         })
@@ -740,101 +755,142 @@ internal class CoreReader(
 
     override suspend fun canCompact(id: String?, history: TurnHistory): Boolean {
         check(generalChat == (id != null))
-        interruptBackgroundCompaction()
         return evaluateWorker(history.compactionInput(id, null, background = false), COMPACT_HISTORY) == "true"
     }
 
-    // iOS 的 QuickJS 和网络绑定按会话串行复用。前台请求先撤销后台 HTTP，再接管引擎。
-    private suspend fun interruptBackgroundCompaction() {
-        val pending = active.value?.takeIf { it.background } ?: return
-        pending.stop.complete(true)
-        active.first { it !== pending }
+    // 每个在途话题独占 JS 全局变量和网络回调。归档读写仍在所属阅读器的单线程调度器上执行。
+    private suspend fun <T> inTopic(
+        key: String, track: Transcript?, generation: Generation, run: suspend CoreReader.() -> T
+    ): T? {
+        while (true) {
+            val current = topics.value
+            val previous = current[key]
+            if (previous != null) {
+                if (generation.background) return null
+                check(previous.background) { "当前话题正在生成回答" }
+                previous.stop.complete(true)
+                previous.finished.await()
+                continue
+            }
+            if (topics.compareAndSet(current, current + (key to generation))) break
+        }
+        val worker = CoreReader(dispatcher, source, platform, generalChat = generalChat,
+            storage = storage.forTopic(generalChat), parent = this)
+        try {
+            worker.active.value = generation
+            worker.clipKey = clipKey
+            worker.chatSettings = chatSettings
+            worker.chatTranscript = chatTranscript
+            if (!generalChat) {
+                val data = if (track == null) buildJsonObject { put("clipKey", clipKey) } else {
+                    danmaku(track)?.let { worker.digests[track.code] = it }
+                    evaluateWorker(buildJsonObject { put("track", track.code) }, """
+                        return JSON.stringify({clipKey:session.clipKey, clip:session.clip,
+                            code:input.track, selected:loadedTracks.get(input.track)});
+                    """).asObject()
+                }
+                worker.evaluateWorker(data, """
+                    globalThis.session = {clipKey:input.clipKey, clip:input.clip};
+                    globalThis.loadedTracks = new Map([[input.code, input.selected]]);
+                    return "ready";
+                """)
+            }
+            if (generation.stop.isCompleted) return null
+            val result = worker.run()
+            if (track != null) worker.danmaku(track)?.let { digests[track.code] = it }
+            return result
+        } finally {
+            try {
+                withContext(NonCancellable) { worker.close() }
+            } finally {
+                topics.update { it - key }
+                generation.finished.complete(Unit)
+            }
+        }
     }
 
-    override suspend fun compact(id: String?, history: TurnHistory): JsonObject? =
-        compact(id, history, background = false)
+    override suspend fun compact(id: String?, history: TurnHistory, topicId: String?): JsonObject? =
+        compact(id, history, topicId ?: history.lastOrNull()?.segmentId ?: id ?: clipKey, background = false)
 
     suspend fun compactAfterReply(history: TurnHistory) {
-        if (history.lastOrNull()?.segmentId == null || source.model == null) return
-        compact(GENERAL_MAIN_STREAM_ID, history, background = true)
+        val segment = history.lastOrNull()?.segmentId ?: return
+        if (source.model != null) compact(GENERAL_MAIN_STREAM_ID, history, segment, background = true)
     }
 
-    private suspend fun compact(id: String?, history: TurnHistory, background: Boolean): JsonObject? {
+    private suspend fun compact(id: String?, history: TurnHistory, key: String, background: Boolean): JsonObject? {
         check(generalChat == (id != null))
-        if (!background) interruptBackgroundCompaction()
         val model = checkNotNull(source.model)
-        val generation = Generation(model, background = background)
-        if (!active.compareAndSet(null, generation)) return null
-        try {
+        return inTopic(key, null, Generation(model, background = background)) {
             val value = evaluateWorker(history.compactionInput(id, model, background), COMPACT_HISTORY)
-            return value.takeUnless { it == "null" }?.asObject()
-        } finally {
-            active.value = null
+            value.takeUnless { it == "null" }?.asObject()
         }
     }
 
     suspend fun askGeneral(
         conversationId: String, turn: Turn, history: TurnHistory = TurnHistory(),
         onTools: (List<JsonObject>) -> Unit = {}, takeSteers: TakeSteers? = null, emit: (ChatFrame) -> Unit
-    ): Boolean = chat(null, turn, history, onTools, takeSteers, emit) {
+    ): Boolean = chat(turn.segmentId ?: conversationId, null, turn, history, onTools, takeSteers, emit) {
         require(conversationId.isNotBlank())
         put("conversationId", conversationId)
         turn.segmentId?.let { put("activeSegmentId", it) }
     }
 
     private suspend fun chat(
-        track: Transcript?, turn: Turn, history: TurnHistory,
+        key: String, track: Transcript?, turn: Turn, history: TurnHistory,
         onTools: (List<JsonObject>) -> Unit, takeSteers: TakeSteers?, emit: (ChatFrame) -> Unit,
         context: JsonObjectBuilder.() -> Unit
     ): Boolean {
-        var finished = false
-        val done = generate(track, { model ->
-            context()
-            put("kind", "chat")
-            put("search", model.search.workerConfig())
-            val prior = history.promptMessages()
-            history.context.transcriptMode?.let { put("transcriptMode", it) }
-            if (track != null && chatSettings.summaryIncludeDanmaku) {
-                val digest = history.context.danmakuDigest ?: danmaku(track)
-                digest?.let { put("danmakuDigest", it) }
-            }
-            history.context.summaryAnchor?.let {
-                put("anchor", it)
-                put("priorCount", prior.size)
-            }
-            putJsonArray("messages") {
-                prior.forEach { add(it) }
-                addJsonObject { writeQuestion(turn, current = true) }
-                turn.followUpQuestions.forEach { add(followUpMessage(it)) }
-            }
-        }, takeSteers, if (track == null) null else history) { message ->
-            if (message.string("type") == "chat") {
-                val event = message.getValue("event").jsonObject
-                when (event.string("type")) {
-                    "token", "reasoning", "tool-call", "tool-result", "notice", "stream-reset" ->
-                        emit(message.chatFrame(event))
-                    "tool-turn" -> onTools(event.getValue("messages").jsonArray.toolMessages())
-                    "done" -> {
-                        finished = true
-                        if ("questions" in event) emit(message.chatFrame(event))
+        val generation = Generation(checkNotNull(source.model), takeSteers, accountLibrary?.invoke())
+        return inTopic(key, track, generation) {
+            var finished = false
+            val done = generate(track, { model ->
+                context()
+                put("kind", "chat")
+                if (track != null) put("historySegmentId", key)
+                put("search", model.search.workerConfig())
+                val prior = history.promptMessages()
+                history.context.transcriptMode?.let { put("transcriptMode", it) }
+                if (track != null && chatSettings.summaryIncludeDanmaku) {
+                    val digest = history.context.danmakuDigest ?: danmaku(track)
+                    digest?.let { put("danmakuDigest", it) }
+                }
+                history.context.summaryAnchor?.let {
+                    put("anchor", it)
+                    put("priorCount", prior.size)
+                }
+                putJsonArray("messages") {
+                    prior.forEach { add(it) }
+                    addJsonObject { writeQuestion(turn, current = true) }
+                    turn.followUpQuestions.forEach { add(followUpMessage(it)) }
+                }
+            }, generation, if (track == null) null else history) { message ->
+                if (message.string("type") == "chat") {
+                    val event = message.getValue("event").jsonObject
+                    when (event.string("type")) {
+                        "token", "reasoning", "tool-call", "tool-result", "notice", "stream-reset" ->
+                            emit(message.chatFrame(event))
+                        "tool-turn" -> onTools(event.getValue("messages").jsonArray.toolMessages())
+                        "done" -> {
+                            finished = true
+                            if ("questions" in event) emit(message.chatFrame(event))
+                        }
+                        "error" -> failure = event.toString()
                     }
-                    "error" -> failure = event.toString()
                 }
             }
-        }
-        check(!done || finished) { "缺少对话结束事件" }
-        return done
+            check(!done || finished) { "缺少对话结束事件" }
+            done
+        } ?: false
     }
 
     private suspend fun generate(
         track: Transcript?, task: JsonObjectBuilder.(ChatModel) -> Unit,
-        takeSteers: TakeSteers? = null, videoHistory: TurnHistory? = null, onEvent: (JsonObject) -> Unit
+        topic: Generation? = null, videoHistory: TurnHistory? = null, onEvent: (JsonObject) -> Unit
     ): Boolean {
-        interruptBackgroundCompaction()
-        val model = checkNotNull(source.model)
-        val generation = Generation(model, takeSteers, accountLibrary?.invoke())
+        val generation = topic ?: Generation(checkNotNull(source.model), library = accountLibrary?.invoke())
+        val model = generation.model
         val preferences = chatSettings
-        check(active.compareAndSet(null, generation)) { "正在生成回答" }
+        if (topic == null) check(active.compareAndSet(null, generation)) { "正在生成回答" }
         try {
             return onWorker {
                 check(generalChat == (track == null)) { "对话上下文与阅读会话不一致" }
@@ -868,13 +924,13 @@ internal class CoreReader(
                     const general = input.conversationId !== undefined;
                     const clipKey = general ? biliscriptCore.GENERAL_CHAT_CONTEXT_KEY : session.clipKey;
                     const clip = general ? {isVideoContext:false} : session.clip;
-                    if (!general && !conversations.has(input.track)) conversations.set(input.track, __winterUuid());
                     const task = input.kind === "overview" ? {
                         kind:"overview", requestId:input.requestId, clipKey, forceRefresh:input.forceRefresh, deep:input.deep,
                         sections:{summary:true,chapters:true}
                     } : {
                         kind:"chat", requestId:input.requestId, clipKey,
-                        conversationId:general ? input.conversationId : conversations.get(input.track),
+                        conversationId:general ? input.conversationId : __winterUuid(),
+                        historySegmentId:input.historySegmentId,
                         displayedOverview:input.overview, thinkingLevel:input.thinkingLevel,
                         messages:input.messages, transcriptMode:input.transcriptMode, activeSegmentId:input.activeSegmentId
                     };
@@ -1044,15 +1100,21 @@ internal class CoreReader(
     }
 
     fun stopIfRevoked() {
-        val generation = active.value ?: return
-        if (!source.permits(generation.model)) generation.stop.complete(true)
+        for (generation in topics.value.values + listOfNotNull(active.value)) {
+            if (!source.permits(generation.model)) generation.stop.complete(true)
+        }
     }
+
+    override fun stop(topicId: String) { topics.value[topicId]?.stop?.complete(true) }
 
     override fun stop() { active.value?.stop?.complete(true) }
 
     suspend fun close() {
         stop()
         partSearch.value?.cancel()
+        val pending = topics.value.values
+        pending.forEach { it.stop.complete(true) }
+        pending.forEach { it.finished.await() }
         withContext(dispatcher) {
             mutex.withLock {
                 timers.cancel()

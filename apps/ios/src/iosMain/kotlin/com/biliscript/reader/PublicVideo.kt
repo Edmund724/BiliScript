@@ -214,7 +214,8 @@ internal class PublicVideo(
     }
 
     private fun request(
-        call: Call, options: JsonObject, body: ByteArray?, generationModel: () -> ChatModel
+        call: Call, options: JsonObject, body: ByteArray?, generationModel: () -> ChatModel,
+        allowAccount: (String) -> Boolean
     ): NSURLRequest {
         val address = options.string("url")
         val url = requireNotNull(NSURL.URLWithString(address))
@@ -292,6 +293,7 @@ internal class PublicVideo(
     }
 
     override fun bind(js: JsRuntimePort, generationModel: () -> ChatModel) {
+        val sessionAllowed = allowAccount
         js.installAudio { checkNotNull(transcription) }
         js.bindRecognitionHmac { recognition?.tencent }
         js.function("__httpHasBiliSession") { biliSession != null }
@@ -303,7 +305,7 @@ internal class PublicVideo(
         js.asyncFunction("__httpOpen") { args ->
             val call = calls.getValue(args[0] as String)
             val options = (args[1] as String).asObject()
-            val request = request(call, options, args[2] as? ByteArray, generationModel)
+            val request = request(call, options, args[2] as? ByteArray, generationModel, sessionAllowed)
             val task = session.dataTaskWithRequest(request)
             call.task = task
             task.delegate = call
