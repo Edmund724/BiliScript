@@ -85,7 +85,7 @@ describe("3.2.0 视频会话迁入聊天分段", () => {
     ]);
   });
 
-  it("续聊保留原消息序号和摘要，只有新消息写入共享表，普通召回不读取视频分段", async () => {
+  it("续聊保留原消息序号和摘要，只有新消息写入共享表，可跨段召回且普通切片不读取视频分段", async () => {
     const db = releaseDatabase();
     const store = db.open();
     await store.getConversation(videoId);
@@ -98,7 +98,8 @@ describe("3.2.0 视频会话迁入聊天分段", () => {
     expect(db.rows().slice(0, 2)).toEqual(previous);
     expect(await db.open().getConversation(videoId)).toMatchObject({ messages, summaryAnchor: anchor });
     expect(await store.readGeneralMessages({ segmentId })).toEqual([]);
-    expect(await store.readGeneralMessages({ sequences: [1, 2, 3] })).toEqual([]);
+    const recalled = await store.readGeneralMessages({ sequences: [1, 2, 3] });
+    expect(recalled.map(row => row.message?.content)).toEqual(messages.map(message => message.content));
     expect(await store.readGeneralMessages({ dirty: 5 })).toEqual([]);
     expect(await store.getGeneralSegmentAnchor(segmentId)).toBeNull();
   });
@@ -112,7 +113,7 @@ describe("3.2.0 视频会话迁入聊天分段", () => {
     const store = db.open();
     configureSubtitleCacheStoreForTests(store);
     expect((await readConversationById(main))?.messages).toMatchObject(ordinary);
-    expect(await store.readGeneralMessages({ recent: 10 })).toHaveLength(2);
+    expect(await store.readGeneralMessages({ recent: 10 })).toHaveLength(4);
     expect(await store.searchConversationMessages([main, videoId, liveId], "视频专属答案"))
       .toEqual([{ id: videoId, excerpt: "视频专属答案" }]);
     await store.putConversation({ ...archive, id: main, messageCount: 1, messages: [{ ...ordinary[0], segmentId: "ordinary" }] });

@@ -3,7 +3,7 @@ import { normalizeConversations } from "@biliscript/core/ai/conversation";
 import { GENERAL_MAIN_STREAM_ID } from "@biliscript/core/ai/conversation-types";
 import type { GeneralMessageQuery, GeneralIndexChange } from "@biliscript/core/ai/general-history-port";
 import { cleanMessageBody, GENERAL_INDEX_VERSION } from "@biliscript/core/ai/general-index";
-import { generalSegmentAnchor, getMessageSegmentId, migrateGeneralAnchor } from "@biliscript/core/ai/general-stream";
+import { generalSegmentAnchor, getMessageSegmentId, migrateGeneralAnchor, videoSegmentId } from "@biliscript/core/ai/general-stream";
 import { quizMessageId } from "@biliscript/core/ai/quiz-progress";
 import {
   CONVERSATION_MESSAGES_IDB_STORE, CONVERSATION_META_IDB_STORE, GENERAL_MESSAGES_IDB_STORE,
@@ -38,7 +38,7 @@ interface Totals {
   bytes: number;
 }
 interface Pending {
-  id: string;
+  id: Row["id"];
   seq: number;
 }
 
@@ -50,11 +50,12 @@ export const CHAT_STREAM_STORES = [
 ];
 
 const VERSION_KEY = "_indexVersion";
-const VIDEO_PREFIX = "video:";
+const INDEX_VERSION = GENERAL_INDEX_VERSION + ":chat";
+const VIDEO_PREFIX = videoSegmentId("");
 const LEGACY_PREFIX = "legacy:";
 
 function singleSegmentId(id: string, meta: ConversationMetaRecord | undefined) {
-  return (meta?.isVideoContext === false ? LEGACY_PREFIX : VIDEO_PREFIX) + id;
+  return meta?.isVideoContext === false ? LEGACY_PREFIX + id : videoSegmentId(id);
 }
 
 export function isSingleSegment(segmentId: string) {
@@ -76,14 +77,21 @@ export function scopeRange(id: string, lower = 0, upper = MAX_SEQ) {
   return bound([id, lower], [id, upper]);
 }
 
-async function lastSequence(tx: IDBTransaction) {
+async function lastSequence(tx: IDBTransaction, store: string) {
   let last = 0;
-  const index = tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SEQUENCE_INDEX);
+  const index = tx.objectStore(store).index(GENERAL_SEQUENCE_INDEX);
   await walkKeyCursor(index, undefined, (_, seq) => {
     last = Number(seq);
     return false;
   }, "prev");
   return last;
+}
+
+async function lastLiveOrPendingSequence(tx: IDBTransaction) {
+  const [live, pending] = await Promise.all([
+    lastSequence(tx, GENERAL_MESSAGES_IDB_STORE), lastSequence(tx, GENERAL_PENDING_IDB_STORE)
+  ]);
+  return Math.max(live, pending);
 }
 
 async function readRows(
@@ -129,8 +137,29 @@ function messageKey(key: Row["id"]) {
   return typeof key === "string" ? key : key[1];
 }
 
+function searchable(row: Row) {
+  return row.scope === GENERAL_MAIN_STREAM_ID || row.segmentId.startsWith(VIDEO_PREFIX);
+}
+
+function searchId(key: Row["id"]) {
+  if (typeof key !== "string") return VIDEO_PREFIX + encodeURIComponent(key[0]) + ":" + key[1];
+  return key.startsWith(VIDEO_PREFIX) ? VIDEO_PREFIX + ":" + key : key;
+}
+
+function searchKey(id: string): Row["id"] {
+  if (id.startsWith(VIDEO_PREFIX + ":")) return id.slice(VIDEO_PREFIX.length + 1);
+  if (!id.startsWith(VIDEO_PREFIX)) return id;
+  const split = id.indexOf(":", VIDEO_PREFIX.length);
+  if (split < 0) return id;
+  try {
+    return [decodeURIComponent(id.slice(VIDEO_PREFIX.length, split)), id.slice(split + 1)];
+  } catch {
+    return id;
+  }
+}
+
 function toChange({ id: key, seq, segmentPosition, message, pageTitle, pageOrigin }: Row): GeneralIndexChange {
-  const id = messageKey(key);
+  const id = searchId(key);
   const [chat] = normalizeConversations([{ id: GENERAL_MAIN_STREAM_ID, messages: [message] }]);
   const normalized = chat?.kind === "chat" ? chat.messages[0] : undefined;
   return {
@@ -156,7 +185,7 @@ async function readPending(tx: IDBTransaction, limit: number): Promise<GeneralIn
   const store = tx.objectStore(GENERAL_MESSAGES_IDB_STORE);
   return Promise.all(pending.reverse().map(async ({ id, seq }) => {
     const row: Row | undefined = await idbReq(store.get(id));
-    return row ? toChange(row) : { id, seq, segmentPosition: 0 };
+    return row && searchable(row) ? toChange(row) : { id: searchId(id), seq, segmentPosition: 0 };
   }));
 }
 
@@ -167,23 +196,24 @@ export async function readGeneralMessages(tx: IDBTransaction, query: GeneralMess
     return (await segmentRows(tx, query.segmentId)).map(toChange);
   }
   const store = tx.objectStore(GENERAL_MESSAGES_IDB_STORE);
-  const index = store.index(GENERAL_SCOPE_INDEX);
+  const index = store.index(GENERAL_SEQUENCE_INDEX);
   if ("ids" in query || "sequences" in query) {
     const rows: (Row | undefined)[] = "ids" in query
-      ? await Promise.all(Array.from(new Set(query.ids), id => idbReq(store.get(id))))
-      : await Promise.all(Array.from(new Set(query.sequences), async seq => (await readRows(index, scopeRange(GENERAL_MAIN_STREAM_ID, seq, seq)))[0]));
-    return rows.filter(row => !!row).sort((a, b) => a.seq - b.seq).map(toChange);
+      ? await Promise.all(Array.from(new Set(query.ids), id => idbReq(store.get(searchKey(id)))))
+      : await Promise.all(Array.from(new Set(query.sequences), async seq => (await readRows(index, seq))[0]));
+    return rows.filter((row): row is Row => !!row && searchable(row)).sort((a, b) => a.seq - b.seq).map(toChange);
   }
   if ("recent" in query) {
     const upper = query.before === undefined ? MAX_SEQ : query.before - 1;
     if (upper < 1) return [];
-    return (await readRows(index, scopeRange(GENERAL_MAIN_STREAM_ID, 1, upper), "prev", query.recent, visible)).reverse().map(toChange);
+    return (await readRows(index, bound(1, upper), "prev", query.recent, row => searchable(row) && visible(row))).reverse().map(toChange);
   }
-  const target: Row | undefined = await idbReq(store.get(query.around));
-  if (!target || !visible(target)) return [];
+  const target: Row | undefined = await idbReq(store.get(searchKey(query.around)));
+  if (!target || !searchable(target) || !visible(target)) return [];
+  const bySegment = store.index(GENERAL_SEGMENT_INDEX);
   const [prev, next] = await Promise.all([
-    readRows(index, scopeRange(GENERAL_MAIN_STREAM_ID, 0, target.seq - 1), "prev", query.radius, visible),
-    readRows(index, scopeRange(GENERAL_MAIN_STREAM_ID, target.seq + 1, MAX_SEQ), "next", query.radius, visible)
+    readRows(bySegment, scopeRange(target.segmentId, 0, target.seq - 1), "prev", query.radius, visible),
+    readRows(bySegment, scopeRange(target.segmentId, target.seq + 1, MAX_SEQ), "next", query.radius, visible)
   ]);
   return [...prev.reverse(), target, ...next].map(toChange);
 }
@@ -191,7 +221,7 @@ export async function readGeneralMessages(tx: IDBTransaction, query: GeneralMess
 function resetIndex(tx: IDBTransaction, through?: number) {
   const store = tx.objectStore(GENERAL_SEARCH_INDEX_IDB_STORE);
   store.clear();
-  store.put({ key: VERSION_KEY, value: GENERAL_INDEX_VERSION, through });
+  store.put({ key: VERSION_KEY, value: INDEX_VERSION, through });
   tx.objectStore(GENERAL_PENDING_IDB_STORE).clear();
 }
 
@@ -201,9 +231,9 @@ export async function requeueGeneralIndex(tx: IDBTransaction, sequences: readonl
     return;
   }
   const queue = tx.objectStore(GENERAL_PENDING_IDB_STORE);
-  const index = tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SCOPE_INDEX);
+  const index = tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SEQUENCE_INDEX);
   await Promise.all(sequences.map(seq =>
-    walkKeyCursor(index, scopeRange(GENERAL_MAIN_STREAM_ID, seq, seq), id => { queue.put({ id, seq }); })
+    walkKeyCursor(index, seq, id => { queue.put({ id, seq }); })
   ));
 }
 
@@ -211,7 +241,7 @@ export async function prepareGeneralIndexBatch(tx: IDBTransaction, limit: number
   const store = tx.objectStore(GENERAL_SEARCH_INDEX_IDB_STORE);
   const entry = await idbReq(store.get(VERSION_KEY));
   let through: number | undefined = entry?.through;
-  if (entry?.value !== GENERAL_INDEX_VERSION) {
+  if (entry?.value !== INDEX_VERSION) {
     through = MAX_SEQ;
     resetIndex(tx, through);
   }
@@ -220,17 +250,25 @@ export async function prepareGeneralIndexBatch(tx: IDBTransaction, limit: number
   const currentAndNextBatch = limit * 2;
   let remaining = currentAndNextBatch - await idbReq(queue.count());
   if (remaining <= 0) return;
-  const index = tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SCOPE_INDEX);
+  const index = tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SEQUENCE_INDEX);
   let next: number | undefined;
-  await walkKeyCursor(index, scopeRange(GENERAL_MAIN_STREAM_ID, 1, through), (id, key) => {
-    if (!Array.isArray(key)) throw new Error("消息序号索引无效");
-    const seq = Number(key[1]);
+  await walkKeyCursor(index, bound(1, through), (id, key) => {
+    const seq = Number(key);
     queue.put({ id, seq });
     if (--remaining > 0) return true;
     if (seq > 1) next = seq - 1;
     return false;
   }, "prev");
-  store.put({ key: VERSION_KEY, value: GENERAL_INDEX_VERSION, through: next });
+  store.put({ key: VERSION_KEY, value: INDEX_VERSION, through: next });
+}
+
+export function clearIndexedChanges(tx: IDBTransaction, changes: GeneralIndexChange[]) {
+  const queue = tx.objectStore(GENERAL_PENDING_IDB_STORE);
+  for (const change of changes) queue.delete(searchKey(change.id));
+}
+
+function markDirty(tx: IDBTransaction, row: Row) {
+  if (searchable(row)) tx.objectStore(GENERAL_PENDING_IDB_STORE).put({ id: row.id, seq: row.seq });
 }
 
 function changeRefs(refs: Map<string, number>, message: PersistedConversationMessage, direction: 1 | -1) {
@@ -273,8 +311,9 @@ function addRow(tx: IDBTransaction, scope: string, message: PersistedConversatio
   updateTotals(totals, refs, row, 1);
   if (!previous || JSON.stringify(previous) !== JSON.stringify(row)) {
     tx.objectStore(GENERAL_MESSAGES_IDB_STORE).put(row);
+    markDirty(tx, row);
   }
-  if (scope === GENERAL_MAIN_STREAM_ID) tx.objectStore(GENERAL_PENDING_IDB_STORE).put({ id, seq });
+  return seq;
 }
 
 function putHeader(tx: IDBTransaction, body: ChatBody, totals: Totals, meta?: ConversationMetaRecord) {
@@ -292,19 +331,16 @@ function emptyTotals(): Totals {
   return { lastSeq: 0, count: 0, withImages: 0, bytes: 0 };
 }
 
-function resetMainIndex(tx: IDBTransaction) {
-  tx.objectStore(GENERAL_REF_COUNTS_IDB_STORE).clear();
-  resetIndex(tx);
-}
-
 export async function deleteChatStream(tx: IDBTransaction, id: string) {
   const index = tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SCOPE_INDEX);
   const segments = new Set<string>();
   await walkCursor(index, scopeRange(id), cursor => {
+    markDirty(tx, cursor.value);
     segments.add(cursor.value.segmentId);
     cursor.delete();
   });
-  if (id === GENERAL_MAIN_STREAM_ID) resetMainIndex(tx);
+  if (segments.size && !await idbReq(tx.objectStore(GENERAL_MESSAGES_IDB_STORE).count())) resetIndex(tx);
+  if (id === GENERAL_MAIN_STREAM_ID) tx.objectStore(GENERAL_REF_COUNTS_IDB_STORE).clear();
   else {
     const header = await idbReq(tx.objectStore(CONVERSATION_MESSAGES_IDB_STORE).get(id));
     if (header?.segmentId) segments.add(header.segmentId);
@@ -319,8 +355,8 @@ export async function replaceChatStream(
   tx: IDBTransaction, body: ChatBody, meta: ConversationMetaRecord, clearAnchor: boolean
 ) {
   const index = tx.objectStore(GENERAL_MESSAGES_IDB_STORE).index(GENERAL_SCOPE_INDEX);
-  const [lastSeq, previous] = await Promise.all([lastSequence(tx), readRows(index, scopeRange(body.id))]);
-  if (body.id === GENERAL_MAIN_STREAM_ID) resetMainIndex(tx);
+  const [lastSeq, previous] = await Promise.all([lastLiveOrPendingSequence(tx), readRows(index, scopeRange(body.id))]);
+  if (body.id === GENERAL_MAIN_STREAM_ID) tx.objectStore(GENERAL_REF_COUNTS_IDB_STORE).clear();
   else if (!clearAnchor) {
     const saved = await idbReq(tx.objectStore(GENERAL_SEGMENT_ANCHORS_IDB_STORE).get(singleSegmentId(body.id, meta)));
     const anchor = summaryForWrite(body.messages, body.summaryAnchor, {
@@ -343,6 +379,8 @@ export function writeChatRows(
   const refs = new Map<string, number>();
   const reserved = new Set(body.messages.map(msg => msg.id));
   const used = new Set<string>();
+  const byId = new Map(previous.map(row => [messageKey(row.id), row]));
+  let lastWritten = 0;
   for (const [index, message] of body.messages.entries()) {
     const segmentId = body.segmentId ?? mainSegmentId(message);
     const group = grouped.get(segmentId) ?? { segment: { segmentId, count: 0 }, messages: [] };
@@ -351,13 +389,17 @@ export function writeChatRows(
     let n = 0;
     while (used.has(id) || (message.id !== id && reserved.has(id))) id = base + ":" + ++n;
     used.add(id);
-    addRow(tx, body.id, message, id, group.segment, totals, refs, previous[index]);
+    const old = byId.get(id);
+    lastWritten = addRow(tx, body.id, message, id, group.segment, totals, refs, old && old.seq > lastWritten ? old : undefined);
     group.messages.push({ ...message, id, segmentId });
     grouped.set(segmentId, group);
   }
   const removed = new Set<string>();
   for (const row of previous) {
-    if (!used.has(messageKey(row.id))) tx.objectStore(GENERAL_MESSAGES_IDB_STORE).delete(row.id);
+    if (!used.has(messageKey(row.id))) {
+      markDirty(tx, row);
+      tx.objectStore(GENERAL_MESSAGES_IDB_STORE).delete(row.id);
+    }
     if (!grouped.has(row.segmentId)) removed.add(row.segmentId);
   }
   for (const id of removed) segments.delete(id);
@@ -398,7 +440,6 @@ async function truncateSegment(
   const store = tx.objectStore(GENERAL_MESSAGES_IDB_STORE);
   const index = store.index(GENERAL_SEGMENT_INDEX);
   const anchors = tx.objectStore(GENERAL_SEGMENT_ANCHORS_IDB_STORE);
-  const pending = tx.objectStore(GENERAL_PENDING_IDB_STORE);
   const [previous] = await readRows(index, bound([segmentId, 0], [segmentId, seq - 1]), "prev", 1);
   const segment: Segment = { segmentId, count: segmentPosition };
   if (previous?.pageTitle) segment.pageTitle = previous.pageTitle;
@@ -409,7 +450,7 @@ async function truncateSegment(
     const row: Row = cursor.value;
     const id = messageKey(row.id);
     removed.add(id);
-    pending.put({ id, seq: row.seq });
+    markDirty(tx, row);
     updateTotals(totals, refs, row, -1);
     cursor.delete();
   });
@@ -425,7 +466,7 @@ export async function appendGeneralTurn(
   ]);
   if (header && !header.totals) throw new Error("通用对话尚未完成迁移，无法追加消息");
   const totals: Totals = header?.totals ?? emptyTotals();
-  totals.lastSeq = Math.max(totals.lastSeq, await lastSequence(tx));
+  totals.lastSeq = Math.max(totals.lastSeq, await lastLiveOrPendingSequence(tx));
   const refs = new Map<string, number>();
   const removed = new Set<string>();
   const segments = new Map<string, Segment>();

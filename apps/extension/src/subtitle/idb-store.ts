@@ -9,7 +9,7 @@ import { applyGeneralIndexChanges, DamagedIndex } from "@biliscript/core/ai/gene
 import type { GeneralIndexStore } from "@biliscript/core/ai/general-history-port";
 import { generalSegmentAnchor, restoreGeneralSegments } from "@biliscript/core/ai/general-stream";
 import {
-  appendGeneralTurn, prepareGeneralIndexBatch, clearChatStreams, GENERAL_INDEX_STORES,
+  appendGeneralTurn, clearIndexedChanges, prepareGeneralIndexBatch, clearChatStreams, GENERAL_INDEX_STORES,
   CHAT_STREAM_STORES, loadChatBody, readGeneralMessages, replaceChatStream, requeueGeneralIndex, segmentPrefix,
   deleteChatStream, isSingleSegment, scopeRange, writeChatRows
 } from "./idb-general.js";
@@ -1542,8 +1542,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           const changes = await readGeneralMessages(tx, { dirty: indexBatchSize });
           if (!changes.length) return true;
           await applyGeneralIndexChanges(generalIndexStore(tx), changes);
-          const queue = tx.objectStore(GENERAL_PENDING_IDB_STORE);
-          for (const change of changes) queue.delete(change.id);
+          clearIndexedChanges(tx, changes);
           return changes.length < indexBatchSize;
         });
       } finally {
@@ -1764,6 +1763,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
       msgStore.delete(id);
       quizzes.delete(id);
     }
+    scheduleIndexRefresh(true);
     return deleteChatImagesForConvIdsInTx(tx, convIds, ts);
   }
 
@@ -1888,7 +1888,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
           const split = splitConversationRecord(rec);
           if (!split) continue;
           await putConversationRows(tx, split.meta, split.body);
-          if (isGeneralMainStreamId(split.meta.id)) scheduleIndexRefresh(true);
+          if (split.meta.kind === "chat") scheduleIndexRefresh(true);
         }
       });
     });
@@ -3162,7 +3162,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
             }
 
             if (!delta) await putConversationRows(tx, split.meta, split.body, input.conversation.summaryAnchor === null);
-            if (isGeneralMainStreamId(split.meta.id)) scheduleIndexRefresh(true);
+            if (split.meta.kind === "chat") scheduleIndexRefresh(true);
 
             if (replacement) {
               if (replacement.length) await deleteConvsAndImgsInTx(tx, replacement, ts);
@@ -3341,7 +3341,7 @@ export function createSubtitleIdbStore(options: SubtitleIdbStoreOptions = {}): S
               const existingMeta = normalizeConversationMetaRecord(existingMetaRaw);
               if (!existingMeta || split.meta.updatedAt > (Number(existingMeta.updatedAt) || 0)) {
                 await putConversationRows(tx, split.meta, split.body);
-                if (isGeneralMainStreamId(split.meta.id)) scheduleIndexRefresh(true);
+                if (split.meta.kind === "chat") scheduleIndexRefresh(true);
                 importedCount += 1;
               }
             }

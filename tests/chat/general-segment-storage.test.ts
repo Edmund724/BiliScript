@@ -134,6 +134,40 @@ describe("通用主流按段持久化摘要与索引", () => {
     expect(await store.getConversation(id)).not.toHaveProperty("summaryAnchor");
   });
 
+  it("同名消息跨视频和普通分段独立召回，替换和删除仅清理对应正文的索引", async () => {
+    const { store } = createStore();
+    const first = { ...record(pair("A", 1, "volcanoexperiment")), id: "conv-one", isVideoContext: true };
+    const second = { ...record(pair("A", 1, "astronomylab")), id: "conv-two", isVideoContext: true };
+    await store.putConversationsMany([first, record(a), second]);
+    const recent = await store.readGeneralMessages({ recent: 10 });
+    expect(recent).toHaveLength(6);
+    expect(new Set(recent.map(row => row.id)).size).toBe(6);
+    const [question, answer, ordinary, , other] = recent;
+    expect(ordinary.id).toBe("A1u");
+    expect(await store.readGeneralMessages({ around: answer.id, radius: 2 })).toEqual([question, answer]);
+    expect(await store.readGeneralMessages({ ids: [other.id, ordinary.id, question.id] })).toEqual([question, ordinary, other]);
+    expect(await store.readGeneralMessages({ sequences: [question.seq, other.seq] })).toEqual([question, other]);
+    const search = async (query: string) => (await queryGeneralIndex({ read: store.readGeneralIndex }, {}, query))
+      .candidates.map(candidate => candidate.msgId);
+    expect(await search("volcanoexperiment")).toEqual([question.id]);
+    const collision = { ...a[0], id: question.id };
+    await store.putConversation(record([...b, collision]));
+    expect((await store.getConversation(id))?.messages?.at(-1)?.id).toBe(question.id);
+    const [escaped] = await store.readGeneralMessages({ recent: 1 });
+    expect(escaped.id).not.toBe(question.id);
+    expect(await store.readGeneralMessages({ ids: [escaped.id] })).toEqual([escaped]);
+    expect(await search("volcanoexperiment")).toEqual([question.id]);
+    await store.deleteConversationAtomic([id]);
+    expect(await search("volcanoexperiment")).toEqual([question.id]);
+    expect(await search("Tokio")).toEqual([]);
+    await store.upsertConversationAtomic({ conversation: { ...first, messages: pair("A", 1, "seismology") } });
+    expect(await search("volcanoexperiment")).toEqual([]);
+    expect(await search("seismology")).toEqual([question.id]);
+    await store.deleteConversationAtomic([first.id]);
+    expect(await search("seismology")).toEqual([]);
+    expect(await search("astronomylab")).toEqual([other.id]);
+  });
+
   it("新建存储实例仍可读取分批补建的旧消息和追加消息，删除主流后清除摘要和倒排表", async () => {
     const { store, open } = createStore();
     const old = Array.from({ length: 60 }, (_, i) => pair("A", i, "历史记录 " + i)).flat();
@@ -153,7 +187,7 @@ describe("通用主流按段持久化摘要与索引", () => {
     expect(await reopened.readGeneralIndex(["meta", "d:A0u", "d:B1u"])).toEqual({});
   });
 
-  it("从 3.2.0 升级后仍可打开普通通用会话和视频会话，不将它们并入主流索引", async () => {
+  it("从 3.2.0 升级后仍可打开普通通用会话和视频会话，视频参与检索且主流正文独立", async () => {
     const { factory, databases } = createFakeIdbEnvironment();
     const archive = { ...record(a), id: "07ddcdbc-c745-4060-99ca-134390b5391e" };
     const video = { ...record(b), id: "conv-video", contextKey: "bilibili|BV1mAam6tEL8|101", isVideoContext: true };
@@ -176,11 +210,12 @@ describe("通用主流按段持久化摘要与索引", () => {
       ...video, messages: b.map(message => ({ ...message, segmentId: "video:conv-video" }))
     });
     expect(await store.getConversation(id)).toBeNull();
-    expect(await store.readGeneralMessages({ recent: 5 })).toEqual([]);
-    expect(await store.readGeneralIndex(["meta", "d:A1u", "d:B1u"])).toEqual({});
+    const recent = await store.readGeneralMessages({ recent: 5 });
+    expect(recent.map(row => row.message?.content)).toEqual(b.map(message => message.content));
+    expect(JSON.parse((await store.readGeneralIndex(["meta"])).meta).count).toBe(2);
   });
 
-  it.each(["2-fallback", "3-intl", "3-fallback", "4-intl", "4-fallback"])("同库重建 %s 索引时保留原文、摘要和其他会话", async previous => {
+  it.each([GENERAL_INDEX_VERSION, "2-fallback", "3-intl", "3-fallback", "4-intl", "4-fallback"])("同库重建 %s 索引时保留原文、摘要和其他会话", async previous => {
     const { store, open, spies, databases } = createStore();
     const messages = [...a, ...Array.from({ length: 51 }, (_, i) => pair("C", i, "其他历史")).flat()];
     const video = { ...record(b), id: "conv-video", contextKey: "bilibili|BV1mAam6tEL8|101", isVideoContext: true };
@@ -201,10 +236,12 @@ describe("通用主流按段持久化摘要与索引", () => {
     expect(await reopened.readGeneralIndex(["obsolete"])).toEqual({});
     await vi.waitFor(async () => {
       const entries = await reopened.readGeneralIndex(["meta", "d:A1u"]);
-      expect(JSON.parse(entries.meta)).toMatchObject({ count: messages.length, version: GENERAL_INDEX_VERSION });
+      expect(JSON.parse(entries.meta)).toMatchObject({ count: messages.length + b.length, version: GENERAL_INDEX_VERSION });
       expect(entries["d:A1u"]).toBeTruthy();
     });
     const result = await queryGeneralIndex({ read: reopened.readGeneralIndex }, {}, "独立约束");
+    const videoResult = await queryGeneralIndex({ read: reopened.readGeneralIndex }, {}, "Tokio");
+    expect(videoResult.candidates.map(candidate => candidate.segmentId)).toEqual(["video:conv-video"]);
     expect(result.candidates.map(candidate => candidate.msgId)).toContain("A1u");
     expect(await reopened.getGeneralSegmentAnchor("A")).toEqual(anchor(a));
     expect(await reopened.getConversation(id)).toEqual(saved);
@@ -218,10 +255,14 @@ describe("通用主流按段持久化摘要与索引", () => {
     expect(spies.putCalls.filter(call => call.storeName === GENERAL_MESSAGES_IDB_STORE)).toEqual([]);
   });
 
-  it("补建只读取首批原文，中途重启后继续向前检索并处理编辑和删除", async () => {
+  it("普通和视频分段补建只读首批原文，重启后从待处理的视频消息继续，并处理普通消息编辑和删除", async () => {
     const { store, restart, spies } = createStore();
     const items = Array.from({ length: 300 }, (_, i) => pair("C", i, "其余消息")).flat();
-    await store.putConversation(record([...a, ...items, ...pair("X", 1, "expiredToken")]));
+    await store.putConversationsMany([
+      record(a), { ...record(items), id: "conv-video", isVideoContext: true }
+    ]);
+    await store.upsertConversationAtomic({ conversation: record([]), appendTurn: { messages: pair("X", 1, "expiredToken") } });
+    const [lastVideo] = await store.readGeneralMessages({ recent: 3 });
     await vi.waitFor(async () => expect(await store.readGeneralIndex(["d:A1u"])).toHaveProperty("d:A1u"));
     spies.reset();
     await store.repairGeneralIndex([]);
@@ -231,7 +272,10 @@ describe("通用主流按段持久化摘要与索引", () => {
     expect(first).toHaveProperty("d:X1u");
     expect(spies.getCalls.filter(call => call.storeName === GENERAL_MESSAGES_IDB_STORE)).toHaveLength(100);
     const { store: reopened, spies: resumed } = restart();
-    expect(await reopened.readGeneralMessages({ dirty: 33 })).toHaveLength(33);
+    const dirty = await reopened.readGeneralMessages({ dirty: 33 });
+    expect(dirty).toHaveLength(33);
+    expect(new Set(dirty.map(row => row.message?.segmentId))).toEqual(new Set(["video:conv-video"]));
+    expect(await reopened.readGeneralMessages({ ids: [dirty[0].id] })).toEqual([dirty[0]]);
     await reopened.upsertConversationAtomic({
       conversation: record([]), appendTurn: { replaceMessageId: "X1u", messages: pair("X", 2, "freshToken") }
     });
@@ -243,7 +287,7 @@ describe("通用主流按段持久化摘要与索引", () => {
       expect(completed).toHaveProperty("d:X2u");
     });
     expect(await reopened.readGeneralMessages({ dirty: 1 })).toEqual([]);
-    expect(resumed.putCalls.filter(call => call.key === "d:C299u")).toHaveLength(0);
+    expect(resumed.putCalls.filter(call => call.key === "d:" + lastVideo.id)).toHaveLength(0);
   });
 
   it("迁移 v8 主流后按段和序号读取，原消息表不再内嵌历史", async () => {
@@ -285,7 +329,7 @@ describe("通用主流按段持久化摘要与索引", () => {
       { id: "reply", seq: 5, segmentPosition: 2, pageOrigin: pageAnchor.origin, pageTitle: pageAnchor.title }
     ]);
     expect((await store.readGeneralMessages({ around: "A1u", radius: 1 })).map(row => row.id))
-      .toEqual(["question", "A1u", "A1a"]);
+      .toEqual(["A1u", "A1a"]);
     expect((await store.readGeneralMessages({ recent: 2, before: 4 })).map(row => row.id))
       .toEqual(["question", "A1u"]);
     expect((await store.readGeneralMessages({ ids: ["reply", "missing", "question"] })).map(row => row.seq))

@@ -126,7 +126,9 @@ async function verifyUpgrade(version) {
       const reply = { role: "assistant", id: "a1", content: "视频回答" };
       await send("upsert-conversation-atomic", { conversation: { ...video, messages: [...video.messages, reply] } });
       const { rows } = await send("read-general-messages", { query: { recent: 5 } });
-      check("普通聊天不自动召回视频段", rows, []);
+      check("视频可跨段检索", rows.map(row => row.message.content), [video.messages[0].content, reply.content]);
+      const { rows: neighbors } = await send("read-general-messages", { query: { around: rows[0].id, radius: 2 } });
+      check("视频可按检索 ID 读取本段上下文", neighbors.map(row => row.id), rows.map(row => row.id));
       const { conversation: resumed } = await send("get-conversation", { id: video.id });
       check("升级后能在原段追问", resumed.messages, [...video.messages, { ...reply, segmentId: "video:conv-video" }]);
       await send("delete-conversation-atomic", { ids: [video.id] });
@@ -140,7 +142,11 @@ async function verifyUpgrade(version) {
     const block = Buffer.from(first.entries["l:0"], "base64");
     const { rows: recent } = await send("read-general-messages", { query: { recent: 10 } });
     const occupied = Array.from({ length: block.length / 8 }, (_, i) => block.readDoubleLE(i * 8) > 0);
-    check("自动检索只包含普通主流消息", recent.map(row => row.id), before.messages.map(message => message.id));
+    const videoHits = recent.filter(row => row.message.segmentId === "video:conv-video");
+    check("视频与普通段同名消息可独立召回", [videoHits.map(row => row.message.content), new Set(recent.map(row => row.id)).size],
+      [[before.video.messages[0].content], before.messages.length + 1]);
+    check("普通消息的检索 ID 保持不变", recent.filter(row => !videoHits.includes(row)).map(row => row.id),
+      before.messages.map(message => message.id));
     check("长度块按共享序号记录双精度长度，其他段的位置留空",
       occupied, Array.from({ length: recent.at(-1).seq }, (_, i) => recent.some(row => row.seq === i + 1)));
     const { rows } = await send("read-general-messages", { query: { ids: ["a1"] } });
@@ -153,12 +159,12 @@ async function verifyUpgrade(version) {
     check("旧附件仍可读取", chatImage?.dataUrl, "data:text/plain;base64," + Buffer.from("QX4729").toString("base64"));
     const { summaryAnchor } = await send("get-general-segment-anchor", { segmentId: "seg-a" });
     check("已有分段摘要保持有效", summaryAnchor, before.anchor);
-    const keys = before.messages.map(message => "d:" + message.id);
+    const keys = recent.map(row => "d:" + row.id);
     const entries = await waitFor("迁移后完成索引补建", async () => {
       const { entries } = await send("read-general-index", { keys: ["meta", ...keys] });
       return entries?.meta && JSON.parse(entries.meta).count === keys.length && entries;
     });
-    check("新索引包含每条通用主流消息", keys.filter(key => entries[key]), keys);
+    check("共享索引同时包含普通和视频消息", keys.filter(key => entries[key]), keys);
     const saved = await inspect(readStoredRows);
     check("数据库 v10 已持久化消息和索引", [saved.version, saved.count, saved.indexed], [10, 8, true]);
     check("主流元数据不再存放原文，时间不变", [saved.main.messages, saved.main.updatedAt], [[], 2]);
