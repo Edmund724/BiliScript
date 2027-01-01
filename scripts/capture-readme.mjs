@@ -261,7 +261,7 @@ async function waitAnimationsSettled() {
   ).catch(() => {});
 }
 
-async function toOpaquePngBuffer(base64Png, targetWidth, targetHeight, bgHex = "#f3f5f7") {
+async function toOpaquePngBuffer(base64Png, targetWidth, targetHeight, bgHex = "#f9fafb") {
   const dataUrl = await pageCdp.evaluate(`(async () => {
     const src = ${JSON.stringify(`data:image/png;base64,${base64Png}`)};
     const img = new Image();
@@ -321,7 +321,7 @@ async function capture(name) {
   });
   const outW = Math.round(clip.width * VIEWPORT.deviceScaleFactor);
   const outH = Math.round(clip.height * VIEWPORT.deviceScaleFactor);
-  const buf = await toOpaquePngBuffer(raw.data, outW, outH, "#f3f5f7");
+  const buf = await toOpaquePngBuffer(raw.data, outW, outH, "#f9fafb");
   const file = path.join(OUT_DIR, name);
   await writeFile(file, buf);
   const pngW = buf.readUInt32BE(16);

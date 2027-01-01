@@ -1,6 +1,6 @@
 <resources>
     <style name="Theme.BiliScript" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#F3F5F7</item>
+        <item name="android:windowBackground">#F9FAFB</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>

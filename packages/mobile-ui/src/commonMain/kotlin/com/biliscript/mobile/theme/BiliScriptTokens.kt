@@ -84,7 +84,7 @@ internal data class BiliScriptColors(
 }
 
 internal val FlymeLightColors = BiliScriptColors(
-    canvas = Color(0xFFF3F5F7),
+    canvas = Color(0xFFF9FAFB),
     surface2 = Color(0xFFEBEDF0),
     surface3 = Color(0xFFE3E5E9),
     card = Color(0xFFFFFFFF),

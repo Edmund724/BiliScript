@@ -190,7 +190,19 @@ async function run(ctx) {
     await expect("拖动侧栏分隔条调整宽度", `Math.abs(document.querySelector("#sidebar").getBoundingClientRect().width - (${sidebarWidth} + 48)) < 2 && Boolean(localStorage.getItem("biliscript.workbench.sidebarWidth"))`);
     await click(cdp, "#search");
     await expect("侧栏搜索按钮打开资料库并聚焦搜索框", '!document.querySelector("#materials").hidden && document.activeElement === document.querySelector("#query")');
-    await expect("工作台浅色统一柔和底色", '(() => { const bg = getComputedStyle(document.querySelector("#sidebar")).backgroundColor; return bg === getComputedStyle(document.body).backgroundColor && bg !== "rgb(255, 255, 255)"; })()');
+    await expect("工作台浅色统一柔和底色", `(() => {
+      const rgb = (raw) => {
+        const srgb = raw.match(/^color\\(srgb ([\\d.]+) ([\\d.]+) ([\\d.]+)\\)$/);
+        if (srgb) return srgb.slice(1, 4).map((v) => Math.round(Number(v) * 255));
+        const legacy = raw.match(/^rgba?\\(([\\d.]+), ([\\d.]+), ([\\d.]+)(?:, [\\d.]+)?\\)$/);
+        return legacy ? legacy.slice(1, 4).map(Number) : null;
+      };
+      const sidebar = rgb(getComputedStyle(document.querySelector("#sidebar")).backgroundColor);
+      const body = rgb(getComputedStyle(document.body).backgroundColor);
+      const doc = document.querySelector("#conversation iframe").contentDocument;
+      const frame = rgb(doc.defaultView.getComputedStyle(doc.body).backgroundColor);
+      return [sidebar, body, frame].every((c) => c && c.join(",") === "249,250,251");
+    })()`);
     await click(cdp, "#collapse");
     await expect("折叠侧栏只保留图标栏", 'document.body.dataset.sidebarCollapsed === "1" && Math.round(document.querySelector("#sidebar").getBoundingClientRect().width) === 60 && getComputedStyle(document.querySelector(".shortcuts")).display === "none" && document.querySelector("#collapse").getAttribute("aria-label") === "展开侧栏"');
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 800, y: 400 });

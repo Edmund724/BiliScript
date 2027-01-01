@@ -99,7 +99,7 @@ body.biliscript-side-panel-body {
 }
 
 html[data-biliscript-side-panel="1"][data-workbench-chat="1"] {
-  --wb-chat-surface: color-mix(in srgb, var(--biliscript-reader-card) 55%, var(--biliscript-reader-surface));
+  --wb-chat-surface: var(--biliscript-reader-surface);
   background: var(--wb-chat-surface);
 }
 

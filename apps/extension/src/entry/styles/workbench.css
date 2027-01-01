@@ -5,7 +5,7 @@
 
 body.workbench {
   --wb-sidebar-width: var(--wb-sidebar-user-width, clamp(214px, 20vw, 288px));
-  --wb-surface: color-mix(in srgb, var(--biliscript-reader-card) 55%, var(--biliscript-reader-surface));
+  --wb-surface: var(--biliscript-reader-surface);
   position: relative;
   margin: 0;
   display: grid;

@@ -72,7 +72,7 @@ html, body {
   height: 280px;
   overflow: hidden;
   font-family: var(--biliscript-primitive-font-sans);
-  background: rgb(243, 245, 247);
+  background: rgb(249, 250, 251);
   color: rgb(20, 23, 28);
   -webkit-font-smoothing: antialiased;
 }
@@ -242,7 +242,7 @@ html, body {
   height: 560px;
   overflow: hidden;
   font-family: var(--biliscript-primitive-font-sans);
-  background: rgb(243, 245, 247);
+  background: rgb(249, 250, 251);
   color: rgb(20, 23, 28);
   -webkit-font-smoothing: antialiased;
 }
@@ -484,7 +484,7 @@ function paethPredictor(a, b, c) {
   return c;
 }
 
-function decodePngToRgb(pngBuf, bg = [243, 245, 247]) {
+function decodePngToRgb(pngBuf, bg = [249, 250, 251]) {
   const width = pngBuf.readUInt32BE(16);
   const height = pngBuf.readUInt32BE(20);
   const bitDepth = pngBuf[24];

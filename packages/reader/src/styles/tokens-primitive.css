@@ -24,7 +24,7 @@
   --biliscript-primitive-radius-circle: 50%;
   --biliscript-primitive-corner-shape-continuous: superellipse(1.25);
 
-  --biliscript-primitive-surface-bg-light: oklch(0.968 0.004 255);
+  --biliscript-primitive-surface-bg-light: oklch(0.985 0.002 255);
   --biliscript-primitive-surface-panel-light: oklch(0.946 0.005 255);
   --biliscript-primitive-surface-elevated-light: oklch(0.992 0.002 255 / 0.96);
   --biliscript-primitive-surface-border-light: oklch(0.205 0.010 255 / 0.11);
@@ -78,7 +78,7 @@
   --biliscript-primitive-color-blue-blob-d4-rgb: 56, 189, 248;
 
   --biliscript-primitive-color-gray-50: var(--biliscript-primitive-surface-bg-light);
-  --biliscript-primitive-color-gray-50-rgb: 243, 245, 247;
+  --biliscript-primitive-color-gray-50-rgb: 249, 250, 251;
   --biliscript-primitive-color-gray-100: var(--biliscript-primitive-surface-panel-light);
   --biliscript-primitive-color-gray-100-rgb: 235, 237, 240;
   --biliscript-primitive-color-gray-200: oklch(0.922 0.006 255);
