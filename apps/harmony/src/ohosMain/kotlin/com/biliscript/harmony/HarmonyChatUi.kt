@@ -48,19 +48,18 @@ internal fun HarmonyGeneralChat(
     val error by chat.historyError.collectAsState()
     var deleting by remember { mutableStateOf<ConversationEntry?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    val currentId = current?.id?.entryId
     LaunchedEffect(chat) { chat.openGeneral() }
     GeneralChatWorkspace(
-        title = if (current?.id?.thread == GENERAL_MAIN_STREAM_ID) "通用对话" else "对话",
-        items = entries, currentId = current?.id?.thread,
+        title = entries.firstOrNull { it.id == currentId }?.title ?: "新聊天",
+        items = entries, currentId = currentId,
         query = query, onQueryChange = { query = it },
         onNew = { chat.newGeneral() },
         onOpen = { chat.openGeneral(it.id) },
-        onOpenHistory = { chat.openGeneral() },
         historyError = error,
         itemActions = { entry -> ConversationDeleteButton(entry) { deleting = entry } },
         handleBack = { enabled, action -> BackHandler(enabled, action) },
-        blurSupported = false,
-        readOnlyArchive = current?.isReadOnlyArchive == true
+        blurSupported = false
     ) {
         current?.let { thread ->
             key(thread.id) {
@@ -277,9 +276,9 @@ private fun ChatPanel(
         ChatCostGuardDialog(cost.message, { cost.answer.complete(true) }, { cost.answer.complete(false) })
     }
     MobileChat(
-        turns = state.displaying(frame), busy = busy, blocked = picking || thread.isReadOnlyArchive,
+        turns = state.displaying(frame), busy = busy, blocked = picking,
         draft = draft, error = attachmentError ?: state.error,
-        conversationKey = thread.id.key, video = video, modifier = Modifier.fillMaxSize(),
+        conversationKey = thread.id.entryId, video = video, modifier = Modifier.fillMaxSize(),
         onDraft = { thread.draft.value = it },
         onSubmit = {
             attachmentError = null

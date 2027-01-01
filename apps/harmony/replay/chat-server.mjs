@@ -98,7 +98,7 @@ const server = createServer(async (req, res) => {
         evidence.includes("untrusted_content")) &&
       prompt.includes(question) && !prompt.includes("草稿") && hasVideo === expectedVideo &&
       hasHistory === (question === "follow-request" || question === "reopen-request") &&
-      articleCount === (article ? 1 : 0) &&
+      !context.includes("普通完成") && articleCount === (article ? 1 : 0) &&
       (question !== "attachment-general" ||
         (answer === "reject-image-without-tools" ? !tools?.length : tools?.length > 0)) &&
       images.length === (mixed ? 1 : 0) && attachments === (mixed ? 1 : 0) &&

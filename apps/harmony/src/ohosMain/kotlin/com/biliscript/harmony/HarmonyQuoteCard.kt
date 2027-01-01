@@ -24,13 +24,12 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import platform.posix.localtime_r
-import platform.posix.time
 import platform.posix.time_tVar
 import platform.posix.tm
 
-internal fun harmonyLocalDate(): String = memScoped {
+internal fun harmonyLocalDate(atMs: Long = kotlin.time.Clock.System.now().toEpochMilliseconds()): String = memScoped {
     val now = alloc<time_tVar>()
-    time(now.ptr)
+    now.value = atMs / 1000L
     val local = alloc<tm>()
     val result = localtime_r(now.ptr, local.ptr) ?: return "1970-01-01"
     val year = result.pointed.tm_year + 1900
