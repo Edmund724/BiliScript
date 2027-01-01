@@ -13,11 +13,11 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import platform.AVFoundation.AVAssetImageGenerator
 import platform.AVFoundation.AVURLAsset
-import platform.AVFoundation.AVURLAssetHTTPHeaderFieldsKey
 import platform.CoreFoundation.CFAttributedStringCreate
 import platform.CoreFoundation.CFDictionaryCreateMutable
 import platform.CoreFoundation.CFDictionarySetValue
@@ -49,7 +49,7 @@ import platform.CoreGraphics.CGImageGetHeight
 import platform.CoreGraphics.CGImageGetWidth
 import platform.CoreGraphics.CGImageRef
 import platform.CoreGraphics.CGImageRelease
-import platform.CoreGraphics.CGInterpolationQuality
+import platform.CoreGraphics.kCGInterpolationHigh
 import platform.CoreGraphics.CGPathCreateWithRoundedRect
 import platform.CoreGraphics.CGPathDrawingMode
 import platform.CoreGraphics.CGPathRelease
@@ -146,7 +146,7 @@ internal class AppleContactSheetRenderer(
                 }
                 var outputImage: CGImageRef? = null
                 try {
-                    CGContextSetInterpolationQuality(context, CGInterpolationQuality.kCGInterpolationHigh)
+                    CGContextSetInterpolationQuality(context, kCGInterpolationHigh)
                     fillArgb(context, request.backgroundColorArgb)
                     CGContextFillRect(context, CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()))
 
@@ -241,12 +241,7 @@ internal class AppleContactSheetRenderer(
 
     private fun createGenerator(rawUrl: String, maxEdge: Double): AVAssetImageGenerator? {
         val url = NSURL.URLWithString(rawUrl) ?: return null
-        val options = mapOf<Any?, Any>(
-            AVURLAssetHTTPHeaderFieldsKey to mapOf(
-                "Referer" to "https://www.bilibili.com/"
-            )
-        )
-        val asset = AVURLAsset.URLAssetWithURL(url, options = options)
+        val asset = AVURLAsset.URLAssetWithURL(url, options = null)
         return AVAssetImageGenerator.assetImageGeneratorWithAsset(asset).apply {
             appliesPreferredTrackTransform = true
             maximumSize = CGSizeMake(maxEdge, maxEdge)
@@ -272,7 +267,7 @@ internal class AppleContactSheetRenderer(
                 return@usePinned null
             }
             try {
-                CGContextSetInterpolationQuality(context, CGInterpolationQuality.kCGInterpolationHigh)
+                CGContextSetInterpolationQuality(context, kCGInterpolationHigh)
                 CGContextDrawImage(context, CGRectMake(0.0, 0.0, outWidth.toDouble(), outHeight.toDouble()), source)
                 rgba
             } finally {
@@ -292,20 +287,20 @@ internal class AppleContactSheetRenderer(
         val srcH = CGImageGetHeight(source).toDouble()
         if (srcW <= 0.0 || srcH <= 0.0) return
 
-        val (dstX, dstY, dstW, dstH) = rect.useContentsTriple()
-        val scale = when (fitMode) {
-            ContactSheetFitMode.CONTAIN -> min(dstW / srcW, dstH / srcH)
-            ContactSheetFitMode.COVER -> max(dstW / srcW, dstH / srcH)
+        val destination = rect.useContents {
+            val scale = when (fitMode) {
+                ContactSheetFitMode.CONTAIN -> min(size.width / srcW, size.height / srcH)
+                ContactSheetFitMode.COVER -> max(size.width / srcW, size.height / srcH)
+            }
+            val drawW = srcW * scale
+            val drawH = srcH * scale
+            CGRectMake(origin.x + (size.width - drawW) / 2.0, origin.y + (size.height - drawH) / 2.0, drawW, drawH)
         }
-        val drawW = srcW * scale
-        val drawH = srcH * scale
-        val drawX = dstX + (dstW - drawW) / 2.0
-        val drawY = dstY + (dstH - drawH) / 2.0
 
         CGContextSaveGState(context)
         try {
             CGContextClipToRect(context, rect)
-            CGContextDrawImage(context, CGRectMake(drawX, drawY, drawW, drawH), source)
+            CGContextDrawImage(context, destination, source)
         } finally {
             CGContextRestoreGState(context)
         }
@@ -407,13 +402,6 @@ internal class AppleContactSheetRenderer(
             CFRelease(font)
         }
     }
-
-    private fun CValue<platform.CoreGraphics.CGRect>.useContentsTriple(): QuadRect =
-        useContents {
-            QuadRect(origin.x, origin.y, size.width, size.height)
-        }
-
-    private class QuadRect(val x: Double, val y: Double, val w: Double, val h: Double)
 
     private fun createCgColor(
         colorSpace: platform.CoreGraphics.CGColorSpaceRef,
