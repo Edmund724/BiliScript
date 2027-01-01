@@ -91,14 +91,34 @@ private fun ByteBuffer.accumulate(term: QueryTerm, average: Double, lengths: Dou
     require(term.key in words)
 }
 
-private fun Map<String, List<String>>.page(key: String, slot: Int): ByteBuffer {
-    val encoded = getValue(key)[slot]
-    val end = encoded.length
-    require(end > 0 && end % 4 == 0)
-    // Java 的解码器接受尾部非零填充位，需与共享解码器的格式校验对齐。
-    if (encoded.endsWith("==")) require(encoded[end - 3] in "AQgw")
-    else if (encoded.endsWith('=')) require(encoded[end - 2] in "AEIMQUYcgkosw048")
-    return ByteBuffer.wrap(Base64.getDecoder().decode(encoded)).order(ByteOrder.LITTLE_ENDIAN)
+private class PackedPages(private val bytes: ByteArray) {
+    private val starts = IntArray(GROUP_SIZE)
+    private val count: Int
+
+    init {
+        var slots = 1
+        for (i in bytes.indices) {
+            if (bytes[i] != '\n'.code.toByte()) continue
+            require(slots < GROUP_SIZE)
+            starts[slots++] = i + 1
+        }
+        require(starts[slots - 1] < bytes.size)
+        count = slots
+    }
+
+    fun page(slot: Int): ByteBuffer {
+        require(slot in 0 until count)
+        val start = starts[slot]
+        val end = if (slot + 1 == count) bytes.size else starts[slot + 1] - 1
+        val size = end - start
+        require(size > 0 && size % 4 == 0)
+        // Java 的解码器接受尾部非零填充位，需与共享解码器的格式校验对齐。
+        if (bytes[end - 1] == '='.code.toByte()) {
+            if (bytes[end - 2] == '='.code.toByte()) require(bytes[end - 3].toInt().toChar() in "AQgw")
+            else require(bytes[end - 2].toInt().toChar() in "AEIMQUYcgkosw048")
+        }
+        return Base64.getDecoder().decode(ByteBuffer.wrap(bytes, start, size)).order(ByteOrder.LITTLE_ENDIAN)
+    }
 }
 
 internal fun scoreGeneralBlocks(
@@ -115,12 +135,8 @@ internal fun scoreGeneralBlocks(
         keys.add("L:$group")
         for (i in 1 until plan.size) keys.add(query.terms[plan[i]].page(group))
     }
-    val pages = HashMap<String, List<String>>()
-    read(keys) { key, bytes ->
-        val rows = bytes.toString(Charsets.ISO_8859_1).split('\n')
-        require(rows.size <= GROUP_SIZE && rows.last().isNotEmpty())
-        pages[key] = rows
-    }
+    val pages = HashMap<String, PackedPages>()
+    read(keys) { key, bytes -> pages[key] = PackedPages(bytes) }
     val lengths = DoubleArray(BLOCK_SIZE)
     val scores = DoubleArray(BLOCK_SIZE)
     val survivors = ArrayList<Int>()
@@ -128,11 +144,11 @@ internal fun scoreGeneralBlocks(
         val block = plan[0]
         val group = block / GROUP_SIZE
         val slot = block % GROUP_SIZE
-        pages.page("L:$group", slot).readLengths(lengths)
+        pages.getValue("L:$group").page(slot).readLengths(lengths)
         scores.fill(0.0)
         for (i in 1 until plan.size) {
             val term = query.terms[plan[i]]
-            pages.page(term.page(group), slot).accumulate(term, query.average, lengths, scores)
+            pages.getValue(term.page(group)).page(slot).accumulate(term, query.average, lengths, scores)
         }
         val best = scores.max()
         if (best > query.threshold || (best == query.threshold && block in query.tieBlocks)) survivors.add(block)
