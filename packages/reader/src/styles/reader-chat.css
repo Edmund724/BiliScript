@@ -7720,7 +7720,7 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
   gap: var(--biliscript-space-xs);
   padding: 0 var(--biliscript-space-sm);
   min-height: 34px;
-  border-radius: var(--biliscript-radius-control);
+  border-radius: var(--biliscript-radius-panel);
   corner-shape: var(--biliscript-corner-shape);
   border: 1px solid var(--biliscript-reader-border);
   background: var(--biliscript-reader-surface);
@@ -7763,6 +7763,7 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
   position: relative;
   display: flex;
   align-items: stretch;
+  --chat-general-card-delete-inset: 6px;
   border-radius: var(--biliscript-radius-panel);
   corner-shape: var(--biliscript-corner-shape);
   border: 1px solid var(--biliscript-reader-border);
@@ -7819,7 +7820,7 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
 .chat-general-card-thumb {
   width: 48px;
   height: 48px;
-  border-radius: var(--biliscript-radius-control);
+  border-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-panel) - var(--biliscript-space-md) - 1px));
   corner-shape: var(--biliscript-corner-shape);
   object-fit: cover;
   flex-shrink: 0;
@@ -7828,15 +7829,15 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
 
 .chat-general-card-delete {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: var(--chat-general-card-delete-inset);
+  right: var(--chat-general-card-delete-inset);
   width: 26px;
   height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: var(--biliscript-radius-control);
+  border-radius: max(var(--biliscript-radius-xs), calc(var(--biliscript-radius-panel) - var(--chat-general-card-delete-inset) - 1px));
   corner-shape: var(--biliscript-corner-shape);
   background: var(--biliscript-reader-card);
   color: var(--biliscript-reader-muted);
@@ -7865,13 +7866,35 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
   position: sticky;
   top: 0;
   z-index: var(--biliscript-z-header);
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: var(--biliscript-space-sm);
   padding: var(--biliscript-space-xs) var(--biliscript-space-xs) var(--biliscript-space-sm);
   margin-bottom: var(--biliscript-space-sm);
-  background: var(--biliscript-reader-card);
-  border-bottom: 1px solid var(--biliscript-reader-border);
+  background: transparent;
+  border-bottom: none;
+}
+
+.chat-general-detail-header > * {
+  position: relative;
+  z-index: var(--biliscript-z-raised);
+}
+
+.chat-general-detail-header::before {
+  --bs-scrim: var(--biliscript-reader-card);
+  content: "";
+  position: absolute;
+  inset: 0 0 calc(-1 * var(--biliscript-subpage-nav-fade, 20px)) 0;
+  z-index: var(--biliscript-z-behind);
+  pointer-events: none;
+  opacity: 0;
+  background: var(--biliscript-subpage-scrim-gradient);
+  transition: opacity var(--biliscript-motion-duration-fast) var(--biliscript-ease-out);
+}
+
+.chat-messages[data-scroll-top="1"] .chat-general-detail-header::before {
+  opacity: 1;
 }
 
 .chat-general-detail-back,
@@ -7915,9 +7938,31 @@ dialog.biliscript-md-table-dialog[data-biliscript-closing="1"]::backdrop {
   border: 1px solid var(--biliscript-reader-border);
   background: var(--biliscript-reader-surface);
   color: var(--biliscript-reader-muted);
-  border-radius: var(--biliscript-radius-control);
-  corner-shape: var(--biliscript-corner-shape);
+  border-radius: var(--biliscript-radius-pill);
+  corner-shape: round;
   padding: var(--biliscript-space-xs) var(--biliscript-space-md);
   font-size: var(--biliscript-font-size-xs);
   cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-general-detail-header::before {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .chat-general-detail-header::before {
+    inset: 0;
+    background: var(--biliscript-reader-card);
+    border-bottom: 1px solid var(--biliscript-reader-border);
+  }
+}
+
+@media (forced-colors: active) {
+  .chat-general-detail-header::before {
+    inset: 0;
+    background: Canvas;
+    border-bottom: 1px solid CanvasText;
+  }
 }

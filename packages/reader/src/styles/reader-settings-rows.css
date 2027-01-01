@@ -553,7 +553,7 @@
     min-height: 28px;
     padding: 0 var(--biliscript-space-sm);
     border: 1px solid var(--biliscript-reader-border);
-    border-radius: var(--biliscript-radius-control);
+    border-radius: var(--select-trigger-radius, var(--biliscript-radius-panel));
     corner-shape: var(--biliscript-corner-shape);
     background: var(--biliscript-reader-surface-2);
     color: var(--biliscript-reader-text);
