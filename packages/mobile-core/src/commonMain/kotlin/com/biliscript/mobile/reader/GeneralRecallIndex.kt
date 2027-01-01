@@ -6,7 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.*
 
 // iOS 和鸿蒙使用整条归档。跨 JS 运行时保留文本和索引页，附件只留在原始会话中。
-internal class GeneralRecallIndex {
+internal class GeneralRecallIndex : RecallIndex {
     private data class Row(val id: String, val seq: Int, val position: Int, val message: JsonObject?) {
         fun encode() = buildJsonObject {
             put("id", id)
@@ -149,7 +149,7 @@ internal class GeneralRecallIndex {
         rows.forEach { if (it != null) mark(it) }
     }
 
-    fun install(host: JsFunctions, initialize: () -> Unit) = with(host) {
+    override fun install(host: JsFunctions, initialize: () -> Unit) = with(host) {
         function("readGeneralMessages") { args ->
             val query = Json.parseToJsonElement(args.single() as String).jsonObject
             JsonArray(locked { lookup(query) }.map(Row::encode)).toString()

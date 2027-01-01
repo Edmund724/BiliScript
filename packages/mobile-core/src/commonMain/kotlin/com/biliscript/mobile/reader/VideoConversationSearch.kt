@@ -40,6 +40,14 @@ internal suspend fun <T> searchVideoConversations(
     read: suspend (T) -> String?,
     evaluate: suspend (JsonObject, String) -> String,
     matched: (T, String) -> T
+): List<T> = searchConversationMessages(rows, keyword, { row -> read(row)?.let(::videoRecallMessages) }, evaluate, matched)
+
+internal suspend fun <T> searchConversationMessages(
+    rows: List<T>,
+    keyword: String,
+    read: suspend (T) -> JsonArray?,
+    evaluate: suspend (JsonObject, String) -> String,
+    matched: (T, String) -> T
 ): List<T> {
     val results = mutableListOf<T>()
     val context = currentCoroutineContext()
@@ -47,9 +55,8 @@ internal suspend fun <T> searchVideoConversations(
     for (batch in rows.chunked(16)) {
         val records = batch.mapNotNull { row ->
             context.ensureActive()
-            val data = read(row) ?: return@mapNotNull null
+            val messages = read(row) ?: return@mapNotNull null
             context.ensureActive()
-            val messages = videoRecallMessages(data)
             // 读取目录后被删除的轨道不能再显示之前的预览。
             if (messages.isEmpty()) null else row to messages
         }
