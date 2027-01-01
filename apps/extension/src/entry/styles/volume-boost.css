@@ -16,7 +16,7 @@
   --volume-slider-height: 60px;
   --volume-slider-width: 32px;
   --volume-track-size: 2px;
-  --volume-track-color: rgb(var(--biliscript-primitive-color-gray-100-rgb, 235, 237, 240));
+  --volume-track-color: rgb(var(--biliscript-primitive-color-gray-100-rgb, 243, 244, 246));
   --volume-fill-color: var(
     --bpx-fn-color,
     var(--bpx-primary-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255)))
@@ -150,7 +150,7 @@
 .biliscript-volume-slider {
   --slider-track-size: var(--volume-track-size, 2px);
   --slider-thumb-size: 12px;
-  --slider-track-color: var(--volume-track-color, rgb(var(--biliscript-primitive-color-gray-100-rgb, 235, 237, 240)));
+  --slider-track-color: var(--volume-track-color, rgb(var(--biliscript-primitive-color-gray-100-rgb, 243, 244, 246)));
   --slider-fill-color: var(--volume-fill-color, var(--bpx-fn-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255))));
   --slider-thumb-color: var(--volume-thumb-color, var(--bpx-fn-color, rgb(var(--biliscript-primitive-color-blue-400-rgb, 61, 155, 255))));
   --slider-direction: to right;

@@ -69,7 +69,7 @@ internal data class BiliScriptColors(
     val isDark: Boolean
 ) {
     val mistTop: Color
-        get() = if (isDark) Color(0xFF161C26) else Color(0xFFEBF3FA)
+        get() = if (isDark) Color(0xFF161C26) else Color(0xFFEFF6FB)
     val divider: Color
         get() = border.copy(alpha = (border.alpha * 0.78f).coerceAtLeast(0.06f))
     val coverBadge: Color get() = scrim.copy(alpha = 0.78f)
@@ -85,10 +85,10 @@ internal data class BiliScriptColors(
 
 internal val FlymeLightColors = BiliScriptColors(
     canvas = Color(0xFFF9FAFB),
-    surface2 = Color(0xFFEBEDF0),
-    surface3 = Color(0xFFE3E5E9),
+    surface2 = Color(0xFFF3F4F6),
+    surface3 = Color(0xFFE6E8EB),
     card = Color(0xFFFFFFFF),
-    elevated = Color(0xFFF6FAFF),
+    elevated = Color(0xFFFFFFFF),
     border = Color(0xFF14171C).copy(alpha = 0.11f),
     hoverFill = Color(0xFF000000).copy(alpha = 0.06f),
     textPrimary = Color(0xFF14171C),

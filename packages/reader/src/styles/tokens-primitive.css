@@ -25,7 +25,7 @@
   --biliscript-primitive-corner-shape-continuous: superellipse(1.25);
 
   --biliscript-primitive-surface-bg-light: oklch(0.985 0.002 255);
-  --biliscript-primitive-surface-panel-light: oklch(0.946 0.005 255);
+  --biliscript-primitive-surface-panel-light: oklch(0.967 0.003 255);
   --biliscript-primitive-surface-elevated-light: oklch(0.992 0.002 255 / 0.96);
   --biliscript-primitive-surface-border-light: oklch(0.205 0.010 255 / 0.11);
 
@@ -61,10 +61,10 @@
   --biliscript-primitive-color-blue-reflection-dark-rgb: 92, 179, 255;
   --biliscript-primitive-color-blue-card-tint: oklch(0.985 0.008 242);
   --biliscript-primitive-color-blue-card-tint-rgb: 246, 250, 255;
-  --biliscript-primitive-color-blue-mist-top-light: oklch(0.958 0.015 240);
-  --biliscript-primitive-color-blue-mist-top-light-rgb: 235, 243, 250;
-  --biliscript-primitive-color-blue-mist-bot-light: oklch(0.952 0.007 250);
-  --biliscript-primitive-color-blue-mist-bot-light-rgb: 236, 239, 243;
+  --biliscript-primitive-color-blue-mist-top-light: oklch(0.968 0.010 240);
+  --biliscript-primitive-color-blue-mist-top-light-rgb: 239, 246, 251;
+  --biliscript-primitive-color-blue-mist-bot-light: oklch(0.970 0.004 250);
+  --biliscript-primitive-color-blue-mist-bot-light-rgb: 243, 245, 248;
   --biliscript-primitive-color-blue-mist-top-dark: oklch(0.228 0.020 255);
   --biliscript-primitive-color-blue-mist-top-dark-rgb: 22, 28, 38;
 
@@ -80,9 +80,9 @@
   --biliscript-primitive-color-gray-50: var(--biliscript-primitive-surface-bg-light);
   --biliscript-primitive-color-gray-50-rgb: 249, 250, 251;
   --biliscript-primitive-color-gray-100: var(--biliscript-primitive-surface-panel-light);
-  --biliscript-primitive-color-gray-100-rgb: 235, 237, 240;
-  --biliscript-primitive-color-gray-200: oklch(0.922 0.006 255);
-  --biliscript-primitive-color-gray-200-rgb: 227, 229, 233;
+  --biliscript-primitive-color-gray-100-rgb: 243, 244, 246;
+  --biliscript-primitive-color-gray-200: oklch(0.930 0.005 255);
+  --biliscript-primitive-color-gray-200-rgb: 230, 232, 235;
   --biliscript-primitive-color-gray-300: var(--biliscript-primitive-surface-border-light);
   --biliscript-primitive-color-gray-300-rgb: 215, 218, 224;
   --biliscript-primitive-color-gray-500: oklch(0.502 0.010 255);

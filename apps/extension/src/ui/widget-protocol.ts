@@ -102,7 +102,7 @@ type TokenSpec = readonly [
 
 const WIDGET_TOKEN_SPECS: readonly TokenSpec[] = [
   ["--background", "--biliscript-reader-surface", null, "oklch(0.985 0.002 255)", "oklch(0.180 0.008 255)", "oklch(0.982 0.005 95)", "oklch(0.268 0.004 107)"],
-  ["--card", "--biliscript-reader-surface-2", null, "oklch(0.946 0.005 255)", "oklch(0.222 0.009 255)", "oklch(0.948 0.011 95)", "oklch(0.308 0.004 107)"],
+  ["--card", "--biliscript-reader-surface-2", null, "oklch(0.967 0.003 255)", "oklch(0.222 0.009 255)", "oklch(0.948 0.011 95)", "oklch(0.308 0.004 107)"],
   ["--card-border", "--biliscript-reader-border", null, "oklch(0.205 0.010 255 / 0.11)", "oklch(0.942 0.005 255 / 0.12)", "oklch(0.191 0.002 107 / 0.09)", "oklch(0.948 0.011 95 / 0.11)"],
   ["--border", "--biliscript-reader-border", null, "oklch(0.205 0.010 255 / 0.11)", "oklch(0.942 0.005 255 / 0.12)", "oklch(0.191 0.002 107 / 0.09)", "oklch(0.948 0.011 95 / 0.11)"],
   ["--foreground", "--biliscript-reader-text", null, "oklch(0.205 0.010 255)", "oklch(0.942 0.005 255)", "oklch(0.191 0.002 107)", "oklch(0.948 0.011 95)"],

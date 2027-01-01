@@ -87,7 +87,7 @@ html, body {
   background:
     radial-gradient(240px 180px at 88% 16%, rgba(140, 200, 255, 0.34), rgba(140, 200, 255, 0) 72%),
     radial-gradient(220px 160px at 12% 92%, rgba(224, 74, 117, 0.10), rgba(224, 74, 117, 0) 70%),
-    linear-gradient(160deg, rgb(246, 250, 255) 0%, rgb(236, 239, 243) 100%);
+    linear-gradient(160deg, rgb(246, 250, 255) 0%, rgb(243, 245, 248) 100%);
 }
 .copy-col {
   position: relative;
@@ -170,7 +170,7 @@ html, body {
 .pf-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  background: rgb(235, 237, 240);
+  background: rgb(243, 244, 246);
   padding: 3px;
   border-radius: 10px;
   font-size: 10px;
