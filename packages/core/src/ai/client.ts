@@ -114,9 +114,11 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   const effectiveFetchDanmakuSummary = capabilities.supportsDanmaku ? fetchDanmakuSummary : undefined;
   const effectiveReadTranscriptRange = !activeNativeVideo ? readTranscriptRange : undefined;
   const effectiveExtraTools = Array.isArray(extraTools) && extraTools.length > 0 ? extraTools : undefined;
+  const extraToolNames = new Set(effectiveExtraTools?.map(tool => tool.name));
 
   const buildTurnMessages = (nativePayload: NativeVideoContextPayload | undefined, anchor: SummaryAnchorLike | null | undefined) => {
     return buildMessages({
+      extraToolNames,
       ...(context !== undefined ? { context } : {}),
       ...(nativePayload ? { nativeVideo: nativePayload } : {}),
       ...(playbackCursorSeconds !== undefined ? { playbackCursorSeconds } : {}),

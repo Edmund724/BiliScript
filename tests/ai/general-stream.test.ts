@@ -275,6 +275,21 @@ describe("general-recall precheck, tools, and personal memory", () => {
     expect(removed.ok).toBe(true);
     expect(removed.items).toHaveLength(0);
   });
+
+  it("原生看片模式将归档指针与播放时刻一起放到本轮消息，静态前缀保持一致", () => {
+    const input = {
+      userPrompt: "对比之前的做法",
+      playbackCursorSeconds: 72,
+      extraToolNames: new Set(["conversation_read", "conversation_search"]),
+      nativeVideo: { enabled: true, videoUrl: "https://www.youtube.com/watch?v=abcdefghijk" }
+    };
+    const plain = buildMessages(input);
+    const withHistory = buildMessages({ ...input, context: { generalRecallNote: "早期问题片段" } });
+    expect(withHistory[0]).toEqual(plain[0]);
+    expect(withHistory.at(-1)?.content).toContain("当前播放时刻");
+    expect(withHistory.at(-1)?.content).toContain("<earlier_conversation_pointers>\n早期问题片段");
+    expect(withHistory.at(-1)?.content).toContain(input.userPrompt);
+  });
 });
 
 describe("general-stream cards, deletion, and legacy migration", () => {

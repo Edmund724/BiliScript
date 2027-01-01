@@ -419,7 +419,7 @@ export function createGeneralHistoryTools<TStatus = unknown>(
       type: "function",
       function: {
         name: "conversation_search",
-        description: "在通用对话的早期归档记录中按关键词、域名或时间范围搜索历史消息，返回带 msgId 的精简片段列表。",
+        description: "按关键词、域名或时间范围搜索通用对话和视频问答的历史消息，返回带 msgId 的精简片段列表。仅包含聊天正文，不提供原片字幕。",
         parameters: {
           type: "object",
           properties: {
@@ -471,7 +471,7 @@ export function createGeneralHistoryTools<TStatus = unknown>(
       type: "function",
       function: {
         name: "conversation_read",
-        description: "按 msgId 读取通用对话中某条归档消息及其前后若干轮的完整原文。",
+        description: "按 msgId 读取通用对话或视频问答中的历史消息及相邻消息。较长的正文可按 offset 续读。",
         parameters: {
           type: "object",
           properties: {
