@@ -115,12 +115,20 @@ export interface HotCommentSubReply {
   isAuthor?: boolean;
 }
 
+export interface HotCommentImage {
+  id: string;
+  url: string;
+  width?: number;
+  height?: number;
+}
+
 export interface HotComment {
   source?: "hot" | "latest";
   publishedAt?: number;
   uname: string;
   like: number;
   message: string;
+  images?: HotCommentImage[];
   subMessages?: string[];
   subReplies?: HotCommentSubReply[];
   pinned?: boolean;

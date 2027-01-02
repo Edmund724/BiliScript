@@ -13,6 +13,7 @@ import {
 } from "./completion.js";
 import {
   runToolLoop,
+  type FetchCommentImageFn,
   type FetchDanmakuSummaryFn,
   type FetchHotCommentsFn,
   type ReadTranscriptRangeFn,
@@ -59,6 +60,7 @@ export interface StreamChatInput extends ConversationSession {
   thinkingLevel?: ThinkingLevelInput;
   webSearch?: WebSearchRuntime;
   fetchHotComments?: FetchHotCommentsFn;
+  fetchCommentImage?: FetchCommentImageFn;
   fetchDanmakuSummary?: FetchDanmakuSummaryFn;
   readTranscriptRange?: ReadTranscriptRangeFn;
   extraTools?: readonly ToolDescriptor<ToolStatusPayload>[];
@@ -77,7 +79,7 @@ export interface StreamChatInput extends ConversationSession {
   runToolLoopFn?: typeof runToolLoop;
 }
 
-export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchDanmakuSummary, readTranscriptRange, extraTools, disclosedMcpTools, requestApproval, steering, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port: output, signal, onRetry, onActivity, thinkingLevel, webSearch, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop, ...session }: StreamChatInput): Promise<{ done: true } | undefined> {
+export async function streamChat({ provider, context, nativeVideo, agenticUnsupportedModels, playbackCursorSeconds, userPrompt, turnKind, history, summaryAnchor, userImages, userAttachments, captureCurrentVideoFrame, initialFramesUsed, fetchHotComments, fetchCommentImage, fetchDanmakuSummary, readTranscriptRange, extraTools, disclosedMcpTools, requestApproval, steering, sessionApprovedKeys, maxToolHops, onApprovalPause, onApprovalResume, port: output, signal, onRetry, onActivity, thinkingLevel, webSearch, http, chatCompletionFn = chatCompletion, runToolLoopFn = runToolLoop, ...session }: StreamChatInput): Promise<{ done: true } | undefined> {
   if (!output) return;
   const port = context?.suggestQuestions ? filterVideoAnswer(output) : output;
 
@@ -111,6 +113,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   const effectiveIncludeHistoricalFrameTool =
     !activeNativeVideo && capabilities.supportsHistoricalFrameCapture;
   const effectiveFetchHotComments = capabilities.supportsHotComments ? fetchHotComments : undefined;
+  const effectiveFetchCommentImage = capabilities.supportsHotComments && site === "bilibili" ? fetchCommentImage : undefined;
   const effectiveFetchDanmakuSummary = capabilities.supportsDanmaku ? fetchDanmakuSummary : undefined;
   const effectiveReadTranscriptRange = !activeNativeVideo ? readTranscriptRange : undefined;
   const effectiveExtraTools = Array.isArray(extraTools) && extraTools.length > 0 ? extraTools : undefined;
@@ -129,7 +132,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
       ...(userImages !== undefined ? { images: userImages } : {}),
       ...(userAttachments !== undefined ? { attachments: userAttachments } : {}),
       ...(context?.aiSystemPrompt !== undefined ? { systemPrompt: context.aiSystemPrompt } : {}),
-      includeToolHistory: Boolean(webSearch || effectiveFetchHotComments || effectiveFetchDanmakuSummary || effectiveReadTranscriptRange || effectiveExtraTools)
+      includeToolHistory: Boolean(webSearch || effectiveFetchHotComments || effectiveFetchCommentImage || effectiveFetchDanmakuSummary || effectiveReadTranscriptRange || effectiveExtraTools)
     });
   };
 
@@ -151,7 +154,7 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
   let emittedNoText = true;
   let emittedAnyStreamEvent = false;
   const hasToolLoop = Boolean(
-    webSearch || effectiveCaptureFrame || effectiveFetchHotComments || effectiveFetchDanmakuSummary || effectiveReadTranscriptRange || effectiveExtraTools
+    webSearch || effectiveCaptureFrame || effectiveFetchHotComments || effectiveFetchCommentImage || effectiveFetchDanmakuSummary || effectiveReadTranscriptRange || effectiveExtraTools
   );
   let toolGeneration = 0;
   const emitStreamReset = () => {
@@ -282,6 +285,8 @@ export async function streamChat({ provider, context, nativeVideo, agenticUnsupp
             ...(effectiveCaptureFrame !== undefined ? { captureCurrentVideoFrame: effectiveCaptureFrame } : {}),
             ...(initialFramesUsed !== undefined ? { initialFramesUsed } : {}),
             ...(effectiveFetchHotComments !== undefined ? { fetchHotComments: effectiveFetchHotComments } : {}),
+            ...(effectiveFetchCommentImage !== undefined ? { fetchCommentImage: effectiveFetchCommentImage } : {}),
+            ...(Array.isArray(context?.hotComments) && context.hotComments.length > 0 ? { initialHotComments: context.hotComments } : {}),
             ...(effectiveFetchDanmakuSummary !== undefined ? { fetchDanmakuSummary: effectiveFetchDanmakuSummary } : {}),
             ...(effectiveReadTranscriptRange !== undefined ? { readTranscriptRange: effectiveReadTranscriptRange } : {}),
             ...(effectiveExtraTools !== undefined ? { extraTools: effectiveExtraTools } : {}),

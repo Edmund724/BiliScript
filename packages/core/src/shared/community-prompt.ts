@@ -5,7 +5,8 @@ import type { SiteId } from "./site.js";
 import type {
   DanmakuDigest,
   DanmakuDigestItem,
-  HotComment
+  HotComment,
+  HotCommentImage
 } from "./video-dto.js";
 import { escapeCommunityContextText, wrapUntrustedCommunityContext } from "./community-context.js";
 export {
@@ -53,6 +54,19 @@ export function selectCommunityCommentsForPrompt(
     .filter((comment): comment is HotComment => Boolean(comment)).slice(0, safeMax);
 }
 
+export function formatCommentImageHint(images: readonly HotCommentImage[] | undefined): string {
+  if (!Array.isArray(images) || images.length === 0) return "";
+  const items = images
+    .slice(0, 3)
+    .map((img) => {
+      const id = String(img?.id || "").trim();
+      if (!id) return "";
+      return img.width && img.height ? `${id}(${img.width}x${img.height})` : id;
+    })
+    .filter(Boolean);
+  return items.length > 0 ? ` [附${items.length}图: ${items.join(", ")}]` : "";
+}
+
 export function formatCommunityCommentsForPrompt(
   comments: readonly HotComment[],
   options: FormatCommunityCommentsOptions = {}
@@ -84,7 +98,8 @@ export function formatCommunityCommentsForPrompt(
     const uname = String(comment.uname || "匿名").trim() || "匿名";
     const like = Number(comment.like || 0) || 0;
     const msg = String(comment.message || "").replace(/\s+/g, " ").trim().slice(0, maxMessageChars);
-    const lines = [`- ${prefix}${uname}（${like}赞）：${msg}`];
+    const imageHint = formatCommentImageHint(comment.images);
+    const lines = [`- ${prefix}${uname}（${like}赞）：${msg}${imageHint}`];
     if (maxSubReplies > 0 && Array.isArray(comment.subReplies) && comment.subReplies.length > 0) {
       const authorSubs = comment.subReplies.filter((sub) => sub.isAuthor === true);
       const otherSubs = comment.subReplies.filter((sub) => sub.isAuthor !== true);

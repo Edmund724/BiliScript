@@ -10,6 +10,7 @@ import {
 } from "../shared/community-context.js";
 import type {
   HotComment,
+  HotCommentImage,
   HotCommentSubReply,
   HotCommentsResult,
   HotCommentsStatus
@@ -17,10 +18,75 @@ import type {
 
 export type {
   HotComment,
+  HotCommentImage,
   HotCommentSubReply,
   HotCommentsResult,
   HotCommentsStatus
 } from "../shared/video-dto.js";
+
+const MAX_HOT_COMMENT_IMAGES = 3;
+const SAFE_COMMENT_IMAGE_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+
+export function normalizeHotCommentImageUrl(raw: unknown): string | null {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return null;
+  const candidate = trimmed.startsWith("//")
+    ? `https:${trimmed}`
+    : trimmed.replace(/^http:\/\//i, "https://");
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" || parsed.port) return null;
+  if (!/(?:^|\.)hdslb\.com$/i.test(parsed.hostname)) return null;
+  parsed.hash = "";
+  return parsed.toString();
+}
+
+function normalizePositiveImageDimension(value: unknown): number | undefined {
+  const num = Math.round(Number(value));
+  return Number.isFinite(num) && num > 0 && num <= 20000 ? num : undefined;
+}
+
+function normalizeHotCommentImages(raw: unknown): HotCommentImage[] {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const seen = new Set<string>();
+  const out: HotCommentImage[] = [];
+  for (const entry of raw) {
+    const record = asRecord(entry);
+    if (!record) continue;
+    const url = normalizeHotCommentImageUrl(record.url ?? record.img_src);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const rawId = String(record.id ?? "").trim();
+    const id = SAFE_COMMENT_IMAGE_ID_RE.test(rawId) ? rawId : "";
+    const width = normalizePositiveImageDimension(record.width ?? record.img_width);
+    const height = normalizePositiveImageDimension(record.height ?? record.img_height);
+    out.push({
+      id,
+      url,
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {})
+    });
+    if (out.length >= MAX_HOT_COMMENT_IMAGES) break;
+  }
+  return out;
+}
+
+function assignHotCommentImageIds(comments: HotComment[]): HotComment[] {
+  return comments.map((comment, commentIndex) => {
+    if (!Array.isArray(comment.images) || comment.images.length === 0) return comment;
+    return {
+      ...comment,
+      images: comment.images.map((image, imageIndex) => ({
+        ...image,
+        id: `c${commentIndex + 1}_${imageIndex + 1}`
+      }))
+    };
+  });
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return isRecord(value) ? value : null;
@@ -69,6 +135,7 @@ export function normalizeHotComments(comments: unknown, limit = 20): HotComment[
             .filter(Boolean)
         : [];
       const subReplies = normalizeSubReplies(item?.subReplies);
+      const images = normalizeHotCommentImages(item?.images);
       const normalized: HotComment = {
         uname: String(item?.uname || "匿名").trim() || "匿名",
         like: Number(item?.like || 0) || 0,
@@ -76,6 +143,9 @@ export function normalizeHotComments(comments: unknown, limit = 20): HotComment[
         ...publication(item?.publishedAt),
         ...(item?.source === "hot" || item?.source === "latest" ? { source: item.source } : {})
       };
+      if (images.length) {
+        normalized.images = images;
+      }
       if (subMessages.length) {
         normalized.subMessages = subMessages;
       }
@@ -117,6 +187,10 @@ function replyRpidKey(item: Record<string, unknown>): string | null {
 
 function replyContentMessage(item: Record<string, unknown>): string {
   return String(asRecord(item.content)?.message || "").trim();
+}
+
+function replyContentImages(item: Record<string, unknown>): HotCommentImage[] {
+  return normalizeHotCommentImages(asRecord(item.content)?.pictures);
 }
 
 function replySenderMid(item: Record<string, unknown>): string {
@@ -161,19 +235,20 @@ function extractPartitionedReplyItems(payload: unknown, latestPayload?: unknown)
   ): void => {
     for (const item of items) {
       const message = replyContentMessage(item);
+      const hasImages = replyContentImages(item).length > 0;
       const normText = normalizeCommentDedupeText(message);
-      if (!normText) {
+      if (!normText && !hasImages) {
         continue;
       }
       const key = replyRpidKey(item);
       if (key !== null) {
-        if (seenRpid.has(key) || seenTextNoRpid.has(normText)) {
+        if (seenRpid.has(key) || (normText && seenTextNoRpid.has(normText))) {
           continue;
         }
         seenRpid.add(key);
-        seenTextAll.add(normText);
+        if (normText) seenTextAll.add(normText);
       } else {
-        if (seenTextAll.has(normText)) {
+        if (!normText || seenTextAll.has(normText)) {
           continue;
         }
         seenTextAll.add(normText);
@@ -276,7 +351,8 @@ export function mergeHotCommentsFromPayload(
       ? [...fetched, ...inline.filter((e) => !fetched.some((f) => f.message === e.message))]
       : inline;
     const subReplies = enriched ? selectSubReplies(mergedEntries) : mergedEntries;
-    const message = replyContentMessage(item);
+    const images = replyContentImages(item);
+    const message = replyContentMessage(item) || (images.length > 0 ? "[图片]" : "");
     const uname = String(asRecord(item.member)?.uname || "匿名");
     const messages = enriched
       ? [...new Set([
@@ -290,6 +366,7 @@ export function mergeHotCommentsFromPayload(
       message: enriched ? message.slice(0, pinned ? 2048 : 500) : message,
       ...publication(item.ctime),
       ...(enriched && !pinned ? { source } : {}),
+      ...(images.length ? { images } : {}),
       ...(messages?.length ? { subMessages: messages } : {}),
       ...(subReplies.length ? { subReplies } : {}),
       ...(resolvedAuthorMid && replySenderMid(item) === resolvedAuthorMid ? { isAuthor: true } : {})
@@ -303,7 +380,7 @@ export function mergeHotCommentsFromPayload(
     .slice(0, Math.min(6, replies.length ? Math.floor((limitCount + 1) / 3) : limitCount));
   const top = normalizeHotComments(pinned.map((item) => toRawComment(item, "hot", true)), enriched ? 2 : pinned.length);
   const hot = rankHotComments([], normalizeHotComments(replies.map((item) => toRawComment(item, "hot")), safeLimit));
-  if (!enriched) return [...rankHotComments(top, []), ...hot];
+  if (!enriched) return assignHotCommentImageIds([...rankHotComments(top, []), ...hot]);
   const popular = hot.slice(0, limitCount - recent.length);
   const leading = [...rankHotComments(top, []), ...popular.slice(0, 1), ...recent.slice(0, 1)];
   const candidates = [...leading, ...popular.slice(1, 3), ...recent.slice(1), ...popular.slice(3)];
@@ -324,7 +401,7 @@ export function mergeHotCommentsFromPayload(
     }
     result.push(kept.length ? { ...content, subMessages: kept } : content);
   }
-  return result;
+  return assignHotCommentImageIds(result);
 }
 
 export interface SubtitleInfoRequest {

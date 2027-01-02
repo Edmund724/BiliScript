@@ -1,5 +1,6 @@
 import { bgFetchJson } from "../bilibili/bg-transport.js";
 import { formatBiliChatPrompt } from "@biliscript/core/bilibili/chat-input";
+import { fetchBiliCommentImage } from "../ai/comment-image-fetcher.js";
 import { fetchHotCommentsResultJson } from "@biliscript/core/bilibili/hot-comments";
 import { makeAbortedError } from "@biliscript/core/shared/error-helpers";
 import { logInfo, shouldDebugLog } from "@biliscript/core/shared/logging";
@@ -1545,7 +1546,10 @@ export function createOffscreenChatHandler(port: PostMessagePort, deps: AttachOf
             ? { captureCurrentVideoFrame: (request?: VideoFrameCaptureRequest) => turn.requestVideoFrame(ackedPort, request) }
             : {}),
           ...(chatCaps.supportsHotComments && chatSite === "bilibili" && biliAid
-            ? { fetchHotComments: fetchBiliHotCommentsOnDemand }
+            ? {
+                fetchHotComments: fetchBiliHotCommentsOnDemand,
+                fetchCommentImage: fetchBiliCommentImage
+              }
             : chatCaps.supportsHotComments && chatSite === "youtube" && chatContext?.isVideoContext !== false
               ? {
                   fetchHotComments: hasPreloadedYoutubeComments

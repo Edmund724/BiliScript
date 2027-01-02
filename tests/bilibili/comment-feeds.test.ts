@@ -117,4 +117,55 @@ describe("评论按热度与时间互补", () => {
     expect(JSON.stringify(result.comments).length).toBeLessThan(3000);
     await expect(comments(popular, { code: -352 })).resolves.toMatchObject({ status: "present", comments: [{ source: "hot" }] });
   });
+
+  it("提取 B 站评论配图元数据并过滤非 hdslb 域名，提示词与工具输出仅暴露图片 ID 不暴露 URL", async () => {
+    const withPics = {
+      rpid: 101,
+      like: 88,
+      member: { uname: "图解君" },
+      content: {
+        message: "实测对比见图",
+        pictures: [
+          { img_src: "http://i0.hdslb.com/bfs/new_dyn/a.png", img_width: 1791, img_height: 985 },
+          { img_src: "//i1.hdslb.com/bfs/new_dyn/b.jpg", img_width: 800, img_height: 600 },
+          { img_src: "https://evil.example.com/x.png", img_width: 100, img_height: 100 },
+          { img_src: "https://i0.hdslb.com/bfs/new_dyn/c.png", img_width: 600, img_height: 400 },
+          { img_src: "https://i0.hdslb.com/bfs/new_dyn/d.png", img_width: 600, img_height: 400 }
+        ]
+      }
+    };
+    const imageOnly = {
+      rpid: 102,
+      like: 42,
+      member: { uname: "省流图" },
+      content: {
+        message: "",
+        pictures: [{ img_src: "https://i0.hdslb.com/bfs/new_dyn/only.png", img_width: 1080, img_height: 1920 }]
+      }
+    };
+    const result = await comments(
+      { code: 0, data: { replies: [withPics, imageOnly] } },
+      { code: 0, data: { replies: [] } }
+    );
+    expect(result.comments).toHaveLength(2);
+    expect(result.comments[0]?.images).toEqual([
+      { id: "c1_1", url: "https://i0.hdslb.com/bfs/new_dyn/a.png", width: 1791, height: 985 },
+      { id: "c1_2", url: "https://i1.hdslb.com/bfs/new_dyn/b.jpg", width: 800, height: 600 },
+      { id: "c1_3", url: "https://i0.hdslb.com/bfs/new_dyn/c.png", width: 600, height: 400 }
+    ]);
+    expect(result.comments[1]?.message).toBe("[图片]");
+    expect(result.comments[1]?.images).toEqual([
+      { id: "c2_1", url: "https://i0.hdslb.com/bfs/new_dyn/only.png", width: 1080, height: 1920 }
+    ]);
+
+    const prompt = formatCommunityCommentsForPrompt(result.comments);
+    expect(prompt).toContain("[附3图: c1_1(1791x985), c1_2(800x600), c1_3(600x400)]");
+    expect(prompt).toContain("[附1图: c2_1(1080x1920)]");
+    expect(prompt).not.toContain("hdslb.com");
+
+    const serialized = serializeHotComments(result);
+    expect(serialized).toContain('"id":"c1_1"');
+    expect(serialized).toContain('"width":1791');
+    expect(serialized).not.toContain("hdslb.com");
+  });
 });
