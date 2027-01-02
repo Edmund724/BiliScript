@@ -18,10 +18,8 @@ class ChatStore(private val sql: ChatSql) : GeneralChatArchive {
         // 建表与迁移共用一个事务。只有所有记录都已处理，新的目录表才会对其他连接可见。
         val fresh = sql.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='general_topics'").isEmpty()
         ChatSchema.statements.forEach { sql.exec(it) }
-        if (fresh) {
-            general.migrate()
-            migrateNotes()
-        }
+        general.migrate(fresh)
+        if (fresh) migrateNotes()
     }
 
     private fun write(block: () -> Unit): Boolean = runCatching { sql.transaction(block) }.isSuccess
@@ -160,7 +158,7 @@ class ChatStore(private val sql: ChatSql) : GeneralChatArchive {
         val topic = key.video
         if (topic == null) {
             rows.write(key, messages, updated, anchor, firstPosition)
-            general.updateHeader(id, segment, updated)
+            general.updateHeader(key.segment, updated)
         } else {
             val current = notes(topic)?.let { Json.parseToJsonElement(it).jsonObject }
             if (videoData != null) check(current?.get("conversationEpoch") == videoData["conversationEpoch"])

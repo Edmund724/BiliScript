@@ -6,7 +6,7 @@ internal const val GENERAL_PREFIX = "${CONVERSATION_PREFIX}general:"
 internal const val HISTORY_PAGE = 128
 
 internal data class ChatTopic(
-    val id: String, val segment: String?, val preview: String, val updated: Long, val messageCount: Int, val label: String?
+    val segment: String, val preview: String, val updated: Long, val messageCount: Int, val label: String?
 )
 
 internal data class TopicKey(val asset: String, val segment: String, val video: VideoTopic? = null) {
@@ -15,7 +15,8 @@ internal data class TopicKey(val asset: String, val segment: String, val video: 
     companion object {
         fun of(id: String, segment: String?): TopicKey {
             VideoTopic.parse(id)?.let { return TopicKey(it) }
-            return TopicKey(GENERAL_PREFIX + id, if (id == GENERAL_MAIN_STREAM_ID) requireNotNull(segment) else "legacy:$id")
+            require(id == GENERAL_MAIN_STREAM_ID)
+            return TopicKey(GENERAL_MAIN_KEY, requireNotNull(segment))
         }
     }
 }
@@ -54,12 +55,11 @@ internal class ChatRows(private val db: ChatSql) {
         }
     }
 
-    fun topics(offset: Int, limit: Int) = db.query("""SELECT assetKey,segmentId,preview,updated,messageCount,metadata
-        FROM general_topics WHERE clip='general' AND track='' ORDER BY updated DESC,assetKey,segmentId LIMIT ? OFFSET ?""",
-        limit.toString(), offset.toString()).map { row ->
-        val id = row[0].removePrefix(GENERAL_PREFIX)
-        ChatTopic(id, row[1].takeIf { id == GENERAL_MAIN_STREAM_ID }, row[2], row[3].toLong(), row[4].toInt(),
-            Json.parseToJsonElement(row[5]).jsonObject.field("label").ifBlank { null })
+    fun topics(offset: Int, limit: Int) = db.query("""SELECT segmentId,preview,updated,messageCount,metadata
+        FROM general_topics WHERE assetKey=? ORDER BY updated DESC,segmentId LIMIT ? OFFSET ?""",
+        GENERAL_MAIN_KEY, limit.toString(), offset.toString()).map { row ->
+        ChatTopic(row[0], row[1], row[2].toLong(), row[3].toInt(),
+            Json.parseToJsonElement(row[4]).jsonObject.field("label").ifBlank { null })
     }
 
     fun anchor(key: TopicKey): JsonObject? = db.query(
