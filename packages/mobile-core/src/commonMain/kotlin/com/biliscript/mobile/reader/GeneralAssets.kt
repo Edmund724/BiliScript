@@ -1,7 +1,6 @@
 package com.biliscript.mobile.reader
 
 import kotlinx.serialization.json.*
-import kotlin.uuid.Uuid
 
 // 普通会话的资产键用于备份和保留策略，消息与摘要只在消息表、目录表各存一份。
 internal class GeneralAssets(private val db: ChatSql, private val rows: ChatRows) : GeneralStreamStorage, LegacyGeneralStore {
@@ -30,44 +29,7 @@ internal class GeneralAssets(private val db: ChatSql, private val rows: ChatRows
                 updated[key] = row.field("updatedAt").toLongOrNull() ?: 0L
             }
         }
-        for ((key) in db.query("SELECT id FROM general_chat_assets WHERE id GLOB 'chat:*' ORDER BY id")) {
-            val data = checkNotNull(body(key))
-            val parts = runCatching { decodeTurnArchive(key, data) }.getOrNull() ?: continue
-            val stream = key == "chat:$GENERAL_MAIN_STREAM_ID"
-            val imported = mutableListOf<String>()
-            for ((id, row) in parts) {
-                val target = if (id == GENERAL_MAIN_STREAM_ID || body(GENERAL_PREFIX + id) != null)
-                    GENERAL_PREFIX + Uuid.random() else GENERAL_PREFIX + id
-                writeAsset(target, row)
-                if (stream) imported.add(target) else updated[target] = row.field("updatedAt").toLong()
-            }
-            mergeLegacyGeneral(imported, this)
-            db.exec("DELETE FROM general_chat_assets WHERE id=?", key)
-        }
         mergeLegacyGeneral(keys + updated.keys.sortedBy { updated[it] }, this)
-    }
-
-    // 鸿蒙的旧普通会话按回合归档。旧主流的摘要随各段首轮保存。
-    private fun decodeTurnArchive(key: String, data: String): List<Pair<String, JsonObject>> {
-        val archive = Json.parseToJsonElement(data).jsonObject
-        val id = key.removePrefix("chat:")
-        require(id.isNotBlank())
-        val turns = archive.getValue("turns").jsonArray
-        val groups = turns.groupBy {
-            if (id == GENERAL_MAIN_STREAM_ID) it.jsonObject.field("segmentId").ifBlank { "legacy" } else id
-        }
-        val updated = archive.field("updated").toLongOrNull() ?: 0L
-        return groups.map { (segment, group) ->
-            val first = group.first().jsonObject
-            segment to buildJsonObject {
-                put("kind", "chat")
-                put("contextKey", "general")
-                put("createdAt", first.field("createdAt").toLongOrNull() ?: updated)
-                put("updatedAt", group.last().jsonObject.field("createdAt").toLongOrNull() ?: updated)
-                put("messages", ChatMessages.encode(JsonArray(group)))
-                first["summaryAnchor"]?.let { put("summaryAnchor", it) }
-            }
-        }
     }
 
     override fun readAsset(key: String): JsonObject? {

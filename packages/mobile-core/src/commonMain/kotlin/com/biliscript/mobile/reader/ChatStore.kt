@@ -14,10 +14,14 @@ class ChatStore(private val sql: ChatSql) : GeneralChatArchive {
     internal val stream: GeneralStreamStorage get() = general
     internal val recall: RecallIndex = SqlRecallIndex(sql)
 
+    private fun createTables() = ChatSchema.statements.forEach { sql.exec(it) }
+
+    fun create(): Boolean = write { createTables() }
+
     fun initialize(): Boolean = write {
         // 建表与迁移共用一个事务。只有所有记录都已处理，新的目录表才会对其他连接可见。
         val fresh = sql.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='general_topics'").isEmpty()
-        ChatSchema.statements.forEach { sql.exec(it) }
+        createTables()
         general.migrate(fresh)
         if (fresh) migrateNotes()
     }
