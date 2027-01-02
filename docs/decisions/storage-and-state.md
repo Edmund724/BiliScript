@@ -15,7 +15,7 @@
 - **写边界与阅读壳状态机**：公开业务字段由编译期只读类型约束，跨模块修改必须经意图级写入口；少量模块内部生命周期引用及阅读壳状态迁移由唯一迁移入口校验，不对外暴露自由写面。
 - **视频页隔离与后台边界**。上述状态袋均属视频标签页上下文单例，随页面刷新重置，不写入会话级扩展存储，不受后台休眠影响。后台只读默认配置，不写入视频页业务状态。声明式网络规则的会话规则账本在后台冷启动首次分配前必须先与浏览器当前生效的会话规则列表对账。
 - **通用对话的窗口态与单流落盘**。本机 `chrome.storage.session` 仅保存窗口级的活跃逻辑段标识、自动跟随页、手动钉选页与浏览器操作锁元数据，读改写由扩展源 Web Lock 串行化。网页自动共享偏好单独存入本机 `chrome.storage.local`，已有网站权限不能替代用户同意。普通话题和视频话题共用离屏协调器。已建立的话题按段同步草稿和生成进度，同一话题只允许一轮生成，不同话题可并行。空白新聊天的草稿留在当前窗口。自动读取的网页正文仅用于本轮请求。普通话题完成回复时经后台单写者原子追加写入唯一主流，禁止用过期整条历史快照互相覆盖。历史可保存来源标题和去掉查询参数、片段的链接，本地文件仅保留文件名。主动引用的文字和裁图按对话附件保存。手动个人记忆受 UTF-8 字节上限约束存入设置体系，修改时走统一内联失效写路径。
-- **聊天消息存储**。扩展 IndexedDB v10 和 Android SQLite v4 将普通话题、视频会话和待合并的旧普通记录写入同一张 `general_messages` 表。升级事务按原顺序拆分正文，保留摘要、消息标识和附件引用。视频段使用 `video:<会话 ID>`，原会话键关联视频上下文、笔记和附件。消息键按归属隔离，允许不同对话复用同一消息 ID。伴看记录单独保存。普通和视频问答共用本地历史索引，检索结果按原段读取相邻消息。个人记忆提取仍只读取 `general-main-stream`。显式搜索和导出按原键读取对应分段。Android 按批次版本拒绝过期索引回填，扩展在同一事务内更新索引并消费队列。
+- **聊天消息存储**。扩展 IndexedDB 和移动端原生数据库将普通话题、视频会话写入同一张 `general_messages` 表。升级事务按原顺序拆分正文，保留摘要、消息标识和附件引用。视频段使用 `video:<会话 ID>`，原会话键关联视频上下文、笔记和附件。消息键按归属隔离，允许不同对话复用同一消息 ID。伴看记录单独保存。普通和视频问答共用本地历史索引，检索结果按原段读取相邻消息。个人记忆提取仍只读取 `general-main-stream`。显式搜索和导出按原键读取对应分段。Android 按批次版本拒绝过期索引回填，扩展在同一事务内更新索引并消费队列。
 
 ### 权衡与否决方案
 
@@ -77,7 +77,8 @@
 - [MobileArtifacts](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MobileArtifacts.kt) 按缓存类型、分 P 与内容键查找字幕、译文、弹幕摘要、AI 分段和索引。TypeScript 负责站点解析、业务校验与模型编排。QuickJS 与 JSVM 调用专用接口，不持有书架和设置表。
 - 主应用按公开视频的规范链接保存分 P 目录，正文按字幕轨缓存。只有匿名访问公开投稿、视频元数据请求无法连接且目录与字幕仍可用时，才从本机恢复。离线切轨重新核对分 P 和缓存。站点拒绝整稿访问时撤销同一 BV 的目录，单集受限或换片时撤销对应分 P。登录字幕不进入匿名缓存。离线恢复不自动启动概览和转写。
 - 移动端用 [ChatSchema](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ChatSchema.kt) 定义会话表。普通段和视频段共用 `general_messages` 和 `general_topics`。目录按段记录预览、消息数、摘要锚点和视频上下文。读取话题时按段分页取消息，编辑时只截断目标段。数据库触发器将变更写入 `general_pending`，索引页存放在 `general_index`。
-- Android 通过原生 SQLite 读写，保留大消息分块读取。iOS 的 SQLite 和鸿蒙的 ArkData 实现 [ChatSql](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ChatSql.kt)，由 [ChatStore](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ChatStore.kt) 在建表事务中拆分旧消息。`general_chat_assets` 保留会话头及其他资产，`notes` 保留高亮、删除代次和书架预览。无法解析的旧记录保留原文。迁移写入失败时回滚，重新打开数据库时重试。
+- Android 通过原生 SQLite 读写，保留大消息分块读取。iOS 的 SQLite 和鸿蒙的 ArkData 实现 [ChatSql](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ChatSql.kt)，由 [ChatStore](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/ChatStore.kt) 统一读写会话。`general_chat_assets` 保留会话头及其他资产，`notes` 保留高亮、删除代次和书架预览。鸿蒙直接按当前结构建表。
+- Android 和 iOS 在数据库升级事务内用 [mergeLegacyGeneral](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/LegacyGeneral.kt) 把旧普通会话并入主流。按活跃时间从早到晚导入，保留已有主流选中的话题。旧会话 ID 用作段 ID，发生冲突时分配新标识。消息 ID 变化时同步更新摘要和答题进度的引用。写入正文同时登记待索引消息，删除已合并的旧资产。写入失败时回滚，重新打开数据库时重试。
 - Android 的 [NativeStorage](../../apps/android/native/app/src/main/java/com/biliscript/android/NativeStorage.kt) 通过 SQLite 和 Keystore 提供持久化。最近记录、字幕与概览属于派生缓存。移除某一分 P 的历史会同时清除该分 P 的缓存，保留高亮与对话。
 - iOS 和鸿蒙的 [MemoryStorage](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/MemoryStorage.kt) 通过 [DerivedCacheArchive](../../packages/mobile-core/src/commonMain/kotlin/com/biliscript/mobile/reader/DerivedCacheArchive.kt) 读写主应用派生缓存。阅读建档前暂存新内容，进入后提交写入和淘汰。正式宿主按视频代次拒绝删除前的旧会话写入。独立样本和 iOS 分享扩展不接入主应用书架。
 - 鸿蒙的 [ArkVideoArchive](../../apps/harmony/src/ohosMain/kotlin/com/biliscript/harmony/ArkVideoArchive.kt) 通过 ArkData 保存视频、分轨位置、标记、概览、译文和转写。回放使用独立数据库，服务配置不写入正式设置。
