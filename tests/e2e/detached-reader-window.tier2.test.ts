@@ -1114,7 +1114,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
       });
       await h.flushTimersAndMicrotasks(80);
       expect(childWin.focus).toHaveBeenCalled();
-      expect(childWin.document.getElementById("biliscript-reading-tab-chat")?.classList.contains("is-active")).toBe(true);
+      expect(childWin.document.getElementById("biliscript-reading-tabbody-chat")?.classList.contains("is-active")).toBe(true);
     });
 
     it("T2-F20-02: quick AI prompt while already on chat tab in detached window focuses and processes new prompt", async () => {
@@ -1153,7 +1153,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
       });
       await h.flushTimersAndMicrotasks(80);
       expect(h.fakePlatform.pipRequests).toHaveLength(0);
-      expect(document.getElementById("biliscript-reading-tab-chat")?.classList.contains("is-active")).toBe(true);
+      expect(document.getElementById("biliscript-reading-tabbody-chat")?.classList.contains("is-active")).toBe(true);
     });
 
     it("T2-F20-04: quick AI prompt after detached close reopens reader in-page and activates chat", async () => {
@@ -1168,7 +1168,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
       });
       await h.flushTimersAndMicrotasks(100);
       expect(document.getElementById("biliscript-reading-view")?.classList.contains("open")).toBe(true);
-      expect(document.getElementById("biliscript-reading-tab-chat")?.classList.contains("is-active")).toBe(true);
+      expect(document.getElementById("biliscript-reading-tabbody-chat")?.classList.contains("is-active")).toBe(true);
     });
 
     it("T2-F20-05: quick AI prompt while on overview tab switches detached panel cleanly to chat", async () => {
@@ -1183,7 +1183,7 @@ describe("Tier 2: Boundary, Corner & Negative-Error Paths", () => {
       });
       await h.flushTimersAndMicrotasks(80);
       expect(childWin.document.getElementById("biliscript-reading-tab-overview")?.classList.contains("is-active")).toBe(false);
-      expect(childWin.document.getElementById("biliscript-reading-tab-chat")?.classList.contains("is-active")).toBe(true);
+      expect(childWin.document.getElementById("biliscript-reading-tabbody-chat")?.classList.contains("is-active")).toBe(true);
     });
   });
 

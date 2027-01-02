@@ -318,7 +318,7 @@ describe("Tier 3: Pairwise Feature Interactions", () => {
     await h.flushTimersAndMicrotasks(100);
     expect(childWin.closed).toBe(false);
     expect(h.fakePlatform.pipRequests).toHaveLength(1);
-    expect(childWin.document.getElementById("biliscript-reading-tab-chat")?.classList.contains("is-active")).toBe(true);
+    expect(childWin.document.getElementById("biliscript-reading-tabbody-chat")?.classList.contains("is-active")).toBe(true);
   });
 
   it("T3-19: F18 x F19 - reader-enter focuses detached window, then reader-toggle closes it and preserves hidden root", async () => {
@@ -344,7 +344,7 @@ describe("Tier 3: Pairwise Feature Interactions", () => {
     await triggerPlayerAiQuickAction(h, "快速提问测试");
     expect(childWin.focus).toHaveBeenCalled();
     expect(childWin.document.getElementById("biliscript-reading-tab-subtitle")?.classList.contains("is-active")).toBe(false);
-    expect(childWin.document.getElementById("biliscript-reading-tab-chat")?.classList.contains("is-active")).toBe(true);
+    expect(childWin.document.getElementById("biliscript-reading-tabbody-chat")?.classList.contains("is-active")).toBe(true);
   });
 
   it("T3-21: F3 x F21 - opener reload closes old detached window and autoOpenReader restores strictly in-page", async () => {

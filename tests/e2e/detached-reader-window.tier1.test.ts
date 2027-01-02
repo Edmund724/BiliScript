@@ -322,7 +322,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       const secondWin = h.fakePlatform.getCurrentActiveChild()!;
       const migratedInput = secondWin.document.getElementById("biliscript-reading-chat-input") as HTMLTextAreaElement;
       expect(migratedInput.value).toBe("跨模式保留草稿");
-      expect(secondWin.document.getElementById("biliscript-reading-tab-chat")?.classList.contains("is-active")).toBe(true);
+      expect(secondWin.document.getElementById("biliscript-reading-tabbody-chat")?.classList.contains("is-active")).toBe(true);
     });
 
     it("T1-F05-05: mirrored stylesheets and theme datasets survive in-place mode switch", async () => {
@@ -1232,7 +1232,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
         chat: { prompt: "提炼三个重点" }
       });
       await h.flushTimersAndMicrotasks(80);
-      expect(childWin.document.getElementById("biliscript-reading-tab-chat")?.classList.contains("is-active")).toBe(true);
+      expect(childWin.document.getElementById("biliscript-reading-tabbody-chat")?.classList.contains("is-active")).toBe(true);
       expect(childWin.document.getElementById("biliscript-reading-tabbody-chat")?.hidden).toBe(false);
     });
 
@@ -1280,7 +1280,7 @@ describe("Tier 1: Category-Partition Equivalence Coverage", () => {
       childWin.focus.mockClear();
       await triggerPlayerAiQuickAction(h, "来自播放器快捷按钮的提问");
       expect(childWin.focus).toHaveBeenCalled();
-      expect(childWin.document.getElementById("biliscript-reading-tab-chat")?.classList.contains("is-active")).toBe(true);
+      expect(childWin.document.getElementById("biliscript-reading-tabbody-chat")?.classList.contains("is-active")).toBe(true);
     });
   });
 

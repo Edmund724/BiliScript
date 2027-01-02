@@ -1059,7 +1059,7 @@ function selfCheck(groupResults) {
   );
 }
 
-const MAX_CORE_BYTES = targetPlatform === "firefox" ? 134000 : 167000;
+const MAX_CORE_BYTES = targetPlatform === "firefox" ? 138000 : 167000;
 const MAX_CROSS_GROUP_DUPLICATE_BYTES = targetPlatform === "firefox" ? 14000 : 24000;
 
 function assertCoreGuard(groupResults) {

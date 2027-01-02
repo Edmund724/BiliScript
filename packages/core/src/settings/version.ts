@@ -1,1 +1,1 @@
-export const BILISCRIPT_VERSION = "3.2.0";
+export const BILISCRIPT_VERSION = "3.3.0";

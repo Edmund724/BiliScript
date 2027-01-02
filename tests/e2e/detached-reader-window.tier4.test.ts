@@ -177,7 +177,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     await triggerPlayerAiQuickAction(h, "全屏状态下的视频总结");
     expect(childWin.closed).toBe(false);
     expect(childWin.focus).toHaveBeenCalled();
-    expect(childWin.document.getElementById("biliscript-reading-tab-chat")?.classList.contains("is-active")).toBe(true);
+    expect(childWin.document.getElementById("biliscript-reading-tabbody-chat")?.classList.contains("is-active")).toBe(true);
   });
 
   it("T4-08: keyboard-centric control (reader-enter focus, Ctrl+K palette, Esc, Alt+B close, reopen in-page)", async () => {

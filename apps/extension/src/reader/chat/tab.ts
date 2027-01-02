@@ -2039,7 +2039,7 @@ export function closeChatSession(): void {
   atMentionsUi.clearAttachedMentions();
   pendingQuote = null;
   lastObservedConversationId = "";
-  chatQuoteUi.hidePop({ immediate: true });
+  chatQuoteUi.unbind();
   chatQuoteUi.clearQuote({ immediate: true });
   composer.cancelAnimations();
   inputImages.cancelAnimations();
@@ -2259,6 +2259,7 @@ registerChatMigrationHooks({
 
 function bindEvents(): void {
   if (eventsBound) {
+    chatQuoteUi.bind();
     if (isLiveCompanionAllowed()) {
       liveBridge.bindHooksIfSupported();
     }

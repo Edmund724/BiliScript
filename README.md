@@ -3,6 +3,7 @@
   <h1>BiliScript · B 站视频文摘</h1>
   <p><strong>浏览器扩展</strong> · 在 B 站与 YouTube 视频旁读双语字幕、看章节概览，与 AI 对话或实时伴看。</p>
   <p><strong>安卓端</strong> · 从 B 站分享视频，把带时间戳的字幕发给常用 AI，也可以在应用内读字幕、看总结、继续追问。</p>
+  <p><strong>iOS / 鸿蒙端（实验版）</strong> · 共用移动端界面，在 iPhone、iPad（iOS 18.5+）与 HarmonyOS 5.0.5+ 设备上阅读字幕、生成概览与对话，提供未签名包供自签安装。</p>
   <p>
     <a href="https://chromewebstore.google.com/detail/phffdhelmfigcncecodfdjhlocbeommh"><img src="https://img.shields.io/badge/Chrome-120%2B-4285F4?style=flat-square&logo=googlechrome&logoColor=white&labelColor=2B3245" alt="Chrome 应用商店立即安装" /></a>
     <a href="https://microsoftedge.microsoft.com/addons/detail/nhjeecahklhcjknimgapihnjbeiolpmn"><img src="https://img.shields.io/badge/Edge-120%2B-0078D4?style=flat-square&logo=microsoftedge&logoColor=white&labelColor=2B3245" alt="Edge 应用市场立即安装" /></a>
@@ -33,6 +34,7 @@
 - **窗口与备份**：支持浏览器原生侧边栏、置顶画中画/独立窗口与本地 `.json` 配置备份（默认脱敏，可选含密钥迁移）。覆盖 B 站投稿/番剧/课堂/播单/活动页与 YouTube 视频/Shorts/回放。
 - **实时音画伴看（Chrome / Edge）**：MOSS Live / Gemini Live 双向语音互动，支持语音控播、静音打断、文字提问与直播间互动。
 - **[安卓端](docs/android.md)** · 免配 Key 转发带时间戳字幕与提示词；配平台后支持手机/平板/折叠屏阅读、总结、追问、直播悬浮字幕、朗读与语音输入，可从扩展扫码迁移配置。
+- **[iOS 端（实验版）](apps/ios/README.md)** · 支持 iPhone 与 iPad（iOS 18.5+），共用移动端界面，支持双语字幕阅读、跨 P 与合集检索、概览与章节跳转、图文伴读、视频与普通对话、系统朗读、按需转写、字幕导出与金句卡分享；提供未签名 IPA 供自签安装，不上架 App Store 或 TestFlight。
 - **[鸿蒙端（实验版）](apps/harmony/README.md)** · 共用移动端界面，支持字幕阅读与翻译、视频概览、图文伴读、视频与普通对话、朗读、按需转写与听写、系统分享与字幕导出；需用 AGC 调试证书自行签名安装。
 - **Agent 接入**：仅装 `biliscript` Skill 即可免登录读 B 站公开字幕；通过 DSH 插件、Skill + CLI 或 MCP 连扩展后可读写双站视频能力。详见 [Agent 接入指南](docs/agent-bridge.md)。
 
@@ -90,11 +92,15 @@
 
 在 Android 10 及以上的 `arm64-v8a` 设备上，从 [CNB Releases](https://cnb.cool/Edmund724/BiliScript/-/releases)（中国大陆优先）或 [GitHub Releases](https://github.com/Edmund724/BiliScript/releases) 下载并安装以 `-Android.apk` 结尾的文件，并核对发行说明中的 SHA-256 校验值。打开 B 站视频，点「分享」并选择 BiliScript。详见[安卓端上手指南与截图](docs/android.md)。
 
-### 3. 安装鸿蒙端（实验版）
+### 3. 安装 iOS 端（实验版）
+
+在 iOS 18.5 及以上的 iPhone / iPad 上，从 [GitHub Releases](https://github.com/Edmund724/BiliScript/releases) 或 [CNB Releases](https://cnb.cool/Edmund724/BiliScript/-/releases) 下载以 `-iOS-unsigned.ipa` 结尾的文件，并核对发行说明中的 SHA-256 校验值。未签名 IPA 需通过 AltStore、SideStore、Sideloadly、轻松签、爱思助手或 Xcode 等工具自行签名安装（免费个人 Apple ID 通常有 7 天有效期限制）；不提供 App Store、TestFlight 或应用内更新。步骤与分享扩展限制见 [iOS 实验版说明](apps/ios/README.md)。
+
+### 4. 安装鸿蒙端（实验版）
 
 在 HarmonyOS 5.0.5（API 17）及以上设备上，从 [GitHub Releases](https://github.com/Edmund724/BiliScript/releases) 或 [CNB Releases](https://cnb.cool/Edmund724/BiliScript/-/releases) 下载以 `-HarmonyOS-unsigned.hap` 结尾的文件，并核对发行说明中的 SHA-256 校验值。未签名 HAP 不能直接安装，需按[鸿蒙端说明](apps/harmony/README.md#未签名-hap-自签安装与限制)在华为 AGC 申请调试证书与绑定设备的调试 Profile，在本机用 `hap-sign-tool.jar` 签名后通过 HDC 安装。
 
-### 4. API Key 与外部连接
+### 5. API Key 与外部连接
 
 字幕翻译（默认免 Key `Index-Translate`）与联网搜索（默认开启，官方原生优先、免 Key 第三方兜底）开箱即用。
 
@@ -153,7 +159,7 @@ pnpm build:firefox    # 构建桌面端 Firefox 153+ 产物到 dist-firefox/
 
 感谢 [Kubai Icons](https://github.com/kubai087/kubai-icons) 为扩展界面提供 Line 系列图标（[MIT 许可](apps/extension/public/icons/kubai-icons.LICENSE.txt)、[Lucide 与 Feather 第三方声明](apps/extension/public/icons/kubai-icons.THIRD-PARTY-NOTICES.txt)），[Simple Icons](https://github.com/simple-icons/simple-icons) 提供大部分联网来源站点图标（[CC0-1.0 许可](vendor/notices/simple-icons.LICENSE.md)，品牌商标仍归原权利人所有），[@lobehub/icons-static-svg](https://github.com/lobehub/lobe-icons) 提供模型服务及部分站点图标（`openai`、`anthropic`、`bilibili`，[MIT 许可](apps/extension/public/icons/provider-icons.LICENSE.txt)）。
 
-本项目源码公开，使用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)，其中包含针对特定主体的限制。上游项目和第三方组件各自适用原许可。在扩展和 Android 的「设置 → 关于 BiliScript → 项目许可与第三方声明」可离线查看随包声明。
+本项目源码公开，使用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)，其中包含针对特定主体的限制。上游项目和第三方组件各自适用原许可。在扩展、Android、iOS 与鸿蒙端的「设置 → 关于 BiliScript → 项目许可与第三方声明」可离线查看随包声明。
 
 ## 免责声明
 
