@@ -116,7 +116,7 @@ internal class GeneralConversations(
     private fun main(initial: TurnHistory = TurnHistory()): GeneralChatState =
         GeneralChatState(reader, scope, elapsed, GENERAL_MAIN_STREAM_ID, initial, ::forget, { saved ->
             val summary = saved.segmentSummary()
-            segments = segments + (checkNotNull(summary.segment) to summary)
+            segments = segments + (summary.id to summary)
         }) { id, draft -> drafts[null, id] = draft }
 
     var current by mutableStateOf(main())
@@ -181,8 +181,10 @@ internal class GeneralConversations(
         try {
             val rows = reader.generalTopics(query)
             ensureActive()
-            segments = rows.filter { it.segment != null }.associateBy { checkNotNull(it.segment) }
-            history = rows.filter { it.segment == null }
+            segments = rows.associateBy { it.id }
+            if (reader.chatStore == null) {
+                history = reader.generalConversations(query).filterNot { it.id == GENERAL_MAIN_STREAM_ID }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -306,13 +308,14 @@ internal class GeneralConversations(
         error = null
         val active = current.entryId == entryId
         suspend fun remove(): Boolean {
-            if (entryId.startsWith("chat:")) {
+            if (reader.chatStore == null && entryId.startsWith("chat:")) {
                 val id = entryId.removePrefix("chat:")
                 reader.deleteGeneral(id)
                 forget(setOf(id))
             } else {
                 reader.deleteGeneralSegment(entryId)
                 reader.taskHost?.forgetChat(TaskTarget(TaskKind.GENERAL_CHAT, GENERAL_MAIN_STREAM_ID, entryId))
+                reader.taskHost?.forgetChat(TaskTarget(TaskKind.GENERAL_CHAT, entryId))
                 segments = segments - entryId
                 reader.updateIndex(scope)
             }

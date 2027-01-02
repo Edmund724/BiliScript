@@ -54,7 +54,8 @@ internal typealias Turn = MobileChatTurn
 
 // 一轮内的工具和追加提问须保留原始顺序，下一次发送时才能还原工具上下文。
 internal data class StoredTurn(
-    val turn: Turn, val toolMessages: List<JsonObject> = emptyList()
+    val turn: Turn, val toolMessages: List<JsonObject> = emptyList(),
+    val userId: String? = null, val assistantId: String? = null
 )
 
 internal typealias TakeSteers = suspend () -> List<JsonObject>

@@ -95,6 +95,7 @@ internal fun List<JsonElement>.toolMessages(): List<JsonObject> {
         buildJsonObject {
             put("role", role)
             put("content", message.string("content"))
+            if (role != "user") message.label("id")?.let { put("id", it) }
             when (role) {
                 "user" -> {
                     require(pending.isEmpty() && message.string("content").isNotBlank())
@@ -155,16 +156,16 @@ internal fun TurnHistory.generalMessages(id: String, range: IntRange = indices) 
 
 private fun TurnHistory.messages(id: String?, archive: Boolean, range: IntRange = indices) = buildJsonArray {
     for (index in range) {
-        val (turn, tools) = rows[index]
+        val (turn, tools, userId, assistantId) = rows[index]
         if (turn.stopped && !archive) continue
         val segment = turn.segmentId ?: id
         addJsonObject {
-            segment?.let { put("id", "$it-user-$index") }
+            segment?.let { put("id", userId ?: "$it-user-$index") }
             writeQuestion(turn, current = false)
         }
         tools.forEach { add(it.inSegment(turn)) }
         addJsonObject {
-            segment?.let { put("id", "$it-assistant-$index") }
+            segment?.let { put("id", assistantId ?: "$it-assistant-$index") }
             put("role", "assistant")
             put("content", turn.answer)
             writeSegment(turn)
@@ -196,7 +197,7 @@ internal fun JsonArray.generalTurns(): TurnHistory {
         val turn = assistant.reply(
             user, user.label("userInput") ?: user.string("content"), 0.0, assistant.string("content")
         )
-        rows += turn.withMessages(tools)
+        rows += turn.withMessages(tools).copy(userId = user.label("id"), assistantId = assistant.label("id"))
     }
     return TurnHistory(rows)
 }

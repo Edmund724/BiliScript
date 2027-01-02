@@ -104,8 +104,17 @@ final class VideoConversationTests: XCTestCase {
         XCTAssertEqual(sqlite3_open(folder.appendingPathComponent("Library.sqlite").path, &database), SQLITE_OK)
         defer { sqlite3_close(database) }
         let opened = try XCTUnwrap(database)
-        let general = #"{"id":"lesson","kind":"chat","contextKey":"general","contextTitle":"","contextUrl":"","contextRef":null,"isVideoContext":false,"title":"通用提问","createdAt":1000,"updatedAt":2000,"messages":[{"role":"user","content":"通用提问"},{"role":"assistant","content":"答复📚"}]}"#
+        let general = #"""
+            {"id":"lesson","kind":"chat","contextKey":"general","contextTitle":"","contextUrl":"","contextRef":null,
+             "isVideoContext":false,"title":"通用提问","createdAt":1000,"updatedAt":2000,
+             "summaryAnchor":{"coveredMessageCount":2,"coveredMessageIds":["old-user","old-answer"],"text":"前一轮摘要"},
+             "messages":[{"id":"old-user","role":"user","content":"通用提问"},
+                         {"id":"old-answer","role":"assistant","content":"答复📚"},
+                         {"role":"user","content":"后续问题"},{"role":"assistant","content":"后续答复"}]}
+            """#
+        let quiz = #"{"old-answer:1":{"completed":true}}"#
         let key = "androidConversation:general:lesson"
+        let main = "androidConversation:general:general-main-stream"
         let old = """
             CREATE TABLE videos (
                 id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL, url TEXT NOT NULL,
@@ -114,7 +123,7 @@ final class VideoConversationTests: XCTestCase {
             ALTER TABLE videos ADD COLUMN cover TEXT NOT NULL DEFAULT '';
             INSERT INTO videos VALUES ('video','双语','作者','https://example.test',1,0,1,'');
             CREATE TABLE general_chat_assets (id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL);
-            INSERT INTO general_chat_assets VALUES ('\(key)','\(general)');
+            INSERT INTO general_chat_assets VALUES ('\(key)','\(general)'),('quiz:\(key)','\(quiz)');
             CREATE TABLE notes (
                 clip TEXT REFERENCES videos(id) ON DELETE CASCADE, track TEXT NOT NULL,
                 body TEXT NOT NULL, preview TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(clip, track)
@@ -135,7 +144,24 @@ final class VideoConversationTests: XCTestCase {
         XCTAssertEqual(migrated.map(\.track), ["en", "zh", "legacy"])
         XCTAssertEqual(migrated.map(\.messageCount), [3, 2, 2])
         XCTAssertEqual(migrated.map(\.updated), [2, 1, 0.5])
-        XCTAssertEqual(try json(upgraded.readChatAsset(key: key)), try json(general))
+        XCTAssertNil(upgraded.readChatAsset(key: key))
+        XCTAssertNil(upgraded.readChatAsset(key: "quiz:\(key)"))
+        XCTAssertEqual(try json(upgraded.readChatAsset(key: "quiz:\(main)")), try json(quiz))
+        let stream = try json(upgraded.readChatAsset(key: main))
+        let messages = try XCTUnwrap(stream["messages"] as? [[String: Any]])
+        XCTAssertEqual(messages.compactMap { $0["content"] as? String }, ["通用提问", "答复📚", "后续问题", "后续答复"])
+        XCTAssertEqual(messages.compactMap { $0["segmentId"] as? String }, Array(repeating: "lesson", count: 4))
+        let ids = messages.compactMap { $0["id"] as? String }
+        XCTAssertEqual(Array(ids.prefix(2)), ["old-user", "old-answer"])
+        XCTAssertEqual(Set(ids).count, 4)
+        XCTAssertFalse(ids.contains(""))
+        XCTAssertEqual(upgraded.queryChat(sql: """
+            SELECT segmentId, messageCount, json_extract(summaryAnchor,'$.text')
+            FROM general_topics WHERE assetKey=?
+            """, args: [main]), [["lesson", "4", "前一轮摘要"]])
+        XCTAssertEqual(upgraded.queryChat(sql: """
+            SELECT COUNT(*) FROM general_pending p JOIN general_stream m ON m.seq=p.seq WHERE m.segmentId=?
+            """, args: ["lesson"]), [["4"]])
         XCTAssertEqual(try json(upgraded.read(clip: "video", track: "en")), try json(english))
         let legacy = try record(upgraded, clip: "video", track: "legacy")
         XCTAssertEqual(legacy["marks"] as? [Double], [])
@@ -145,8 +171,8 @@ final class VideoConversationTests: XCTestCase {
             FROM notes WHERE clip=? AND track=?
             """, args: ["video", "en"]), [["9.25", ""]])
         XCTAssertEqual(upgraded.queryChat(sql: """
-            SELECT json_extract(body,'$.title'), json_type(body,'$.messages') FROM general_chat_assets WHERE id=?
-            """, args: [key]), [["通用提问", ""]])
+            SELECT json_extract(body,'$.lastSegmentId'), json_type(body,'$.messages') FROM general_chat_assets WHERE id=?
+            """, args: [main]), [["lesson", ""]])
         XCTAssertEqual(upgraded.queryChat(sql: """
             SELECT name FROM sqlite_master WHERE type='index' AND name IN ('notes_pending','notes_history')
             """, args: []), [])
@@ -156,7 +182,8 @@ final class VideoConversationTests: XCTestCase {
         let indexed = try XCTUnwrap(reopened.listVideoConversations())
         XCTAssertEqual(indexed.map(\.track), ["zh", "en", "legacy"])
         XCTAssertEqual(indexed.map(\.messageCount), [3, 3, 2])
-        XCTAssertEqual(try json(reopened.readChatAsset(key: key)), try json(general))
+        XCTAssertNil(reopened.readChatAsset(key: key))
+        XCTAssertEqual(try json(reopened.readChatAsset(key: main)), stream)
         XCTAssertEqual(try json(reopened.read(clip: "video", track: "en")), try json(english))
         XCTAssertEqual(reopened.read(clip: "video", track: "broken"), "{")
     }

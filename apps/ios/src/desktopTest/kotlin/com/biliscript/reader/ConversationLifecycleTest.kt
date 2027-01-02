@@ -243,10 +243,12 @@ class ConversationLifecycleTest {
         }
     }
 
-    private fun withGeneral(block: suspend CoroutineScope.(CoreReader) -> Unit) = runBlocking {
+    private fun withGeneral(
+        nextFrame: suspend (Int) -> Unit = pauseAfterFirstEvent(), block: suspend CoroutineScope.(CoreReader) -> Unit
+    ) = runBlocking {
         withTimeout(30_000) {
             Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { thread ->
-                val source = Replay(::asset, nextFrame = pauseAfterFirstEvent())
+                val source = Replay(::asset, nextFrame = nextFrame)
                 val reader = CoreReader(thread, source, ::installPlatform, TestChatArchive())
                 try {
                     block(reader)
@@ -255,6 +257,36 @@ class ConversationLifecycleTest {
                 }
             }
         }
+    }
+
+    @Test fun migratedMessageIdsSurviveFollowUpEditAndRetryWithoutChangingAdjacentSegments() = withGeneral({ yield() }) { reader ->
+        val old = StoredTurn(Turn("旧问题", answer = "旧回答", segmentId = "lesson", createdAtMs = 1L),
+            userId = "lesson-user-1", assistantId = "imported-answer")
+        reader.saveGeneral(GENERAL_MAIN_STREAM_ID, TurnHistory(listOf(old)))
+        val other = Turn("相邻话题", answer = "保留这一轮", segmentId = "other", createdAtMs = 2L)
+        reader.saveGeneral(GENERAL_MAIN_STREAM_ID, TurnHistory(other))
+        val chats = GeneralConversations(reader, this) { 0L }
+        chats.selectSegment("lesson")
+        chats.submit("继续原话题")
+        chats.current.awaitReply()
+        assertNull(chats.current.error)
+        val continued = checkNotNull(reader.loadSegment("lesson"))
+        assertEquals(listOf("旧问题", "继续原话题"), continued.map { it.question })
+        assertEquals("lesson-user-1", continued.rows.first().userId)
+        assertNotEquals("lesson-user-1", continued.rows.last().userId)
+        chats.current.resend(0, "修订旧问题")
+        chats.current.awaitReply()
+        assertNull(chats.current.error)
+        chats.current.resend(0)
+        chats.current.awaitReply()
+        assertNull(chats.current.error)
+        val edited = checkNotNull(reader.loadSegment("lesson")).rows.single()
+        assertEquals("修订旧问题", edited.turn.question)
+        assertEquals("lesson-user-1", edited.userId)
+        assertEquals("imported-answer", edited.assistantId)
+        chats.delete("lesson")
+        assertNull(reader.loadSegment("lesson"))
+        assertEquals(other, reader.loadSegment("other")?.single())
     }
 
     @Test fun mainSegmentsCanFinishInReverseOrderAndReturnToTheOriginalStream() = withGeneral { reader ->
