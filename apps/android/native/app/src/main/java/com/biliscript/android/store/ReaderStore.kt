@@ -532,15 +532,12 @@ internal class ReaderStore(
     }
 
     suspend fun loadGeneralSegment(id: String?): Result<JSONObject?> = safeCall {
-        host.storage.history.loadGeneralSegment(id)?.let(::JSONObject)
+        val row = host.storage.history.loadGeneralSegment(id) ?: return@safeCall null
+        host.scheduleGeneralIndex()
+        JSONObject(row)
     }
 
     suspend fun generalTopics() = safeCall { host.storage.generalTopics() }
-
-    suspend fun mergeLegacy(ids: List<String>) = safeCall {
-        host.storage.mergeLegacy(ids)
-        host.scheduleGeneralIndex()
-    }
 
     suspend fun deleteGeneralSegment(id: String) = safeCall {
         host.storage.deleteGeneralSegment(id).also { if (it) host.scheduleGeneralIndex() }

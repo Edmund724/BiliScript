@@ -111,7 +111,7 @@ class NativeStorageTest {
     }
 
     @Test
-    fun releasedV1ConversationsKeepOriginalKeysMessagesAndAttachments() {
+    fun releasedV1ConversationsMoveToMainAndKeepVideoKeysMessagesAndAttachments() {
         val old = compactionRecord("general", "旧通用提问")
         val attachment = JSONObject("""{"name":"原稿.txt","mime":"text/plain","content":"ABC123","byteLength":6}""")
         old.getJSONArray("messages").getJSONObject(0).put("attachments", JSONArray().put(attachment))
@@ -124,18 +124,19 @@ class NativeStorageTest {
         seedLegacyDatabase(mapOf(archiveKey to old.toString(), videoAsset to video.toString()), 1)
         withStorage { runtime ->
             assertEquals("true", runtime.evaluate("biliscriptCore.reader.history.backfillGeneralIndex().then(JSON.stringify)"))
-            assertFalse(contains("user-asset", MAIN_STREAM_KEY))
+            assertTrue(contains("user-asset", MAIN_STREAM_KEY))
             val meta = JSONObject(runtime.evaluate("""__bsStorage.readGeneralIndex('["meta"]')"""))
-            assertEquals(6, JSONObject(meta.getString("meta")).getInt("count"))
-            val recent = JSONArray(runtime.evaluate("""__bsStorage.readGeneralMessages('{"recent":10}')"""))
-            assertEquals(6, recent.length())
+            assertEquals(12, JSONObject(meta.getString("meta")).getInt("count"))
+            val recent = JSONArray(runtime.evaluate("""__bsStorage.readGeneralMessages('{"recent":12}')"""))
+            assertEquals(12, recent.length())
             assertEquals("视频问题", recent.getJSONObject(0).getJSONObject("message").getString("content"))
-            assertEquals(null, latestGeneralTurn("q1"))
+            assertEquals("旧通用提问", recent.getJSONObject(6).getJSONObject("message").getString("content"))
+            assertEquals(6, JSONArray(checkNotNull(latestGeneralTurn("q1"))).length())
         }
         NativeStorage(context, database).use { storage ->
-            assertSegment(old.toString(), storage.read("user-asset", archiveKey), "legacy:conv-1")
+            assertFalse(storage.contains("user-asset", archiveKey))
             assertSegment(video.toString(), storage.read("user-asset", videoAsset), "video:conv-1")
-            val loaded = JSONObject(checkNotNull(storage.history.loadConversation("general", "conv-1")))
+            val loaded = JSONObject(checkNotNull(storage.history.loadGeneralSegment("conv-1")))
             val restored = loaded.getJSONArray("messages").getJSONObject(0).getJSONArray("attachments")
             assertEquals("ABC123", restored.getJSONObject(0).getString("content"))
             val videoRecord = JSONObject(checkNotNull(storage.history.loadConversation(videoKey, "conv-1")))
@@ -188,12 +189,73 @@ class NativeStorageTest {
             assertEquals("历史内容", saved.getJSONArray("messages").getJSONObject(0).getString("content"))
         }
         context.openOrCreateDatabase(database, 0, null).use { db ->
-            assertEquals(6, db.version)
+            assertEquals(7, db.version)
             assertEquals(42L, db.compileStatement("SELECT seq FROM general_messages").use { it.simpleQueryForLong() })
             assertEquals(51L, db.compileStatement("SELECT token FROM general_state").use { it.simpleQueryForLong() })
             assertEquals("历史内容", db.topics(key).single().label)
             val stored = JSONObject(checkNotNull(db.readBlob("user_assets", key)).decodeToString())
             assertFalse(stored.has("summaryAnchor"))
+        }
+    }
+
+    @Test
+    fun splitV6TopicsMergeInActivityOrderWithoutReplacingVideoAnchors() {
+        val latest = compactionRecord("general", "最近的问题").put("updatedAt", 9L)
+            .put("summaryAnchor", JSONObject("""{"text":"最近摘要","coveredMessageCount":2}"""))
+        val earlier = compactionRecord("general", "早期的问题").put("id", "early")
+        val clip = "youtube|abcdefghijk|0"
+        val video = compactionRecord(clip, "视频问题")
+            .put("summaryAnchor", JSONObject("""{"text":"视频摘要","coveredMessageCount":2}"""))
+        NativeStorage(context, database).use { storage ->
+            storage.persist("user-asset", listOf(
+                LocalRecord("androidConversation:general:conv-1", latest.toString()),
+                LocalRecord("androidConversation:general:early", earlier.toString()),
+                LocalRecord("androidConversation:$clip:conv-1", video.toString())
+            ))
+        }
+        context.openOrCreateDatabase(database, 0, null).use { db ->
+            db.version = 6
+            val sql = "SELECT COUNT(*) FROM general_topics WHERE summaryAnchor<>''"
+            assertEquals(2L, db.compileStatement(sql).use { it.simpleQueryForLong() })
+        }
+        NativeStorage(context, database).use { storage ->
+            val current = JSONObject(checkNotNull(storage.history.loadGeneralSegment(null)))
+            assertEquals("conv-1", current.getString("lastSegmentId"))
+            assertEquals(12, current.getInt("messageCount"))
+            assertEquals("最近的问题", current.getJSONArray("messages").getJSONObject(0).getString("content"))
+            val anchor = JSONObject(checkNotNull(storage.read("user-asset", "generalSummary:conv-1")))
+            assertEquals("最近摘要", anchor.getString("text"))
+            assertSegment(video.toString(), storage.history.loadConversation(clip, "conv-1"), "video:conv-1")
+        }
+        NativeStorage(context, database).use { storage ->
+            assertEquals(listOf("conv-1", "early"), storage.generalTopics().map { it.segmentId })
+            assertFalse(storage.contains("user-asset", "androidConversation:general:conv-1"))
+            assertFalse(storage.contains("user-asset", "androidConversation:general:early"))
+        }
+    }
+
+    @Test
+    fun failedMergeRollsBackMovedMessagesAndDeletedAssetsTogether() {
+        val key = "androidConversation:general:conv-1"
+        val archive = compactionRecord("general", "旧话题").toString()
+        NativeStorage(context, database).use { storage ->
+            storage.persist("user-asset", listOf(LocalRecord(key, archive)))
+        }
+        context.openOrCreateDatabase(database, 0, null).use { db ->
+            db.version = 6
+            db.execSQL("""CREATE TRIGGER fail_merge AFTER DELETE ON user_assets WHEN OLD.name='$key'
+                BEGIN SELECT RAISE(ABORT,'migration aborted'); END""")
+        }
+        NativeStorage(context, database).use { storage ->
+            assertTrue(runCatching { storage.contains("user-asset", MAIN_STREAM_KEY) }.isFailure)
+        }
+        context.openOrCreateDatabase(database, 0, null).use { db ->
+            assertEquals(6, db.version)
+            assertEquals(null, db.readBlob("user_assets", MAIN_STREAM_KEY))
+            assertEquals("旧话题", db.topics(key).single().label)
+            val saved = GeneralStreamSql { db }.load(key)
+            assertSegment(archive, saved?.toString(), "legacy:conv-1")
+            assertEquals(0L, db.compileStatement("SELECT COUNT(*) FROM general_stream").use { it.simpleQueryForLong() })
         }
     }
 
@@ -212,13 +274,14 @@ class NativeStorageTest {
             MAIN_STREAM_KEY to main.toString()
         ), 1)
         NativeStorage(context, database).use { storage ->
-            storage.mergeLegacy(listOf("conv-1", "latest"))
-            storage.mergeLegacy(listOf("conv-1", "latest"))
+            assertFalse(storage.contains("user-asset", key))
+            assertFalse(storage.contains("user-asset", "androidConversation:general:latest"))
         }
         NativeStorage(context, database).use { storage ->
             assertEquals(setOf("正在讨论", "以前的问题", "同名旧话题"), storage.generalTopics().map { it.label }.toSet())
             val selected = JSONObject(checkNotNull(storage.history.loadGeneralSegment(null)))
             assertEquals("latest", selected.getString("lastSegmentId"))
+            assertEquals(18, selected.getInt("messageCount"))
             assertEquals("正在讨论", selected.getJSONArray("messages").getJSONObject(0).getString("content"))
             val old = JSONObject(checkNotNull(storage.history.loadGeneralSegment("conv-1")))
             assertEquals(6, old.getJSONArray("messages").length())
@@ -430,17 +493,19 @@ class NativeStorageTest {
         ), 2)
         withStorage { runtime ->
             val latest = JSONObject(runtime.evaluate("__bsStorage.readGeneralSegment()"))
-            assertEquals(6, latest.getInt("messageCount"))
+            assertEquals(12, latest.getInt("messageCount"))
             val segment = latest.getJSONArray("messages")
             assertEquals(2, segment.length())
             assertEquals("q3", segment.getJSONObject(0).getString("id"))
             assertEquals("seg-b", segment.getJSONObject(1).getString("segmentId"))
             assertEquals(anchor, runtime.evaluate("__bsStorage.readGeneralSummary('seg-a')"))
             assertSegment(video, read("user-asset", videoKey), "video:conv-1")
-            assertSegment(archive, read("user-asset", archiveKey), "legacy:conv-1")
+            assertFalse(contains("user-asset", archiveKey))
+            val merged = JSONObject(checkNotNull(history.loadGeneralSegment("conv-1")))
+            assertEquals("归档问题", merged.getJSONArray("messages").getJSONObject(0).getString("content"))
         }
         context.openOrCreateDatabase(database, 0, null).use { db ->
-            assertEquals(6, db.version)
+            assertEquals(7, db.version)
             assertEquals(18L, db.compileStatement("SELECT COUNT(*) FROM general_messages").use { it.simpleQueryForLong() })
             val header = db.rawQuery("SELECT value FROM user_assets WHERE name=?", arrayOf(MAIN_STREAM_KEY)).use {
                 check(it.moveToFirst())
@@ -452,7 +517,7 @@ class NativeStorageTest {
         NativeStorage(context, database).use { storage ->
             val saved = JSONObject(checkNotNull(storage.history.loadConversation("general", "general-main-stream")))
             val messages = saved.getJSONArray("messages")
-            assertEquals(6, messages.length())
+            assertEquals(12, messages.length())
             assertEquals("seg-a", messages.getJSONObject(1).getString("segmentId"))
             val attachment = messages.getJSONObject(2).getJSONArray("attachments").getJSONObject(0)
             assertEquals("QX4729", attachment.getString("content"))

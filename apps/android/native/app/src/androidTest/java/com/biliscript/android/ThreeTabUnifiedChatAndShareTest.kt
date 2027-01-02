@@ -1677,13 +1677,13 @@ class ThreeTabUnifiedChatAndShareTest {
                 suspend fun seed(id: String, key: String, title: String, question: String, answer: String) {
                     store.saveConversation(
                         JSONObject()
-                            .put("id", id)
+                            .put("id", if (key == GENERAL_CHAT_CONTEXT_KEY) GENERAL_MAIN_STREAM_ID else id)
                             .put("kind", "chat")
                             .put("contextKey", key)
                             .put("isVideoContext", key != GENERAL_CHAT_CONTEXT_KEY)
                             .put("title", title)
                             .put("messages", JSONArray()
-                                .put(JSONObject().put("role", "user").put("content", question))
+                                .put(JSONObject().put("role", "user").put("content", question).put("segmentId", id))
                                 .put(JSONObject().put("role", "assistant").put("content", answer)))
                     ).getOrThrow()
                 }
@@ -1876,7 +1876,7 @@ class ThreeTabUnifiedChatAndShareTest {
             store.setVideoOpening(VideoOpening(VideoOpenMode.READER))
             runBlocking {
                 val generalConv = JSONObject()
-                    .put("id", "conv_general_1")
+                    .put("id", GENERAL_MAIN_STREAM_ID)
                     .put("kind", "chat")
                     .put("title", "通用问题记录")
                     .put("contextKey", GENERAL_CHAT_CONTEXT_KEY)
@@ -1885,7 +1885,8 @@ class ThreeTabUnifiedChatAndShareTest {
                     .put("isVideoContext", false)
                     .put("createdAt", 1765700000000L)
                     .put("updatedAt", 1765700000000L)
-                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "你好")))
+                    .put("messages", JSONArray().put(JSONObject()
+                        .put("role", "user").put("content", "你好").put("segmentId", "conv_general_1")))
                 store.saveConversation(generalConv).getOrThrow()
             }
 

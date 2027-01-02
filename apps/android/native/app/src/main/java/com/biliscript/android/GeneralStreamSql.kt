@@ -6,11 +6,13 @@ import android.os.ParcelFileDescriptor
 import com.biliscript.mobile.reader.ChatSchema
 import com.biliscript.mobile.reader.CONVERSATION_PREFIX
 import com.biliscript.mobile.reader.GENERAL_MAIN_KEY
-import com.biliscript.mobile.reader.GENERAL_MAIN_STREAM_ID
 import com.biliscript.mobile.reader.GENERAL_PREFIX
 import com.biliscript.mobile.reader.GENERAL_SUMMARY
 import com.biliscript.mobile.reader.GeneralStreamStorage
 import com.biliscript.mobile.reader.HISTORY_PAGE
+import com.biliscript.mobile.reader.LEGACY_GENERAL_KEYS
+import com.biliscript.mobile.reader.LegacyGeneralStore
+import com.biliscript.mobile.reader.mergeLegacyGeneral
 import java.util.UUID
 import kotlinx.serialization.json.*
 
@@ -44,7 +46,34 @@ internal fun JsonObject.text(field: String) =
 private fun SQLiteDatabase.header(key: String): JsonObject? =
     readBlob("user_assets", key)?.let { Json.parseToJsonElement(it.decodeToString()).jsonObject }
 
+private fun SQLiteDatabase.putAsset(key: String, row: JsonObject) =
+    execSQL("INSERT OR REPLACE INTO user_assets VALUES (?,?)", arrayOf(key, row.toString().encodeToByteArray()))
+
 internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : GeneralStreamStorage {
+    private class LegacyStore(private val db: SQLiteDatabase) : LegacyGeneralStore {
+        private val stream = GeneralStreamSql { db }
+
+        override fun readAsset(key: String): JsonObject? =
+            if (key.startsWith(GENERAL_PREFIX) && key != GENERAL_MAIN_KEY) stream.load(key) else db.header(key)
+
+        override fun writeAsset(key: String, row: JsonObject) = db.putAsset(key, row)
+
+        override fun appendSegment(row: JsonObject, summaries: JsonObject?) =
+            write(db, GENERAL_MAIN_KEY, row, true, null, summaries)
+
+        override fun removeLegacy(key: String) {
+            clear(db, key)
+            db.delete("user_assets", "name IN (?,?)", arrayOf(key, "quiz:$key"))
+        }
+
+        override fun hasSegment(id: String): Boolean = db.rawQuery(
+            "SELECT 1 FROM general_topics WHERE assetKey=? AND segmentId=?", arrayOf(GENERAL_MAIN_KEY, id)
+        ).use { it.moveToFirst() }
+
+        override fun hasMessage(id: String): Boolean =
+            db.rawQuery("SELECT 1 FROM general_stream WHERE id=?", arrayOf(id)).use { it.moveToFirst() }
+    }
+
     companion object {
         private const val FIELDS = "id,seq,position,pageTitle,pageOrigin,CASE WHEN length(value)<1048576 THEN value END,assetKey"
         private val recallFields = setOf("role", "content", "userInput", "segmentId", "createdAt", "pageAnchor")
@@ -69,7 +98,14 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
             }
             create(db)
             if (oldVersion in 2..4) rebuild()
+            if (oldVersion < 6) splitTopics(db)
+            val legacy = rawQuery(LEGACY_GENERAL_KEYS, null).use {
+                buildList { while (it.moveToNext()) add(it.getString(0)) }
+            }
+            mergeLegacyGeneral(legacy, LegacyStore(db))
+        }
 
+        private fun splitTopics(db: SQLiteDatabase) = with(db) {
             fun keys(prefix: String) = rawQuery("SELECT name FROM user_assets WHERE name GLOB ?", arrayOf("$prefix*")).use {
                 buildList { while (it.moveToNext()) add(it.getString(0)) }
             }
@@ -129,7 +165,7 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
                 write(db, key, row, false, null, null)
             } else {
                 clear(db, key)
-                db.execSQL("INSERT OR REPLACE INTO user_assets VALUES (?,?)", arrayOf(key, row.toString().encodeToByteArray()))
+                db.putAsset(key, row)
             }
         }
 
@@ -245,8 +281,7 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
                 put("messageCount", count)
                 put("hasImages", hasImages)
             }
-            val put = "INSERT OR REPLACE INTO user_assets VALUES (?,?)"
-            db.execSQL(put, arrayOf(key, meta.toString().encodeToByteArray()))
+            db.putAsset(key, meta)
             if (segmentId != null && messages.isEmpty()) topics[segmentId] = ChatTopic(segmentId)
             for (topic in topics.values) topic.save(db, key, row)
             if (!append && main) {
@@ -362,70 +397,6 @@ internal class GeneralStreamSql(private val database: () -> SQLiteDatabase) : Ge
             arrayOf(id)
         )
         return rows.takeIf { it.isNotEmpty() }?.let { JsonArray(it).toString() }
-    }
-
-    fun mergeLegacy(ids: List<String>) = database().inWrite {
-        val previous = header(GENERAL_MAIN_KEY)
-        for (sourceId in ids) {
-            require(sourceId.isNotBlank() && sourceId != GENERAL_MAIN_STREAM_ID)
-            val key = GENERAL_PREFIX + sourceId
-            val old = load(key) ?: continue
-            require(old.text("kind") == "chat" && old.text("contextKey") == "general")
-            val entries = old.getValue("messages").jsonArray
-            if (entries.isNotEmpty()) {
-                val segment = if (topics(GENERAL_MAIN_KEY, sourceId).isEmpty()) sourceId else UUID.randomUUID().toString()
-                val renamed = mutableMapOf<String, String>()
-                val created = old["createdAt"]?.jsonPrimitive?.longOrNull ?: 0L
-                val messages = entries.mapIndexed { index, entry ->
-                    val raw = entry.jsonObject
-                    val id = raw.text("id")
-                    val collision = rawQuery("SELECT 1 FROM general_stream WHERE id=?", arrayOf(id)).use { it.moveToFirst() }
-                    val target = if (collision) UUID.randomUUID().toString().also { renamed[id] = it } else id
-                    buildJsonObject {
-                        raw.forEach { (name, value) -> put(name, value) }
-                        put("segmentId", segment)
-                        put("id", target)
-                        if ((raw["createdAt"]?.jsonPrimitive?.longOrNull ?: 0L) <= 0) put("createdAt", created + index)
-                    }
-                }
-                val row = buildJsonObject {
-                    put("id", GENERAL_MAIN_STREAM_ID)
-                    put("title", "通用对话")
-                    put("kind", "chat")
-                    put("contextKey", "general")
-                    put("isVideoContext", false)
-                    put("createdAt", created)
-                    put("updatedAt", old["updatedAt"] ?: JsonPrimitive(created))
-                    previous?.forEach { (name, value) -> put(name, value) }
-                    put("messages", JsonArray(messages))
-                }
-                write(this, GENERAL_MAIN_KEY, row, true, null, null)
-                (old["summaryAnchor"] as? JsonObject)?.let { anchor ->
-                    val covered = anchor["coveredMessageIds"] as? JsonArray
-                    val mapped = if (covered == null) anchor else JsonObject(anchor + ("coveredMessageIds" to
-                        JsonArray(covered.map { renamed[it.jsonPrimitive.content]?.let(::JsonPrimitive) ?: it })))
-                    setGeneralAnchor(segment, mapped.toString())
-                }
-                header("quiz:$key")?.let { cards ->
-                    val progressKey = "quiz:$GENERAL_MAIN_KEY"
-                    val progress = header(progressKey).orEmpty() + cards.mapKeys { (name) ->
-                        val source = name.substringBeforeLast(':')
-                        renamed[source]?.let { "$it:${name.substringAfterLast(':')}" } ?: name
-                    }
-                    execSQL("INSERT OR REPLACE INTO user_assets VALUES (?,?)",
-                        arrayOf(progressKey, JsonObject(progress).toString().encodeToByteArray()))
-                }
-            }
-            clear(this, key)
-            delete("user_assets", "name IN (?,?)", arrayOf(key, "quiz:$key"))
-        }
-        // 导入旧会话不切换当前话题。主流里的新回合仍按原顺序恢复。
-        val last = previous?.text("lastSegmentId").orEmpty()
-        if (last.isNotEmpty()) {
-            val merged = checkNotNull(header(GENERAL_MAIN_KEY))
-            val row = JsonObject(merged + ("lastSegmentId" to JsonPrimitive(last)))
-            execSQL("UPDATE user_assets SET value=? WHERE name=?", arrayOf(row.toString().encodeToByteArray(), GENERAL_MAIN_KEY))
-        }
     }
 
     fun deleteSegment(segment: String) = database().inWrite {
