@@ -20,8 +20,8 @@ internal interface LegacyGeneralStore {
 private fun JsonObject.time(name: String) = field(name).toLongOrNull()?.takeIf { it > 0 }
 
 // 按活跃时间从早到晚导入。已有主流的当前话题和消息序号不受导入影响。
-internal fun mergeLegacyGeneral(keys: List<String>, store: LegacyGeneralStore) = with(store) {
-    if (keys.isEmpty()) return
+internal fun mergeLegacyGeneral(keys: List<String>, store: LegacyGeneralStore): Unit = with(store) {
+    if (keys.isEmpty()) return@with
     val previous = readAsset(GENERAL_MAIN_KEY)
     val quizKey = "quiz:$GENERAL_MAIN_KEY"
     var firstCreated: Long? = null
