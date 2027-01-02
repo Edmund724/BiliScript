@@ -64,12 +64,9 @@ internal fun rememberAppleNavigation(
                     val visit = target.readerVisit()
                     if (visit == null) {
                         val conversations = checkNotNull(general).value.conversations
-                        val segment = target.track
-                        if (segment != null) {
-                            conversations.ensureMainStreamLoaded()
-                            conversations.selectSegment(segment)
-                        } else conversations.open(target.id)
-                        if (conversations.current.id != target.id ||
+                        val segment = target.track ?: target.id.takeUnless { it == GENERAL_MAIN_STREAM_ID }
+                        conversations.open(GENERAL_MAIN_STREAM_ID, segment)
+                        if (conversations.current.id != GENERAL_MAIN_STREAM_ID ||
                             segment != null && conversations.current.activeSegmentId != segment) {
                             notice(conversations.error ?: "无法切换对话，请稍后从历史记录打开。")
                             return@LaunchedEffect

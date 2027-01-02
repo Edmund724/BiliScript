@@ -44,10 +44,7 @@ internal class AppleChatSession(
         reader.stopIfRevoked()
     }
 
-    fun open(id: String) = scope.launch {
-        if (id.startsWith("chat:")) conversations.open(id.removePrefix("chat:"))
-        else conversations.selectSegment(id)
-    }
+    fun open(segment: String) = scope.launch { conversations.selectSegment(segment) }
     fun delete(id: String) = scope.launch { conversations.delete(id) }
 
     fun close() {

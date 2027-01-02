@@ -7,8 +7,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import com.biliscript.mobile.chat.ConversationDeleteButton
 import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.GeneralChatWorkspace
-import com.biliscript.mobile.chat.GeneralSegmentMessage
-import com.biliscript.mobile.chat.generalSegmentEntries
 import com.biliscript.mobile.chat.rememberConversationDrawerState
 import com.biliscript.mobile.chat.rememberConversationSearch
 import com.biliscript.mobile.navigation.MainTab
@@ -78,18 +76,7 @@ internal fun AppleConversations(
             rows
         }
     }
-    val items = remember(clips, byVideo, segments, chats?.history, keyword) {
-        val summaries = chats?.history.orEmpty().filter { it.matchedQuery.orEmpty() == keyword }.associateBy { "chat:" + it.id }
-        val independent = generalSegmentEntries(summaries.flatMap { (id, item) ->
-            listOf(
-                GeneralSegmentMessage(id, "user", item.title, item.updatedAtMs),
-                GeneralSegmentMessage(id, "assistant", item.excerpt, item.updatedAtMs)
-            )
-        }, ::localDate).map {
-            it.copy(messageCount = summaries.getValue(it.id).messageCount, matchedQuery = keyword)
-        }
-        segments + independent + conversations(clips, byVideo)
-    }
+    val items = remember(clips, byVideo, segments) { segments + conversations(clips, byVideo) }
     val currentId = page?.activeTopic?.id ?: chats?.current?.entryId
     fun showChat() {
         if (page != null) flow.back()

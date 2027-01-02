@@ -12,6 +12,7 @@ import com.biliscript.mobile.chat.ConversationDraft
 import com.biliscript.mobile.chat.ConversationQueue
 import com.biliscript.mobile.reader.ActiveTaskItem
 import com.biliscript.mobile.reader.ConversationSession
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -184,13 +185,18 @@ internal abstract class ConversationState(
             error = "请回到应用后再发送。"
             return
         }
-        val replacing = row < turns.size
+        val replaced = rows.getOrNull(row)
+        val replacing = replaced != null
         if (replacing) rows.removeRange(row, rows.size)
         val previous = snapshot()
         if (replacing) turns.context = turns.context.copy(summaryAnchor = null)
         val target = reader.followUpTarget(turn.seconds)
         val additions = turn.followUpQuestions.map { followUpMessage(it) }
-        rows.add(StoredTurn(turn, additions))
+        // 迁入的消息 ID 与当前段名、行号无关。占位、流式更新和最终提交必须定位同一条原问题。
+        val entry = if (turn.segmentId != null) StoredTurn(
+            turn, additions, replaced?.userId ?: Uuid.random().toString(), replaced?.assistantId ?: Uuid.random().toString()
+        ) else StoredTurn(turn, additions)
+        rows.add(entry)
         busy = true
         error = null
         attachmentError = null
@@ -206,7 +212,7 @@ internal abstract class ConversationState(
                     queue.pending.takeSteers(target).map { followUpMessage(it.draft.text.trim(), it.id) }.also { taken ->
                         if (taken.isNotEmpty()) {
                             val last = turns[row]
-                            rows[row] = StoredTurn(last.copy(
+                            rows[row] = entry.copy(turn = last.copy(
                                 followUpQuestions = last.followUpQuestions + taken.map { it.string("content") }
                             ))
                         }
@@ -221,12 +227,12 @@ internal abstract class ConversationState(
                 }
             }
             val display = launch {
-                frames.filterNotNull().collect { task -> rows[row] = StoredTurn(turns[row].applyFrame(task)) }
+                frames.filterNotNull().collect { task -> rows[row] = entry.copy(turn = turns[row].applyFrame(task)) }
             }
             var completed = false
             try {
                 // 先保存裁剪后的提问，重发途中退出应用时可从这条记录重试。
-                if (replacing) save(TurnHistory(previous.rows + StoredTurn(turn.copy(stopped = true), additions), turns.context))
+                if (replacing) save(TurnHistory(previous.rows + entry.copy(turn = turn.copy(stopped = true)), turns.context))
                 if (!stopping) completed = send(previous, { tools.addAll(it) }, steers) { events.trySend(it) }
             } catch (e: CancellationException) {
                 throw e
@@ -248,7 +254,7 @@ internal abstract class ConversationState(
                         processElapsedMs = last.processElapsedMs ?: last.processStartedAtMs?.let { elapsed() - it },
                         processStartedAtMs = null
                     )
-                    rows[row] = StoredTurn(result, tools.toList())
+                    rows[row] = entry.copy(turn = result, toolMessages = tools.toList())
                     stream.replace(null)
                     var advance = false
                     try {
