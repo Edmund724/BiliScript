@@ -237,7 +237,6 @@ internal class UnifiedChatController(
             store.listAllConversations("")
                 .onSuccess { list ->
                     allConversations = list.sortedByDescending { it.updatedAtMs }
-                    migrateLegacyGeneralConversationsIfNeeded(list)
                     if (conversationSearchQuery.isBlank()) {
                         store.generalTopics().onSuccess { topics = topicCards(it) }
                     } else {
@@ -249,17 +248,6 @@ internal class UnifiedChatController(
             conversationsLoading = false
             publishState()
         }
-    }
-
-    private suspend fun migrateLegacyGeneralConversationsIfNeeded(list: List<ConversationSummaryModel>) {
-        val legacy = list.filter {
-            it.contextKey == contextKey && !it.isVideoContext && it.id.isNotBlank() && it.id != GENERAL_MAIN_STREAM_ID
-        }
-        if (legacy.isEmpty()) return
-        val ids = legacy.sortedBy { it.updatedAtMs }.map { it.id }
-        store.mergeLegacy(ids).getOrElse { return }
-        allConversations = allConversations.filterNot { it.contextKey == contextKey && it.id in ids }
-        loadMainStream()
     }
 
     fun updateConversationSearchQuery(query: String) {

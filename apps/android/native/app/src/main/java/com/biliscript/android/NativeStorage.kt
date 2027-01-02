@@ -27,7 +27,7 @@ internal class NativeStorage(
     private val cacheLock = ReentrantLock()
     override fun <T> serialized(action: () -> T): T = cacheLock.withLock(action)
     private val keystore = StorageKeystore(databaseName)
-    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 6) {
+    private val helper = object : SQLiteOpenHelper(context.applicationContext, databaseName, null, 7) {
         override fun onCreate(db: SQLiteDatabase) {
             GeneralStreamSql.create(db)
             for (table in listOf("preferences", "local_values", "credentials", "user_assets")) {
@@ -194,8 +194,6 @@ internal class NativeStorage(
         if (activeChatTasks("general").any { Json.parseToJsonElement(it).jsonObject.text("segmentId") == segment }) false
         else generalStream.deleteSegment(segment)
     }
-
-    fun mergeLegacy(ids: List<String>) = serialized { generalStream.mergeLegacy(ids) }
 
     private fun readGeneralIndex(keys: List<String>) = buildJsonObject {
         visitGeneralIndex(keys) { key, bytes -> put(key, bytes.decodeToString()) }
