@@ -7,8 +7,6 @@ import com.biliscript.mobile.core.optRawString
 import com.biliscript.mobile.reader.ActiveTaskItem
 import com.biliscript.mobile.reader.ContactSheetMode
 import com.biliscript.mobile.reader.ConversationSession
-import com.biliscript.mobile.reader.GENERAL_MAIN_STREAM_ID
-import com.biliscript.mobile.reader.GENERAL_PREFIX
 import com.biliscript.mobile.reader.MemoryStorage
 import com.biliscript.mobile.reader.SubtitleIndexCache
 import com.biliscript.mobile.reader.SubtitleQuoteDraft
@@ -114,9 +112,9 @@ internal class HarmonyChat(
     private var indexing: Job? = null
     private val anchors = mutableMapOf<HarmonyThreadId, JsonObject>()
     private val segments by lazy {
-        val topics = chatStore.generalTopics()
-        entries.value = topics.map { it.entry() }
-        topics.associate { (id, segment) -> (segment ?: id) to HarmonyThreadId(null, id, segment) }.toMutableMap()
+        chatStore.generalTopics().associate { it.segment to it.entry() }.toMutableMap().also {
+            entries.value = it.values.toList()
+        }
     }
     private var selectedSegment = false
     private var pendingDraft: HarmonyThreadId? = null
@@ -179,8 +177,7 @@ internal class HarmonyChat(
     fun videoRows() = (pendingVideos.values + archive.videoChatRows()).distinctBy { it.id }
 
     fun searchMessages(entry: ConversationEntry): JsonArray {
-        val id = if (entry.videoKey != null) HarmonyThreadId(entry.videoTopic())
-            else segments[entry.id] ?: return JsonArray(emptyList())
+        val id = if (entry.videoKey != null) HarmonyThreadId(entry.videoTopic()) else HarmonyThreadId(entry.id)
         val thread = sessions[id]
         val state = thread?.state?.value
         if (thread != null && state != null && (state.requestId != null || thread.unsavedFrom != null)) {
@@ -198,7 +195,7 @@ internal class HarmonyChat(
         }
     }
 
-    private fun newSegment() = HarmonyThreadId(null, GENERAL_MAIN_STREAM_ID, "seg_${Uuid.random().toString().take(12)}")
+    private fun newSegment() = HarmonyThreadId("seg_${Uuid.random().toString().take(12)}")
 
     private fun select(id: HarmonyThreadId, explicit: Boolean = false) {
         val previous = general.value
@@ -215,21 +212,13 @@ internal class HarmonyChat(
     }
 
     private fun selectRecent() {
-        val keys = segments
-        val recent = entries.value.maxByOrNull { it.updatedAtMs }
-        select(recent?.let { keys[it.id] } ?: newSegment())
+        val recent = segments.values.maxByOrNull { it.updatedAtMs }
+        select(recent?.let { HarmonyThreadId(it.id) } ?: newSegment())
     }
 
     private fun updateSegment(id: HarmonyThreadId, turns: List<MobileChatTurn>) {
-        val keys = segments
-        val others = entries.value.filterNot { it.id == id.entryId }
-        if (turns.isEmpty()) {
-            keys.remove(id.entryId)
-            entries.value = others
-        } else {
-            keys[id.entryId] = id
-            entries.value = (others + id.pendingEntry(turns)).sortedByDescending { it.updatedAtMs }
-        }
+        if (turns.isEmpty()) segments.remove(id.entryId) else segments[id.entryId] = id.pendingEntry(turns)
+        entries.value = segments.values.sortedByDescending { it.updatedAtMs }
     }
 
     fun openGeneral(id: String? = null) = scope.launch {
@@ -237,7 +226,7 @@ internal class HarmonyChat(
             if (id == null) {
                 if (general.value == null) selectRecent()
             } else {
-                segments[id]?.let { select(it, explicit = true) }
+                if (id in segments) select(HarmonyThreadId(id), explicit = true)
             }
         }
     }
@@ -260,10 +249,10 @@ internal class HarmonyChat(
 
     fun deleteGeneral(id: String) = scope.launch {
         try {
-            val key = segments[id] ?: return@launch
+            if (id !in segments) return@launch
+            val key = HarmonyThreadId(id)
             val active = sessions[key]
-            fun remove() = key.segmentId?.let(chatStore::deleteSegment)
-                ?: archive.removeChatAssets(Json.encodeToString(listOf(GENERAL_PREFIX + key.conversationId)))
+            fun remove() = chatStore.deleteSegment(id)
             check(active?.session?.delete { remove() } ?: remove())
             sessions.remove(key)?.release()
             anchors.remove(key)
@@ -449,7 +438,7 @@ internal class HarmonyChat(
                 return@launch
             }
             val previous = thread.state.value.turns.lastOrNull()
-            if (thread.id.segmentId != null && previous != null && !selectedSegment) {
+            if (previous != null && !selectedSegment) {
                 val worker = workerSource()
                 if (worker == null) {
                     thread.state.update { it.copy(error = "对话服务尚未加载，请稍后重试。") }
@@ -464,8 +453,8 @@ internal class HarmonyChat(
                     return@launch
                 }
                 if (thread !== general.value || thread.state.value.turns.lastOrNull() !== previous) return@launch
-                if (!selectedSegment && next != thread.id.segmentId) {
-                    val id = HarmonyThreadId(null, GENERAL_MAIN_STREAM_ID, next)
+                if (!selectedSegment && next != thread.id.entryId) {
+                    val id = HarmonyThreadId(next)
                     thread.draft.compareAndSet(draft, draft.cleared())
                     this@HarmonyChat.thread(id).draft.value = draft
                     select(id)

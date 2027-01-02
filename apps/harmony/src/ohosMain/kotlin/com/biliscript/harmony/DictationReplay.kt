@@ -109,7 +109,7 @@ internal suspend fun replayDictation(
             val quote = ChatQuoteAttachment("保留引用正文", startSec = 1.0, endSec = 3.0)
             val attachment = ChatTextAttachment("att-1", "笔记.txt", "text/plain", 6L, "附件正文")
             val initialDraft = ChatComposerDraft("", quote = quote, attachments = listOf(attachment))
-            val thread = HarmonyChatThread(HarmonyThreadId(null, "dictation-thread"), this, emptyList())
+            val thread = HarmonyChatThread(HarmonyThreadId("dictation-thread"), this, emptyList())
             thread.draft.value = initialDraft
 
             val mic = ReplayDictationMicrophone()

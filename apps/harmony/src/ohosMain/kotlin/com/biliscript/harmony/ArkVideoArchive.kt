@@ -53,7 +53,7 @@ internal class ArkVideoArchive(private val db: ArkDatabase) : VideoArchive, Deri
                 id TEXT PRIMARY KEY ON CONFLICT REPLACE, body TEXT NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS derived_cache (
                 id TEXT PRIMARY KEY ON CONFLICT REPLACE, clip TEXT NOT NULL, metadata TEXT NOT NULL, body TEXT NOT NULL)""")
-            check(conversationStore.initialize())
+            check(conversationStore.create())
             db.execute("DELETE FROM chunks WHERE updated < strftime('%s','now','-7 days') + 0")
         }
         refresh()

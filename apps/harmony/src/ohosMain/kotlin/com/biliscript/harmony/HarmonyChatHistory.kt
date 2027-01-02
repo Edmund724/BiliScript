@@ -4,16 +4,19 @@ import com.biliscript.mobile.chat.ConversationEntry
 import com.biliscript.mobile.chat.MobileChatTurn
 import com.biliscript.mobile.core.*
 import com.biliscript.mobile.reader.ChatTopic
+import com.biliscript.mobile.reader.GENERAL_MAIN_STREAM_ID
 import com.biliscript.mobile.reader.VideoTopic
 import kotlin.time.Clock
 import kotlinx.serialization.json.*
 
-internal data class HarmonyThreadId(val clip: String?, val thread: String, val segmentId: String? = null) {
-    constructor(topic: VideoTopic) : this(topic.clip, topic.storageTrack)
+internal data class HarmonyThreadId private constructor(val topic: VideoTopic?, val entryId: String) {
+    constructor(segment: String) : this(null, segment)
+    constructor(topic: VideoTopic) : this(topic, topic.id)
+    constructor(clip: String, storageTrack: String) : this(VideoTopic.fromStorage(clip, storageTrack))
 
-    val topic = clip?.let { VideoTopic.fromStorage(it, thread) }
-    val conversationId = topic?.id ?: thread
-    val entryId = segmentId ?: conversationId
+    val clip = topic?.clip
+    val conversationId = topic?.id ?: GENERAL_MAIN_STREAM_ID
+    val segmentId = if (topic == null) entryId else null
 }
 
 private fun JsonObjectBuilder.writeMaterials(turn: MobileChatTurn) {
@@ -65,7 +68,7 @@ private fun JsonObject.turn() = MobileChatTurn(
 )
 
 internal fun ChatTopic.entry() = ConversationEntry(
-    id = segment ?: id,
+    id = segment,
     title = label?.lineSequence()?.firstOrNull()?.trim()?.take(48).orEmpty().ifBlank { "通用对话" },
     excerpt = preview.take(96),
     messageCount = messageCount,
@@ -77,7 +80,7 @@ internal fun HarmonyThreadId.pendingEntry(turns: List<MobileChatTurn>): Conversa
     val first = turns.first()
     val last = turns.last()
     return ChatTopic(
-        id = conversationId, segment = segmentId,
+        segment = entryId,
         preview = last.answer.ifBlank { last.question },
         updated = last.createdAtMs ?: Clock.System.now().toEpochMilliseconds(),
         messageCount = turns.sumOf { 1 + it.followUpQuestions.size + if (it.answer.isEmpty()) 0 else 1 },
